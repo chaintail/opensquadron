@@ -1,0 +1,13 @@
+{
+  "command": [
+    "npm",
+    "ci"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "77b336087921b9a6b66938b8a5c95df183653fd5a71ef9f5cba0da17750e91c1",
+  "duration_seconds": 29.8,
+  "log": "apps/android/chaincore/model/evidence/npm-ci.log"
+}

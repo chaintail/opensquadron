@@ -1,0 +1,15 @@
+{
+  "command": [
+    "scripts/guards/check-ownership",
+    "--task",
+    "F-02b"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "efdbb54a3bb0ae8201a03bddcaace284e3f1b22b47e815ba62adac53c5d8aca1",
+  "duration_seconds": 4.002,
+  "log": "apps/android/chaincore/model/evidence/ownership.log",
+  "recorded_at": "2026-12-04T17:05:52.605214+00:00"
+}

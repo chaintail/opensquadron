@@ -1,0 +1,16 @@
+{
+  "command": [
+    "node",
+    "packages/contracts/codegen/verify-source.mjs"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 27,
+    "pass": 27,
+    "fail": 0
+  },
+  "sha256": "bb2070e7d164f7cfdc924a62f44ec0b6f3df845d8e3523003464f1d2e9a44ee9",
+  "duration_seconds": 0.417,
+  "log": "apps/android/chaincore/model/evidence/source-preflight.log",
+  "recorded_at": "2026-12-04T17:05:48.877002+00:00"
+}

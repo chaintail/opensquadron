@@ -1,0 +1,4 @@
+# tests 27
+# pass 27
+# fail 0
+instrument=source-layout-and-schema-resources compilation=not-run

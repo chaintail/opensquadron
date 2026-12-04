@@ -1,0 +1,13 @@
+{
+  "command": [
+    "scripts/guards/text-gate"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "354333603586474790fb376a7da4b3bfe78e4aa439244b60de0e3df2f9da19bc",
+  "duration_seconds": 1.986,
+  "log": "apps/android/chaincore/model/evidence/text-gate.log",
+  "recorded_at": "2026-12-04T17:06:56.811171+00:00"
+}

@@ -1,0 +1,52 @@
+
+> @opensquadron/contracts@0.1.0 test
+> node --test
+
+✔ every frozen core schema and fixture has a resolved language-neutral definition (85.161209ms)
+✔ generation is byte-stable and all committed outputs match (246.598329ms)
+✔ check catches a missing output, changed bytes, and an obsolete generated file without writes (41.384115ms)
+✔ Kotlin representation covers every wire discriminator and keeps money in strings (23.524362ms)
+✔ new unsupported schemas fail generation instead of silently losing type information (4.166423ms)
+✔ schema IR rejects unknown keywords and unresolved references (14.170514ms)
+✔ fixtures: one policy, one agent run and four card payloads, each valid against its schema (68.142195ms)
+✔ policy fixture: hash covers the body, signer is a voting member, message names the squadron (6.747846ms)
+✔ agent run fixture: hashes, choice and proposal tie to the policy and the core proposal fixture (31.423441ms)
+✔ card fixtures agree with each other and with the core fixtures (12.302233ms)
+✔ the tool contract compiles to the 13 tools in contract order (1.090019ms)
+✔ compiled tool schemas use decimal strings only and accept no extra properties (8.493186ms)
+✔ scopes, visibility and cards follow section 3.8 (0.772945ms)
+✔ the confirm code appears in no model-visible output (0.906544ms)
+✔ the compiler refuses a contract that breaks the rules (492.246197ms)
+✔ generated JSON Schema, compiled tools and OpenAPI are current and byte-stable (670.277228ms)
+✔ every JSON Schema reference resolves, to an agentic sibling or a core file (248.203361ms)
+✔ agentic names never repeat a core name (1.747714ms)
+✔ OpenAPI lists the policy, agent and MCP routes of section 4.3 and every reference resolves (65.729636ms)
+✔ canonical JSON sorts keys, drops undefined and refuses fractions (0.585032ms)
+✔ rules parse by id and subject, and unknown rules are refused (0.217931ms)
+✔ a model reply naming an option that was not offered is ignored (1.09015ms)
+✔ every core fixture validates against its schema (205.066985ms)
+✔ snapshot fixture is a 2-of-3 with an Initiate-only agent (0.888494ms)
+✔ proposal fixtures cover every status and every action kind (13.763149ms)
+✔ position and finding fixtures have the planned counts (0.98181ms)
+✔ generated JSON Schema and OpenAPI are current and byte-stable (310.416326ms)
+✔ every JSON Schema reference resolves (23.636966ms)
+✔ OpenAPI lists the core routes of section 4.3 and every reference resolves (18.960999ms)
+✔ exact decimals, u64 and addresses reject what they must (3.813784ms)
+✔ detail panels keep the fixed order (0.319157ms)
+✔ wording keys cover every action kind and push type, and the table is strict (6.520192ms)
+✔ compile kinds mirror the builders and data hooks name known schemas (0.675723ms)
+✔ v1.1: the detail-panel registry is exported from the package root (2.120185ms)
+✔ v1.1: refusal codes are unique, closed and carried by TxRefusal (3.641595ms)
+✔ v1.2: verifier signatures take the intent and accept an implementation with a richer checked transaction (3.403924ms)
+✔ v1.1: a v1 PerpMarket still parses unchanged; the minimum may be explicitly unknown (33.428557ms)
+✔ v1.1: PerpMarket carries terms per side and collateral (12.849926ms)
+✔ v1.1: RPC helper data shapes (9.268665ms)
+✔ v1.1: new names are registered and every v1 fixture is untouched by them (0.645357ms)
+ℹ tests 40
+ℹ suites 0
+ℹ pass 40
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3351.001466
