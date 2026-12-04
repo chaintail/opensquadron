@@ -35,7 +35,7 @@ G-S1: tools/gates/s1/** proof/gates/s1.json
 G-SIM: tools/gates/sim-rpc/** proof/gates/sim.json
 G-D1: tools/gates/d1/** proof/gates/d1.json
 G-N1: tools/gates/n1/** proof/gates/n1.json
-G-A1: apps/android/app/src/main/kotlin/opensquadron/gate/** tools/gates/a1/**
+G-A1: apps/android/app/src/main/kotlin/com/opensquadron/app/gate/** tools/gates/a1/**
 G-I0: tools/gates/i0/**
 G-JS0: tools/gates/js0/** proof/gates/js0.json
 G-M1: tools/gates/m1/** proof/gates/m1.json
@@ -139,12 +139,12 @@ WEB-24: apps/web/e2e-mobile/**
 WEB-25: apps/web/src/features/mcp/**
 WEB-26: apps/web/integration/cut2/**
 WEB-27: apps/web/integration/cut3/**
-A-00: apps/android/chaincore/build.gradle.kts apps/android/chaincore/settings.gradle.kts apps/android/chaincore/testsupport/** .github/workflows/chaincore.yml ops/run-box/**
-A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/opensquadron/shell/** apps/android/app/src/debug/kotlin/opensquadron/fixture/** .github/workflows/android-debug.yml apps/android/README.md
-A-21: apps/android/app/src/main/kotlin/opensquadron/ui/kit/**
-A-22: apps/android/app/src/main/kotlin/opensquadron/wallet/** apps/android/app/src/main/kotlin/opensquadron/auth/**
-A-23a: apps/android/app/src/main/kotlin/opensquadron/data/api/** apps/android/app/src/main/kotlin/opensquadron/data/fixture/**
-A-23b: apps/android/app/src/main/kotlin/opensquadron/data/live/**
+A-00: apps/android/chaincore/build.gradle.kts apps/android/chaincore/settings.gradle.kts apps/android/chaincore/testsupport/** .github/workflows/chaincore.yml ops/run-box/** apps/android/app/src/test/** apps/android/app/src/testDebug/** apps/android/app/src/debug/assets/** .github/workflows/runner-smoke.yml
+A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/com/opensquadron/app/shell/** apps/android/app/src/debug/kotlin/com/opensquadron/app/fixture/** .github/workflows/android-debug.yml apps/android/README.md
+A-21: apps/android/app/src/main/kotlin/com/opensquadron/app/ui/kit/**
+A-22: apps/android/app/src/main/kotlin/com/opensquadron/app/wallet/** apps/android/app/src/main/kotlin/com/opensquadron/app/auth/**
+A-23a: apps/android/app/src/main/kotlin/com/opensquadron/app/data/api/** apps/android/app/src/main/kotlin/com/opensquadron/app/data/fixture/**
+A-23b: apps/android/app/src/main/kotlin/com/opensquadron/app/data/live/**
 A-02: apps/android/chaincore/rpc/**
 A-03: apps/android/chaincore/accounts/**
 A-04: apps/android/chaincore/tx/vote/** apps/android/chaincore/tx/execute/** apps/android/chaincore/tx/wire/**
@@ -153,18 +153,18 @@ A-05: apps/android/chaincore/decode/core/**
 A-05b: apps/android/chaincore/decode/extra/**
 A-05p: apps/android/chaincore/decode/percolator/**
 A-06: apps/android/chaincore/verify/**
-A-07: apps/android/app/src/main/kotlin/opensquadron/feature/connect/** apps/android/app/src/main/kotlin/opensquadron/feature/settings/** apps/android/app/src/main/kotlin/opensquadron/feature/squadrons/** apps/android/app/src/main/kotlin/opensquadron/feature/notifications/**
-A-08: apps/android/app/src/main/kotlin/opensquadron/feature/home/** apps/android/app/src/main/kotlin/opensquadron/feature/assets/**
-A-09: apps/android/app/src/main/kotlin/opensquadron/feature/proposals/** apps/android/app/src/main/kotlin/opensquadron/panel/venue/**
-A-10: apps/android/app/src/main/kotlin/opensquadron/feature/sign/**
-A-11: apps/android/app/src/main/kotlin/opensquadron/feature/positions/** apps/android/app/src/main/kotlin/opensquadron/feature/risk/** apps/android/app/src/main/kotlin/opensquadron/feature/members/** apps/android/app/src/main/kotlin/opensquadron/feature/health/**
-A-12: apps/android/app/src/main/kotlin/opensquadron/push/** apps/android/app/src/main/kotlin/opensquadron/feature/links/**
+A-07: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/connect/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/settings/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/squadrons/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/notifications/**
+A-08: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/home/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/assets/**
+A-09: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/proposals/** apps/android/app/src/main/kotlin/com/opensquadron/app/panel/venue/**
+A-10: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign/**
+A-11: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/positions/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/risk/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/members/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/health/**
+A-12: apps/android/app/src/main/kotlin/com/opensquadron/app/push/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/links/**
 A-13: .github/workflows/android-release.yml apps/android/release/**
 A-14: apps/android/integration/cut1/**
-A-15: apps/android/app/src/main/kotlin/opensquadron/feature/seeker/**
-A-16: apps/android/app/src/main/kotlin/opensquadron/panel/intel/** apps/android/app/src/main/kotlin/opensquadron/feature/intel/**
-A-17: apps/android/app/src/main/kotlin/opensquadron/feature/send/** apps/android/app/src/main/kotlin/opensquadron/feature/addressbook/**
-A-18: apps/android/app/src/main/kotlin/opensquadron/feature/agents/** apps/android/app/src/main/kotlin/opensquadron/panel/why/**
+A-15: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/seeker/**
+A-16: apps/android/app/src/main/kotlin/com/opensquadron/app/panel/intel/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/intel/**
+A-17: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/send/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/addressbook/**
+A-18: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/agents/** apps/android/app/src/main/kotlin/com/opensquadron/app/panel/why/**
 A-19: apps/android/dappstore/config.yaml apps/android/dappstore/assets/**
 A-20: apps/android/chaincore/decode/phoenix/**
 A-24: apps/android/integration/cut23/**
