@@ -1,0 +1,17 @@
+{"bytes":1168274,"sha256":"ff3bde10877a7c230cee3320ce2906be37dd93ebde5efb8933d16f6c4d3b95fe","files":5,"cases":115}
+{"status":"pass","files":[{"file":"squads/pda.json","passed":21,"total":21,"failures":[]},{"file":"squads/accounts.json","passed":30,"total":30,"failures":[]},{"file":"squads/ix.json","passed":53,"total":53,"failures":[]},{"file":"squads/message.json","passed":5,"total":5,"failures":[]},{"file":"squads/tx.json","passed":6,"total":6,"failures":[]}]}
+✔ one browser bundle has no external imports and matches every v1 Squads case (217.375498ms)
+✔ changing an expected instruction byte fails the gate and names the case (96.478336ms)
+✔ omitted, empty, unknown and duplicate vector files never produce pass (254.070515ms)
+✔ PDA derivation checks curve rejection and exact u64 values (163.655939ms)
+✔ UTF-8, Latin-1 and base64 shims work without Node or Web globals (31.803925ms)
+✔ vector files match their independent manifest and declared case counts (8.095687ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 914.800974
+PASS G-JS0 cases=115/115 bundleBytes=1168274 runtimeMs=96.412 sha=4a68142a9809b17ee4da2b832433e5f0f7a84b0e17f6cccf8b42c46150b8ab00 receipt=proof/gates/js0.json

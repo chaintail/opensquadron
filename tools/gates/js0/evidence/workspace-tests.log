@@ -1,0 +1,47 @@
+
+> @opensquadron/vectors@0.1.0 test
+> node --test
+
+(node:1606049) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ decode-core corpus reproduces byte for byte offline from official clients (230.293119ms)
+✔ decode-core manifest pins all six families, counts, sources and hashes (35.486554ms)
+✔ every expected action, instruction and metadata record validates against contracts (45.065952ms)
+✔ stated parameters replay exact bytes, account order and signer/writable metas (44.526703ms)
+✔ exact transfer boundary oracles distinguish units, decimals and unsafe integers (11.539253ms)
+✔ authority removal, multisig metas, takeover and token initialization are covered (4.736451ms)
+✔ ATA addresses support off-curve vault owners and both token programs (10.564396ms)
+✔ Memo preserves UTF-8, empty strings, deployment ids and signer order (3.992201ms)
+✔ compute prices retain the full u64 including above-safe-integer values (4.847994ms)
+✔ the legacy create-account boundary refuses rent it cannot encode losslessly (1.394214ms)
+(node:1606051) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Jupiter corpus regenerates byte for byte offline (184.623835ms)
+✔ manifest pins the published IDL, Anchor version, file hash and case count (35.013126ms)
+✔ Anchor bytes equal independently serialized request layouts for every parameter (8.719089ms)
+✔ Anchor instruction factory reproduces all sixteen ordered account metas and data (60.831342ms)
+✔ all nine custody/operation cases have contract-valid expectations stated from parameters (6.033392ms)
+(node:1606052) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Percolator pinned CLI corpus regenerates byte for byte without network access (74.307444ms)
+✔ Percolator manifest pins oracle source, license, canonical outputs and seven operations (12.341273ms)
+✔ Percolator independent wire layout and ordered signer/writable metas agree with every CLI instruction (31.899593ms)
+✔ Percolator contract expectations preserve exact amounts, trade sides and raw unsupported semantics (14.321259ms)
+✔ Percolator coverage includes precision boundaries, optional authorities, limits and basket tails (4.772629ms)
+(node:1606058) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ all committed files reproduce byte for byte without RPC (293.936152ms)
+✔ manifest pins SDK capabilities, counts and every vector hash (19.23701ms)
+✔ every PDA matches its explicit seeds, bump and off-curve result (20.841852ms)
+✔ account bytes decode to the supplied parameters, consuming the entire account (7.560834ms)
+✔ instruction builders reproduce data and ordered metas, including buffer and cancel v2 (10.499433ms)
+✔ SmallVec and stored Borsh agree, including programs loaded from two lookup tables (10.36286ms)
+✔ full unsigned transactions retain exact legacy/v0 bytes and signer slots (25.661792ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1318.703835

@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "tools/gates/js0/gate.test.mjs"
+  ],
+  "exitCode": 0,
+  "durationMs": 1874.835,
+  "log": "evidence/gate-tests.log",
+  "logSha256": "4df2930cfc74e37ed86fd9073f13f4db084125e12be6a05519b310e9016ebede"
+}

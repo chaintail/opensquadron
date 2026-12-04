@@ -1,0 +1,11 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import vm from 'node:vm';
+const root=new URL('./',import.meta.url);
+const context=vm.createContext({});
+const code=await readFile(new URL('dist/core.js',root),'utf8');
+vm.runInContext(code,context,{timeout:10000});
+context.inputs=JSON.parse(await readFile(new URL('dist/inputs.json',root),'utf8'));
+const result=await vm.runInContext('JS0.run(inputs)',context,{timeout:10000});
+await writeFile(new URL('evidence/precheck-result.json',root),JSON.stringify(result,null,2)+'\n');
+console.log(JSON.stringify({status:result.status,files:result.files.map(f=>({file:f.file,passed:f.passed,total:f.total,failures:f.cases.filter(c=>c.status!=='pass').map(c=>({name:c.name,error:c.error}))}))}));
+if(result.status!=='pass') process.exitCode=1;
