@@ -1,4 +1,3 @@
-// The browser runtime the reclaim stack needs runs before any of the screen's modules evaluate.
-import "./runtime.ts";
+// The screen's lazy chunk. Buffer and process come from app/globals.ts, which the app entry runs first.
 
 export { ActivityScreen } from "./Activity.tsx";

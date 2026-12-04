@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "./runtime.ts";
 import { readPasted } from "./parse.ts";
 import { toBase58, toBase64, transferBytes, transferMessage } from "./check/transfer.ts";
 

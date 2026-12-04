@@ -16,7 +16,6 @@ export interface ReclaimStack {
 }
 
 export async function loadReclaimStack(pair: readonly [string, string] | null): Promise<ReclaimStack> {
-  await import("./runtime.ts");
   if (import.meta.env.DEV) {
     const { createLocalStack } = await import("./fixture/local.ts");
     return createLocalStack();

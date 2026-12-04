@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import "./runtime.ts";
 import { Keypair, MessageV0, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { describe } from "@opensquadron/decode";
 import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
