@@ -9,6 +9,7 @@ import { tokensToThemeCss } from "./src/app/tokens.ts";
 
 const SHELL_CSS = fileURLToPath(new URL("./src/app/shell.css", import.meta.url));
 const OWNER_DECISIONS = fileURLToPath(new URL("../../docs/decisions/owner.json", import.meta.url));
+const APP_ICON = fileURLToPath(new URL("../../packages/ui-tokens/brand/app-icon-512.png", import.meta.url));
 
 /**
  * Appends the theme generated from @opensquadron/ui-tokens to the shell stylesheet before Tailwind
@@ -66,8 +67,22 @@ function assetLinks(): Plugin {
   };
 }
 
+/**
+ * Writes /app-icon-512.png, the brand icon wallets show for this app: the Android app's wallet
+ * identity names it relative to this host.
+ */
+function appIcon(): Plugin {
+  return {
+    name: "opensquadron:app-icon",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "app-icon-512.png", source: readFileSync(APP_ICON) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [designTokens(), tailwindcss(), react(), assetLinks()],
+  plugins: [designTokens(), tailwindcss(), react(), assetLinks(), appIcon()],
   build: {
     target: "es2022",
     sourcemap: true,
