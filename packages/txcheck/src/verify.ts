@@ -1,31 +1,40 @@
 /**
  * `verifyPrepared`: the rule of PLAN section 3.3 applied to any `PreparedTx` before a wallet or a
- * server-held key signs it.
+ * server-held key signs it, bound to what the person was shown.
  *
+ * 0. The intent (required): the action the person chose, the multisig, the vault index, the transaction
+ *    index and the hash of the payload they saw. Nothing in it comes from the `PreparedTx`.
  * 1. Canonical decode and byte-exact re-encode; nothing after the message; at most 1,232 bytes.
  * 2. The fee payer and every required signer are the connected key (plus the create key, only when
  *    creating a squadron), and no slot but the create key's arrives signed.
- * 3. Every instruction is on the allow-list for the stated purpose: ComputeBudget, the Squads
- *    instructions of that purpose in order, and, before an execute only, declared prelude programs
- *    that never name a signer.
- * 4. Every Squads account is re-derived here: multisig, transaction, proposal, buffer, program
- *    config; the vault message may only need the vault's and its ephemeral signers' signatures.
- * 5. What the transaction declares about itself (fee payer, signers, Squads instruction list,
- *    compute limit, heap) matches its bytes.
+ * 3. Every instruction is on the allow-list: ComputeBudget, exactly the Squads instructions of the
+ *    action in order, and, before a vault execute only, instructions of the verifier's own prelude
+ *    programs that never name a signer. Every account is used by an instruction.
+ * 4. Every Squads account is re-derived here from the intent, every account the program writes is
+ *    writable, and the payload the transaction carries (or the account it acts on, read by the device)
+ *    hashes to the intent's payload hash. A vault message, inline or buffered, is decoded in full and
+ *    may only need the vault's and its ephemeral signers' signatures.
+ * 5. What the transaction declares about itself (purpose, multisig, index, fee payer, signers, Squads
+ *    instruction list, prelude programs, compute limit, heap) matches its bytes and the intent.
  */
 import { VersionedTransaction } from "@solana/web3.js";
-import type { Address, PreparedTx, PreparedTxPurpose, U64 } from "@opensquadron/contracts";
-import { PREPARED_TX_PURPOSES } from "@opensquadron/contracts";
-import { equalBytes, fromBase64, tryAddressBytes } from "./bytes.ts";
+import type { Address, PreparedTx, PreparedTxPurpose, SignAction, SignIntent, U64, VerifyOptions } from "@opensquadron/contracts";
+import { PREPARED_TX_PURPOSES, SIGN_ACTIONS, SIGN_ACTION_PURPOSES } from "@opensquadron/contracts";
+import { decodeTransactionAccount, decodeTransactionBuffer } from "./accounts.ts";
+import type { TransactionAccount } from "./accounts.ts";
+import { equalBytes, fromBase64, hex, tryAddressBytes } from "./bytes.ts";
 import { refusal, refuse, isTxRefusedError } from "./refusal.ts";
 import type { TxRefusal } from "./refusal.ts";
+import { sha256Hex } from "./sha256.ts";
 import {
   COMPUTE_BUDGET_PROGRAM_ID,
   HAS_REMAINING_ACCOUNTS,
   MAX_BUFFER_SIZE,
+  PRELUDE_PROGRAMS,
   SQUADS_ACCOUNTS,
   SQUADS_PROGRAM_ID,
   SYSTEM_PROGRAM_ID,
+  WRITABLE_ACCOUNTS,
   decodeSquadsArgs,
   decodeVaultMessage,
   ephemeralSignerPda,
@@ -39,22 +48,13 @@ import {
   vaultPda,
 } from "./squads.ts";
 import type { SquadsArgs, SquadsInstructionName, VaultMessage } from "./squads.ts";
-import { PACKET_DATA_SIZE, isEmptySignature, isSignerIndex, parseTransaction, signerKeys, staticKeyAt } from "./wire.ts";
+import { PACKET_DATA_SIZE, isEmptySignature, isSignerIndex, isWritableIndex, parseTransaction, signerKeys, staticKeyAt, unusedAccountIndexes } from "./wire.ts";
 import type { ParsedMessage, ParsedTransaction } from "./wire.ts";
+
+export type { SignAction, SignIntent, VerifyOptions };
 
 /** Default ceiling on the priority fee one transaction may charge its fee payer: 0.005 SOL. */
 export const DEFAULT_MAX_PRIORITY_FEE_LAMPORTS = 5_000_000n;
-
-export interface VerifyOptions {
-  /** Facts the device knows on its own (from its route, its two-endpoint read or its build call). */
-  expect?: {
-    multisig?: Address;
-    transactionIndex?: U64;
-    purpose?: PreparedTxPurpose;
-  };
-  /** Ceiling on compute unit price times compute unit limit, in lamports. */
-  maxPriorityFeeLamports?: bigint;
-}
 
 export interface CheckedSquadsInstruction {
   /** Position in the outer message. */
@@ -64,11 +64,15 @@ export interface CheckedSquadsInstruction {
   /** Static keys passed after the fixed accounts (execute only). */
   remaining: (Address | null)[];
   decoded: SquadsArgs;
-  /** The proposed vault message, for `vault_transaction_create`. */
+  /**
+   * The complete proposed vault message, decoded: for `vault_transaction_create` from its argument, for
+   * a create from a buffer from the buffer account, for a buffer step from the complete message.
+   */
   innerMessage?: VaultMessage;
 }
 
 export interface CheckedTx {
+  action: SignAction;
   purpose: PreparedTxPurpose;
   bytes: Uint8Array;
   size: number;
@@ -90,78 +94,82 @@ export interface CheckedTx {
 
 export type TxCheckResult = { ok: true; tx: CheckedTx } | { ok: false; refusal: TxRefusal };
 
-// ---- the allow-list per purpose ----
+// ---- the actions ----
 
-interface PurposeRule {
-  /** Squads instruction slots in order; each slot is used at most once. */
-  slots: SquadsInstructionName[][];
-  /** The first slot must be used. */
-  firstRequired: boolean;
-  /** Prelude programs may run before an execute in this purpose. */
-  prelude: boolean;
+const VAULT_CREATE: SquadsInstructionName[] = ["vault_transaction_create", "vault_transaction_create_from_buffer"];
+
+/** Actions that act on an existing transaction and need its account as evidence. */
+const ON_TRANSACTION: readonly SignAction[] = ["approve", "reject", "cancel", "approveAndExecute", "execute", "close"];
+
+/** The Squads instructions of an action, one per slot, in order. */
+function actionSlots(action: SignAction, account: TransactionAccount | null): SquadsInstructionName[][] {
+  const execute: SquadsInstructionName = account?.kind === "config" ? "config_transaction_execute" : "vault_transaction_execute";
+  const close: SquadsInstructionName = account?.kind === "config" ? "config_transaction_accounts_close" : "vault_transaction_accounts_close";
+  switch (action) {
+    case "squadron.create":
+      return [["multisig_create_v2"]];
+    case "vault.create":
+      return [VAULT_CREATE, ["proposal_create"]];
+    case "vault.createAndApprove":
+      return [VAULT_CREATE, ["proposal_create"], ["proposal_approve"]];
+    case "config.create":
+      return [["config_transaction_create"], ["proposal_create"]];
+    case "config.createAndApprove":
+      return [["config_transaction_create"], ["proposal_create"], ["proposal_approve"]];
+    case "buffer.write":
+      return [["transaction_buffer_create", "transaction_buffer_extend"]];
+    case "approve":
+      return [["proposal_approve"]];
+    case "reject":
+      return [["proposal_reject"]];
+    case "cancel":
+      return [["proposal_cancel_v2"]];
+    case "approveAndExecute":
+      return [["proposal_approve"], [execute]];
+    case "execute":
+      return [[execute]];
+    case "close":
+      return [[close]];
+    case "buffer.close":
+      return [["transaction_buffer_close"]];
+  }
 }
 
-const PURPOSE_RULES: Record<PreparedTxPurpose, PurposeRule> = {
-  "squadron.create": { slots: [["multisig_create_v2"]], firstRequired: true, prelude: false },
-  "proposal.create": {
-    slots: [["vault_transaction_create", "vault_transaction_create_from_buffer", "config_transaction_create"], ["proposal_create"], ["proposal_approve"]],
-    firstRequired: false,
-    prelude: false,
-  },
-  "proposal.vote": {
-    slots: [["proposal_approve", "proposal_reject", "proposal_cancel_v2"], ["vault_transaction_execute", "config_transaction_execute"]],
-    firstRequired: true,
-    prelude: true,
-  },
-  "proposal.execute": { slots: [["vault_transaction_execute", "config_transaction_execute"]], firstRequired: true, prelude: true },
-  "buffer.step": { slots: [["transaction_buffer_create", "transaction_buffer_extend"]], firstRequired: true, prelude: false },
-  "accounts.close": {
-    slots: [["vault_transaction_accounts_close", "config_transaction_accounts_close", "transaction_buffer_close"]],
-    firstRequired: true,
-    prelude: false,
-  },
-};
-
-/** The Squads instruction names a purpose may contain. */
+/** The Squads instruction names a purpose may contain, over every action of that purpose. */
 export function allowedSquadsInstructions(purpose: PreparedTxPurpose): SquadsInstructionName[] {
-  return PURPOSE_RULES[purpose].slots.flat();
+  const out = new Set<SquadsInstructionName>();
+  for (const action of SIGN_ACTIONS) {
+    if (SIGN_ACTION_PURPOSES[action] !== purpose) continue;
+    for (const kind of ["vault", "config"] as const) {
+      const probe = { kind } as TransactionAccount;
+      for (const slot of actionSlots(action, probe)) for (const n of slot) out.add(n);
+    }
+  }
+  return [...out];
 }
 
-function checkGrammar(purpose: PreparedTxPurpose, found: { name: SquadsInstructionName; index: number }[]): void {
-  const rule = PURPOSE_RULES[purpose];
-  const allowed = new Set(rule.slots.flat());
-  if (found.length === 0) refuse("squadsInstructionOrder", `a ${purpose} transaction holds no Squads instruction`);
-  let next = 0;
-  for (const f of found) {
-    if (!allowed.has(f.name)) refuse("squadsInstructionNotAllowed", `${f.name} in a ${purpose} transaction`, f.index);
-    let slot = -1;
-    for (let j = next; j < rule.slots.length; j++) {
-      if ((rule.slots[j] as SquadsInstructionName[]).includes(f.name)) {
-        slot = j;
-        break;
-      }
-    }
-    if (slot < 0) refuse("squadsInstructionOrder", `${f.name} is repeated or out of order`, f.index);
-    if (rule.firstRequired && next === 0 && slot !== 0) refuse("squadsInstructionOrder", `${f.name} comes without the instruction it follows`, f.index);
-    next = slot + 1;
+function checkSequence(action: SignAction, slots: SquadsInstructionName[][], found: { name: SquadsInstructionName; index: number }[]): void {
+  const allowed = new Set(slots.flat());
+  for (const f of found) if (!allowed.has(f.name)) refuse("squadsInstructionNotAllowed", `${f.name} is not part of ${action}`, f.index);
+  if (found.length !== slots.length) {
+    refuse("squadsInstructionOrder", `${action} is ${slots.map((s) => s.join("|")).join(", ")}; found ${found.map((f) => f.name).join(", ") || "none"}`);
   }
-  const names = found.map((f) => f.name);
-  if (purpose === "proposal.create" && names.includes("proposal_approve") && !names.includes("proposal_create")) {
-    refuse("squadsInstructionOrder", "an approval inside a proposal transaction needs the proposal it approves");
-  }
-  if (purpose === "proposal.vote" && names.length > 1 && names[0] !== "proposal_approve") {
-    refuse("squadsInstructionOrder", `an execute may only follow an approval, not ${names[0]}`);
-  }
+  found.forEach((f, i) => {
+    if (!(slots[i] as SquadsInstructionName[]).includes(f.name)) refuse("squadsInstructionOrder", `${f.name} in place of ${(slots[i] as string[]).join("|")}`, f.index);
+  });
 }
 
 // ---- helpers ----
 
 const U64_TEXT = /^(0|[1-9][0-9]{0,19})$/;
 const U64_MAX = 18446744073709551615n;
+const HASH_HEX = /^[0-9a-f]{64}$/;
 
-function parseU64(text: string | undefined, what: string): bigint {
-  if (text === undefined || !U64_TEXT.test(text) || BigInt(text) > U64_MAX) refuse("declarationMismatch", `${what} is not a u64`);
-  return BigInt(text);
+/** A canonical u64 of at least 1 (Squads transaction indexes start at 1), or null. */
+function transactionIndexOf(text: unknown): bigint | null {
+  if (typeof text !== "string" || !U64_TEXT.test(text)) return null;
+  const v = BigInt(text);
+  return v >= 1n && v <= U64_MAX ? v : null;
 }
 
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
@@ -170,8 +178,66 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
   return s.size === a.length && b.every((x) => s.has(x));
 }
 
+function isStringArray(x: unknown): x is string[] {
+  return Array.isArray(x) && x.every((v) => typeof v === "string");
+}
+
+interface Want {
+  action: SignAction;
+  multisig: Address;
+  vaultIndex: number | null;
+  index: bigint | null;
+  hash: string;
+}
+
+/** Checks the intent's own shape for its action. A malformed intent is refused, never guessed at. */
+function readIntent(intent: SignIntent): Want {
+  const bad = (what: string): never => refuse("declarationMismatch", `the intent ${what}`);
+  if (typeof intent !== "object" || intent === null) bad("is missing");
+  const action = intent.action;
+  if (!(SIGN_ACTIONS as readonly string[]).includes(action)) bad(`names an unknown action ${String(action)}`);
+  if (typeof intent.multisig !== "string" || tryAddressBytes(intent.multisig) === null) bad("multisig is not an address");
+  if (typeof intent.payloadHash !== "string" || !HASH_HEX.test(intent.payloadHash)) bad("payload hash is not 64 lowercase hex digits");
+  const v = intent.vaultIndex;
+  const vaultOk = v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 255);
+  if (!vaultOk) bad("vault index is not null or 0 to 255");
+  const vaultRule =
+    action === "squadron.create" || action === "config.create" || action === "config.createAndApprove"
+      ? "null"
+      : action === "vault.create" || action === "vault.createAndApprove" || action === "buffer.write" || action === "buffer.close"
+        ? "number"
+        : "either";
+  if (vaultRule === "null" && v !== null) bad(`for ${action} has a vault index`);
+  if (vaultRule === "number" && v === null) bad(`for ${action} has no vault index`);
+  let index: bigint | null = null;
+  if (action === "squadron.create" || action === "buffer.close") {
+    if (intent.transactionIndex !== null) bad(`for ${action} has a transaction index`);
+  } else {
+    index = transactionIndexOf(intent.transactionIndex);
+    if (index === null) bad("transaction index is not a u64 of at least 1");
+  }
+  return { action, multisig: intent.multisig, vaultIndex: v, index, hash: intent.payloadHash };
+}
+
+/** The transaction account the person was shown, bound to the intent. */
+function readTransactionAccount(data: Uint8Array | undefined, want: Want): TransactionAccount {
+  if (!(data instanceof Uint8Array)) return refuse("declarationMismatch", `${want.action} needs the transaction account that was shown`);
+  const a = decodeTransactionAccount(data);
+  if (a.multisig !== want.multisig) refuse("wrongMultisig", `the transaction account belongs to ${a.multisig}`);
+  if (a.index !== want.index) refuse("wrongTransactionIndex", `the transaction account is index ${a.index}, shown ${String(want.index)}`);
+  if (a.kind === "vault" && a.vaultIndex !== want.vaultIndex) refuse("wrongPda", `the transaction runs as vault ${a.vaultIndex}, shown ${String(want.vaultIndex)}`);
+  if (a.kind === "config" && want.vaultIndex !== null) refuse("wrongPda", "a config transaction was shown as a vault transaction");
+  payloadIs(a.payload, want, "the transaction account");
+  return a;
+}
+
+function payloadIs(payload: Uint8Array, want: Want, what: string, instruction?: number): void {
+  const got = sha256Hex(payload);
+  if (got !== want.hash) refuse("declarationMismatch", `${what} hashes to ${got}, the payload shown hashes to ${want.hash}`, instruction);
+}
+
 function decodePrepared(prepared: PreparedTx): ParsedTransaction {
-  if (typeof prepared.txB64 !== "string") refuse("malformed", "txB64 is missing");
+  if (typeof prepared?.txB64 !== "string") refuse("malformed", "txB64 is missing");
   const bytes = fromBase64(prepared.txB64);
   if (bytes === null) refuse("malformed", "txB64 is not canonical base64");
   if (bytes.length > PACKET_DATA_SIZE) refuse("tooLarge", `${bytes.length} bytes`);
@@ -202,21 +268,35 @@ export function toRefusal(e: unknown): TxRefusal {
   return refusal("malformed", e instanceof Error ? e.message : String(e));
 }
 
+const MAX_COMPUTE_UNITS = 1_400_000;
+const MIN_HEAP = 32 * 1024;
+const MAX_HEAP = 256 * 1024;
+
+function validHeap(n: number): boolean {
+  return Number.isInteger(n) && n >= MIN_HEAP && n <= MAX_HEAP && n % 1024 === 0;
+}
+
 // ---- the rule ----
 
-function check(prepared: PreparedTx, connectedKey: Address, options: VerifyOptions): CheckedTx {
+function check(prepared: PreparedTx, connectedKey: Address, intent: SignIntent, options: VerifyOptions): CheckedTx {
   const K = connectedKey;
-  if (tryAddressBytes(K) === null) refuse("wrongFeePayer", "the connected key is not an address");
+  if (typeof K !== "string" || tryAddressBytes(K) === null) refuse("wrongFeePayer", "the connected key is not an address");
+
+  // 0. the intent, and the declarations against it
+  const want = readIntent(intent);
+  const { action } = want;
+  const M = want.multisig;
   const purpose = prepared.purpose;
   if (!(PREPARED_TX_PURPOSES as readonly string[]).includes(purpose)) refuse("declarationMismatch", `unknown purpose ${String(purpose)}`);
-  const expect = options.expect ?? {};
-  if (expect.purpose !== undefined && expect.purpose !== purpose) refuse("declarationMismatch", `purpose ${purpose}, expected ${expect.purpose}`);
-  const M = prepared.multisig;
-  if (typeof M !== "string" || tryAddressBytes(M) === null) refuse("declarationMismatch", "multisig is not an address");
-  if (expect.multisig !== undefined && expect.multisig !== M) refuse("wrongMultisig", `declared ${M}, expected ${expect.multisig}`);
-  if (expect.transactionIndex !== undefined && expect.transactionIndex !== prepared.transactionIndex) {
-    refuse("wrongTransactionIndex", `declared ${String(prepared.transactionIndex)}, expected ${expect.transactionIndex}`);
+  if (purpose !== SIGN_ACTION_PURPOSES[action]) refuse("declarationMismatch", `purpose ${purpose}; ${action} is ${SIGN_ACTION_PURPOSES[action]}`);
+  if (prepared.multisig !== M) refuse("wrongMultisig", `declared ${String(prepared.multisig)}, shown ${M}`);
+  if (prepared.transactionIndex !== undefined && transactionIndexOf(prepared.transactionIndex) === null) {
+    refuse("declarationMismatch", `transactionIndex ${String(prepared.transactionIndex)} is not a u64 of at least 1`);
   }
+  if (want.index === null ? prepared.transactionIndex !== undefined : prepared.transactionIndex !== intent.transactionIndex) {
+    refuse("wrongTransactionIndex", `declared ${String(prepared.transactionIndex)}, shown ${String(intent.transactionIndex)}`);
+  }
+  const account = ON_TRANSACTION.includes(action) ? readTransactionAccount(options.transactionAccount, want) : null;
 
   // 1. bytes
   const parsed = decodePrepared(prepared);
@@ -227,20 +307,14 @@ function check(prepared: PreparedTx, connectedKey: Address, options: VerifyOptio
   if (feePayer !== K) refuse("wrongFeePayer", `the message is paid by ${feePayer}`);
   if (prepared.feePayer !== K) refuse("wrongFeePayer", `declared fee payer ${prepared.feePayer}`);
   const signers = signerKeys(m);
-  const maxSigners = purpose === "squadron.create" ? 2 : 1;
+  const maxSigners = action === "squadron.create" ? 2 : 1;
   if (signers.length > maxSigners) refuse("unexpectedSigner", `signers ${signers.join(", ")}`);
-  if (!Array.isArray(prepared.requiredSigners) || !sameSet(prepared.requiredSigners, signers)) {
+  if (!isStringArray(prepared.requiredSigners) || !sameSet(prepared.requiredSigners, signers)) {
     refuse("declarationMismatch", `declared signers ${String(prepared.requiredSigners)}, message signers ${signers.join(", ")}`);
   }
   if (!isEmptySignature(parsed.signatures[0] as Uint8Array)) refuse("unexpectedSignature", "the connected key's slot is already signed");
 
   // 3. instruction allow-list
-  const declaredPrelude = Array.isArray(prepared.preludePrograms) ? prepared.preludePrograms : [];
-  for (const p of declaredPrelude) {
-    if (p === SQUADS_PROGRAM_ID || p === COMPUTE_BUDGET_PROGRAM_ID || p === SYSTEM_PROGRAM_ID || tryAddressBytes(p) === null) {
-      refuse("declarationMismatch", `${p} cannot be a prelude program`);
-    }
-  }
   const found: { name: SquadsInstructionName; index: number }[] = [];
   const prelude: { index: number; programId: Address }[] = [];
   const budget: number[] = [];
@@ -252,113 +326,146 @@ function check(prepared: PreparedTx, connectedKey: Address, options: VerifyOptio
       const name = squadsInstructionName(ix.data);
       if (name === null) refuse("unknownSquadsInstruction", `discriminator of ${ix.data.length} bytes`, i);
       found.push({ name, index: i });
-    } else if (declaredPrelude.includes(programId)) {
+    } else if (PRELUDE_PROGRAMS.includes(programId)) {
       prelude.push({ index: i, programId });
     } else {
       refuse("instructionNotAllowed", `program ${programId}`, i);
     }
   });
-  checkGrammar(purpose, found);
+  checkSequence(action, actionSlots(action, account), found);
   const names = found.map((f) => f.name);
-  if (!Array.isArray(prepared.squadsInstructions) || prepared.squadsInstructions.join(",") !== names.join(",")) {
-    refuse("declarationMismatch", `declared ${String(prepared.squadsInstructions)}, found ${names.join(",")}`);
+  const declared = prepared.squadsInstructions;
+  if (!isStringArray(declared) || declared.length !== names.length || declared.some((n, i) => n !== names[i])) {
+    refuse("declarationMismatch", `declared ${JSON.stringify(declared)}, found ${JSON.stringify(names)}`);
   }
-  const hasExecute = names.includes("vault_transaction_execute") || names.includes("config_transaction_execute");
-  const firstSquads = (found[0] as { index: number }).index;
+  const declaredPrelude = prepared.preludePrograms;
+  const presentPrelude = [...new Set(prelude.map((p) => p.programId))];
+  if (!isStringArray(declaredPrelude) || !sameSet(declaredPrelude, presentPrelude)) {
+    refuse("declarationMismatch", `declared prelude programs ${JSON.stringify(declaredPrelude)}, found ${JSON.stringify(presentPrelude)}`);
+  }
+  const vaultExecute = found.find((f) => f.name === "vault_transaction_execute");
   for (const p of prelude) {
-    if (!PURPOSE_RULES[purpose].prelude || !hasExecute) refuse("preludeNotAllowed", `${p.programId} without an execute`, p.index);
-    if (p.index > firstSquads) refuse("preludeNotAllowed", `${p.programId} after the Squads instruction`, p.index);
+    if (vaultExecute === undefined) refuse("preludeNotAllowed", `${p.programId} without a vault execute`, p.index);
+    if (p.index > vaultExecute.index) refuse("preludeNotAllowed", `${p.programId} after the vault execute`, p.index);
     const ix = m.instructions[p.index]!;
     for (const a of ix.accountIndexes) if (isSignerIndex(m, a)) refuse("preludeTouchesSigner", `${m.staticKeys[a]}`, p.index);
   }
-  if (m.lookups.length > 0 && !names.includes("vault_transaction_execute")) {
-    refuse("lookupTableNotAllowed", `${m.lookups.length} lookup tables in a ${purpose} transaction`);
+  if (m.lookups.length > 0 && vaultExecute === undefined) {
+    refuse("lookupTableNotAllowed", `${m.lookups.length} lookup tables in a ${action} transaction`);
   }
+  const unused = unusedAccountIndexes(m);
+  if (unused.length > 0) refuse("wrongAccount", `account ${staticKeyAt(m, unused[0] as number) ?? `loaded #${unused[0]}`} is used by no instruction`);
 
-  // 4. Squads accounts and arguments
+  // 4. Squads accounts, arguments and the payload
+  const N = want.index;
+  const idx = (): bigint => N as bigint; // every action that reaches an indexed instruction has an index
   let createKey: Address | null = null;
-  let indexCache: bigint | null = null;
-  const index = (): bigint => {
-    if (indexCache === null) indexCache = parseU64(prepared.transactionIndex, "transactionIndex");
-    return indexCache;
-  };
   const squads: CheckedSquadsInstruction[] = [];
   for (const f of found) {
     const ix = m.instructions[f.index]!;
     const i = f.index;
     const layout = SQUADS_ACCOUNTS[f.name];
     if (layout === undefined) return refuse("squadsInstructionNotAllowed", f.name, i);
-    const withRemaining = HAS_REMAINING_ACCOUNTS.includes(f.name);
-    if (withRemaining ? ix.accountIndexes.length < layout.length : ix.accountIndexes.length !== layout.length) {
-      refuse("wrongAccount", `${f.name} takes ${layout.length} accounts, found ${ix.accountIndexes.length}`, i);
+    const n = ix.accountIndexes.length;
+    let fixed = layout.length;
+    if (f.name === "config_transaction_execute") {
+      // rent payer and system program are optional and may be left off the end (allow-missing-optionals)
+      if (n < 4) refuse("wrongAccount", `config_transaction_execute takes at least 4 accounts, found ${n}`, i);
+      fixed = Math.min(n, layout.length);
+    } else if (HAS_REMAINING_ACCOUNTS.includes(f.name) ? n < fixed : n !== fixed) {
+      refuse("wrongAccount", `${f.name} takes ${fixed} accounts, found ${n}`, i);
     }
     const acc: Record<string, Address> = {};
-    layout.forEach((n, j) => {
-      const key = staticKeyAt(m, ix.accountIndexes[j] as number);
-      if (key === null) refuse("lookupTableNotAllowed", `${f.name} ${n} is loaded from a lookup table`, i);
-      acc[n] = key;
+    const at: Record<string, number> = {};
+    layout.slice(0, fixed).forEach((name, j) => {
+      const a = ix.accountIndexes[j] as number;
+      const key = staticKeyAt(m, a);
+      if (key === null) refuse("lookupTableNotAllowed", `${f.name} ${name} is loaded from a lookup table`, i);
+      acc[name] = key;
+      at[name] = a;
     });
-    const remainingIdx = ix.accountIndexes.slice(layout.length);
+    const remainingIdx = ix.accountIndexes.slice(fixed);
     for (const a of remainingIdx) if (isSignerIndex(m, a)) refuse("signerInRemainingAccounts", `${m.staticKeys[a]}`, i);
+    for (const name of WRITABLE_ACCOUNTS[f.name] ?? []) {
+      if (at[name] !== undefined && !isWritableIndex(m, at[name] as number)) refuse("wrongAccount", `${f.name} ${name} must be writable`, i);
+    }
     const decoded = decodeSquadsArgs(f.name, ix.data, i);
     const entry: CheckedSquadsInstruction = { index: i, name: f.name, accounts: acc, remaining: remainingIdx.map((a) => staticKeyAt(m, a)), decoded };
 
-    const is = (n: string, want: Address, code: "wrongMultisig" | "wrongPda" | "wrongMember" | "wrongAccount") => {
-      if (acc[n] !== want) refuse(code, `${f.name} ${n} is ${acc[n]}, derived ${want}`, i);
+    const is = (name: string, expected: Address, code: "wrongMultisig" | "wrongPda" | "wrongMember" | "wrongAccount") => {
+      if (acc[name] !== expected) refuse(code, `${f.name} ${name} is ${acc[name]}, derived ${expected}`, i);
     };
-    const member = (n: string) => is(n, K, "wrongMember");
+    const member = (name: string) => is(name, K, "wrongMember");
     const system = () => is("systemProgram", SYSTEM_PROGRAM_ID, "wrongAccount");
+    const vaultIs = (v: number) => {
+      if (v !== want.vaultIndex) refuse("wrongPda", `${f.name} acts for vault ${v}, shown ${String(want.vaultIndex)}`, i);
+    };
+    const innerSigners = (inner: VaultMessage, allowed: (s: Address) => boolean) => {
+      for (const s of inner.accountKeys.slice(0, inner.numSigners)) {
+        if (!allowed(s)) refuse("innerSignerNotVault", `${s} would have to sign the execute`, i);
+      }
+    };
 
-    if (f.name !== "multisig_create_v2") is("multisig", M, "wrongMultisig");
+    is("multisig", M, "wrongMultisig");
     switch (decoded.name) {
       case "multisig_create_v2": {
         is("programConfig", programConfigPda(), "wrongPda");
         createKey = acc["createKey"] as Address;
-        is("multisig", M, "wrongMultisig");
         is("multisig", multisigPda(createKey), "wrongPda");
         member("creator");
         system();
         if (!isSignerIndex(m, ix.accountIndexes[3] as number)) refuse("wrongAccount", "the create key does not sign", i);
-        if (decoded.args.configAuthority !== null) refuse("controlledMultisig", `config authority ${decoded.args.configAuthority}`, i);
+        // None and Some(Pubkey::default()) both make an autonomous multisig (multisig_create.rs:88)
+        const authority = decoded.args.configAuthority;
+        if (authority !== null && authority !== SYSTEM_PROGRAM_ID) refuse("controlledMultisig", `config authority ${authority}`, i);
+        payloadIs(decoded.args.payload, want, "the squadron's arguments", i);
         break;
       }
       case "vault_transaction_create":
       case "vault_transaction_create_from_buffer": {
-        const tx = transactionPda(M, index());
+        const tx = transactionPda(M, idx());
         is("transaction", tx, "wrongPda");
         member("creator");
         member("rentPayer");
         system();
+        vaultIs(decoded.args.vaultIndex);
+        let message: Uint8Array;
         if (decoded.name === "vault_transaction_create") {
-          const inner = decodeVaultMessage(decoded.args.transactionMessage, i);
-          const vault = vaultPda(M, decoded.args.vaultIndex);
-          const allowed = new Set<Address>([vault]);
-          for (let e = 0; e < decoded.args.ephemeralSigners; e++) allowed.add(ephemeralSignerPda(tx, e));
-          for (const s of inner.accountKeys.slice(0, inner.numSigners)) {
-            if (!allowed.has(s)) refuse("innerSignerNotVault", `${s} would have to sign the execute`, i);
-          }
-          entry.innerMessage = inner;
+          message = decoded.args.transactionMessage;
         } else {
           const msg = decoded.args.transactionMessage;
           if (msg.length !== 6 || msg.some((b) => b !== 0)) refuse("instructionDataMalformed", "a message from a buffer must be six zero bytes", i);
           member("bufferCreator");
-          if (findTransactionBufferIndex(M, K, acc["transactionBuffer"] as Address) === null) {
-            refuse("wrongPda", `${acc["transactionBuffer"]} is not a buffer of the connected key`, i);
-          }
+          if (!(options.transactionBuffer instanceof Uint8Array)) refuse("innerMessageMalformed", "a create from a buffer needs the buffer account the device read", i);
+          const buf = decodeTransactionBuffer(options.transactionBuffer);
+          if (buf.multisig !== M) refuse("wrongMultisig", `the buffer belongs to ${buf.multisig}`, i);
+          if (buf.creator !== K) refuse("wrongPda", `the buffer was created by ${buf.creator}`, i);
+          is("transactionBuffer", transactionBufferPda(M, K, buf.bufferIndex), "wrongPda");
+          vaultIs(buf.vaultIndex);
+          if (buf.buffer.length !== buf.finalBufferSize) refuse("innerMessageMalformed", `the buffer holds ${buf.buffer.length} of ${buf.finalBufferSize} bytes`, i);
+          if (hex(buf.finalBufferHash) !== want.hash) refuse("declarationMismatch", `the buffer is locked to ${hex(buf.finalBufferHash)}, the payload shown hashes to ${want.hash}`, i);
+          message = buf.buffer;
         }
+        payloadIs(message, want, "the vault message", i);
+        const inner = decodeVaultMessage(message, i);
+        const allowed = new Set<Address>([vaultPda(M, decoded.args.vaultIndex)]);
+        for (let e = 0; e < decoded.args.ephemeralSigners; e++) allowed.add(ephemeralSignerPda(tx, e));
+        innerSigners(inner, (s) => allowed.has(s));
+        entry.innerMessage = inner;
         break;
       }
       case "config_transaction_create":
-        is("transaction", transactionPda(M, index()), "wrongPda");
+        is("transaction", transactionPda(M, idx()), "wrongPda");
         member("creator");
         member("rentPayer");
         system();
+        payloadIs(decoded.args.payload, want, "the config actions", i);
         break;
       case "proposal_create":
-        if (decoded.args.transactionIndex !== index()) {
-          refuse("wrongTransactionIndex", `proposal for ${decoded.args.transactionIndex}, declared ${index()}`, i);
-        }
-        is("proposal", proposalPda(M, index()), "wrongPda");
+        if (decoded.args.transactionIndex !== idx()) refuse("wrongTransactionIndex", `proposal for ${decoded.args.transactionIndex}, shown ${idx()}`, i);
+        // a draft cannot be approved and needs proposal_activate, which no action uses
+        if (decoded.args.draft) refuse("squadsInstructionNotAllowed", "a draft proposal", i);
+        is("proposal", proposalPda(M, idx()), "wrongPda");
         member("creator");
         member("rentPayer");
         system();
@@ -367,44 +474,72 @@ function check(prepared: PreparedTx, connectedKey: Address, options: VerifyOptio
       case "proposal_reject":
       case "proposal_cancel_v2":
         member("member");
-        is("proposal", proposalPda(M, index()), "wrongPda");
+        is("proposal", proposalPda(M, idx()), "wrongPda");
         if (decoded.name === "proposal_cancel_v2") system();
         break;
       case "vault_transaction_execute":
-        is("proposal", proposalPda(M, index()), "wrongPda");
-        is("transaction", transactionPda(M, index()), "wrongPda");
+        is("proposal", proposalPda(M, idx()), "wrongPda");
+        is("transaction", transactionPda(M, idx()), "wrongPda");
         member("member");
         break;
       case "config_transaction_execute":
         member("member");
-        is("proposal", proposalPda(M, index()), "wrongPda");
-        is("transaction", transactionPda(M, index()), "wrongPda");
-        // optional accounts: absent ones carry the program id
-        if (acc["rentPayer"] !== SQUADS_PROGRAM_ID) member("rentPayer");
-        if (acc["systemProgram"] !== SQUADS_PROGRAM_ID) system();
+        is("proposal", proposalPda(M, idx()), "wrongPda");
+        is("transaction", transactionPda(M, idx()), "wrongPda");
+        // optional accounts: a present but absent one carries the program id
+        if (acc["rentPayer"] !== undefined && acc["rentPayer"] !== SQUADS_PROGRAM_ID) member("rentPayer");
+        if (acc["systemProgram"] !== undefined && acc["systemProgram"] !== SQUADS_PROGRAM_ID) system();
         break;
-      case "transaction_buffer_create": {
-        const a = decoded.args;
-        is("transactionBuffer", transactionBufferPda(M, K, a.bufferIndex), "wrongPda");
+      case "transaction_buffer_create":
+      case "transaction_buffer_extend": {
         member("creator");
-        member("rentPayer");
-        system();
-        if (a.finalBufferSize > MAX_BUFFER_SIZE || a.buffer.length > a.finalBufferSize) {
-          refuse("instructionDataMalformed", `buffer ${a.buffer.length} of ${a.finalBufferSize} bytes, limit ${MAX_BUFFER_SIZE}`, i);
-        }
-        break;
-      }
-      case "transaction_buffer_extend":
-      case "transaction_buffer_close":
-        member("creator");
-        if (findTransactionBufferIndex(M, K, acc["transactionBuffer"] as Address) === null) {
+        const chunk = decoded.args.buffer;
+        if (decoded.name === "transaction_buffer_create") {
+          const a = decoded.args;
+          is("transactionBuffer", transactionBufferPda(M, K, a.bufferIndex), "wrongPda");
+          member("rentPayer");
+          system();
+          vaultIs(a.vaultIndex);
+          if (a.finalBufferSize > MAX_BUFFER_SIZE || chunk.length > a.finalBufferSize) {
+            refuse("instructionDataMalformed", `buffer ${chunk.length} of ${a.finalBufferSize} bytes, limit ${MAX_BUFFER_SIZE}`, i);
+          }
+          if (hex(a.finalBufferHash) !== want.hash) refuse("declarationMismatch", `the buffer would be locked to ${hex(a.finalBufferHash)}, the payload shown hashes to ${want.hash}`, i);
+        } else if (findTransactionBufferIndex(M, K, acc["transactionBuffer"] as Address) === null) {
           refuse("wrongPda", `${acc["transactionBuffer"]} is not a buffer of the connected key`, i);
         }
+        // The checks run on the complete message, never on a chunk.
+        const full = options.vaultMessage;
+        if (!(full instanceof Uint8Array)) return refuse("innerMessageMalformed", "a buffer step needs the complete vault message the device built", i);
+        payloadIs(full, want, "the complete vault message", i);
+        if (decoded.name === "transaction_buffer_create") {
+          if (full.length !== decoded.args.finalBufferSize) refuse("instructionDataMalformed", `final size ${decoded.args.finalBufferSize}, the message has ${full.length} bytes`, i);
+          if (!equalBytes(full.subarray(0, chunk.length), chunk)) refuse("instructionDataMalformed", "the first chunk is not the start of the message", i);
+        } else if (chunk.length === 0 || !containsAt(full, chunk, 1)) {
+          refuse("instructionDataMalformed", "the chunk is not a later part of the message", i);
+        }
+        const inner = decodeVaultMessage(full, i);
+        // The ephemeral signer count is fixed only at the create from the buffer, which checks it exactly.
+        const vault = vaultPda(M, want.vaultIndex as number);
+        const tx = transactionPda(M, idx());
+        innerSigners(inner, (s) => s === vault || isEphemeralSigner(tx, s));
+        entry.innerMessage = inner;
         break;
+      }
+      case "transaction_buffer_close": {
+        member("creator");
+        if (!(options.transactionBuffer instanceof Uint8Array)) refuse("innerMessageMalformed", "closing a buffer needs the buffer account the device read", i);
+        const buf = decodeTransactionBuffer(options.transactionBuffer);
+        if (buf.multisig !== M) refuse("wrongMultisig", `the buffer belongs to ${buf.multisig}`, i);
+        if (buf.creator !== K) refuse("wrongPda", `the buffer was created by ${buf.creator}`, i);
+        is("transactionBuffer", transactionBufferPda(M, K, buf.bufferIndex), "wrongPda");
+        vaultIs(buf.vaultIndex);
+        if (hex(buf.finalBufferHash) !== want.hash) refuse("declarationMismatch", `the buffer is locked to ${hex(buf.finalBufferHash)}, shown ${want.hash}`, i);
+        break;
+      }
       case "vault_transaction_accounts_close":
       case "config_transaction_accounts_close":
-        is("proposal", proposalPda(M, index()), "wrongPda");
-        is("transaction", transactionPda(M, index()), "wrongPda");
+        is("proposal", proposalPda(M, idx()), "wrongPda");
+        is("transaction", transactionPda(M, idx()), "wrongPda");
         system();
         break;
     }
@@ -419,6 +554,12 @@ function check(prepared: PreparedTx, connectedKey: Address, options: VerifyOptio
   });
 
   // 5. compute budget
+  const declaredLimit = prepared.computeUnitLimit;
+  if (!Number.isInteger(declaredLimit) || declaredLimit < 0 || declaredLimit > MAX_COMPUTE_UNITS) {
+    refuse("computeBudgetMismatch", `declared limit ${String(declaredLimit)} is not 0 to ${MAX_COMPUTE_UNITS}`);
+  }
+  const declaredHeap = prepared.heapBytes ?? 0;
+  if (declaredHeap !== 0 && !validHeap(declaredHeap)) refuse("computeBudgetMismatch", `declared heap ${String(declaredHeap)} is not a valid heap frame`);
   const cb: CheckedTx["computeBudget"] = { priorityFeeLamports: "0" };
   const seenCb = new Set<number>();
   let price = 0n;
@@ -430,30 +571,37 @@ function check(prepared: PreparedTx, connectedKey: Address, options: VerifyOptio
     if (seenCb.has(tag)) refuse("computeBudgetMismatch", `compute budget instruction ${tag} appears twice`, i);
     seenCb.add(tag);
     const view = new DataView(d.buffer, d.byteOffset, d.byteLength);
-    if (tag === 1 && d.length === 5) cb.heapBytes = view.getUint32(1, true);
-    else if (tag === 2 && d.length === 5) cb.unitLimit = view.getUint32(1, true);
-    else if (tag === 3 && d.length === 9) {
+    if (tag === 1 && d.length === 5) {
+      cb.heapBytes = view.getUint32(1, true);
+      if (!validHeap(cb.heapBytes)) refuse("computeBudgetMismatch", `heap frame of ${cb.heapBytes} bytes`, i);
+    } else if (tag === 2 && d.length === 5) {
+      cb.unitLimit = view.getUint32(1, true);
+      if (cb.unitLimit === 0 || cb.unitLimit > MAX_COMPUTE_UNITS) refuse("computeBudgetMismatch", `compute unit limit ${cb.unitLimit}`, i);
+    } else if (tag === 3 && d.length === 9) {
       price = view.getBigUint64(1, true);
       cb.unitPriceMicroLamports = price.toString();
-    } else if (tag === 4 && d.length === 5) cb.loadedAccountsDataSizeLimit = view.getUint32(1, true);
-    else refuse("computeBudgetMismatch", `compute budget instruction ${tag} of ${d.length} bytes`, i);
+    } else if (tag === 4 && d.length === 5) {
+      cb.loadedAccountsDataSizeLimit = view.getUint32(1, true);
+      if (cb.loadedAccountsDataSizeLimit === 0) refuse("computeBudgetMismatch", "a loaded accounts data size limit of 0 fails every transaction", i);
+    } else refuse("computeBudgetMismatch", `compute budget instruction ${tag} of ${d.length} bytes`, i);
   }
-  const declaredLimit = prepared.computeUnitLimit;
   if (declaredLimit > 0 ? cb.unitLimit !== declaredLimit : cb.unitLimit !== undefined) {
     refuse("computeBudgetMismatch", `limit ${String(cb.unitLimit)}, declared ${declaredLimit}`);
   }
-  const declaredHeap = prepared.heapBytes ?? 0;
   if (declaredHeap > 0 ? cb.heapBytes !== declaredHeap : cb.heapBytes !== undefined) {
     refuse("computeBudgetMismatch", `heap ${String(cb.heapBytes)}, declared ${declaredHeap}`);
   }
+  // Without a limit instruction the runtime allows 200,000 units per instruction and, with
+  // reserve_minimal_cus_for_builtin_instructions, 3,000 per compute budget instruction.
   const nonBudget = m.instructions.length - budget.length;
-  const units = BigInt(cb.unitLimit ?? Math.min(1_400_000, 200_000 * nonBudget));
+  const units = BigInt(cb.unitLimit ?? Math.min(MAX_COMPUTE_UNITS, 200_000 * nonBudget + 3_000 * budget.length));
   const fee = (price * units + 999_999n) / 1_000_000n;
   cb.priorityFeeLamports = fee.toString();
   const maxFee = options.maxPriorityFeeLamports ?? DEFAULT_MAX_PRIORITY_FEE_LAMPORTS;
   if (fee > maxFee) refuse("priorityFeeTooHigh", `${fee} lamports, ceiling ${maxFee}`);
 
   return {
+    action,
     purpose,
     bytes: parsed.bytes,
     size: parsed.bytes.length,
@@ -467,21 +615,36 @@ function check(prepared: PreparedTx, connectedKey: Address, options: VerifyOptio
   };
 }
 
+/** Whether `part` occurs in `whole` at an offset of at least `from`. */
+function containsAt(whole: Uint8Array, part: Uint8Array, from: number): boolean {
+  outer: for (let o = from; o + part.length <= whole.length; o++) {
+    for (let j = 0; j < part.length; j++) if (whole[o + j] !== part[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+function isEphemeralSigner(transaction: Address, s: Address): boolean {
+  for (let e = 0; e < 256; e++) if (ephemeralSignerPda(transaction, e) === s) return true;
+  return false;
+}
+
 /**
- * Applies the section 3.3 rule to a prepared transaction for the key that is about to sign it.
- * Never throws: the answer is the checked transaction or one typed refusal.
+ * Applies the section 3.3 rule to a prepared transaction for the key that is about to sign it, bound to
+ * `intent`, what the person was shown. Never throws: the answer is the checked transaction or one
+ * typed refusal.
  */
-export function verifyPrepared(prepared: PreparedTx, connectedKey: Address, options: VerifyOptions = {}): TxCheckResult {
+export function verifyPrepared(prepared: PreparedTx, connectedKey: Address, intent: SignIntent, options: VerifyOptions = {}): TxCheckResult {
   try {
-    return { ok: true, tx: check(prepared, connectedKey, options) };
+    return { ok: true, tx: check(prepared, connectedKey, intent, options ?? {}) };
   } catch (e) {
     return { ok: false, refusal: toRefusal(e) };
   }
 }
 
 /** As `verifyPrepared`, but throws `TxRefusedError` on a refusal. */
-export function assertPrepared(prepared: PreparedTx, connectedKey: Address, options: VerifyOptions = {}): CheckedTx {
-  const r = verifyPrepared(prepared, connectedKey, options);
+export function assertPrepared(prepared: PreparedTx, connectedKey: Address, intent: SignIntent, options: VerifyOptions = {}): CheckedTx {
+  const r = verifyPrepared(prepared, connectedKey, intent, options);
   if (!r.ok) refuse(r.refusal.code, r.refusal.detail, r.refusal.instruction);
   return r.tx;
 }
