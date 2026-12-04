@@ -1,0 +1,13 @@
+{
+  "command": [
+    "node",
+    "scripts/guards/all",
+    "--task",
+    "MKT-02"
+  ],
+  "exit": 1,
+  "sha256": "1395af3950a55ac438ac77d209d7f3201faaa551b7f043327ef7ff081dca08cb",
+  "duration": 0.77,
+  "counts": [],
+  "log": "packages/market/src/cmc/evidence/guards.log"
+}

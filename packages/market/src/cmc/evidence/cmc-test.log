@@ -1,0 +1,34 @@
+✔ event tier: exact prices, mint identities, global metrics and optional endpoints (30.969431ms)
+✔ reduced tier: exact prices, mint identities, global metrics and optional endpoints (3.147445ms)
+✔ 403 retains last successful quote with original observation and stale mark, then recovers (2.741463ms)
+✔ each endpoint retains its own good response on 403, exposing stale through Reading (5.682276ms)
+✔ stale mapping propagates even when quote refresh succeeds (1.749787ms)
+✔ cold permission failure is explicit and errors never echo credentials or bodies (1.41108ms)
+✔ cache is isolated by query; failure for another mint never reuses a SOL response (1.476802ms)
+✔ last good response survives 429 (0.841341ms)
+✔ last good response survives 500 (0.720182ms)
+✔ last good response survives timeout (0.910229ms)
+✔ invalid JSON, malformed money, API-level errors and missing data cannot overwrite cache (3.558405ms)
+✔ unavailable sentiment does not remove global metrics (0.652447ms)
+✔ missing, reduced and expired gates never enable an unmeasured request (0.560774ms)
+✔ gate expiry reuses previous response marked stale, without making a call (0.716225ms)
+✔ aged, missing and future source quote times are stale (0.834429ms)
+✔ unknown and ambiguous mints never resolve by symbol (1.301868ms)
+✔ known pairs work without discovery; unrelated pools never appear (0.930521ms)
+✔ unsupported history and invalid addresses make no calls (0.428928ms)
+✔ returned values and observer callbacks cannot mutate cache (0.953245ms)
+✔ wire parsing preserves digits, expands notation, and rejects malformed numeric input (0.394765ms)
+✔ keyed check driver replays all enabled methods offline (3.178022ms)
+✔ V1 and V3 ID quote wire forms remain gated independently (1.108678ms)
+✔ mint map traverses pages before declaring an address absent (13.107455ms)
+✔ alternate-chain contract metadata resolves only with an exact Solana match (1.221854ms)
+✔ global, sentiment and pool metadata use provider observation age (1.547993ms)
+✔ invalid gate duplication, status, timing and key fail before any calls (0.493478ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 226.23669

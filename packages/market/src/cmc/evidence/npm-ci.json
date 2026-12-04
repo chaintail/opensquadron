@@ -1,0 +1,7 @@
+{
+  "command": "npm ci",
+  "exit": 0,
+  "sha256": "c2a1f67047cb6197ed3fd5e92ecaf473e0d3e73adcb215f78651db0f12e63d47",
+  "duration": 10.1,
+  "log": "packages/market/src/cmc/evidence/npm-ci.log"
+}

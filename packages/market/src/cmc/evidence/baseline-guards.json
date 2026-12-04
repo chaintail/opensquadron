@@ -1,0 +1,15 @@
+{
+  "command": [
+    "node",
+    "scripts/guards/all",
+    "--task",
+    "MKT-02",
+    "--head",
+    "HEAD"
+  ],
+  "exit": 1,
+  "sha256": "7e9a86fdeb09e98cccc06218e8cbfa3248de7a0ebb299dde79010cb190e0b9f8",
+  "duration": 2.96,
+  "counts": [],
+  "log": "packages/market/src/cmc/evidence/baseline-guards.log"
+}

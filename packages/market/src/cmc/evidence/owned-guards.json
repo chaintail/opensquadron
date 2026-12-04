@@ -1,0 +1,16 @@
+{
+  "command": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "import { context, options } from \"./scripts/guards/context.mjs\"; import { ownership, frozen } from \"./scripts/guards/policy.mjs\"; import { boundaries } from \"./scripts/guards/boundaries.mjs\"; import { textGate, secrets } from \"./scripts/guards/content.mjs\"; const ctx = context(options([\"--task\", \"MKT-02\"])); const errors = [...ownership(ctx), ...frozen(ctx), ...boundaries(ctx), ...secrets(ctx), ...textGate({ ...ctx, files: ctx.files.filter(p => p.startsWith(\"packages/market/src/cmc/\")) })]; for (const error of errors) console.error(error); console.log(`${errors.length ? \"FAIL\" : \"PASS\"} checks=5 errors=${errors.length} textScope=packages/market/src/cmc`); process.exitCode = errors.length ? 1 : 0;"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "d1dd7fc5bb2d02500594bd361b7bac28132acc08023586abbdfd982064561167",
+  "duration_seconds": 0.605,
+  "log": "packages/market/src/cmc/evidence/owned-guards.log",
+  "recorded_at": "2026-12-04T14:51:52.515132+00:00"
+}

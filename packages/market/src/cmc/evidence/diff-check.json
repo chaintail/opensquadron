@@ -1,0 +1,17 @@
+{
+  "command": [
+    "git",
+    "diff",
+    "--check",
+    "--",
+    "packages/market/src/cmc"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "duration_seconds": 0.003,
+  "log": "packages/market/src/cmc/evidence/diff-check.log",
+  "recorded_at": "2026-12-04T14:51:52.952310+00:00"
+}

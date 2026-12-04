@@ -1,0 +1,34 @@
+{
+  "gate": "G-M1",
+  "tier": "reduced",
+  "endpoints": [
+    {
+      "path": "/v1/cryptocurrency/map",
+      "status": 200
+    },
+    {
+      "path": "/v2/cryptocurrency/info",
+      "status": 403
+    },
+    {
+      "path": "/v2/cryptocurrency/quotes/latest",
+      "status": 200
+    },
+    {
+      "path": "/v1/global-metrics/quotes/latest",
+      "status": 200
+    },
+    {
+      "path": "/v3/fear-and-greed/latest",
+      "status": 403
+    },
+    {
+      "path": "/v4/dex/spot-pairs/latest",
+      "status": 403
+    },
+    {
+      "path": "/v4/dex/pairs/quotes/latest",
+      "status": 403
+    }
+  ]
+}
