@@ -1,0 +1,62 @@
+{
+  "status": "PASS",
+  "checks": {
+    "acceptance": {
+      "receipt": "apps/server/src/mcp-host/auth/evidence/acceptance.json",
+      "sha256": "16dff5ba0f632d7a32e0e442ed4033ad2c2d5a2c1cde9010a6470acb6c66f280",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "apps/server/src/mcp-host/auth/auth.test.ts"
+      ],
+      "counts": {
+        "tests": 15,
+        "pass": 15,
+        "fail": 0,
+        "skipped": 0
+      }
+    },
+    "server-test": {
+      "receipt": "apps/server/src/mcp-host/auth/evidence/server-test.json",
+      "sha256": "f018eddae83239ed6f25ff47829c4adb3700c3d189324b5bfc96e28ff7d928d8",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/server",
+        "test"
+      ],
+      "counts": {
+        "tests": 118,
+        "pass": 118,
+        "fail": 0,
+        "skipped": 0
+      }
+    },
+    "typecheck": {
+      "receipt": "apps/server/src/mcp-host/auth/evidence/typecheck.json",
+      "sha256": "bba972eb9c703f30cbec827a1d6aaf557ea7f3aeda1961237dfa06f1ad394c4f",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "counts": {}
+    },
+    "guards": {
+      "receipt": "apps/server/src/mcp-host/auth/evidence/guards.json",
+      "sha256": "1df5cc31a128b2bce91480c99b75826cbeecfd438e96fbda1c8afb799bd86731",
+      "command": [
+        "scripts/guards/all",
+        "--base",
+        "HEAD",
+        "--task",
+        "MCP-02"
+      ],
+      "counts": {}
+    }
+  },
+  "errors": [],
+  "base_head": "7b14018",
+  "scope": "apps/server/src/mcp-host/auth/**"
+}

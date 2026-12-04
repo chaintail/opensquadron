@@ -1,0 +1,24 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exit_code": 0,
+  "counts": {},
+  "log": "/tmp/MCP-02-typecheck-umub2ora.log",
+  "log_sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+  "source_sha256": {
+    "NEXT-SESSION.md": "eeec5ad27002b6f5be0ba0124c4d0d7a5713e35c37cac0e4c3bc5e1e63419f25",
+    "README.md": "08a9727412a6b490eb679c931d2faf084d5136e5fefb686c69018dc6e78f10cb",
+    "access.ts": "110b44c7017c85a3c7ced4b6fc1a1d5e964fd74623d30db20ee10bcb1cd3f0ec",
+    "auth.test.ts": "35f3f86ccdf7bf836c2c1d924c9570aaaaa7e8a4ee92d344918d3e8e6b73f6d5",
+    "confirm.ts": "dead4503392f8ca8949ca54d4723b611e96737814b46d5ea2641b7e9337facc4",
+    "index.ts": "1801aba44e0871b78d9d9529710bdcf7e46f5a82f6b4a3c47c867e38ead96a5c",
+    "login.js": "e55c300fdf6dd410a91e57aa4b9ec8a52b998234001ef2c26c044a30e2d94e21",
+    "page.ts": "e9d6aef9317ed6a05a04fa31f1376b79f11c1ce08de51dbc64cb134a5513931b",
+    "store.ts": "e80a4aac29962af7e5f279b31ec323f24a143379795929eee19b4a167c6474c6",
+    "verify.py": "7e260d36ade4d2d6e864c9e3080ac3cb7152abf204f717b16615191f6d6f6d6c"
+  },
+  "duration_seconds": 24.22
+}

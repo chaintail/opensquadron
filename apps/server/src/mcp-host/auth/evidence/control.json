@@ -1,0 +1,29 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-name-pattern=SIWS",
+    "apps/server/src/core/core.test.ts"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 18,
+    "pass": 18,
+    "fail": 0,
+    "skipped": 0
+  },
+  "log": "/tmp/MCP-02-control-pqvefy9u.log",
+  "log_sha256": "e5e1479bd4858f5702d2c8a932796232cc69cabc7932d084f3fe02be52817986",
+  "source_sha256": {
+    "access.ts": "110b44c7017c85a3c7ced4b6fc1a1d5e964fd74623d30db20ee10bcb1cd3f0ec",
+    "auth.test.ts": "1d8c0372610d76b11d5d898e5e47c4a7becfbe57fb7743ab8b980d565368eb41",
+    "confirm.ts": "dead4503392f8ca8949ca54d4723b611e96737814b46d5ea2641b7e9337facc4",
+    "index.ts": "212e5a18c8d34ee9d55f4a515d76dd6cf499d0e4d7b74633d60a74412038f9d8",
+    "login.js": "337cb17100c3b2ada012fdbd52c6c88c309ff824bb058f2def11cdc6c4c5461d",
+    "page.ts": "e9d6aef9317ed6a05a04fa31f1376b79f11c1ce08de51dbc64cb134a5513931b",
+    "store.ts": "e80a4aac29962af7e5f279b31ec323f24a143379795929eee19b4a167c6474c6",
+    "verify.py": "7e260d36ade4d2d6e864c9e3080ac3cb7152abf204f717b16615191f6d6f6d6c"
+  },
+  "duration_seconds": 0.91
+}
