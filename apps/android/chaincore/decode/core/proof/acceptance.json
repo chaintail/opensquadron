@@ -1,0 +1,71 @@
+{
+  "app": "OK",
+  "chaincore": "463/463",
+  "command": [
+    "ops/run-box/android-gate.sh",
+    "/home/claude/code/opensquadron-wt/A-05",
+    "A-05"
+  ],
+  "driverLog": "apps/android/chaincore/decode/core/proof/gate-driver.log",
+  "driverSha256": "5a050a5d4ab8d410d86bf67132dd73a982a451355f045f0c98ce652a6efd0ec3",
+  "durationSeconds": 80.41,
+  "exitCode": 0,
+  "gateLine": "ANDROID-GATE PASS chaincore=463/463 app=OK duration=79 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-A-05-20261204-134025.log",
+  "inputs": {
+    "apps/android/chaincore/accounts/src/main/kotlin/opensquadron/chaincore/accounts/StoredAccounts.kt": "37b4310e08d13e2433d25c89049e9e3d83831bb129c2dff6fa36ecec93977fe8",
+    "apps/android/chaincore/build.gradle.kts": "4755bc252dee7cd36ddb24144ae35e378a3b710701081b07153ce89485c70219",
+    "apps/android/chaincore/decode/core/LICENSE.public-v4-client": "d1597c981ab16d797c85df3a379685ec97fc268e6e7c99a0532f9046d68b8f36",
+    "apps/android/chaincore/decode/core/check.py": "fc5a7a67a3ba5a51b03cc8b947881b43f03e93cc36f3ddb367b77d238dcdb885",
+    "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/Builtins.kt": "fc74d07d64183be61958d4c1942d93561631d22822d239e7e6cc547f1c85d81d",
+    "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/Bytes.kt": "26d2694e723d143adf0ccee1f5bc65e22b13610563233e89bd7cd9cd059ec648",
+    "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/DecoderRegistry.kt": "f89945b4223dbe61082ae6c50a638ce860b596cd7a46e1a2fafe63a855f71225",
+    "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/JupiterRequests.kt": "0a57629e820d02a5c4a604cb510733c0bb3de1da10a92469fb0f7da521f9c396",
+    "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/StoredMessages.kt": "352d05062fb0bd8af5473245c96b6237d13c4ed3abb27034dd5c0f630b1fafea",
+    "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/WordingRenderer.kt": "d2eeef432e278fad4275eee0e4dbdd5e9e557ff072858ad68961bb5745261b07",
+    "apps/android/chaincore/decode/core/src/main/resources/opensquadron/decode/wording.json": "a13db6395392dfc9339973cafdc27d71db253545b5cb2513194dc326016195b6",
+    "apps/android/chaincore/decode/core/src/test/kotlin/opensquadron/chaincore/decode/core/DecoderVectorsTest.kt": "2c40dbfe03ea77fdc9b5ea4b37a8758ec2ea67921f0f7d3b03d971eef92df8e7",
+    "apps/android/chaincore/decode/core/src/test/kotlin/opensquadron/chaincore/decode/core/StoredMessagesTest.kt": "0224f0ff18e4e1bc99f76887bdb8a269e1d925941935ba6252d2be040b1f0010",
+    "apps/android/chaincore/decode/core/src/test/kotlin/opensquadron/chaincore/decode/core/WordingRendererTest.kt": "f6954acbf4204af32503a8cfde396dfc285e9a95b61d4a55f10cdb0053f11d28",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/GeneratedModels.kt": "8e99164871f0e4f379a71796a4134a645183d9dcaa9749758079149a9d810b88",
+    "apps/android/chaincore/rpc/src/main/kotlin/opensquadron/chaincore/rpc/Pda.kt": "540ccb14111245cbc7d162fb110398c4c6d989b497adb5fc765ea019ac99189f",
+    "apps/android/chaincore/tx/wire/src/main/kotlin/opensquadron/chaincore/tx/wire/WireTypes.kt": "fc27569e6658225492237989c5463bc355568fe30406bc3d683fbedaf06a2d9b",
+    "ops/run-box/android-gate-remote.sh": "d56fa53377fc35efac98a9ce33cc2cf51412d30af98b6a31e294ccade8fa62c4",
+    "ops/run-box/android-gate.sh": "39e6b9d59b4bf61416518619b1c29d3996aeb6525e25da42a36d1e52756bb974",
+    "packages/contracts/fixtures/core/proposals.json": "33783cd0d2f36e8d3d97bee60d0cf96b85ed5a058ba9d3dd22e6c7249fe16bf7",
+    "packages/decode/src/words/wording.json": "a13db6395392dfc9339973cafdc27d71db253545b5cb2513194dc326016195b6",
+    "packages/decode/src/words/words.test.ts.snapshot": "c497a7cc691749eacd863c0e145506099d8154a23c08ae4d1b196fe0dd3f8fba",
+    "packages/vectors/out/decode-core/ata.json": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
+    "packages/vectors/out/decode-core/compute-budget.json": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9",
+    "packages/vectors/out/decode-core/manifest.json": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5",
+    "packages/vectors/out/decode-core/memo.json": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b",
+    "packages/vectors/out/decode-core/system.json": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc",
+    "packages/vectors/out/decode-core/token-2022.json": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa",
+    "packages/vectors/out/decode-core/token.json": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25",
+    "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8",
+    "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
+    "packages/vectors/out/squads/message.json": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7"
+  },
+  "log": "/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-A-05-20261204-134025.log",
+  "logSha256": "366be7e26672b4d473e76ac227f624c4468ac448169ff4b581377d6479a48ba7",
+  "status": "PASS",
+  "suites": {
+    "DecoderVectorsTest": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 216
+    },
+    "StoredMessagesTest": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 14
+    },
+    "WordingRendererTest": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 5
+    }
+  }
+}
