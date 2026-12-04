@@ -96,6 +96,11 @@ kotlin {
     }
 }
 
+// data/fixture carries its own standalone JVM build (A-23a): its tests and Gradle scripts are not app code.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    exclude("opensquadron/data/fixture/src/**", "opensquadron/data/fixture/build/**", "**/*.kts")
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -106,6 +111,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.navigation.compose)
+    // chaincore (contract model, decoders, transaction builders) through the composite build.
+    implementation("opensquadron:chaincore:0.1.0")
 }
 
 // ---------------------------------------------------------------------------------------------
