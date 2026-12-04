@@ -87,7 +87,7 @@ class VectorLoaderTest {
 
     @Test
     fun rejectsUnsupportedFormatsAndMissingOrEmptyCases() {
-        for (name, body) in mapOf(
+        for ((name, body) in mapOf(
             "format" to """{"format":"vectors-v2","cases":[{}]}""",
             "missing" to """{"format":"vectors-v1"}""",
             "empty" to """{"format":"vectors-v1","cases":[]}""",

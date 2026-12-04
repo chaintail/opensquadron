@@ -262,7 +262,9 @@ androidComponents {
             panelFiles.from(fileTree(sourceRoot.dir("panel")) { include("*/Panel.kt") })
             panelIds.set(panelIdSchema)
         }
-        variant.sources.kotlin?.addGeneratedSourceDirectory(registry, GenerateShellRegistry::outputDir)
+        // Through the java source set: the Kotlin plugin compiles .kt files found there, while a
+        // directory added through `sources.kotlin` is not passed to compile<Variant>Kotlin.
+        variant.sources.java?.addGeneratedSourceDirectory(registry, GenerateShellRegistry::outputDir)
 
         val fonts = tasks.register<TokenFonts>(variant.taskName("copy", "TokenFonts")) {
             tokensKt.set(tokensOut.file("Tokens.kt"))

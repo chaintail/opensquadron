@@ -1,6 +1,6 @@
 # OpenSquadron for Android
 
-Kotlin and Compose approver app, Seeker first. Gradle builds run in CI only.
+Kotlin and Compose approver app, Seeker first. Gradle builds run in CI and in the run-box gate, never on do-box.
 
 - `app/`: the Compose app (shell, `ui/kit`, `wallet`, `auth`, `data`, `feature/<screen>`, `panel/<panel>`, `push`).
 - `chaincore/`: plain Kotlin JVM build (rpc, accounts, tx, decode, model), included by the app as a composite build when its folder exists. Its vector tests run without the Android toolchain.
@@ -16,6 +16,36 @@ node apps/android/gradle/ci/check-apk.mjs --release apps/android/app/build/outpu
 ```
 
 `$FORBID` is the list of names no APK may carry; the workflow sets it. The Gradle version is the one in `gradle/wrapper/gradle-wrapper.properties`. Library versions live in `gradle/libs.versions.toml`.
+
+### Gate on run-box
+
+Gradle never runs on do-box. From do-box, `ops/run-box/android-gate.sh` builds any worktree on run-box without GitHub:
+
+```
+ops/run-box/android-gate.sh <worktree> <name>
+# ANDROID-GATE PASS chaincore=31/31 app=OK duration=52 log=~/claudes-world/tmp/opensquadron-ci/android-gate-<name>-<ts>.log
+```
+
+It copies `apps/android` and what the build reads (table below, plus `packages/vectors/out` and `packages/decode/src/words`) to `run-box:~/opensquadron-ci/<name>/src`, then under the box-wide gate lock runs, from that copy:
+
+```
+gradle --no-daemon --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g \
+  -Pkotlin.compiler.execution.strategy=in-process -Pandroid.useAndroidX=true \
+  -p apps/android/chaincore check
+gradle <same flags> -p apps/android :app:assembleDebug
+```
+
+`chaincore=<passed>/<total>` counts the JUnit results of the first step; `app=OK` means `app-debug.apk` was written. The full log is copied back next to a `.result` file holding the same line; on a failure `<log>.first-error` holds the lines around the first error. A cold run (empty Gradle cache) took about four minutes, a warm one under one minute. See `ops/run-box/README.md` for where the toolchain comes from.
+
+Versions that built on 2026-12-04:
+
+| Tool | Version |
+|---|---|
+| JDK | Temurin 21.0.12.1+1 (chaincore and app bytecode target 17, as in CI) |
+| Gradle | 8.14.5 (distribution and sha256 from `gradle/wrapper/gradle-wrapper.properties`), for both builds |
+| Android Gradle plugin | 8.13.2 |
+| Kotlin | 2.1.21 |
+| compile and target SDK | 35 (`platforms;android-35` revision 2), build-tools 35.0.0, min SDK 26 |
 
 ## What the build reads from the rest of the repository
 
