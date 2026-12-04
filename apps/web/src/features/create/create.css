@@ -1,0 +1,529 @@
+/*
+ * S04 Create squadron. Only token roles: colours, spacing, radii, type and motion come from the
+ * variables the token generator writes (see src/app/tokens.ts) and from the kit's type classes.
+ * Geometry that is not a role is a ratio or zero. Classes start with s04- so nothing collides with
+ * the shell or the kit.
+ */
+@import "@opensquadron/ui-tokens/tokens.css";
+
+.s04 {
+  --s04-dock: calc(var(--layout-control-height) + var(--spacing-4) * 2);
+  max-width: var(--layout-content-max);
+  margin: 0 auto;
+  padding-bottom: calc(var(--s04-dock) + var(--spacing-5) + env(safe-area-inset-bottom, 0px));
+}
+.s04--result {
+  max-width: var(--layout-reading-max);
+  padding-bottom: var(--spacing-5);
+}
+
+/* ---------- head ---------- */
+.s04-head {
+  display: flex;
+  align-items: center;
+  margin: 0 0 var(--spacing-3);
+}
+.s04-title {
+  margin: 0;
+}
+
+/* ---------- notes: error, stale ---------- */
+.s04-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+  margin: 0 0 var(--spacing-4);
+  padding: var(--spacing-3) var(--spacing-4);
+  background: var(--color-surface-sunken);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+}
+.s04-note p {
+  margin: 0;
+}
+.s04-note .os-t-caption {
+  color: var(--color-text-secondary);
+}
+.s04-note--stop {
+  background: var(--color-verdict-stop-wash);
+  border-color: var(--color-verdict-stop);
+}
+.s04-note--review {
+  background: var(--color-verdict-review-wash);
+  border-color: var(--color-verdict-review);
+}
+
+/* ---------- columns: 58% form, 42% preview ---------- */
+.s04-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-6);
+}
+@media (min-width: 900px) {
+  .s04 {
+    padding-bottom: 0;
+  }
+  .s04-cols {
+    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+    align-items: start;
+  }
+  .s04-preview {
+    position: sticky;
+    top: var(--spacing-5);
+  }
+}
+.s04-form,
+.s04-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-5);
+  padding: var(--spacing-4);
+}
+.s04-preview {
+  gap: var(--spacing-3);
+}
+.s04-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+/* ---------- fields ---------- */
+.s04-field {
+  min-width: 0;
+}
+.s04-label {
+  display: block;
+  margin-bottom: var(--spacing-1);
+  color: var(--color-text-secondary);
+}
+.s04-msg {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-verdict-stop);
+}
+.s04-box {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 100%;
+  min-height: var(--layout-control-height);
+  padding: var(--spacing-2) var(--spacing-3);
+  background: var(--color-surface-base);
+  border: var(--stroke-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+}
+.s04-box--grow {
+  flex: 1;
+  min-width: 0;
+}
+.s04-box:has(:focus-visible) {
+  border-color: var(--color-focus);
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: calc(var(--stroke-focus-offset) * -1);
+}
+.s04-box.has-error,
+.s04-box.has-error:has(:focus-visible) {
+  border-color: var(--color-verdict-stop);
+  outline-color: var(--color-verdict-stop);
+}
+.s04-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--color-text-primary);
+  text-overflow: ellipsis;
+}
+/* Inputs read at the heading size, 16 px: a phone does not zoom into a smaller field. Change request: an input role. */
+.s04 .s04-input {
+  font-size: var(--type-heading-size);
+}
+.s04-address {
+  resize: none;
+  overflow: hidden;
+  min-height: var(--layout-icon);
+  padding: var(--spacing-1) 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.s04-input::placeholder {
+  color: var(--color-text-muted);
+}
+.s04-sub {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- members ---------- */
+.s04-members {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+.s04-member {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--spacing-2);
+  min-height: calc(var(--layout-touch-target) + var(--spacing-5));
+  padding: var(--spacing-3);
+}
+.s04-member + .s04-member {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s04-member__who {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.s04-member__who > .os-t-label {
+  flex: none;
+}
+.s04-member__key {
+  color: var(--color-text-secondary);
+}
+.s04-member .s04-msg {
+  margin: 0;
+}
+.s04-perms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+.s04-perm {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--layout-touch-target);
+  margin: 0;
+  padding: 0 var(--spacing-3);
+  border: var(--stroke-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--motion-fast) var(--motion-ease-out);
+}
+.s04-perm:active {
+  transform: scale(var(--motion-press-scale));
+}
+.s04-perm[aria-pressed="true"] {
+  background: var(--color-text-primary);
+  border-color: var(--color-text-primary);
+  color: var(--color-text-inverse);
+}
+.s04-perm:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+@media (min-width: 900px) {
+  .s04-member {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-4);
+  }
+  .s04-member__who {
+    flex: 1 1 0;
+  }
+  .s04-member .s04-msg {
+    flex-basis: 100%;
+  }
+  .s04-member {
+    flex-wrap: wrap;
+  }
+  .s04-perms {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  .s04-perm {
+    flex: none;
+  }
+}
+.s04-add {
+  align-self: flex-start;
+}
+.s04-ico {
+  width: var(--layout-icon);
+  height: var(--layout-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+/* ---------- stepper ---------- */
+.s04-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+.s04-step {
+  box-sizing: border-box;
+  width: var(--layout-touch-target);
+  height: var(--layout-touch-target);
+  border: var(--stroke-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+}
+.s04-step:disabled {
+  opacity: 0.4;
+}
+.s04-stepper__value {
+  min-width: calc(var(--layout-touch-target) * 2);
+  text-align: center;
+  color: var(--color-text-primary);
+}
+.s04-sentence {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- segmented ---------- */
+.s04-seg {
+  display: flex;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1);
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-md);
+}
+.s04-seg__item {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--layout-touch-target);
+  margin: 0;
+  padding: 0 var(--spacing-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.s04-seg__item[aria-checked="true"] {
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  box-shadow: var(--elevation-card);
+}
+.s04-seg__item:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+
+/* ---------- a line of consequence, and the verdict marks ---------- */
+.s04-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.s04-mark {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--layout-icon);
+  height: var(--layout-icon);
+  background: var(--color-verdict-pass);
+  border-radius: var(--radius-pill);
+}
+.s04-mark--review {
+  background: var(--color-verdict-review);
+  border-radius: var(--radius-sm);
+}
+.s04-mark--stop {
+  background: var(--color-verdict-stop);
+  border-radius: var(--radius-sm);
+  transform: rotate(45deg) scale(0.72);
+}
+.s04-line .s04-mark {
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+  margin-top: var(--spacing-1);
+}
+
+/* ---------- the creation fee: one line at 1280, two at 390 ---------- */
+.s04-fee {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--spacing-3);
+  row-gap: var(--spacing-1);
+  min-height: var(--layout-touch-target);
+}
+.s04-fee__value {
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+.s04-fee__source {
+  flex-basis: 100%;
+  color: var(--color-text-secondary);
+}
+@media (min-width: 900px) {
+  .s04-fee__source {
+    flex-basis: auto;
+  }
+}
+
+/* ---------- health preview ---------- */
+.s04-previewtitle {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.s04-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: var(--spacing-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-verdict-pass-wash);
+  color: var(--color-text-primary);
+}
+.s04-summary--review {
+  background: var(--color-verdict-review-wash);
+}
+.s04-summary--stop {
+  background: var(--color-verdict-stop-wash);
+}
+.s04-checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.s04-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-3);
+  min-height: calc(var(--layout-touch-target) + var(--spacing-5));
+  padding: var(--spacing-3) 0;
+}
+.s04-check + .s04-check {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s04-check__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.s04-check__evidence {
+  color: var(--color-text-secondary);
+}
+.s04-check__tag {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- skeleton ---------- */
+.s04-skel {
+  display: inline-block;
+  width: 6ch;
+  height: 1em;
+  vertical-align: middle;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-inset);
+}
+.s04-skel--wide {
+  width: 10ch;
+}
+
+/* ---------- actions: bottom of the card on desktop, a dock on phones ---------- */
+.s04-actions {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 20;
+  box-sizing: border-box;
+  padding: var(--spacing-4) var(--layout-gutter) calc(var(--spacing-4) + env(safe-area-inset-bottom, 0px));
+  background: var(--color-surface-overlay);
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+  box-shadow: var(--elevation-lift);
+}
+@media (min-width: 900px) {
+  .s04-actions {
+    position: static;
+    padding: 0;
+    background: none;
+    border-top: 0;
+    box-shadow: none;
+  }
+}
+.s04-stop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+}
+.s04-keyline {
+  margin: 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- sign sheet ---------- */
+.s04-status {
+  padding: var(--spacing-3) 0;
+  color: var(--color-text-secondary);
+}
+.s04-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--spacing-2) var(--spacing-4);
+  margin: 0 0 var(--spacing-4);
+}
+.s04-kv dt {
+  color: var(--color-text-secondary);
+}
+.s04-kv dd {
+  margin: 0;
+  text-align: end;
+  color: var(--color-text-primary);
+}
+.s04-failed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+}
+.s04-retry {
+  margin-top: var(--spacing-3);
+}
+
+/* ---------- result ---------- */
+.s04-result {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-3);
+  padding: var(--spacing-5) var(--spacing-4);
+}
+.s04-result h1 {
+  margin: 0;
+}
+.s04-result .s04-label {
+  margin: 0;
+}

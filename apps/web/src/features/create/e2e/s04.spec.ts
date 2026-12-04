@@ -1,0 +1,359 @@
+/**
+ * S04 Create squadron on the fixture chain. The numbers are the targets of
+ * docs/design/screens/cut1/S04-create-squadron.md; the last tests create a squadron through the
+ * screen and decode what was sent.
+ */
+import { expect, test } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
+import { VersionedTransaction } from "@solana/web3.js";
+import type { CreateSquadronArgs, PreparedTx } from "@opensquadron/contracts";
+import { vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { shownHash } from "../model.ts";
+import { FOUNDER, READ_AT, SECOND, THIRD } from "./constants.ts";
+import { walletInit } from "./fakeWallet.ts";
+
+const PAGE = "/src/features/create/e2e/harness.html";
+const phone = (info: TestInfo) => info.project.name === "phone";
+
+async function open(page: Page, o: { query?: string; wallet?: boolean; refuse?: boolean; watch?: boolean } = {}) {
+  if (o.wallet !== false && !o.watch) await page.addInitScript(walletInit, { address: FOUNDER, refuse: o.refuse ?? false });
+  if (o.watch) await page.addInitScript((k) => localStorage.setItem("opensquadron.watch.v1", k), THIRD);
+  await page.clock.setFixedTime(READ_AT + 4_000);
+  await page.goto(`${PAGE}${o.query ?? ""}`);
+  await page.getByTestId("s04").waitFor();
+  if (o.wallet !== false && !o.watch) {
+    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+    await page.getByRole("dialog").getByText("Connected").waitFor();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+}
+
+async function threeMembers(page: Page) {
+  await page.getByTestId("s04-member-2-address").fill(SECOND);
+  await page.getByTestId("s04-add-member").click();
+  await page.getByTestId("s04-member-3-address").fill(THIRD);
+}
+
+async function hold(page: Page, testId: string) {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+}
+
+const mark = (page: Page, id: string) => page.getByTestId(`s04-health-${id}`).getAttribute("data-mark");
+
+test.describe("defaults", () => {
+  test("autonomous, a time lock above zero, rent collector Vault 0", async ({ page }) => {
+    await open(page);
+    await expect(page.getByTestId("s04-timelock-3600")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("s04-rent-collector-vault0")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("s04-health-h1-evidence")).toHaveText("1 h between approval and execute.");
+    expect(await mark(page, "h1")).toBe("pass");
+    await expect(page.getByTestId("s04-health-h3-evidence")).toHaveText("No config authority. Changes need a vote.");
+    expect(await mark(page, "h3")).toBe("pass");
+    // You come first with every chip on; the second row is empty and has every chip on too.
+    for (const n of [1, 2]) for (const c of ["propose", "vote", "execute"]) await expect(page.getByTestId(`s04-member-${n}-${c}`)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("s04-member-1")).toContainText("You");
+    await expect(page.getByTestId("s04-member-2-address")).toHaveValue("");
+    await expect(page.getByTestId("s04-fee")).toContainText("0.01 SOL");
+    await expect(page.getByTestId("s04-fee")).toContainText("read from chain");
+  });
+
+  test("a second member makes the threshold 2 of 2 and the sentence follows", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await expect(page.getByTestId("s04-threshold-value")).toHaveText("2 of 2");
+    await expect(page.getByTestId("s04-threshold-sentence")).toHaveText("2 of 2 members must approve.");
+    expect(await mark(page, "h2")).toBe("pass");
+    await expect(page.getByTestId("s04-health-summary")).toHaveText("5 of 5 checks pass");
+  });
+});
+
+test.describe("the health preview follows the form", () => {
+  test("threshold 1 of 3 is a stop line in the form and in the preview", async ({ page }) => {
+    await open(page);
+    await threeMembers(page);
+    await expect(page.getByTestId("s04-threshold-value")).toHaveText("2 of 3");
+    await page.getByTestId("s04-threshold-less").click();
+    await expect(page.getByTestId("s04-threshold-line")).toHaveText("1 of 3 lets one key move funds alone.");
+    await expect(page.getByTestId("s04-health-h2-evidence")).toHaveText("1 of 3 lets one key move funds alone.");
+    expect(await mark(page, "h2")).toBe("stop");
+    await expect(page.getByTestId("s04-health-summary")).toHaveText("1 check fails");
+    await page.getByTestId("s04-threshold-more").click();
+    expect(await mark(page, "h2")).toBe("pass");
+  });
+
+  test("a custom time lock of 0 is a review line; above 0 it passes again", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await page.getByTestId("s04-timelock-custom").click();
+    await page.getByTestId("s04-timelock-seconds").fill("0");
+    await expect(page.getByTestId("s04-timelock-line")).toHaveText("No wait between approval and execute.");
+    expect(await mark(page, "h1")).toBe("review");
+    await expect(page.getByTestId("s04-health-summary")).toHaveText("1 check needs a look");
+    await page.getByTestId("s04-timelock-seconds").fill("90");
+    await expect(page.getByTestId("s04-timelock-line")).toHaveCount(0);
+    await expect(page.getByTestId("s04-health-h1-evidence")).toHaveText("90 s between approval and execute.");
+    expect(await mark(page, "h1")).toBe("pass");
+  });
+
+  test("rent collector None is a review line", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-rent-collector-none").click();
+    await expect(page.getByTestId("s04-rent-line")).toHaveText("Rent from closed proposals stays locked.");
+  });
+
+  test("a change shows in the preview in the same frame", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    const frames = await page.evaluate(() => new Promise<string[]>((resolve) => {
+      const tag = () => document.querySelector('[data-testid="s04-health-h1-evidence"]')?.textContent ?? "";
+      const seen: string[] = [tag().replace(/\u00a0/g, " ")];
+      (document.querySelector('[data-testid="s04-timelock-86400"]') as HTMLElement).click();
+      // One frame later the preview already shows the change.
+      requestAnimationFrame(() => { seen.push(tag().replace(/\u00a0/g, " ")); resolve(seen); });
+    }));
+    expect(frames[0]).toBe("1 h between approval and execute.");
+    expect(frames[1]).toBe("24 h between approval and execute.");
+  });
+});
+
+test.describe("numeric targets", () => {
+  test("member rows 56 px or more, chips and stepper 44 px or more", async ({ page }) => {
+    await open(page);
+    await threeMembers(page);
+    for (const n of [1, 2, 3]) {
+      expect((await page.getByTestId(`s04-member-${n}`).boundingBox())!.height).toBeGreaterThanOrEqual(56);
+      for (const c of ["propose", "vote", "execute"]) {
+        const b = (await page.getByTestId(`s04-member-${n}-${c}`).boundingBox())!;
+        expect(b.height).toBeGreaterThanOrEqual(44);
+        expect(b.width).toBeGreaterThanOrEqual(44);
+      }
+    }
+    for (const id of ["s04-threshold-less", "s04-threshold-more"]) {
+      const b = (await page.getByTestId(id).boundingBox())!;
+      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+    }
+    for (const id of ["s04-timelock-60", "s04-rent-collector-none"]) expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test("58 and 42 percent columns at 1280; one column with the preview after the form at 390", async ({ page }, info) => {
+    await open(page);
+    const form = (await page.locator(".s04-form").boundingBox())!;
+    const preview = (await page.locator(".s04-preview").boundingBox())!;
+    if (phone(info)) {
+      expect(preview.y).toBeGreaterThanOrEqual(form.y + form.height);
+      expect(Math.abs(form.width - preview.width)).toBeLessThanOrEqual(1);
+    } else {
+      const total = form.width + preview.width;
+      expect(Math.abs(form.width / total - 0.58)).toBeLessThanOrEqual(0.02);
+      expect(Math.abs(preview.width / total - 0.42)).toBeLessThanOrEqual(0.02);
+      expect(Math.abs(form.y - preview.y)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("the creation fee is one line at 1280 and two at 390", async ({ page }, info) => {
+    await open(page);
+    const [label, value, source] = await page.getByTestId("s04-fee").evaluate((el) => [...el.children].map((c) => { const b = c.getBoundingClientRect(); return [b.top, b.bottom]; }));
+    // The label and the value share a line; the source is on it at 1280 and under it at 390.
+    expect(Math.abs(label![1]! - value![1]!)).toBeLessThanOrEqual(8);
+    if (phone(info)) expect(source![0]!).toBeGreaterThanOrEqual(value![1]! - 1);
+    else expect(Math.abs(source![1]! - value![1]!)).toBeLessThanOrEqual(8);
+  });
+
+  test("the create button is the bottom of the preview card at 1280 and a dock above the inset at 390", async ({ page }, info) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    const create = (await page.getByTestId("s04-create").boundingBox())!;
+    expect(create.height).toBe(52);
+    if (phone(info)) {
+      const vh = page.viewportSize()!.height;
+      expect(Math.abs(create.y + create.height + 16 - vh)).toBeLessThanOrEqual(2);
+    } else {
+      const card = (await page.locator(".s04-preview").boundingBox())!;
+      const keyline = (await page.getByTestId("s04-keyline").boundingBox())!;
+      expect(create.y + create.height).toBeLessThan(keyline.y);
+      expect(card.y + card.height - (keyline.y + keyline.height)).toBeLessThanOrEqual(24);
+    }
+  });
+
+  test("inputs are 16 px or more so a phone does not zoom", async ({ page }) => {
+    await open(page);
+    for (const id of ["s04-name", "s04-member-2-address"]) {
+      expect(await page.getByTestId(id).evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+    }
+  });
+
+  test("no sideways scroll", async ({ page }) => {
+    await open(page);
+    await threeMembers(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+});
+
+test.describe("states", () => {
+  test("an address that is not one shows its message and stops creating", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill("7xKXtg2CW87d97");
+    await expect(page.getByTestId("s04-member-2")).toContainText("That is not a Solana address.");
+    await expect(page.getByTestId("s04-create")).toBeDisabled();
+  });
+
+  test("a key twice is refused", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(FOUNDER);
+    await expect(page.getByTestId("s04-member-2")).toContainText("That key is already a member.");
+    await expect(page.getByTestId("s04-create")).toBeDisabled();
+  });
+
+  test("a column of chips with nobody in it stops creating", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await page.getByTestId("s04-member-1-execute").click();
+    await page.getByTestId("s04-member-2-execute").click();
+    await expect(page.getByTestId("s04-members-need")).toHaveText("Someone must be able to propose, vote and execute.");
+    await expect(page.getByTestId("s04-create")).toBeDisabled();
+  });
+
+  test("watching only: no create button, a line that says why", async ({ page }) => {
+    await open(page, { watch: true });
+    await expect(page.getByTestId("s04-stop")).toContainText("Watching only.");
+    await expect(page.getByTestId("s04-create")).toHaveCount(0);
+  });
+
+  test("no wallet: a way to connect", async ({ page }) => {
+    await open(page, { wallet: false });
+    await expect(page.getByTestId("s04-stop")).toContainText("Connect a wallet to create a squadron.");
+  });
+
+  test("loading keeps the layout: the fee row is the same height as when it has arrived", async ({ page }) => {
+    await open(page, { query: "?chain=hang" });
+    const loading = (await page.getByTestId("s04-fee").boundingBox())!;
+    await expect(page.getByTestId("s04-fee")).toHaveAttribute("data-state", "loading");
+    await expect(page.getByTestId("s04-create")).toBeDisabled();
+    await page.goto(`${PAGE}`);
+    await page.getByTestId("s04-fee").and(page.locator('[data-state="ready"]')).waitFor();
+    const ready = (await page.getByTestId("s04-fee").boundingBox())!;
+    expect(Math.abs(loading.height - ready.height)).toBeLessThanOrEqual(1);
+  });
+
+  test("a failed read says so next to the fee and Try again reads again", async ({ page }) => {
+    await open(page, { query: "?chain=down" });
+    await expect(page.getByTestId("s04-error")).toContainText("The creation fee did not load.");
+    await expect(page.getByTestId("s04-create")).toBeDisabled();
+    await page.getByTestId("s04-retry").click();
+    await expect(page.getByTestId("s04-error")).toBeVisible();
+  });
+
+  test("endpoints that disagree are a stop", async ({ page }) => {
+    await open(page, { query: "?chain=split" });
+    await expect(page.getByTestId("s04-error")).toContainText("Endpoints disagree. Nothing to sign.");
+  });
+
+  test("a fee that fails to refresh keeps the last value and is marked Stale", async ({ page }) => {
+    await open(page, { query: "?chain=flaky" });
+    await expect(page.getByTestId("s04-fee")).toContainText("0.01 SOL");
+    // The first read answered; the next one, when the page comes back to the front, fails.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByTestId("s04-stale")).toContainText("The creation fee did not refresh. This is the last read.");
+    await expect(page.getByTestId("s04-fee")).toContainText("0.01 SOL");
+    await expect(page.getByTestId("s04-fee")).toHaveAttribute("data-state", "stale");
+  });
+});
+
+async function sentTx(page: Page) {
+  return page.evaluate(() => {
+    const banks = (window as unknown as { __opensquadronCreateBanks: Map<string, { sent: string[] }> }).__opensquadronCreateBanks;
+    return [...banks.values()].flatMap((b) => b.sent);
+  });
+}
+
+test.describe("creating", () => {
+  test("hold, result, and the sent transaction creates exactly the squadron shown", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-name").fill("Treasury");
+    await threeMembers(page);
+    await page.getByTestId("s04-member-3-execute").click();
+    await page.getByTestId("s04-create").click();
+    await expect(page.getByTestId("s04-sign-summary")).toContainText("3 members");
+    await expect(page.getByTestId("s04-sign-summary")).toContainText("2 of 3");
+    await expect(page.getByTestId("s04-sign-summary")).toContainText("1 h");
+    await expect(page.getByTestId("s04-sign-summary")).toContainText("Vault 0");
+    // A tap is not a signature: nothing is sent until the hold completes.
+    await page.getByTestId("s04-hold").click().catch(() => undefined);
+    expect(await sentTx(page)).toHaveLength(0);
+    await hold(page, "s04-hold");
+    await expect(page.getByTestId("s04-result")).toBeVisible({ timeout: 10_000 });
+    await page.mouse.up();
+    await expect(page.getByTestId("s04-result")).toContainText("Squadron created");
+    expect(await page.evaluate(() => (window as unknown as { __walletSigned?: number }).__walletSigned)).toBe(1);
+
+    const sent = await sentTx(page);
+    expect(sent).toHaveLength(1);
+    const tx = VersionedTransaction.deserialize(Buffer.from(sent[0]!, "base64"));
+    const keys = tx.message.staticAccountKeys.slice(0, tx.message.header.numRequiredSignatures).map((k) => k.toBase58());
+    const args: CreateSquadronArgs = {
+      creator: FOUNDER,
+      members: [
+        { key: FOUNDER, initiate: true, vote: true, execute: true, kind: "human" },
+        { key: SECOND, initiate: true, vote: true, execute: true, kind: "human" },
+        { key: THIRD, initiate: true, vote: true, execute: false, kind: "human" },
+      ],
+      threshold: 2,
+      timeLockSec: 3600,
+      rentCollector: "vault0",
+    };
+    const multisig = await page.getByTestId("s04-result-address").innerText();
+    const prepared: PreparedTx = { txB64: sent[0]!, purpose: "squadron.create", multisig: keys[1] ? await derive(keys[1]) : "", feePayer: FOUNDER, requiredSigners: keys, squadsInstructions: ["multisig_create_v2"], preludePrograms: [], computeUnitLimit: 0, lastValidBlockHeight: 1 };
+    const result = verifyPrepared(prepared, FOUNDER, { action: "squadron.create", multisig: prepared.multisig, vaultIndex: null, transactionIndex: null, payloadHash: shownHash(args, prepared.multisig) });
+    expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(multisig.replace(/\s/g, "")).toContain(prepared.multisig.slice(0, 4));
+    const decoded = result.tx.squads[0]!.decoded;
+    if (decoded.name !== "multisig_create_v2") throw new Error("unreachable");
+    expect(decoded.args.configAuthority).toBeNull();
+    expect(decoded.args.timeLock).toBe(3600);
+    expect(decoded.args.threshold).toBe(2);
+    expect(decoded.args.rentCollector).toBe(vaultPda(prepared.multisig, 0));
+    expect(decoded.args.members.map((m) => m.mask)).toEqual([7, 7, 3]);
+    // The create key's signature is in its slot; the wallet double left the creator's empty.
+    expect(tx.signatures[1]!.some((b) => b !== 0)).toBe(true);
+
+    await page.getByTestId("s04-open").click();
+    await expect(page).toHaveURL(new RegExp(`/s/${prepared.multisig}$`));
+  });
+
+  test("releasing the hold early sends nothing", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await page.getByTestId("s04-create").click();
+    await page.getByTestId("s04-hold").waitFor();
+    await hold(page, "s04-hold");
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    expect(await sentTx(page)).toHaveLength(0);
+    await expect(page.getByTestId("s04-hold")).toHaveAttribute("data-phase", "idle");
+  });
+
+  test("a wallet that does not sign says so and Try again builds again", async ({ page }) => {
+    await open(page, { refuse: true });
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await page.getByTestId("s04-create").click();
+    await page.getByTestId("s04-hold").waitFor();
+    await hold(page, "s04-hold");
+    await expect(page.getByTestId("s04-sign-failed")).toHaveText("Solflare did not sign.", { timeout: 10_000 });
+    await page.mouse.up();
+    expect(await sentTx(page)).toHaveLength(0);
+    await page.getByTestId("s04-sign-retry").click();
+    await expect(page.getByTestId("s04-hold")).toBeVisible();
+  });
+});
+
+/** The squadron a create key makes, by the Squads derivation. */
+async function derive(createKey: string): Promise<string> {
+  const { multisigPda } = await import("@opensquadron/txcheck");
+  return multisigPda(createKey);
+}
