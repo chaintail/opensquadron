@@ -1,0 +1,9 @@
+{
+  "id": "fx-ds-2",
+  "object": "chat.completion",
+  "model": "deepseek-reasoner",
+  "choices": [
+    { "index": 0, "message": { "role": "assistant", "content": "", "reasoning_content": "The answer would be hedge" }, "finish_reason": "length" }
+  ],
+  "usage": { "prompt_tokens": 410, "completion_tokens": 300, "total_tokens": 710 }
+}

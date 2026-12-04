@@ -7,5 +7,6 @@
  */
 export { createRuleProvider, ruleChoice } from "./rule.ts";
 export type { NamedLlmProvider } from "./rule.ts";
+export { CODEX_CLI_PROVIDER_ID } from "./rule.ts";
 export { renderTemplate } from "./templates.ts";
 export { chooseOption } from "./choose.ts";

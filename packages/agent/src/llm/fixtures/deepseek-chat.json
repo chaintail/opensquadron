@@ -1,0 +1,16 @@
+{
+  "id": "fx-ds-1",
+  "object": "chat.completion",
+  "created": 1796381400,
+  "model": "deepseek-chat",
+  "choices": [
+    {
+      "index": 0,
+      "message": { "role": "assistant", "content": "{\"id\":\"alert-only\",\"reason\":\"No move is needed before a person has looked.\"}", "reasoning_content": "Thinking about the options first." },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": { "prompt_tokens": 410, "completion_tokens": 30, "total_tokens": 440, "prompt_cache_hit_tokens": 0, "prompt_cache_miss_tokens": 410 },
+  "system_fingerprint": "fp_fx"
+}
