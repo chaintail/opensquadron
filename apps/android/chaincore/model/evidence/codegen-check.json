@@ -1,0 +1,15 @@
+{
+  "command": [
+    "node",
+    "packages/contracts/codegen/generate.mjs",
+    "--check"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "d848120c0888c9ad7d11332a6f9afac6805fb61518a590bfc5afe308c25749f7",
+  "duration_seconds": 0.622,
+  "log": "apps/android/chaincore/model/evidence/codegen-check.log",
+  "recorded_at": "2026-12-04T17:05:49.346541+00:00"
+}

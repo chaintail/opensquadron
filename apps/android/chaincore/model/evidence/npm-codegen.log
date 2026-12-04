@@ -1,0 +1,7 @@
+npm error Lifecycle script `codegen` failed with error:
+npm error workspace @opensquadron/contracts@0.1.0
+npm error location /home/claude/code/opensquadron-wt/F-02b-kotlin/packages/contracts
+npm error Missing script: "codegen"
+npm error
+npm error To see a list of scripts, run:
+npm error   npm run --workspace=@opensquadron/contracts@0.1.0

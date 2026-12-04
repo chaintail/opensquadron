@@ -1,0 +1,19 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/contracts",
+    "run",
+    "codegen",
+    "--",
+    "--check"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "1fce98bb28af4f8821a52b634678721f9d76c1cec4b3abed3c4d070705e11ec0",
+  "duration_seconds": 1.134,
+  "log": "apps/android/chaincore/model/evidence/npm-codegen.log",
+  "recorded_at": "2026-12-04T17:05:49.647037+00:00"
+}

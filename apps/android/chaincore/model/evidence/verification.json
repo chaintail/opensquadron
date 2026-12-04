@@ -1,0 +1,245 @@
+{
+  "acceptance": "incomplete: frozen npm alias absent; Kotlin/JVM execution pending CI",
+  "change_requests": [
+    "contracts package.json codegen script",
+    "CI schema/codegen path triggers and generation step",
+    "integration contract-cr label for owned codegen paths"
+  ],
+  "inputs": {
+    "packages/contracts/codegen/generate.mjs": "20c7dae248b1fdb0d7b0f2ceab134b6dc7c31eb2f9c4607307fdf6d406d52767",
+    "packages/contracts/codegen/kotlin.mjs": "52c4c4794564d0c1f759b4df53b91ccbe1bde01c08e469b7a1b2a7292bd39c30",
+    "packages/contracts/codegen/schema.mjs": "958af29e6ce6581be5ff1868b812ad1ff0be6aeeb17b7f5bb9f00d33a0145f28",
+    "packages/contracts/fixtures/core/findings.json": "2732db02dd6fba5b55832032ad79624f692f9ea5dc382adab89cf6649cf92616",
+    "packages/contracts/fixtures/core/index.json": "95d69f397bf998391f20cce70ddf6fcd0d3464acc5b58a5bd6e7c8fa7c8ec2d8",
+    "packages/contracts/fixtures/core/positions.json": "8b44d5f84873ffa9e244c1ed50206192ac4affa367e16da0cf7d574a6b0112df",
+    "packages/contracts/fixtures/core/proposals.json": "33783cd0d2f36e8d3d97bee60d0cf96b85ed5a058ba9d3dd22e6c7249fe16bf7",
+    "packages/contracts/fixtures/core/snapshot.json": "b6af796359ef93428c1bef5ac19367cefb55ef378e48b4aaf02d336006cabeb7",
+    "packages/contracts/schema/core/AccountInfo.json": "321988376a2276bcf49c2d95ee4b25184bac94146769d3f86369f68ba30e6156",
+    "packages/contracts/schema/core/Address.json": "a6d3a9a9cd784b5c5f2fe51766d3d14b7e831d852b35ef0ac928ddb61ca29fe7",
+    "packages/contracts/schema/core/ApiError.json": "0ccbade9ec959c6059ea7a5c930377d9173e115032897ab0583bcaee37534a29",
+    "packages/contracts/schema/core/AssetMint.json": "3c4ebb46ae8be90fcf16672489b5fedbba4048b529789f7a37466f227ef1ec84",
+    "packages/contracts/schema/core/AssetRef.json": "ef0ba82989f544ea2aae93358af649e77a708726517e0d7380ccf6fd23cd2c52",
+    "packages/contracts/schema/core/BalanceDiff.json": "597a0cdfb5f8e9963f2b913fc7413fb4b9f998f91948d5facbbf5abdd778344e",
+    "packages/contracts/schema/core/BuildEnv.json": "59f02dfb42a380102f0f1ec806b421bcdf3a765779c3ed50625221839e0db91b",
+    "packages/contracts/schema/core/CallLogEntry.json": "d69f0aabe6ff03c4043e37ee37e42502e8db924ef7d2f5a66bfc0ec8d54eceee",
+    "packages/contracts/schema/core/CloseArgs.json": "53c61d8d7696d17e01a88691b7baa4df4db2322106b39d9ed00c7d24b8f0d8c3",
+    "packages/contracts/schema/core/Commitment.json": "42b29650231897efd588d37837ec9c7aae57dc4107982a6683cb2e280544255c",
+    "packages/contracts/schema/core/CompileRequest.json": "4cb4e9476729ccb0e566f1c5e834335d52af7b7969fd4bb6ab588d7662b29478",
+    "packages/contracts/schema/core/ConfigAction.json": "06efa9afdc5c46d294258693a13b91d44f1aaeaabb88a9aa99fb6c8c14382cc9",
+    "packages/contracts/schema/core/ConfigOp.json": "a14a6ce397d672e87ae94f93b0cf104bce6e6b3f183a1971f8599d090216586d",
+    "packages/contracts/schema/core/CreateConfigProposalArgs.json": "db0b9c09575697634593c8deee0fcff8c452bd3c29d69268953e5a6dd611eb3f",
+    "packages/contracts/schema/core/CreateProposalArgs.json": "13d1f6ffcb11ce9054f7ac21a55747dfb3cd7d903959c962f41a6608d16292b6",
+    "packages/contracts/schema/core/CreateSquadronArgs.json": "e9efa1057be8e8edb6cb53a51670e97c1ab764b5382ee718d5c609d027807046",
+    "packages/contracts/schema/core/DecodedAction.json": "d11bddc2ac90dbab34dda96d07e16bb351706b5e8cd6155cdbaea9f6d9b7c278",
+    "packages/contracts/schema/core/DetailPanelId.json": "aaefd4fe381d4984f8d480ec26423a914451777d5c4d62f19e4ce7f0f91752c2",
+    "packages/contracts/schema/core/DetailPanelInput.json": "d35c600d3b5e4cb92a75869faf86b3f9c8cd00aaafeb14c6decd087d798f1fa8",
+    "packages/contracts/schema/core/DeviceRegistered.json": "645c6ce2fb87d4e11643ab58c885cf3d52d8bb6eaf0c3affa7bd40a31e551f35",
+    "packages/contracts/schema/core/DeviceRegistration.json": "9db23ebf4c86200593a0745abac71528ba02c54402da0be976f29012b8513504",
+    "packages/contracts/schema/core/Exact.json": "ccdd00c8ffdf723d56cc5534208ef5489a21ff7ad23eedf194c9c8a38dc85fbb",
+    "packages/contracts/schema/core/ExecuteArgs.json": "f550a84b39d57fc1d2e1f987a5c1315e4778abf48377ca5322669bdec61d12fb",
+    "packages/contracts/schema/core/ExposureLine.json": "b86702da32e157bbe47eb8cb8593ab3abd932b27bbfa927a7332d8cf1ee55104",
+    "packages/contracts/schema/core/Finding.json": "55ea8199e83d0ceaf6312f7db9a915c4ff5f0d9dceb43cb4cefab9a8766d0775",
+    "packages/contracts/schema/core/FindingVerdict.json": "94fe613624dc9541088b856c3f1af21fc96f2d8f209277d4b657513ac004d5f9",
+    "packages/contracts/schema/core/GlobalMetrics.json": "9015889f1712dc38c2f773a31375a823641d97dd2e078d6740368e19f266713c",
+    "packages/contracts/schema/core/HealthResponse.json": "4c8a088b6459b106b41790ba64cbee8ef29d2765f590004dac68ba061ee4a662",
+    "packages/contracts/schema/core/HedgeRequest.json": "f5427900622d2e9a9bcf0b87c9e8d84df941ab74483e9faac33979ab80e98105",
+    "packages/contracts/schema/core/HistoryRange.json": "719540d9d2972904f8bbd93452c0cb63c49f7a3580994a5000994d0de81ad6e8",
+    "packages/contracts/schema/core/InnerPlan.json": "5eb0e9d415326e062c6e53015af2446b11ca5cbc60310039782dae69157b2352",
+    "packages/contracts/schema/core/Ix.json": "5d7cef181f96d4a3394abad565f2618312f19d66141517184a53d0572f991e4c",
+    "packages/contracts/schema/core/IxKey.json": "65a89e35f6e919593709947c4fc6a7d8ad84ae2842b2461d624279946c06ce84",
+    "packages/contracts/schema/core/JsonRpcRequest.json": "0fb88120c11dbf53459fa1c2c1f35eb077b873d8f3fa900ab8620eaf7c19fc38",
+    "packages/contracts/schema/core/JsonRpcResponse.json": "59e1cf391baec7339b2aeb3cebc5bc07e2eb9c7b7b940964004a3ff17c18a655",
+    "packages/contracts/schema/core/LookupTable.json": "450ddbc045ab27d9dce4a0f78f40fe2ce72de99d05e1e93b63fc721a67baa4fd",
+    "packages/contracts/schema/core/Member.json": "b62896f85263be581ca81e31d9ace0e3b5d5f19b3e918940d0d56fa58f17a83f",
+    "packages/contracts/schema/core/MemberPermissions.json": "ab39e669f9ad8382a89d445f814ab8dbd234db2cb73d91e5f35eb790b0ac2cd4",
+    "packages/contracts/schema/core/Notification.json": "b2b993dfdcf85b5bb224bb6252fa81485b023accd0b132e8847114483eef7741",
+    "packages/contracts/schema/core/NotificationChannel.json": "6b9f5f431aa3dcd293de687e15ac28bbae1a3c2ac98af248f0a789d26a09d598",
+    "packages/contracts/schema/core/OnboardingBuild.json": "58191906e9615cecef9939d48ba00d58c2b28928c3d7b49e5b9cc64db9df78fd",
+    "packages/contracts/schema/core/OuterPrelude.json": "33f6e60d288653402e49d1219d66cae86474089f4a623d55c4b4a0bc77978b34",
+    "packages/contracts/schema/core/PerpMarket.json": "e0b3ce9aa2187d8a2c7f56da89bce9c87ef228d240bc7b47b2c5055c0451d712",
+    "packages/contracts/schema/core/PerpMarketSide.json": "730ba5cd1624dffce0340d78c5643a4e032a24c43b5775c3d7e78c5388504ea8",
+    "packages/contracts/schema/core/PerpMinimum.json": "7273ef13181bf70943d64440325aba05448bf734a51fe5e86064e45d0d77f3b4",
+    "packages/contracts/schema/core/PerpPosition.json": "9d95e349d8806904027c9625636b35697b7ee14ba1b9138cb67cbb7b117ee27b",
+    "packages/contracts/schema/core/PerpQuote.json": "198721ac3557dc0d8ad1d87652b3e7bfa2c5307cd86792508f82b1af6bdd9f48",
+    "packages/contracts/schema/core/PerpSymbol.json": "b894fcf0c7453eb5f4770561fa1575bda1875994f800bc83f44cd05e1de4443c",
+    "packages/contracts/schema/core/PoolLiquidity.json": "8a718fd9296c3c8b846047c44dafc15bf7d6369ba5d1d54c50c0933da6ede50b",
+    "packages/contracts/schema/core/PreparedTx.json": "993729449f085cbee322ce76b10af70effb709cf0917fea8580de0ddbd7a1eb9",
+    "packages/contracts/schema/core/PreparedTxPurpose.json": "eb05b0fa8e3ad1a161e09ecf747ae9a251c02f7c3e5e437f39871a501bfcad03",
+    "packages/contracts/schema/core/PricePoint.json": "ae4ab788a4caea58bcadc538cd4cd9793b8abd8843c2ccf483a2e758ae7f5b19",
+    "packages/contracts/schema/core/ProposalStatus.json": "5c5139aa5390bd4f1878966d87d7d4e62bc157ac281d312a0724c17fc0cec745",
+    "packages/contracts/schema/core/ProposalView.json": "b7c35aa808990f9553ecbe7b255ee9171daae7bde8fe66cc8990c93d24c03785",
+    "packages/contracts/schema/core/ProviderStatus.json": "cfed9b69bafddaa2ccbf224d40455dce9cb49f1c464e917ae6ca78f254172559",
+    "packages/contracts/schema/core/PushPayload.json": "76117a59bd49f55d5b62b4801841f7381253bdaaee7d570ab9bed107583ddf1c",
+    "packages/contracts/schema/core/PushType.json": "4266cf64c4732f49ebad9c77c75b6147e84b1602878fda7555ac925a44637647",
+    "packages/contracts/schema/core/ReadVerifiedResult.json": "d82169b9d090c7e3c069fa5b884a6acfdc1319692dc1d02dec0279a8b4e0538b",
+    "packages/contracts/schema/core/ReadingExact.json": "97402f68de93dee57a10ffe7c19487b9cd0720db6002bd8e6010a522c7ddb3e5",
+    "packages/contracts/schema/core/ReadingString.json": "2d27cacc349526a65b01351d15c061e66857faa109be6d0c26fde1814a372309",
+    "packages/contracts/schema/core/ReadingU64.json": "f3157836b2f45ee81c9a0d9063d19f30d6c8f5eaf2c555fcaeaf6c5aaeaa80ed",
+    "packages/contracts/schema/core/RiskCode.json": "9bdc9e8d6b4d7417d9f50692e1d7985fc03422a46e77a2259a3a04f4bf68d37b",
+    "packages/contracts/schema/core/RiskFlag.json": "cba99d5b4e2582bbc6eda545e4ebc1c93723a1238256cfbdd2f060d7eb96478f",
+    "packages/contracts/schema/core/RiskReport.json": "b55d174a89f9c1cf7f9a63aa6701fd19ffb4fc296eec6ee75e48e6a37b6bdd4b",
+    "packages/contracts/schema/core/SessionRequest.json": "29491472286ccabf9a39771dcc1cedee1d116251f6d22eea727fb32d0d267624",
+    "packages/contracts/schema/core/SessionResponse.json": "623d32ca75c5abcb7decc0f956448448acbc5b64c624fb5dff2f43a10d2c3cf0",
+    "packages/contracts/schema/core/SettleMode.json": "e86504e94a45431c96683b7da1bf20dc0a8dbd15f448cd5a50bca6a0388de2eb",
+    "packages/contracts/schema/core/Settlement.json": "45d39e022d586d0967b8d8eb6bb08428f354f8a08e1b3a5a69cafe8001df3591",
+    "packages/contracts/schema/core/Severity.json": "bc15bb42398fa0b569dab97115839a6bbce9ca05a2cfa52501a88d1aebbb5025",
+    "packages/contracts/schema/core/Side.json": "db4a615282a256b6ad4638e331e65ed83405a5469c3027daa31d1b8a8d1b2d1c",
+    "packages/contracts/schema/core/Sig.json": "110decfb766c0f0feef664c1b418783791e465418779de66d5a36c1431464332",
+    "packages/contracts/schema/core/SignatureStatus.json": "4a23034329068c1bb200c03c6527c1799474af697831e0d6e0656506316e46d8",
+    "packages/contracts/schema/core/SimReason.json": "f1e27503327e6489f04881eac0e7e249b2db504817d9f12f01876791e913af2f",
+    "packages/contracts/schema/core/SimulationCheck.json": "987f4312eb0952793732b46d7749d0ad170983f5cebb96503688c8eb4a18c43c",
+    "packages/contracts/schema/core/SimulationResult.json": "ed48b11e8eee2885da79fef6445fb9e53636f6e6e2697046d0a861a9cea71bb1",
+    "packages/contracts/schema/core/SimulationWithDiffs.json": "d31fd509ad98800e52e64eab98d1ba4f7f498375ae68aceffbf979d49d93db8a",
+    "packages/contracts/schema/core/Source.json": "3d5e7cbb56bd454fc4b86bdfac41a4fa0648bde2fefb47200efd4ecfc0f1a9f6",
+    "packages/contracts/schema/core/SpendingLimitPeriod.json": "a56000a3b009ef68fefbf684e4e83408e5ae50512d70b039d42fd7745764d757",
+    "packages/contracts/schema/core/SpendingLimitView.json": "af1a369281a9c9bea0b03491c8ed0225abcc5682b698e816bd20a16e6c82b334",
+    "packages/contracts/schema/core/SquadronListItem.json": "6c575d8f9b2e2384c0c8bed36788ae3fdb3b7e35d6ebe40c42428da08f5a715d",
+    "packages/contracts/schema/core/SquadronOverview.json": "ababf3f7912023cbd9642d0df7bf59e3a48f8653f01fac2eee828d90f7ef05fe",
+    "packages/contracts/schema/core/SquadronSnapshot.json": "9c95768600310bd9f6c9c546be65365e7d7d21611233e5a05162ebe34ccdc8e4",
+    "packages/contracts/schema/core/StressRow.json": "ac49bf588f1e9c8063dd74038166908d0be2ef7b210ecf6116d452c430c6576e",
+    "packages/contracts/schema/core/TokenBalance.json": "534b55b5902ed59d495c03299de42394c32d9c3139657d5014e27e29ce465b56",
+    "packages/contracts/schema/core/TokenInfo.json": "2a8dd4851a16947dd6be62d010dc0635a156eb901bb92f45c736e228b464dfad",
+    "packages/contracts/schema/core/TxRefusal.json": "c4223e1b430367e9ac94c379ee6579cacb0c2170f817a299767ccf301bf580c0",
+    "packages/contracts/schema/core/TxRefusalCode.json": "cab4ebf9c286b1bd3c8982f10f1e959d4a50c90280828205e55acc6838db6195",
+    "packages/contracts/schema/core/U64.json": "2fc9b0949dc4b9050527512b2122166995f5e13800ab065de834e39721254769",
+    "packages/contracts/schema/core/UnixMs.json": "34156af73be8f3ae2eba849252c5b80b24453dc6a2b148e8f3c4f5b9d2d2056a",
+    "packages/contracts/schema/core/ValuedBalance.json": "81cfde2e420e739e474317da62f96c50c0774bbea58e8acfef64252ef87fdd21",
+    "packages/contracts/schema/core/VaultTxRef.json": "aa126464e49086da6b0d98568782d680b7c6ab79c01570b21a72c7345ad6adab",
+    "packages/contracts/schema/core/VenueCapabilities.json": "a39ea756646e6ac0ef45d07a2cd91860343d0d7ce6af5d5ebae40020a29c4d05",
+    "packages/contracts/schema/core/VenueId.json": "cbf942e3c58ff4a9e1d2ccbf5c67f9e47fcd411b0f2ced44609253a3c4685ab5",
+    "packages/contracts/schema/core/VenueStatus.json": "7c390c5f558c7fea04b728f22518eaf4ac025626110fe54eb5de03825904dbff",
+    "packages/contracts/schema/core/VerifiedRead.json": "fe4bb0578d618abafed3a21de16675dba57a48f6c4821328e17370ec79912ca9",
+    "packages/contracts/schema/core/VoteArgs.json": "09d9e539367f33fc826b52ac413e79ca133f4e25793591297ad0ba568200d66d",
+    "packages/contracts/schema/core/WordingEntry.json": "302fb57e9614a42882bbf3b3fe000e51695e98ad408fcb80768422b3693f5ecd",
+    "packages/contracts/schema/core/WordingTable.json": "459b25b9ceae2dc7f597a96ac1cd2decc34e2158a8d1a7ae3e33e2d6ce650c81",
+    "packages/contracts/schema/core/core.schema.json": "0b29071626db3337d80a27b9dff31fe53135ff0ab3314ecb73897448817060f5"
+  },
+  "instrument": "scoped source, input and receipt hash verification",
+  "not_executed": [
+    "Gradle",
+    "Kotlin compilation",
+    "JVM tests",
+    "GitHub Actions"
+  ],
+  "receipts": {
+    "apps/android/chaincore/model/evidence/check-boundaries.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "cf4ebf729e4990489c065704810796bcce5c04b782332c88a74473a6057a005d",
+      "sha256": "a4497c685152ee299c466c1f0c05f1d3b4373e1ed94a09c99f30514fe4be98c8"
+    },
+    "apps/android/chaincore/model/evidence/codegen-check.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "d848120c0888c9ad7d11332a6f9afac6805fb61518a590bfc5afe308c25749f7",
+      "sha256": "c6d8dae0ed43faff9d14eee2483ce336fd3ce6407a5d89f7d69abd9e765c6e10"
+    },
+    "apps/android/chaincore/model/evidence/contracts-test.json": {
+      "counts": {
+        "fail": 0,
+        "pass": 40,
+        "tests": 40
+      },
+      "exit_code": 0,
+      "log_sha256": "b67877fc9b6ad233398b57fdc080cf68f43f04412b575671b689be1f764de315",
+      "sha256": "8cb4f21706b51ea1e14f5bd3a90d4ccb96289d6db239892c4b07889e2249d62a"
+    },
+    "apps/android/chaincore/model/evidence/generate.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "8dd9329b309e7b9481189ec206ce1b86a3be0476708b82ea48c9184de4f11620",
+      "sha256": "ec5493aa9790b9273367be4a3157eae03d231ff6f5507d60f6b15359871a4f55"
+    },
+    "apps/android/chaincore/model/evidence/npm-ci.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "77b336087921b9a6b66938b8a5c95df183653fd5a71ef9f5cba0da17750e91c1",
+      "sha256": "ebcd8bbb721acc223d364c43685f02df302d51ddc83e6a836d529b0b1b62d8ee"
+    },
+    "apps/android/chaincore/model/evidence/npm-codegen.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 1,
+      "log_sha256": "1fce98bb28af4f8821a52b634678721f9d76c1cec4b3abed3c4d070705e11ec0",
+      "sha256": "e1d2672d7c8e00c324c95bd891bc6d1bc4d67fa214371540ebcc5fda5260e47a"
+    },
+    "apps/android/chaincore/model/evidence/ownership.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "efdbb54a3bb0ae8201a03bddcaace284e3f1b22b47e815ba62adac53c5d8aca1",
+      "sha256": "c44a5ee7625afcc731ee0cfd8b3c91c9947672c5cd9fae2dcda612215e0131d2"
+    },
+    "apps/android/chaincore/model/evidence/scaffold.json": {
+      "counts": {
+        "fail": 0,
+        "pass": 94,
+        "tests": 94
+      },
+      "exit_code": 0,
+      "log_sha256": "1170c5de12c024b1426fbc80be69e33ea3ade856ea08c433aaa4fea3e1e04bf7",
+      "sha256": "36c148d94015d9c839f0a7011afb9e2e209d061d0ba1634251761621758c666f"
+    },
+    "apps/android/chaincore/model/evidence/secret-scan.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "08710a68c38d0cb148684c5659e455311b4c2a4fa4f817b6cfe4a38752fd7e9e",
+      "sha256": "f1a0ed4362ab6b0dce5116ba2908b527d58a9f84478636eaed05a2c5d1088805"
+    },
+    "apps/android/chaincore/model/evidence/source-preflight.json": {
+      "counts": {
+        "fail": 0,
+        "pass": 27,
+        "tests": 27
+      },
+      "exit_code": 0,
+      "log_sha256": "bb2070e7d164f7cfdc924a62f44ec0b6f3df845d8e3523003464f1d2e9a44ee9",
+      "sha256": "4fceaf6046f5ce62c500e1247c30fe99c99b2566616a29fc2c30ead48edeffa0"
+    },
+    "apps/android/chaincore/model/evidence/text-gate.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "354333603586474790fb376a7da4b3bfe78e4aa439244b60de0e3df2f9da19bc",
+      "sha256": "5a81b8d24988ce7090d75f6c8505d78e87f433a9baed79d4c6278c8213184cf3"
+    },
+    "apps/android/chaincore/model/evidence/typecheck.json": {
+      "counts": {
+        "jobs": 1
+      },
+      "exit_code": 0,
+      "log_sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "sha256": "7f1f64558ede9a42c502f0bb9c251b9e7bd52aa97fb70146d645feeea0465aed"
+    }
+  },
+  "sources": {
+    "apps/android/chaincore/model/NEXT-SESSION.md": "5da04a779e4e0beed2ebcdfd93a7dc28d87f203caaf782a29ed0938f2a006aac",
+    "apps/android/chaincore/model/generated-manifest.json": "af0cf849053ed70b8cb17713be0c7218492e826d24edde93d3e2ce90532431a0",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/ContractJson.kt": "9807449f6185a6621f906f6278c5bc5888e2d154f5a6431ed3a2fa43e007fb34",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/CoreFixtureLoader.kt": "9a68984d1c7aeb37ec6f279e7c4fd93edbbd3e260ee34e36d0fdb11c434c0b7b",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/GeneratedModels.kt": "6e6ea4439970ed10b5e2bc74ad76bc24cb4519aae7058f4d3ad96d50bed34ed7",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/PresentJsonElementSerializer.kt": "b729162d84dc2f04b3b09fdb25a131cc935b958c3d44d467a10db4b2e9bdb4a8",
+    "apps/android/chaincore/model/src/main/resources/opensquadron/chaincore/model/core.schema.json": "0b29071626db3337d80a27b9dff31fe53135ff0ab3314ecb73897448817060f5",
+    "apps/android/chaincore/model/src/test/kotlin/opensquadron/chaincore/model/ContractModelsTest.kt": "7e5cd1a3bcb1dc88750a6aa15cd60a23fb23352562c7c4794b606804d3259450",
+    "apps/android/chaincore/model/src/test/kotlin/opensquadron/chaincore/model/GeneratedFixtureTest.kt": "9db51b526c0a1666004d012c282f253ca8b6ef901d91e1d0e73645f4cdcc58af",
+    "packages/contracts/codegen/README.md": "3aee413b9e9c93a607913690ee9c802f38813258a636f698d5b2d34de0413f99",
+    "packages/contracts/codegen/generate.mjs": "20c7dae248b1fdb0d7b0f2ceab134b6dc7c31eb2f9c4607307fdf6d406d52767",
+    "packages/contracts/codegen/generate.test.mjs": "939b8227160ce01ad0d77aa18e6c59d83eed6ee5834025838e0336228f06e289",
+    "packages/contracts/codegen/kotlin.mjs": "52c4c4794564d0c1f759b4df53b91ccbe1bde01c08e469b7a1b2a7292bd39c30",
+    "packages/contracts/codegen/schema.mjs": "958af29e6ce6581be5ff1868b812ad1ff0be6aeeb17b7f5bb9f00d33a0145f28",
+    "packages/contracts/codegen/verify-source.mjs": "d357a809eafa0575ba05aa870fd81aae07209fd7a3054d628a795889aed354e2"
+  }
+}

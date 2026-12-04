@@ -1,0 +1,18 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/contracts",
+    "test"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 40,
+    "pass": 40,
+    "fail": 0
+  },
+  "sha256": "b67877fc9b6ad233398b57fdc080cf68f43f04412b575671b689be1f764de315",
+  "duration_seconds": 5.623,
+  "log": "apps/android/chaincore/model/evidence/contracts-test.log",
+  "recorded_at": "2026-12-04T17:05:54.489284+00:00"
+}

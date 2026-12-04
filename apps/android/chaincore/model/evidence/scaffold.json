@@ -1,0 +1,18 @@
+{
+  "command": [
+    "python3",
+    "apps/android/chaincore/testsupport/verify-scaffold.py",
+    "--report",
+    "apps/android/chaincore/model/evidence/scaffold-inputs.json"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 94,
+    "pass": 94,
+    "fail": 0
+  },
+  "sha256": "1170c5de12c024b1426fbc80be69e33ea3ade856ea08c433aaa4fea3e1e04bf7",
+  "duration_seconds": 0.234,
+  "log": "apps/android/chaincore/model/evidence/scaffold.log",
+  "recorded_at": "2026-12-04T17:02:23.130288+00:00"
+}

@@ -1,0 +1,13 @@
+{
+  "command": [
+    "scripts/guards/check-boundaries"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "cf4ebf729e4990489c065704810796bcce5c04b782332c88a74473a6057a005d",
+  "duration_seconds": 2.568,
+  "log": "apps/android/chaincore/model/evidence/check-boundaries.log",
+  "recorded_at": "2026-12-04T17:06:57.109422+00:00"
+}
