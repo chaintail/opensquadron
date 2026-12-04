@@ -1,0 +1,15 @@
+import type { HedgeRequest, PerpMarket, PerpQuote, Rpc } from "@opensquadron/contracts";
+
+/**
+ * Where the planner gets a quote and the device-local RPC for the signing path. Development builds
+ * use the fixture chain (./fixture.ts); release builds use the live venue and the endpoint pair from
+ * settings (./live.ts).
+ */
+export interface HedgeEngine {
+  quote(request: HedgeRequest, market: PerpMarket): Promise<PerpQuote>;
+  /** A fresh client over the two endpoints the signing path compares. */
+  rpc(): Rpc;
+  now(): number;
+  /** How long to wait between signature status reads. */
+  confirmPollMs: number;
+}
