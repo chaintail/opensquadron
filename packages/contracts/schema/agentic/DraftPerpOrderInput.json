@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DraftPerpOrderInput.json",
+  "title": "DraftPerpOrderInput",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "vaultIndex": {
+      "$ref": "VaultIndex.json"
+    },
+    "venue": {
+      "$ref": "../core/VenueId.json"
+    },
+    "symbol": {
+      "$ref": "../core/PerpSymbol.json"
+    },
+    "side": {
+      "$ref": "../core/Side.json"
+    },
+    "op": {
+      "$ref": "PerpOrderOp.json"
+    },
+    "notionalUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "collateralUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "maxSlippageBps": {
+      "$ref": "Bps.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "symbol",
+    "side",
+    "op",
+    "notionalUsd"
+  ],
+  "additionalProperties": false
+}

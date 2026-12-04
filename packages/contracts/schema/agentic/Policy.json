@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Policy.json",
+  "title": "Policy",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of canonicalJson(policyBody), lowercase hex"
+    },
+    "monthlySpendUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "minRunwayMonths": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 120
+    },
+    "maxSingleAssetPct": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "maxExecutionDiscountBps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "maxProviderSpreadBps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "maxPoolImpactBps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "hedgeBandPct": {
+      "type": "array",
+      "items": {
+        "$ref": "HedgeBand.json"
+      }
+    },
+    "maxLeverage": {
+      "$ref": "../core/Exact.json"
+    },
+    "allowedPrograms": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/Address.json"
+      }
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "mayPropose": {
+          "type": "boolean"
+        },
+        "maxProposalsPerDay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "AgentAction.json"
+          }
+        }
+      },
+      "required": [
+        "mayPropose",
+        "maxProposalsPerDay",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "signedBy": {
+      "$ref": "../core/Address.json"
+    },
+    "sig": {
+      "$ref": "../core/Sig.json"
+    }
+  },
+  "required": [
+    "version",
+    "hash",
+    "monthlySpendUsd",
+    "minRunwayMonths",
+    "maxSingleAssetPct",
+    "maxExecutionDiscountBps",
+    "maxProviderSpreadBps",
+    "maxPoolImpactBps",
+    "hedgeBandPct",
+    "maxLeverage",
+    "agent",
+    "signedBy",
+    "sig"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,201 @@
+{
+  "contract": "opensquadron-tools",
+  "version": "1.0.0",
+  "scopes": [
+    {
+      "id": "read",
+      "description": "Read the treasuries, positions, proposals and policies of squadrons the signed-in key is a member of, and draft proposals without creating them."
+    },
+    {
+      "id": "write",
+      "description": "Create a proposal through the squadron's agent member after a person holds to confirm it in the draft card. Requires an active agent member."
+    }
+  ],
+  "cards": [
+    { "id": "treasury", "title": "Treasury", "template": "ui://opensquadron/treasury.html", "data": "TreasuryCard" },
+    { "id": "proposal", "title": "Proposal", "template": "ui://opensquadron/proposal.html", "data": "ProposalCard" },
+    { "id": "risk", "title": "Risk", "template": "ui://opensquadron/risk.html", "data": "RiskCard" },
+    { "id": "draft", "title": "Draft", "template": "ui://opensquadron/draft.html", "data": "DraftCard" }
+  ],
+  "tools": [
+    {
+      "name": "list_squadrons",
+      "title": "List squadrons",
+      "description": "Lists the Squads multisigs the signed-in key is a member of, with threshold, member count, NAV in USD and pending proposal count.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "EmptyInput",
+      "output": "ListSquadronsResult",
+      "invoking": "Reading squadrons",
+      "invoked": "Squadrons read"
+    },
+    {
+      "name": "get_treasury",
+      "title": "Get treasury",
+      "description": "Returns a squadron's NAV, liquid reserves, runway, allocation by asset, policy breaches and pending proposal count. Prices and pool depth come from CoinGecko with their source and age.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "MultisigInput",
+      "output": "TreasuryCard",
+      "card": "treasury",
+      "invoking": "Reading the treasury",
+      "invoked": "Treasury read"
+    },
+    {
+      "name": "get_positions",
+      "title": "Get positions",
+      "description": "Returns the perp positions the squadron's vaults hold at each venue: size, entry and mark price, collateral, unrealized PnL, liquidation price, leverage, health and settlement state.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "MultisigInput",
+      "output": "PositionsResult",
+      "invoking": "Reading positions",
+      "invoked": "Positions read"
+    },
+    {
+      "name": "get_exposure",
+      "title": "Get exposure",
+      "description": "Returns exposure per underlying asset: spot USD, signed perp USD, net and gross USD and share of NAV.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "MultisigInput",
+      "output": "ExposureResult",
+      "invoking": "Reading exposure",
+      "invoked": "Exposure read"
+    },
+    {
+      "name": "list_proposals",
+      "title": "List proposals",
+      "description": "Lists a squadron's proposals, newest first, with status, title, creator, whether the agent created it, approvals against the threshold and risk flags. Filter by status if given.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "ListProposalsInput",
+      "output": "ProposalListResult",
+      "invoking": "Reading proposals",
+      "invoked": "Proposals read"
+    },
+    {
+      "name": "analyze_proposal",
+      "title": "Analyze proposal",
+      "description": "Decodes one proposal from chain and runs the intelligence checks: recipient history, price against the market, unknown programs, data freshness. Returns the decoded actions, risk flags, findings with their sources, the overall verdict and the approvals.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "AnalyzeProposalInput",
+      "output": "ProposalCard",
+      "card": "proposal",
+      "invoking": "Analyzing the proposal",
+      "invoked": "Proposal analyzed"
+    },
+    {
+      "name": "get_policies",
+      "title": "Get policy",
+      "description": "Returns the squadron's member-signed treasury policy and the current evaluation of each rule. Rules the Squads program enforces are marked on-chain; the others are advisory.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "MultisigInput",
+      "output": "PoliciesResult",
+      "invoking": "Reading the policy",
+      "invoked": "Policy read"
+    },
+    {
+      "name": "check_compliance",
+      "title": "Check compliance",
+      "description": "Evaluates every policy rule against the treasury now and returns each check with its current value and limit, together with exposure per asset.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "MultisigInput",
+      "output": "RiskCard",
+      "card": "risk",
+      "invoking": "Checking the policy",
+      "invoked": "Policy checked"
+    },
+    {
+      "name": "simulate_hedge",
+      "title": "Simulate hedge",
+      "description": "Shows the hedge change that would hold the target share of a symbol's spot exposure hedged, with exposure and policy checks before and after and the venue fee. Creates nothing.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": true,
+      "input": "SimulateHedgeInput",
+      "output": "RiskCard",
+      "card": "risk",
+      "invoking": "Simulating the hedge",
+      "invoked": "Hedge simulated"
+    },
+    {
+      "name": "draft_transfer",
+      "title": "Draft transfer",
+      "description": "Prepares a transfer from a squadron vault and returns it decoded, simulated and checked. Creates nothing on chain: a person submits it by holding to confirm in the card, and the signers then approve it in OpenSquadron.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": false,
+      "input": "DraftTransferInput",
+      "output": "DraftCard",
+      "resultMeta": "DraftMeta",
+      "card": "draft",
+      "invoking": "Preparing the transfer",
+      "invoked": "Transfer ready to review"
+    },
+    {
+      "name": "draft_swap",
+      "title": "Draft swap",
+      "description": "Prepares a swap from a squadron vault, sized and routed, with the minimum received checked against the market price. Creates nothing on chain: a person submits it by holding to confirm in the card.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": false,
+      "input": "DraftSwapInput",
+      "output": "DraftCard",
+      "resultMeta": "DraftMeta",
+      "card": "draft",
+      "invoking": "Preparing the swap",
+      "invoked": "Swap ready to review"
+    },
+    {
+      "name": "draft_perp_order",
+      "title": "Draft perp order",
+      "description": "Prepares a perp order that opens or closes a hedge for a squadron vault, with the limit price, fee and liquidation price. Creates nothing on chain: a person submits it by holding to confirm in the card.",
+      "scope": "read",
+      "visibility": "public",
+      "readOnly": true,
+      "idempotent": false,
+      "input": "DraftPerpOrderInput",
+      "output": "DraftCard",
+      "resultMeta": "DraftMeta",
+      "card": "draft",
+      "invoking": "Preparing the order",
+      "invoked": "Order ready to review"
+    },
+    {
+      "name": "submit_proposal",
+      "title": "Submit proposal",
+      "description": "Creates the proposal for a reviewed draft through the squadron's agent member, which can propose but never approve or execute. Called only by the draft card's hold to confirm, with its single-use confirm code.",
+      "scope": "write",
+      "visibility": "private",
+      "readOnly": false,
+      "idempotent": false,
+      "input": "SubmitProposalInput",
+      "output": "SubmitProposalResult",
+      "invoking": "Submitting the proposal",
+      "invoked": "Proposal submitted"
+    }
+  ]
+}

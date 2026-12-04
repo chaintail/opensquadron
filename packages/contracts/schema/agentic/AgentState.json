@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentState.json",
+  "title": "AgentState",
+  "type": "string",
+  "enum": [
+    "active",
+    "paused",
+    "notMember"
+  ]
+}

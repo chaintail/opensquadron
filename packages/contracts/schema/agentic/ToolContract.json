@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ToolContract.json",
+  "title": "ToolContract",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "opensquadron-tools"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "McpScope.json"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "CardId.json"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "template": {
+            "type": "string",
+            "pattern": "^ui:\\/\\/opensquadron\\/[a-z]+\\.html$"
+          },
+          "data": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*$"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "template",
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "$ref": "ToolEntry.json"
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "version",
+    "scopes",
+    "cards",
+    "tools"
+  ],
+  "additionalProperties": false
+}

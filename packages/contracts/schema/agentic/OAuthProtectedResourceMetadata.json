@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OAuthProtectedResourceMetadata.json",
+  "title": "OAuthProtectedResourceMetadata",
+  "type": "object",
+  "properties": {
+    "resource": {
+      "type": "string",
+      "format": "uri"
+    },
+    "authorization_servers": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uri"
+      }
+    },
+    "scopes_supported": {
+      "type": "array",
+      "items": {
+        "$ref": "McpScope.json"
+      }
+    },
+    "bearer_methods_supported": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "const": "header"
+      }
+    },
+    "resource_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "resource",
+    "authorization_servers",
+    "scopes_supported",
+    "bearer_methods_supported"
+  ],
+  "additionalProperties": false
+}

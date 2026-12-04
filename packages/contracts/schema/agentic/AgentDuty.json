@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentDuty.json",
+  "title": "AgentDuty",
+  "type": "string",
+  "enum": [
+    "watch",
+    "audit",
+    "briefing"
+  ]
+}

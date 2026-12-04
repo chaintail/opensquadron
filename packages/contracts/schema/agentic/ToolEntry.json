@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ToolEntry.json",
+  "title": "ToolEntry",
+  "type": "object",
+  "properties": {
+    "name": {
+      "$ref": "ToolName.json"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "scope": {
+      "$ref": "McpScope.json"
+    },
+    "visibility": {
+      "type": "string",
+      "enum": [
+        "public",
+        "private"
+      ]
+    },
+    "readOnly": {
+      "type": "boolean"
+    },
+    "idempotent": {
+      "type": "boolean"
+    },
+    "input": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$"
+    },
+    "output": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$"
+    },
+    "resultMeta": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$"
+    },
+    "card": {
+      "$ref": "CardId.json"
+    },
+    "invoking": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "invoked": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "name",
+    "title",
+    "description",
+    "scope",
+    "visibility",
+    "readOnly",
+    "idempotent",
+    "input",
+    "output",
+    "invoking",
+    "invoked"
+  ],
+  "additionalProperties": false
+}

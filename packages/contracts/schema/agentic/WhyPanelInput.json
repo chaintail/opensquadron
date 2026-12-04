@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "WhyPanelInput.json",
+  "title": "WhyPanelInput",
+  "type": "object",
+  "properties": {
+    "proposal": {
+      "$ref": "../core/ProposalView.json"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/Finding.json"
+      }
+    },
+    "run": {
+      "$ref": "AgentRunRecord.json"
+    }
+  },
+  "required": [
+    "proposal"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Bps.json",
+  "title": "Bps",
+  "type": "integer",
+  "minimum": 0,
+  "maximum": 10000,
+  "description": "Basis points"
+}

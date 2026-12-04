@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "LlmProviderId.json",
+  "title": "LlmProviderId",
+  "type": "string",
+  "enum": [
+    "none",
+    "openai-compatible",
+    "anthropic"
+  ]
+}

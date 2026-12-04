@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DraftTransferInput.json",
+  "title": "DraftTransferInput",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "vaultIndex": {
+      "$ref": "VaultIndex.json"
+    },
+    "mint": {
+      "$ref": "../core/AssetMint.json"
+    },
+    "to": {
+      "$ref": "../core/Address.json"
+    },
+    "amount": {
+      "$ref": "../core/Exact.json"
+    },
+    "memo": {
+      "$ref": "Memo.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "mint",
+    "to",
+    "amount"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ListSquadronsResult.json",
+  "title": "ListSquadronsResult",
+  "type": "object",
+  "properties": {
+    "squadrons": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/SquadronListItem.json"
+      }
+    }
+  },
+  "required": [
+    "squadrons"
+  ],
+  "additionalProperties": false
+}

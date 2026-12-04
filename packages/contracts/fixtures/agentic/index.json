@@ -1,0 +1,8 @@
+{
+  "policy.json": "Policy",
+  "agent-run.json": "AgentRunRecord",
+  "card-treasury.json": "TreasuryCard",
+  "card-proposal.json": "ProposalCard",
+  "card-risk.json": "RiskCard",
+  "card-draft.json": "DraftCard"
+}

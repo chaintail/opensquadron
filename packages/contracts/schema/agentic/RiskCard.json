@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "RiskCard.json",
+  "title": "RiskCard",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "risk"
+    },
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "evaluations": {
+      "type": "array",
+      "items": {
+        "$ref": "PolicyEvaluation.json"
+      }
+    },
+    "exposure": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/ExposureLine.json"
+      }
+    },
+    "hedge": {
+      "$ref": "HedgeSimulation.json"
+    },
+    "attribution": {
+      "$ref": "Attribution.json"
+    },
+    "link": {
+      "type": "string",
+      "format": "uri"
+    },
+    "observedAt": {
+      "$ref": "../core/UnixMs.json"
+    }
+  },
+  "required": [
+    "kind",
+    "multisig",
+    "evaluations",
+    "exposure",
+    "link",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

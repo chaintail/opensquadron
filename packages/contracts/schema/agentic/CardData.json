@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CardData.json",
+  "title": "CardData",
+  "oneOf": [
+    {
+      "$ref": "TreasuryCard.json"
+    },
+    {
+      "$ref": "ProposalCard.json"
+    },
+    {
+      "$ref": "RiskCard.json"
+    },
+    {
+      "$ref": "DraftCard.json"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "kind": "treasury",
+  "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "name": "Operations treasury",
+  "navUsd": "6183.429",
+  "liquidReservesUsd": "4200",
+  "monthlySpendUsd": "1200",
+  "runwayMonths": "3.5",
+  "allocation": [
+    {
+      "asset": "USDC",
+      "valueUsd": "4200.00",
+      "sharePct": "67.92"
+    },
+    {
+      "asset": "JUP",
+      "valueUsd": "902.40",
+      "sharePct": "14.59"
+    },
+    {
+      "asset": "SOL",
+      "valueUsd": "691.00",
+      "sharePct": "11.18"
+    },
+    {
+      "asset": "Held at venues",
+      "valueUsd": "390.029",
+      "sharePct": "6.31"
+    }
+  ],
+  "breaches": [
+    {
+      "rule": "hedgeBand:SOL",
+      "state": "breach",
+      "current": "71.4",
+      "limit": "50",
+      "onChain": false
+    }
+  ],
+  "pendingCount": 3,
+  "attribution": {
+    "text": "Price data by CoinGecko",
+    "url": "https://www.coingecko.com"
+  },
+  "link": "https://opensquadron.pages.dev/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "observedAt": 1796382900000
+}

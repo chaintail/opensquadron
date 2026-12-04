@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PolicyEvaluation.json",
+  "title": "PolicyEvaluation",
+  "type": "object",
+  "properties": {
+    "rule": {
+      "type": "string",
+      "pattern": "^(runway|singleAsset|executionDiscount|providerSpread|poolImpact|hedgeBand|leverage|allowedPrograms|agentDailyProposals|threshold|timeLock|agentPermission|spendingLimit)(:[A-Za-z0-9._-]{1,64})?$"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "breach"
+      ]
+    },
+    "current": {
+      "$ref": "../core/Exact.json"
+    },
+    "limit": {
+      "$ref": "../core/Exact.json"
+    },
+    "onChain": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "rule",
+    "state",
+    "current",
+    "limit",
+    "onChain"
+  ],
+  "additionalProperties": false
+}

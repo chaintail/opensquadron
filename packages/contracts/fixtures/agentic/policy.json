@@ -1,0 +1,43 @@
+{
+  "version": 3,
+  "hash": "8d37dcec5c1baf3417222115cbe4856d91c4bf7febdd20f628a162313db657cf",
+  "monthlySpendUsd": "1200",
+  "minRunwayMonths": 3,
+  "maxSingleAssetPct": 40,
+  "maxExecutionDiscountBps": 100,
+  "maxProviderSpreadBps": 150,
+  "maxPoolImpactBps": 200,
+  "hedgeBandPct": [
+    {
+      "symbol": "SOL",
+      "min": 25,
+      "max": 50
+    },
+    {
+      "symbol": "BTC",
+      "min": 0,
+      "max": 60
+    }
+  ],
+  "maxLeverage": "3",
+  "allowedPrograms": [
+    "11111111111111111111111111111111",
+    "ComputeBudget111111111111111111111111111111",
+    "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+    "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu"
+  ],
+  "agent": {
+    "mayPropose": true,
+    "maxProposalsPerDay": 3,
+    "actions": [
+      "swap",
+      "hedge",
+      "alert"
+    ]
+  },
+  "signedBy": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+  "sig": "Xph1e54ZpRe8vy369tMAzTgom7pUT7jyFdYZf5gNRH8f65mVTQMtVWZBuLQnw1i1rqdrYvpeSDp8KQeHVue2w6y"
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentCreated.json",
+  "title": "AgentCreated",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "$ref": "AgentView.json"
+    },
+    "addMember": {
+      "$ref": "../core/ConfigAction.json"
+    }
+  },
+  "required": [
+    "agent",
+    "addMember"
+  ],
+  "additionalProperties": false
+}

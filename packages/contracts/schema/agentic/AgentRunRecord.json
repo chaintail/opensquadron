@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentRunRecord.json",
+  "title": "AgentRunRecord",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "trigger": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "at": {
+      "$ref": "../core/UnixMs.json"
+    },
+    "policyHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "inputsHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "NamedReading.json"
+      }
+    },
+    "evaluations": {
+      "type": "array",
+      "items": {
+        "$ref": "PolicyEvaluation.json"
+      }
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "$ref": "AgentRunOption.json"
+      }
+    },
+    "chosen": {
+      "$ref": "AgentRunChoice.json"
+    },
+    "proposal": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "$ref": "../core/U64.json"
+        },
+        "sig": {
+          "$ref": "../core/Sig.json"
+        }
+      },
+      "required": [
+        "index",
+        "sig"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "$ref": "AgentRunStatus.json"
+    },
+    "error": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "runId",
+    "multisig",
+    "trigger",
+    "at",
+    "policyHash",
+    "inputsHash",
+    "inputs",
+    "evaluations",
+    "options",
+    "status"
+  ],
+  "additionalProperties": false
+}

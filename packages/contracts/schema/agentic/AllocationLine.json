@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AllocationLine.json",
+  "title": "AllocationLine",
+  "type": "object",
+  "properties": {
+    "asset": {
+      "type": "string",
+      "minLength": 1
+    },
+    "valueUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "sharePct": {
+      "$ref": "../core/Exact.json"
+    }
+  },
+  "required": [
+    "asset",
+    "valueUsd",
+    "sharePct"
+  ],
+  "additionalProperties": false
+}

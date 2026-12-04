@@ -1,0 +1,65 @@
+{
+  "kind": "proposal",
+  "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "index": "6",
+  "status": "active",
+  "proposalKind": "vault",
+  "creator": "33oevG4WYMgLNRwQ6HqdiNV4oztmkfXnF2hPYNqGMapw",
+  "byAgent": true,
+  "runId": "run-20261204-1150",
+  "actions": [
+    {
+      "kind": "perp.close",
+      "venue": "jupiter",
+      "market": "SOL-PERP",
+      "side": "short",
+      "sizeUsd": "241.85",
+      "limitPrice": "139.60",
+      "settle": "keeper",
+      "account": "Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F"
+    }
+  ],
+  "flags": [],
+  "verdict": "pass",
+  "findings": [
+    {
+      "check": "market.limitPrice",
+      "verdict": "pass",
+      "title": "Limit price is within 1.5% of the market price",
+      "inputs": {
+        "limitPrice": "139.60",
+        "referencePrice": "138.20",
+        "distancePct": "1.01",
+        "tolerancePct": "1.5"
+      },
+      "sources": [
+        {
+          "value": "138.20",
+          "source": "coingecko",
+          "observedAt": 1796382898500,
+          "sourceAt": 1796382862000,
+          "stale": false,
+          "endpoint": "/onchain/simple/networks/solana/token_price"
+        }
+      ]
+    },
+    {
+      "check": "policy.agentRun",
+      "verdict": "pass",
+      "title": "Agent proposal matches its run and the signed policy",
+      "inputs": {
+        "runId": "run-20261204-1150",
+        "policyHash": "8d37dcec5c1baf3417222115cbe4856d91c4bf7febdd20f628a162313db657cf",
+        "rule": "hedgeBand:SOL"
+      },
+      "sources": []
+    }
+  ],
+  "approvals": {
+    "approved": 1,
+    "rejected": 0,
+    "threshold": 2
+  },
+  "link": "https://opensquadron.pages.dev/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a/p/6",
+  "observedAt": 1796382900000
+}
