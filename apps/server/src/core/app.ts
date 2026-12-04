@@ -1,0 +1,82 @@
+import { fileURLToPath } from "node:url";
+import express from "express";
+import type { RequestHandler } from "express";
+import type { HealthResponse } from "@opensquadron/contracts";
+import type { ServerConfig } from "./config.ts";
+import { Auth } from "./auth.ts";
+import { errorHandler, HttpError, notFound } from "./errors.ts";
+import { MembershipReader } from "./membership.ts";
+import type { MemberReader } from "./membership.ts";
+import { mountRoutes } from "./routes.ts";
+import { Store } from "./store.ts";
+
+export interface CoreServices {
+  config: ServerConfig;
+  store: Store;
+  auth: Auth;
+}
+
+export interface AppOptions {
+  routesDirectory?: string;
+  now?: () => number;
+  fetcher?: typeof fetch;
+  readMember?: MemberReader;
+  health?: () => HealthResponse | Promise<HealthResponse>;
+}
+
+export async function createApp(config: ServerConfig, options: AppOptions = {}) {
+  const now = options.now ?? Date.now;
+  const store = new Store(config.databasePath);
+  try {
+    const membership = new MembershipReader(config, options.fetcher, now);
+    const auth = new Auth(config, store, options.readMember ?? membership.readMember, now);
+    const core: CoreServices = { config, store, auth };
+    const app = express();
+    app.disable("x-powered-by");
+    // Proxies must not turn an untrusted X-Forwarded-For header into a rate-limit identity.
+    app.set("trust proxy", false);
+    app.locals.core = core;
+    app.use((_req, res, next) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "no-store");
+      next();
+    });
+    let lastPrunedAt = -Infinity;
+    const limit = (scope: string, max: number): RequestHandler => (req, res, next) => {
+      try {
+        const time = now();
+        if (time - lastPrunedAt >= config.rateLimitWindowMs) { store.prune(time); lastPrunedAt = time; }
+        const result = store.rateLimit(`${scope}:${req.socket.remoteAddress ?? "local"}`, max, config.rateLimitWindowMs, time);
+        if (!result.allowed) {
+          res.setHeader("Retry-After", String(Math.max(1, Math.ceil((result.resetAt - time) / 1000))));
+          throw new HttpError(429, "RATE_LIMITED", "Too many requests. Try again shortly.");
+        }
+        next();
+      } catch (error) { next(error); }
+    };
+    app.use(limit("public", config.rateLimitMax));
+    app.use((req, res, next) => {
+      res.vary("Origin");
+      if (req.get("origin") === config.siwsOrigin) {
+        res.setHeader("Access-Control-Allow-Origin", config.siwsOrigin);
+        if (req.method === "OPTIONS") {
+          res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
+          res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+          res.status(204).end(); return;
+        }
+      }
+      next();
+    });
+    app.post("/v1/session", limit("session", config.sessionRateLimitMax));
+    app.use(express.json({ limit: "16kb", strict: true }));
+    app.get("/v1/health", async (_req, res) => {
+      res.json(options.health ? await options.health() : membership.health());
+    });
+    app.post("/v1/session", (req, res) => { res.json(auth.exchange(req.body)); });
+    const mountedRoutes = await mountRoutes(app, options.routesDirectory ?? fileURLToPath(new URL("../routes/", import.meta.url)), core);
+    app.use(notFound);
+    app.use(errorHandler);
+    let closed = false;
+    return { app, core, mountedRoutes, close() { if (!closed) { closed = true; store.close(); } } };
+  } catch (error) { store.close(); throw error; }
+}

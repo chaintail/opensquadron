@@ -1,0 +1,55 @@
+{
+  "task": "SRV-01",
+  "result": "PASS",
+  "checks": {
+    "server-test": {
+      "receipt": "apps/server/src/core/evidence/server-test.json",
+      "sha256": "0cb517db34a7a003ca5c95de54befc92b95d221c9b780b0db601674dd4f3b321",
+      "counts": {
+        "tests": 35,
+        "pass": 35,
+        "fail": 0,
+        "skipped": 0
+      },
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/server",
+        "test"
+      ]
+    },
+    "typecheck": {
+      "receipt": "apps/server/src/core/evidence/typecheck.json",
+      "sha256": "dc5e09cc81208452c621e27ce4a827fb746368f7b295e3c72eb7914bce14756c",
+      "counts": {},
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ]
+    },
+    "runtime": {
+      "receipt": "apps/server/src/core/evidence/runtime.json",
+      "sha256": "da7764da37957a6d2950a5c5256c31d388394ed65accae8b6564bc2074bb8dfa",
+      "counts": {},
+      "command": [
+        "python3",
+        "apps/server/src/core/runtime-proof.py"
+      ]
+    },
+    "npm-ci": {
+      "log": "/tmp/SRV-01-npm-ci.log",
+      "sha256": "aea3d7a2192a8b262d0338c826fa3e2f4ab187d360a6a8b1398edde4ad734471"
+    }
+  },
+  "verifiedInputHashes": 45,
+  "ownedFiles": 18,
+  "runtimeCases": [
+    "health HTTP 200",
+    "occupied-port refusal",
+    "SIGTERM exit 0",
+    "listener released"
+  ],
+  "requests": [],
+  "openItems": []
+}
