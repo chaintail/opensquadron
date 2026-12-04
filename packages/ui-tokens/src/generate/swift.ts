@@ -5,7 +5,7 @@
  * easing an `OSCurve` (the four control values of a cubic Bézier). Tracking stays in em
  * (`trackingEm`); the iOS kit multiplies it by the size for `.tracking(_:)`.
  */
-import { HEADER_NOTE, at, camel, isTree, leaves, num, parseColour, parseShadow, pascal, typeRoles, type TokenTree } from "../model.ts";
+import { DAY, HEADER_NOTE, at, camel, dayLeaves, faces, isTree, leaves, num, parseColour, parseShadow, pascal, typeRoles, type TokenTree } from "../model.ts";
 import { SPECIAL, classify, nest, webOnly, type NativeKind, type Node } from "./native.ts";
 
 const KEYWORDS = new Set([
@@ -70,22 +70,21 @@ function emit(node: Node, depth: number, top: boolean): string[] {
 }
 
 function fonts(tokens: TokenTree): string[] {
-  const face = at(tokens, ["font", "face"]);
-  if (!isTree(face)) return [];
+  const list = faces(tokens);
+  if (list.length === 0) return [];
   const out = ["public enum OSFontFace {"];
-  for (const [key, f] of Object.entries(face)) {
-    if (!isTree(f)) continue;
-    const [wMin = 0, wMax = 0] = String(f["weightRange"]).split(/\s+/).map(Number);
-    const [dMin = 0, dMax = 0] = String(f["widthRange"]).split(/\s+/).map((s) => Number(s.replace("%", "")));
+  for (const f of list) {
     out.push(
-      `    public enum ${pascal(key)} {`,
-      `        /// Family name registered by ${String(f["ttf"])}.`,
-      `        public static let name = ${quote(String(f["name"]))}`,
-      `        public static let file = ${quote(String(f["ttf"]))}`,
-      `        public static let weightMin: Double = ${num(wMin)}`,
-      `        public static let weightMax: Double = ${num(wMax)}`,
-      `        public static let widthMin: Double = ${num(dMin)}`,
-      `        public static let widthMax: Double = ${num(dMax)}`,
+      `    public enum ${pascal(f.family)} {`,
+      "        /// Family name the files register.",
+      `        public static let name = ${quote(f.name)}`,
+      "        /// One file per entry (list in UIAppFonts), with the weights and widths it covers.",
+      "        public static let files: [OSFontFile] = [",
+      ...f.files.map(
+        (x) =>
+          `            OSFontFile(file: ${quote(`${x.base}.ttf`)}, postScriptName: ${quote(x.base)}, weightMin: ${num(x.weightMin)}, weightMax: ${num(x.weightMax)}, widthMin: ${num(f.widthMin)}, widthMax: ${num(f.widthMax)}),`,
+      ),
+      "        ]",
       "    }",
     );
   }
@@ -114,18 +113,25 @@ function types(tokens: TokenTree): string[] {
   return out;
 }
 
-function elevation(tokens: TokenTree): string[] {
-  const group = tokens["elevation"];
-  if (!isTree(group)) return [];
-  const out = ["public enum OSElevation {"];
-  for (const [name, v] of Object.entries(group)) {
+function elevation(group: unknown, name: string): string[] {
+  if (!isTree(group as TokenTree)) return [];
+  const out = [`public enum ${name} {`];
+  for (const [role, v] of Object.entries(group as TokenTree)) {
     const layers = parseShadow(String(v)).map(
       (l) => `        OSShadowLayer(x: ${num(l.x)}, y: ${num(l.y)}, blur: ${num(l.blur)}, spread: ${num(l.spread)}, color: ${colour(l.colour)}),`,
     );
-    out.push(`    public static let ${ident(camel(name))}: [OSShadowLayer] = [`, ...layers, "    ]");
+    out.push(`    public static let ${ident(camel(role))}: [OSShadowLayer] = [`, ...layers, "    ]");
   }
   out.push("}");
   return out;
+}
+
+/** The day palette, under the same names as `OSColor` (night). */
+function dayColour(tokens: TokenTree): string[] {
+  const list = dayLeaves(tokens)
+    .filter((l) => l.path[0] === "color")
+    .map((l) => ({ ...l, path: ["colorDay", ...l.path.slice(1)] }));
+  return list.length === 0 ? [] : [...emit(nest("colorDay", list), 0, true), ""];
 }
 
 export function toSwift(tokens: TokenTree): string {
@@ -150,7 +156,21 @@ export function toSwift(tokens: TokenTree): string {
     "public enum OSFontFamily: Sendable {",
     "    case sans",
     "    case mono",
+    "    case brand",
     "}",
+    "",
+    "/// One font file, its PostScript name and the weight and width axis values it covers.",
+    "public struct OSFontFile: Sendable {",
+    "    public let file: String",
+    "    public let postScriptName: String",
+    "    public let weightMin: Double",
+    "    public let weightMax: Double",
+    "    public let widthMin: Double",
+    "    public let widthMax: Double",
+    "}",
+    "",
+    "// Two palettes with the same names: OSColor and OSElevation are night (also the palette when the",
+    "// system states no preference); OSColorDay and OSElevationDay are day. Follow the system setting.",
     "",
     "/// One type role: size in points, weight and width axis values, line height as a multiple of size, tracking in em.",
     "public struct OSTypeRole: Sendable {",
@@ -182,11 +202,14 @@ export function toSwift(tokens: TokenTree): string {
     "}",
     "",
     ...groups,
+    ...dayColour(tokens),
     ...fonts(tokens),
     "",
     ...types(tokens),
     "",
-    ...elevation(tokens),
+    ...elevation(tokens["elevation"], "OSElevation"),
+    "",
+    ...elevation(at(tokens, [DAY, "elevation"]), "OSElevationDay"),
     "",
   ].join("\n");
 }

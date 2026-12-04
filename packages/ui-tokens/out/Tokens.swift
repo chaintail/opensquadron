@@ -3,14 +3,28 @@
 import SwiftUI
 
 public enum OSTokens {
-    public static let name = "chart-paper"
-    public static let version: Int = 3
+    public static let name = "onyx"
+    public static let version: Int = 4
 }
 
 public enum OSFontFamily: Sendable {
     case sans
     case mono
+    case brand
 }
+
+/// One font file, its PostScript name and the weight and width axis values it covers.
+public struct OSFontFile: Sendable {
+    public let file: String
+    public let postScriptName: String
+    public let weightMin: Double
+    public let weightMax: Double
+    public let widthMin: Double
+    public let widthMax: Double
+}
+
+// Two palettes with the same names: OSColor and OSElevation are night (also the palette when the
+// system states no preference); OSColorDay and OSElevationDay are day. Follow the system setting.
 
 /// One type role: size in points, weight and width axis values, line height as a multiple of size, tracking in em.
 public struct OSTypeRole: Sendable {
@@ -43,116 +57,125 @@ public struct OSShadowLayer: Sendable {
 
 public enum OSColor {
     public enum Surface {
-        public static let base = Color(.sRGB, red: 241 / 255, green: 238 / 255, blue: 230 / 255, opacity: 1)
-        public static let raised = Color(.sRGB, red: 251 / 255, green: 250 / 255, blue: 246 / 255, opacity: 1)
-        public static let overlay = Color(.sRGB, red: 251 / 255, green: 250 / 255, blue: 246 / 255, opacity: 1)
-        public static let inset = Color(.sRGB, red: 230 / 255, green: 225 / 255, blue: 213 / 255, opacity: 1)
-        public static let secondary = Color(.sRGB, red: 234 / 255, green: 230 / 255, blue: 219 / 255, opacity: 1)
-        public static let sunken = Color(.sRGB, red: 234 / 255, green: 230 / 255, blue: 219 / 255, opacity: 1)
-        public static let glass = Color(.sRGB, red: 241 / 255, green: 238 / 255, blue: 230 / 255, opacity: 0.858824)
+        public static let base = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 1)
+        public static let raised = Color(.sRGB, red: 17 / 255, green: 20 / 255, blue: 28 / 255, opacity: 1)
+        public static let overlay = Color(.sRGB, red: 17 / 255, green: 20 / 255, blue: 28 / 255, opacity: 1)
+        public static let inset = Color(.sRGB, red: 33 / 255, green: 38 / 255, blue: 52 / 255, opacity: 1)
+        public static let secondary = Color(.sRGB, red: 33 / 255, green: 38 / 255, blue: 52 / 255, opacity: 1)
+        public static let sunken = Color(.sRGB, red: 33 / 255, green: 38 / 255, blue: 52 / 255, opacity: 1)
+        public static let glass = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 1)
+        public static let field = Color(.sRGB, red: 24 / 255, green: 28 / 255, blue: 38 / 255, opacity: 1)
     }
     public enum Line {
-        public static let subtle = Color(.sRGB, red: 217 / 255, green: 211 / 255, blue: 197 / 255, opacity: 1)
-        public static let strong = Color(.sRGB, red: 189 / 255, green: 181 / 255, blue: 163 / 255, opacity: 1)
-        public static let tick = Color(.sRGB, red: 201 / 255, green: 194 / 255, blue: 177 / 255, opacity: 1)
-        public static let marker = Color(.sRGB, red: 122 / 255, green: 127 / 255, blue: 138 / 255, opacity: 1)
+        public static let subtle = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.090196)
+        public static let strong = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.419608)
+        public static let tick = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.419608)
+        public static let marker = Color(.sRGB, red: 139 / 255, green: 145 / 255, blue: 161 / 255, opacity: 1)
+        public static let emphasis = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.168627)
     }
     public enum Text {
-        public static let primary = Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 1)
-        public static let secondary = Color(.sRGB, red: 67 / 255, green: 73 / 255, blue: 87 / 255, opacity: 1)
-        public static let muted = Color(.sRGB, red: 95 / 255, green: 99 / 255, blue: 108 / 255, opacity: 1)
-        public static let inverse = Color(.sRGB, red: 251 / 255, green: 250 / 255, blue: 246 / 255, opacity: 1)
+        public static let primary = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 1)
+        public static let secondary = Color(.sRGB, red: 166 / 255, green: 170 / 255, blue: 183 / 255, opacity: 1)
+        public static let muted = Color(.sRGB, red: 139 / 255, green: 145 / 255, blue: 161 / 255, opacity: 1)
+        public static let inverse = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 1)
     }
     public enum Icon {
-        public static let primary = Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 1)
-        public static let secondary = Color(.sRGB, red: 67 / 255, green: 73 / 255, blue: 87 / 255, opacity: 1)
-        public static let muted = Color(.sRGB, red: 122 / 255, green: 127 / 255, blue: 138 / 255, opacity: 1)
+        public static let primary = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 1)
+        public static let secondary = Color(.sRGB, red: 166 / 255, green: 170 / 255, blue: 183 / 255, opacity: 1)
+        public static let muted = Color(.sRGB, red: 139 / 255, green: 145 / 255, blue: 161 / 255, opacity: 1)
     }
     public enum You {
-        public static let base = Color(.sRGB, red: 29 / 255, green: 88 / 255, blue: 210 / 255, opacity: 1)
-        public static let wash = Color(.sRGB, red: 226 / 255, green: 233 / 255, blue: 248 / 255, opacity: 1)
-        public static let surface = Color(.sRGB, red: 226 / 255, green: 233 / 255, blue: 248 / 255, opacity: 1)
-        public static let text = Color(.sRGB, red: 29 / 255, green: 88 / 255, blue: 210 / 255, opacity: 1)
-        public static let strong = Color(.sRGB, red: 18 / 255, green: 62 / 255, blue: 156 / 255, opacity: 1)
+        public static let base = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 1)
+        public static let wash = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 0.14902)
+        public static let surface = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 0.14902)
+        public static let text = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 1)
+        public static let strong = Color(.sRGB, red: 180 / 255, green: 190 / 255, blue: 255 / 255, opacity: 1)
+        public static let line = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 0.45098)
     }
     public enum Machine {
-        public static let base = Color(.sRGB, red: 174 / 255, green: 30 / 255, blue: 120 / 255, opacity: 1)
-        public static let wash = Color(.sRGB, red: 245 / 255, green: 226 / 255, blue: 237 / 255, opacity: 1)
-        public static let surface = Color(.sRGB, red: 245 / 255, green: 226 / 255, blue: 237 / 255, opacity: 1)
-        public static let text = Color(.sRGB, red: 174 / 255, green: 30 / 255, blue: 120 / 255, opacity: 1)
-        public static let strong = Color(.sRGB, red: 134 / 255, green: 20 / 255, blue: 91 / 255, opacity: 1)
+        public static let base = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 1)
+        public static let wash = Color(.sRGB, red: 24 / 255, green: 28 / 255, blue: 38 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 24 / 255, green: 28 / 255, blue: 38 / 255, opacity: 1)
+        public static let text = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 1)
+        public static let strong = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 1)
+        public static let hatch = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.2)
     }
     public enum Cleared {
-        public static let base = Color(.sRGB, red: 21 / 255, green: 120 / 255, blue: 74 / 255, opacity: 1)
-        public static let surface = Color(.sRGB, red: 220 / 255, green: 237 / 255, blue: 226 / 255, opacity: 1)
-        public static let text = Color(.sRGB, red: 20 / 255, green: 113 / 255, blue: 70 / 255, opacity: 1)
+        public static let base = Color(.sRGB, red: 92 / 255, green: 203 / 255, blue: 149 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 92 / 255, green: 203 / 255, blue: 149 / 255, opacity: 0.129412)
+        public static let text = Color(.sRGB, red: 92 / 255, green: 203 / 255, blue: 149 / 255, opacity: 1)
     }
     public enum Caution {
-        public static let base = Color(.sRGB, red: 173 / 255, green: 101 / 255, blue: 0 / 255, opacity: 1)
-        public static let surface = Color(.sRGB, red: 246 / 255, green: 231 / 255, blue: 202 / 255, opacity: 1)
-        public static let text = Color(.sRGB, red: 144 / 255, green: 84 / 255, blue: 0 / 255, opacity: 1)
+        public static let base = Color(.sRGB, red: 233 / 255, green: 178 / 255, blue: 79 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 233 / 255, green: 178 / 255, blue: 79 / 255, opacity: 0.129412)
+        public static let text = Color(.sRGB, red: 233 / 255, green: 178 / 255, blue: 79 / 255, opacity: 1)
     }
     public enum Stop {
-        public static let base = Color(.sRGB, red: 191 / 255, green: 47 / 255, blue: 29 / 255, opacity: 1)
-        public static let surface = Color(.sRGB, red: 247 / 255, green: 221 / 255, blue: 214 / 255, opacity: 1)
-        public static let text = Color(.sRGB, red: 186 / 255, green: 46 / 255, blue: 28 / 255, opacity: 1)
+        public static let base = Color(.sRGB, red: 242 / 255, green: 125 / 255, blue: 114 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 242 / 255, green: 125 / 255, blue: 114 / 255, opacity: 0.14902)
+        public static let text = Color(.sRGB, red: 242 / 255, green: 125 / 255, blue: 114 / 255, opacity: 1)
     }
     public enum Verdict {
-        public static let pass = Color(.sRGB, red: 21 / 255, green: 120 / 255, blue: 74 / 255, opacity: 1)
-        public static let passWash = Color(.sRGB, red: 220 / 255, green: 237 / 255, blue: 226 / 255, opacity: 1)
-        public static let review = Color(.sRGB, red: 144 / 255, green: 84 / 255, blue: 0 / 255, opacity: 1)
-        public static let reviewWash = Color(.sRGB, red: 246 / 255, green: 231 / 255, blue: 202 / 255, opacity: 1)
-        public static let stop = Color(.sRGB, red: 186 / 255, green: 46 / 255, blue: 28 / 255, opacity: 1)
-        public static let stopWash = Color(.sRGB, red: 247 / 255, green: 221 / 255, blue: 214 / 255, opacity: 1)
+        public static let pass = Color(.sRGB, red: 92 / 255, green: 203 / 255, blue: 149 / 255, opacity: 1)
+        public static let passWash = Color(.sRGB, red: 92 / 255, green: 203 / 255, blue: 149 / 255, opacity: 0.129412)
+        public static let review = Color(.sRGB, red: 233 / 255, green: 178 / 255, blue: 79 / 255, opacity: 1)
+        public static let reviewWash = Color(.sRGB, red: 233 / 255, green: 178 / 255, blue: 79 / 255, opacity: 0.129412)
+        public static let stop = Color(.sRGB, red: 242 / 255, green: 125 / 255, blue: 114 / 255, opacity: 1)
+        public static let stopWash = Color(.sRGB, red: 242 / 255, green: 125 / 255, blue: 114 / 255, opacity: 0.14902)
     }
     public enum Pnl {
-        public static let up = Color(.sRGB, red: 20 / 255, green: 113 / 255, blue: 70 / 255, opacity: 1)
-        public static let down = Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 1)
+        public static let up = Color(.sRGB, red: 92 / 255, green: 203 / 255, blue: 149 / 255, opacity: 1)
+        public static let down = Color(.sRGB, red: 242 / 255, green: 125 / 255, blue: 114 / 255, opacity: 1)
     }
     public enum Signer {
-        public static let signed = Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 1)
-        public static let `open` = Color(.sRGB, red: 189 / 255, green: 181 / 255, blue: 163 / 255, opacity: 1)
-        public static let yourSlot = Color(.sRGB, red: 29 / 255, green: 88 / 255, blue: 210 / 255, opacity: 1)
-        public static let rejected = Color(.sRGB, red: 191 / 255, green: 47 / 255, blue: 29 / 255, opacity: 1)
-        public static let cleared = Color(.sRGB, red: 21 / 255, green: 120 / 255, blue: 74 / 255, opacity: 1)
-        public static let gate = Color(.sRGB, red: 122 / 255, green: 127 / 255, blue: 138 / 255, opacity: 1)
+        public static let signed = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 1)
+        public static let `open` = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.419608)
+        public static let yourSlot = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 1)
+        public static let rejected = Color(.sRGB, red: 242 / 255, green: 125 / 255, blue: 114 / 255, opacity: 1)
+        public static let cleared = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 1)
+        public static let gate = Color(.sRGB, red: 139 / 255, green: 145 / 255, blue: 161 / 255, opacity: 1)
     }
     public enum Brand {
-        public static let tile = Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 1)
-        public static let mark = Color(.sRGB, red: 241 / 255, green: 238 / 255, blue: 230 / 255, opacity: 1)
+        public static let tile = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 1)
+        public static let mark = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 1)
     }
-    public static let focus = Color(.sRGB, red: 29 / 255, green: 88 / 255, blue: 210 / 255, opacity: 1)
+    public static let focus = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 1)
+    public static let pressed = Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.070588)
+    public static let scrim = Color(.sRGB, red: 3 / 255, green: 4 / 255, blue: 8 / 255, opacity: 0.639216)
+    public enum Chart {
+        public static let area = Color(.sRGB, red: 147 / 255, green: 162 / 255, blue: 255 / 255, opacity: 0.2)
+    }
 }
 
 public enum OSFont {
     public static let numeric = "tnum"
     public enum Weight {
         public static let light: Int = 300
-        public static let regular: Int = 420
-        public static let medium: Int = 560
-        public static let semibold: Int = 640
-        public static let bold: Int = 720
-        public static let black: Int = 800
+        public static let regular: Int = 400
+        public static let medium: Int = 600
+        public static let semibold: Int = 600
+        public static let bold: Int = 700
+        public static let black: Int = 900
     }
     public enum Width {
-        public static let placard: Double = 66
-        public static let condensed: Double = 80
+        public static let placard: Double = 100
+        public static let condensed: Double = 100
         public static let normal: Double = 100
-        public static let wide: Double = 112
+        public static let wide: Double = 100
         public static let expanded: Double = 125
     }
     public enum Size {
         public static let xs: CGFloat = 12
-        public static let sm: CGFloat = 13.5
-        public static let md: CGFloat = 15
+        public static let sm: CGFloat = 13
+        public static let md: CGFloat = 16
         public static let lg: CGFloat = 18
         public static let xl: CGFloat = 28
-        public static let display: CGFloat = 44
+        public static let display: CGFloat = 48
     }
     public enum LineHeight {
         public static let tight: Double = 1.1
         public static let snug: Double = 1.3
-        public static let normal: Double = 1.45
+        public static let normal: Double = 1.5
         public static let relaxed: Double = 1.7
     }
 }
@@ -170,15 +193,17 @@ public enum OSSpace {
 }
 
 public enum OSRadius {
-    public static let sm: CGFloat = 4
-    public static let md: CGFloat = 8
-    public static let lg: CGFloat = 14
+    public static let sm: CGFloat = 12
+    public static let md: CGFloat = 16
+    public static let lg: CGFloat = 24
     public static let pill: CGFloat = 999
-    public static let nav: CGFloat = 6
-    public static let segment: CGFloat = 7
-    public static let segmentThumb: CGFloat = 5
-    public static let toast: CGFloat = 10
+    public static let nav: CGFloat = 12
+    public static let segment: CGFloat = 14
+    public static let segmentThumb: CGFloat = 10
+    public static let toast: CGFloat = 24
     public static let bubble: CGFloat = 12
+    public static let tag: CGFloat = 6
+    public static let inner: CGFloat = 8
 }
 
 public enum OSStroke {
@@ -187,13 +212,14 @@ public enum OSStroke {
     public static let focus: CGFloat = 2
     public static let focusOffset: CGFloat = 2
     public static let indicator: CGFloat = 3
-    public static let stripEdge: CGFloat = 6
+    public static let stripEdge: CGFloat = 0
     public static let icon: CGFloat = 1.6
-    public static let iconStatus: CGFloat = 3
-    public static let chart: CGFloat = 1.6
-    public static let signerOpen: CGFloat = 1.3
-    public static let signerYourSlot: CGFloat = 1.6
-    public static let gate: CGFloat = 1.2
+    public static let iconStatus: CGFloat = 1.6
+    public static let chart: CGFloat = 2
+    public static let signerOpen: CGFloat = 1.5
+    public static let signerYourSlot: CGFloat = 1.5
+    public static let gate: CGFloat = 1
+    public static let arrowhead: CGFloat = 1.3
 }
 
 public enum OSLayout {
@@ -201,70 +227,132 @@ public enum OSLayout {
     public static let desktopWidth: CGFloat = 1280
     public static let touchTarget: CGFloat = 48
     public static let touchTargetIos: CGFloat = 44
-    public static let narrowMax: CGFloat = 380
-    public static let desktopMin: CGFloat = 900
-    public static let wideMin: CGFloat = 1181
-    public static let gutterPhone: CGFloat = 16
+    public static let narrowMax: CGFloat = 359
+    public static let tabletMin: CGFloat = 720
+    public static let desktopMin: CGFloat = 1100
+    public static let wideMin: CGFloat = 1100
+    public static let detailSideMin: CGFloat = 1680
+    public static let gutterPhone: CGFloat = 20
     public static let gutterDesktop: CGFloat = 40
-    public static let gutter: CGFloat = 16
+    public static let gutter: CGFloat = 20
     public static let gutterWide: CGFloat = 40
+    public static let gutterTablet: CGFloat = 32
     public static let contentMax: CGFloat = 1320
-    public static let sidebar: CGFloat = 252
-    public static let sideWidth: CGFloat = 252
-    public static let appBar: CGFloat = 56
-    public static let appbarHeight: CGFloat = 56
-    public static let topBar: CGFloat = 60
-    public static let topbarHeight: CGFloat = 60
+    public static let sidebar: CGFloat = 272
+    public static let sideWidth: CGFloat = 272
+    public static let appBar: CGFloat = 60
+    public static let appbarHeight: CGFloat = 60
+    public static let topBar: CGFloat = 72
+    public static let topbarHeight: CGFloat = 72
     public static let tabBar: CGFloat = 64
     public static let tabbarHeight: CGFloat = 64
     public static let detailMax: CGFloat = 780
-    public static let readingMax: CGFloat = 520
-    public static let queueMin: CGFloat = 360
-    public static let queueMax: CGFloat = 440
+    public static let readingMax: CGFloat = 560
+    public static let queueMin: CGFloat = 392
+    public static let queueMax: CGFloat = 392
     public static let columnGap: CGFloat = 24
-    public static let columnGapWide: CGFloat = 28
-    public static let sectionGapPhone: CGFloat = 30
+    public static let columnGapWide: CGFloat = 40
+    public static let sectionGapPhone: CGFloat = 36
     public static let sectionGapDesktop: CGFloat = 36
-    public static let sectionHeadGap: CGFloat = 12
+    public static let sectionHeadGap: CGFloat = 8
     public static let groupGap: CGFloat = 8
     public static let cardPadding: CGFloat = 16
-    public static let heroPaddingPhone: CGFloat = 20
-    public static let heroPaddingDesktop: CGFloat = 28
+    public static let heroPaddingPhone: CGFloat = 8
+    public static let heroPaddingDesktop: CGFloat = 8
     public static let controlHeight: CGFloat = 52
-    public static let controlHeightSmall: CGFloat = 38
-    public static let stripEdge: CGFloat = 6
-    public static let chipHeight: CGFloat = 36
-    public static let tagHeight: CGFloat = 20
-    public static let iconButton: CGFloat = 40
+    public static let controlHeightSmall: CGFloat = 48
+    public static let holdHeight: CGFloat = 64
+    public static let stripEdge: CGFloat = 0
+    public static let chipHeight: CGFloat = 44
+    public static let tagHeight: CGFloat = 24
+    public static let iconButton: CGFloat = 48
     public static let icon: CGFloat = 24
     public static let iconSmall: CGFloat = 16
-    public static let avatar: CGFloat = 26
+    public static let avatar: CGFloat = 32
     /// Characters per line.
     public static let proseMax: Int = 60
 }
 
 public enum OSMotion {
-    public static let pressMs: Int = 120
-    public static let fastMs: Int = 120
-    public static let hoverMs: Int = 180
-    public static let normalMs: Int = 250
-    public static let enterMs: Int = 320
-    public static let sheetMs: Int = 320
-    public static let exitMs: Int = 250
+    public static let pressMs: Int = 140
+    public static let fastMs: Int = 150
+    public static let hoverMs: Int = 150
+    public static let normalMs: Int = 220
+    public static let enterMs: Int = 300
+    public static let sheetMs: Int = 300
+    public static let exitMs: Int = 180
+    public static let dialogMs: Int = 260
+    public static let scrimMs: Int = 220
+    public static let viewInMs: Int = 260
+    public static let viewOutMs: Int = 200
+    public static let toastMs: Int = 200
+    public static let stampMs: Int = 420
+    public static let spinMs: Int = 800
     public static let highlightMs: Int = 1000
-    public static let holdToConfirmMs: Int = 1100
-    public static let holdToConfirmFlaggedMs: Int = 2400
-    public static let holdToConfirmLongMs: Int = 2400
-    public static let holdReleaseMs: Int = 250
+    public static let holdToConfirmMs: Int = 1150
+    public static let holdToConfirmFlaggedMs: Int = 2300
+    public static let holdToConfirmLongMs: Int = 2300
+    public static let holdReleaseMs: Int = 359
     public static let pressScale: Double = 0.96
+    public static let pressScaleIcon: Double = 0.94
+    public static let pressScaleChip: Double = 0.97
+    public static let pressScaleHold: Double = 0.985
+    public static let viewInShift: CGFloat = 14
+    public static let viewOutShift: CGFloat = -10
     public enum Easing {
-        public static let standard = OSCurve(x1: 0.2, y1: 0.7, x2: 0.1, y2: 1)
+        public static let standard = OSCurve(x1: 0.23, y1: 1, x2: 0.32, y2: 1)
         public static let press = OSCurve(x1: 0.23, y1: 1, x2: 0.32, y2: 1)
     }
     public enum Ease {
-        public static let out = OSCurve(x1: 0.2, y1: 0.7, x2: 0.1, y2: 1)
-        public static let inOut = OSCurve(x1: 0.25, y1: 0.1, x2: 0.25, y2: 1)
+        public static let out = OSCurve(x1: 0.23, y1: 1, x2: 0.32, y2: 1)
+        public static let inOut = OSCurve(x1: 0.65, y1: 0, x2: 0.35, y2: 1)
+        public static let exit = OSCurve(x1: 0.4, y1: 0, x2: 1, y2: 1)
     }
+}
+
+public enum OSSplash {
+    public static let markSize: CGFloat = 84
+    public static let gap: CGFloat = 22
+    public static let dartRise: CGFloat = 26
+    public static let dartFlyMs: Int = 620
+    public static let dart1DelayMs: Int = 50
+    public static let dart2DelayMs: Int = 170
+    public static let dart3DelayMs: Int = 240
+    public static let dart4DelayMs: Int = 360
+    public static let wordmarkDelayMs: Int = 550
+    public static let wordmarkFadeMs: Int = 500
+    public static let exitDelayMs: Int = 1250
+    public static let exitMs: Int = 500
+    public static let exitRise: CGFloat = 8
+    public static let removeAfterMs: Int = 1900
+    public static let easeFly = OSCurve(x1: 0.2, y1: 0.7, x2: 0.1, y2: 1)
+    public static let easeFade = OSCurve(x1: 0.25, y1: 0.1, x2: 0.25, y2: 1)
+    public static let easeExit = OSCurve(x1: 0.2, y1: 0.7, x2: 0.1, y2: 1)
+}
+
+public enum OSFormation {
+    public static let viewBox = "0 0 12 12"
+    public static let chevron = "M6 .9 11.1 11 6 8.1 .9 11Z"
+    public static let cell: CGFloat = 12
+    public static let gap: CGFloat = 3
+    public static let cellLarge: CGFloat = 22
+    public static let gapLarge: CGFloat = 6
+    public static let strokeOpen: CGFloat = 1.3
+    public static let strokeYou: CGFloat = 1.5
+    public static let vicWidth: CGFloat = 236
+    public static let vicHeight: CGFloat = 124
+    public static let vicGlyph: CGFloat = 34
+    public static let vicSlot: CGFloat = 84
+    public static let vicRowDrop: CGFloat = 58
+    public static let vicSideInset: CGFloat = 15
+    public static let vicLabelGap: CGFloat = 6
+    public static let vicStrokeYou: CGFloat = 1.1
+    public static let heroPaddingTop: CGFloat = 20
+    public static let heroPaddingBottom: CGFloat = 26
+    public static let heroCountGap: CGFloat = 18
+    public static let heroCaptionGap: CGFloat = 4
+    public static let lineGap: CGFloat = 6
+    public static let railLineGap: CGFloat = 8
 }
 
 public enum OSMark {
@@ -277,12 +365,18 @@ public enum OSMark {
     }
 }
 
+public enum OSWordmark {
+    public static let viewBox = "81.1 -699.5 11468.5 830.1"
+    public static let `open` = "M512.7 12Q379.5 12 282.4 -28.6Q185.2 -69.2 133.2 -148.4Q81.1 -227.6 81.1 -343.2Q81.1 -459.8 133.2 -538.5Q185.2 -617.2 282.4 -657.8Q379.5 -698.4 512.7 -698.4Q647.2 -698.4 743.8 -657.8Q840.5 -617.2 892.5 -538.5Q944.5 -459.8 944.5 -343.2Q944.5 -227.6 892.5 -148.4Q840.5 -69.2 743.8 -28.6Q647.2 12 512.7 12ZM513.4 -70.2Q584 -70.2 644.2 -85.3Q704.4 -100.4 749.7 -131.9Q795 -163.4 820.3 -213.3Q845.7 -263.2 845.7 -332.7V-355.1Q845.7 -423.8 820.3 -473.6Q795 -523.4 749.7 -554.8Q704.5 -586.2 644.2 -601.2Q584 -616.2 513.4 -616.2Q442.9 -616.2 382.3 -601.2Q321.8 -586.2 276.2 -554.8Q230.6 -523.4 205.5 -473.6Q180.4 -423.8 180.4 -355.1V-332.7Q180.4 -263.2 205.5 -213.3Q230.6 -163.4 276.3 -131.9Q321.9 -100.4 382.4 -85.3Q442.9 -70.2 513.4 -70.2ZM1166.5 0V-686.4H1648.1Q1712.8 -686.4 1759.6 -659.2Q1806.5 -631.9 1831.9 -584.4Q1857.4 -536.8 1857.4 -475.6Q1857.4 -414.7 1832 -367Q1806.7 -319.3 1759.7 -292.1Q1712.7 -264.9 1647.7 -264.9H1263.2V0ZM1263.2 -347.1H1625.7Q1691.4 -347.1 1725.5 -382.3Q1759.5 -417.5 1759.5 -475.2Q1759.5 -513.8 1743.5 -542.9Q1727.6 -572 1697.9 -588.1Q1668.2 -604.2 1625.7 -604.2H1263.2ZM2035.5 0V-686.4H2707V-604.2H2132.2V-393H2651.1V-310.7H2132.2V-82.2H2715V0ZM2935.5 0V-686.4H3030.8L3476.3 -228.8Q3487.6 -218.4 3501.7 -202.9Q3515.9 -187.4 3530.4 -172.5Q3544.9 -157.5 3554.8 -145.6H3562.2Q3561.8 -163.5 3561.2 -191.4Q3560.5 -219.4 3560.5 -241.2V-686.4H3654.7V0H3565.9L3117.1 -462.2Q3094.8 -484.7 3071.8 -510Q3048.7 -535.3 3035.5 -549.6H3028.5Q3028.9 -531.9 3029.3 -500.6Q3029.7 -469.2 3029.7 -440.2V0Z"
+    public static let squadron = "M4246.6 12Q4162.6 12 4089.7 2Q4016.8 -8.1 3962 -33.1Q3907.2 -58.2 3876.3 -103Q3845.3 -147.8 3845.3 -216.8Q3845.3 -218.8 3845.3 -222.1Q3845.3 -225.3 3846.3 -228.4H4045.8Q4044.8 -224.4 4044.5 -220Q4044.3 -215.6 4044.3 -210.8Q4044.3 -180.3 4067.5 -162.7Q4090.7 -145.1 4133.1 -138Q4175.5 -130.9 4231.6 -130.9Q4255.2 -130.9 4279.8 -132.3Q4304.4 -133.8 4327.3 -137.4Q4350.2 -141 4368.5 -147.9Q4386.7 -154.7 4397.6 -165.5Q4408.5 -176.3 4408.5 -191.5Q4408.5 -213.2 4385.5 -225.7Q4362.5 -238.2 4323.4 -245.8Q4284.2 -253.3 4235.5 -259.2Q4186.9 -265.2 4134.8 -273.4Q4082.6 -281.6 4034 -296.1Q3985.3 -310.6 3946.1 -334.7Q3907 -358.8 3884 -396.6Q3861 -434.5 3861 -489.1Q3861 -543.7 3888.7 -583.4Q3916.3 -623.1 3966.2 -648.9Q4016.1 -674.6 4084 -687.1Q4152 -699.5 4232.1 -699.5Q4313.7 -699.5 4380.2 -686.9Q4446.6 -674.3 4494.3 -648.8Q4542 -623.3 4567.7 -584.7Q4593.3 -546 4593.3 -493.9V-480.1H4395.9V-488.2Q4395.9 -509.1 4377.9 -525.3Q4359.8 -541.5 4325.4 -551.2Q4290.9 -561 4241.6 -561Q4182.7 -561 4144.7 -553.6Q4106.8 -546.2 4088.8 -533.4Q4070.8 -520.7 4070.8 -505.5Q4070.8 -485.2 4093.7 -473.3Q4116.7 -461.5 4155.9 -454.7Q4195 -447.8 4243.7 -441.9Q4292.3 -436 4344.5 -427.8Q4396.6 -419.6 4445.2 -405.9Q4493.9 -392.1 4533.1 -368.4Q4572.3 -344.6 4595.2 -308.3Q4618.2 -272 4618.2 -218.9Q4618.2 -136.2 4570.3 -85.2Q4522.4 -34.3 4438.5 -11.1Q4354.6 12 4246.6 12ZM5335.4 130.5 5206.5 11Q5201.8 11 5196.1 11.2Q5190.4 11.5 5183.6 11.5Q5052 11.5 4953.8 -30.6Q4855.7 -72.6 4801.3 -152.1Q4747 -231.6 4747 -344Q4747 -456.4 4801.9 -535.9Q4856.7 -615.5 4957.9 -657.5Q5059.1 -699.5 5198.3 -699.5Q5338 -699.5 5438.9 -657.5Q5539.8 -615.5 5594.6 -535.9Q5649.5 -456.4 5649.5 -344Q5649.5 -226 5589 -144.1Q5528.5 -62.2 5418.5 -22.5L5599.4 130.5ZM5198.3 -138.9Q5252.1 -138.9 5296.5 -152.1Q5340.9 -165.3 5373.1 -190.4Q5405.4 -215.5 5422.8 -251.6Q5440.2 -287.7 5440.2 -333V-356.5Q5440.2 -401.8 5422.8 -437.5Q5405.4 -473.1 5373.1 -497.9Q5340.9 -522.7 5296.5 -535.7Q5252.1 -548.6 5198.3 -548.6Q5144.4 -548.6 5100 -535.7Q5055.6 -522.7 5023.4 -497.9Q4991.1 -473.1 4973.9 -437.5Q4956.7 -401.8 4956.7 -356.5V-333Q4956.7 -287.7 4973.9 -251.6Q4991.1 -215.5 5023.4 -190.4Q5055.6 -165.3 5100 -152.1Q5144.4 -138.9 5198.3 -138.9ZM6218.9 12Q6082.9 12 5993.8 -27.7Q5904.6 -67.5 5860.7 -142.6Q5816.7 -217.7 5816.7 -323.7V-687.5H6020.4V-332.9Q6020.4 -240.9 6072.3 -190.2Q6124.2 -139.5 6218.9 -139.5Q6314.3 -139.5 6366.2 -190.2Q6418.1 -240.9 6418.1 -332.9V-687.5H6621.7V-323.7Q6621.7 -217.7 6577.7 -142.6Q6533.8 -67.5 6444.6 -27.7Q6355.5 12 6218.9 12ZM6730.6 0 7068.6 -687.5H7294.9L7633 0H7412.7L7360.7 -110.2H6991.8L6940.4 0ZM7059.9 -259.3H7292.6L7230 -399Q7226.1 -408.4 7219 -425.5Q7212 -442.7 7204.4 -462.2Q7196.8 -481.7 7190.4 -498.5Q7183.9 -515.2 7180.8 -523.3H7173.3Q7165.9 -504.9 7156.3 -481.1Q7146.7 -457.3 7137.9 -434.9Q7129 -412.5 7122.5 -398.5ZM7762.8 0V-687.5H8147.2Q8274.3 -687.5 8366.2 -647.8Q8458 -608 8507.4 -531.2Q8556.7 -454.5 8556.7 -343.5Q8556.7 -233.1 8507.4 -156.3Q8458 -79.5 8366.2 -39.8Q8274.3 0 8147.2 0ZM7966.4 -150.9H8135.4Q8182.8 -150.9 8221.5 -163.4Q8260.1 -175.8 8288.3 -199.2Q8316.6 -222.5 8331.8 -256.1Q8347 -289.7 8347 -332.5V-356.1Q8347 -398.9 8331.8 -432.3Q8316.6 -465.6 8288.3 -488.9Q8260.1 -512.3 8221.5 -524.4Q8182.8 -536.6 8135.4 -536.6H7966.4ZM8725.8 0V-687.5H9298Q9373.2 -687.5 9422.4 -656.7Q9471.6 -625.8 9496.3 -575.4Q9520.9 -525 9520.9 -465.5Q9520.9 -400.1 9489.9 -346.6Q9459 -293.1 9396.8 -262L9537.4 0H9307.7L9193.6 -228.7H8929.4V0ZM8929.4 -379.2H9231.6Q9268.2 -379.2 9290.2 -401.2Q9312.2 -423.3 9312.2 -459.8Q9312.2 -484.4 9302.3 -501.7Q9292.4 -518.9 9274.4 -527.8Q9256.5 -536.6 9231.6 -536.6H8929.4ZM10109.1 12Q9970.8 12 9869.4 -30.3Q9768 -72.6 9713.2 -152.1Q9658.3 -231.6 9658.3 -343.5Q9658.3 -456.4 9713.2 -535.9Q9768 -615.5 9869.4 -657.5Q9970.8 -699.5 10109.1 -699.5Q10249.3 -699.5 10350.2 -657.5Q10451.1 -615.5 10505.9 -535.9Q10560.8 -456.4 10560.8 -343.5Q10560.8 -231.6 10505.9 -152.1Q10451.1 -72.6 10350.2 -30.3Q10249.3 12 10109.1 12ZM10109.5 -138.9Q10163.4 -138.9 10207.8 -152.1Q10252.2 -165.3 10284.4 -190.4Q10316.7 -215.5 10334.1 -251.7Q10351.5 -287.9 10351.5 -333V-356.5Q10351.5 -401.5 10334.1 -437.3Q10316.7 -473.1 10284.4 -497.9Q10252.2 -522.7 10207.8 -535.7Q10163.4 -548.6 10109.5 -548.6Q10055.7 -548.6 10011.3 -535.7Q9966.9 -522.7 9934.7 -497.9Q9902.4 -473.1 9885.2 -437.3Q9868 -401.5 9868 -356.5V-333Q9868 -287.9 9885.2 -251.7Q9902.4 -215.5 9934.7 -190.4Q9966.9 -165.3 10011.3 -152.1Q10055.7 -138.9 10109.5 -138.9ZM10730.8 0V-687.5H10912.9L11269.3 -366.8Q11278.5 -359 11292.7 -344.9Q11306.9 -330.8 11322.3 -315.7Q11337.8 -300.6 11349.6 -288.4H11358.7Q11358.2 -306 11357.5 -333.2Q11356.9 -360.3 11356.9 -381.4V-687.5H11549.6V0H11369.9L11022.3 -313.9Q10998.5 -335 10972.3 -360.8Q10946 -386.6 10930.2 -402.4H10922.1Q10922.6 -388.8 10923 -360.1Q10923.5 -331.4 10923.5 -298.1V0Z"
+}
+
 public enum OSSigner {
-    public static let dart = "M6 .8 11.6 13.6 6 10.4 .4 13.6Z"
+    public static let dart = "M6 1.2 11 11.4 6 8.7 1 11.4Z"
     public static let cell: CGFloat = 12
-    public static let gap: CGFloat = 4
+    public static let gap: CGFloat = 3
     public static let gateGap: CGFloat = 7
-    public static let height: CGFloat = 15
+    public static let height: CGFloat = 13
     public static let heightLarge: CGFloat = 26
 }
 
@@ -298,81 +392,184 @@ public enum OSAppIcon {
     public static let markInset: Double = 9.6
 }
 
+public enum OSColorDay {
+    public enum Surface {
+        public static let base = Color(.sRGB, red: 237 / 255, green: 233 / 255, blue: 221 / 255, opacity: 1)
+        public static let raised = Color(.sRGB, red: 248 / 255, green: 246 / 255, blue: 239 / 255, opacity: 1)
+        public static let overlay = Color(.sRGB, red: 248 / 255, green: 246 / 255, blue: 239 / 255, opacity: 1)
+        public static let inset = Color(.sRGB, red: 226 / 255, green: 221 / 255, blue: 205 / 255, opacity: 1)
+        public static let secondary = Color(.sRGB, red: 226 / 255, green: 221 / 255, blue: 205 / 255, opacity: 1)
+        public static let sunken = Color(.sRGB, red: 226 / 255, green: 221 / 255, blue: 205 / 255, opacity: 1)
+        public static let glass = Color(.sRGB, red: 237 / 255, green: 233 / 255, blue: 221 / 255, opacity: 1)
+        public static let field = Color(.sRGB, red: 253 / 255, green: 252 / 255, blue: 248 / 255, opacity: 1)
+    }
+    public enum Line {
+        public static let subtle = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.109804)
+        public static let strong = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.458824)
+        public static let tick = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.458824)
+        public static let marker = Color(.sRGB, red: 89 / 255, green: 96 / 255, blue: 112 / 255, opacity: 1)
+        public static let emphasis = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.188235)
+    }
+    public enum Text {
+        public static let primary = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 1)
+        public static let secondary = Color(.sRGB, red: 70 / 255, green: 76 / 255, blue: 88 / 255, opacity: 1)
+        public static let muted = Color(.sRGB, red: 89 / 255, green: 96 / 255, blue: 112 / 255, opacity: 1)
+        public static let inverse = Color(.sRGB, red: 248 / 255, green: 246 / 255, blue: 239 / 255, opacity: 1)
+    }
+    public enum Icon {
+        public static let primary = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 1)
+        public static let secondary = Color(.sRGB, red: 70 / 255, green: 76 / 255, blue: 88 / 255, opacity: 1)
+        public static let muted = Color(.sRGB, red: 89 / 255, green: 96 / 255, blue: 112 / 255, opacity: 1)
+    }
+    public enum You {
+        public static let base = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 1)
+        public static let wash = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 0.101961)
+        public static let surface = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 0.101961)
+        public static let text = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 1)
+        public static let strong = Color(.sRGB, red: 27 / 255, green: 43 / 255, blue: 176 / 255, opacity: 1)
+        public static let line = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 0.4)
+    }
+    public enum Machine {
+        public static let base = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 1)
+        public static let wash = Color(.sRGB, red: 253 / 255, green: 252 / 255, blue: 248 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 253 / 255, green: 252 / 255, blue: 248 / 255, opacity: 1)
+        public static let text = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 1)
+        public static let strong = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 1)
+        public static let hatch = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.2)
+    }
+    public enum Cleared {
+        public static let base = Color(.sRGB, red: 28 / 255, green: 136 / 255, blue: 86 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 19 / 255, green: 102 / 255, blue: 64 / 255, opacity: 0.101961)
+        public static let text = Color(.sRGB, red: 18 / 255, green: 99 / 255, blue: 64 / 255, opacity: 1)
+    }
+    public enum Caution {
+        public static let base = Color(.sRGB, red: 194 / 255, green: 126 / 255, blue: 10 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 138 / 255, green: 82 / 255, blue: 0 / 255, opacity: 0.109804)
+        public static let text = Color(.sRGB, red: 127 / 255, green: 76 / 255, blue: 0 / 255, opacity: 1)
+    }
+    public enum Stop {
+        public static let base = Color(.sRGB, red: 195 / 255, green: 52 / 255, blue: 42 / 255, opacity: 1)
+        public static let surface = Color(.sRGB, red: 179 / 255, green: 38 / 255, blue: 30 / 255, opacity: 0.101961)
+        public static let text = Color(.sRGB, red: 173 / 255, green: 33 / 255, blue: 25 / 255, opacity: 1)
+    }
+    public enum Verdict {
+        public static let pass = Color(.sRGB, red: 18 / 255, green: 99 / 255, blue: 64 / 255, opacity: 1)
+        public static let passWash = Color(.sRGB, red: 19 / 255, green: 102 / 255, blue: 64 / 255, opacity: 0.101961)
+        public static let review = Color(.sRGB, red: 127 / 255, green: 76 / 255, blue: 0 / 255, opacity: 1)
+        public static let reviewWash = Color(.sRGB, red: 138 / 255, green: 82 / 255, blue: 0 / 255, opacity: 0.109804)
+        public static let stop = Color(.sRGB, red: 173 / 255, green: 33 / 255, blue: 25 / 255, opacity: 1)
+        public static let stopWash = Color(.sRGB, red: 179 / 255, green: 38 / 255, blue: 30 / 255, opacity: 0.101961)
+    }
+    public enum Pnl {
+        public static let up = Color(.sRGB, red: 18 / 255, green: 99 / 255, blue: 64 / 255, opacity: 1)
+        public static let down = Color(.sRGB, red: 173 / 255, green: 33 / 255, blue: 25 / 255, opacity: 1)
+    }
+    public enum Signer {
+        public static let signed = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 1)
+        public static let `open` = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.458824)
+        public static let yourSlot = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 1)
+        public static let rejected = Color(.sRGB, red: 195 / 255, green: 52 / 255, blue: 42 / 255, opacity: 1)
+        public static let cleared = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 1)
+        public static let gate = Color(.sRGB, red: 89 / 255, green: 96 / 255, blue: 112 / 255, opacity: 1)
+    }
+    public enum Brand {
+        public static let tile = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 1)
+        public static let mark = Color(.sRGB, red: 237 / 255, green: 233 / 255, blue: 221 / 255, opacity: 1)
+    }
+    public static let focus = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 1)
+    public static let pressed = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.058824)
+    public static let scrim = Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.419608)
+    public enum Chart {
+        public static let area = Color(.sRGB, red: 42 / 255, green: 62 / 255, blue: 219 / 255, opacity: 0.141176)
+    }
+}
+
 public enum OSFontFace {
     public enum Sans {
-        /// Family name registered by Archivo.ttf.
-        public static let name = "Archivo"
-        public static let file = "Archivo.ttf"
-        public static let weightMin: Double = 100
-        public static let weightMax: Double = 900
-        public static let widthMin: Double = 62
-        public static let widthMax: Double = 125
+        /// Family name the files register.
+        public static let name = "OS Sans"
+        /// One file per entry (list in UIAppFonts), with the weights and widths it covers.
+        public static let files: [OSFontFile] = [
+            OSFontFile(file: "OSSans-Light.ttf", postScriptName: "OSSans-Light", weightMin: 300, weightMax: 300, widthMin: 100, widthMax: 100),
+            OSFontFile(file: "OSSans-Regular.ttf", postScriptName: "OSSans-Regular", weightMin: 400, weightMax: 400, widthMin: 100, widthMax: 100),
+            OSFontFile(file: "OSSans-Semibold.ttf", postScriptName: "OSSans-Semibold", weightMin: 600, weightMax: 600, widthMin: 100, widthMax: 100),
+            OSFontFile(file: "OSSans-Bold.ttf", postScriptName: "OSSans-Bold", weightMin: 700, weightMax: 700, widthMin: 100, widthMax: 100),
+            OSFontFile(file: "OSSans-Black.ttf", postScriptName: "OSSans-Black", weightMin: 900, weightMax: 900, widthMin: 100, widthMax: 100),
+        ]
     }
     public enum Mono {
-        /// Family name registered by MartianMono.ttf.
-        public static let name = "Martian Mono"
-        public static let file = "MartianMono.ttf"
-        public static let weightMin: Double = 100
-        public static let weightMax: Double = 800
-        public static let widthMin: Double = 75
-        public static let widthMax: Double = 112.5
+        /// Family name the files register.
+        public static let name = "OS Mono"
+        /// One file per entry (list in UIAppFonts), with the weights and widths it covers.
+        public static let files: [OSFontFile] = [
+            OSFontFile(file: "OSMono-Regular.ttf", postScriptName: "OSMono-Regular", weightMin: 400, weightMax: 400, widthMin: 100, widthMax: 100),
+            OSFontFile(file: "OSMono-Bold.ttf", postScriptName: "OSMono-Bold", weightMin: 700, weightMax: 700, widthMin: 100, widthMax: 100),
+        ]
+    }
+    public enum Brand {
+        /// Family name the files register.
+        public static let name = "Archivo"
+        /// One file per entry (list in UIAppFonts), with the weights and widths it covers.
+        public static let files: [OSFontFile] = [
+            OSFontFile(file: "Archivo.ttf", postScriptName: "Archivo", weightMin: 100, weightMax: 900, widthMin: 62, widthMax: 125),
+        ]
     }
 }
 
 public enum OSType {
     public static let display = OSTypeRole(
         family: .sans,
-        size: 44,
-        sizeDesktop: 72,
-        sizeNarrow: 38,
+        size: 48,
+        sizeDesktop: 60,
+        sizeNarrow: 48,
         weight: 300,
-        width: 112,
-        lineHeight: 1,
+        width: 100,
+        lineHeight: 1.04,
         trackingEm: -0.025,
         uppercase: false
     )
     public static let metric = OSTypeRole(
         family: .sans,
         size: 24,
-        sizeDesktop: 30,
+        sizeDesktop: 24,
         sizeNarrow: 24,
-        weight: 340,
-        width: 112,
-        lineHeight: 1.05,
-        trackingEm: -0.02,
+        weight: 600,
+        width: 100,
+        lineHeight: 1.1,
+        trackingEm: -0.01,
         uppercase: false
     )
     public static let title = OSTypeRole(
         family: .sans,
         size: 28,
-        sizeDesktop: 40,
+        sizeDesktop: 32,
         sizeNarrow: 28,
-        weight: 760,
-        width: 122,
-        lineHeight: 1.05,
-        trackingEm: -0.012,
+        weight: 600,
+        width: 100,
+        lineHeight: 1.12,
+        trackingEm: -0.015,
         uppercase: false
     )
     public static let pageTitle = OSTypeRole(
         family: .sans,
         size: 28,
-        sizeDesktop: 40,
+        sizeDesktop: 32,
         sizeNarrow: 28,
-        weight: 760,
-        width: 122,
-        lineHeight: 1.05,
-        trackingEm: -0.012,
+        weight: 600,
+        width: 100,
+        lineHeight: 1.12,
+        trackingEm: -0.015,
         uppercase: false
     )
     public static let detailTitle = OSTypeRole(
         family: .sans,
-        size: 26,
-        sizeDesktop: 32,
-        sizeNarrow: 26,
-        weight: 720,
-        width: 116,
-        lineHeight: 1.12,
-        trackingEm: -0.015,
+        size: 24,
+        sizeDesktop: 28,
+        sizeNarrow: 24,
+        weight: 600,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: -0.012,
         uppercase: false
     )
     public static let figure = OSTypeRole(
@@ -380,30 +577,30 @@ public enum OSType {
         size: 20,
         sizeDesktop: 20,
         sizeNarrow: 20,
-        weight: 640,
-        width: 110,
-        lineHeight: 1.2,
+        weight: 600,
+        width: 100,
+        lineHeight: 1.15,
         trackingEm: -0.01,
         uppercase: false
     )
     public static let value = OSTypeRole(
         family: .sans,
-        size: 18,
-        sizeDesktop: 18,
-        sizeNarrow: 18,
-        weight: 600,
-        width: 110,
-        lineHeight: 1.2,
-        trackingEm: -0.01,
-        uppercase: false
-    )
-    public static let heading = OSTypeRole(
-        family: .sans,
         size: 16,
         sizeDesktop: 16,
         sizeNarrow: 16,
         weight: 700,
-        width: 112,
+        width: 100,
+        lineHeight: 1.3,
+        trackingEm: 0,
+        uppercase: false
+    )
+    public static let heading = OSTypeRole(
+        family: .sans,
+        size: 18,
+        sizeDesktop: 18,
+        sizeNarrow: 18,
+        weight: 600,
+        width: 100,
         lineHeight: 1.3,
         trackingEm: 0,
         uppercase: false
@@ -413,29 +610,29 @@ public enum OSType {
         size: 15,
         sizeDesktop: 15,
         sizeNarrow: 15,
-        weight: 720,
-        width: 112,
-        lineHeight: 1.1,
-        trackingEm: -0.005,
+        weight: 600,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: 0,
         uppercase: false
     )
     public static let rowTitle = OSTypeRole(
         family: .sans,
-        size: 15.5,
-        sizeDesktop: 15.5,
-        sizeNarrow: 15.5,
-        weight: 620,
+        size: 16,
+        sizeDesktop: 16,
+        sizeNarrow: 16,
+        weight: 600,
         width: 100,
-        lineHeight: 1.25,
-        trackingEm: -0.005,
+        lineHeight: 1.3,
+        trackingEm: 0,
         uppercase: false
     )
     public static let label = OSTypeRole(
         family: .sans,
-        size: 14.5,
-        sizeDesktop: 14.5,
-        sizeNarrow: 14.5,
-        weight: 640,
+        size: 15,
+        sizeDesktop: 15,
+        sizeNarrow: 15,
+        weight: 600,
         width: 100,
         lineHeight: 1.3,
         trackingEm: 0,
@@ -443,105 +640,105 @@ public enum OSType {
     )
     public static let body = OSTypeRole(
         family: .sans,
-        size: 15,
-        sizeDesktop: 15,
-        sizeNarrow: 15,
-        weight: 420,
+        size: 16,
+        sizeDesktop: 16,
+        sizeNarrow: 16,
+        weight: 400,
         width: 100,
-        lineHeight: 1.45,
+        lineHeight: 1.5,
         trackingEm: 0,
         uppercase: false
     )
     public static let bodySmall = OSTypeRole(
         family: .sans,
-        size: 13.5,
-        sizeDesktop: 13.5,
-        sizeNarrow: 13.5,
-        weight: 420,
+        size: 14,
+        sizeDesktop: 14,
+        sizeNarrow: 14,
+        weight: 400,
         width: 100,
-        lineHeight: 1.4,
+        lineHeight: 1.45,
         trackingEm: 0,
         uppercase: false
     )
     public static let caption = OSTypeRole(
         family: .sans,
-        size: 12.5,
-        sizeDesktop: 12.5,
-        sizeNarrow: 12.5,
-        weight: 420,
+        size: 13,
+        sizeDesktop: 13,
+        sizeNarrow: 13,
+        weight: 400,
         width: 100,
-        lineHeight: 1.35,
+        lineHeight: 1.4,
         trackingEm: 0,
         uppercase: false
     )
     public static let button = OSTypeRole(
         family: .sans,
-        size: 15,
-        sizeDesktop: 15,
-        sizeNarrow: 15,
-        weight: 640,
+        size: 16,
+        sizeDesktop: 16,
+        sizeNarrow: 16,
+        weight: 700,
         width: 100,
-        lineHeight: 1,
-        trackingEm: 0,
+        lineHeight: 1.1,
+        trackingEm: 0.002,
         uppercase: false
     )
     public static let buttonSmall = OSTypeRole(
         family: .sans,
-        size: 13.5,
-        sizeDesktop: 13.5,
-        sizeNarrow: 13.5,
-        weight: 640,
+        size: 15,
+        sizeDesktop: 15,
+        sizeNarrow: 15,
+        weight: 700,
+        width: 100,
+        lineHeight: 1.1,
+        trackingEm: 0.002,
+        uppercase: false
+    )
+    public static let placard = OSTypeRole(
+        family: .sans,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
+        weight: 700,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: 0.07,
+        uppercase: true
+    )
+    public static let tabLabel = OSTypeRole(
+        family: .sans,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
+        weight: 600,
         width: 100,
         lineHeight: 1,
         trackingEm: 0,
         uppercase: false
     )
-    public static let placard = OSTypeRole(
-        family: .sans,
-        size: 11,
-        sizeDesktop: 11,
-        sizeNarrow: 11,
-        weight: 640,
-        width: 66,
-        lineHeight: 1.1,
-        trackingEm: 0.15,
-        uppercase: true
-    )
-    public static let tabLabel = OSTypeRole(
-        family: .sans,
-        size: 10.5,
-        sizeDesktop: 10.5,
-        sizeNarrow: 10.5,
-        weight: 640,
-        width: 70,
-        lineHeight: 1,
-        trackingEm: 0.11,
-        uppercase: true
-    )
     public static let tableHead = OSTypeRole(
         family: .sans,
-        size: 10.5,
-        sizeDesktop: 10.5,
-        sizeNarrow: 10.5,
-        weight: 640,
-        width: 70,
-        lineHeight: 1,
-        trackingEm: 0.13,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
+        weight: 700,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: 0.06,
         uppercase: true
     )
     public static let tag = OSTypeRole(
         family: .sans,
-        size: 10.5,
-        sizeDesktop: 10.5,
-        sizeNarrow: 10.5,
-        weight: 640,
-        width: 80,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
+        weight: 600,
+        width: 100,
         lineHeight: 1,
-        trackingEm: 0.06,
-        uppercase: true
+        trackingEm: 0,
+        uppercase: false
     )
     public static let wordmark = OSTypeRole(
-        family: .sans,
+        family: .brand,
         size: 14.5,
         sizeDesktop: 14.5,
         sizeNarrow: 14.5,
@@ -552,7 +749,7 @@ public enum OSType {
         uppercase: true
     )
     public static let wordmarkLight = OSTypeRole(
-        family: .sans,
+        family: .brand,
         size: 14.5,
         sizeDesktop: 14.5,
         sizeNarrow: 14.5,
@@ -562,15 +759,37 @@ public enum OSType {
         trackingEm: 0.03,
         uppercase: true
     )
-    public static let callsign = OSTypeRole(
-        family: .mono,
-        size: 12.5,
-        sizeDesktop: 12.5,
-        sizeNarrow: 12.5,
-        weight: 600,
-        width: 85,
+    public static let wordmarkSplash = OSTypeRole(
+        family: .brand,
+        size: 20,
+        sizeDesktop: 20,
+        sizeNarrow: 20,
+        weight: 800,
+        width: 125,
         lineHeight: 1,
-        trackingEm: -0.02,
+        trackingEm: 0.04,
+        uppercase: true
+    )
+    public static let wordmarkSplashLight = OSTypeRole(
+        family: .brand,
+        size: 20,
+        sizeDesktop: 20,
+        sizeNarrow: 20,
+        weight: 340,
+        width: 125,
+        lineHeight: 1,
+        trackingEm: 0.04,
+        uppercase: true
+    )
+    public static let callsign = OSTypeRole(
+        family: .sans,
+        size: 13,
+        sizeDesktop: 13,
+        sizeNarrow: 13,
+        weight: 700,
+        width: 100,
+        lineHeight: 1.4,
+        trackingEm: 0,
         uppercase: false
     )
     public static let mono = OSTypeRole(
@@ -578,10 +797,10 @@ public enum OSType {
         size: 12.5,
         sizeDesktop: 12.5,
         sizeNarrow: 12.5,
-        weight: 380,
-        width: 87.5,
-        lineHeight: 1.3,
-        trackingEm: -0.01,
+        weight: 400,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: 0,
         uppercase: false
     )
     public static let identifier = OSTypeRole(
@@ -589,75 +808,108 @@ public enum OSType {
         size: 12.5,
         sizeDesktop: 12.5,
         sizeNarrow: 12.5,
-        weight: 380,
-        width: 87.5,
-        lineHeight: 1.3,
-        trackingEm: -0.01,
+        weight: 400,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: 0,
         uppercase: false
     )
     public static let monoData = OSTypeRole(
         family: .mono,
-        size: 12.5,
-        sizeDesktop: 12.5,
-        sizeNarrow: 12.5,
-        weight: 450,
-        width: 80,
+        size: 13,
+        sizeDesktop: 13,
+        sizeNarrow: 13,
+        weight: 400,
+        width: 100,
         lineHeight: 1.3,
         trackingEm: 0,
         uppercase: false
     )
     public static let monoField = OSTypeRole(
         family: .mono,
-        size: 11.5,
-        sizeDesktop: 11.5,
-        sizeNarrow: 11.5,
+        size: 13,
+        sizeDesktop: 13,
+        sizeNarrow: 13,
         weight: 400,
-        width: 80,
-        lineHeight: 1.45,
-        trackingEm: 0,
+        width: 100,
+        lineHeight: 1.7,
+        trackingEm: 0.01,
         uppercase: false
     )
     public static let monoSmall = OSTypeRole(
         family: .mono,
-        size: 11,
-        sizeDesktop: 11,
-        sizeNarrow: 11,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
         weight: 400,
-        width: 80,
-        lineHeight: 1.3,
+        width: 100,
+        lineHeight: 1.2,
         trackingEm: 0,
         uppercase: false
     )
     public static let monoMicro = OSTypeRole(
         family: .mono,
-        size: 10,
-        sizeDesktop: 10,
-        sizeNarrow: 10,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
         weight: 400,
-        width: 80,
+        width: 100,
         lineHeight: 1,
         trackingEm: 0,
         uppercase: false
     )
     public static let raw = OSTypeRole(
         family: .mono,
-        size: 11,
-        sizeDesktop: 11,
-        sizeNarrow: 11,
+        size: 12.5,
+        sizeDesktop: 12.5,
+        sizeNarrow: 12.5,
         weight: 400,
-        width: 78,
-        lineHeight: 1.7,
-        trackingEm: 0.02,
+        width: 100,
+        lineHeight: 1.6,
+        trackingEm: 0,
         uppercase: false
     )
     public static let badge = OSTypeRole(
-        family: .mono,
-        size: 10.5,
-        sizeDesktop: 10.5,
-        sizeNarrow: 10.5,
+        family: .sans,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
+        weight: 700,
+        width: 100,
+        lineHeight: 1.667,
+        trackingEm: 0,
+        uppercase: false
+    )
+    public static let memberLine = OSTypeRole(
+        family: .sans,
+        size: 12,
+        sizeDesktop: 12,
+        sizeNarrow: 12,
+        weight: 400,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: 0,
+        uppercase: false
+    )
+    public static let memberName = OSTypeRole(
+        family: .sans,
+        size: 13,
+        sizeDesktop: 13,
+        sizeNarrow: 13,
         weight: 600,
-        width: 80,
-        lineHeight: 1.7,
+        width: 100,
+        lineHeight: 1.2,
+        trackingEm: 0,
+        uppercase: false
+    )
+    public static let memberCount = OSTypeRole(
+        family: .sans,
+        size: 22,
+        sizeDesktop: 22,
+        sizeNarrow: 22,
+        weight: 600,
+        width: 100,
+        lineHeight: 1.15,
         trackingEm: 0,
         uppercase: false
     )
@@ -665,11 +917,26 @@ public enum OSType {
 
 public enum OSElevation {
     public static let card: [OSShadowLayer] = [
-        OSShadowLayer(x: 0, y: 1, blur: 0, spread: 0, color: Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 0.05098)),
-        OSShadowLayer(x: 0, y: 10, blur: 30, spread: -18, color: Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 0.34902)),
+        OSShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.090196)),
     ]
     public static let lift: [OSShadowLayer] = [
-        OSShadowLayer(x: 0, y: 1, blur: 0, spread: 0, color: Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 0.058824)),
-        OSShadowLayer(x: 0, y: 16, blur: 36, spread: -20, color: Color(.sRGB, red: 14 / 255, green: 19 / 255, blue: 29 / 255, opacity: 0.45098)),
+        OSShadowLayer(x: 0, y: 24, blur: 64, spread: 0, color: Color(.sRGB, red: 0 / 255, green: 0 / 255, blue: 0 / 255, opacity: 0.6)),
+        OSShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: Color(.sRGB, red: 236 / 255, green: 233 / 255, blue: 224 / 255, opacity: 0.109804)),
+    ]
+    public static let toast: [OSShadowLayer] = [
+        OSShadowLayer(x: 0, y: 8, blur: 24, spread: 0, color: Color(.sRGB, red: 0 / 255, green: 0 / 255, blue: 0 / 255, opacity: 0.278431)),
+    ]
+}
+
+public enum OSElevationDay {
+    public static let card: [OSShadowLayer] = [
+        OSShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.109804)),
+    ]
+    public static let lift: [OSShadowLayer] = [
+        OSShadowLayer(x: 0, y: 24, blur: 64, spread: 0, color: Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.219608)),
+        OSShadowLayer(x: 0, y: 0, blur: 0, spread: 1, color: Color(.sRGB, red: 21 / 255, green: 23 / 255, blue: 29 / 255, opacity: 0.101961)),
+    ]
+    public static let toast: [OSShadowLayer] = [
+        OSShadowLayer(x: 0, y: 8, blur: 24, spread: 0, color: Color(.sRGB, red: 0 / 255, green: 0 / 255, blue: 0 / 255, opacity: 0.278431)),
     ]
 }

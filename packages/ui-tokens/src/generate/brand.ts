@@ -1,17 +1,20 @@
 /**
  * The mark, the signer glyph and the app icon, drawn from the paths and colour roles in tokens.json.
  *
- * Outputs (relative to the package's brand/ folder):
- *   mark.svg                 four darts in ink, for documents and the web
- *   signer.svg               one formation dart, the signer glyph
+ * Outputs (relative to the package's brand/ folder). The mark and the word mark are Topaz's drawing;
+ * their colours are Onyx's ink (`color.text.primary`) of each theme.
+ *   mark.svg, mark-night.svg           four darts in ink, day and night
+ *   wordmark.svg, wordmark-night.svg   "OPEN" light and "SQUADRON" heavy, outlined, day and night
+ *   signer.svg, signer-night.svg       one approval arrowhead in `color.signer.signed`
  *   app-icon.svg             rounded tile, as the browser icon
  *   app-icon-square.svg      full-bleed tile, the source of the store and iOS icons
  *   app-icon-1024.png        full-bleed, no alpha (iOS App Store icon)
  *   app-icon-512.png         full-bleed, no alpha (Solana dApp Store icon)
  *   android/...              adaptive icon: vector foreground, monochrome layer, background colour
+ * The icons use `color.brand` of the night palette: Onyx's background with its ink mark.
  */
 import { deflateSync, crc32 } from "node:zlib";
-import { at, isTree, num, parseColour, parseViewBox, type TokenTree } from "../model.ts";
+import { at, isTree, num, parseColour, parseViewBox, themed, type TokenTree } from "../model.ts";
 
 export type Point = readonly [number, number];
 
@@ -76,6 +79,7 @@ function markGroup(tokens: TokenTree, fill: string, transform?: string): string[
 }
 
 function appIconSvg(tokens: TokenTree, rounded: boolean): string {
+  tokens = themed(tokens, "night");
   const g = icon(tokens);
   const tile = str(tokens, ["color", "brand", "tile"]);
   const mark = str(tokens, ["color", "brand", "mark"]);
@@ -228,20 +232,36 @@ export function png(rgb: Uint8Array, size: number): Buffer {
 
 export const PNG_SIZES = [1024, 512] as const;
 
+function wordmarkSvg(tokens: TokenTree, fill: string): string {
+  const viewBox = str(tokens, ["wordmark", "viewBox"]);
+  const [, , w, h] = parseViewBox(viewBox) ?? [0, 0, 1000, 1000];
+  // Drawn at the size of the sidebar lockup (type.wordmark), 1000 units to the em.
+  const k = n(tokens, ["type", "wordmark", "size"]) / 1000;
+  return svg(viewBox, Number((w * k).toFixed(2)), Number((h * k).toFixed(2)), [
+    `<g fill="${hex6(fill)}">`,
+    `  <path d="${str(tokens, ["wordmark", "open"])}"/>`,
+    `  <path d="${str(tokens, ["wordmark", "squadron"])}"/>`,
+    "</g>",
+  ]);
+}
+
 /** Every text brand file, path relative to brand/. */
 export function brandTextFiles(tokens: TokenTree): Map<string, string> {
   const files = new Map<string, string>();
   const [, , mw, mh] = parseViewBox(str(tokens, ["mark", "viewBox"])) ?? [0, 0, 64, 64];
-  files.set("mark.svg", svg(str(tokens, ["mark", "viewBox"]), mw, mh, markGroup(tokens, str(tokens, ["color", "text", "primary"]))));
+  const day = themed(tokens, "day");
+  const night = themed(tokens, "night");
   const cell = n(tokens, ["signer", "cell"]);
   const dart = str(tokens, ["signer", "dart"]);
-  const ys = polygon(dart).map((p) => p[1]);
-  const top = Math.min(...ys);
-  const h = Math.max(...ys) + top;
-  files.set(
-    "signer.svg",
-    svg(`0 0 ${num(cell)} ${num(h)}`, cell, h, [`<path d="${dart}" fill="${hex6(str(tokens, ["color", "signer", "signed"]))}"/>`]),
-  );
+  const h = n(tokens, ["signer", "height"]);
+  for (const [suffix, t] of [["", day], ["-night", night]] as const) {
+    files.set(`mark${suffix}.svg`, svg(str(tokens, ["mark", "viewBox"]), mw, mh, markGroup(tokens, str(t, ["color", "text", "primary"]))));
+    files.set(`wordmark${suffix}.svg`, wordmarkSvg(tokens, str(t, ["color", "text", "primary"])));
+    files.set(
+      `signer${suffix}.svg`,
+      svg(`0 0 ${num(cell)} ${num(h)}`, cell, h, [`<path d="${dart}" fill="${hex6(str(t, ["color", "signer", "signed"]))}"/>`]),
+    );
+  }
   files.set("app-icon.svg", appIconSvg(tokens, true));
   files.set("app-icon-square.svg", appIconSvg(tokens, false));
   files.set("android/drawable/ic_launcher_foreground.xml", adaptiveForeground(tokens, str(tokens, ["color", "brand", "mark"])));

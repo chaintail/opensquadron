@@ -12,11 +12,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 object OsTokens {
-    const val name = "chart-paper"
-    const val version = 3
+    const val name = "onyx"
+    const val version = 4
 }
 
-enum class OsFontFamily { Sans, Mono }
+enum class OsFontFamily { Sans, Mono, Brand }
 
 /** One type role: size, weight, width axis (percent), line height (multiple of size), tracking, case. */
 data class OsTypeRole(
@@ -33,118 +33,135 @@ data class OsTypeRole(
 
 data class OsShadowLayer(val x: Dp, val y: Dp, val blur: Dp, val spread: Dp, val color: Color)
 
+/** One font file: its res/font resource and the weight and width axis values it covers. */
+data class OsFontFile(val resource: String, val weightMin: Int, val weightMax: Int, val widthMin: Float, val widthMax: Float)
+
+/*
+ * Two palettes with the same names: OsColor and OsElevation are night (also the palette when the
+ * system states no preference); OsColorDay and OsElevationDay are day. Follow the system setting.
+ */
+
 object OsColor {
     object Surface {
-        val base = Color(0xFFF1EEE6)
-        val raised = Color(0xFFFBFAF6)
-        val overlay = Color(0xFFFBFAF6)
-        val inset = Color(0xFFE6E1D5)
-        val secondary = Color(0xFFEAE6DB)
-        val sunken = Color(0xFFEAE6DB)
-        val glass = Color(0xDBF1EEE6)
+        val base = Color(0xFF0A0C12)
+        val raised = Color(0xFF11141C)
+        val overlay = Color(0xFF11141C)
+        val inset = Color(0xFF212634)
+        val secondary = Color(0xFF212634)
+        val sunken = Color(0xFF212634)
+        val glass = Color(0xFF0A0C12)
+        val field = Color(0xFF181C26)
     }
     object Line {
-        val subtle = Color(0xFFD9D3C5)
-        val strong = Color(0xFFBDB5A3)
-        val tick = Color(0xFFC9C2B1)
-        val marker = Color(0xFF7A7F8A)
+        val subtle = Color(0x17ECE9E0)
+        val strong = Color(0x6BECE9E0)
+        val tick = Color(0x6BECE9E0)
+        val marker = Color(0xFF8B91A1)
+        val emphasis = Color(0x2BECE9E0)
     }
     object Text {
-        val primary = Color(0xFF0E131D)
-        val secondary = Color(0xFF434957)
-        val muted = Color(0xFF5F636C)
-        val inverse = Color(0xFFFBFAF6)
+        val primary = Color(0xFFECE9E0)
+        val secondary = Color(0xFFA6AAB7)
+        val muted = Color(0xFF8B91A1)
+        val inverse = Color(0xFF0A0C12)
     }
     object Icon {
-        val primary = Color(0xFF0E131D)
-        val secondary = Color(0xFF434957)
-        val muted = Color(0xFF7A7F8A)
+        val primary = Color(0xFFECE9E0)
+        val secondary = Color(0xFFA6AAB7)
+        val muted = Color(0xFF8B91A1)
     }
     object You {
-        val base = Color(0xFF1D58D2)
-        val wash = Color(0xFFE2E9F8)
-        val surface = Color(0xFFE2E9F8)
-        val text = Color(0xFF1D58D2)
-        val strong = Color(0xFF123E9C)
+        val base = Color(0xFF93A2FF)
+        val wash = Color(0x2693A2FF)
+        val surface = Color(0x2693A2FF)
+        val text = Color(0xFF93A2FF)
+        val strong = Color(0xFFB4BEFF)
+        val line = Color(0x7393A2FF)
     }
     object Machine {
-        val base = Color(0xFFAE1E78)
-        val wash = Color(0xFFF5E2ED)
-        val surface = Color(0xFFF5E2ED)
-        val text = Color(0xFFAE1E78)
-        val strong = Color(0xFF86145B)
+        val base = Color(0xFFECE9E0)
+        val wash = Color(0xFF181C26)
+        val surface = Color(0xFF181C26)
+        val text = Color(0xFFECE9E0)
+        val strong = Color(0xFFECE9E0)
+        val hatch = Color(0x33ECE9E0)
     }
     object Cleared {
-        val base = Color(0xFF15784A)
-        val surface = Color(0xFFDCEDE2)
-        val text = Color(0xFF147146)
+        val base = Color(0xFF5CCB95)
+        val surface = Color(0x215CCB95)
+        val text = Color(0xFF5CCB95)
     }
     object Caution {
-        val base = Color(0xFFAD6500)
-        val surface = Color(0xFFF6E7CA)
-        val text = Color(0xFF905400)
+        val base = Color(0xFFE9B24F)
+        val surface = Color(0x21E9B24F)
+        val text = Color(0xFFE9B24F)
     }
     object Stop {
-        val base = Color(0xFFBF2F1D)
-        val surface = Color(0xFFF7DDD6)
-        val text = Color(0xFFBA2E1C)
+        val base = Color(0xFFF27D72)
+        val surface = Color(0x26F27D72)
+        val text = Color(0xFFF27D72)
     }
     object Verdict {
-        val pass = Color(0xFF15784A)
-        val passWash = Color(0xFFDCEDE2)
-        val review = Color(0xFF905400)
-        val reviewWash = Color(0xFFF6E7CA)
-        val stop = Color(0xFFBA2E1C)
-        val stopWash = Color(0xFFF7DDD6)
+        val pass = Color(0xFF5CCB95)
+        val passWash = Color(0x215CCB95)
+        val review = Color(0xFFE9B24F)
+        val reviewWash = Color(0x21E9B24F)
+        val stop = Color(0xFFF27D72)
+        val stopWash = Color(0x26F27D72)
     }
     object Pnl {
-        val up = Color(0xFF147146)
-        val down = Color(0xFF0E131D)
+        val up = Color(0xFF5CCB95)
+        val down = Color(0xFFF27D72)
     }
     object Signer {
-        val signed = Color(0xFF0E131D)
-        val open = Color(0xFFBDB5A3)
-        val yourSlot = Color(0xFF1D58D2)
-        val rejected = Color(0xFFBF2F1D)
-        val cleared = Color(0xFF15784A)
-        val gate = Color(0xFF7A7F8A)
+        val signed = Color(0xFF93A2FF)
+        val open = Color(0x6BECE9E0)
+        val yourSlot = Color(0xFF93A2FF)
+        val rejected = Color(0xFFF27D72)
+        val cleared = Color(0xFF93A2FF)
+        val gate = Color(0xFF8B91A1)
     }
     object Brand {
-        val tile = Color(0xFF0E131D)
-        val mark = Color(0xFFF1EEE6)
+        val tile = Color(0xFF0A0C12)
+        val mark = Color(0xFFECE9E0)
     }
-    val focus = Color(0xFF1D58D2)
+    val focus = Color(0xFF93A2FF)
+    val pressed = Color(0x12ECE9E0)
+    val scrim = Color(0xA3030408)
+    object Chart {
+        val area = Color(0x3393A2FF)
+    }
 }
 
 object OsFont {
     const val numeric = "tnum"
     object Weight {
         const val light = 300
-        const val regular = 420
-        const val medium = 560
-        const val semibold = 640
-        const val bold = 720
-        const val black = 800
+        const val regular = 400
+        const val medium = 600
+        const val semibold = 600
+        const val bold = 700
+        const val black = 900
     }
     object Width {
-        const val placard = 66f
-        const val condensed = 80f
+        const val placard = 100f
+        const val condensed = 100f
         const val normal = 100f
-        const val wide = 112f
+        const val wide = 100f
         const val expanded = 125f
     }
     object Size {
         val xs = 12.sp
-        val sm = 13.5.sp
-        val md = 15.sp
+        val sm = 13.sp
+        val md = 16.sp
         val lg = 18.sp
         val xl = 28.sp
-        val display = 44.sp
+        val display = 48.sp
     }
     object LineHeight {
         const val tight = 1.1f
         const val snug = 1.3f
-        const val normal = 1.45f
+        const val normal = 1.5f
         const val relaxed = 1.7f
     }
 }
@@ -162,15 +179,17 @@ object OsSpace {
 }
 
 object OsRadius {
-    val sm = 4.dp
-    val md = 8.dp
-    val lg = 14.dp
+    val sm = 12.dp
+    val md = 16.dp
+    val lg = 24.dp
     val pill = 999.dp
-    val nav = 6.dp
-    val segment = 7.dp
-    val segmentThumb = 5.dp
-    val toast = 10.dp
+    val nav = 12.dp
+    val segment = 14.dp
+    val segmentThumb = 10.dp
+    val toast = 24.dp
     val bubble = 12.dp
+    val tag = 6.dp
+    val inner = 8.dp
 }
 
 object OsStroke {
@@ -179,13 +198,14 @@ object OsStroke {
     val focus = 2.dp
     val focusOffset = 2.dp
     val indicator = 3.dp
-    val stripEdge = 6.dp
+    val stripEdge = 0.dp
     val icon = 1.6.dp
-    val iconStatus = 3.dp
-    val chart = 1.6.dp
-    val signerOpen = 1.3.dp
-    val signerYourSlot = 1.6.dp
-    val gate = 1.2.dp
+    val iconStatus = 1.6.dp
+    val chart = 2.dp
+    val signerOpen = 1.5.dp
+    val signerYourSlot = 1.5.dp
+    val gate = 1.dp
+    val arrowhead = 1.3.dp
 }
 
 object OsLayout {
@@ -193,70 +213,132 @@ object OsLayout {
     val desktopWidth = 1280.dp
     val touchTarget = 48.dp
     val touchTargetIos = 44.dp
-    val narrowMax = 380.dp
-    val desktopMin = 900.dp
-    val wideMin = 1181.dp
-    val gutterPhone = 16.dp
+    val narrowMax = 359.dp
+    val tabletMin = 720.dp
+    val desktopMin = 1100.dp
+    val wideMin = 1100.dp
+    val detailSideMin = 1680.dp
+    val gutterPhone = 20.dp
     val gutterDesktop = 40.dp
-    val gutter = 16.dp
+    val gutter = 20.dp
     val gutterWide = 40.dp
+    val gutterTablet = 32.dp
     val contentMax = 1320.dp
-    val sidebar = 252.dp
-    val sideWidth = 252.dp
-    val appBar = 56.dp
-    val appbarHeight = 56.dp
-    val topBar = 60.dp
-    val topbarHeight = 60.dp
+    val sidebar = 272.dp
+    val sideWidth = 272.dp
+    val appBar = 60.dp
+    val appbarHeight = 60.dp
+    val topBar = 72.dp
+    val topbarHeight = 72.dp
     val tabBar = 64.dp
     val tabbarHeight = 64.dp
     val detailMax = 780.dp
-    val readingMax = 520.dp
-    val queueMin = 360.dp
-    val queueMax = 440.dp
+    val readingMax = 560.dp
+    val queueMin = 392.dp
+    val queueMax = 392.dp
     val columnGap = 24.dp
-    val columnGapWide = 28.dp
-    val sectionGapPhone = 30.dp
+    val columnGapWide = 40.dp
+    val sectionGapPhone = 36.dp
     val sectionGapDesktop = 36.dp
-    val sectionHeadGap = 12.dp
+    val sectionHeadGap = 8.dp
     val groupGap = 8.dp
     val cardPadding = 16.dp
-    val heroPaddingPhone = 20.dp
-    val heroPaddingDesktop = 28.dp
+    val heroPaddingPhone = 8.dp
+    val heroPaddingDesktop = 8.dp
     val controlHeight = 52.dp
-    val controlHeightSmall = 38.dp
-    val stripEdge = 6.dp
-    val chipHeight = 36.dp
-    val tagHeight = 20.dp
-    val iconButton = 40.dp
+    val controlHeightSmall = 48.dp
+    val holdHeight = 64.dp
+    val stripEdge = 0.dp
+    val chipHeight = 44.dp
+    val tagHeight = 24.dp
+    val iconButton = 48.dp
     val icon = 24.dp
     val iconSmall = 16.dp
-    val avatar = 26.dp
+    val avatar = 32.dp
     /** Characters per line. */
     const val proseMax = 60
 }
 
 object OsMotion {
-    const val pressMs = 120
-    const val fastMs = 120
-    const val hoverMs = 180
-    const val normalMs = 250
-    const val enterMs = 320
-    const val sheetMs = 320
-    const val exitMs = 250
+    const val pressMs = 140
+    const val fastMs = 150
+    const val hoverMs = 150
+    const val normalMs = 220
+    const val enterMs = 300
+    const val sheetMs = 300
+    const val exitMs = 180
+    const val dialogMs = 260
+    const val scrimMs = 220
+    const val viewInMs = 260
+    const val viewOutMs = 200
+    const val toastMs = 200
+    const val stampMs = 420
+    const val spinMs = 800
     const val highlightMs = 1000
-    const val holdToConfirmMs = 1100
-    const val holdToConfirmFlaggedMs = 2400
-    const val holdToConfirmLongMs = 2400
-    const val holdReleaseMs = 250
+    const val holdToConfirmMs = 1150
+    const val holdToConfirmFlaggedMs = 2300
+    const val holdToConfirmLongMs = 2300
+    const val holdReleaseMs = 359
     const val pressScale = 0.96f
+    const val pressScaleIcon = 0.94f
+    const val pressScaleChip = 0.97f
+    const val pressScaleHold = 0.985f
+    val viewInShift = 14.dp
+    val viewOutShift = (-10).dp
     object Easing {
-        val standard = CubicBezierEasing(0.2f, 0.7f, 0.1f, 1f)
+        val standard = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
         val press = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
     }
     object Ease {
-        val out = CubicBezierEasing(0.2f, 0.7f, 0.1f, 1f)
-        val inOut = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+        val out = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+        val inOut = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+        val exit = CubicBezierEasing(0.4f, 0f, 1f, 1f)
     }
+}
+
+object OsSplash {
+    val markSize = 84.dp
+    val gap = 22.dp
+    val dartRise = 26.dp
+    const val dartFlyMs = 620
+    const val dart1DelayMs = 50
+    const val dart2DelayMs = 170
+    const val dart3DelayMs = 240
+    const val dart4DelayMs = 360
+    const val wordmarkDelayMs = 550
+    const val wordmarkFadeMs = 500
+    const val exitDelayMs = 1250
+    const val exitMs = 500
+    val exitRise = 8.dp
+    const val removeAfterMs = 1900
+    val easeFly = CubicBezierEasing(0.2f, 0.7f, 0.1f, 1f)
+    val easeFade = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+    val easeExit = CubicBezierEasing(0.2f, 0.7f, 0.1f, 1f)
+}
+
+object OsFormation {
+    const val viewBox = "0 0 12 12"
+    const val chevron = "M6 .9 11.1 11 6 8.1 .9 11Z"
+    val cell = 12.dp
+    val gap = 3.dp
+    val cellLarge = 22.dp
+    val gapLarge = 6.dp
+    val strokeOpen = 1.3.dp
+    val strokeYou = 1.5.dp
+    val vicWidth = 236.dp
+    val vicHeight = 124.dp
+    val vicGlyph = 34.dp
+    val vicSlot = 84.dp
+    val vicRowDrop = 58.dp
+    val vicSideInset = 15.dp
+    val vicLabelGap = 6.dp
+    val vicStrokeYou = 1.1.dp
+    val heroPaddingTop = 20.dp
+    val heroPaddingBottom = 26.dp
+    val heroCountGap = 18.dp
+    val heroCaptionGap = 4.dp
+    val lineGap = 6.dp
+    val railLineGap = 8.dp
 }
 
 object OsMark {
@@ -269,12 +351,18 @@ object OsMark {
     }
 }
 
+object OsWordmark {
+    const val viewBox = "81.1 -699.5 11468.5 830.1"
+    const val open = "M512.7 12Q379.5 12 282.4 -28.6Q185.2 -69.2 133.2 -148.4Q81.1 -227.6 81.1 -343.2Q81.1 -459.8 133.2 -538.5Q185.2 -617.2 282.4 -657.8Q379.5 -698.4 512.7 -698.4Q647.2 -698.4 743.8 -657.8Q840.5 -617.2 892.5 -538.5Q944.5 -459.8 944.5 -343.2Q944.5 -227.6 892.5 -148.4Q840.5 -69.2 743.8 -28.6Q647.2 12 512.7 12ZM513.4 -70.2Q584 -70.2 644.2 -85.3Q704.4 -100.4 749.7 -131.9Q795 -163.4 820.3 -213.3Q845.7 -263.2 845.7 -332.7V-355.1Q845.7 -423.8 820.3 -473.6Q795 -523.4 749.7 -554.8Q704.5 -586.2 644.2 -601.2Q584 -616.2 513.4 -616.2Q442.9 -616.2 382.3 -601.2Q321.8 -586.2 276.2 -554.8Q230.6 -523.4 205.5 -473.6Q180.4 -423.8 180.4 -355.1V-332.7Q180.4 -263.2 205.5 -213.3Q230.6 -163.4 276.3 -131.9Q321.9 -100.4 382.4 -85.3Q442.9 -70.2 513.4 -70.2ZM1166.5 0V-686.4H1648.1Q1712.8 -686.4 1759.6 -659.2Q1806.5 -631.9 1831.9 -584.4Q1857.4 -536.8 1857.4 -475.6Q1857.4 -414.7 1832 -367Q1806.7 -319.3 1759.7 -292.1Q1712.7 -264.9 1647.7 -264.9H1263.2V0ZM1263.2 -347.1H1625.7Q1691.4 -347.1 1725.5 -382.3Q1759.5 -417.5 1759.5 -475.2Q1759.5 -513.8 1743.5 -542.9Q1727.6 -572 1697.9 -588.1Q1668.2 -604.2 1625.7 -604.2H1263.2ZM2035.5 0V-686.4H2707V-604.2H2132.2V-393H2651.1V-310.7H2132.2V-82.2H2715V0ZM2935.5 0V-686.4H3030.8L3476.3 -228.8Q3487.6 -218.4 3501.7 -202.9Q3515.9 -187.4 3530.4 -172.5Q3544.9 -157.5 3554.8 -145.6H3562.2Q3561.8 -163.5 3561.2 -191.4Q3560.5 -219.4 3560.5 -241.2V-686.4H3654.7V0H3565.9L3117.1 -462.2Q3094.8 -484.7 3071.8 -510Q3048.7 -535.3 3035.5 -549.6H3028.5Q3028.9 -531.9 3029.3 -500.6Q3029.7 -469.2 3029.7 -440.2V0Z"
+    const val squadron = "M4246.6 12Q4162.6 12 4089.7 2Q4016.8 -8.1 3962 -33.1Q3907.2 -58.2 3876.3 -103Q3845.3 -147.8 3845.3 -216.8Q3845.3 -218.8 3845.3 -222.1Q3845.3 -225.3 3846.3 -228.4H4045.8Q4044.8 -224.4 4044.5 -220Q4044.3 -215.6 4044.3 -210.8Q4044.3 -180.3 4067.5 -162.7Q4090.7 -145.1 4133.1 -138Q4175.5 -130.9 4231.6 -130.9Q4255.2 -130.9 4279.8 -132.3Q4304.4 -133.8 4327.3 -137.4Q4350.2 -141 4368.5 -147.9Q4386.7 -154.7 4397.6 -165.5Q4408.5 -176.3 4408.5 -191.5Q4408.5 -213.2 4385.5 -225.7Q4362.5 -238.2 4323.4 -245.8Q4284.2 -253.3 4235.5 -259.2Q4186.9 -265.2 4134.8 -273.4Q4082.6 -281.6 4034 -296.1Q3985.3 -310.6 3946.1 -334.7Q3907 -358.8 3884 -396.6Q3861 -434.5 3861 -489.1Q3861 -543.7 3888.7 -583.4Q3916.3 -623.1 3966.2 -648.9Q4016.1 -674.6 4084 -687.1Q4152 -699.5 4232.1 -699.5Q4313.7 -699.5 4380.2 -686.9Q4446.6 -674.3 4494.3 -648.8Q4542 -623.3 4567.7 -584.7Q4593.3 -546 4593.3 -493.9V-480.1H4395.9V-488.2Q4395.9 -509.1 4377.9 -525.3Q4359.8 -541.5 4325.4 -551.2Q4290.9 -561 4241.6 -561Q4182.7 -561 4144.7 -553.6Q4106.8 -546.2 4088.8 -533.4Q4070.8 -520.7 4070.8 -505.5Q4070.8 -485.2 4093.7 -473.3Q4116.7 -461.5 4155.9 -454.7Q4195 -447.8 4243.7 -441.9Q4292.3 -436 4344.5 -427.8Q4396.6 -419.6 4445.2 -405.9Q4493.9 -392.1 4533.1 -368.4Q4572.3 -344.6 4595.2 -308.3Q4618.2 -272 4618.2 -218.9Q4618.2 -136.2 4570.3 -85.2Q4522.4 -34.3 4438.5 -11.1Q4354.6 12 4246.6 12ZM5335.4 130.5 5206.5 11Q5201.8 11 5196.1 11.2Q5190.4 11.5 5183.6 11.5Q5052 11.5 4953.8 -30.6Q4855.7 -72.6 4801.3 -152.1Q4747 -231.6 4747 -344Q4747 -456.4 4801.9 -535.9Q4856.7 -615.5 4957.9 -657.5Q5059.1 -699.5 5198.3 -699.5Q5338 -699.5 5438.9 -657.5Q5539.8 -615.5 5594.6 -535.9Q5649.5 -456.4 5649.5 -344Q5649.5 -226 5589 -144.1Q5528.5 -62.2 5418.5 -22.5L5599.4 130.5ZM5198.3 -138.9Q5252.1 -138.9 5296.5 -152.1Q5340.9 -165.3 5373.1 -190.4Q5405.4 -215.5 5422.8 -251.6Q5440.2 -287.7 5440.2 -333V-356.5Q5440.2 -401.8 5422.8 -437.5Q5405.4 -473.1 5373.1 -497.9Q5340.9 -522.7 5296.5 -535.7Q5252.1 -548.6 5198.3 -548.6Q5144.4 -548.6 5100 -535.7Q5055.6 -522.7 5023.4 -497.9Q4991.1 -473.1 4973.9 -437.5Q4956.7 -401.8 4956.7 -356.5V-333Q4956.7 -287.7 4973.9 -251.6Q4991.1 -215.5 5023.4 -190.4Q5055.6 -165.3 5100 -152.1Q5144.4 -138.9 5198.3 -138.9ZM6218.9 12Q6082.9 12 5993.8 -27.7Q5904.6 -67.5 5860.7 -142.6Q5816.7 -217.7 5816.7 -323.7V-687.5H6020.4V-332.9Q6020.4 -240.9 6072.3 -190.2Q6124.2 -139.5 6218.9 -139.5Q6314.3 -139.5 6366.2 -190.2Q6418.1 -240.9 6418.1 -332.9V-687.5H6621.7V-323.7Q6621.7 -217.7 6577.7 -142.6Q6533.8 -67.5 6444.6 -27.7Q6355.5 12 6218.9 12ZM6730.6 0 7068.6 -687.5H7294.9L7633 0H7412.7L7360.7 -110.2H6991.8L6940.4 0ZM7059.9 -259.3H7292.6L7230 -399Q7226.1 -408.4 7219 -425.5Q7212 -442.7 7204.4 -462.2Q7196.8 -481.7 7190.4 -498.5Q7183.9 -515.2 7180.8 -523.3H7173.3Q7165.9 -504.9 7156.3 -481.1Q7146.7 -457.3 7137.9 -434.9Q7129 -412.5 7122.5 -398.5ZM7762.8 0V-687.5H8147.2Q8274.3 -687.5 8366.2 -647.8Q8458 -608 8507.4 -531.2Q8556.7 -454.5 8556.7 -343.5Q8556.7 -233.1 8507.4 -156.3Q8458 -79.5 8366.2 -39.8Q8274.3 0 8147.2 0ZM7966.4 -150.9H8135.4Q8182.8 -150.9 8221.5 -163.4Q8260.1 -175.8 8288.3 -199.2Q8316.6 -222.5 8331.8 -256.1Q8347 -289.7 8347 -332.5V-356.1Q8347 -398.9 8331.8 -432.3Q8316.6 -465.6 8288.3 -488.9Q8260.1 -512.3 8221.5 -524.4Q8182.8 -536.6 8135.4 -536.6H7966.4ZM8725.8 0V-687.5H9298Q9373.2 -687.5 9422.4 -656.7Q9471.6 -625.8 9496.3 -575.4Q9520.9 -525 9520.9 -465.5Q9520.9 -400.1 9489.9 -346.6Q9459 -293.1 9396.8 -262L9537.4 0H9307.7L9193.6 -228.7H8929.4V0ZM8929.4 -379.2H9231.6Q9268.2 -379.2 9290.2 -401.2Q9312.2 -423.3 9312.2 -459.8Q9312.2 -484.4 9302.3 -501.7Q9292.4 -518.9 9274.4 -527.8Q9256.5 -536.6 9231.6 -536.6H8929.4ZM10109.1 12Q9970.8 12 9869.4 -30.3Q9768 -72.6 9713.2 -152.1Q9658.3 -231.6 9658.3 -343.5Q9658.3 -456.4 9713.2 -535.9Q9768 -615.5 9869.4 -657.5Q9970.8 -699.5 10109.1 -699.5Q10249.3 -699.5 10350.2 -657.5Q10451.1 -615.5 10505.9 -535.9Q10560.8 -456.4 10560.8 -343.5Q10560.8 -231.6 10505.9 -152.1Q10451.1 -72.6 10350.2 -30.3Q10249.3 12 10109.1 12ZM10109.5 -138.9Q10163.4 -138.9 10207.8 -152.1Q10252.2 -165.3 10284.4 -190.4Q10316.7 -215.5 10334.1 -251.7Q10351.5 -287.9 10351.5 -333V-356.5Q10351.5 -401.5 10334.1 -437.3Q10316.7 -473.1 10284.4 -497.9Q10252.2 -522.7 10207.8 -535.7Q10163.4 -548.6 10109.5 -548.6Q10055.7 -548.6 10011.3 -535.7Q9966.9 -522.7 9934.7 -497.9Q9902.4 -473.1 9885.2 -437.3Q9868 -401.5 9868 -356.5V-333Q9868 -287.9 9885.2 -251.7Q9902.4 -215.5 9934.7 -190.4Q9966.9 -165.3 10011.3 -152.1Q10055.7 -138.9 10109.5 -138.9ZM10730.8 0V-687.5H10912.9L11269.3 -366.8Q11278.5 -359 11292.7 -344.9Q11306.9 -330.8 11322.3 -315.7Q11337.8 -300.6 11349.6 -288.4H11358.7Q11358.2 -306 11357.5 -333.2Q11356.9 -360.3 11356.9 -381.4V-687.5H11549.6V0H11369.9L11022.3 -313.9Q10998.5 -335 10972.3 -360.8Q10946 -386.6 10930.2 -402.4H10922.1Q10922.6 -388.8 10923 -360.1Q10923.5 -331.4 10923.5 -298.1V0Z"
+}
+
 object OsSigner {
-    const val dart = "M6 .8 11.6 13.6 6 10.4 .4 13.6Z"
+    const val dart = "M6 1.2 11 11.4 6 8.7 1 11.4Z"
     val cell = 12.dp
-    val gap = 4.dp
+    val gap = 3.dp
     val gateGap = 7.dp
-    val height = 15.dp
+    val height = 13.dp
     val heightLarge = 26.dp
 }
 
@@ -290,81 +378,181 @@ object OsAppIcon {
     const val markInset = 9.6f
 }
 
+object OsColorDay {
+    object Surface {
+        val base = Color(0xFFEDE9DD)
+        val raised = Color(0xFFF8F6EF)
+        val overlay = Color(0xFFF8F6EF)
+        val inset = Color(0xFFE2DDCD)
+        val secondary = Color(0xFFE2DDCD)
+        val sunken = Color(0xFFE2DDCD)
+        val glass = Color(0xFFEDE9DD)
+        val field = Color(0xFFFDFCF8)
+    }
+    object Line {
+        val subtle = Color(0x1C15171D)
+        val strong = Color(0x7515171D)
+        val tick = Color(0x7515171D)
+        val marker = Color(0xFF596070)
+        val emphasis = Color(0x3015171D)
+    }
+    object Text {
+        val primary = Color(0xFF15171D)
+        val secondary = Color(0xFF464C58)
+        val muted = Color(0xFF596070)
+        val inverse = Color(0xFFF8F6EF)
+    }
+    object Icon {
+        val primary = Color(0xFF15171D)
+        val secondary = Color(0xFF464C58)
+        val muted = Color(0xFF596070)
+    }
+    object You {
+        val base = Color(0xFF2A3EDB)
+        val wash = Color(0x1A2A3EDB)
+        val surface = Color(0x1A2A3EDB)
+        val text = Color(0xFF2A3EDB)
+        val strong = Color(0xFF1B2BB0)
+        val line = Color(0x662A3EDB)
+    }
+    object Machine {
+        val base = Color(0xFF15171D)
+        val wash = Color(0xFFFDFCF8)
+        val surface = Color(0xFFFDFCF8)
+        val text = Color(0xFF15171D)
+        val strong = Color(0xFF15171D)
+        val hatch = Color(0x3315171D)
+    }
+    object Cleared {
+        val base = Color(0xFF1C8856)
+        val surface = Color(0x1A136640)
+        val text = Color(0xFF126340)
+    }
+    object Caution {
+        val base = Color(0xFFC27E0A)
+        val surface = Color(0x1C8A5200)
+        val text = Color(0xFF7F4C00)
+    }
+    object Stop {
+        val base = Color(0xFFC3342A)
+        val surface = Color(0x1AB3261E)
+        val text = Color(0xFFAD2119)
+    }
+    object Verdict {
+        val pass = Color(0xFF126340)
+        val passWash = Color(0x1A136640)
+        val review = Color(0xFF7F4C00)
+        val reviewWash = Color(0x1C8A5200)
+        val stop = Color(0xFFAD2119)
+        val stopWash = Color(0x1AB3261E)
+    }
+    object Pnl {
+        val up = Color(0xFF126340)
+        val down = Color(0xFFAD2119)
+    }
+    object Signer {
+        val signed = Color(0xFF2A3EDB)
+        val open = Color(0x7515171D)
+        val yourSlot = Color(0xFF2A3EDB)
+        val rejected = Color(0xFFC3342A)
+        val cleared = Color(0xFF2A3EDB)
+        val gate = Color(0xFF596070)
+    }
+    object Brand {
+        val tile = Color(0xFF15171D)
+        val mark = Color(0xFFEDE9DD)
+    }
+    val focus = Color(0xFF2A3EDB)
+    val pressed = Color(0x0F15171D)
+    val scrim = Color(0x6B15171D)
+    object Chart {
+        val area = Color(0x242A3EDB)
+    }
+}
+
 object OsFontFace {
     object Sans {
-        const val name = "Archivo"
-        /** res/font resource name of Archivo.ttf. */
-        const val resource = "archivo"
-        const val weightMin = 100
-        const val weightMax = 900
-        const val widthMin = 62f
-        const val widthMax = 125f
+        const val name = "OS Sans"
+        /** One res/font resource per file, with the weights and widths it covers. */
+        val files: List<OsFontFile> = listOf(
+            OsFontFile(resource = "os_sans_light", weightMin = 300, weightMax = 300, widthMin = 100f, widthMax = 100f),
+            OsFontFile(resource = "os_sans_regular", weightMin = 400, weightMax = 400, widthMin = 100f, widthMax = 100f),
+            OsFontFile(resource = "os_sans_semibold", weightMin = 600, weightMax = 600, widthMin = 100f, widthMax = 100f),
+            OsFontFile(resource = "os_sans_bold", weightMin = 700, weightMax = 700, widthMin = 100f, widthMax = 100f),
+            OsFontFile(resource = "os_sans_black", weightMin = 900, weightMax = 900, widthMin = 100f, widthMax = 100f),
+        )
     }
     object Mono {
-        const val name = "Martian Mono"
-        /** res/font resource name of MartianMono.ttf. */
-        const val resource = "martian_mono"
-        const val weightMin = 100
-        const val weightMax = 800
-        const val widthMin = 75f
-        const val widthMax = 112.5f
+        const val name = "OS Mono"
+        /** One res/font resource per file, with the weights and widths it covers. */
+        val files: List<OsFontFile> = listOf(
+            OsFontFile(resource = "os_mono_regular", weightMin = 400, weightMax = 400, widthMin = 100f, widthMax = 100f),
+            OsFontFile(resource = "os_mono_bold", weightMin = 700, weightMax = 700, widthMin = 100f, widthMax = 100f),
+        )
+    }
+    object Brand {
+        const val name = "Archivo"
+        /** One res/font resource per file, with the weights and widths it covers. */
+        val files: List<OsFontFile> = listOf(
+            OsFontFile(resource = "archivo", weightMin = 100, weightMax = 900, widthMin = 62f, widthMax = 125f),
+        )
     }
 }
 
 object OsType {
     val display = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 44.sp,
-        sizeDesktop = 72.sp,
-        sizeNarrow = 38.sp,
+        size = 48.sp,
+        sizeDesktop = 60.sp,
+        sizeNarrow = 48.sp,
         weight = 300,
-        width = 112f,
-        lineHeight = 1.em,
+        width = 100f,
+        lineHeight = 1.04.em,
         tracking = (-0.025).em,
         uppercase = false,
     )
     val metric = OsTypeRole(
         family = OsFontFamily.Sans,
         size = 24.sp,
-        sizeDesktop = 30.sp,
+        sizeDesktop = 24.sp,
         sizeNarrow = 24.sp,
-        weight = 340,
-        width = 112f,
-        lineHeight = 1.05.em,
-        tracking = (-0.02).em,
+        weight = 600,
+        width = 100f,
+        lineHeight = 1.1.em,
+        tracking = (-0.01).em,
         uppercase = false,
     )
     val title = OsTypeRole(
         family = OsFontFamily.Sans,
         size = 28.sp,
-        sizeDesktop = 40.sp,
+        sizeDesktop = 32.sp,
         sizeNarrow = 28.sp,
-        weight = 760,
-        width = 122f,
-        lineHeight = 1.05.em,
-        tracking = (-0.012).em,
+        weight = 600,
+        width = 100f,
+        lineHeight = 1.12.em,
+        tracking = (-0.015).em,
         uppercase = false,
     )
     val pageTitle = OsTypeRole(
         family = OsFontFamily.Sans,
         size = 28.sp,
-        sizeDesktop = 40.sp,
+        sizeDesktop = 32.sp,
         sizeNarrow = 28.sp,
-        weight = 760,
-        width = 122f,
-        lineHeight = 1.05.em,
-        tracking = (-0.012).em,
+        weight = 600,
+        width = 100f,
+        lineHeight = 1.12.em,
+        tracking = (-0.015).em,
         uppercase = false,
     )
     val detailTitle = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 26.sp,
-        sizeDesktop = 32.sp,
-        sizeNarrow = 26.sp,
-        weight = 720,
-        width = 116f,
-        lineHeight = 1.12.em,
-        tracking = (-0.015).em,
+        size = 24.sp,
+        sizeDesktop = 28.sp,
+        sizeNarrow = 24.sp,
+        weight = 600,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = (-0.012).em,
         uppercase = false,
     )
     val figure = OsTypeRole(
@@ -372,30 +560,30 @@ object OsType {
         size = 20.sp,
         sizeDesktop = 20.sp,
         sizeNarrow = 20.sp,
-        weight = 640,
-        width = 110f,
-        lineHeight = 1.2.em,
+        weight = 600,
+        width = 100f,
+        lineHeight = 1.15.em,
         tracking = (-0.01).em,
         uppercase = false,
     )
     val value = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 18.sp,
-        sizeDesktop = 18.sp,
-        sizeNarrow = 18.sp,
-        weight = 600,
-        width = 110f,
-        lineHeight = 1.2.em,
-        tracking = (-0.01).em,
-        uppercase = false,
-    )
-    val heading = OsTypeRole(
-        family = OsFontFamily.Sans,
         size = 16.sp,
         sizeDesktop = 16.sp,
         sizeNarrow = 16.sp,
         weight = 700,
-        width = 112f,
+        width = 100f,
+        lineHeight = 1.3.em,
+        tracking = 0.em,
+        uppercase = false,
+    )
+    val heading = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 18.sp,
+        sizeDesktop = 18.sp,
+        sizeNarrow = 18.sp,
+        weight = 600,
+        width = 100f,
         lineHeight = 1.3.em,
         tracking = 0.em,
         uppercase = false,
@@ -405,29 +593,29 @@ object OsType {
         size = 15.sp,
         sizeDesktop = 15.sp,
         sizeNarrow = 15.sp,
-        weight = 720,
-        width = 112f,
-        lineHeight = 1.1.em,
-        tracking = (-0.005).em,
+        weight = 600,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = 0.em,
         uppercase = false,
     )
     val rowTitle = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 15.5.sp,
-        sizeDesktop = 15.5.sp,
-        sizeNarrow = 15.5.sp,
-        weight = 620,
+        size = 16.sp,
+        sizeDesktop = 16.sp,
+        sizeNarrow = 16.sp,
+        weight = 600,
         width = 100f,
-        lineHeight = 1.25.em,
-        tracking = (-0.005).em,
+        lineHeight = 1.3.em,
+        tracking = 0.em,
         uppercase = false,
     )
     val label = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 14.5.sp,
-        sizeDesktop = 14.5.sp,
-        sizeNarrow = 14.5.sp,
-        weight = 640,
+        size = 15.sp,
+        sizeDesktop = 15.sp,
+        sizeNarrow = 15.sp,
+        weight = 600,
         width = 100f,
         lineHeight = 1.3.em,
         tracking = 0.em,
@@ -435,105 +623,105 @@ object OsType {
     )
     val body = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 15.sp,
-        sizeDesktop = 15.sp,
-        sizeNarrow = 15.sp,
-        weight = 420,
+        size = 16.sp,
+        sizeDesktop = 16.sp,
+        sizeNarrow = 16.sp,
+        weight = 400,
         width = 100f,
-        lineHeight = 1.45.em,
+        lineHeight = 1.5.em,
         tracking = 0.em,
         uppercase = false,
     )
     val bodySmall = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 13.5.sp,
-        sizeDesktop = 13.5.sp,
-        sizeNarrow = 13.5.sp,
-        weight = 420,
+        size = 14.sp,
+        sizeDesktop = 14.sp,
+        sizeNarrow = 14.sp,
+        weight = 400,
         width = 100f,
-        lineHeight = 1.4.em,
+        lineHeight = 1.45.em,
         tracking = 0.em,
         uppercase = false,
     )
     val caption = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 12.5.sp,
-        sizeDesktop = 12.5.sp,
-        sizeNarrow = 12.5.sp,
-        weight = 420,
+        size = 13.sp,
+        sizeDesktop = 13.sp,
+        sizeNarrow = 13.sp,
+        weight = 400,
         width = 100f,
-        lineHeight = 1.35.em,
+        lineHeight = 1.4.em,
         tracking = 0.em,
         uppercase = false,
     )
     val button = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 15.sp,
-        sizeDesktop = 15.sp,
-        sizeNarrow = 15.sp,
-        weight = 640,
+        size = 16.sp,
+        sizeDesktop = 16.sp,
+        sizeNarrow = 16.sp,
+        weight = 700,
         width = 100f,
-        lineHeight = 1.em,
-        tracking = 0.em,
+        lineHeight = 1.1.em,
+        tracking = 0.002.em,
         uppercase = false,
     )
     val buttonSmall = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 13.5.sp,
-        sizeDesktop = 13.5.sp,
-        sizeNarrow = 13.5.sp,
-        weight = 640,
+        size = 15.sp,
+        sizeDesktop = 15.sp,
+        sizeNarrow = 15.sp,
+        weight = 700,
+        width = 100f,
+        lineHeight = 1.1.em,
+        tracking = 0.002.em,
+        uppercase = false,
+    )
+    val placard = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
+        weight = 700,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = 0.07.em,
+        uppercase = true,
+    )
+    val tabLabel = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
+        weight = 600,
         width = 100f,
         lineHeight = 1.em,
         tracking = 0.em,
         uppercase = false,
     )
-    val placard = OsTypeRole(
-        family = OsFontFamily.Sans,
-        size = 11.sp,
-        sizeDesktop = 11.sp,
-        sizeNarrow = 11.sp,
-        weight = 640,
-        width = 66f,
-        lineHeight = 1.1.em,
-        tracking = 0.15.em,
-        uppercase = true,
-    )
-    val tabLabel = OsTypeRole(
-        family = OsFontFamily.Sans,
-        size = 10.5.sp,
-        sizeDesktop = 10.5.sp,
-        sizeNarrow = 10.5.sp,
-        weight = 640,
-        width = 70f,
-        lineHeight = 1.em,
-        tracking = 0.11.em,
-        uppercase = true,
-    )
     val tableHead = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 10.5.sp,
-        sizeDesktop = 10.5.sp,
-        sizeNarrow = 10.5.sp,
-        weight = 640,
-        width = 70f,
-        lineHeight = 1.em,
-        tracking = 0.13.em,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
+        weight = 700,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = 0.06.em,
         uppercase = true,
     )
     val tag = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 10.5.sp,
-        sizeDesktop = 10.5.sp,
-        sizeNarrow = 10.5.sp,
-        weight = 640,
-        width = 80f,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
+        weight = 600,
+        width = 100f,
         lineHeight = 1.em,
-        tracking = 0.06.em,
-        uppercase = true,
+        tracking = 0.em,
+        uppercase = false,
     )
     val wordmark = OsTypeRole(
-        family = OsFontFamily.Sans,
+        family = OsFontFamily.Mono,
         size = 14.5.sp,
         sizeDesktop = 14.5.sp,
         sizeNarrow = 14.5.sp,
@@ -544,7 +732,7 @@ object OsType {
         uppercase = true,
     )
     val wordmarkLight = OsTypeRole(
-        family = OsFontFamily.Sans,
+        family = OsFontFamily.Mono,
         size = 14.5.sp,
         sizeDesktop = 14.5.sp,
         sizeNarrow = 14.5.sp,
@@ -554,15 +742,37 @@ object OsType {
         tracking = 0.03.em,
         uppercase = true,
     )
-    val callsign = OsTypeRole(
+    val wordmarkSplash = OsTypeRole(
         family = OsFontFamily.Mono,
-        size = 12.5.sp,
-        sizeDesktop = 12.5.sp,
-        sizeNarrow = 12.5.sp,
-        weight = 600,
-        width = 85f,
+        size = 20.sp,
+        sizeDesktop = 20.sp,
+        sizeNarrow = 20.sp,
+        weight = 800,
+        width = 125f,
         lineHeight = 1.em,
-        tracking = (-0.02).em,
+        tracking = 0.04.em,
+        uppercase = true,
+    )
+    val wordmarkSplashLight = OsTypeRole(
+        family = OsFontFamily.Mono,
+        size = 20.sp,
+        sizeDesktop = 20.sp,
+        sizeNarrow = 20.sp,
+        weight = 340,
+        width = 125f,
+        lineHeight = 1.em,
+        tracking = 0.04.em,
+        uppercase = true,
+    )
+    val callsign = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 13.sp,
+        sizeDesktop = 13.sp,
+        sizeNarrow = 13.sp,
+        weight = 700,
+        width = 100f,
+        lineHeight = 1.4.em,
+        tracking = 0.em,
         uppercase = false,
     )
     val mono = OsTypeRole(
@@ -570,10 +780,10 @@ object OsType {
         size = 12.5.sp,
         sizeDesktop = 12.5.sp,
         sizeNarrow = 12.5.sp,
-        weight = 380,
-        width = 87.5f,
-        lineHeight = 1.3.em,
-        tracking = (-0.01).em,
+        weight = 400,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = 0.em,
         uppercase = false,
     )
     val identifier = OsTypeRole(
@@ -581,75 +791,108 @@ object OsType {
         size = 12.5.sp,
         sizeDesktop = 12.5.sp,
         sizeNarrow = 12.5.sp,
-        weight = 380,
-        width = 87.5f,
-        lineHeight = 1.3.em,
-        tracking = (-0.01).em,
+        weight = 400,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = 0.em,
         uppercase = false,
     )
     val monoData = OsTypeRole(
         family = OsFontFamily.Mono,
-        size = 12.5.sp,
-        sizeDesktop = 12.5.sp,
-        sizeNarrow = 12.5.sp,
-        weight = 450,
-        width = 80f,
+        size = 13.sp,
+        sizeDesktop = 13.sp,
+        sizeNarrow = 13.sp,
+        weight = 400,
+        width = 100f,
         lineHeight = 1.3.em,
         tracking = 0.em,
         uppercase = false,
     )
     val monoField = OsTypeRole(
         family = OsFontFamily.Mono,
-        size = 11.5.sp,
-        sizeDesktop = 11.5.sp,
-        sizeNarrow = 11.5.sp,
+        size = 13.sp,
+        sizeDesktop = 13.sp,
+        sizeNarrow = 13.sp,
         weight = 400,
-        width = 80f,
-        lineHeight = 1.45.em,
-        tracking = 0.em,
+        width = 100f,
+        lineHeight = 1.7.em,
+        tracking = 0.01.em,
         uppercase = false,
     )
     val monoSmall = OsTypeRole(
         family = OsFontFamily.Mono,
-        size = 11.sp,
-        sizeDesktop = 11.sp,
-        sizeNarrow = 11.sp,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
         weight = 400,
-        width = 80f,
-        lineHeight = 1.3.em,
+        width = 100f,
+        lineHeight = 1.2.em,
         tracking = 0.em,
         uppercase = false,
     )
     val monoMicro = OsTypeRole(
         family = OsFontFamily.Mono,
-        size = 10.sp,
-        sizeDesktop = 10.sp,
-        sizeNarrow = 10.sp,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
         weight = 400,
-        width = 80f,
+        width = 100f,
         lineHeight = 1.em,
         tracking = 0.em,
         uppercase = false,
     )
     val raw = OsTypeRole(
         family = OsFontFamily.Mono,
-        size = 11.sp,
-        sizeDesktop = 11.sp,
-        sizeNarrow = 11.sp,
+        size = 12.5.sp,
+        sizeDesktop = 12.5.sp,
+        sizeNarrow = 12.5.sp,
         weight = 400,
-        width = 78f,
-        lineHeight = 1.7.em,
-        tracking = 0.02.em,
+        width = 100f,
+        lineHeight = 1.6.em,
+        tracking = 0.em,
         uppercase = false,
     )
     val badge = OsTypeRole(
-        family = OsFontFamily.Mono,
-        size = 10.5.sp,
-        sizeDesktop = 10.5.sp,
-        sizeNarrow = 10.5.sp,
+        family = OsFontFamily.Sans,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
+        weight = 700,
+        width = 100f,
+        lineHeight = 1.667.em,
+        tracking = 0.em,
+        uppercase = false,
+    )
+    val memberLine = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 12.sp,
+        sizeDesktop = 12.sp,
+        sizeNarrow = 12.sp,
+        weight = 400,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = 0.em,
+        uppercase = false,
+    )
+    val memberName = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 13.sp,
+        sizeDesktop = 13.sp,
+        sizeNarrow = 13.sp,
         weight = 600,
-        width = 80f,
-        lineHeight = 1.7.em,
+        width = 100f,
+        lineHeight = 1.2.em,
+        tracking = 0.em,
+        uppercase = false,
+    )
+    val memberCount = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 22.sp,
+        sizeDesktop = 22.sp,
+        sizeNarrow = 22.sp,
+        weight = 600,
+        width = 100f,
+        lineHeight = 1.15.em,
         tracking = 0.em,
         uppercase = false,
     )
@@ -657,11 +900,26 @@ object OsType {
 
 object OsElevation {
     val card: List<OsShadowLayer> = listOf(
-        OsShadowLayer(0.dp, 1.dp, 0.dp, 0.dp, Color(0x0D0E131D)),
-        OsShadowLayer(0.dp, 10.dp, 30.dp, (-18).dp, Color(0x590E131D)),
+        OsShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x17ECE9E0)),
     )
     val lift: List<OsShadowLayer> = listOf(
-        OsShadowLayer(0.dp, 1.dp, 0.dp, 0.dp, Color(0x0F0E131D)),
-        OsShadowLayer(0.dp, 16.dp, 36.dp, (-20).dp, Color(0x730E131D)),
+        OsShadowLayer(0.dp, 24.dp, 64.dp, 0.dp, Color(0x99000000)),
+        OsShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x1CECE9E0)),
+    )
+    val toast: List<OsShadowLayer> = listOf(
+        OsShadowLayer(0.dp, 8.dp, 24.dp, 0.dp, Color(0x47000000)),
+    )
+}
+
+object OsElevationDay {
+    val card: List<OsShadowLayer> = listOf(
+        OsShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x1C15171D)),
+    )
+    val lift: List<OsShadowLayer> = listOf(
+        OsShadowLayer(0.dp, 24.dp, 64.dp, 0.dp, Color(0x3815171D)),
+        OsShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x1A15171D)),
+    )
+    val toast: List<OsShadowLayer> = listOf(
+        OsShadowLayer(0.dp, 8.dp, 24.dp, 0.dp, Color(0x47000000)),
     )
 }

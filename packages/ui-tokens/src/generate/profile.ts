@@ -3,9 +3,15 @@
  * measured contrast, type roles, and layout. They are generated from tokens.json and written
  * between `<!-- generated:<name> -->` markers, so the profile cannot drift from the tokens.
  */
-import { at, contrast, isColour, kebab, leaves, num, typeRoles, type TokenTree } from "../model.ts";
+import { THEMES, at, composite, contrast, isColour, isTranslucent, kebab, leaves, num, themed, typeRoles, type Theme, type TokenTree } from "../model.ts";
 
-export type Need = "text" | "graphic" | "structure";
+/**
+ * text: words, 4.5:1. graphic: icons, control edges, focus ring, 3:1. cue: a status fill that Onyx
+ * always draws beside its word or a shape of its own (health shapes, check glyphs); measured against
+ * 3:1 and reported, not enforced, because the values are Onyx's own. structure: rules and ticks,
+ * reported without a minimum.
+ */
+export type Need = "text" | "graphic" | "cue" | "structure";
 
 export interface Pairing {
   readonly role: string;
@@ -13,7 +19,14 @@ export interface Pairing {
   readonly against: readonly string[];
 }
 
-const PAGE = ["color.surface.base", "color.surface.raised", "color.surface.secondary", "color.surface.sunken", "color.surface.inset"];
+const PAGE = [
+  "color.surface.base",
+  "color.surface.raised",
+  "color.surface.field",
+  "color.surface.secondary",
+  "color.surface.sunken",
+  "color.surface.inset",
+];
 const WASHES = [
   "color.you.surface",
   "color.you.wash",
@@ -26,36 +39,22 @@ const WASHES = [
   "color.stop.surface",
   "color.verdict.stopWash",
 ];
+const SHEET = ["color.surface.base", "color.surface.raised"];
 
-/**
- * Where each colour role is drawn, and what it must reach there. Text needs 4.5:1 (plan section 2,
- * rule 3); icons, control edges and the focus ring need 3:1; rules and ticks are structure and are
- * reported without a minimum.
- */
+/** Where each colour role is drawn on the Onyx page, and what it must reach there. */
 export const PAIRINGS: readonly Pairing[] = [
   { role: "color.text.primary", need: "text", against: [...PAGE, "color.surface.overlay", ...WASHES] },
   { role: "color.text.secondary", need: "text", against: [...PAGE, "color.surface.overlay", ...WASHES] },
   { role: "color.text.muted", need: "text", against: [...PAGE, "color.surface.overlay"] },
-  {
-    role: "color.text.inverse",
-    need: "text",
-    against: ["color.text.primary", "color.you.base", "color.machine.base", "color.cleared.base", "color.verdict.pass", "color.stop.base"],
-  },
+  { role: "color.text.inverse", need: "text", against: ["color.text.primary", "color.you.base", "color.you.strong", "color.verdict.stop"] },
   { role: "color.you.text", need: "text", against: [...PAGE, "color.you.surface", "color.you.wash"] },
-  { role: "color.you.strong", need: "text", against: [...PAGE, "color.you.surface", "color.you.wash"] },
+  { role: "color.you.strong", need: "text", against: [...SHEET, "color.you.surface"] },
   { role: "color.machine.text", need: "text", against: [...PAGE, "color.machine.surface", "color.machine.wash"] },
-  { role: "color.machine.strong", need: "text", against: [...PAGE, "color.machine.surface", "color.machine.wash"] },
+  { role: "color.machine.strong", need: "text", against: [...PAGE, "color.machine.surface"] },
   { role: "color.cleared.text", need: "text", against: [...PAGE, "color.cleared.surface"] },
   { role: "color.caution.text", need: "text", against: [...PAGE, "color.caution.surface"] },
   { role: "color.stop.text", need: "text", against: [...PAGE, "color.stop.surface"] },
-  // The entry's green, unadjusted: words in it sit on the page, a sheet or its own wash; on the rail,
-  // a neutral block or a well it is a mark only, and green words there use cleared.text.
-  {
-    role: "color.verdict.pass",
-    need: "text",
-    against: ["color.surface.base", "color.surface.raised", "color.surface.overlay", "color.verdict.passWash"],
-  },
-  { role: "color.verdict.pass", need: "graphic", against: ["color.surface.secondary", "color.surface.sunken", "color.surface.inset"] },
+  { role: "color.verdict.pass", need: "text", against: [...PAGE, "color.verdict.passWash"] },
   { role: "color.verdict.review", need: "text", against: [...PAGE, "color.verdict.reviewWash"] },
   { role: "color.verdict.stop", need: "text", against: [...PAGE, "color.verdict.stopWash"] },
   { role: "color.pnl.up", need: "text", against: PAGE },
@@ -67,22 +66,27 @@ export const PAIRINGS: readonly Pairing[] = [
   { role: "color.line.marker", need: "graphic", against: PAGE },
   { role: "color.you.base", need: "graphic", against: [...PAGE, "color.you.wash"] },
   { role: "color.machine.base", need: "graphic", against: [...PAGE, "color.machine.wash"] },
-  { role: "color.cleared.base", need: "graphic", against: PAGE },
-  { role: "color.caution.base", need: "graphic", against: PAGE },
-  { role: "color.stop.base", need: "graphic", against: PAGE },
-  { role: "color.signer.signed", need: "graphic", against: ["color.surface.base", "color.surface.raised"] },
-  { role: "color.signer.yourSlot", need: "graphic", against: ["color.surface.base", "color.surface.raised"] },
-  { role: "color.signer.rejected", need: "graphic", against: ["color.surface.base", "color.surface.raised"] },
-  { role: "color.signer.cleared", need: "graphic", against: ["color.surface.base", "color.surface.raised"] },
-  { role: "color.signer.gate", need: "graphic", against: ["color.surface.base", "color.surface.raised"] },
+  { role: "color.signer.signed", need: "graphic", against: SHEET },
+  { role: "color.signer.yourSlot", need: "graphic", against: SHEET },
+  { role: "color.signer.cleared", need: "graphic", against: SHEET },
+  { role: "color.signer.gate", need: "graphic", against: SHEET },
   { role: "color.brand.mark", need: "graphic", against: ["color.brand.tile"] },
-  { role: "color.signer.open", need: "structure", against: ["color.surface.base", "color.surface.raised"] },
-  { role: "color.line.subtle", need: "structure", against: ["color.surface.base", "color.surface.raised"] },
-  { role: "color.line.strong", need: "structure", against: ["color.surface.base", "color.surface.raised"] },
-  { role: "color.line.tick", need: "structure", against: ["color.surface.base", "color.surface.raised"] },
+  { role: "color.cleared.base", need: "cue", against: SHEET },
+  { role: "color.caution.base", need: "cue", against: SHEET },
+  { role: "color.stop.base", need: "cue", against: SHEET },
+  { role: "color.signer.rejected", need: "cue", against: SHEET },
+  { role: "color.signer.open", need: "structure", against: SHEET },
+  { role: "color.line.subtle", need: "structure", against: SHEET },
+  { role: "color.line.strong", need: "structure", against: SHEET },
+  { role: "color.line.emphasis", need: "structure", against: SHEET },
+  { role: "color.line.tick", need: "structure", against: SHEET },
+  { role: "color.you.line", need: "structure", against: SHEET },
 ];
 
-export const MINIMUM: Record<Need, number> = { text: 4.5, graphic: 3, structure: 0 };
+/** Translucent roles laid over the page or a card, never measured on their own. */
+export const OVERLAYS = ["color.surface.glass", "color.machine.hatch", "color.pressed", "color.scrim", "color.chart.area"];
+
+export const MINIMUM: Record<Need, number> = { text: 4.5, graphic: 3, cue: 3, structure: 0 };
 
 function colourAt(tokens: TokenTree, role: string): string {
   const v = at(tokens, role.split("."));
@@ -90,7 +94,17 @@ function colourAt(tokens: TokenTree, role: string): string {
   return v;
 }
 
+/**
+ * Contrast of `fg` on `bg` as drawn. A translucent `bg` (a wash) is measured over both the page and a
+ * card, a translucent `fg` (a rule) over the opaque `bg`; the lower ratio counts.
+ */
+function drawn(tokens: TokenTree, fg: string, bg: string): number {
+  const unders = isTranslucent(bg) ? SHEET.map((s) => composite(bg, colourAt(tokens, s))) : [bg];
+  return Math.min(...unders.map((u) => contrast(isTranslucent(fg) ? composite(fg, u) : fg, u)));
+}
+
 export interface Measured {
+  readonly theme: Theme;
   readonly role: string;
   readonly need: Need;
   readonly value: string;
@@ -99,12 +113,13 @@ export interface Measured {
   readonly pass: boolean;
 }
 
-export function measure(tokens: TokenTree): Measured[] {
+export function measure(tokens: TokenTree, theme: Theme = "night"): Measured[] {
+  const t = themed(tokens, theme);
   return PAIRINGS.map((p) => {
-    const value = colourAt(tokens, p.role);
-    const ratios = p.against.map((against) => ({ against, ratio: contrast(value, colourAt(tokens, against)) }));
+    const value = colourAt(t, p.role);
+    const ratios = p.against.map((against) => ({ against, ratio: drawn(t, value, colourAt(t, against)) }));
     const lowest = Math.min(...ratios.map((r) => r.ratio));
-    return { role: p.role, need: p.need, value, ratios, lowest, pass: lowest >= MINIMUM[p.need] };
+    return { theme, role: p.role, need: p.need, value, ratios, lowest, pass: lowest >= MINIMUM[p.need] };
   });
 }
 
@@ -117,48 +132,66 @@ function short(role: string): string {
   return role.replace(/^color\./, "");
 }
 
+const NEEDS: Record<Need, string> = { text: "4.5 (text)", graphic: "3 (graphic)", cue: "3 (with its word)", structure: "none (structure)" };
+
+function result(m: Measured): string {
+  if (m.need === "structure") return "reported";
+  if (m.need === "cue") return m.pass ? "pass" : "below 3, beside its word";
+  return m.pass ? "pass" : "FAIL";
+}
+
 export function colourTable(tokens: TokenTree): string {
-  const rows = measure(tokens).map((m) => {
-    const needs = m.need === "text" ? "4.5 (text)" : m.need === "graphic" ? "3 (graphic)" : "none (structure)";
-    const against = m.ratios.map((r) => `${short(r.against)} ${ratio(r.ratio)}`).join(", ");
-    const result = m.need === "structure" ? "reported" : m.pass ? "pass" : "FAIL";
-    return `| \`${short(m.role)}\` | \`${m.value}\` | ${needs} | ${ratio(m.lowest)} | ${result} | ${against} |`;
+  const [night, day] = THEMES.map((th) => measure(tokens, th));
+  const rows = (night ?? []).map((n, i) => {
+    const d = (day ?? [])[i];
+    if (!d) throw new Error("day measurement missing");
+    const against = (m: Measured) => m.ratios.map((r) => `${short(r.against)} ${ratio(r.ratio)}`).join(", ");
+    return `| \`${short(n.role)}\` | ${NEEDS[n.need]} | \`${n.value}\` | ${ratio(n.lowest)} | ${result(n)} | \`${d.value}\` | ${ratio(d.lowest)} | ${result(d)} | night: ${against(n)}; day: ${against(d)} |`;
   });
-  return ["| Role | Value | Needs | Lowest | Result | Measured against |", "| --- | --- | --- | --- | --- | --- |", ...rows].join("\n");
+  return [
+    "| Role | Needs | Night | Lowest | Result | Day | Lowest | Result | Measured against |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...rows,
+  ].join("\n");
 }
 
 export const TYPE_USE: Record<string, string> = {
-  display: "The one number a screen answers: total holdings",
-  metric: "Figures in a metric strip (hedge coverage, exposure)",
-  title: "Page and proposal title in screen specs; the values of pageTitle",
-  pageTitle: "Screen title",
-  detailTitle: "Proposal title on the detail screen",
-  figure: "A key figure beside a chart or tape (price deviation)",
-  value: "Vault and card totals",
-  heading: "Card and plan headings",
-  squadName: "Squadron name in the app bar",
-  rowTitle: "Flight-strip title",
-  label: "Row, check and member names",
-  body: "Running text and table values",
-  bodySmall: "Explanations under a row, callouts, key-value lists",
-  caption: "Secondary line under a name or value",
-  button: "Button labels",
-  buttonSmall: "Small button labels",
-  placard: "Section placards and eyebrows",
-  tabLabel: "Phone tab bar labels",
-  tableHead: "Table column heads",
-  tag: "Fixed tags (On-chain, Policy, Simulated as vault)",
-  wordmark: "Wordmark, heavy half (SQUADRON)",
-  wordmarkLight: "Wordmark, light half (OPEN)",
-  callsign: "Proposal number on a flight strip",
-  mono: "Addresses, signatures, program ids, raw amounts, slots in screen specs; the values of identifier",
-  identifier: "Addresses, program ids, signatures, with copy",
-  monoData: "Exact amounts and facts in venue and position rows",
-  monoField: "Decoded instruction fields",
-  monoSmall: "Times, check chips, signer states, network line",
-  monoMicro: "Chart axes, tape scales, section numbers",
-  raw: "Raw instruction data in hex",
-  badge: "Count badges",
+  display: "The one number a screen answers: net asset value (Onyx .t-display)",
+  metric: "Figures in a stat block: reserves, runway, exposure (.stat .v)",
+  title: "Page title in screen specs; the values of pageTitle",
+  pageTitle: "Screen title (.ph h1)",
+  detailTitle: "Proposal title on the detail screen (.dh h1)",
+  figure: "A key figure beside a chart or in a venue head (.vstats .v, .quorum .q)",
+  value: "Amounts at the end of a row (.prow .am, .arow .va)",
+  heading: "Section heads and sheet sections (.sh h2, .t-head)",
+  squadName: "Squadron name in the header, over the member count (Garnet's header, restated)",
+  rowTitle: "Proposal row title, two lines at most (.prow .ti)",
+  label: "Row, check and member names (.t-label)",
+  body: "Running text and the decoded sentences (.t-body)",
+  bodySmall: "Callouts, banners, popovers, the count's unit (.banner .bd, .pop)",
+  caption: "Secondary line under a name or value (.t-cap, .prow .me)",
+  button: "Button and hold labels (.btn)",
+  buttonSmall: "Small button labels (.btn.sm)",
+  placard: "Eyebrows and detail section heads (.t-eye, .sec>h3)",
+  tabLabel: "Phone tab bar labels (.tab)",
+  tableHead: "Table column heads (.tbl th)",
+  tag: "Tags and chips (.tag)",
+  wordmark: "Word mark, heavy half (SQUADRON), Topaz's lettering",
+  wordmarkLight: "Word mark, light half (OPEN), Topaz's lettering",
+  wordmarkSplash: "Word mark on the loading screen, heavy half (Topaz's splash)",
+  wordmarkSplashLight: "Word mark on the loading screen, light half (Topaz's splash)",
+  callsign: "Proposal number in a row's meta line (.prow .num)",
+  mono: "Addresses, signatures, program ids in screen specs; the values of identifier",
+  identifier: "Addresses, program ids, signatures, with copy (.key)",
+  monoData: "Keys beside an avatar, exact facts in a row (.keychip .mono)",
+  monoField: "A full key in groups of four (.keyfull)",
+  monoSmall: "Provider ages and small machine values (.tag.prov .mono)",
+  monoMicro: "Smallest machine values; Onyx's smallest mono size is 12 px",
+  raw: "Raw instruction data in hex (.rawb .hex)",
+  badge: "Count badges on tabs, nav items and section heads (.bdg, .cnt)",
+  memberLine: "The member count line in the header (Garnet's header, restated)",
+  memberName: "Member names under the formation at the top of the squadron page (Garnet, restated)",
+  memberCount: "\"2 of 3\" under the formation at the top of the squadron page (Garnet, restated)",
 };
 
 export function typeTable(tokens: TokenTree): string {
@@ -166,7 +199,7 @@ export function typeTable(tokens: TokenTree): string {
     const sizes = [`${num(r.size)}`, r.sizeDesktop === undefined ? "" : `desktop ${num(r.sizeDesktop)}`, r.sizeNarrow === undefined ? "" : `narrow ${num(r.sizeNarrow)}`]
       .filter((s) => s !== "")
       .join(", ");
-    const family = r.family === "sans" ? "Archivo" : "Martian Mono";
+    const family = r.family === "sans" ? "OS Sans (Lato)" : r.family === "mono" ? "OS Mono (DejaVu Sans Mono)" : "Archivo";
     return `| \`type.${name}\` | ${family} | ${sizes} | ${num(r.weight)} | ${num(r.width)}% | ${num(r.lineHeight)} | ${num(r.tracking)} em | ${r.uppercase ? "upper" : "as written"} | ${TYPE_USE[name] ?? ""} |`;
   });
   return [

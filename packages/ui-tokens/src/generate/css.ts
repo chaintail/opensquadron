@@ -9,8 +9,12 @@
  *   font.lineHeight.* -> --leading-*      anything else     -> --<kebab path>
  * Numbers are px, except paths ending in `Ms` (ms, suffix dropped), weights, line heights and the
  * version, which stay unitless.
+ *
+ * Two themes, as the Onyx page has them. `:root` carries the night palette (also the palette when
+ * the system states no preference). The day palette applies when the system asks for light, unless
+ * `data-theme="night"` forces night, and always under `data-theme="day"`.
  */
-import { HEADER_NOTE, at, isTree, kebab, leaves, num, parseColour, relativeLuminance, typeRoles, type TokenTree } from "../model.ts";
+import { DAY, HEADER_NOTE, at, dayLeaves, faces as faceList, kebab, leaves, num, parseColour, relativeLuminance, typeRoles, type TokenTree } from "../model.ts";
 
 export function cssName(path: readonly string[]): string {
   const [group, sub, ...rest] = path;
@@ -50,26 +54,26 @@ export function cssValue(path: readonly string[], value: string | number): strin
 }
 
 function faces(tokens: TokenTree, fontBase: string): string[] {
-  const face = at(tokens, ["font", "face"]);
-  if (!isTree(face)) return [];
-  return Object.entries(face).map(([, f]) => {
-    if (!isTree(f)) throw new Error("font.face entries must be objects");
-    return [
-      "@font-face {",
-      `  font-family: "${String(f["name"])}";`,
-      `  src: url("${fontBase}${String(f["woff2"])}") format("woff2");`,
-      `  font-weight: ${String(f["weightRange"])};`,
-      `  font-stretch: ${String(f["widthRange"])};`,
-      "  font-style: normal;",
-      "  font-display: block;",
-      "}",
-    ].join("\n");
-  });
+  return faceList(tokens).flatMap((f) =>
+    f.files.map((file) =>
+      [
+        "@font-face {",
+        `  font-family: "${f.name}";`,
+        `  src: url("${fontBase}${file.base}.woff2") format("woff2");`,
+        `  font-weight: ${file.weightMin === file.weightMax ? num(file.weightMin) : `${num(file.weightMin)} ${num(file.weightMax)}`};`,
+        `  font-stretch: ${f.widthMin === f.widthMax ? `${num(f.widthMin)}%` : `${num(f.widthMin)}% ${num(f.widthMax)}%`};`,
+        "  font-style: normal;",
+        "  font-display: block;",
+        "}",
+      ].join("\n"),
+    ),
+  );
 }
 
 function typeClasses(tokens: TokenTree): string[] {
   const narrowMax = at(tokens, ["layout", "narrowMax"]);
-  const desktopMin = at(tokens, ["layout", "desktopMin"]);
+  // Onyx sets its desktop type sizes from the tablet breakpoint (720 px), before the sidebar.
+  const desktopMin = at(tokens, ["layout", "tabletMin"]) ?? at(tokens, ["layout", "desktopMin"]);
   const out: string[] = [];
   const narrow: string[] = [];
   const desktop: string[] = [];
@@ -102,29 +106,56 @@ export interface CssOptions {
   readonly fontBase: string;
 }
 
+function scheme(colour: unknown): "light" | "dark" {
+  return typeof colour === "string" && relativeLuminance(parseColour(colour)) > 0.5 ? "light" : "dark";
+}
+
 export function toCss(tokens: TokenTree, options: CssOptions = { fontBase: "../fonts/" }): string {
-  const base = at(tokens, ["color", "surface", "base"]);
-  const scheme = typeof base === "string" && relativeLuminance(parseColour(base)) > 0.5 ? "light" : "dark";
   const seen = new Map<string, string>();
   const vars: string[] = [];
   for (const { path, value } of leaves(tokens)) {
     if (path.length === 1 && (path[0] === "name" || path[0] === "version")) continue;
+    if (path[0] === DAY) continue;
     const name = cssName(path);
     const prior = seen.get(name);
     if (prior !== undefined) throw new Error(`${path.join(".")} and ${prior} both map to ${name}`);
     seen.set(name, path.join("."));
     vars.push(`  ${name}: ${cssValue(path, value)};`);
   }
+  const day: string[] = [];
+  for (const { path, value } of dayLeaves(tokens)) {
+    const name = cssName(path);
+    if (!seen.has(name)) throw new Error(`day.${path.join(".")} has no night role of the same name`);
+    day.push(`${name}: ${cssValue(path, value)};`);
+  }
+  const night = scheme(at(tokens, ["color", "surface", "base"]));
+  const light = scheme(at(tokens, [DAY, "color", "surface", "base"]));
+  if (night !== "dark" || (day.length > 0 && light !== "light")) throw new Error("the night palette must be dark and the day palette light");
+  const dayBlock = (indent: string) => [`${indent}color-scheme: light;`, ...day.map((d) => `${indent}${d}`)];
   return [
     `/* ${HEADER_NOTE} */`,
-    `/* Direction: ${String(tokens["name"])}, version ${String(tokens["version"])}. */`,
+    `/* Direction: ${String(tokens["name"])}, version ${String(tokens["version"])}. Night on :root; day by the system setting or data-theme="day". */`,
     "",
     ...faces(tokens, options.fontBase).flatMap((f) => [f, ""]),
     ":root {",
-    `  color-scheme: ${scheme};`,
+    "  color-scheme: dark;",
     ...vars,
     "}",
     "",
+    ...(day.length === 0
+      ? []
+      : [
+          "@media (prefers-color-scheme: light) {",
+          '  :root:not([data-theme="night"]) {',
+          ...dayBlock("    "),
+          "  }",
+          "}",
+          "",
+          ':root[data-theme="day"] {',
+          ...dayBlock("  "),
+          "}",
+          "",
+        ]),
     ...typeClasses(tokens).flatMap((c) => [c, ""]),
   ].join("\n");
 }
