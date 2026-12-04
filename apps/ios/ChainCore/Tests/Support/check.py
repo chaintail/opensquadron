@@ -76,10 +76,10 @@ def preflight(log, counts):
 
 def swift_test(log, counts, arguments, output):
     if platform.system() != "Darwin":
-        raise RuntimeError("Run Swift acceptance on the macOS VM; this host may run only preflight.")
+        raise RuntimeError("Run Swift acceptance on the Mac build machine; this host may run only preflight.")
     swift = shutil.which("swift")
     if swift is None:
-        raise RuntimeError("Swift is required on the macOS VM.")
+        raise RuntimeError("Swift is required on the Mac build machine.")
     env = dict(os.environ, OPENSQUADRON_REPO_ROOT=str(REPOSITORY))
     subprocess.run([swift, "--version"], check=True, stdout=log, stderr=log, env=env)
     # Reports and build products stay outside the source tree by default.
