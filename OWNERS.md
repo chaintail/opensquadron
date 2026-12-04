@@ -168,7 +168,7 @@ A-18: apps/android/app/src/main/kotlin/opensquadron/feature/agents/** apps/andro
 A-19: apps/android/dappstore/config.yaml apps/android/dappstore/assets/**
 A-20: apps/android/chaincore/decode/phoenix/**
 A-24: apps/android/integration/cut23/**
-I-00: apps/ios/ChainCore/Package.swift apps/ios/ChainCore/Tests/Support/** apps/ios/ci/test.sh
+I-00: apps/ios/ChainCore/Package.swift apps/ios/ChainCore/Tests/Support/** apps/ios/ci/test.sh ops/dev-mac/**
 I-01: apps/ios/project.yml apps/ios/App/Shell/** apps/ios/App/Kit/** apps/ios/README.md
 I-10: apps/ios/ChainCore/Sources/Model/**
 I-02: apps/ios/ChainCore/Sources/Rpc/** apps/ios/ChainCore/Sources/Accounts/** apps/ios/ChainCore/Sources/Tx/** apps/ios/ChainCore/Sources/Core/**
@@ -259,9 +259,11 @@ O-15a: owner:O-15a
 O-15b: owner:O-15b
 O-16: owner:O-16
 O-17: owner:O-17
+O-22: owner:O-22
 O-18: owner:O-18
 O-19a: owner:O-19a
 O-19b: owner:O-19b
+O-23: owner:O-23
 O-20a: owner:O-20a
 O-20b: owner:O-20b
 O-21: owner:O-21
