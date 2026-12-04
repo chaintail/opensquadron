@@ -1,0 +1,42 @@
+{
+  "format": "vectors-decode-v1",
+  "network": "offline",
+  "expectedFrom": "Stated builder parameters; no OpenSquadron decoder imports or calls",
+  "oracles": {
+    "@solana/web3.js": "1.99.0",
+    "@solana/spl-token": "0.4.15",
+    "@solana/spl-memo": "0.3.1"
+  },
+  "sources": {
+    "builders.ts": "60e39ebde928a1851b8866f818ca1ae7f6a585449554c4fa647cbcee0ef24076",
+    "cases.ts": "d6a6028ad0d3af8b193d91a6a6c995ca587537408a1d0194b2822282c254667f",
+    "generate.ts": "6f4dea612a97834b7710ff27801bf2790ad2cb1af47156927f825d9e7e90f589"
+  },
+  "files": {
+    "system.json": {
+      "sha256": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc",
+      "cases": 12
+    },
+    "token.json": {
+      "sha256": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25",
+      "cases": 29
+    },
+    "token-2022.json": {
+      "sha256": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa",
+      "cases": 29
+    },
+    "ata.json": {
+      "sha256": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
+      "cases": 8
+    },
+    "compute-budget.json": {
+      "sha256": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9",
+      "cases": 8
+    },
+    "memo.json": {
+      "sha256": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b",
+      "cases": 9
+    }
+  },
+  "cases": 95
+}

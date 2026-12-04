@@ -1,0 +1,95 @@
+{
+  "task": "F-05",
+  "acceptance": "PASS",
+  "instrument": "Offline official-client replay and exported contracts runtime schemas; no execution or chain-success claim",
+  "node": "24.13.1",
+  "vectorCases": 95,
+  "outputFiles": 7,
+  "corpusManifest": "packages/vectors/out/decode-core/manifest.json",
+  "corpusManifestSha256": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5",
+  "checks": [
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/vectors",
+        "test"
+      ],
+      "exit": 0,
+      "durationSeconds": 1.253,
+      "log": "/tmp/F-05-vectors-test.log",
+      "sha256": "8faaf021369656d4b07ebfa391b067758130dfdf5ea6cd7a4fa7b9e5cf236b29",
+      "testCounts": {
+        "tests": 17,
+        "pass": 17,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "durationSeconds": 12.563,
+      "log": "/tmp/F-05-typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/check-ownership",
+        "--task",
+        "F-05"
+      ],
+      "exit": 0,
+      "durationSeconds": 0.565,
+      "log": "/tmp/F-05-ownership.log",
+      "sha256": "387ad81ab0f34ab9b79640a671968d31bef845ffd883a9454d81a54eeff76302"
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/check-boundaries",
+        "--task",
+        "F-05"
+      ],
+      "exit": 0,
+      "durationSeconds": 0.228,
+      "log": "/tmp/F-05-boundaries.log",
+      "sha256": "9fdd32bc5aae7e04d3f125d62164c8c367814873f8c21b153fab7f7d102e6b08"
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/secret-scan",
+        "--task",
+        "F-05"
+      ],
+      "exit": 0,
+      "durationSeconds": 0.146,
+      "log": "/tmp/F-05-secrets.log",
+      "sha256": "b42a9c12a7f0dc602c2806ac9af0ffea6ca0d8ee948a451983108511b72cd731"
+    }
+  ],
+  "consumerCompatibility": {
+    "instrument": "decodeInstruction with serialized vector metadata; action JSON comparison only",
+    "matched": 92,
+    "total": 95,
+    "failingCases": [
+      "memo.json/current_empty",
+      "memo.json/current_treasury",
+      "memo.json/current_unicode"
+    ],
+    "receipt": "packages/vectors/src/decode-core/proof/consumer.json",
+    "sha256": "392e01fe26c018d5ee098f4f223d2909a5d68f257292990b9a792e34286cebb6"
+  },
+  "changeRequests": [
+    "DEC-01: register Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH in packages/decode/src/core/describe/misc.ts",
+    "Integration: contract-cr label for new golden output files"
+  ],
+  "liveChecksRequired": false
+}

@@ -1,0 +1,198 @@
+{
+  "format": "vectors-decode-v1",
+  "family": "compute-budget",
+  "cases": [
+    {
+      "name": "unit_limit_200000",
+      "input": {
+        "builder": "ComputeBudgetProgram.setComputeUnitLimit",
+        "params": {
+          "units": 200000
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "AkANAwA="
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Compute unit limit 200000"
+        }
+      ]
+    },
+    {
+      "name": "unit_limit_1400000",
+      "input": {
+        "builder": "ComputeBudgetProgram.setComputeUnitLimit",
+        "params": {
+          "units": 1400000
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "AsBcFQA="
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Compute unit limit 1400000"
+        }
+      ]
+    },
+    {
+      "name": "heap_frame_32768",
+      "input": {
+        "builder": "ComputeBudgetProgram.requestHeapFrame",
+        "params": {
+          "bytes": 32768
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "AQCAAAA="
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Heap frame 32768"
+        }
+      ]
+    },
+    {
+      "name": "heap_frame_262144",
+      "input": {
+        "builder": "ComputeBudgetProgram.requestHeapFrame",
+        "params": {
+          "bytes": 262144
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "AQAABAA="
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Heap frame 262144"
+        }
+      ]
+    },
+    {
+      "name": "unit_price_0",
+      "input": {
+        "builder": "ComputeBudgetProgram.setComputeUnitPrice",
+        "params": {
+          "microLamports": "0"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "AwAAAAAAAAAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Compute unit price 0"
+        }
+      ]
+    },
+    {
+      "name": "unit_price_25000",
+      "input": {
+        "builder": "ComputeBudgetProgram.setComputeUnitPrice",
+        "params": {
+          "microLamports": "25000"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "A6hhAAAAAAAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Compute unit price 25000"
+        }
+      ]
+    },
+    {
+      "name": "unit_price_9007199254740993",
+      "input": {
+        "builder": "ComputeBudgetProgram.setComputeUnitPrice",
+        "params": {
+          "microLamports": "9007199254740993"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "AwEAAAAAACAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Compute unit price 9007199254740993"
+        }
+      ]
+    },
+    {
+      "name": "unit_price_18446744073709551615",
+      "input": {
+        "builder": "ComputeBudgetProgram.setComputeUnitPrice",
+        "params": {
+          "microLamports": "18446744073709551615"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ComputeBudget111111111111111111111111111111",
+          "keys": [],
+          "dataB64": "A///////////"
+        }
+      },
+      "expected": [
+        {
+          "kind": "compute.budget",
+          "detail": "Compute unit price 18446744073709551615"
+        }
+      ]
+    }
+  ]
+}
