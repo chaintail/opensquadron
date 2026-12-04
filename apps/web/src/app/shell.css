@@ -1,0 +1,123 @@
+/*
+ * Shell styles. The design tokens reach this file only through @opensquadron/ui-tokens: the Vite
+ * config appends a generated `@theme` block (see src/app/tokens.ts) that resets Tailwind's own
+ * colours, sizes, radii and fonts and puts the tokens in their place. No raw colour or size here.
+ */
+@import "tailwindcss";
+
+@source "../";
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-surface-base);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-md);
+    line-height: var(--leading-normal);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+  }
+
+  /* Numbers line up and do not shift as values change. */
+  table,
+  [data-numeric],
+  time {
+    font-variant-numeric: var(--font-numeric);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  main:focus,
+  main:focus-visible {
+    outline: none;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: max(var(--text-md), 16px);
+  }
+}
+
+@layer components {
+  /* Press feedback on every shell control: answers on press-down, released from where it is. */
+  .os-press {
+    touch-action: manipulation;
+    transition-property: scale, background-color, color;
+    transition-duration: var(--motion-fast);
+    transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .os-press:active:not(:disabled) {
+    scale: 0.96;
+  }
+  .os-press:disabled {
+    cursor: default;
+  }
+
+  .os-target {
+    min-height: var(--layout-touch-target);
+    min-width: var(--layout-touch-target);
+  }
+
+  /* Dialogs: a sheet from the bottom edge on phones, centred on wider screens. */
+  .os-dialog {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: none;
+    max-height: 85dvh;
+    padding: 0;
+    border: 1px solid var(--color-line-subtle);
+    border-bottom: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--color-surface-overlay);
+    color: var(--color-text-primary);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (width >= 48rem) {
+    .os-dialog {
+      margin: auto;
+      width: min(100% - 2 * var(--spacing-5), var(--container-md));
+      border-bottom: 1px solid var(--color-line-subtle);
+      border-radius: var(--radius-lg);
+      padding-bottom: 0;
+    }
+  }
+  .os-dialog::backdrop {
+    background: color-mix(in srgb, var(--color-surface-inset) 70%, transparent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Enter: opacity leads, the small rise follows over a longer span. Exit is instant. */
+    .os-dialog[open] {
+      transition-property: opacity, translate;
+      transition-duration: var(--motion-fast), var(--motion-normal);
+      transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+    @starting-style {
+      .os-dialog[open] {
+        opacity: 0;
+        translate: 0 var(--spacing-3);
+      }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .os-dialog[open] {
+      transition-property: opacity;
+      transition-duration: var(--motion-fast);
+    }
+    @starting-style {
+      .os-dialog[open] {
+        opacity: 0;
+      }
+    }
+  }
+}

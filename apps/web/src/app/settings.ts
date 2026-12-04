@@ -1,0 +1,199 @@
+/**
+ * Settings: network, server, the two RPC endpoints and the explorer.
+ *
+ * Two endpoints serve two jobs.
+ * - Signing path: every account a person signs against is read from both endpoints of the pair and
+ *   compared byte for byte. The hosted default pair is the public Solana endpoint and the server's
+ *   `/v1/rpc` proxy. A user-set RPC replaces the public endpoint. The two must be different hosts.
+ * - Read path: valuations and lists read through one endpoint: the user's RPC when set, otherwise
+ *   the server proxy, otherwise the public endpoint. A multisig keeps working with only an RPC URL.
+ *
+ * Pure; storage is passed in. Tested under `node --test`.
+ */
+
+export type Network = "mainnet-beta" | "devnet";
+export type Explorer = "solscan" | "solana-explorer" | "solanafm";
+
+export interface Settings {
+  version: 1;
+  network: Network;
+  /** Origin of an OpenSquadron server, for example `https://api.example.org`. Empty when none. */
+  serverUrl: string;
+  /** User-set RPC. Null means the public endpoint of the network. */
+  rpcPrimary: string | null;
+  /** Second endpoint of the pair. Null means the server's `/v1/rpc` proxy. */
+  rpcSecondary: string | null;
+  explorer: Explorer;
+}
+
+export interface SettingsEnv {
+  /** Server origin built into this deployment; empty for a build with no server. */
+  serverUrl: string;
+}
+
+export const NETWORKS: readonly Network[] = ["mainnet-beta", "devnet"];
+export const EXPLORERS: readonly Explorer[] = ["solscan", "solana-explorer", "solanafm"];
+
+export const PUBLIC_RPC: Readonly<Record<Network, string>> = {
+  "mainnet-beta": "https://api.mainnet-beta.solana.com",
+  devnet: "https://api.devnet.solana.com",
+};
+
+export const STORAGE_KEY = "opensquadron.settings.v1";
+
+export function defaultSettings(env: SettingsEnv): Settings {
+  const server = normalizeOrigin(env.serverUrl);
+  return {
+    version: 1,
+    network: "mainnet-beta",
+    serverUrl: server ?? "",
+    rpcPrimary: null,
+    rpcSecondary: null,
+    explorer: "solscan",
+  };
+}
+
+function isLocalHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+}
+
+/** An absolute URL with https, or http on this machine. Returns the normalised string or null. */
+export function normalizeEndpoint(input: string): string | null {
+  const text = input.trim();
+  if (text === "") return null;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.username !== "" || url.password !== "") return null;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalHost(url.hostname))) return null;
+  url.hash = "";
+  const s = url.toString();
+  return url.pathname === "/" && url.search === "" ? s.slice(0, -1) : s;
+}
+
+export function normalizeOrigin(input: string): string | null {
+  const endpoint = normalizeEndpoint(input);
+  if (endpoint === null) return null;
+  const url = new URL(endpoint);
+  return url.pathname === "/" && url.search === "" ? url.origin : null;
+}
+
+export function proxyEndpoint(s: Settings): string | null {
+  return s.serverUrl === "" ? null : `${s.serverUrl}/v1/rpc`;
+}
+
+export function primaryEndpoint(s: Settings): string {
+  return s.rpcPrimary ?? PUBLIC_RPC[s.network];
+}
+
+export function secondaryEndpoint(s: Settings): string | null {
+  return s.rpcSecondary ?? proxyEndpoint(s);
+}
+
+/** The endpoint for read-path calls. */
+export function readEndpoint(s: Settings): string {
+  return s.rpcPrimary ?? proxyEndpoint(s) ?? PUBLIC_RPC[s.network];
+}
+
+export type PairResult =
+  | { ok: true; pair: readonly [string, string] }
+  | { ok: false; problem: "secondMissing" | "sameHost"; pair: readonly [string, string | null] };
+
+/** The two endpoints the signing path compares. */
+export function endpointPair(s: Settings): PairResult {
+  const a = primaryEndpoint(s);
+  const b = secondaryEndpoint(s);
+  if (b === null) return { ok: false, problem: "secondMissing", pair: [a, null] };
+  if (new URL(a).host === new URL(b).host) return { ok: false, problem: "sameHost", pair: [a, b] };
+  return { ok: true, pair: [a, b] };
+}
+
+export type SettingsPatch = Partial<Omit<Settings, "version">>;
+
+export type SettingsError =
+  | { field: "serverUrl"; problem: "invalid" }
+  | { field: "rpcPrimary" | "rpcSecondary"; problem: "invalid" | "sameHost" }
+  | { field: "network" | "explorer"; problem: "invalid" };
+
+/** Applies a change. Returns the new settings, or the first field that is wrong. */
+export function applyPatch(current: Settings, patch: SettingsPatch): { ok: true; settings: Settings } | { ok: false; error: SettingsError } {
+  const next: Settings = { ...current };
+  if (patch.network !== undefined) {
+    if (!NETWORKS.includes(patch.network)) return { ok: false, error: { field: "network", problem: "invalid" } };
+    next.network = patch.network;
+  }
+  if (patch.explorer !== undefined) {
+    if (!EXPLORERS.includes(patch.explorer)) return { ok: false, error: { field: "explorer", problem: "invalid" } };
+    next.explorer = patch.explorer;
+  }
+  if (patch.serverUrl !== undefined) {
+    if (patch.serverUrl.trim() === "") next.serverUrl = "";
+    else {
+      const origin = normalizeOrigin(patch.serverUrl);
+      if (origin === null) return { ok: false, error: { field: "serverUrl", problem: "invalid" } };
+      next.serverUrl = origin;
+    }
+  }
+  for (const field of ["rpcPrimary", "rpcSecondary"] as const) {
+    const value = patch[field];
+    if (value === undefined) continue;
+    if (value === null || value.trim() === "") next[field] = null;
+    else {
+      const endpoint = normalizeEndpoint(value);
+      if (endpoint === null) return { ok: false, error: { field, problem: "invalid" } };
+      next[field] = endpoint;
+    }
+  }
+  const pair = endpointPair(next);
+  if (!pair.ok && pair.problem === "sameHost") {
+    const field = patch.rpcSecondary !== undefined ? "rpcSecondary" : "rpcPrimary";
+    return { ok: false, error: { field, problem: "sameHost" } };
+  }
+  return { ok: true, settings: next };
+}
+
+/** Reads stored settings. Fields that are missing or no longer valid fall back to the defaults. */
+export function parseStored(raw: string | null, env: SettingsEnv): Settings {
+  const base = defaultSettings(env);
+  if (raw === null) return base;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return base;
+  }
+  if (typeof data !== "object" || data === null) return base;
+  const d = data as Record<string, unknown>;
+  let s = base;
+  const tryPatch = (patch: SettingsPatch) => {
+    const r = applyPatch(s, patch);
+    if (r.ok) s = r.settings;
+  };
+  if (typeof d.network === "string") tryPatch({ network: d.network as Network });
+  if (typeof d.explorer === "string") tryPatch({ explorer: d.explorer as Explorer });
+  if (typeof d.serverUrl === "string") tryPatch({ serverUrl: d.serverUrl });
+  if (typeof d.rpcPrimary === "string") tryPatch({ rpcPrimary: d.rpcPrimary });
+  if (typeof d.rpcSecondary === "string") tryPatch({ rpcSecondary: d.rpcSecondary });
+  return s;
+}
+
+export function serialize(s: Settings): string {
+  return JSON.stringify(s);
+}
+
+/** Explorer link for an account or a transaction signature on the current network. */
+export function explorerUrl(s: Settings, kind: "address" | "tx", value: string): string {
+  const v = encodeURIComponent(value);
+  const devnet = s.network === "devnet";
+  switch (s.explorer) {
+    case "solscan":
+      return `https://solscan.io/${kind === "tx" ? "tx" : "account"}/${v}${devnet ? "?cluster=devnet" : ""}`;
+    case "solana-explorer":
+      return `https://explorer.solana.com/${kind}/${v}${devnet ? "?cluster=devnet" : ""}`;
+    case "solanafm":
+      return `https://solana.fm/${kind === "tx" ? "tx" : "address"}/${v}${devnet ? "?cluster=devnet-solana" : ""}`;
+  }
+}

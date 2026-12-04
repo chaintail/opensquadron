@@ -1,0 +1,114 @@
+# Web app on Cloudflare Pages.
+#
+# Every push to main or to a release branch, and every pull request from this repository, deploys
+# the static build. Pages gives each branch its own alias URL:
+#   main             -> https://<project>.pages.dev (production)
+#   release/cut1     -> https://release-cut1.<project>.pages.dev  (frozen while that cut is judged)
+#   task/WEB-03      -> https://task-web-03.<project>.pages.dev   (preview of a pull request)
+# The deployment URL and the alias are written to the job summary.
+#
+# Repository settings used:
+#   secrets.CLOUDFLARE_API_TOKEN   token with "Cloudflare Pages: Edit"
+#   secrets.CLOUDFLARE_ACCOUNT_ID  account that owns the project
+#   vars.PAGES_PROJECT             project name (default: opensquadron)
+#   vars.OPENSQUADRON_SERVER_URL   server origin built into the app (public, not a secret)
+#   vars.ANDROID_CERT_SHA256       Android signing-certificate fingerprints for assetlinks.json
+#
+# Pull requests from forks build but do not deploy: they get no secrets.
+name: pages
+
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/web/**"
+      - "packages/**"
+      - "docs/decisions/owner.json"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "apps/web/**"
+      - "packages/**"
+      - "docs/decisions/owner.json"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npm -w @opensquadron/web run build
+        env:
+          VITE_SERVER_URL: ${{ vars.OPENSQUADRON_SERVER_URL }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          include-hidden-files: true
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PROJECT: ${{ vars.PAGES_PROJECT || 'opensquadron' }}
+      BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Create the Pages project when missing
+        run: |
+          if ! npx --yes wrangler@4 pages project list 2>/dev/null | grep -qw -- "$PROJECT"; then
+            npx --yes wrangler@4 pages project create "$PROJECT" --production-branch=main
+          fi
+      - name: Deploy
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: >-
+            pages deploy dist
+            --project-name=${{ env.PROJECT }}
+            --branch=${{ env.BRANCH }}
+            --commit-hash=${{ github.event.pull_request.head.sha || github.sha }}
+            --commit-dirty=true
+      - name: Summary
+        env:
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+          ALIAS: ${{ steps.deploy.outputs.pages-deployment-alias-url }}
+        run: |
+          {
+            echo "### Web deployed"
+            echo "- Branch: \`$BRANCH\`"
+            echo "- Deployment: $URL"
+            echo "- Branch alias: ${ALIAS:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
