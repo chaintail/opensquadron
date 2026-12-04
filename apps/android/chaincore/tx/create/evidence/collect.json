@@ -1,0 +1,12 @@
+{
+  "result": "PASS",
+  "command": [
+    "python3",
+    "apps/android/chaincore/tx/create/collect-evidence.py",
+    "android-gate-3"
+  ],
+  "exit_code": 0,
+  "duration_seconds": 1.358,
+  "log": "apps/android/chaincore/tx/create/evidence/collect.log",
+  "log_sha256": "488470ac1c473400c4c870ddae71644c387b7cb6b035fc3a3b6ff26d72e84a80"
+}

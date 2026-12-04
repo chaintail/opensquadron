@@ -1,0 +1,13 @@
+{
+  "result": "PASS",
+  "command": [
+    "node",
+    "scripts/guards/all",
+    "--task",
+    "A-04b"
+  ],
+  "exit_code": 0,
+  "duration_seconds": 2.163,
+  "log": "apps/android/chaincore/tx/create/evidence/guards.log",
+  "log_sha256": "ab520bffce2dccc029d7191cb2a8ea53ee0d8c33cf42700d4e67322d11639c8f"
+}
