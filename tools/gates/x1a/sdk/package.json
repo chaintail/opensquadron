@@ -1,0 +1,8 @@
+{
+  "name": "x1a-rise-sdk",
+  "private": true,
+  "description": "Pinned Phoenix Rise SDK for gates G-X1a and G-X1b; installed with --ignore-scripts, outside the npm workspaces.",
+  "dependencies": {
+    "@ellipsis-labs/rise": "0.12.1"
+  }
+}

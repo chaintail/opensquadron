@@ -1,0 +1,935 @@
+{
+ "format": "opensquadron-gate-x1b-v1",
+ "gate": "G-X1b",
+ "question": "Does a Squads vault trade on Phoenix perps with real funds, deposit to withdraw?",
+ "status": "PASS",
+ "answer": "Yes. The R1 vault deposited 5 USDC, sold 0.01 SOL at market, closed it with a reduce-only buy and withdrew all collateral, each through vault_transaction_execute with the vault signing by CPI. The USDC was then swept back to the rig key through a fifth vault transaction.",
+ "network": "mainnet-beta",
+ "endpoints": [
+  "https://api.mainnet-beta.solana.com",
+  "https://solana-rpc.publicnode.com"
+ ],
+ "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+ "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+ "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+ "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+ "exchange": {
+  "canonicalMint": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+  "globalVault": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+  "withdrawQueue": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+  "gti": [
+   "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+  ],
+  "atb": [
+   "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+  ],
+  "emberVault": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+  "spline": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+  "depositCooldownPeriodInSlots": "0",
+  "exchangeStatus": 131,
+  "slots": [
+   477509310,
+   477509310
+  ],
+  "withdrawQueueHeader": [
+   {
+    "slot": 477509310,
+    "withdrawalFee": "500000",
+    "enqueuingFee": "500000",
+    "maxBudget": "2000000000000",
+    "replenishAmountPerSlot": "450000000",
+    "remainingBudget": "1999998241435",
+    "totalQueuedAmount": "0"
+   },
+   {
+    "slot": 477509310,
+    "withdrawalFee": "500000",
+    "enqueuingFee": "500000",
+    "maxBudget": "2000000000000",
+    "replenishAmountPerSlot": "450000000",
+    "remainingBudget": "1999998241435",
+    "totalQueuedAmount": "0"
+   }
+  ],
+  "apiKeysAgree": true
+ },
+ "fourExecuteSignatures": [
+  {
+   "signature": "5nM4PSeTX8ecjteiNuzi7Qv5pG7mjgzCCSUPgteKdaSjfjx4M7WGBZbbePcFScPesG7QhG3L5HGY2ygCf9pYLE57",
+   "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "expectedError": null,
+   "slot": 477504407,
+   "feeLamports": "9000",
+   "unitsConsumed": 61516,
+   "cpiDepth": 3,
+   "accountCount": 22,
+   "transactionBytes": 859,
+   "rigDebit": {
+    "lamports": "9000",
+    "usdc": "0"
+   },
+   "receipt": "tools/gates/x1b/receipts/tx-deposit-execute.json",
+   "receiptSha256": "2077ba2ac90a08fafabdf6cf418ee6e416149c9b3fccb8fb1371153f378cb732"
+  },
+  {
+   "signature": "2MfqfbMcDRAjiNcmYkcSWZohK6XUzjo3LTuDdebzVtTGQchFaS5ZJoUNZ3NLCHqndct1HDAivaU8favtaXJ619kt",
+   "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "expectedError": null,
+   "slot": 477504503,
+   "feeLamports": "9000",
+   "unitsConsumed": 175657,
+   "cpiDepth": 3,
+   "accountCount": 17,
+   "transactionBytes": 695,
+   "rigDebit": {
+    "lamports": "-5599320",
+    "usdc": "0"
+   },
+   "receipt": "tools/gates/x1b/receipts/tx-open-execute.json",
+   "receiptSha256": "f2470e1f493642a4dd15b5478e25586651788636f488afa56754cafcca8fb369"
+  },
+  {
+   "signature": "ADSaXfo6EKnA3cUt29dUFrsDjzGBM11tW3myuzfxY1UsxqyoPUedUFLc4vhJcnQJcdF4NQh6Yz2ytNkHLm5WhBV",
+   "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "expectedError": null,
+   "slot": 477504679,
+   "feeLamports": "9000",
+   "unitsConsumed": 162709,
+   "cpiDepth": 3,
+   "accountCount": 17,
+   "transactionBytes": 695,
+   "rigDebit": {
+    "lamports": "-5147200",
+    "usdc": "0"
+   },
+   "receipt": "tools/gates/x1b/receipts/tx-close-execute.json",
+   "receiptSha256": "558d14c325f88cd3aca043cb6dbfa86b1b47ec7a7e80081152c22943ada8a00b"
+  },
+  {
+   "signature": "3a8dURE5sUuiHX1v7PJ7mJkaskSpq3A33KRp5LfQwu8ybE9zKodQ7JjqDBzVS5Wpd1FrAAA5wTFbd81uwecgeFjs",
+   "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "expectedError": null,
+   "slot": 477504773,
+   "feeLamports": "9000",
+   "unitsConsumed": 90823,
+   "cpiDepth": 3,
+   "accountCount": 25,
+   "transactionBytes": 959,
+   "rigDebit": {
+    "lamports": "-5147200",
+    "usdc": "0"
+   },
+   "receipt": "tools/gates/x1b/receipts/tx-withdraw-execute.json",
+   "receiptSha256": "dc47b601c64a3175b09b743ecdd18d5f1db989513f7f90933a4dc6d34da5a8f9"
+  }
+ ],
+ "fund": {
+  "signature": "3WATmLRuJhZK12dZbgn4XxCrF9XejDnMupcK7CRY4KQRWy8LmsmdcGVPdHRPuxcpXbQwBsiM8zj7aFq2G5ZUs7mv",
+  "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "expectedError": null,
+  "slot": 477504340,
+  "feeLamports": "9000",
+  "unitsConsumed": 13894,
+  "cpiDepth": 2,
+  "accountCount": 10,
+  "transactionBytes": 469,
+  "rigDebit": {
+   "lamports": "1497440",
+   "usdc": "5000000"
+  },
+  "receipt": "tools/gates/x1b/receipts/tx-fund.json",
+  "receiptSha256": "60373842f4f18b97a43d3b97857b17fd75248160a6ddc89fee8afbe019d805ef"
+ },
+ "vaultTransactions": {
+  "deposit": {
+   "transactionIndex": "5",
+   "innerInstructions": [
+    "EmberDeposit 5 USDC (USDC -> Phoenix token)",
+    "DepositFunds 5,000,000"
+   ],
+   "innerMessageBytes": 605,
+   "prepare": {
+    "signature": "5WgC3Kivkah3MrsGbk2P67udbRtc5zdnPJVXcxgG78zyepXFp9ccSN48kXAmhLWc84kqUbccJfjyVxucP3PJVsFd",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504374,
+    "feeLamports": "7000",
+    "unitsConsumed": 65349,
+    "cpiDepth": 2,
+    "accountCount": 7,
+    "transactionBytes": 988,
+    "rigDebit": {
+     "lamports": "5615320",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-deposit-prepare.json",
+    "receiptSha256": "c064be932cb6b455a06130b26664dac74c9e8ef30feec55519cecc54f6894d8e"
+   },
+   "execute": {
+    "signature": "5nM4PSeTX8ecjteiNuzi7Qv5pG7mjgzCCSUPgteKdaSjfjx4M7WGBZbbePcFScPesG7QhG3L5HGY2ygCf9pYLE57",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504407,
+    "feeLamports": "9000",
+    "unitsConsumed": 61516,
+    "cpiDepth": 3,
+    "accountCount": 22,
+    "transactionBytes": 859,
+    "rigDebit": {
+     "lamports": "9000",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-deposit-execute.json",
+    "receiptSha256": "2077ba2ac90a08fafabdf6cf418ee6e416149c9b3fccb8fb1371153f378cb732"
+   },
+   "reclaim": {
+    "signature": "3AqRWT6w2ZYWQnA6evbfqUx2UejgbcfL7taNoH1fNMYpQLiZ7XLygkqT7eaAzY5qBiZHwzNwvCSDdug2iK8GXR42",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504435,
+    "feeLamports": "5600",
+    "unitsConsumed": 19640,
+    "cpiDepth": 1,
+    "accountCount": 8,
+    "transactionBytes": 396,
+    "rigDebit": {
+     "lamports": "5600",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-reclaim-deposit.json",
+    "receiptSha256": "1f75044e317ae8031a35d868e325d87f489b320e879cff30d8d9506926b32598"
+   },
+   "executeLogs": {
+    "invokes": [
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+     "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy invoke [2]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]"
+    ],
+    "consumed": [
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 355959 compute units",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 120 of 354626 compute units",
+     "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy consumed 10226 of 364717 compute units",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 346180 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 342405 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 340779 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11373 of 351555 compute units",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 61216 of 399700 compute units"
+    ]
+   }
+  },
+  "open": {
+   "transactionIndex": "6",
+   "innerInstructions": [
+    "PlaceMarketOrder SOL ask, 1 base lot (0.01 SOL), IOC",
+    "System transfer: vault -> rig key, Squads rent reclaimed from the deposit proposal"
+   ],
+   "innerMessageBytes": 516,
+   "prepare": {
+    "signature": "3EJjSVvjRBcfr3DrLnXi4Vk7fzB3WXD9kwXYAPMbgpvVT48dBUHWDyuRXkFAyANqr1uk5XcNiDmhKJpKVnD8ssXs",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504474,
+    "feeLamports": "7000",
+    "unitsConsumed": 57927,
+    "cpiDepth": 2,
+    "accountCount": 7,
+    "transactionBytes": 899,
+    "rigDebit": {
+     "lamports": "5163200",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-open-prepare.json",
+    "receiptSha256": "2c89aeccbd8584102e42b01d6000219c4f644bad78f17a94f708ffff3436c94d"
+   },
+   "execute": {
+    "signature": "2MfqfbMcDRAjiNcmYkcSWZohK6XUzjo3LTuDdebzVtTGQchFaS5ZJoUNZ3NLCHqndct1HDAivaU8favtaXJ619kt",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504503,
+    "feeLamports": "9000",
+    "unitsConsumed": 175657,
+    "cpiDepth": 3,
+    "accountCount": 17,
+    "transactionBytes": 695,
+    "rigDebit": {
+     "lamports": "-5599320",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-open-execute.json",
+    "receiptSha256": "f2470e1f493642a4dd15b5478e25586651788636f488afa56754cafcca8fb369"
+   },
+   "reclaim": {
+    "signature": "61K7yeD8rAyypbLiEzxC2kpyDP154JJ4jYb421E17Hrq8viR6YFMzfBKTBCZx5wPkYuEPVWXinPmkefNDk2kVPRP",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504533,
+    "feeLamports": "5600",
+    "unitsConsumed": 15403,
+    "cpiDepth": 1,
+    "accountCount": 8,
+    "transactionBytes": 396,
+    "rigDebit": {
+     "lamports": "5600",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-reclaim-open.json",
+    "receiptSha256": "db1e3a434a7f5bd8f1da1a1464f8cab6397bc1ec93498e1295e6b55312e61fe5"
+   },
+   "executeLogs": {
+    "invokes": [
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+     "11111111111111111111111111111111 invoke [2]"
+    ],
+    "consumed": [
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 229750 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 228122 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 129894 of 357314 compute units",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 175357 of 399700 compute units"
+    ]
+   }
+  },
+  "close": {
+   "transactionIndex": "7",
+   "innerInstructions": [
+    "PlaceMarketOrder SOL bid, 1 base lot, ReduceOnly",
+    "System transfer: vault -> rig key, Squads rent reclaimed from the open proposal"
+   ],
+   "innerMessageBytes": 516,
+   "prepare": {
+    "signature": "4ZPeAPT7mrEC6mUuKgiUjqr2bAnF9axiGSQH3KGkb1vkGgUNREPgfWdg5t4xVTdKZY6bXys9qpDARiG7D45GYGT2",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504651,
+    "feeLamports": "7000",
+    "unitsConsumed": 57927,
+    "cpiDepth": 2,
+    "accountCount": 7,
+    "transactionBytes": 899,
+    "rigDebit": {
+     "lamports": "5163200",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-close-prepare.json",
+    "receiptSha256": "c453541f48aeda23edd6c92ee473fcc71e25d9c40408b72a4bfbcb24dacd4092"
+   },
+   "execute": {
+    "signature": "ADSaXfo6EKnA3cUt29dUFrsDjzGBM11tW3myuzfxY1UsxqyoPUedUFLc4vhJcnQJcdF4NQh6Yz2ytNkHLm5WhBV",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504679,
+    "feeLamports": "9000",
+    "unitsConsumed": 162709,
+    "cpiDepth": 3,
+    "accountCount": 17,
+    "transactionBytes": 695,
+    "rigDebit": {
+     "lamports": "-5147200",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-close-execute.json",
+    "receiptSha256": "558d14c325f88cd3aca043cb6dbfa86b1b47ec7a7e80081152c22943ada8a00b"
+   },
+   "reclaim": {
+    "signature": "5DeobzBJEjBK7Sq9hiX2TG1QuGbp591wZaQZSKhFMEP4rxtxbxSQfGG4tPphCwW7ujtf6PFaCsCbmVv8ws2XKDRJ",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504707,
+    "feeLamports": "5600",
+    "unitsConsumed": 15403,
+    "cpiDepth": 1,
+    "accountCount": 8,
+    "transactionBytes": 396,
+    "rigDebit": {
+     "lamports": "5600",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-reclaim-close.json",
+    "receiptSha256": "9e1a1f9b660e0b0e955fd1f785997e3917bc7dc47ffdafedbb21995ab3fa2a02"
+   },
+   "executeLogs": {
+    "invokes": [
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+     "11111111111111111111111111111111 invoke [2]"
+    ],
+    "consumed": [
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 242699 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 241070 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 116945 of 357313 compute units",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 162409 of 399700 compute units"
+    ]
+   }
+  },
+  "withdraw": {
+   "transactionIndex": "8",
+   "innerInstructions": [
+    "SPL approve (vault Phoenix-token account -> Ember state)",
+    "WithdrawFunds (exact collateral)",
+    "EmberWithdraw (Phoenix token -> USDC)",
+    "System transfer: vault -> rig key, Squads rent reclaimed from the close proposal"
+   ],
+   "innerMessageBytes": 768,
+   "prepare": {
+    "signature": "5fhnouMrWBiFHjcKWJLq9WKokDdyAdDykGhko1zeLpvVf4k7VphJALv7XQVS2A5KkxXZCmJ6jZNoJ1WVV3x3bEkm",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504745,
+    "feeLamports": "7000",
+    "unitsConsumed": 65569,
+    "cpiDepth": 2,
+    "accountCount": 7,
+    "transactionBytes": 1153,
+    "rigDebit": {
+     "lamports": "6504320",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-withdraw-prepare.json",
+    "receiptSha256": "5e19febfde5379669e9c1a1e5164b6bcda340aa57eafb21b5f148253d225e260"
+   },
+   "execute": {
+    "signature": "3a8dURE5sUuiHX1v7PJ7mJkaskSpq3A33KRp5LfQwu8ybE9zKodQ7JjqDBzVS5Wpd1FrAAA5wTFbd81uwecgeFjs",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504773,
+    "feeLamports": "9000",
+    "unitsConsumed": 90823,
+    "cpiDepth": 3,
+    "accountCount": 25,
+    "transactionBytes": 959,
+    "rigDebit": {
+     "lamports": "-5147200",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-withdraw-execute.json",
+    "receiptSha256": "dc47b601c64a3175b09b743ecdd18d5f1db989513f7f90933a4dc6d34da5a8f9"
+   },
+   "reclaim": {
+    "signature": "3MZvrgukbvphnErcbKCkMVyc8Lisck6kqN1k48mB73wFBqCCofTu6ZffS9EDNJS29RNMj4LDRg31noVuPvEb65hZ",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477504802,
+    "feeLamports": "5600",
+    "unitsConsumed": 18988,
+    "cpiDepth": 1,
+    "accountCount": 8,
+    "transactionBytes": 396,
+    "rigDebit": {
+     "lamports": "5600",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-reclaim-withdraw.json",
+    "receiptSha256": "ed7b0cdff81dc539197a51d7422c802f4bbc12fcb0ee4a50bdcdfbf7e0602a5b"
+   },
+   "executeLogs": {
+    "invokes": [
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+     "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy invoke [2]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+     "11111111111111111111111111111111 invoke [2]"
+    ],
+    "consumed": [
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 123 of 358405 compute units",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 138 of 330824 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 328794 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 327167 compute units",
+     "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 21053 of 347623 compute units",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 123 of 315639 compute units",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 140 of 314109 compute units",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 312724 compute units",
+     "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy consumed 11808 of 324441 compute units",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 90523 of 399700 compute units"
+    ]
+   }
+  },
+  "sweep": {
+   "transactionIndex": "9",
+   "innerInstructions": [
+    "SPL transfer: all vault USDC -> rig key",
+    "SPL close: vault Phoenix-token account -> rig key",
+    "System transfer: vault -> rig key, Squads rent reclaimed from the withdraw proposal"
+   ],
+   "innerMessageBytes": 300,
+   "prepare": {
+    "signature": "ECv9WLW42hW1stQgVvtwkVEKKYjJa8s4vwGBRUuBSWkrLVg8BSsrPxPXp9iqGdeWR6o3cxkXvsxWL8m7D52s9Vj",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477509320,
+    "feeLamports": "7000",
+    "unitsConsumed": 56539,
+    "cpiDepth": 2,
+    "accountCount": 7,
+    "transactionBytes": 684,
+    "rigDebit": {
+     "lamports": "4096400",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-sweep-prepare.json",
+    "receiptSha256": "31858ccc35b9e3fc539d330710c59e54938dc14ed5b4c0734d15932628fd8534"
+   },
+   "execute": {
+    "signature": "2TFHF9KW5hkivHAdaokyrZZhN5uni3yy5K5YG52zR6U4GVkZjVvTRTowXEeqVDT4Q2B63pn71dWtHa2onzZqFKW2",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477509350,
+    "feeLamports": "9000",
+    "unitsConsumed": 30214,
+    "cpiDepth": 2,
+    "accountCount": 12,
+    "transactionBytes": 530,
+    "rigDebit": {
+     "lamports": "-7976760",
+     "usdc": "-5001468"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-sweep-execute.json",
+    "receiptSha256": "445f01697451295ab44b558537b20d6bf2c37d6d3f5a4cf88093057e09fd55bd"
+   },
+   "reclaim": {
+    "signature": "5GSQbpJ6yibGhHg81mZ8BDF4FWQBoJSuysFzARdj4g6sC9tGvUfn7t5cmpm3N5XQ1MuAygiFfyZrhXBHePxafesY",
+    "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "expectedError": null,
+    "slot": 477509379,
+    "feeLamports": "5600",
+    "unitsConsumed": 15455,
+    "cpiDepth": 1,
+    "accountCount": 8,
+    "transactionBytes": 396,
+    "rigDebit": {
+     "lamports": "5600",
+     "usdc": "0"
+    },
+    "receipt": "tools/gates/x1b/receipts/tx-reclaim-sweep.json",
+    "receiptSha256": "d64713b9747553cb69427855fff42a494fe759df09a2d8a393bc06470cac5c50"
+   },
+   "executeLogs": {
+    "invokes": [
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "ComputeBudget111111111111111111111111111111 invoke [1]",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+     "11111111111111111111111111111111 invoke [2]"
+    ],
+    "consumed": [
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 374397 compute units",
+     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 372854 compute units",
+     "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 29914 of 399700 compute units"
+    ]
+   }
+  }
+ },
+ "stateReads": {
+  "start": {
+   "slots": [
+    477509313,
+    477509312
+   ],
+   "collateralQuoteLots": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "positions": {
+    "len": "0",
+    "capacity": "32",
+    "entries": []
+   },
+   "vaultLamports": "6497320",
+   "vaultUsdc": "5001468",
+   "vaultPhoenixToken": "0",
+   "traderSha256": "640902e458784a254bde0ee6069bab5445eef276691e608ac123baeba3df59b8"
+  },
+  "afterDeposit": {
+   "slots": [
+    477504429,
+    477504428
+   ],
+   "collateralQuoteLots": "5000000",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "positions": {
+    "len": "0",
+    "capacity": "32",
+    "entries": []
+   },
+   "vaultLamports": "0",
+   "vaultUsdc": "0",
+   "vaultPhoenixToken": "0",
+   "traderSha256": "4dc944df0d7ab7c02dbe9d57035490a9bf12d8e17735dc4723bbb125ec52aa42"
+  },
+  "afterOpen": {
+   "slots": [
+    477504525,
+    477504524
+   ],
+   "collateralQuoteLots": "4999784",
+   "solBaseLots": "-1",
+   "solVirtualQuoteLots": "616600",
+   "positions": {
+    "len": "1",
+    "capacity": "32",
+    "entries": [
+     {
+      "key": "0",
+      "value": {
+       "baseLotPosition": "-1",
+       "virtualQuoteLotPosition": "616600",
+       "cumulativeFundingSnapshot": "51670",
+       "positionSequenceNumber": 1,
+       "accumulatedFundingForActivePosition": "0"
+      }
+     }
+    ]
+   },
+   "vaultLamports": "0",
+   "vaultUsdc": "0",
+   "vaultPhoenixToken": "0",
+   "traderSha256": "0bd18e54a1c20e7cd17d5783b69b1e7f8461e12e8373760b3ac914f4e41db769"
+  },
+  "afterClose": {
+   "slots": [
+    477504702,
+    477504689
+   ],
+   "collateralQuoteLots": "5001468",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "positions": {
+    "len": "0",
+    "capacity": "32",
+    "entries": []
+   },
+   "vaultLamports": "0",
+   "vaultUsdc": "0",
+   "vaultPhoenixToken": "0",
+   "traderSha256": "3b03c1a95b8a4bcf0e6c1cd279fb478e17f29f460a809449d6c02a65128e5426"
+  },
+  "afterWithdraw": {
+   "slots": [
+    477504797,
+    477504796
+   ],
+   "collateralQuoteLots": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "positions": {
+    "len": "0",
+    "capacity": "32",
+    "entries": []
+   },
+   "vaultLamports": "0",
+   "vaultUsdc": "5001468",
+   "vaultPhoenixToken": "0",
+   "traderSha256": "640902e458784a254bde0ee6069bab5445eef276691e608ac123baeba3df59b8"
+  },
+  "end": {
+   "slots": [
+    477509399,
+    477509397
+   ],
+   "collateralQuoteLots": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "positions": {
+    "len": "0",
+    "capacity": "32",
+    "entries": []
+   },
+   "vaultLamports": "4089400",
+   "vaultUsdc": "0",
+   "vaultPhoenixToken": null,
+   "traderSha256": "640902e458784a254bde0ee6069bab5445eef276691e608ac123baeba3df59b8"
+  }
+ },
+ "fills": {
+  "open": {
+   "solBaseLots": "-1",
+   "virtualQuoteLots": "616600",
+   "priceUsd": "61.66",
+   "note": "1 base lot = 0.01 SOL; virtual quote 616,600 quote lots = 0.6166 USDC for 0.01 SOL"
+  },
+  "close": {
+   "solBaseLots": "0",
+   "collateralAfterClose": "5001468"
+  },
+  "collateralPath": [
+   "5000000",
+   "4999784",
+   "5001468",
+   "0"
+  ],
+  "roundTripUsdcAtoms": "1468",
+  "source": "Trader account decoded from chain at finalized commitment on both endpoints; no Phoenix API read."
+ },
+ "withdraw": {
+  "collateral": "5001468",
+  "phoenixTokensArriving": "5001468",
+  "difference": "0",
+  "collateralAfter": "0",
+  "withdrawQueue": {
+   "slot": 477509310,
+   "withdrawalFee": "500000",
+   "enqueuingFee": "500000",
+   "maxBudget": "2000000000000",
+   "replenishAmountPerSlot": "450000000",
+   "remainingBudget": "1999998241435",
+   "totalQueuedAmount": "0"
+  },
+  "note": "The withdraw queue header lists withdrawalFee 500,000 and enqueuingFee 500,000 quote lots; WithdrawFunds delivered the full collateral (difference 0) and nothing was queued.",
+  "cooldownSlots": "0",
+  "delegateAfter": null
+ },
+ "asVaultSimulations": {
+  "asVault-rehearse-deposit": {
+   "path": "tools/gates/x1b/receipts/as-vault-rehearse-deposit.json",
+   "sha256": "7b6416506d16a2e8b52327b7fa380727e59f3e9883a34be780c8d1c4f53ebf7d"
+  },
+  "asVault-rehearse-deposit-withdraw-all": {
+   "path": "tools/gates/x1b/receipts/as-vault-rehearse-deposit-withdraw-all.json",
+   "sha256": "e11b48993e1ca13c7391cf548c652e3f709f66fb2c897c09d30b15532f09e59e"
+  },
+  "asVault-rehearse-deposit-open": {
+   "path": "tools/gates/x1b/receipts/as-vault-rehearse-deposit-open.json",
+   "sha256": "9959bce0cd2ed024598c5bd2ca63115749c40831b637343490e957bc68e7addc"
+  },
+  "asVault-rehearse-deposit-open-close": {
+   "path": "tools/gates/x1b/receipts/as-vault-rehearse-deposit-open-close.json",
+   "sha256": "8e2681bb3e1039d1f83d447bf10ab4ad7aee7eb9174be5b1d5a6df4bb77a25eb"
+  },
+  "asVault-deposit": {
+   "path": "tools/gates/x1b/receipts/as-vault-deposit.json",
+   "sha256": "d7e3738ff299ecf963ebbc28046367c473ef25fc6b60eaa4e8c69dfea1474752"
+  },
+  "asVault-open": {
+   "path": "tools/gates/x1b/receipts/as-vault-open.json",
+   "sha256": "5e38b55a73b9dc498c654884e8a046141084a5b337a92f2c0b2f25e6f80772e2"
+  },
+  "asVault-close": {
+   "path": "tools/gates/x1b/receipts/as-vault-close.json",
+   "sha256": "9e3e38e725f7e25d946bd64d2b9e0d4fd84e1c54db249271566c4cbd843615a6"
+  },
+  "asVault-withdraw-funds-only": {
+   "path": "tools/gates/x1b/receipts/as-vault-withdraw-funds-only.json",
+   "sha256": "62dc4bc985f75dafc1d86a9df3d1f847d7f2edd8edab65d97afa9a61667cd5a0"
+  },
+  "asVault-withdraw": {
+   "path": "tools/gates/x1b/receipts/as-vault-withdraw.json",
+   "sha256": "622cb51157920e7772fadb2fc0bdfe0a47fd7283e39663e6a85a3a7549fe9f81"
+  },
+  "asVault-sweep": {
+   "path": "tools/gates/x1b/receipts/as-vault-sweep.json",
+   "sha256": "dc91cc763517c2e96a0344d346de7a3c2b700846d3e36cf89aa4d85d802b4288"
+  }
+ },
+ "rehearsals": {
+  "rehearse-deposit": {
+   "bytes": 889,
+   "results": [
+    {
+     "err": null,
+     "cu": 35151,
+     "collateral": "5000000",
+     "solBaseLots": "0",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "0"
+    },
+    {
+     "err": null,
+     "cu": 35151,
+     "collateral": "5000000",
+     "solBaseLots": "0",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "0"
+    }
+   ]
+  },
+  "rehearse-deposit-withdraw-all": {
+   "bytes": 984,
+   "results": [
+    {
+     "err": null,
+     "cu": 56048,
+     "collateral": "0",
+     "solBaseLots": "0",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "5000000"
+    },
+    {
+     "err": null,
+     "cu": 56048,
+     "collateral": "0",
+     "solBaseLots": "0",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "5000000"
+    }
+   ]
+  },
+  "rehearse-deposit-open": {
+   "bytes": 1063,
+   "results": [
+    {
+     "err": null,
+     "cu": 174908,
+     "collateral": "4999783",
+     "solBaseLots": "-1",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "0"
+    },
+    {
+     "err": null,
+     "cu": 174908,
+     "collateral": "4999783",
+     "solBaseLots": "-1",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "0"
+    }
+   ]
+  },
+  "rehearse-deposit-open-close": {
+   "bytes": 1141,
+   "results": [
+    {
+     "err": null,
+     "cu": 274786,
+     "collateral": "4999466",
+     "solBaseLots": "0",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "0"
+    },
+    {
+     "err": null,
+     "cu": 313575,
+     "collateral": "4999466",
+     "solBaseLots": "0",
+     "vaultUsdc": "0",
+     "vaultPhoenixToken": "0"
+    }
+   ]
+  }
+ },
+ "differencesFromSimulation": [
+  "PlaceMarketOrder used about 130,000 compute units on the mainnet book (open, inner) against 37,000 to 41,000 on the G-X0 fixture; execute totals stayed under the 400,000 limit set.",
+  "Mainnet has one global-trader-index arena and one active-trader-buffer arena, as the fixture did, so account counts matched.",
+  "The trader account was registered with maxPositions 32 (1,520 bytes, 8,371,840 lamports rent) rather than the fixture's 128.",
+  "The rig key created the vault's Phoenix-token account at top level (the vault held no SOL) instead of the vault paying it inside the deposit.",
+  "Vault transactions after the deposit carry one System transfer returning the Squads rent reclaimed into the vault (R1's rent collector) to the rig key, to stay inside the spending cap."
+ ],
+ "spent": {
+  "lamports": "4206400",
+  "usdc": "-1468"
+ },
+ "spentBothGates": {
+  "lamports": "12588240",
+  "usdc": "-1468",
+  "cap": {
+   "lamports": "40000000",
+   "usdc": "6000000"
+  }
+ },
+ "rigBalances": {
+  "before": {
+   "rigLamports": "326068400",
+   "rigUsdc": "21030455",
+   "vaultLamports": "0",
+   "vaultUsdc": "0",
+   "slots": [
+    477504176,
+    477504175
+   ]
+  },
+  "after": {
+   "rigLamports": "338239040",
+   "rigUsdc": "24979997",
+   "vaultLamports": "4089400",
+   "vaultUsdc": "0",
+   "slots": [
+    477509400,
+    477509398
+   ]
+  },
+  "note": "Another job spends from the rig key at the same time; this gate's outflow is the sum of its own transactions' rig debits (spent)."
+ },
+ "leftOnChain": {
+  "readAtSlots": [
+   477512213,
+   477512212
+  ],
+  "traderAccount": {
+   "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+   "lamports": "8371840",
+   "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+   "collateralQuoteLots": "0",
+   "openPositions": "0",
+   "note": "No position, no collateral, no open order"
+  },
+  "vault": {
+   "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "lamports": "4089400",
+   "note": "Squads rent reclaimed from the sweep proposal; R1's rent collector is the vault"
+  },
+  "vaultUsdcAccount": {
+   "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+   "usdc": "0",
+   "lamports": "1488440"
+  },
+  "vaultPhoenixTokenAccount": {
+   "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+   "exists": false
+  },
+  "multisig": {
+   "address": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+   "lamports": "1488440"
+  },
+  "squadsTransactionAccountsOpen": 0
+ },
+ "stateReceipt": {
+  "path": "tools/gates/x1b/state.json",
+  "sha256": "67b9d502e5d24367800c4d6da72ab505151fe98c3f32bfea5f7c1d558dddd805"
+ },
+ "runAt": {
+  "started": "2026-12-04T20:13:21.389Z",
+  "finished": "2026-12-04T20:33:14.618Z"
+ }
+}

@@ -1,0 +1,70 @@
+[
+ {
+  "endpoint": "https://api.mainnet-beta.solana.com",
+  "err": null,
+  "unitsConsumed": 119275,
+  "logsTail": [
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [1]",
+   "Program log: Phoenix Eternal: Place Market Order",
+   "Program log: Attempting to add position to trader",
+   "Program log: BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+   "Program log: Successfully added position to selected trader",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 83055 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 81427 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 119275 of 200000 compute units",
+   "Program return: EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih AAAAAAAAAAAAAAAAAAAAAFBmCQAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+  ],
+  "trader": {
+   "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "collateral": "5000368",
+   "flags": 62,
+   "positionsLen": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "lastDepositSlot": "477504407",
+   "dataSha256": "f145cd1daaf99b97550783f9e7605392a65a1b0a936a54e03c3b2288475964ed"
+  },
+  "vaultUsdc": "0",
+  "vaultPhoenixToken": "0"
+ },
+ {
+  "endpoint": "https://solana-rpc.publicnode.com",
+  "err": null,
+  "unitsConsumed": 111221,
+  "logsTail": [
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [1]",
+   "Program log: Phoenix Eternal: Place Market Order",
+   "Program log: Attempting to add position to trader",
+   "Program log: BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+   "Program log: Successfully added position to selected trader",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 91109 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 89481 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 111221 of 200000 compute units",
+   "Program return: EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih AAAAAAAAAAAAAAAAAAAAAFBmCQAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+  ],
+  "trader": {
+   "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "collateral": "5000368",
+   "flags": 62,
+   "positionsLen": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "lastDepositSlot": "477504407",
+   "dataSha256": "f145cd1daaf99b97550783f9e7605392a65a1b0a936a54e03c3b2288475964ed"
+  },
+  "vaultUsdc": "0",
+  "vaultPhoenixToken": "0"
+ }
+]
