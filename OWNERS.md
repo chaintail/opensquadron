@@ -7,7 +7,7 @@ Globs are relative to the repository root; `**` matches any depth. A token of th
 `scripts/guards/check-ownership` reads the block below: a pull request for a task may touch only files its globs match.
 
 ```
-F-01: package.json package-lock.json tsconfig.base.json AGENTS.md OWNERS.md LICENSE NOTICE docs/decisions/**
+F-01: package.json package-lock.json tsconfig.base.json AGENTS.md OWNERS.md LICENSE NOTICE docs/decisions/** scripts/owners.mjs .gitignore .nvmrc .npmrc
 F-02: packages/contracts/src/core/** packages/contracts/schema/core/** packages/contracts/fixtures/core/** packages/contracts/openapi.yaml
 F-02b: packages/contracts/codegen/** apps/android/chaincore/model/**
 F-03: packages/vectors/src/squads/** packages/vectors/out/squads/**
