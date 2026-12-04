@@ -1,0 +1,28 @@
+{
+  "command": [
+    "python3",
+    "apps/server/src/core/runtime-proof.py"
+  ],
+  "exitCode": 0,
+  "counts": {},
+  "durationSeconds": 1.436,
+  "log": "/tmp/SRV-01-runtime-8vg8ww75.log",
+  "logSha256": "90b8e0c2b90f7125ae0ee1d805651ff603d08da3b4d5ddde03107985692339f4",
+  "inputs": {
+    "apps/server/src/core/NEXT-SESSION.md": "48599a027af0c1af5966035ce38015705ebd0663fa915f7cab66081aa2b01f0d",
+    "apps/server/src/core/README.md": "710c487de14e870d424fcd0c1c803fa9bed72dbf94d9644d401f7ad04b07e250",
+    "apps/server/src/core/app.ts": "c2e1cb197ac60eb2876d225278d2470cefbf163fe41ab1237f19ec272296df92",
+    "apps/server/src/core/auth.ts": "ff39e4a0c4aabfac4da0db1072ab5b7cd028ae6b88b08757baf459c09a134105",
+    "apps/server/src/core/base58.ts": "e9ad3fef60a2cb40206e4880a7f01e684a3e8a86f035b499aab54a76c63f1faa",
+    "apps/server/src/core/config.ts": "dd6121f03269c5fb7b4475a42ec179aa0cf3036e66943bcd2440b08527ebb7b4",
+    "apps/server/src/core/core.test.ts": "5cb3fda3cad853fa81b4249249c55c46b0b9a6be201b67af4ff9226e0080bfda",
+    "apps/server/src/core/errors.ts": "68ddc5a1a550e91d7c3b2cbe55fb7734535f58db8290f6cdf44a5b12f6303f18",
+    "apps/server/src/core/index.ts": "3022884c927219f0aa47bcfae97aeb3dcc1d437ed781df3f3ec3635cd02a6c31",
+    "apps/server/src/core/membership.ts": "ec034bb3086d06ea87462c9c7ca2936084b0fc08f10889cf10b3035e74ba1638",
+    "apps/server/src/core/routes.ts": "4c81a8ef19892d425cc8cd8146290f04fb00accabe5f9d5222b198b6bc950689",
+    "apps/server/src/core/runtime-proof.py": "0b0dae7689ba6c747691bd89b9e519d6e626c6ffc7b3d7271d8d8f3950725d3d",
+    "apps/server/src/core/store.ts": "ec1e4ab7e8f19cdffe99824759a80743114a25beda49ca4cc7362771fc850be8",
+    "apps/server/src/core/verify.py": "3b4eb8718ad9c600231a8178bed7b59ad7c4924286eb41b971795e9dc894d1d5",
+    "package-lock.json": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747"
+  }
+}

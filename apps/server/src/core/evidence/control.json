@@ -1,0 +1,33 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-name-pattern=GET /v1/health|SIWS|membership",
+    "apps/server/src/core/core.test.ts"
+  ],
+  "exitCode": 0,
+  "counts": {
+    "tests": 23,
+    "pass": 23,
+    "fail": 0,
+    "skipped": 0
+  },
+  "durationSeconds": 0.554,
+  "log": "/tmp/SRV-01-control-iiz9jsum.log",
+  "logSha256": "b6b8d595b9fde12bd45bddd49f74326aeb0d9166425104fc3c021a41f545b289",
+  "inputs": {
+    "apps/server/src/core/app.ts": "f52eac2b415b5423d359de1b9f66773f9291a1640b63252b44dd41a2952eefb8",
+    "apps/server/src/core/auth.ts": "d160c0415310956800c6d8d98390d1e06c7f9cb89b87693811cd437e2114ecf3",
+    "apps/server/src/core/base58.ts": "e9ad3fef60a2cb40206e4880a7f01e684a3e8a86f035b499aab54a76c63f1faa",
+    "apps/server/src/core/config.ts": "8fc82380b272b77a6692c6b6073bfd6a6fe75c80ffdc6597fc7fe3b7c83516cf",
+    "apps/server/src/core/core.test.ts": "1ad12b472c5a6e2e607f30d25af4318ce81cfe421595406df830a5c81371dd4b",
+    "apps/server/src/core/errors.ts": "68ddc5a1a550e91d7c3b2cbe55fb7734535f58db8290f6cdf44a5b12f6303f18",
+    "apps/server/src/core/index.ts": "3022884c927219f0aa47bcfae97aeb3dcc1d437ed781df3f3ec3635cd02a6c31",
+    "apps/server/src/core/membership.ts": "ec034bb3086d06ea87462c9c7ca2936084b0fc08f10889cf10b3035e74ba1638",
+    "apps/server/src/core/routes.ts": "4c81a8ef19892d425cc8cd8146290f04fb00accabe5f9d5222b198b6bc950689",
+    "apps/server/src/core/store.ts": "ec1e4ab7e8f19cdffe99824759a80743114a25beda49ca4cc7362771fc850be8",
+    "apps/server/src/core/verify.py": "bc554613d2ae5c29722d51c8135ce5b2432f1eb7bd59767a31df58663d092df6",
+    "package-lock.json": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747"
+  }
+}
