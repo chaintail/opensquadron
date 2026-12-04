@@ -1,0 +1,50 @@
+{
+  "stage": "while-open",
+  "observedAt": "2026-12-04T20:42:29.432Z",
+  "targetAuthority": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "targetNonceAccount": "G14PfuptPgj2x2mQu4QbKtR1QB8NMcndU2qroi3RenrF",
+  "perEndpoint": [
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com",
+      "status": "found",
+      "httpStatus": 200,
+      "latencyMs": 1363,
+      "slot": 477511933,
+      "foundOurNonceAccount": true,
+      "matchedCount": 1,
+      "accounts": [
+        {
+          "address": "G14PfuptPgj2x2mQu4QbKtR1QB8NMcndU2qroi3RenrF",
+          "authority": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+          "nonce": "9jgurj3gN7npPCGGk3CJT7XSrUALhk9o1cRviyt4pF4e",
+          "lamports": "1056640",
+          "dataSha256": "6eefa7a296bcda8e707da620e1ede75d4c1224429faf93d9c0a0cd05053fd46d"
+        }
+      ]
+    },
+    {
+      "endpoint": "https://solana-rpc.publicnode.com",
+      "status": "refused",
+      "httpStatus": 403,
+      "latencyMs": 23,
+      "foundOurNonceAccount": false,
+      "matchedCount": 0,
+      "error": {
+        "message": "HTTP 403",
+        "body": "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1}\n"
+      }
+    }
+  ],
+  "squadsFindMemberNonceAccounts": {
+    "status": "found",
+    "endpoint": "https://api.mainnet-beta.solana.com",
+    "foundCount": 1,
+    "accounts": [
+      {
+        "address": "G14PfuptPgj2x2mQu4QbKtR1QB8NMcndU2qroi3RenrF",
+        "authority": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "nonce": "9jgurj3gN7npPCGGk3CJT7XSrUALhk9o1cRviyt4pF4e"
+      }
+    ]
+  }
+}

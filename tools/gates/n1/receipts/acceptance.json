@@ -1,0 +1,42 @@
+{
+  "status": "PASS",
+  "mode": "live",
+  "observedAt": "2026-12-04T20:43:41.250Z",
+  "instrument": "Finalized transactions, dual-RPC account state, and live per-proposal signature scans on both public RPCs plus pinned receipts",
+  "proof": {
+    "path": "proof/gates/n1.json",
+    "sha256": "6c7b1ecf93c87b639946c35c6dc7028776584d7a159b45a23aee504d9cde6937"
+  },
+  "receiptsChecked": 28,
+  "transactionsChecked": 5,
+  "spent": {
+    "sol": "3745980",
+    "usdc": "0"
+  },
+  "acceptance": {
+    "perProposalSignatureScanFlagsApprovalPrimary": true,
+    "perProposalSignatureScanFlagsApprovalSecondary": true,
+    "h6VerdictStopWithNonceUse": true,
+    "authorityFilterRecordedAllEndpoints": true,
+    "durableNonceAdvancedOnApproval": true,
+    "nonceAccountClosedAndRentReturned": true,
+    "r2ProposalCancelledNoLingeringApproved": true,
+    "withinSpendingCap": true
+  },
+  "liveChecks": {
+    "endpoints": [
+      "https://api.mainnet-beta.solana.com",
+      "https://solana-rpc.publicnode.com"
+    ],
+    "verifiedSlots": [
+      477512270,
+      477512269
+    ],
+    "nonceClosed": true,
+    "proposalStatus": "Cancelled",
+    "primaryScanFlagged": true,
+    "secondaryScanFlagged": true,
+    "h6Verdict": "stop",
+    "h6Code": "NONCE_USE"
+  }
+}
