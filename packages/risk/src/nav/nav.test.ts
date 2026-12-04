@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { PerpPosition, ValuedBalance } from "@opensquadron/contracts";
+import { calculateExposure, calculateNav, valueBalance } from "./index.ts";
+
+function balance(mint: string, amount: string, price: string, decimals = 0): ValuedBalance {
+  return valueBalance({ holder: "vault", vaultIndex: 0, owner: "vault", asset: { mint, decimals }, amount,
+    price: { value: price, source: "pyth", observedAt: 1796385600000, sourceAt: 1796385599000, stale: false, slot: 123, endpoint: "https://rpc.invalid" } });
+}
+function position(symbol: string, side: "long" | "short", notionalUsd: string): PerpPosition {
+  return { symbol, side, notionalUsd, venue: "jupiter", account: "position", owner: "vault", sizeBase: "1",
+    markPrice: "1", entryPrice: "1", collateralUsd: "25", unrealizedPnlUsd: "3", liquidationPrice: "0", leverage: "2", health: "1" };
+}
+
+test("valuation table: native units, staked assets, large balances, zero and stale price provenance", () => {
+  for (const [amount, decimals, price, expected] of [
+    ["1234567890", 9, "138.2", "170.617282398"],
+    ["2", 0, "165.84", "331.68"],
+    ["18446744073709551615", 6, "1.000001", "18446762520453.625324551615"],
+    ["0", 9, "138.2", "0"], ["15", 0, "0", "0"],
+  ] as const) assert.equal(balance("SOL", amount, price, decimals).valueUsd, expected);
+  const input = balance("SOL", "1", "100");
+  input.price!.stale = true;
+  input.valueUsd = "999";
+  input.sharePct = "50";
+  input.liquidityAdjustedUsd = "10";
+  const result = valueBalance(input);
+  assert.equal(result.valueUsd, "100");
+  assert.deepEqual(result.price, input.price);
+  assert.equal(result.price!.stale, true);
+  assert.ok(!("sharePct" in result));
+  assert.ok(!("liquidityAdjustedUsd" in result));
+  assert.equal(input.valueUsd, "999");
+});
+
+test("NAV table: vault holdings plus venue equity, including losses; no position notional added", () => {
+  const vault = balance("USDC", "1000", "1");
+  const equity: ValuedBalance = { ...balance("USDC", "28", "1"), holder: "jupiter" };
+  for (const [inputs, expected] of [
+    [[], "0"], [[vault], "1000"], [[vault, equity], "1028"],
+    [[vault, { ...equity, valueUsd: "-5.5" }], "994.5"],
+  ] as const) assert.equal(calculateNav(inputs), expected);
+  const exposure = calculateExposure([vault, equity], [position("SOL", "long", "250")]);
+  assert.equal(exposure.find((row) => row.asset === "SOL")!.perpUsd, "250");
+  assert.equal(calculateNav([vault, equity]), "1028");
+});
+
+test("SOL beta map merges staking mints by USD return beta without applying redemption twice", () => {
+  const holdings = [balance("SOL", "1", "100"), balance("staked-mint", "2", "120"), balance("USDC", "660", "1")];
+  const betaMap = { "staked-mint": { asset: "SOL", beta: "1" } };
+  assert.deepEqual(calculateExposure(holdings, [position("SOL", "short", "170")], betaMap), [
+    { asset: "SOL", spotUsd: "340", perpUsd: "-170", netUsd: "170", grossUsd: "510", navSharePct: "17" },
+    { asset: "USDC", spotUsd: "660", perpUsd: "0", netUsd: "660", grossUsd: "660", navSharePct: "66" },
+  ]);
+  assert.equal(calculateNav(holdings), "1000");
+  assert.equal(calculateExposure(holdings, [], { "staked-mint": { asset: "SOL", beta: "0.8" } })[0]!.spotUsd, "292");
+  assert.equal(calculateExposure(holdings, [], { "staked-mint": { asset: "SOL", beta: "0" } })[0]!.spotUsd, "100");
+});
+
+test("gross and signed net exposure table: full hedge, overhedge, offsetting perps and shorts", () => {
+  const spot = [balance("SOL", "10", "100")];
+  for (const [positions, perpUsd, netUsd, grossUsd, share] of [
+    [[], "0", "1000", "1000", "100"],
+    [[position("SOL", "short", "1000")], "-1000", "0", "2000", "0"],
+    [[position("SOL", "short", "1500")], "-1500", "-500", "2500", "-50"],
+    [[position("SOL", "long", "500"), position("SOL", "short", "500")], "0", "1000", "2000", "100"],
+    [[position("SOL", "long", "250")], "250", "1250", "1250", "125"],
+  ] as const) assert.deepEqual(calculateExposure(spot, positions), [{ asset: "SOL", spotUsd: "1000", perpUsd, netUsd, grossUsd, navSharePct: share }]);
+  const short = calculateExposure([balance("USDC", "300", "1")], [position("BTC", "short", "1")], {}, { places: 4, rounding: "floor" });
+  assert.deepEqual(short[0], { asset: "BTC", spotUsd: "0", perpUsd: "-1", netUsd: "-1", grossUsd: "1", navSharePct: "-0.3334" });
+  assert.deepEqual(calculateExposure([], []), []);
+});
+
+test("mint identity prevents symbol spoofing; inherited mappings do not apply", () => {
+  const fake = { ...balance("unrelated-mint", "1", "10"), asset: { mint: "unrelated-mint", symbol: "SOL", decimals: 0 } };
+  assert.equal(calculateExposure([fake], [position("SOL", "short", "10")])[1]!.asset, "unrelated-mint");
+  const inherited = Object.create({ "unrelated-mint": { asset: "SOL", beta: "1" } }) as Record<string, { asset: string; beta: string }>;
+  assert.equal(calculateExposure([fake], [], inherited)[0]!.asset, "unrelated-mint");
+});
+
+test("pending requests do not alter a position's supplied filled exposure or count collateral twice", () => {
+  const holdings = [balance("SOL", "10", "100")];
+  const filled = position("SOL", "short", "500");
+  const pending: PerpPosition = { ...filled, pending: { state: "pending", request: "request", expiresAt: 1796385645000 } };
+  assert.deepEqual(calculateExposure(holdings, [pending]), calculateExposure(holdings, [filled]));
+});
+
+test("missing or invalid valuations and undefined NAV shares fail explicitly", () => {
+  const valued = balance("SOL", "1", "100");
+  const { price: _price, ...noPrice } = valued;
+  const unpriced = valueBalance(noPrice);
+  assert.equal(unpriced.valueUsd, undefined);
+  assert.throws(() => calculateNav([unpriced]), /Missing valuation/);
+  assert.throws(() => calculateExposure([unpriced], []), /Missing valuation/);
+  assert.throws(() => balance("SOL", "1", "-1"), /negative/);
+  assert.throws(() => calculateExposure([balance("SOL", "0", "1")], []), /positive NAV/);
+  assert.throws(() => calculateExposure([{ ...valued, valueUsd: "-1" }], []), /positive NAV/);
+  assert.throws(() => calculateExposure([valued], [], { SOL: { asset: "SOL", beta: "-1" } }), /beta/);
+  assert.throws(() => calculateExposure([valued], [position("SOL", "long", "-1")]), /negative/);
+});
