@@ -1,9 +1,10 @@
 /**
- * Renders the /kit page in Chrome at 1280 and 390 px, checks the hold, the gate and the sheet by
- * hand-like input, and compares each full-page capture to kit/baseline.
+ * Renders the two /kit pages (`kit`, and `parts` at /kit#parts) in Chrome at 1280 and 390 px, checks
+ * the hold, the gate, the sheet, the tape, the new holds, the skeleton and the toast by hand-like
+ * input, and compares each full-page capture to kit/baseline/<page>-<width>.png.
  *
  *   node packages/ui-web/kit/shot.ts --check            exit 1 on a difference or a failed check
- *   node packages/ui-web/kit/shot.ts --update           write new baselines
+ *   node packages/ui-web/kit/shot.ts --update           write baselines that changed; same-pixel ones stay as they are
  *   node packages/ui-web/kit/shot.ts --open             build the page and print its path
  *   options: --out <dir> (captures and diffs), --review (2x captures of every section)
  *
@@ -30,6 +31,18 @@ const FRAMES: Frame[] = [
   { name: "390", width: 390, height: 844, mobile: true },
 ];
 
+interface KitPage {
+  name: string;
+  hash: string;
+  ready: string;
+}
+
+/** The first page keeps its baselines (kit-<width>.png); the second page has its own. */
+const PAGES: KitPage[] = [
+  { name: "kit", hash: "", ready: '[data-testid="kit"]' },
+  { name: "parts", hash: "#parts", ready: '[data-testid="kit-parts"]' },
+];
+
 /** A pixel differs when a channel moves by more than this; a capture fails above MAX_RATIO of them. */
 const CHANNEL = 40;
 const MAX_RATIO = 0.002;
@@ -39,7 +52,7 @@ const has = (f: string) => args.includes(f);
 const outIndex = args.indexOf("--out");
 const outDir = outIndex >= 0 && args[outIndex + 1] ? resolve(args[outIndex + 1] as string) : DEFAULT_OUT;
 
-async function open(browser: Browser, url: string, f: Frame, scale = 1): Promise<Page> {
+async function open(browser: Browser, url: string, f: Frame, scale = 1, ready = '[data-testid="kit"]'): Promise<Page> {
   const context = await browser.newContext({
     viewport: { width: f.width, height: f.height },
     deviceScaleFactor: scale,
@@ -52,7 +65,7 @@ async function open(browser: Browser, url: string, f: Frame, scale = 1): Promise
   });
   const page = await context.newPage();
   await page.goto(url);
-  await page.waitForSelector('[data-testid="kit"]');
+  await page.waitForSelector(ready);
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -163,6 +176,96 @@ async function behaviour(page: Page, f: Frame): Promise<Check[]> {
   return out;
 }
 
+async function partsBehaviour(page: Page, f: Frame): Promise<Check[]> {
+  const out: Check[] = [];
+  const add = (name: string, ok: boolean, detail?: string) => out.push({ name: `${f.name} parts ${name}`, ok, detail });
+
+  const tape = page.locator('[data-testid="parts-tape"]');
+  const input = page.locator('[data-testid="parts-tape-input"]');
+  await tape.scrollIntoViewIfNeeded();
+  const tb = await tape.boundingBox();
+  if (!tb) {
+    add("tape present", false);
+    return out;
+  }
+  add("tape: hit area at least 44 px", tb.height >= 44, `${tb.height} px`);
+  await page.mouse.move(tb.x + tb.width * 0.632, tb.y + tb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(tb.x + tb.width * 0.637, tb.y + tb.height / 2);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const settled = Number(await tape.getAttribute("data-value"));
+  const left = await page.locator('[data-testid="parts-tape"] .os-tape__mk').evaluate((el) => (el as HTMLElement).style.left);
+  add("tape: release settles to a 5% detent", settled !== 50 && settled % 5 === 0 && left === `${settled}%`, `${settled}%, marker at ${left}`);
+  await input.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(100);
+  const stepped = Number(await tape.getAttribute("data-value"));
+  add("tape: an arrow key moves one step and never snaps", stepped === settled + 1, `${settled}% to ${stepped}%`);
+
+  const exec = page.locator('[data-testid="parts-hold-exec"]');
+  await exec.scrollIntoViewIfNeeded();
+  const eb = await exec.boundingBox();
+  if (eb) {
+    await page.mouse.move(eb.x + eb.width / 2, eb.y + eb.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(1400);
+    await page.mouse.up();
+    add("execute hold: full hold completes", (await exec.getAttribute("data-phase")) === "done" && (await exec.innerText()).includes("Opening wallet"));
+  } else add("execute hold present", false);
+
+  const cancel = page.locator('[data-testid="parts-hold-cancel"]');
+  await cancel.scrollIntoViewIfNeeded();
+  const cb = await cancel.boundingBox();
+  if (cb) {
+    await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(300);
+    const midway = await cancel.getAttribute("data-phase");
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    add("cancel hold: early release returns", midway === "holding" && (await cancel.getAttribute("data-phase")) === "idle" && (await cancel.innerText()).includes("Hold to cancel"));
+    const colour = await cancel.evaluate((el) => getComputedStyle(el).borderTopColor === getComputedStyle(el).color);
+    add("cancel hold: stop outline in the text colour", colour);
+  } else add("cancel hold present", false);
+
+  const sk = await page.evaluate(() => {
+    const w = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+    const a = w("parts-sk-on");
+    const b = w("parts-sk-off");
+    const c = w("parts-area-on");
+    const d = w("parts-area-off");
+    return { a: a?.width ?? -1, b: b?.width ?? -2, c: c?.height ?? -1, d: d?.height ?? -2 };
+  });
+  add("skeleton: stand-in figure keeps the loaded width", Math.abs(sk.a - sk.b) < 0.5, `${sk.a.toFixed(1)} px and ${sk.b.toFixed(1)} px`);
+  add("skeleton: loading area keeps the loaded height", Math.abs(sk.c - sk.d) < 0.5, `${sk.c.toFixed(1)} px and ${sk.d.toFixed(1)} px`);
+
+  const strip = page.locator('[data-testid="parts-strip-3"]');
+  const sel = await strip.evaluate((el) => ({ current: el.getAttribute("aria-current"), border: getComputedStyle(el).borderTopColor, ink: getComputedStyle(el.querySelector(".os-strip__idx") as Element).color }));
+  add("strip: selected strip has the ink outline and aria-current", sel.current === "true" && sel.border === sel.ink, sel.border);
+  const ids = ["parts-strip-3-title", "parts-strip-3-amount", "parts-strip-3-end", "parts-strip-3-check", "parts-row-7Hq3", "parts-row-7Hq3-size"];
+  const found = await Promise.all(ids.map((id) => page.locator(`[data-testid="${id}"]`).count()));
+  add("test ids: strip slots, chip, table row and cell", found.every((n) => n === 1), ids.filter((_, i) => found[i] !== 1).join(", "));
+
+  const glyphs = await page.locator(".k-glyphs svg").evaluateAll((list) => list.map((s) => { const b = (s as SVGSVGElement).getBBox(); return b.width + b.height > 0; }));
+  add("glyphs: every glyph draws", glyphs.length > 0 && glyphs.every(Boolean), `${glyphs.length} glyphs`);
+
+  const widths = await page.evaluate(() => {
+    const w = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().width ?? -1;
+    return { dialog: w("parts-dialog-width"), detail: w("parts-detail-width") };
+  });
+  if (f.width >= 900) add("widths: dialog 520 px, detail column 780 px", Math.abs(widths.dialog - 520) < 0.5 && Math.abs(widths.detail - 780) < 0.5, `${widths.dialog} px, ${widths.detail} px`);
+  else add("widths: both take the phone column", widths.dialog === widths.detail && widths.dialog < 390, `${widths.dialog} px`);
+
+  await page.locator('[data-testid="parts-show-toast"]').click();
+  await page.waitForTimeout(150);
+  const shown = await page.locator('[data-testid="parts-toast"]').count();
+  await page.waitForTimeout(2000);
+  const gone = await page.locator('[data-testid="parts-toast"]').count();
+  add("toast: shows, then leaves after its time", shown === 1 && gone === 0);
+  return out;
+}
+
 async function main(): Promise<void> {
   const html = await buildKit(outDir);
   const url = pathToFileURL(html).href;
@@ -176,13 +279,17 @@ async function main(): Promise<void> {
   let failed = false;
   try {
     mkdirSync(outDir, { recursive: true });
-    for (const f of FRAMES) {
-      const page = await open(browser, url, f);
+    for (const f of FRAMES) for (const kp of PAGES) {
+      const pageUrl = url + kp.hash;
+      const page = await open(browser, pageUrl, f, 1, kp.ready);
       const shot = await page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" });
-      const capture = join(outDir, `kit-${f.name}.png`);
+      const capture = join(outDir, `${kp.name}-${f.name}.png`);
       writeFileSync(capture, shot);
-      const base = join(BASELINE, `kit-${f.name}.png`);
-      if (update) {
+      const base = join(BASELINE, `${kp.name}-${f.name}.png`);
+      if (update && existsSync(base) && (await compare(page, readFileSync(base), shot)).same) {
+        // Same pixels: keep the baseline file as it is, so an unchanged page stays byte-stable.
+        console.log(`UNCHANGED ${base}`);
+      } else if (update) {
         mkdirSync(BASELINE, { recursive: true });
         writeFileSync(base, shot);
         console.log(`UPDATED ${base}`);
@@ -195,16 +302,16 @@ async function main(): Promise<void> {
         if (!ok) failed = true;
         let note = "";
         if (r.diff) {
-          const diff = join(outDir, `kit-${f.name}-diff.png`);
+          const diff = join(outDir, `${kp.name}-${f.name}-diff.png`);
           writeFileSync(diff, Buffer.from(r.diff, "base64"));
           note = ` diff ${diff}`;
         }
-        console.log(`${ok ? "PASS" : "FAIL"} ${f.name} px screenshot matches baseline: ${(r.ratio * 100).toFixed(3)}% pixels differ (limit ${(MAX_RATIO * 100).toFixed(1)}%), ${r.width}x${r.height}${note}`);
+        console.log(`${ok ? "PASS" : "FAIL"} ${kp.name} ${f.name} px screenshot matches baseline: ${(r.ratio * 100).toFixed(3)}% pixels differ (limit ${(MAX_RATIO * 100).toFixed(1)}%), ${r.width}x${r.height}${note}`);
       }
       await page.context().close();
 
       if (has("--review")) {
-        const rp = await open(browser, url, f, 2);
+        const rp = await open(browser, pageUrl, f, 2, kp.ready);
         await rp.addStyleTag({ content: ".k-bar{position:static}" });
         const secs = await rp.locator('section[data-testid^="kit-"]').all();
         for (const s of secs) {
@@ -214,8 +321,8 @@ async function main(): Promise<void> {
         await rp.context().close();
       }
 
-      const bp = await open(browser, url, f);
-      for (const c of await behaviour(bp, f)) {
+      const bp = await open(browser, pageUrl, f, 1, kp.ready);
+      for (const c of kp.name === "parts" ? await partsBehaviour(bp, f) : await behaviour(bp, f)) {
         if (!c.ok) failed = true;
         console.log(`${c.ok ? "PASS" : "FAIL"} ${c.name}${c.detail ? ` (${c.detail})` : ""}`);
       }

@@ -19,6 +19,8 @@ export interface Column<Row> {
   cell: (row: Row) => ReactNode;
   /** Second line under the cell, in mono small. */
   sub?: (row: Row) => ReactNode;
+  /** Test id of the cell: `s19-row-<account>-owner`. */
+  testId?: (row: Row) => string | undefined;
 }
 
 export interface TableProps<Row> {
@@ -29,10 +31,12 @@ export interface TableProps<Row> {
   best?: (row: Row) => boolean;
   caption?: string;
   testId?: string;
+  /** Test id of each body row: `s19-row-<account>`. */
+  rowTestId?: (row: Row) => string | undefined;
 }
 
 /** A table that scrolls sideways inside its own box when a phone is too narrow. */
-export function Table<Row>({ columns, rows, rowKey, best, caption, testId }: TableProps<Row>): ReactElement {
+export function Table<Row>({ columns, rows, rowKey, best, caption, testId, rowTestId }: TableProps<Row>): ReactElement {
   const cls = (c: Column<Row>) => [c.align === "end" && "os-end", c.mono && "os-mono"].filter(Boolean).join(" ") || undefined;
   return h(
     "div",
@@ -48,8 +52,8 @@ export function Table<Row>({ columns, rows, rowKey, best, caption, testId }: Tab
         ...rows.map((r) =>
           h(
             "tr",
-            { key: rowKey(r), className: best?.(r) ? "is-best" : undefined },
-            ...columns.map((c) => h("td", { key: c.key, className: cls(c) }, c.cell(r), c.sub ? h("small", null, c.sub(r)) : null)),
+            { key: rowKey(r), className: best?.(r) ? "is-best" : undefined, "data-testid": rowTestId?.(r) },
+            ...columns.map((c) => h("td", { key: c.key, className: cls(c), "data-testid": c.testId?.(r) }, c.cell(r), c.sub ? h("small", null, c.sub(r)) : null)),
           ),
         ),
       ),

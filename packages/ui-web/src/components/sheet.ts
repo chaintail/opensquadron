@@ -1,5 +1,5 @@
 /**
- * Sheet: a bottom sheet on phones, a centred dialog from 900 px (width `layout.readingMax`).
+ * Sheet: a bottom sheet on phones, a centred dialog from 900 px (width `layout.dialogWidth`).
  * Built on the native modal dialog, so focus stays inside and returns to the opener on close.
  *
  * Motion: opacity leads by 40 ms, then a 24 px rise over `motion.sheetMs` (desktop: scale from

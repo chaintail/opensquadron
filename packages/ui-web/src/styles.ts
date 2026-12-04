@@ -6,6 +6,7 @@
  * Every class starts with `os-` so nothing collides with the app's utility classes.
  */
 import { typeCss, v } from "./roles.ts";
+import { partsCss } from "./styles-parts.ts";
 
 const ease = v("motion.ease.out");
 const fast = v("motion.fastMs");
@@ -256,7 +257,7 @@ a.os-strip:active,button.os-strip:active{background:${v("color.surface.sunken")}
 @keyframes os-rise{from{transform:translateY(24px)}to{transform:none}}
 @keyframes os-sink{from{transform:none}to{transform:translateY(12px)}}
 @media (min-width:900px){
-  .os-sheet[open]{inset:0;margin:auto;width:${v("layout.readingMax")};height:fit-content}
+  .os-sheet[open]{inset:0;margin:auto;width:${v("layout.dialogWidth")};height:fit-content}
   .os-sheet__panel{max-height:88dvh;padding:18px 22px 20px;border-radius:${v("radius.lg")}}
   .os-sheet__grab{display:none}
   .os-sheet[open] .os-sheet__panel{animation:os-fade-in calc(${v("motion.sheetMs")} - 120ms) ${ease} both,os-scale-in ${v("motion.sheetMs")} ${ease} 40ms both}
@@ -326,4 +327,4 @@ a.os-strip:active,button.os-strip:active{background:${v("color.surface.sunken")}
   .os-explain[popover]:popover-open{animation-name:os-fade-in}
 }
 @keyframes os-none{from{}to{}}
-`;
+` + partsCss;

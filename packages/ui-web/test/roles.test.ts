@@ -28,7 +28,7 @@ test("the stylesheet reads only token variables, its own, or pending fallbacks",
   const pending = new Set(Object.keys(PENDING_ROLES).map(cssVar));
   for (const m of kitCss.matchAll(/var\((--[a-z0-9-]+)(,[^)]*)?\)/g)) {
     const name = m[1] as string;
-    const ok = defined.has(name) || pending.has(name) || /^--type-(title|mono)-/.test(name) || name === "--type-title-size-desktop";
+    const ok = defined.has(name) || pending.has(name) || /^--type-(title|mono)-/.test(name) || name === "--type-title-size-desktop" || /^--os-[a-z-]+$/.test(name);
     assert.ok(ok, `${name} is neither a token nor a pending role`);
   }
   assert.doesNotMatch(kitCss, /#[0-9A-Fa-f]{3,8}\b(?![^(]*\))/, "no raw colour outside a fallback");

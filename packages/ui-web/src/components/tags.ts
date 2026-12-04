@@ -50,8 +50,8 @@ export function KeeperTags(): ReactElement {
 export type CheckTone = "pass" | "review" | "stop" | "none";
 
 /** A dot and a short word, for the foot of a flight strip ("Known address", "Price −0.4%"). */
-export function CheckChip({ tone = "pass", children }: { tone?: CheckTone; children?: ReactNode }): ReactElement {
-  return h("span", { className: tone === "pass" ? "os-chk" : `os-chk os-chk--${tone}` }, children);
+export function CheckChip({ tone = "pass", children, testId }: { tone?: CheckTone; children?: ReactNode; testId?: string }): ReactElement {
+  return h("span", { className: tone === "pass" ? "os-chk" : `os-chk os-chk--${tone}`, "data-testid": testId }, children);
 }
 
 export const SOURCE_NAMES: Record<Source, string> = {

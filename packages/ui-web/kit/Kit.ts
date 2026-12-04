@@ -51,8 +51,8 @@ import {
 /** A fixed moment, so every render of the page reads the same: 4 Dec 2026 14:02 UTC. */
 export const NOW = Date.UTC(2026, 11, 4, 14, 2, 0);
 
-const KEY = "5Fq2tHnXkJ8wQyZr3vB7mLp4sD9cE6aN1uGhWd8K";
-const SIG = "3vRk8qZt7LmNw2XpYc5HdJ9sBfE4aGu6TzQo1KrVnMxW8yPeCbL2sDhF7jA3gUiN5tR9wXqZm4kE6vBy";
+export const KEY = "5Fq2tHnXkJ8wQyZr3vB7mLp4sD9cE6aN1uGhWd8K";
+export const SIG = "3vRk8qZt7LmNw2XpYc5HdJ9sBfE4aGu6TzQo1KrVnMxW8yPeCbL2sDhF7jA3gUiN5tR9wXqZm4kE6vBy";
 
 export const kitPageCss = String.raw`
 html{background:${v("color.surface.base")};color:${v("color.text.primary")}}
@@ -87,11 +87,11 @@ body{margin:0;font-family:${v("font.family.sans")};font-size:15px;line-height:1.
 }
 `;
 
-function Sec({ no, title, wide, children }: { no: string; title: string; wide?: boolean; children?: ReactNode }): ReactElement {
+export function Sec({ no, title, wide, children }: { no: string; title: string; wide?: boolean; children?: ReactNode }): ReactElement {
   return h("section", { className: wide ? "k-sec k-wide" : "k-sec", "data-testid": `kit-${no}` }, h(SectionHead, { no, title }), children);
 }
 
-function Card({ children }: { children?: ReactNode }): ReactElement {
+export function Card({ children }: { children?: ReactNode }): ReactElement {
   return h("div", { className: "os-card k-card" }, children);
 }
 
@@ -100,11 +100,11 @@ function Multi({ children }: { children?: ReactNode }): ReactElement {
   return h("span", { className: "k-multi" }, ...items.map((c, i) => h("span", { key: i }, c)));
 }
 
-function Label({ children }: { children?: string }): ReactElement {
+export function Label({ children }: { children?: string }): ReactElement {
   return h("span", { className: "k-label" }, children);
 }
 
-function Mark(): ReactElement {
+export function Mark(): ReactElement {
   return h(
     "svg",
     { viewBox: "0 0 64 64", "aria-hidden": true },
