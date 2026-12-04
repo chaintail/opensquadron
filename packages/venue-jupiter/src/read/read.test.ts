@@ -1,0 +1,134 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { PublicKey } from '@solana/web3.js';
+import { PerpMarketSchema, PerpPositionSchema, PerpQuoteSchema, VenueStatusSchema } from '@opensquadron/contracts';
+import type { AccountInfo } from '@opensquadron/contracts';
+import { createJupiterReader, JUPITER_POOL, JUPITER_CUSTODIES } from './index.ts';
+import { decodeCustody, decodePool, decodePosition, decodePrice } from './accounts.ts';
+import { context, edit, recording } from './acceptance-inputs.ts';
+const reader = createJupiterReader();
+
+test('pinned recording hashes match', () => {
+  const pins = JSON.parse(readFileSync(new URL('fixtures/integrity.json', import.meta.url), 'utf8')) as Record<string, string>;
+  for (const [file, hash] of Object.entries(pins))
+    assert.equal(createHash('sha256').update(readFileSync(new URL(`fixtures/${file}`, import.meta.url))).digest('hex'), hash, file);
+});
+test('decodes all six current custodies and the three 2024 vault-owned Position accounts', () => {
+  assert.equal(recording.vault, '7LdHT9DUys31vKLPUum9UkiyeKUTRdqNRDFyXRoPq5RX');
+  assert.equal(PublicKey.isOnCurve(new PublicKey(recording.vault).toBytes()), false);
+  assert.deepEqual(decodePool(recording.accounts[JUPITER_POOL]!).custodies, recording.custodies);
+  assert.equal(recording.custodies.length, 6);
+  for (const a of recording.custodies) {
+    const c = decodeCustody(recording.accounts[a]!);
+    assert.equal(c.pool, JUPITER_POOL);
+    if (Object.values(JUPITER_CUSTODIES).some(pin => pin === a))
+      assert.ok(decodePrice(recording.accounts[c.dovesAgOracle]!).price > 0n);
+  }
+  const positions = recording.positionAddresses.filter(a => recording.accounts[a]).map(a => decodePosition(recording.accounts[a]!));
+  assert.equal(positions.length, 3);
+  for (const p of positions) { assert.equal(p.owner, recording.vault); assert.equal(p.side, 'short'); assert.equal(p.sizeUsd, 0n); }
+});
+test('current decoder values agree with an independent on-chain IDL walker', () => {
+  const idl = JSON.parse(readFileSync(new URL('fixtures/onchain-idl.json', import.meta.url), 'utf8'));
+  function decode(a: AccountInfo, kind: string): Record<string, unknown> {
+    const b = Buffer.from(a.dataB64, 'base64'); let offset = 8;
+    function walk(t: any): any {
+      if (typeof t === 'string') {
+        const start = offset;
+        if (t === 'publicKey') { offset += 32; return new PublicKey(b.subarray(start, offset)).toBase58(); }
+        if (t === 'string') { const length = b.readUInt32LE(offset); offset += 4 + length; return b.subarray(start + 4, offset).toString(); }
+        const size = ({ u8: 1, bool: 1, u32: 4, f32: 4, u64: 8, i64: 8, u128: 16 } as Record<string, number>)[t];
+        if (!size) throw new Error(`Unsupported IDL type: ${t}`);
+        offset += size;
+        if (t === 'f32') return b.readFloatLE(start);
+        if (t === 'bool') return b[start] === 1;
+        if (t === 'u8') return b[start];
+        if (t === 'u32') return b.readUInt32LE(start);
+        if (t === 'i64') return b.readBigInt64LE(start);
+        if (t === 'u128') return b.readBigUInt64LE(start) + (b.readBigUInt64LE(start + 8) << 64n);
+        return b.readBigUInt64LE(start);
+      }
+      if (t.defined) return walk(idl.types.find((a: any) => a.name === t.defined).type);
+      if (t.array) return Array.from({ length: t.array[1] }, () => walk(t.array[0]));
+      if (t.vec) { const count = b.readUInt32LE(offset); offset += 4; return Array.from({ length: count }, () => walk(t.vec)); }
+      if (t.kind === 'enum') return t.variants[b[offset++]!]!.name;
+      if (t.kind === 'struct') return Object.fromEntries(t.fields.map((f: any) => [f.name, walk(f.type)]));
+      throw new Error('Unsupported IDL layout');
+    }
+    return walk(idl.accounts.find((a: any) => a.name === kind).type);
+  }
+  for (const address of recording.custodies) {
+    const a = recording.accounts[address]!, c = decodeCustody(a), oracle = decode(a, 'Custody');
+    for (const field of ['mint', 'decimals', 'isStable', 'pricing', 'assets', 'fundingRateState', 'jumpRateState',
+      'increasePositionBps', 'decreasePositionBps', 'maxPositionSizeUsd', 'dovesOracle', 'priceImpactBuffer',
+      'debt', 'borrowLendInterestsAccured', 'minInterestFeeBps', 'minInterestFeeGracePeriodSeconds'] as const)
+      assert.deepEqual(c[field], oracle[field], `${address}:${field}`);
+  }
+});
+test('reader returns contract-valid markets, negative borrow carry, and a short quote', async () => {
+  const c = context(), markets = await reader.markets(c);
+  assert.equal(markets.length, 3);
+  for (const m of markets) {
+    PerpMarketSchema.parse(m); assert.equal(m.mark.endpoint, recording.endpoint); assert.equal(m.mark.stale, false);
+    assert.ok(m.carryAprPct.value.startsWith('-')); assert.equal(m.feeBps, 6);
+  }
+  const q = await reader.quote(c, { symbol: 'SOL', side: 'short', notionalUsd: '11', collateralUsd: '10', maxSlippageBps: 100 });
+  PerpQuoteSchema.parse(q); assert.ok(BigInt(q.limitPrice.replace('.', '')) > 0n);
+  assert.equal(q.request.notionalUsd, '11'); assert.ok(q.warnings.some(w => w.includes('Minimum')));
+  const status = await reader.status(c); VenueStatusSchema.parse(status); assert.equal(status.ok, true); assert.equal(status.tradable, true);
+  const usdt = decodeCustody(recording.accounts[JUPITER_CUSTODIES.USDT]!);
+  assert.ok(decodePrice(recording.accounts[usdt.dovesAgOracle]!).timestamp * 1000n < BigInt(c.now - 60000));
+});
+test('historical zero positions are filtered without using unbounded program-account scans', async () => {
+  assert.deepEqual(await reader.positions(context(), recording.vault), []);
+});
+test('projects an open vault-owned short in the contract shape', async () => {
+  const address = recording.positionAddresses[1]!, collateral = decodeCustody(recording.accounts[JUPITER_CUSTODIES.USDC]!);
+  const account = edit(recording.accounts[address]!, b => {
+    b.writeBigUInt64LE(100000000n, 153); b.writeBigUInt64LE(5000000000n, 161); b.writeBigUInt64LE(1000000000n, 169);
+    const n = collateral.fundingRateState.cumulativeInterestRate;
+    b.writeBigUInt64LE(n & ((1n << 64n) - 1n), 185); b.writeBigUInt64LE(n >> 64n, 193);
+  });
+  const p = (await reader.positions(context({ ...recording.accounts, [address]: account }), recording.vault))[0]!;
+  PerpPositionSchema.parse(p); assert.equal(p.side, 'short'); assert.equal(p.sizeBase, '50'); assert.equal(p.owner, recording.vault);
+  assert.equal(p.notionalUsd, '5000'); assert.equal(p.entryPrice, '100'); assert.equal(p.collateralUsd, '1000');
+});
+test('stale and future oracle readings disable markets and reject quotes', async () => {
+  const c = context(); c.now += 3600_000;
+  assert.equal((await reader.markets(c)).every(m => !m.active && m.mark.stale), true);
+  await assert.rejects(reader.quote(c, { symbol: 'SOL', side: 'short', notionalUsd: '11', collateralUsd: '10', maxSlippageBps: 100 }), /stale/);
+  assert.equal((await reader.status(c)).tradable, false);
+  c.now = 0; assert.equal((await reader.markets(c)).every(m => m.mark.stale), true);
+});
+test('refuses exceeded caps, excess leverage, invalid amounts, and a zero price band', async () => {
+  const r = { symbol: 'SOL' as const, side: 'short' as const, notionalUsd: '11', collateralUsd: '10', maxSlippageBps: 100 };
+  await assert.rejects(reader.quote(context(), { ...r, notionalUsd: '100000000' }), /capacity/);
+  await assert.rejects(reader.quote(context(), { ...r, collateralUsd: '0.001' }), /leverage/);
+  await assert.rejects(reader.quote(context(), { ...r, notionalUsd: '0' }), /positive/);
+  await assert.rejects(reader.quote(context(), { ...r, maxSlippageBps: 10000 }), /band/);
+});
+test('fails closed on missing custody, substituted account, invalid owner, corrupt discriminator, and truncation', async () => {
+  const a = recording.accounts[JUPITER_CUSTODIES.SOL]!;
+  assert.throws(() => decodeCustody({ ...a, owner: JUPITER_POOL }), /Invalid/);
+  assert.throws(() => decodeCustody(edit(a, b => { b[0] = 0; })), /Invalid/);
+  assert.throws(() => decodeCustody({ ...a, dataB64: Buffer.from(a.dataB64, 'base64').subarray(0, 100).toString('base64') }), /Truncated/);
+  const missing = { ...recording.accounts }; delete missing[JUPITER_CUSTODIES.SOL];
+  assert.equal((await reader.status(context(missing))).ok, false);
+  const swapped = { ...recording.accounts, [a.address]: { ...a, address: JUPITER_CUSTODIES.BTC } };
+  await assert.rejects(reader.markets(context(swapped)), /mismatched/);
+});
+test('validates Position PDA, owner, bump, pool and side before projecting', () => {
+  const a = recording.accounts[recording.positionAddresses[1]!]!;
+  assert.throws(() => decodePosition({ ...a, address: JUPITER_POOL }), /PDA/);
+  assert.throws(() => decodePosition(edit(a, b => { b[209] = 0; })), /PDA/);
+  assert.throws(() => decodePosition(edit(a, b => { b[152] = 3; })), /side/);
+});
+
+test('aggregate oracle mint mismatch is a hard read failure', async () => {
+  const custody = decodeCustody(recording.accounts[JUPITER_CUSTODIES.SOL]!);
+  const a = recording.accounts[custody.dovesAgOracle]!;
+  const invalid = edit(a, b => { b.fill(0, 8, 40); });
+  await assert.rejects(reader.markets(context({ ...recording.accounts, [a.address]: invalid })), /mint mismatch/);
+});

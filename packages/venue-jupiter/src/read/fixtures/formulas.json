@@ -1,0 +1,76 @@
+{
+  "source": "https://github.com/julianfssen/jupiter-perps-anchor-idl-parsing",
+  "commit": "630cfd72cad499f45453a53383d7ac6d3e09e022",
+  "method": "Execute unmodified upstream equations with only RPC fetch and console formatting replaced. Raw BN results, not display-rounded values.",
+  "sourceFiles": {
+    "get-position-pnl.ts": "84f74208b5b655e2c5e9e2e48af6f1626ff6f3c10f948491a4fa52699afe6b55",
+    "get-liquidation-price.ts": "5b7a843d0ff21ae8773bbc5afcaffdfafed5ffb83ecc9a8c915a5250155d920b",
+    "get-borrow-fee-and-funding-rate.ts": "1a00734e3eb429471f4e3baeaaf23d8844579e1d04c99a9c682ac3c5ddee6fa0",
+    "get-price-impact-fee.ts": "f3dc4b2b189c5b54fbdf12978fbd9229eb2e4c8f901f1ece8560bdc9096d120d"
+  },
+  "vectors": [
+    {
+      "kind": "position",
+      "side": "long",
+      "collateral": "1000000000",
+      "pnl": "555555555",
+      "liquidation": "72685112"
+    },
+    {
+      "kind": "position",
+      "side": "long",
+      "collateral": "1000000",
+      "pnl": "555555555",
+      "liquidation": "90667111"
+    },
+    {
+      "kind": "position",
+      "side": "short",
+      "collateral": "1000000000",
+      "pnl": "-555555555",
+      "liquidation": "107314888"
+    },
+    {
+      "kind": "position",
+      "side": "short",
+      "collateral": "1000000",
+      "pnl": "-555555555",
+      "liquidation": "89332889"
+    },
+    {
+      "kind": "borrow",
+      "model": "linear",
+      "hourly": "400000",
+      "cumulative": "1000400000",
+      "fee": "2000000"
+    },
+    {
+      "kind": "borrow",
+      "model": "jump-low",
+      "hourly": "3424",
+      "cumulative": "1000003424",
+      "fee": "17120"
+    },
+    {
+      "kind": "borrow",
+      "model": "jump-high",
+      "hourly": "8561",
+      "cumulative": "1000008561",
+      "fee": "42805"
+    },
+    {
+      "kind": "borrow",
+      "model": "debt",
+      "hourly": "3744",
+      "cumulative": "1000003744",
+      "fee": "18720"
+    },
+    {
+      "kind": "borrow",
+      "model": "zero-owned",
+      "hourly": "1141",
+      "cumulative": "1000000000",
+      "fee": "0"
+    }
+  ]
+}

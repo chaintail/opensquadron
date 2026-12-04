@@ -1,0 +1,198 @@
+{
+  "source": "4D2RLxRVWjGUp7E45noWC6x7BfmSQbQ4mQevHvTV5ai6",
+  "fullIdlSha256": "1ae8e5e335beec1646d5484671d8f07902fb5ac55581c3028701893b998025f5",
+  "accounts": [
+    {
+      "name": "AgPriceFeed",
+      "discriminator": [
+        112,
+        249,
+        139,
+        217,
+        215,
+        208,
+        249,
+        54
+      ]
+    },
+    {
+      "name": "PriceFeed",
+      "discriminator": [
+        189,
+        103,
+        252,
+        23,
+        152,
+        35,
+        243,
+        156
+      ]
+    },
+    {
+      "name": "Storage",
+      "discriminator": [
+        209,
+        117,
+        255,
+        185,
+        196,
+        175,
+        68,
+        9
+      ]
+    }
+  ],
+  "types": [
+    {
+      "name": "AgPriceFeed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "edge_feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "cl_feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "pyth_feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "pyth_feed_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "expo",
+            "type": "i8"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          },
+          {
+            "name": "config",
+            "type": {
+              "defined": {
+                "name": "Config"
+              }
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "pyth_lazer_feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "redstone_feed",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Config",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "max_ag_price_age_sec",
+            "type": "u32"
+          },
+          {
+            "name": "max_price_feed_age_sec",
+            "type": "u32"
+          },
+          {
+            "name": "max_price_diff_bps",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PriceFeed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pair",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "signer",
+            "type": {
+              "array": [
+                "u8",
+                33
+              ]
+            }
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "expo",
+            "type": "i8"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "pyth_lazer_config",
+            "type": {
+              "defined": {
+                "name": "PythLazerConfig"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "PythLazerConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed_id",
+            "type": "u32"
+          },
+          {
+            "name": "channel_id",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}
