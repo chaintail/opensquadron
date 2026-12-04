@@ -1,4 +1,11 @@
 /**
- * @opensquadron/agent / llm
+ * @opensquadron/agent / llm: the model interface in rule mode, safe for browser bundles.
+ *
+ * `createRuleProvider` (provider `none`) chooses by rule order and writes from templates. `chooseOption`
+ * applies a provider's reply only when it names an offered option. Providers that call a model are
+ * exported from `@opensquadron/agent/server`.
  */
-export {};
+export { createRuleProvider, ruleChoice } from "./rule.ts";
+export type { NamedLlmProvider } from "./rule.ts";
+export { renderTemplate } from "./templates.ts";
+export { chooseOption } from "./choose.ts";
