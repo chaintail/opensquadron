@@ -1,0 +1,11 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exitCode": 0,
+  "durationSeconds": 13.72,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/typecheck.log",
+  "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+}

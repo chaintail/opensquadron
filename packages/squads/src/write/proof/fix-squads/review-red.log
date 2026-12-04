@@ -1,0 +1,196 @@
+(node:3128873) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✖ F-W-1: create refuses an inner transfer from the executing member (162.108643ms)
+✖ F-W-1 execute: legacy stored wallet signer is refused before simulation (76.98286ms)
+✖ F-W-2: stale ephemeral signer for another index is refused (80.592877ms)
+✖ F-W-3: execute refuses a prelude that spends the member wallet (78.480804ms)
+✖ F-W-3: unregistered permissionless programs and readonly member references are refused (91.945942ms)
+✖ F-W-4: table containing System stays inside the stored message; every output passes txcheck (87.758856ms)
+✖ F-W-5: a separate rent payer is refused before simulation (78.974855ms)
+✖ F-W-6: time lock gives a typed countdown and refuses before simulation (70.621885ms)
+✖ F-W-6 status: execute of an Active proposal is refused before simulation (67.492408ms)
+✖ F-W-7: a rebuild callback never replaces the reviewed plan on the first attempt (68.29628ms)
+✖ F-W-7 collision: changed content returns PlanChanged with the new plan and no prepared approval (77.210374ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 0
+ℹ fail 11
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1507.620901
+
+✖ failing tests:
+
+test at packages/squads/src/write/review.test.ts:24:1
+✖ F-W-1: create refuses an inner transfer from the executing member (162.108643ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:28:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /Inner signer/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:32:1
+✖ F-W-1 execute: legacy stored wallet signer is refused before simulation (76.98286ms)
+  Error: Missing account or incorrect owner
+      at accountBytes (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/wire.ts:50:83)
+      at squadsBytes (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/wire.ts:55:17)
+      at WriteBuilders.vote (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/builders.ts:167:65)
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:35:17)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7)
+
+test at packages/squads/src/write/review.test.ts:41:1
+✖ F-W-2: stale ephemeral signer for another index is refused (80.592877ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:47:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /Inner signer/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:51:1
+✖ F-W-3: execute refuses a prelude that spends the member wallet (78.480804ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:55:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /prelude/i,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:61:1
+✖ F-W-3: unregistered permissionless programs and readonly member references are refused (91.945942ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:67:5)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /prelude/i,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:74:1
+✖ F-W-4: table containing System stays inside the stored message; every output passes txcheck (87.758856ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:90:12)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:100:1
+✖ F-W-5: a separate rent payer is refused before simulation (78.974855ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:104:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /Rent payer/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:108:1
+✖ F-W-6: time lock gives a typed countdown and refuses before simulation (70.621885ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'Error'
+  - 'TimeLockNotReleased'
+  
+      at Object.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:117:12)
+      at expectedException (node:assert:578:17)
+      at expectsError (node:assert:703:21)
+      at strict.rejects (node:assert:769:3)
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:116:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Error',
+    expected: 'TimeLockNotReleased',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:128:1
+✖ F-W-6 status: execute of an Active proposal is refused before simulation (67.492408ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /Approved/. Input:
+  
+  'Error: Simulation failed: FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(2, Custom(6008)), meta: TransactionMetadata { signature: 1111111111111111111111111111111111111111111111111111111111111111, logs: ["Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]", "Program log: Instruction: VaultTransactionExecute", "Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/vault_transaction_execute.rs:75. Error Code: InvalidProposalStatus. Error Number: 6008. Error Message: Invalid proposal status.", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 15166 of 1399700 compute units", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x1778"], inner_instructions: [[], [], []], compute_units_consumed: 15522, return_data: TransactionReturnData { program_id: SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf, data: [] }, fee: 5000, loaded_accounts_data_size: 1471668 } })'
+  
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:132:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: Simulation failed: FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(2, Custom(6008)), meta: TransactionMetadata { signature: 1111111111111111111111111111111111111111111111111111111111111111, logs: ["Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]", "Program log: Instruction: VaultTransactionExecute", "Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/vault_transaction_execute.rs:75. Error Code: InvalidProposalStatus. Error Number: 6008. Error Message: Invalid proposal status.", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 15166 of 1399700 compute units", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x1778"], inner_instructions: [[], [], []], compute_units_consumed: 15522, return_data: TransactionReturnData { program_id: SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf, data: [] }, fee: 5000, loaded_accounts_data_size: 1471668 } })
+        at prepare (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/wire.ts:92:40)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:132:3)
+        at async Test.run (node:internal/test_runner/test:1110:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:785:7),
+    expected: /Approved/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:136:1
+✖ F-W-7: a rebuild callback never replaces the reviewed plan on the first attempt (68.29628ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:145:10)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at packages/squads/src/write/review.test.ts:153:1
+✖ F-W-7 collision: changed content returns PlanChanged with the new plan and no prepared approval (77.210374ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:161:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }

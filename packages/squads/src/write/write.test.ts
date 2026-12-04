@@ -8,6 +8,7 @@ import {
 import * as squads from '@sqds/multisig';
 import type { CreateProposalArgs } from '@opensquadron/contracts';
 import { PreparedTxSchema } from '@opensquadron/contracts';
+import { verifyPrepared } from '@opensquadron/txcheck';
 import { advance, makeSvm, setupMultisig, createVaultTransaction, requireSuccess, sendV0 } from '@opensquadron/testkit';
 import { createSquadsWriteBuilders } from '@opensquadron/squads';
 import { ix, localRpc, plan, submit, transfer } from './support/chain.ts';
@@ -31,7 +32,7 @@ function fixture(timeLock = 0) {
     execution: { multisig: args.multisig, index: '1', member: args.creator } };
 }
 
-test('testkit lifecycle: inline create, approve, outer prelude, measured execute, exact balances', async () => {
+test('testkit lifecycle: inline create, approve, measured execute, exact balances', async () => {
   const f = fixture();
   const [create] = await f.builders.createProposal(f.args);
   assert.ok(create); PreparedTxSchema.parse(create);
@@ -41,20 +42,17 @@ test('testkit lifecycle: inline create, approve, outer prelude, measured execute
   assert.equal(f.proposal().status.__kind, 'Active');
   submit(f.svm, await f.builders.vote(f.vote), [f.squad.member]);
   assert.equal(f.proposal().status.__kind, 'Approved');
-  const outerRecipient = Keypair.generate().publicKey;
-  const execution = await f.builders.execute({ ...f.execution, prelude: { instructions: [ix(transfer(f.squad.member.publicKey, outerRecipient))],
+  const execution = await f.builders.execute({ ...f.execution, prelude: { instructions: [],
     lookupTables: [], computeUnitLimit: 100_000, heapBytes: 65_536 } });
   PreparedTxSchema.parse(execution);
   assert.equal(execution.heapBytes, 65_536);
   assert.equal(execution.computeUnitLimit, 100_000);
-  assert.deepEqual(execution.preludePrograms, [PublicKey.default.toBase58()]);
+  assert.deepEqual(execution.preludePrograms, []);
   const wire = TransactionMessage.decompile(VersionedTransaction.deserialize(Buffer.from(execution.txB64, 'base64')).message);
-  assert.equal(wire.instructions[2]!.programId.toBase58(), PublicKey.default.toBase58());
-  assert.equal(wire.instructions[3]!.programId.toBase58(), squads.PROGRAM_ADDRESS);
+  assert.equal(wire.instructions[2]!.programId.toBase58(), squads.PROGRAM_ADDRESS);
   submit(f.svm, execution, [f.squad.member]);
   assert.equal(f.proposal().status.__kind, 'Executed');
   assert.equal(f.svm.getAccount(f.recipient)?.lamports, 1_000_000n);
-  assert.equal(f.svm.getAccount(outerRecipient)?.lamports, 1_000_000n);
   assert.equal(f.svm.getAccount(f.squad.vaultPda)?.lamports, 999_000_000n);
   assert.ok(create.computeUnitLimit < 1_400_000);
 });
@@ -84,7 +82,7 @@ test('time lock refuses combined vote before simulation; later separate execute 
   await assert.rejects(f.builders.vote({ ...f.vote, andExecute: true }), /time lock 0/);
   assert.equal(f.rpc.simulations, before);
   submit(f.svm, await f.builders.vote(f.vote), [f.squad.member]);
-  await assert.rejects(f.builders.execute(f.execution), /Simulation failed/);
+  await assert.rejects(f.builders.execute(f.execution), /Time lock not released/);
   assert.equal(f.proposal().status.__kind, 'Approved');
   advance(f.svm, { secs: 60n });
   submit(f.svm, await f.builders.execute(f.execution), [f.squad.member]);
@@ -123,6 +121,7 @@ test('large instruction data uses a hashed, ordered buffer and closes it on fina
   const buffer = first.instructions[2]!.keys[1]!.pubkey;
   for (const [i, tx] of txs.entries()) {
     assert.deepEqual(tx.sequence, { step: i + 1, of: txs.length });
+    assert.equal(verifyPrepared(tx, f.args.creator).ok, true);
     PreparedTxSchema.parse(tx); submit(f.svm, tx, [f.squad.member]);
   }
   assert.equal(f.svm.getAccount(buffer), null);
@@ -205,7 +204,8 @@ test('collision with an ephemeral plan re-invokes its adapter using newly derive
   const indices: string[] = [];
   const builders = createSquadsWriteBuilders(f.rpc, async env => {
     indices.push(env.transactionIndex);
-    const inner = plan(transfer(new PublicKey(env.vault), new PublicKey(env.ephemeralSigners[0]!)));
+    const ephemeral = new PublicKey(env.ephemeralSigners[0]!);
+    const inner = plan(transfer(new PublicKey(env.vault), ephemeral, 2_000_000n), transfer(ephemeral, f.recipient));
     inner.ephemeralSigners = 1;
     return inner;
   });
@@ -213,14 +213,17 @@ test('collision with an ephemeral plan re-invokes its adapter using newly derive
     f.rpc.beforeSimulation = undefined;
     createVaultTransaction(f.svm, f.squad, [transfer(f.squad.vaultPda, Keypair.generate().publicKey)]);
   };
-  const inner = { ...f.args.plan, ephemeralSigners: 1 };
+  const [initialTx] = squads.getTransactionPda({ multisigPda: f.squad.multisigPda, index: 1n });
+  const [initialSigner] = squads.getEphemeralSignerPda({ transactionPda: initialTx, ephemeralSignerIndex: 0 });
+  const inner = { ...plan(transfer(f.squad.vaultPda, initialSigner, 2_000_000n), transfer(initialSigner, f.recipient)), ephemeralSigners: 1 };
   const txs = await builders.createProposal({ ...f.args, alsoApprove: true, plan: inner });
-  assert.deepEqual(indices, ['1', '2']);
+  assert.deepEqual(indices, ['2']);
   for (const tx of txs) submit(f.svm, tx, [f.squad.member]);
   submit(f.svm, await builders.execute({ ...f.execution, index: '2' }), [f.squad.member]);
   const [transactionPda] = squads.getTransactionPda({ multisigPda: f.squad.multisigPda, index: 2n });
   const [ephemeral] = squads.getEphemeralSignerPda({ transactionPda, ephemeralSignerIndex: 0 });
   assert.equal(f.svm.getAccount(ephemeral)?.lamports, 1_000_000n);
+  assert.equal(f.svm.getAccount(f.recipient)?.lamports, 1_000_000n);
 });
 
 test('ephemeral collision without an adapter stops; repeated collisions stop after three attempts', async () => {
@@ -258,11 +261,12 @@ test('invalid heap, nested compute budgets, oversized buffers and forbidden prel
     lookupTables: [], computeUnitLimit: 0 } }), /prelude cannot/);
 });
 
-test('extra rent payer is included among required outer signatures', async () => {
-  const f = fixture(); const payer = Keypair.generate(); f.svm.airdrop(payer.publicKey, 1_000_000_000n);
-  const [tx] = await f.builders.createProposal({ ...f.args, rentPayer: payer.publicKey.toBase58() });
-  assert.ok(tx); assert.deepEqual(new Set(tx.requiredSigners), new Set([f.args.creator, payer.publicKey.toBase58()]));
-  submit(f.svm, tx, [f.squad.member, payer]);
+test('rent payer must be the connected creator', async () => {
+  const f = fixture();
+  await assert.rejects(f.builders.createProposal({ ...f.args, rentPayer: Keypair.generate().publicKey.toBase58() }), /Rent payer/);
+  const [tx] = await f.builders.createProposal({ ...f.args, rentPayer: f.args.creator });
+  assert.ok(tx); assert.deepEqual(tx.requiredSigners, [f.args.creator]);
+  submit(f.svm, tx, [f.squad.member]);
 });
 
 test('packet measurement matches wire bytes across short-vector and signature boundaries', () => {

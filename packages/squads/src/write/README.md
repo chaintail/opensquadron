@@ -19,8 +19,8 @@ local readers; they do not establish independence of any public RPC deployment.
 
 Selection measures the complete v0 wire size, including all required signatures,
 compute instructions, heap frame, memo, and optional approval. A fitting proposal
-is inline. If necessary, supplied lookup tables compact both the stored message
-and the outer transaction. Tables are never created by these builders. A message
+is inline. If necessary, supplied lookup tables compact the stored inner message. The
+outer proposal.create always uses static accounts and no lookup tables. Tables are never created by these builders. A message
 that still does not fit uses the deployed Squads buffer instructions, up to
 10,128 bytes of compact inner message. The first unused creator-scoped buffer
 index is chosen. The buffer commits to SHA-256 of the complete message; final
@@ -57,13 +57,31 @@ LiteSVM, then execute the resulting proposal at index 2.
 
 For plans containing ephemeral or transaction-derived venue accounts, pass a
 `rebuildPlan(env: BuildEnv): Promise<InnerPlan>` callback to the factory. It runs
-for every attempt with freshly derived transaction, vault, and ephemeral signer
-addresses. It must rebuild dependent instruction data and venue PDAs, preserving
-the vault index and ephemeral count. This keeps the frozen builder method
-signatures intact. Without this callback, an ephemeral collision stops and asks
-for a rebuilt plan; blindly substituting keys in opaque venue data is unsafe.
-The caller must also supply a plan built from a current `BuildEnv` on its first
-attempt. The callback can guarantee that by building the plan on every attempt.
+only after a verified index collision. The rebuilt plan must equal the original
+reviewed plan with the old transaction and ephemeral addresses replaced by the
+new ones, including raw address bytes in instruction data. The vault is unchanged
+because its index must remain unchanged. Amounts, recipients, programs, flags,
+lookup tables, memo and displayed actions must otherwise match exactly.
+A content change throws `PlanChanged` carrying the new plan and transaction index;
+no create or approval is returned. Re-render it and refresh BuildEnv before a new
+request. Without a callback, an ephemeral collision stops. On the first attempt,
+the supplied plan is authoritative and its signer PDAs must match the actual
+transaction index.
+
+Only the vault and this transaction's ephemeral PDAs may sign inner instructions.
+Execute refuses any SDK-resolved remaining account requiring an outer signature.
+The creator must also be the rent payer. Execute requires Approved status and the
+approval threshold; combined approval accounts for that member's pending vote
+only with time lock zero. For a positive time lock, a verified Clock sysvar is
+compared against the verified approval timestamp. `TimeLockNotReleased.releaseTime`
+is an exact Unix-second string suitable for a countdown.
+
+Until the registry provides a trusted permissionless-program allow-list, every
+nonempty execute prelude is refused. Empty preludes still support compute/heap
+settings. Direct vote calls honor an `expectedTransactionHash` property when
+present, but its public type and schema remain blocked by the frozen contract.
+The returned PreparedTx cannot yet declare an inner message hash. See
+[CHANGE-REQUESTS.md](./CHANGE-REQUESTS.md) for the exact remaining integration work.
 
 ## Voting and execution
 
@@ -74,11 +92,10 @@ The combined transaction is simulated atomically, so it also requires the vote
 to reach threshold and the member to have execute permission. Time-locked
 approvals and later execution are separate preparations.
 
-Execute contains compute budget, heap frame, the caller's fresh outer prelude,
-then `vault_transaction_execute`. Squads and compute-budget instructions are
-refused inside that prelude. The prelude programs and actual outer signers are
-recorded in `PreparedTx`; vault and ephemeral PDA signatures are supplied only
-by Squads CPI. The compute limit is the larger of 120% of simulated consumption
+Execute contains compute budget, heap frame and `vault_transaction_execute`.
+Nonempty preludes remain blocked pending the registry allow-list in CR-3.
+Actual outer signers are recorded in `PreparedTx`; vault and ephemeral PDA
+signatures are supplied only by Squads CPI. The compute limit is the larger of 120% of simulated consumption
 and the prelude's requested minimum, capped at 1,400,000. A failed or missing
 compute measurement stops preparation. Heap requests must be 32 to 256 KiB in
 1,024-byte increments. Execute simulation is never skipped.
@@ -89,18 +106,16 @@ Run `npm -w @opensquadron/squads test -- --test-reporter=tap` and root
 `npm run typecheck`. Tests use the pinned F-07 LiteSVM artifacts and compare vote
 instruction bytes with independent F-03 vectors. They cover the full lifecycle,
 real index collisions, ephemeral rebuilding, time locks, votes, transport
-selection, exact balances, separate rent payer signatures, and signing stops.
+selection, exact balances, refusal of separate rent payers, and signing stops.
+The review regression suite also passes inline, lookup and buffer results through
+`verifyPrepared`, and checks that unsafe requests stop before simulation.
 The local wallet refreshes recent blockhashes because `testkit.advance` expires
 LiteSVM's sole stored blockhash; this does not prove public-cluster expiry or
 wallet behavior. No live submission or keyed API is part of this task.
 
-## Dependency change request
+## Dependencies
 
-The contracts owner should add `buffer: "6.0.3"` to the dependencies in
-`packages/squads/package.json` and update its workspace entry in
-`package-lock.json`. Both files are frozen and outside SQ-02 ownership, so they
-are unchanged here. This version is already installed and pinned as an SDK
-dependency. `bytes.ts` imports its browser implementation explicitly instead of
-requiring a global Node Buffer in the web client. The compatibility cast bridges
-its older declarations to the Node 24 byte types expected by the SDK; all byte
-operations used here execute in the lifecycle tests.
+The frozen manifest already declares `buffer: "6.0.3"`. `bytes.ts` imports its
+browser implementation explicitly instead of requiring a global Node Buffer.
+The compatibility cast bridges its older declarations to the Node 24 byte types
+expected by the SDK. CR-4 requests the regression suite's txcheck devDependency.

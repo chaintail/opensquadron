@@ -1,0 +1,17 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/squads",
+    "test"
+  ],
+  "exitCode": 1,
+  "durationSeconds": 3.43,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/squads-tests.log",
+  "sha256": "5e66d3f83ea31f39cfac7ba93bc109711b7fbed2ce6f363b25f34e41432d1695",
+  "counts": {
+    "tests": 127,
+    "pass": 125,
+    "fail": 2
+  }
+}

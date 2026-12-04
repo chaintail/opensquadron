@@ -1,0 +1,14 @@
+{
+  "command": [
+    "node",
+    "scripts/verify.mjs",
+    "--offline",
+    "--receipt",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json"
+  ],
+  "exitCode": 0,
+  "durationSeconds": 54.99,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/offline.log",
+  "sha256": "40a312c042c46ab39a275512b0bb19182fb71b8b8675ac151712591bdfc180eb",
+  "counts": {}
+}

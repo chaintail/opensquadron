@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/squads/src/write/review.test.ts"
+  ],
+  "exitCode": 1,
+  "durationSeconds": 1.56,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/review-red.log",
+  "sha256": "b3365e60336dd24ef86687c3de985afb4c03462db8b46d3c2b777286037eba99"
+}

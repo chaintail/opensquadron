@@ -1,0 +1,150 @@
+{
+  "task": "FIX-SQUADS",
+  "base": "293d35dda1046f7351796985932822ed8e3d7aa6",
+  "scope": "packages/squads/src/write/**",
+  "validation": "PASS",
+  "completion": "In-scope fixes committed; CR-1 through CR-4 remain open",
+  "checks": [
+    {
+      "name": "npm-ci",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/npm-ci.json"
+    },
+    {
+      "name": "review-red",
+      "expectedExitCode": 1,
+      "actualExitCode": 1,
+      "receipt": "packages/squads/src/write/proof/fix-squads/review-red.json"
+    },
+    {
+      "name": "execute-red",
+      "expectedExitCode": 1,
+      "actualExitCode": 1,
+      "receipt": "packages/squads/src/write/proof/fix-squads/execute-red.json"
+    },
+    {
+      "name": "control",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/control.json"
+    },
+    {
+      "name": "execute-control",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/execute-control.json"
+    },
+    {
+      "name": "low10-red",
+      "expectedExitCode": 1,
+      "actualExitCode": 1,
+      "receipt": "packages/squads/src/write/proof/fix-squads/low10-red.json"
+    },
+    {
+      "name": "low10-control",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/low10-control.json"
+    },
+    {
+      "name": "fixture-control",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/fixture-control.json"
+    },
+    {
+      "name": "typecheck-final",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/typecheck-final.json"
+    },
+    {
+      "name": "squads-tests-final",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/squads-tests-final.json"
+    },
+    {
+      "name": "offline",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/offline.json"
+    },
+    {
+      "name": "ownership",
+      "expectedExitCode": 0,
+      "actualExitCode": 0,
+      "receipt": "packages/squads/src/write/proof/fix-squads/ownership.json"
+    }
+  ],
+  "squadsTests": {
+    "passed": 127,
+    "total": 127
+  },
+  "offlineChecks": {
+    "passed": 10,
+    "total": 10,
+    "skipped": 0
+  },
+  "sourceSha256": {
+    "packages/squads/src/write/builders.ts": "f535da5b1b2fecbacd71a273060b463371603e925a001f4abd229c83d6dad3d7",
+    "packages/squads/src/write/safety.ts": "0642d21714b2fc300498e9e637373b779ab46b69c6fe123a057e5175723ffe79",
+    "packages/squads/src/write/index.ts": "e426af6e6acfe6455817cc7d7f1ef9d53510378589f186c442517dda4de771a8",
+    "packages/squads/src/write/write.test.ts": "0c0cc4a2e246f75509ad76d39175820672c99a6705329e1994561cdbc678da3e",
+    "packages/squads/src/write/review.test.ts": "91b73ccd8ef250f954978f933955eb4ae6f3ac32373be56277a7348244e1bcda",
+    "packages/squads/src/write/README.md": "0a395fbb2c6e932589837feb6bd030dc92920394eaa2f782cfb88d853ea090bf",
+    "packages/squads/src/write/NEXT-SESSION.md": "b48c11e59a259cb4dcdaf6253827a2824d55b1d0f122ea18245da529e106aa32",
+    "packages/squads/src/write/CHANGE-REQUESTS.md": "6c18347d864e56af93dcf8f022eabdd9381a2ef8bb50fca8145c7fd39a1c5877"
+  },
+  "evidenceSha256": {
+    "packages/squads/src/write/proof/fix-squads/control.json": "e911a97788631b683d4e4970786f76f4af57645a9a4376196cc74dbf62ba0e70",
+    "packages/squads/src/write/proof/fix-squads/control.log": "f6b922a69b4905d07dbc13719191d981bc73cba8cc038e98e12ec3592b276a5a",
+    "packages/squads/src/write/proof/fix-squads/execute-control.json": "3aa45bc890ca1e102c3f00e77712f2158c9928f49dcd081ae0609f45a50a5c70",
+    "packages/squads/src/write/proof/fix-squads/execute-control.log": "2c9023f8526d939d16f0be0f797f3c643a8c6b53ef79038d49d990f68d6024f8",
+    "packages/squads/src/write/proof/fix-squads/execute-red.json": "a5f0c2a74104dc888f302a1a87f7a2d33ec8f6827b268bcc8feeb28149534075",
+    "packages/squads/src/write/proof/fix-squads/execute-red.log": "d66c07ee2a4635b83ff9ee8798d7f20d6b0a56dfdacab38a86ef6eb1905ef377",
+    "packages/squads/src/write/proof/fix-squads/fixture-control.json": "2c52f1c0f5138fba2c08bd2b73e5798e4cded548dfd03da546dedfd6f849b55d",
+    "packages/squads/src/write/proof/fix-squads/fixture-control.log": "6ce036fdf191c7a888c989e7e2c1026d5c798358b41836efa868c2e11efcb02c",
+    "packages/squads/src/write/proof/fix-squads/low10-control.json": "16a81f3815a09cfa18aebfb6e926c1facd8846484e728c3bd325e0e5c4afd30b",
+    "packages/squads/src/write/proof/fix-squads/low10-control.log": "4e81515a3a692b5974b6949128f39e0ee62268c05331ccd93b27b3ff18e3376c",
+    "packages/squads/src/write/proof/fix-squads/low10-red.json": "624ab9e69b309adf096920293a7f3eca4debc79d715255811f5faec8f0a08e79",
+    "packages/squads/src/write/proof/fix-squads/low10-red.log": "f30a59dc980d2c510bd3f11b4467415b8dec988dda453377d3dbc8a1c7640d31",
+    "packages/squads/src/write/proof/fix-squads/npm-ci.json": "3678df5740efacb0eafefa69ff57af11a900395d6e1993b44458fca4ec39ff9d",
+    "packages/squads/src/write/proof/fix-squads/npm-ci.log": "c2a1f67047cb6197ed3fd5e92ecaf473e0d3e73adcb215f78651db0f12e63d47",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json": "0a146fd49f6e0ef49ce40cb8a75317ee842b4b4e9c11f960bc73ac9f9949d651",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/check-boundaries.log": "616d69becb02fd47cc0b913d5cfd04b5a27fed23a36154b91c3e10408098445a",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/check-frozen.log": "d1b08f65e9fe137b2692872f21b9124a3d03d5ae112dcc82474c11f2d82cf0a9",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/check-ownership.log": "06dd06b74b4de9a9b2df813e01790657249bae2ab998ef88817e2a991868282d",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/secret-scan.log": "8247e786b8ca002610f3a8891ba52559f847a39f5df8f2fb5835b898110f5e3e",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/text-gate.log": "83e864d15269cd84f39f50c698fa83d14c640e868ebe861e7683b813f0f8e088",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/typecheck.log": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/verifier-tests.log": "afcaedcffcfad508848c2ebbc5a72ff7d90fe6530e7ea3539ede60ab86ff461d",
+    "packages/squads/src/write/proof/fix-squads/offline-verifier.json.logs/workspace-tests.log": "87458b48efcc662092b7aa1c44d6563bce4a9f98e93055b716413e98d9a4a10b",
+    "packages/squads/src/write/proof/fix-squads/offline.json": "a138e746dcac1b1e875fc72a3bc9487178fbeea919741305b6a4c2f89622daa1",
+    "packages/squads/src/write/proof/fix-squads/offline.log": "40a312c042c46ab39a275512b0bb19182fb71b8b8675ac151712591bdfc180eb",
+    "packages/squads/src/write/proof/fix-squads/ownership.json": "24618a678a7c25bfc0e8bafc0c1bd67cede33627a3e6f1445ecdba8bd95b499e",
+    "packages/squads/src/write/proof/fix-squads/ownership.log": "ec588e9d8e374f83f1590cf7d72cd5fde108c217c8e0c9000babc430781ecfaa",
+    "packages/squads/src/write/proof/fix-squads/review-green.json": "1c7d9f0e732f137a62e17ab54ef826f9cc660f14caf6b6cacb439a3bf2a3581c",
+    "packages/squads/src/write/proof/fix-squads/review-green.log": "c946041728a139eb7a99c268820d97a5394b969990cf94bf2cdb8f199adb0ca1",
+    "packages/squads/src/write/proof/fix-squads/review-red.json": "b3604918e6e520f0c4c402b91e8754e6edc7164f9458270d08262125fc23903b",
+    "packages/squads/src/write/proof/fix-squads/review-red.log": "b3365e60336dd24ef86687c3de985afb4c03462db8b46d3c2b777286037eba99",
+    "packages/squads/src/write/proof/fix-squads/runner.py": "8734140692657985a93d681028d0a992d9a48e39afa9907d7ca4ad58eddffae4",
+    "packages/squads/src/write/proof/fix-squads/squads-tests-final.json": "6533a433ae73a0b4a77db30282af03d432a7b3bbd0bb921f075dd3b871459d19",
+    "packages/squads/src/write/proof/fix-squads/squads-tests-final.log": "6c409662ed4d255392e4200b4820050f8cddd9e672e23e84be296557aef89d1d",
+    "packages/squads/src/write/proof/fix-squads/squads-tests.json": "4dfac555cf6038981ffb123b73d796b04fee6589c97a18b88ebe3212045d5fd7",
+    "packages/squads/src/write/proof/fix-squads/squads-tests.log": "5e66d3f83ea31f39cfac7ba93bc109711b7fbed2ce6f363b25f34e41432d1695",
+    "packages/squads/src/write/proof/fix-squads/typecheck-final.json": "c9c73c8c2d2c36086ba2dacd796ef892a2ae5054008e759d65a1e337e5445449",
+    "packages/squads/src/write/proof/fix-squads/typecheck-final.log": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+    "packages/squads/src/write/proof/fix-squads/typecheck.json": "37cf663d4da93874849b2acb29a556335ee89f68908a08a50b5f7a0f4bc116ce",
+    "packages/squads/src/write/proof/fix-squads/typecheck.log": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+  },
+  "openChangeRequests": "packages/squads/src/write/CHANGE-REQUESTS.md",
+  "limits": [
+    "No live RPC or real-network submissions",
+    "No shared lease or port",
+    "Nonempty preludes refused pending registry allow-list",
+    "PreparedTx message hash requires frozen-contract update",
+    "Vote hash checked on direct calls but not yet preserved by public schemas"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-name-pattern",
+    "forced real index collision|zero time lock combined",
+    "packages/squads/src/write/write.test.ts"
+  ],
+  "exitCode": 0,
+  "durationSeconds": 1.06,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/fixture-control.log",
+  "sha256": "6ce036fdf191c7a888c989e7e2c1026d5c798358b41836efa868c2e11efcb02c",
+  "counts": {
+    "tests": 2,
+    "pass": 2,
+    "fail": 0
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "command": [
+    "python3",
+    "/tmp/fix-squads-low10-red.py"
+  ],
+  "exitCode": 1,
+  "durationSeconds": 0.85,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/low10-red.log",
+  "sha256": "f30a59dc980d2c510bd3f11b4467415b8dec988dda453377d3dbc8a1c7640d31",
+  "counts": {
+    "tests": 1,
+    "pass": 0,
+    "fail": 1
+  }
+}
