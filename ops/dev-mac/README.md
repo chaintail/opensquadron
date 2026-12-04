@@ -41,7 +41,8 @@ over Homebrew's.
   gate.lock              our lock: one gate at a time on this Mac (lockf, kept between runs)
   <name>/src/            the copy of the worktree (apps/ios, packages/vectors/out,
                          packages/contracts/{schema,fixtures}, packages/ui-tokens/{out,fonts,brand},
-                         packages/decode/src/words, docs/decisions/owner.json)
+                         packages/decode/src/words, docs/decisions/owner.json,
+                         proof/gates/js0.json)
   <name>/gate/           the Mac half, copied on every run
   <name>/gate.log        full log of the last run of <name>
   <name>/gate.first-error  lines around the first error of the last run, when it failed

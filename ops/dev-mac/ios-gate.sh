@@ -62,7 +62,7 @@ esac
 
 # What the tests and the app build read: apps/ios, the vectors, the contract schema and
 # fixtures (generated fixtures included), the design token outputs, fonts and brand assets,
-# the decode wording table and owner.json. Build products and generated projects are never
+# the decode wording table, owner.json and the G-JS0 gate file. Build products and generated projects are never
 # sent; --delete keeps the copy exact, inside the fixed folder <name>/src only.
 rsync -a --delete --prune-empty-dirs \
   --exclude='.build/' --exclude='.swiftpm/' --exclude='DerivedData/' --exclude='xcuserdata/' \
@@ -77,6 +77,7 @@ rsync -a --delete --prune-empty-dirs \
   --include='/packages/decode/' --include='/packages/decode/src/' \
   --include='/packages/decode/src/words/***' \
   --include='/docs/' --include='/docs/decisions/' --include='/docs/decisions/owner.json' \
+  --include='/proof/' --include='/proof/gates/' --include='/proof/gates/js0.json' \
   --exclude='*' \
   -e "ssh ${SSH_OPTS[*]}" "$WT/" "$HOST:$RUN/src/" >>"$DRIVER_LOG" 2>&1 \
   || { note "STOP: rsync of the sources to $HOST failed"; finish FAIL 0/0 "$APP_IF_NOT_RUN"; }
