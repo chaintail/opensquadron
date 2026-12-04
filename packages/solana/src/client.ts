@@ -7,11 +7,14 @@ import { CLOCK_SYSVAR, clockAgreement, MAX_SLOT_GAP } from './clock.ts';
 import type { ClockRead } from './clock.ts';
 import { EndpointUnavailableError, Transport } from './transport.ts';
 import { verificationEndpoint } from './domains.ts';
+import {
+  clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions, TransactionExpiredError,
+} from './fees.ts';
+import type { PriorityFeeOptions, ResolvedPriorityFeeOptions } from './fees.ts';
 import { array, base64, errorJson, natural, object, ProtocolError, string, u64 } from './wire.ts';
 
-type ClientOptions = ConstructorParameters<typeof Transport>[1] & { commitment?: Commitment };
+type ClientOptions = ConstructorParameters<typeof Transport>[1] & { commitment?: Commitment; priorityFee?: PriorityFeeOptions };
 type ConfirmOptions = { commitment?: Commitment; lastValidBlockHeight?: number; timeoutMs?: number; pollIntervalMs?: number };
-const ranks: Record<Commitment, number> = { processed: 0, confirmed: 1, finalized: 2 };
 function commitment(value: unknown): Commitment {
   if (value !== 'processed' && value !== 'confirmed' && value !== 'finalized') throw new ProtocolError('Invalid commitment');
   return value;
@@ -30,10 +33,12 @@ export class SolanaRpc implements Rpc {
   readonly endpoint: string;
   readonly #transport: Transport;
   readonly #commitment: Commitment;
+  readonly #priorityFee: ResolvedPriorityFeeOptions;
   constructor(endpoints: string[], o: ClientOptions = {}) {
     this.#transport = new Transport(endpoints, o);
     this.endpoint = this.#transport.endpoints[0]!;
     this.#commitment = commitment(o.commitment ?? 'confirmed');
+    this.#priorityFee = normalizePriorityFeeOptions(o.priorityFee);
   }
   async getAccount(key: Address, o: ReadOptions = {}): Promise<AccountInfo | null> {
     address(key);
@@ -249,19 +254,52 @@ export class SolanaRpc implements Rpc {
     });
     return { simulation, diffs: balanceDiffs(before.accounts, simulation.accounts, o.accounts, decimals) };
   }
-  /** Nearest-rank percentile, exact micro-lamports per compute unit; no float arithmetic. */
-  async getPriorityFee(writableAccounts: Address[] = [], percentile = 75): Promise<Reading<U64>> {
-    writableAccounts.forEach(address);
-    if (!Number.isInteger(percentile) || percentile < 0 || percentile > 100) throw new Error('Invalid fee percentile');
-    if (writableAccounts.length > 128) throw new Error('At most 128 writable fee accounts');
-    const result = await this.#transport.call('getRecentPrioritizationFees', [writableAccounts]);
+  async #priorityFeeFrom(writableAccounts: Address[], percentile: number, endpoint: string) {
+    const result = await this.#transport.call('getRecentPrioritizationFees', [writableAccounts], endpoint);
     const fees = array(result.value).map(item => {
       const row = object(item);
       return { fee: BigInt(u64(row.prioritizationFee)), slot: natural(row.slot) };
     }).sort((a, b) => a.fee < b.fee ? -1 : a.fee > b.fee ? 1 : 0);
     if (!fees.length) throw new ProtocolError('No recent priority fees');
     const selected = fees[Math.max(0, Math.ceil(percentile * fees.length / 100) - 1)]!;
-    return { value: selected.fee.toString(), source: 'chain', observedAt: Date.now(), endpoint: result.endpoint, slot: selected.slot, stale: false };
+    return { fee: selected.fee, slot: selected.slot, endpoint: result.endpoint };
+  }
+  /**
+   * Nearest-rank percentile in exact micro-lamports per compute unit, clamped to `[floor, ceiling]`
+   * (defaults: 10,000 to 50,000). When multiple endpoints are configured, up to two endpoints are
+   * sampled and the higher fee within the ceiling is returned; no float arithmetic.
+   */
+  async getPriorityFee(writableAccounts: Address[] = [], percentile = 75, o?: PriorityFeeOptions): Promise<Reading<U64>> {
+    writableAccounts.forEach(address);
+    if (!Number.isInteger(percentile) || percentile < 0 || percentile > 100) throw new Error('Invalid fee percentile');
+    if (writableAccounts.length > 128) throw new Error('At most 128 writable fee accounts');
+    const bounds = o === undefined ? this.#priorityFee : normalizePriorityFeeOptions({
+      floorMicroLamports: o.floorMicroLamports ?? this.#priorityFee.floorMicroLamports,
+      ceilingMicroLamports: o.ceilingMicroLamports ?? this.#priorityFee.ceilingMicroLamports,
+    });
+    const endpoints = this.#transport.endpoints;
+    const samples: { fee: bigint; slot: number; endpoint: string }[] = [];
+    const errors: unknown[] = [];
+    const settled = await Promise.allSettled(endpoints.slice(0, 2).map(ep => this.#priorityFeeFrom(writableAccounts, percentile, ep)));
+    for (const outcome of settled) {
+      if (outcome.status === 'fulfilled') samples.push(outcome.value);
+      else errors.push(outcome.reason);
+    }
+    for (let i = 2; i < endpoints.length && samples.length < 2; i++) {
+      try { samples.push(await this.#priorityFeeFrom(writableAccounts, percentile, endpoints[i]!)); }
+      catch (error) { errors.push(error); }
+    }
+    if (!samples.length) {
+      const protocol = errors.find(e => e instanceof ProtocolError);
+      if (protocol) throw protocol;
+      throw errors[0] ?? new EndpointUnavailableError('RPC endpoints unavailable');
+    }
+    let best = samples[0]!;
+    for (const sample of samples.slice(1)) {
+      if (sample.fee > best.fee) best = sample;
+    }
+    const clamped = clampPriorityFee(best.fee, bounds);
+    return { value: clamped.toString(), source: 'chain', observedAt: Date.now(), endpoint: best.endpoint, slot: best.slot, stale: false };
   }
   #confirmationOptions(o: ConfirmOptions) {
     const desired = commitment(o.commitment ?? this.#commitment);
@@ -277,19 +315,29 @@ export class SolanaRpc implements Rpc {
     let landed = false;
     // Polling is read-only and never rebroadcasts or re-signs a transaction.
     while (Date.now() < deadline) {
-      const status = (await this.getSignatureStatuses([signature]))[0];
-      if (status) landed = true;
-      if (status?.err) throw new Error(`Transaction failed: ${status.err}`);
-      if (status?.confirmationStatus && ranks[status.confirmationStatus] >= ranks[desired]) return status;
+      const status = (await this.getSignatureStatuses([signature]))[0] ?? null;
+      const check = classifyConfirmationStatus({ signature, status, desiredCommitment: desired, everSeen: landed });
+      if (check.state === 'failed') throw new Error(`Transaction failed: ${check.err}`);
+      if (check.state === 'confirmed') return check.status;
+      if (check.state === 'pending') landed = check.landed;
       if (o.lastValidBlockHeight !== undefined) {
         const height = await this.#transport.call('getBlockHeight', [{ commitment: desired }]);
-        if (natural(height.value) > o.lastValidBlockHeight) {
+        const blockHeight = natural(height.value);
+        if (blockHeight > o.lastValidBlockHeight) {
           // Check history after observing expiry, on the same endpoint as the height.
-          const latest = (await this.#signatureStatuses([signature], height.endpoint))[0];
-          if (latest) landed = true;
-          if (latest?.err) throw new Error(`Transaction failed: ${latest.err}`);
-          if (latest?.confirmationStatus && ranks[latest.confirmationStatus] >= ranks[desired]) return latest;
-          if (!landed) throw new Error('Transaction blockhash expired');
+          const latest = (await this.#signatureStatuses([signature], height.endpoint))[0] ?? null;
+          const recheck = classifyConfirmationStatus({
+            signature, status: latest, desiredCommitment: desired,
+            blockHeight, lastValidBlockHeight: o.lastValidBlockHeight, everSeen: landed,
+          });
+          if (recheck.state === 'failed') throw new Error(`Transaction failed: ${recheck.err}`);
+          if (recheck.state === 'confirmed') return recheck.status;
+          if (recheck.state === 'expired') {
+            throw new TransactionExpiredError({
+              signature, lastValidBlockHeight: o.lastValidBlockHeight, blockHeight, endpoint: height.endpoint,
+            });
+          }
+          landed = recheck.landed;
         }
       }
       await new Promise(resolve => setTimeout(resolve, Math.min(interval, Math.max(0, deadline - Date.now()))));

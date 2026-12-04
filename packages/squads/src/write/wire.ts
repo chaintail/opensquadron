@@ -5,11 +5,28 @@ import {
 import type { MessageV0 } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
 import { U64Schema } from '@opensquadron/contracts';
-import type { AccountInfo, Address, Ix, PreparedTx, PreparedTxPurpose, ReadOptions, Rpc, RpcHelpers } from '@opensquadron/contracts';
-import { signingLookupTable } from '@opensquadron/solana';
-import type { ClockRead } from '@opensquadron/solana';
+import type { AccountInfo, Address, Ix, PreparedTx, PreparedTxPurpose, Reading, ReadOptions, Rpc, U64 } from '@opensquadron/contracts';
+import {
+  DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
+  DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
+  clampPriorityFee,
+  normalizePriorityFeeOptions,
+  signingLookupTable,
+} from '@opensquadron/solana';
+import type { ClockRead, PriorityFeeOptions } from '@opensquadron/solana';
 import { DEFAULT_MAX_PRIORITY_FEE_LAMPORTS } from '@opensquadron/txcheck';
 import { Buffer } from './bytes.ts';
+
+export { DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS, DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS };
+export type { PriorityFeeOptions };
+
+/** Named priority-fee options applied across Squads write builders. */
+export interface WriteBuilderOptions {
+  /** Priority fee floor and ceiling in micro-lamports per CU. Defaults to 10,000 and 50,000. */
+  priorityFee?: PriorityFeeOptions;
+  /** Maximum total priority fee in lamports; must not exceed txcheck's DEFAULT_MAX_PRIORITY_FEE_LAMPORTS. */
+  maxPriorityFeeLamports?: bigint;
+}
 
 export const PACKET_BYTES = 1232;
 export const MAX_COMPUTE = 1_400_000;
@@ -111,7 +128,7 @@ type Metadata = Pick<PreparedTx, 'purpose' | 'multisig' | 'transactionIndex' | '
 
 export async function prepare(rpc: Rpc, metadata: Metadata, instructions: TransactionInstruction[],
   tables: AddressLookupTableAccount[], options: { simulate?: boolean; heap?: number; minimumUnits?: number; deferredUnits?: number;
-    priorityFeeMicroLamports?: string; maxPriorityFeeLamports?: bigint } = {}): Promise<PreparedTx> {
+    priorityFeeMicroLamports?: string; priorityFee?: PriorityFeeOptions; maxPriorityFeeLamports?: bigint } = {}): Promise<PreparedTx> {
   const block = await rpc.getLatestBlockhash();
   const executes = metadata.squadsInstructions.some(name => name === 'vault_transaction_execute' || name === 'config_transaction_execute');
   const heap = options.heap ?? (executes ? HEAP_BYTES : 0);
@@ -122,13 +139,15 @@ export async function prepare(rpc: Rpc, metadata: Metadata, instructions: Transa
   if (!Number.isSafeInteger(floor) || floor < 1 || floor > MAX_COMPUTE) throw new Error('Invalid minimum compute units');
   const cap = options.maxPriorityFeeLamports ?? DEFAULT_MAX_PRIORITY_FEE_LAMPORTS;
   if (typeof cap !== 'bigint' || cap < 0n || cap > DEFAULT_MAX_PRIORITY_FEE_LAMPORTS) throw new Error('Invalid priority fee cap');
+  const feeBounds = normalizePriorityFeeOptions(options.priorityFee);
   let suggested = 0n;
   if (options.priorityFeeMicroLamports !== undefined) suggested = BigInt(U64Schema.parse(options.priorityFeeMicroLamports));
   else if ('getPriorityFee' in rpc) {
     if (typeof rpc.getPriorityFee !== 'function') throw new Error('Invalid priority fee helper');
     const writable = [...new Set([metadata.feePayer, ...instructions.flatMap(ix => ix.keys.filter(k => k.isWritable).map(k => k.pubkey.toBase58()))])];
-    const reading = await (rpc as Rpc & Pick<RpcHelpers, 'getPriorityFee'>).getPriorityFee(writable.slice(0, 128));
-    suggested = BigInt(U64Schema.parse(reading.value));
+    type PriorityFeeRpc = Rpc & { getPriorityFee(writableAccounts?: Address[], percentile?: number, o?: PriorityFeeOptions): Promise<Reading<U64>> };
+    const reading = await (rpc as PriorityFeeRpc).getPriorityFee(writable.slice(0, 128), 75, feeBounds);
+    suggested = clampPriorityFee(BigInt(U64Schema.parse(reading.value)), feeBounds);
   }
   const price = (units: number) => {
     const maximum = cap * 1_000_000n / BigInt(units);

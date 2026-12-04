@@ -67,3 +67,16 @@ CR-3 is closed by importing txcheck's fixed public list; CR-4 is closed in the
 Squads manifest (dev plus runtime peer declaration). The lockfile metadata
 synchronization is outside this task's paths. See
 [the current disposition](./FOLLOWUPS-CORE.md) for all residual owner work.
+
+## CR-VEN02-1 — priority fee floor/ceiling options in write builders (FIX-VEN02 CR-1)
+
+Owner: contracts (`packages/contracts/src/core/builders.ts`).
+
+`prepare()` in `packages/squads/src/write/wire.ts` now applies the default priority-fee
+floor (10,000 micro-lamports/CU) and ceiling (50,000 micro-lamports/CU) whenever the RPC
+implements `getPriorityFee`, while enforcing txcheck's `DEFAULT_MAX_PRIORITY_FEE_LAMPORTS`
+(5,000,000 lamports) cap across all compute unit limits up to 1,400,000 CU. `createSquadsWriteBuilders`
+exposes these bounds additively via an optional third parameter (`WriteBuilderOptions`).
+If callers need per-request fee bounds through `SquadsBuilders` or `POST /v1/compile`,
+add optional `priorityFee?: { floorMicroLamports?: U64; ceilingMicroLamports?: U64 }` to the
+frozen builder argument schemas. Frozen `packages/contracts` is unchanged.
