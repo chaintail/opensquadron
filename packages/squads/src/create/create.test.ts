@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { createPublicKey, verify } from 'node:crypto';
+import { createHash, createPublicKey, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Keypair, PublicKey, VersionedTransaction } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
 import { PreparedTxSchema } from '@opensquadron/contracts';
-import type { AccountInfo, CreateSquadronArgs, Rpc } from '@opensquadron/contracts';
+import type { AccountInfo, CreateSquadronArgs, Rpc, SignIntent } from '@opensquadron/contracts';
+import { verifyPrepared } from '@opensquadron/txcheck';
 import { SQUADS } from '@opensquadron/testkit';
 import { createSquadsCreateBuilders, SQUADRON_CREATE_DEFAULTS } from '@opensquadron/squads';
 import { prepareCreation } from './prepare.ts';
@@ -204,4 +205,48 @@ test('rejects stale blockhash context and invalid expiry', async t => {
       await assert.rejects(createSquadsCreateBuilders(rpc).createSquadron(f.args));
     });
   }
+});
+
+/** What the creator was shown: the `multisig_create_v2` arguments without the memo, encoded by the SDK from the form input. */
+function shownCreation(args: CreateSquadronArgs, createKey: PublicKey): SignIntent {
+  const [multisigPda] = squads.getMultisigPda({ createKey });
+  const rentCollector = args.rentCollector === 'vault0' ? squads.getVaultPda({ multisigPda, index: 0 })[0]
+    : args.rentCollector === null || args.rentCollector === undefined ? null : new PublicKey(args.rentCollector);
+  const [bytes] = squads.generated.multisigCreateArgsV2Beet.serialize({ configAuthority: null, threshold: args.threshold,
+    members: args.members.map(m => ({ key: new PublicKey(m.key),
+      permissions: { mask: (m.initiate ? 1 : 0) | (m.vote ? 2 : 0) | (m.execute ? 4 : 0) } })),
+    timeLock: args.timeLockSec ?? SQUADRON_CREATE_DEFAULTS.timeLockSec, rentCollector, memo: null });
+  assert.equal(bytes[bytes.length - 1], 0, 'memo None is the last byte');
+  return { action: 'squadron.create', multisig: multisigPda.toBase58(), vaultIndex: null, transactionIndex: null,
+    payloadHash: createHash('sha256').update(bytes.subarray(0, bytes.length - 1)).digest('hex') };
+}
+
+test('every creation verifies with txcheck against the form the creator saw', async t => {
+  const f = fixture();
+  const voter = Keypair.generate().publicKey.toBase58();
+  const variants: [string, CreateSquadronArgs][] = [
+    ['defaults', f.args],
+    ['two voters, no lock, no collector', { ...f.args, threshold: 2, timeLockSec: 0, rentCollector: null,
+      members: [...f.args.members, { key: voter, initiate: false, vote: true, execute: false, kind: 'human' }] }],
+    ['custom collector', { ...f.args, rentCollector: Keypair.generate().publicKey.toBase58() }],
+  ];
+  for (const [name, args] of variants) await t.test(name, async () => {
+    // The device stage with a create key the test holds, signed exactly as createSquadron signs it.
+    const createKey = Keypair.generate();
+    const prepared = await prepareCreation(f.rpc, args, createKey.publicKey);
+    const tx = decode(prepared.txB64);
+    tx.sign([createKey]);
+    const signedTx = { ...prepared, txB64: Buffer.from(tx.serialize()).toString('base64') };
+    const result = verifyPrepared(signedTx, args.creator, shownCreation(args, createKey.publicKey));
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.refusal));
+    const other = verifyPrepared(signedTx, args.creator, shownCreation({ ...args, threshold: 1, members: f.args.members,
+      timeLockSec: 1 }, createKey.publicKey));
+    assert.equal(other.ok, false, 'a different form is refused');
+  });
+  // The public builder holds its create key; the device shows the squadron its signed create key derives.
+  const prepared = await f.builders.createSquadron(f.args);
+  const tx = decode(prepared.txB64);
+  assert.ok(signed(tx, 1));
+  const result = verifyPrepared(prepared, f.args.creator, shownCreation(f.args, tx.message.staticAccountKeys[1]!));
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.refusal));
 });

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import type { TransactionInstruction } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
 import { PreparedTxSchema } from '@opensquadron/contracts';
-import type { PreparedTx } from '@opensquadron/contracts';
+import type { PreparedTx, SignIntent } from '@opensquadron/contracts';
+import { verifyPrepared } from '@opensquadron/txcheck';
 import { advance, approve, createVaultTransaction, execute, makeSvm, requireSuccess, sendV0, setupMultisig, SQUADS } from '@opensquadron/testkit';
 import { createSquadsCloseBuilders } from '@opensquadron/squads';
-import { localRpc, submit, transfer } from '../write/support/chain.ts';
+import { accountData, localRpc, plan, submit, transfer, vaultMessage } from '../write/support/chain.ts';
 
 type Kind = 'vault' | 'config';
 type Status = 'absent' | 'Draft' | 'Active' | 'Approved' | 'Rejected' | 'Cancelled' | 'Executed';
@@ -43,10 +45,15 @@ function fixture() {
     requireSuccess(approve(svm, squad, idx));
     configExecute(idx);
   };
+  // What a member is shown before closing: the payload this fixture created, encoded by the SDK.
+  const shownPayload = (kind: Kind, actions: squads.types.ConfigAction[]) => kind === 'vault'
+    ? vaultMessage(squad.vaultPda, plan(transfer(squad.vaultPda, squad.member.publicKey)))
+    : (([bytes]) => bytes.subarray(0, bytes.length - 1))(squads.generated.configTransactionCreateArgsBeet.serialize({ actions, memo: null }));
   const create = async (kind: Kind, status: Status) => {
-    const target = kind === 'vault'
+    const actions: squads.types.ConfigAction[] = [{ __kind: 'SetRentCollector', newRentCollector: squad.member.publicKey }];
+    const target = { ...(kind === 'vault'
       ? createVaultTransaction(svm, squad, [transfer(squad.vaultPda, squad.member.publicKey)])
-      : config([{ __kind: 'SetRentCollector', newRentCollector: squad.member.publicKey }]);
+      : config(actions)), payload: shownPayload(kind, actions) };
     if (status === 'absent') return target;
     propose(target.idx, status === 'Draft');
     if (status === 'Approved' || status === 'Cancelled' || status === 'Executed') requireSuccess(approve(svm, squad, target.idx));
@@ -71,7 +78,14 @@ function fixture() {
     const rent = balance(target.transactionPda) + balance(target.proposalPda);
     const before = balance(collector);
     const payerBefore = balance(payer.publicKey);
+    const shownAccount = accountData(svm, target.transactionPda);
     const tx = PreparedTxSchema.parse(await builders.close(args(target.idx)));
+    const intent: SignIntent = { action: 'close', multisig: squad.multisigPda.toBase58(), vaultIndex: kind === 'vault' ? 0 : null,
+      transactionIndex: target.idx.toString(), payloadHash: createHash('sha256').update(target.payload).digest('hex') };
+    const checked = verifyPrepared(tx, payer.publicKey.toBase58(), intent, { transactionAccount: shownAccount });
+    assert.ok(checked.ok, checked.ok ? '' : JSON.stringify(checked.refusal));
+    assert.equal(verifyPrepared(tx, payer.publicKey.toBase58(), { ...intent, payloadHash: '0'.repeat(64) },
+      { transactionAccount: shownAccount }).ok, false, 'a different payload is refused');
     assert.equal(balance(collector), before, 'preparation cannot move rent');
     assert.ok(svm.getAccount(target.transactionPda));
     assert.equal(tx.purpose, 'accounts.close');
