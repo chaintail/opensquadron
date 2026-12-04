@@ -58,6 +58,8 @@ Versions that built on 2026-12-04:
 | `packages/ui-tokens/brand/android/` | launcher icon, as a resource folder |
 | `packages/contracts/schema/core/DetailPanelId.json` | the panel ids and their order on S10 |
 | `packages/contracts/fixtures/` | debug build only: assets served by the fixture server |
+| `packages/vectors/out/`, `tools/proof/diff/` | chaincore tests: the decode vectors, and the QA-02 differential suite with its 500-message corpus |
+| `app/google-services.json` (gitignored; the release pipeline copies it in) | when present: the google-services plug-in, `firebase-messaging`, `BuildConfig.PUSH_ENABLED` true, the push service enabled and `PushService` built on `FirebaseMessagingService` (`app/src/push-firebase`); when absent, `app/src/push-off` |
 
 ## Screens and panels register by folder
 
