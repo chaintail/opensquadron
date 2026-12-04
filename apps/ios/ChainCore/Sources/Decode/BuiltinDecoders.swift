@@ -100,7 +100,7 @@ internal enum BuiltinDecoders {
             DecodeFlags.unknown(
                 instruction: ix,
                 rawBytes: bytes,
-                reason: "unregisteredProgram",
+                reason: "unsupportedOrMalformedInstruction",
                 extraFlags: [
                     DecodeFlags.danger(
                         .NONCE_USE,
@@ -524,7 +524,7 @@ internal enum BuiltinDecoders {
         return DecodeFlags.unknown(
             instruction: ix,
             rawBytes: bytes,
-            reason: "unregisteredProgram",
+            reason: "unsupportedOrMalformedInstruction",
             extraFlags: extraFlags
         )
     }
@@ -584,7 +584,7 @@ internal enum BuiltinDecoders {
         case 8: // AuthorizeWithSeed
             let newAuthority = try r.pubkeyString()
             let role = try readStakeAuthorizeRole(&r)
-            _ = try r.bincodeString()
+            _ = try r.seed()
             _ = try r.pubkeyString()
             try r.end()
             appendAuthorityChange(role: role, newAuthority: newAuthority)
@@ -594,7 +594,7 @@ internal enum BuiltinDecoders {
             appendAuthorityChange(role: role, newAuthority: optionalAccountKey(ix, at: 3)?.value)
         case 11: // AuthorizeCheckedWithSeed
             let role = try readStakeAuthorizeRole(&r)
-            _ = try r.bincodeString()
+            _ = try r.seed()
             _ = try r.pubkeyString()
             try r.end()
             appendAuthorityChange(role: role, newAuthority: optionalAccountKey(ix, at: 3)?.value)
@@ -609,7 +609,7 @@ internal enum BuiltinDecoders {
         return DecodeFlags.unknown(
             instruction: ix,
             rawBytes: bytes,
-            reason: "unregisteredProgram",
+            reason: "unsupportedOrMalformedInstruction",
             extraFlags: extraFlags
         )
     }
@@ -688,14 +688,14 @@ internal enum BuiltinDecoders {
         case 10: // AuthorizeWithSeed
             let isWithdrawer = try readVoteAuthorizeIsWithdrawer(&r)
             _ = try r.pubkeyString()
-            _ = try r.bincodeString()
+            _ = try r.seed()
             let newAuthority = try r.pubkeyString()
             try r.end()
             appendWithdrawerChange(isWithdrawer: isWithdrawer, newAuthority: newAuthority)
         case 11: // AuthorizeCheckedWithSeed
             let isWithdrawer = try readVoteAuthorizeIsWithdrawer(&r)
             _ = try r.pubkeyString()
-            _ = try r.bincodeString()
+            _ = try r.seed()
             try r.end()
             appendWithdrawerChange(isWithdrawer: isWithdrawer, newAuthority: optionalAccountKey(ix, at: 3)?.value)
         case 16: // InitializeAccountV2
@@ -735,7 +735,7 @@ internal enum BuiltinDecoders {
         return DecodeFlags.unknown(
             instruction: ix,
             rawBytes: bytes,
-            reason: "unregisteredProgram",
+            reason: "unsupportedOrMalformedInstruction",
             extraFlags: extraFlags
         )
     }
