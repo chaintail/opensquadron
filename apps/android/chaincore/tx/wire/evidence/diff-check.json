@@ -1,0 +1,20 @@
+{
+  "command": [
+    "git",
+    "diff",
+    "--cached",
+    "--check",
+    "--",
+    "apps/android/chaincore/tx/vote",
+    "apps/android/chaincore/tx/execute",
+    "apps/android/chaincore/tx/wire"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "duration_seconds": 0.01,
+  "log": "apps/android/chaincore/tx/wire/evidence/diff-check.log",
+  "recorded_at": "2026-12-04T17:04:48.126541+00:00"
+}
