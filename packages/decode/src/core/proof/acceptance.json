@@ -1,0 +1,91 @@
+{
+  "task": "DEC-01",
+  "result": "PASS",
+  "branch": "task/DEC-01",
+  "node": "v24.13.1",
+  "checks": [
+    {
+      "command": "npm ci",
+      "exit": 0,
+      "sha256": "46f1a96b20357071d139457d779b2937218754b57d5608ef6fa96975e9e7c849",
+      "duration_s": 23.28,
+      "log": "/tmp/dec-01-receipts/npm-ci.log"
+    },
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/decode",
+        "test"
+      ],
+      "exit": 0,
+      "counts": {
+        "tests": 27,
+        "pass": 27,
+        "fail": 0
+      },
+      "sha256": "7b4a551916d72d9ae1fda33414e079cdb2bf59f03fe07c7f7029989318f47493",
+      "duration_s": 1.23,
+      "log": "/tmp/dec-01-receipts/decode-tests.log"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "counts": {},
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "duration_s": 9.29,
+      "log": "/tmp/dec-01-receipts/root-typecheck.log"
+    }
+  ],
+  "coverage": {
+    "tests": 27,
+    "messageVectors": 5,
+    "encodings": [
+      "borsh",
+      "compact"
+    ],
+    "lookupLoadedProgram": true,
+    "contractFixtures": true,
+    "withoutNodeBufferGlobal": true
+  },
+  "ownership": {
+    "allowed": "packages/decode/src/core/**",
+    "checkedFiles": 16,
+    "match": true
+  },
+  "inputs": {
+    "packages/contracts/fixtures/core/proposals.json": "33783cd0d2f36e8d3d97bee60d0cf96b85ed5a058ba9d3dd22e6c7249fe16bf7",
+    "packages/vectors/out/squads/message.json": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
+    "package-lock.json": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747"
+  },
+  "sources": {
+    "packages/decode/src/core/LICENSE.public-v4-client": "d1597c981ab16d797c85df3a379685ec97fc268e6e7c99a0532f9046d68b8f36",
+    "packages/decode/src/core/NEXT-SESSION.md": "d329fa1fead4cc71907a19fb8735c534a3853f11860b6962dfe6793833cccf93",
+    "packages/decode/src/core/README.md": "2c60b43e742d6b6e52fba5bff5447766ee1d4d49a46eb5889b30600d8b9b51ea",
+    "packages/decode/src/core/builtins.ts": "3980c78a169a51ccef6a3c38be9ef97543b778aea8008d4ffdcae72860550b5e",
+    "packages/decode/src/core/bytes.ts": "5af69860029e6b3627022011340908b79b52904e7592fdcf83f39bbb9db568cc",
+    "packages/decode/src/core/core.test.ts": "b43b0f1af5ee26505612ac9010e24aa9fb5ebd1ee9d6da6d6f73ac6b12b41ef7",
+    "packages/decode/src/core/describe/fields.ts": "73fac463ba5bd790d3984ac3a85bdacfd2f87150c320e52e0100f464c51fa48e",
+    "packages/decode/src/core/describe/misc.ts": "0b3845d41bdde8407bb1d53231b63dcf5ac31e050abd463277df1041df62de50",
+    "packages/decode/src/core/describe/reader.ts": "251249283c1ef315450ad88399aee40a8a74b54f6c990927423ce9f2a2134ef8",
+    "packages/decode/src/core/describe/stake.ts": "cad0a16500f5c97f49d3e09108a71b9f2c4008479794c5ace45c747fe6b4c1a5",
+    "packages/decode/src/core/describe/system.ts": "dc63cdf43916426025ccb99ab1277b801d0f86d1a0269612962c3d89d3ac91c0",
+    "packages/decode/src/core/describe/types.ts": "9298ef24a843d693cb01d5650679088ca8037ad0cd24e7593ca106509bddbb64",
+    "packages/decode/src/core/describe/vote.ts": "53955edab7aa275229ca5e6c2874b98f5ec08ac3aeef1def2e99da3f96c48e29",
+    "packages/decode/src/core/index.ts": "fe4ca446af5bb94755158a644e903986a8ef1729c08cbe424d87e3dd2325bfd4",
+    "packages/decode/src/core/message.ts": "c993f5dbe2c32e8970bea50b453767cb54e5c8c374a554e91043ecce87b7ca7f",
+    "packages/decode/src/core/registry.ts": "61ec9f5ac0b373f1c742f81fc26a848a175a8ae7c3c709b5dbf3dedec817b745"
+  },
+  "upstream": {
+    "path": "/home/claude/code/opensquadron-research/public-v4-client",
+    "commit": "02bbd7d45fa60b0d93cd0a8eefdc73c143cd5591",
+    "license": "MIT",
+    "notice": "packages/decode/src/core/LICENSE.public-v4-client"
+  },
+  "networkCalls": 0,
+  "changeRequests": []
+}
