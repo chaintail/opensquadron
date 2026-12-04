@@ -9,6 +9,8 @@ import { IdentityProvider } from "./identity.tsx";
 import { RouterProvider } from "./router.tsx";
 import { routes } from "./discover.ts";
 import { Shell } from "./Shell.tsx";
+import { DataProviderRoot } from "../data/api/index.ts";
+import type { DataProvider } from "../data/api/index.ts";
 
 function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -33,16 +35,18 @@ function DataCache({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-export function App() {
+/** `dataProvider` is chosen once at startup; without one, the data hooks are not mounted. */
+export function App({ dataProvider }: { dataProvider?: DataProvider }) {
+  const shell = (
+    <IdentityProvider>
+      <RouterProvider routes={routes}>
+        <Shell />
+      </RouterProvider>
+    </IdentityProvider>
+  );
   return (
     <SettingsProvider>
-      <DataCache>
-        <IdentityProvider>
-          <RouterProvider routes={routes}>
-            <Shell />
-          </RouterProvider>
-        </IdentityProvider>
-      </DataCache>
+      <DataCache>{dataProvider ? <DataProviderRoot provider={dataProvider}>{shell}</DataProviderRoot> : shell}</DataCache>
     </SettingsProvider>
   );
 }
