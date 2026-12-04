@@ -25,7 +25,11 @@ jobs:
     runs-on: [self-hosted, linux, x64, opensquadron-ci]
     timeout-minutes: 20
     steps:
+      # The F-08 guards that verify.mjs runs take a merge-base with main: they need history and
+      # a main ref, which the default depth-1 checkout does not have.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Node 24 from the runner image
         run: |
           node -v
@@ -33,7 +37,29 @@ jobs:
           node -v | grep -q '^v24\.' || { echo "expected Node 24, got $(node -v)"; exit 1; }
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
-      - run: node scripts/verify.mjs --offline
+      - name: node scripts/verify.mjs --offline
+        env:
+          GUARD_BASE: origin/main
+        run: node scripts/verify.mjs --offline --receipt "$RUNNER_TEMP/verify/receipt.json"
+      # verify.mjs prints only a count; its receipt and per-check logs stay in the container,
+      # which is gone after the job. On failure, show each failed check and the end of its log.
+      - name: Failed verify checks
+        if: failure()
+        run: |
+          r="$RUNNER_TEMP/verify/receipt.json"
+          test -f "$r" || exit 0
+          node -e '
+            const r = require(process.argv[1]);
+            for (const c of r.checks.filter(c => c.status === "FAIL"))
+              console.log(`FAIL ${c.name}${c.error ? ": " + c.error : ""}${c.log ? " log=" + c.log : ""}`);
+          ' "$r"
+          for f in "$RUNNER_TEMP"/verify/receipt.json.logs/*.log; do
+            name=$(basename "$f" .log)
+            node -e 'process.exit(require(process.argv[1]).checks.some(c => c.name === process.argv[2] && c.status === "FAIL") ? 0 : 1)' "$r" "$name" || continue
+            echo "::group::$name (last 40 lines)"
+            tail -n 40 "$f"
+            echo "::endgroup::"
+          done
 
   android:
     runs-on: [self-hosted, linux, x64, opensquadron-android]
