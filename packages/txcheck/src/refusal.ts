@@ -4,49 +4,11 @@
  * verifiers compare them by name.
  */
 
-export const TX_REFUSAL_CODES = [
-  // bytes
-  "malformed",
-  "trailingBytes",
-  "notCanonical",
-  "unsupportedVersion",
-  "tooLarge",
-  // keys and signatures
-  "wrongFeePayer",
-  "unexpectedSigner",
-  "unexpectedSignature",
-  "declarationMismatch",
-  // instruction allow-list
-  "instructionNotAllowed",
-  "unknownSquadsInstruction",
-  "squadsInstructionNotAllowed",
-  "squadsInstructionOrder",
-  "computeBudgetMismatch",
-  "priorityFeeTooHigh",
-  "preludeNotAllowed",
-  "preludeTouchesSigner",
-  "lookupTableNotAllowed",
-  // Squads accounts and arguments
-  "wrongMultisig",
-  "wrongTransactionIndex",
-  "wrongPda",
-  "wrongMember",
-  "wrongAccount",
-  "instructionDataMalformed",
-  "innerMessageMalformed",
-  "innerSignerNotVault",
-  "signerInRemainingAccounts",
-  "controlledMultisig",
-  // agent proposal-only guard
-  "agentPurposeForbidden",
-  "agentVoteForbidden",
-  "agentExecuteForbidden",
-  "agentConfigForbidden",
-  "agentInstructionForbidden",
-  "agentInnerSquadsCall",
-] as const;
+import { TX_REFUSAL_CODES, type TxRefusalCode } from "@opensquadron/contracts";
 
-export type TxRefusalCode = (typeof TX_REFUSAL_CODES)[number];
+// The code list is the shared contract (packages/contracts, core v1.1); this package keeps the sentences.
+export { TX_REFUSAL_CODES };
+export type { TxRefusalCode };
 
 export interface TxRefusal {
   code: TxRefusalCode;

@@ -11,3 +11,18 @@ Files ported or vendored from other open-source projects keep their original
 copyright and licence notice at the top of the file. Vendored trees live in a
 vendor/ folder with the upstream LICENSE file beside them. Each such source is
 listed in this file with its licence when it is added.
+
+- packages/venue-percolator/vendor/: Percolator CLI
+  (https://github.com/aeyakovenko/percolator-cli), revision
+  dc6bdde6e36c1ac68134527104a52446e7625eac, Apache License 2.0. Changes are
+  listed in packages/venue-percolator/vendor/NOTICE.
+
+Fonts
+-----
+packages/ui-tokens/fonts/ ships two font families, each under the SIL Open
+Font License, Version 1.1, with its licence text beside the font files:
+
+- Archivo: Copyright 2020 The Archivo Project Authors
+  (https://github.com/Omnibus-Type/Archivo). OFL 1.1, see OFL-Archivo.txt.
+- Martian Mono: Copyright 2021 The Martian Mono Project Authors
+  (https://github.com/evilmartians/mono). OFL 1.1, see OFL-MartianMono.txt.

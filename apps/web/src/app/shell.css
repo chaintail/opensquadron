@@ -9,7 +9,7 @@
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
     background-color: var(--color-surface-base);
     color: var(--color-text-primary);
     font-family: var(--font-sans);
@@ -53,11 +53,11 @@
   .os-press {
     touch-action: manipulation;
     transition-property: scale, background-color, color;
-    transition-duration: var(--motion-fast);
-    transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+    transition-duration: var(--motion-press);
+    transition-timing-function: var(--motion-easing-press);
   }
   .os-press:active:not(:disabled) {
-    scale: 0.96;
+    scale: var(--motion-press-scale);
   }
   .os-press:disabled {
     cursor: default;

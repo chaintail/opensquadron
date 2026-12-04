@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { PublicKey } from '@solana/web3.js';
-import { ReadVerifiedResultSchema, SimulationResultSchema } from '@opensquadron/contracts';
+import { LookupTableSchema, ReadVerifiedResultSchema, SimulationResultSchema } from '@opensquadron/contracts';
 import { SolanaRpc, associatedTokenAddress, decodeLookupTable, ProtocolError, RpcError, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from '../src/index.ts';
 import { A, B, MINT, SYS, SIG, ENDPOINTS, encode, fixture, rawAccount, tokenData, withContext } from './support.ts';
 
@@ -203,8 +203,9 @@ test('lookup table read and verified decode validate owner and metadata', async 
   const { rpc } = fixture(call => call.method === 'getAccountInfo' ? withContext(rawAccount(data.toString('base64'), { owner: 'AddressLookupTab1e1111111111111111111111111' }))
     : withContext([rawAccount(data.toString('base64'), { owner: 'AddressLookupTab1e1111111111111111111111111' })]));
   const table = await rpc.getLookupTable(A);
-  assert.deepEqual(table?.state.addresses.map(a => a.toBase58()), [B]);
-  assert.equal(table?.isActive(), true);
+  assert.deepEqual(table?.addresses, [B]);
+  assert.equal(table?.deactivationSlot, '18446744073709551615');
+  assert.equal(LookupTableSchema.safeParse(table).success, true);
   const verified = await rpc.readVerified([A]);
   assert.equal(decodeLookupTable(verified.accounts[0]!).state.lastExtendedSlot, 12);
   const invalid = fixture(() => withContext(rawAccount(data.toString('base64'))));

@@ -1,5 +1,5 @@
 import type {
-  AccountInfo, Address, Blockhash, Commitment, ProgramAccountFilter, Reading, ReadOptions, Rpc,
+  AccountInfo, Address, Blockhash, Commitment, LookupTable, ProgramAccountFilter, Reading, ReadOptions, Rpc,
   SendOptions, Sig, SignatureStatus, SimulateOptions, SimulationResult, U64, VerifiedRead,
 } from '@opensquadron/contracts';
 import { account, address, balanceDiffs, bytes, context, decodeLookupTable, hash, mintDecimals, sameAccount, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, tokenBalance } from './accounts.ts';
@@ -165,9 +165,19 @@ export class SolanaRpc implements Rpc {
       });
     }))).flat();
   }
-  async getLookupTable(key: Address, o: ReadOptions = {}) {
+  /** The contract's `LookupTable` shape; `decodeLookupTable` still gives the web3.js object. */
+  async getLookupTable(key: Address, o: ReadOptions = {}): Promise<LookupTable | null> {
     const info = await this.getAccount(key, o);
-    return info ? decodeLookupTable(info) : null;
+    if (!info) return null;
+    const { state } = decodeLookupTable(info);
+    return {
+      address: info.address,
+      authority: state.authority ? state.authority.toBase58() : null,
+      deactivationSlot: state.deactivationSlot.toString(),
+      lastExtendedSlot: state.lastExtendedSlot,
+      lastExtendedSlotStartIndex: state.lastExtendedSlotStartIndex,
+      addresses: state.addresses.map(a => a.toBase58()),
+    };
   }
   async simulateWithDiffs(txB64: string, o: SimulateOptions & { accounts: Address[] }) {
     const before = await this.#accounts(o.accounts, { commitment: o.commitment }, this.endpoint);
