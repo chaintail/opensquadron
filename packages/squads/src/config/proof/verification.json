@@ -1,0 +1,158 @@
+{
+  "task": "SQ-03",
+  "status": "PASS",
+  "acceptance": "All seven config actions execute against the pinned testkit and change snapshots; member removal bundles every naming allowance removal in one proposal.",
+  "checks": {
+    "install": {
+      "receipt": "packages/squads/src/config/proof/install.json",
+      "receipt_sha256": "f7d26e0949a5fad636da764f6b6c81072e24c18796d17a434dd5d27a0e43d9a1",
+      "log": "packages/squads/src/config/proof/install.log",
+      "log_sha256": "c2a1f67047cb6197ed3fd5e92ecaf473e0d3e73adcb215f78651db0f12e63d47",
+      "counts": {
+        "jobs": 1
+      },
+      "expected_exit_code": 0,
+      "command": "npm ci"
+    },
+    "acceptance": {
+      "receipt": "packages/squads/src/config/proof/acceptance.json",
+      "receipt_sha256": "8d7ba9a093059d6c27eb20bffea6e239728d2b0bc3ca561ed261320e1c43a414",
+      "log": "packages/squads/src/config/proof/acceptance.log",
+      "log_sha256": "a535a30b6e121ff49bb0454b5f601400537166ea764a3b6f9d4068c73aeda322",
+      "counts": {
+        "tests": 49,
+        "pass": 49,
+        "fail": 0
+      },
+      "expected_exit_code": 0,
+      "command": [
+        "node",
+        "--test",
+        "packages/squads/src/config/config.test.ts"
+      ]
+    },
+    "workspace-tests": {
+      "receipt": "packages/squads/src/config/proof/workspace-tests.json",
+      "receipt_sha256": "493f27d0c4a9dc6d3301e04ce9642713996a1df53b305389fb158106670bf47f",
+      "log": "packages/squads/src/config/proof/workspace-tests.log",
+      "log_sha256": "076b2c637cdc24c3b6b6e1e88dd5b6b2c016d6d0d419862ce9e5b4fd3a360ebd",
+      "counts": {
+        "tests": 162,
+        "pass": 162,
+        "fail": 0
+      },
+      "expected_exit_code": 0,
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/squads",
+        "test"
+      ]
+    },
+    "typecheck": {
+      "receipt": "packages/squads/src/config/proof/typecheck.json",
+      "receipt_sha256": "ae0aa2a77c58fc97145c55249299e042bda42de511089f00dbddbb95e2bbe75f",
+      "log": "packages/squads/src/config/proof/typecheck.log",
+      "log_sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "counts": {
+        "jobs": 1
+      },
+      "expected_exit_code": 0,
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ]
+    },
+    "guards": {
+      "receipt": "packages/squads/src/config/proof/guards.json",
+      "receipt_sha256": "cd8cfe7ad2daf3381441cd197e8f79eab36dc56e302a6ef6faef49fa629c4869",
+      "log": "packages/squads/src/config/proof/guards.log",
+      "log_sha256": "472417736d5772ff9281cfc9963dce8bc97b2bc6af9709f13d505e576bf68b4a",
+      "counts": {
+        "jobs": 1
+      },
+      "expected_exit_code": 0,
+      "command": [
+        "scripts/guards/all",
+        "--base",
+        "main",
+        "--task",
+        "SQ-03"
+      ]
+    },
+    "browser-control": {
+      "receipt": "packages/squads/src/config/proof/browser-control.json",
+      "receipt_sha256": "085b8dc3b45e92e317b1a2dc1659531cb0f190ba900a7f2bb3ccb06ece9bff97",
+      "log": "packages/squads/src/config/proof/browser-control.log",
+      "log_sha256": "707304e39290069bd8b57e73ab9ce9c68d087206d865256abe3c195a71a0c206",
+      "counts": {
+        "tests": 11,
+        "pass": 11,
+        "fail": 0
+      },
+      "expected_exit_code": 0,
+      "command": [
+        "node",
+        "--test",
+        "--test-name-pattern",
+        "all seven config actions",
+        "packages/squads/src/config/config.test.ts"
+      ]
+    },
+    "browser-dependency": {
+      "receipt": "packages/squads/src/config/proof/browser-dependency.json",
+      "receipt_sha256": "eb229b67024a4dd5400f4542c2a3dd6f0f6080bdf56a0e16d00015424257f4aa",
+      "log": "packages/squads/src/config/proof/browser-dependency.log",
+      "log_sha256": "be592b2d3e7590b98f6ecec73706862793d9d76f4057a2b35a4f99102d6feb3c",
+      "counts": {
+        "tests": 50,
+        "pass": 49,
+        "fail": 1
+      },
+      "expected_exit_code": 1,
+      "command": [
+        "node",
+        "--test",
+        "packages/squads/src/config/config.test.ts"
+      ]
+    }
+  },
+  "source_sha256": {
+    "packages/squads/src/config/CHANGE-REQUESTS.md": "18ae4d381653d5920c53299b643cce7105b42546c59ef7c0bae8e137e240cc0c",
+    "packages/squads/src/config/NEXT-SESSION.md": "85434764b98b74eebb21f95a3dcf08d7a9842a03e203d5c952773de787646575",
+    "packages/squads/src/config/README.md": "c37a0c5aa6cd78b9c9d15ffe5fcf038f14032e67aa05a4f1a5f411fcf5689631",
+    "packages/squads/src/config/actions.ts": "d70850fcc09df4845e40d03e10924283b0076cd0f99c65b3f092da0ccf6fbc51",
+    "packages/squads/src/config/builders.ts": "0636d8324a9a6c5ed657b2f4d2bc2dbc9e91fec5a2085a03d898b15edabdac5e",
+    "packages/squads/src/config/config.test.ts": "afe679bd3f15a80e722520eb221ef72e513fcaf56f7af495fe7bb7bbf832e549",
+    "packages/squads/src/config/index.ts": "6610aa09fae61ee73f734eff874573706c860ee8b53ed0ded7ebe9e30d30f6ad",
+    "packages/squads/src/config/state.ts": "97b468fed302aa282b46242f7e8f7acb0f2e89d505b44da5112cf7fa9fda8146"
+  },
+  "immutable_input_sha256": {
+    ".nvmrc": "68ca3fba3b7e864770cb61aeb306d4bd4354b68ab4dd38450860c5d823e42a53",
+    "package-lock.json": "2c9b35ac5c28799837bbcbdf8d3d46f1a95eb1bcd0e5009f40f3e5fa588f6862",
+    "packages/contracts/src/core/builders.ts": "8123b5020050a760cc0f88543872333277c263e4c1ac26628a87a95421285f3f",
+    "packages/contracts/src/core/rpc.ts": "6243bac641978eff09b87da09c7b447ebb9af56491f68ae26e0d1ccbc03a33d4",
+    "packages/contracts/src/core/squads.ts": "6fcd380fbdc088a448c98963032e520d3d2d6faeaf8f51c02a903b8b260bea5c",
+    "packages/squads/package.json": "714ac65dfd3fa3eb2621c930d82dcfa8ec755eb622588217399ceacd70c75e08",
+    "packages/squads/src/read/accounts.ts": "c7f9c3501ec1fdd580ebcc1e2347f1fb59a70ea19b94abd1d576a4a2357a27cb",
+    "packages/squads/src/read/pdas.ts": "d05d9a6ef04e7e927f44f18ace68b73c17f9c79e629736fe204bf8f89d39ccb6",
+    "packages/squads/src/write/builders.ts": "ba92917059b19d255412d83816dc92cb49e2840be599f079a637335c5d5e3dc5",
+    "packages/squads/src/write/bytes.ts": "42ff8234f0531724cf214b0d67c97c191f4152bf304223d7a31873cfe418fe02",
+    "packages/squads/src/write/support/chain.ts": "193ef046820522a2cd477d4a7abb58c2a306130c8f76e5354405f88fcc2eecbf",
+    "packages/squads/src/write/wire.ts": "b0e90cb582ba27b5814b1cfcd553c50eeb61e922a976056ed7da1c550313590d",
+    "packages/testkit/fixtures/manifest.json": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf",
+    "packages/testkit/src/addresses.ts": "624871b9ecb8698aab542596c986fb153557956281ddd3b8d1363d6bb967fdc1",
+    "packages/testkit/src/fixtures.ts": "189a2e11fd7231d451e470595f191d255bda457645ded7414215768f49759c16",
+    "packages/testkit/src/index.ts": "d261c7a1bec4d1ff3d028a9b3d04bf172f483e5685fce5bf94e95b540a1168ba",
+    "packages/testkit/src/squads.ts": "6ad458780d52b0715a9e2d687d973c26af42b7abd8ca3c8f2b2f7c388a6c24ea",
+    "packages/testkit/src/svm.ts": "40560fd675200d71c6ba64b6bcaebd161185ef05e9c9fee5d7fdb2f14ae33403",
+    "packages/testkit/src/tokens.ts": "ed28568659c20dcb5325aadd277e66062c490a1b43c058dac9ce53f7f86eaad4",
+    "packages/testkit/src/transactions.ts": "7664f452dfd99772dbc79c0b3df7c6fe19a5fca885bb51f9814584912218371d"
+  },
+  "limitations": [
+    "Browser execution requires web-owner Buffer setup and browser validation; see CHANGE-REQUESTS.md.",
+    "Device signing and real leader acceptance are unchecked.",
+    "Spending-limit changes after final reads remain an on-chain race; Squads does not enforce cleanup."
+  ]
+}

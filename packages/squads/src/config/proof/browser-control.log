@@ -1,0 +1,22 @@
+(node:3560893) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ all seven config actions execute and change the chain snapshot
+  ✔ add member with Initiate only (140.605403ms)
+  ✔ remove member (91.511471ms)
+  ✔ threshold (107.281818ms)
+  ✔ time lock (66.266806ms)
+  ✔ rent collector (73.135722ms)
+  ✔ clear rent collector (73.099325ms)
+  ✔ add and remove oneTime spending limit, exact u64 (86.575979ms)
+  ✔ add and remove day spending limit, exact u64 (82.911708ms)
+  ✔ add and remove week spending limit, exact u64 (79.139579ms)
+  ✔ add and remove month spending limit, exact u64 (76.058988ms)
+✔ all seven config actions execute and change the chain snapshot (930.655481ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1494.981642

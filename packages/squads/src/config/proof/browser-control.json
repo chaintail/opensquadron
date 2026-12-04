@@ -1,0 +1,19 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-name-pattern",
+    "all seven config actions",
+    "packages/squads/src/config/config.test.ts"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 11,
+    "pass": 11,
+    "fail": 0
+  },
+  "sha256": "707304e39290069bd8b57e73ab9ce9c68d087206d865256abe3c195a71a0c206",
+  "duration_seconds": 1.532,
+  "log": "packages/squads/src/config/proof/browser-control.log",
+  "recorded_at": "2026-12-04T15:40:30.399719+00:00"
+}

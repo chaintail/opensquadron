@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/squads/src/config/config.test.ts"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "tests": 50,
+    "pass": 49,
+    "fail": 1
+  },
+  "sha256": "be592b2d3e7590b98f6ecec73706862793d9d76f4057a2b35a4f99102d6feb3c",
+  "duration_seconds": 5.128,
+  "log": "packages/squads/src/config/proof/browser-dependency.log",
+  "recorded_at": "2026-12-04T15:38:09.701852+00:00"
+}

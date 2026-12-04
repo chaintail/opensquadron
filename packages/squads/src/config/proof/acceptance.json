@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/squads/src/config/config.test.ts"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 49,
+    "pass": 49,
+    "fail": 0
+  },
+  "sha256": "a535a30b6e121ff49bb0454b5f601400537166ea764a3b6f9d4068c73aeda322",
+  "duration_seconds": 4.671,
+  "log": "packages/squads/src/config/proof/acceptance.log",
+  "recorded_at": "2026-12-04T15:41:40.387801+00:00"
+}
