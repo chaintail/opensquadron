@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "tools/rig/longtail/main.mjs",
+    "--inspect"
+  ],
+  "exit": 0,
+  "duration": 2.084,
+  "log": "tools/rig/longtail/evidence/inspect.log",
+  "sha256": "59dee40120252178bbde4b78f388b8b23626cf42626c0861c579dda1376b0ce3"
+}

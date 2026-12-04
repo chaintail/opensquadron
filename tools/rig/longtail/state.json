@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "task": "F-06d",
+  "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "rehearsalVault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+  "token": {
+    "rank": 1,
+    "mint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+    "symbol": "OTK",
+    "name": "Octokn",
+    "decimals": 9,
+    "coingeckoPool": "Df7vWhJQXNvtQACxiDBFYba8ogaAi7oqTGvsW7jYphHD",
+    "lt1TokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+  },
+  "initial": {
+    "lamports": "292706030",
+    "usdc": "24980129",
+    "otk": "0",
+    "rigOtkAccountExists": false,
+    "slots": [
+      477563869,
+      477563867
+    ]
+  },
+  "jupiterRequestsUsed": 2,
+  "preBuyMintCheck": {
+    "endpoints": [
+      "https://api.mainnet-beta.solana.com",
+      "https://solana-rpc.publicnode.com"
+    ],
+    "slots": [
+      477563870,
+      477563868
+    ],
+    "verifiedEqual": true,
+    "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "tokenProgramLabel": "spl-token",
+    "isInitialized": true,
+    "decimals": 9,
+    "supplyRaw": "1199933243803401297",
+    "mintAuthority": null,
+    "freezeAuthority": null,
+    "dataSha256": "c3a33c088f8481b96fad41aec00d4c67c38aa5e1200fe6b28c1792a8f3391376",
+    "ok": true,
+    "reasons": []
+  },
+  "steps": [
+    {
+      "name": "swap-usdc-to-otk",
+      "signature": "2VgRGMWYpvJxUBG8yWiQLfQqJ2rrm8ACWMtbNAKrCnvKTBYc9MKeTbC4uuiqcBTdktD94SGPAoP1Xzw6Ye7XSLqo",
+      "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477563887,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "computeUnitLimit": 800000,
+      "serializedBytes": 933,
+      "before": {
+        "lamports": "292706030",
+        "usdc": "24980129",
+        "otk": "0",
+        "rigOtkAccountExists": false,
+        "slots": [
+          477563875,
+          477563875
+        ]
+      },
+      "after": {
+        "lamports": "291204590",
+        "usdc": "14980129",
+        "otk": "10366566968542",
+        "rigOtkAccountExists": true,
+        "slots": [
+          477563900,
+          477563899
+        ]
+      },
+      "outflow": {
+        "lamports": "1501440",
+        "usdc": "10000000"
+      },
+      "tokenDeltas": {
+        "rigOtk": "10366566968542",
+        "vaultOtk": "0"
+      },
+      "simulation": {
+        "error": null,
+        "commitment": "confirmed",
+        "unitsConsumed": 167998,
+        "slot": 477563877,
+        "wireSha256": "b1ac1e21f459449fe9423522fa425baa643f317a7706c042b9f1e9e67b32c9d1"
+      },
+      "metadata": {
+        "attempt": "routed",
+        "attempts": [
+          {
+            "mode": "routed",
+            "ok": true,
+            "routeLabels": [
+              "Scorch",
+              "PancakeSwap",
+              "Whirlpool"
+            ]
+          }
+        ],
+        "routeLabels": [
+          "Scorch",
+          "PancakeSwap",
+          "Whirlpool"
+        ],
+        "quotedOutRaw": "10363247053966",
+        "frozenMinOutRaw": "10259614583426",
+        "slippageBps": 100,
+        "priceImpactPct": "0.009513803944094841884107259",
+        "priceImpactPercent": "0.9514",
+        "priceImpactBps": "95.14",
+        "decodedVariant": "shared_accounts_route",
+        "decodedVenues": [
+          "ScorchV2",
+          "Raydium CLMM",
+          "Whirlpool"
+        ],
+        "lookupTables": [
+          "C6xBHiPEc2bzTDSjgyhJGbmuKQddVTH3kRBDuuEFP7jV",
+          "DcZq4resMVs96uy5Ci4vb87TfmWwtuR2yssYezGvoesr",
+          "FAzDdW51sSMCiZZAi7BqEWXYymRe9p3qEvcE3YCfdzyj"
+        ],
+        "stripped": {
+          "computeBudgetCount": 1,
+          "tipCount": 0,
+          "strippedProgramIds": [
+            "ComputeBudget111111111111111111111111111111"
+          ],
+          "strippedAccounts": []
+        },
+        "distinctAccounts": 46
+      },
+      "transactionSha256": "258004999fd6638cc4c4a593d0281574604dd03060c18aff2d90d4e5805d2cd8"
+    },
+    {
+      "name": "transfer-otk-to-vault",
+      "signature": "2UbMrNxiTxRnwwb4ZKLtg49U45RaDqW67UJzGmQQ6mdZbxnGJ34Lv5iCcu5EwoKfustvgcAvVeGVq3pq7tigvNJY",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477564049,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "serializedBytes": 446,
+      "before": {
+        "lamports": "285172770",
+        "usdc": "9980129",
+        "otk": "10366566968542",
+        "rigOtkAccountExists": true,
+        "slots": [
+          477564041,
+          477564041
+        ]
+      },
+      "after": {
+        "lamports": "285157770",
+        "usdc": "9980129",
+        "otk": "0",
+        "rigOtkAccountExists": false,
+        "slots": [
+          477564067,
+          477564056
+        ]
+      },
+      "outflow": {
+        "lamports": "6000",
+        "usdc": "0"
+      },
+      "tokenDeltas": {
+        "rigOtk": "-10366566968542",
+        "vaultOtk": "10366566968542"
+      },
+      "simulation": {
+        "error": null,
+        "commitment": "finalized",
+        "unitsConsumed": 14043,
+        "slot": 477564046,
+        "wireSha256": "ff8ce3c07ed5d63523d91b77f76a12316f18900a02a037d984988195ce00247b"
+      },
+      "metadata": {
+        "createdVaultAta": true,
+        "closedRigAta": true,
+        "otkTransferredRaw": "10366566968542",
+        "otkTransferredExact": "10366.566968542",
+        "destinationVault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+        "destinationTokenAccount": "2UEKNabxPjfuNRXAUnsHMDrRfVnTbcEQQzzwdui72gPi"
+      },
+      "transactionSha256": "87db0b4b7d78fe5f150e953a3abb7d9c9aaba8d39225b62c3350b6c807a2ccba"
+    }
+  ],
+  "complete": true,
+  "final": {
+    "lamports": "285157770",
+    "usdc": "9980129",
+    "otk": "0",
+    "slots": [
+      477564067,
+      477564067
+    ]
+  }
+}
