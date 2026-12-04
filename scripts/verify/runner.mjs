@@ -30,7 +30,8 @@ export async function guardCommands(root) {
     .sort((a, b) => a.name.localeCompare(b.name)).map(entry => {
       const path = join('scripts/guards', entry.name);
       return { name: entry.name, command: /\.(?:mjs|js|ts)$/.test(entry.name) ? process.execPath : /\.sh$/.test(entry.name) ? 'bash' : join(root, path),
-        args: /\.(?:mjs|js|ts|sh)$/.test(entry.name) ? [path] : [] };
+        args: [...(/\.(?:mjs|js|ts|sh)$/.test(entry.name) ? [path] : []),
+          ...(entry.name.replace(/\.(?:mjs|js|ts|sh)$/, '') === 'check-ownership' ? ['--whole-tree'] : [])] };
     });
 }
 

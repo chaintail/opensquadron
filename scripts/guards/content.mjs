@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { resolve, relative, join } from 'node:path';
+import { resolve, relative, join, dirname } from 'node:path';
 import { tokens } from './modules.mjs';
+import { sourceMap, ownGenerated } from './release-sources.mjs';
 
 const allowlist = JSON.parse(readFileSync(new URL('./secret-allowlist.json', import.meta.url), 'utf8'));
+const textAllowlist = JSON.parse(readFileSync(new URL('./text-allowlist.json', import.meta.url), 'utf8'));
 
 const product = /^(?:apps\/(?:web|android|ios)\/|packages\/[^/]+\/src\/)/;
 const support = /(?:\.(?:test|spec)\.|\/(?:fixtures?|test|tests|__tests__|testsupport|vendor|integration|e2e|debug)\/|\/src\/data\/fixture\/|\/data\/fixture\/)/i;
@@ -24,10 +26,15 @@ function releaseFiles(paths) {
   return [...new Set(files)];
 }
 
-function copyStrings(text, path) {
-  if (!/\.(?:[cm]?[jt]sx?|kt|kts|swift|json|map|html|xml|svg|css)$/.test(path)) return [text];
+function copyStrings(text, path, originAt = () => path) {
+  const exceptions = textAllowlist.filter((entry) => entry.path === path);
+  if (!/\.(?:[cm]?[jt]sx?|kt|kts|swift|json|map|html|xml|svg|css)$/.test(path)) {
+    for (const entry of exceptions) text = text.replaceAll(entry.value, '');
+    return [text];
+  }
   const parsed = tokens(text);
   return parsed.filter((t, i) => (t.kind === 'string' || t.kind === 'template') && parsed[i + 1]?.value !== ':')
+    .filter((t) => !textAllowlist.some((entry) => entry.path === originAt(t.start) && entry.value === t.value))
     .map((t) => t.value).concat([...text.matchAll(/>([^<>{}]+)</g)].map((m) => m[1]));
 }
 
@@ -81,6 +88,7 @@ export function textGate(ctx) {
     if (literals.some((s) => forbidden.test(s))) errors.push(`TEXT_FORBIDDEN_COPY ${path} contains prohibited product copy`);
   }
   const release = releaseFiles(ctx.release.map((path) => resolve(ctx.root, path)));
+  const maps = new Map(release.filter((path) => path.endsWith('.map')).map((path) => [path, sourceMap(path, ctx.root)]));
   const markers = release.length ? fixtureStrings(ctx) : [];
   if (ctx.release.length && !release.length) errors.push('TEXT_RELEASE_EMPTY no release files were inspected');
   for (const path of release) {
@@ -90,10 +98,30 @@ export function textGate(ctx) {
     if (bytes.subarray(0, 2).equals(Buffer.from('PK')) || bytes.subarray(0, 2).equals(Buffer.from([0x1f, 0x8b]))) {
       errors.push(`TEXT_RELEASE_ARCHIVE ${name} must be unpacked before scanning`); continue;
     }
-    const utf16 = bytes.toString('utf16le');
-    if ([text, utf16, name].some((s) => branded.test(s))) errors.push(`TEXT_FOREIGN_BRAND ${name} contains a prohibited product name or host`);
-    if ([text, utf16, name].some((s) => fixture.test(s)) || markers.some((s) => text.includes(s) || utf16.includes(s))) errors.push(`TEXT_RELEASE_FIXTURE ${name} contains fixture data or references`);
-    if ([text, utf16].flatMap((s) => copyStrings(s, name)).some((s) => forbidden.test(s))) errors.push(`TEXT_FORBIDDEN_COPY ${name} contains prohibited product copy`);
+    const inspect = (value, source, originAt) => {
+      if ([value, source].some((s) => branded.test(s))) errors.push(`TEXT_FOREIGN_BRAND ${source} contains a prohibited product name or host`);
+      if ([value, source].some((s) => fixture.test(s)) || markers.some((s) => value.includes(s))) errors.push(`TEXT_RELEASE_FIXTURE ${source} contains fixture data or references`);
+      if (copyStrings(value, source, originAt).some((s) => forbidden.test(s))) errors.push(`TEXT_FORBIDDEN_COPY ${source} contains prohibited product copy`);
+    };
+    if (maps.has(path)) {
+      for (const source of maps.get(path).sources) {
+        if (!source.vendor && source.text != null) inspect(source.text, source.path);
+      }
+      continue;
+    }
+    let map = maps.get(`${path}.map`);
+    const reference = /[#@]\s*sourceMappingURL=([^\s*]+)/.exec(text)?.[1];
+    if (reference) {
+      map = maps.get(resolve(dirname(path), reference));
+      if (!map) { errors.push(`TEXT_RELEASE_MAP ${name} references an uninspected source map`); continue; }
+    }
+    if (map) {
+      const own = ownGenerated(text, map);
+      inspect(own.text, name, own.originAt);
+    } else {
+      inspect(text, name);
+      inspect(bytes.toString('utf16le'), name);
+    }
   }
   return errors;
 }

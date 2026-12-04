@@ -11,11 +11,12 @@ export function run(name, args = process.argv.slice(2)) {
   try {
     const opts = options(args);
     if (opts.help) {
-      console.log(`usage: scripts/guards/${name} [--root PATH] [--base REF] [--head REF] [--task ID] [--label LABEL] [--release PATH] [--history]\n` +
+      console.log(`usage: scripts/guards/${name} [--root PATH] [--base REF] [--head REF] [--task ID] [--whole-tree] [--label LABEL] [--release PATH] [--history]\n` +
         'Default base: GUARD_BASE or main; default task: TASK_ID or task/<id> branch.\n' +
         'No --head: include working changes and untracked files. --head: inspect only that commit.\n' +
         '--label is repeatable (trusted PR metadata); --release is repeatable (unpacked release outputs).\n' +
-        '--history scans all reachable Git history for secrets.'); return;
+        '--history scans all reachable Git history for secrets.\n' +
+        '--whole-tree checks all inspected paths for ownership instead of task diff permissions.'); return;
     }
     const ctx = context(opts), selected = name === 'all' ? Object.entries(checks) : [[name, checks[name]]];
     const errors = [];

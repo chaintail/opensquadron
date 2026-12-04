@@ -1,0 +1,37 @@
+[
+  {
+    "path": "packages/market/src/coingecko/index.ts",
+    "value": "demo",
+    "reason": "CoinGecko's provider-owned Demo plan identifier."
+  },
+  {
+    "path": "packages/market/src/coingecko/index.ts",
+    "value": "x-cg-demo-api-key",
+    "reason": "CoinGecko's required Demo authentication header."
+  },
+  {
+    "path": "packages/market/src/coingecko/smoke.ts",
+    "value": "demo",
+    "reason": "CoinGecko's provider-owned Demo plan identifier in the quota check."
+  },
+  {
+    "path": "packages/market/src/coingecko/README.md",
+    "value": "`demo`",
+    "reason": "Document the exact CoinGecko Demo plan configuration value."
+  },
+  {
+    "path": "packages/market/src/coingecko/README.md",
+    "value": "| demo |",
+    "reason": "CoinGecko's Demo plan identifier in the provider configuration table."
+  },
+  {
+    "path": "packages/market/src/coingecko/README.md",
+    "value": "`x-cg-demo-api-key`",
+    "reason": "Document CoinGecko's required Demo authentication header."
+  },
+  {
+    "path": "packages/market/src/coingecko/README.md",
+    "value": "https://docs.coingecko.com/demo/reference/simple-token-price",
+    "reason": "CoinGecko's own Demo API documentation URL."
+  }
+]
