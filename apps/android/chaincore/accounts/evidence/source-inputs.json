@@ -1,0 +1,20 @@
+{
+  "result": "PASS",
+  "scope": "source and frozen inputs only",
+  "checks": 131,
+  "vectors_parsed": 30,
+  "kotlin_tests_executed": 0,
+  "compiled": false,
+  "input_sha256": {
+    ".github/workflows/chaincore.yml": "a7de05faf0f746c55f68d97c8c38d62ac6be4b3d140299d320e3b719d54b99a1",
+    "apps/android/chaincore/accounts/src/main/kotlin/opensquadron/chaincore/accounts/SquadsAccounts.kt": "e71b3e74ab6c1d32b4543c542a05bc2900cffacd7ada25b4b6feebc6c18ed437",
+    "apps/android/chaincore/accounts/src/main/kotlin/opensquadron/chaincore/accounts/StoredAccounts.kt": "37b4310e08d13e2433d25c89049e9e3d83831bb129c2dff6fa36ecec93977fe8",
+    "apps/android/chaincore/accounts/src/test/kotlin/opensquadron/chaincore/accounts/AccountsVectorTest.kt": "c724d28e9c7711b32d875700dbbe93db0b87688f137e71d18d248e5453eee18b",
+    "apps/android/chaincore/accounts/verify-source.py": "2e45686fee518c32b2e5288d957eb16698ee460fe004b76f1b9c7a3f1c315d95",
+    "apps/android/chaincore/build.gradle.kts": "10669275af3849d6d5d0cfc5447073b31e6d1c10e5c4b756bca930a1169246c9",
+    "apps/android/chaincore/testsupport/src/main/kotlin/opensquadron/chaincore/testsupport/VectorLoader.kt": "79624d2b70f1eaeac99a3a90a93a60b55a71b9d82241eea0ca773718233ef2ed",
+    "packages/vectors/out/squads/accounts.json": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c",
+    "packages/vectors/out/squads/manifest.json": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+  },
+  "pending": "Run chaincore check on the CI runner"
+}

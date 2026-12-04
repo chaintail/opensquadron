@@ -1,0 +1,5 @@
+# tests 94
+# pass 94
+# fail 0
+areas=12 vector_files=12 vector_cases=222 fixture_files=5
+inventory=apps/android/chaincore/accounts/evidence/scaffold-inputs.json sha256=b910eeb13fe0a631130cb15c3cdeb3da4fa09b0976491d5de6933bbd3bc937ce
