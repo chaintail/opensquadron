@@ -1,0 +1,107 @@
+/** One squadron as a row: initials tile, name, threshold and NAV, pending count, health dot. */
+import { ToneTag, usd } from "@opensquadron/ui-web";
+import type { SquadronListItem } from "@opensquadron/contracts";
+import { Link } from "../../app/index.ts";
+import { shortAddress } from "../../app/address.ts";
+import { useHealth, useOverview } from "../../data/api/index.ts";
+import { Chevron, HealthDot, MoreButton } from "../connect/bridge/ui.tsx";
+
+export function initials(name: string | undefined, multisig: string): string {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return `${words[0]![0] ?? ""}${words[1]![0] ?? ""}`.toUpperCase();
+  const one = words[0] ?? multisig;
+  return one.slice(0, 2).toUpperCase();
+}
+
+export interface RowModel {
+  multisig: string;
+  /** The name given on this device, else the squadron's own. */
+  name: string | undefined;
+  threshold: number;
+  memberCount: number;
+  navUsd: string | undefined;
+  pendingCount: number;
+  health: "ok" | "warn" | "danger";
+}
+
+export function toRowModel(item: SquadronListItem, given: string | undefined): RowModel {
+  return {
+    multisig: item.multisig,
+    name: given ?? item.name,
+    threshold: item.threshold,
+    memberCount: item.memberCount,
+    navUsd: item.navUsd,
+    pendingCount: item.pendingCount,
+    health: item.health === "info" ? "ok" : item.health,
+  };
+}
+
+export function RowBody({ row, current }: { row: RowModel; current: boolean }) {
+  const unnamed = row.name === undefined;
+  return (
+    <>
+      <span className="ob-tile os-t-mono-small" aria-hidden="true">{initials(row.name, row.multisig)}</span>
+      <span className="ob-row__main">
+        <span className="ob-name">
+          <span className={unnamed ? "os-t-mono ob-row__name" : "os-t-label ob-row__name"} data-testid={`s03-row-${row.multisig}-name`}>
+            {row.name ?? shortAddress(row.multisig)}
+          </span>
+          {current ? <ToneTag tone="ink" testId={`s03-row-${row.multisig}-current`}>Current</ToneTag> : null}
+        </span>
+        <span className="ob-row__facts os-t-caption">
+          <span>{`${row.threshold} of ${row.memberCount}`}</span>
+          {row.navUsd !== undefined ? <span>{usd(row.navUsd, "halfEven")}</span> : null}
+        </span>
+      </span>
+      <span className="ob-end">
+        {row.pendingCount > 0 ? (
+          <span className="ob-badge os-t-mono-small" aria-label={`${row.pendingCount} pending`} data-testid={`s03-row-${row.multisig}-pending`}>
+            {row.pendingCount}
+            <span className="ob-badge__word">{"\u00a0pending"}</span>
+          </span>
+        ) : null}
+        <HealthDot health={row.health} testId={`s03-row-${row.multisig}-health`} />
+        <Chevron />
+      </span>
+    </>
+  );
+}
+
+export function Row({ row, current, archived, onOpen, onMenu }: { row: RowModel; current: boolean; archived?: boolean; onOpen: (multisig: string) => void; onMenu?: (multisig: string) => void }) {
+  return (
+    <li className="ob-item" data-testid={`s03-row-${row.multisig}`} data-archived={archived ? "" : undefined}>
+      <Link to={`/s/${row.multisig}`} className="ob-row ob-row--roster" onClick={() => onOpen(row.multisig)}>
+        <RowBody row={row} current={current} />
+      </Link>
+      {onMenu ? <MoreButton label={`More for ${row.name ?? shortAddress(row.multisig)}`} onClick={() => onMenu(row.multisig)} testId={`s03-row-${row.multisig}-more`} /> : null}
+    </li>
+  );
+}
+
+/** A squadron added by address that the provider's own list does not carry: its facts come from its overview. */
+export function ExtraRow(props: { multisig: string; given: string | undefined; current: boolean; archived?: boolean; onOpen: (multisig: string) => void; onMenu?: (multisig: string) => void }) {
+  const { multisig, given, current } = props;
+  const overview = useOverview({ multisig });
+  const health = useHealth({ multisig });
+  const snap = overview.data?.snapshot;
+  if (!snap) {
+    return (
+      <li className="ob-item" data-testid={`s03-row-${multisig}`}>
+        <div className="ob-row ob-row--roster">
+          <span className="ob-tile ob-tile--muted os-t-mono-small" aria-hidden="true">{initials(given, multisig)}</span>
+          <span className="ob-row__main">
+            <span className="os-t-mono ob-row__name">{given ?? shortAddress(multisig)}</span>
+            <span className="ob-row__facts os-t-caption">{overview.isError ? null : <span className="ob-skel ob-skel--w2" />}</span>
+          </span>
+          <span className="ob-end"><HealthDot health="idle" /></span>
+        </div>
+      </li>
+    );
+  }
+  const worst = (health.data ?? []).some((f) => f.verdict === "stop") ? "danger" : (health.data ?? []).some((f) => f.verdict === "review") ? "warn" : "ok";
+  const row: RowModel = {
+    multisig, name: given, threshold: snap.threshold, memberCount: snap.members.length,
+    navUsd: overview.data?.navUsd, pendingCount: overview.data?.pendingCount ?? 0, health: worst,
+  };
+  return <Row row={row} current={current} {...(props.archived ? { archived: true } : {})} onOpen={props.onOpen} {...(props.onMenu ? { onMenu: props.onMenu } : {})} />;
+}
