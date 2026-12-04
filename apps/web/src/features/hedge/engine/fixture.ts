@@ -8,7 +8,7 @@
  *   index on, so the next proposal takes the next index.
  * - Simulation always succeeds and reports a fixed compute figure: the fixture chain has no programs.
  * - Quotes follow the venue's request rules on the market reading (and refuse a stale one): the fee at the market's basis
- *   points, the limit price inside the slippage band, and the liquidation price where the margin left
+ *   points, the limit price inside the slippage band (rounded toward the mark), and the liquidation price where the margin left
  *   after the open and close fees and the maintenance share (notional over maximum leverage) is used up.
  */
 import { PublicKey, VersionedTransaction } from "@solana/web3.js";
@@ -92,8 +92,19 @@ export interface FixtureChain extends Rpc {
   transactionIndex(): bigint;
 }
 
+/** How checks and renders steer the fixture chain, through `globalThis.__s20FixtureChain`. */
+export interface FixtureSteering {
+  /** The multisig index moves on between the planner's read and the proposal build. */
+  raceIndex?: boolean;
+}
+
+function steering(): FixtureSteering {
+  return (globalThis as { __s20FixtureChain?: FixtureSteering }).__s20FixtureChain ?? {};
+}
+
 export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
   let index = BigInt(snapshot.transactionIndex);
+  let multisigReads = 0;
   const sent: string[] = [];
   const statuses = new Map<string, SignatureStatus>();
   const slot = () => snapshot.slot + sent.length;
@@ -110,6 +121,8 @@ export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
     getAccount: async (a) => accounts([a])[0] ?? null,
     getAccounts: async (as) => accounts(as),
     readVerified: async (as) => {
+      // Steered by checks and renders: another proposal lands right after the planner's own read.
+      if (as.includes(snapshot.multisig) && ++multisigReads === 2 && steering().raceIndex) index += 1n;
       const list = accounts(as);
       return {
         accounts: list,
@@ -148,7 +161,8 @@ export function fixtureQuote(request: HedgeRequest, market: PerpMarket, now: num
   const entry = market.mark.value;
   const notional = request.notionalUsd;
   const feeUsd = divide(multiply(notional, String(market.feeBps)), "10000", { places: 6, rounding: "ceil" });
-  const limitPrice = divide(multiply(entry, String(10000 - request.maxSlippageBps)), "10000", { places: 6, rounding: "floor" });
+  // Inside the band, as the venue rounds it and its builder checks it.
+  const limitPrice = divide(multiply(entry, String(10000 - request.maxSlippageBps)), "10000", { places: 6, rounding: "ceil" });
   const sizeBase = divide(notional, entry, { places: 18, rounding: "floor" });
   const maintenance = divide(notional, market.maxLeverage, { places: 6, rounding: "ceil" });
   const margin = subtract(subtract(subtract(request.collateralUsd, feeUsd), feeUsd), maintenance);

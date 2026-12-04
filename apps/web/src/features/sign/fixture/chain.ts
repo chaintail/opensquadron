@@ -16,6 +16,7 @@ import {
   encodeVaultMessage, ephemeralSignerPda, proposalPda, SQUADS_PROGRAM_ID, sha256Hex, squadsInstructionName, transactionPda, vaultPda,
 } from "@opensquadron/txcheck";
 import type { TransactionAccount } from "@opensquadron/txcheck";
+import type { ClockRead } from "@opensquadron/solana";
 import { writeClock, writeMultisig, writeProposal, writeVaultTransaction } from "./accounts.ts";
 import type { ProposalState } from "./accounts.ts";
 import type { PayloadDecoder } from "../engine.ts";
@@ -32,6 +33,8 @@ export interface LocalScenario {
   down?: boolean;
   /** The read path serves its last good answer, marked stale. */
   stale?: boolean;
+  /** What the proposal decodes to changes: a new danger flag on every read from now on. */
+  changed?: boolean;
 }
 
 const MEMO_PROGRAM: Address = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
@@ -174,6 +177,9 @@ export class LocalChain implements Rpc {
   /** Decodes the payload a read returns: the projection recorded for exactly these bytes. */
   readonly decode: PayloadDecoder = (tx: TransactionAccount) => {
     const found = this.#decoded.get(sha256Hex(tx.payload));
+    if (found && this.#scenario().changed) {
+      return { actions: structuredClone(found.actions), flags: [...structuredClone(found.flags), { code: "AUTHORITY_CHANGE", severity: "danger", enforcement: "advisory", evidence: { account: tx.multisig } }] };
+    }
     if (found) return { actions: structuredClone(found.actions), flags: structuredClone(found.flags) };
     return { actions: [], flags: [{ code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory", evidence: { reason: "The payload is not one this chain recorded" } }] };
   };
@@ -230,8 +236,37 @@ export class LocalChain implements Rpc {
     return { accounts: match ? accounts : [], read };
   }
 
+  /** The Clock from both endpoints, as `SolanaRpc.readClock` reports it: one chain, so one clock. */
+  async readClock(_o?: ReadOptions): Promise<ClockRead> {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    if (this.#scenario().down) throw new Error("Neither endpoint answered.");
+    const slot = this.#slot();
+    const clock = { slot, epoch: 0, unixTimestamp: Math.floor(this.chainNow() / 1000) };
+    const match = !this.#scenario().mismatch;
+    return { clock: match ? clock : null, read: { match, endpoints: [...LOCAL_ENDPOINTS], slots: [slot, slot] } };
+  }
+
   async getProgramAccounts(_programId: Address, _filters: ProgramAccountFilter[], _o?: ReadOptions): Promise<AccountInfo[]> {
     return [];
+  }
+
+  /** One reader per endpoint, for spending-limit discovery; the local chain holds no spending limits. */
+  readers(): readonly [Rpc, Rpc] {
+    return LOCAL_ENDPOINTS.map((endpoint) => ({ ...this.#bound(), endpoint })) as unknown as readonly [Rpc, Rpc];
+  }
+
+  #bound(): Rpc {
+    return {
+      endpoint: this.endpoint,
+      getAccount: (a, o) => this.getAccount(a, o),
+      getAccounts: (a, o) => this.getAccounts(a, o),
+      readVerified: (a, o) => this.readVerified(a, o),
+      getProgramAccounts: (p, f, o) => this.getProgramAccounts(p, f, o),
+      getLatestBlockhash: (o) => this.getLatestBlockhash(o),
+      simulate: (t, o) => this.simulate(t, o),
+      send: (t) => this.send(t),
+      getSignatureStatuses: (s) => this.getSignatureStatuses(s),
+    };
   }
 
   async getLatestBlockhash(_o?: ReadOptions): Promise<Blockhash> {

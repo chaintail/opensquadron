@@ -27,3 +27,23 @@ export function verificationEndpoint(endpoint: string): { endpoint: string; doma
   if (labels.length <= suffixLength) throw new Error('Verification requires independent registrable RPC domains');
   return { endpoint, domain: labels.slice(-suffixLength - 1).join('.') };
 }
+
+export type EndpointPairCheck = { ok: true; domains: [string, string] } | { ok: false; problem: 'invalid' | 'insecure' | 'sameDomain' };
+
+/**
+ * The check `SolanaRpc.readVerified` applies to a pair of signing endpoints, without network access: each is a
+ * valid URL, HTTPS unless loopback, under a registrable domain, and the two registrable domains differ.
+ */
+export function checkEndpointPair(first: string, second: string): EndpointPairCheck {
+  const domains: string[] = [];
+  for (const endpoint of [first, second]) {
+    let url: URL;
+    try { url = new URL(endpoint); } catch { return { ok: false, problem: 'invalid' }; }
+    try { domains.push(verificationEndpoint(url.href).domain); }
+    catch (error) {
+      return { ok: false, problem: error instanceof Error && /HTTPS/.test(error.message) ? 'insecure' : 'invalid' };
+    }
+  }
+  if (domains[0] === domains[1]) return { ok: false, problem: 'sameDomain' };
+  return { ok: true, domains: [domains[0]!, domains[1]!] };
+}

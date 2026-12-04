@@ -14,7 +14,7 @@ const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
 const SHOTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-07";
 mkdirSync(SHOTS, { recursive: true });
 
-type Scenario = { mismatch?: boolean; executeFails?: boolean; settlement?: "filled" | "refunded" | "failed"; down?: boolean; stale?: boolean };
+type Scenario = { mismatch?: boolean; executeFails?: boolean; settlement?: "filled" | "refunded" | "failed"; down?: boolean; stale?: boolean; changed?: boolean };
 
 async function boot(page: Page, scenario: Scenario = {}, wallet: "wallet" | "watch" | "none" = "wallet") {
   await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "localhost" ? r.continue() : r.abort()));
@@ -219,4 +219,62 @@ test("a danger flag holds the approve behind the acknowledgement", async ({ page
   await shot(page, info, "s11-acknowledge");
   await page.getByTestId("s11-ack").check();
   await expect(page.getByTestId("s11-hold")).toBeEnabled();
+});
+
+test("every action and every warning shows above the acknowledgement (QA-03a BLOCKER-4a)", async ({ page }, info) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
+  await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
+  await expect(page.getByTestId("s11")).toContainText("and 1 more action");
+  await expect(page.getByTestId("s11-actions").locator(".sg-act")).toHaveCount(2);
+  await expect(page.getByTestId("s11-flag-VAULT_TAKEOVER")).toContainText("Vault ownership changes");
+  await expect(page.getByTestId("s11-flag-UNKNOWN_PROGRAM")).toContainText("Unknown program");
+  await expect(page.getByTestId("s11-flag-contradicted")).toBeVisible();
+  await page.getByTestId("s11-ack").scrollIntoViewIfNeeded();
+  await shot(page, info, "s11-warnings");
+});
+
+test("a proposal that changed before the wallet is shown again and the wallet stays closed (QA-03a HIGH-3)", async ({ page }, info) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  const button = page.getByTestId("s11-hold");
+  await expect(button).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByTestId("s11-ack")).toHaveCount(0);
+  await steer(page, { changed: true });
+  // Past the re-check age, the hold reads both endpoints again before the wallet opens.
+  await page.clock.fastForward("00:25");
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page.getByTestId("s11-changed")).toBeVisible({ timeout: 15_000 });
+  await page.mouse.up();
+  await expect(page.getByTestId("s11-wallet")).toHaveCount(0);
+  expect(await signed(page)).toBe(0);
+  await expect(page.getByTestId("s11-flag-AUTHORITY_CHANGE")).toBeVisible();
+  await expect(page.getByTestId("s11-ack")).not.toBeChecked();
+  await expect(page.getByTestId("s11-hold")).toBeDisabled();
+  await shot(page, info, "s11-changed");
+});
+
+test("an instruction no decoder words shows raw: program, every account with its bits, all its data (fix review R4)", async ({ page }, info) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
+  await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
+  const raw = page.getByTestId("s11-action-1").getByTestId("s11-raw");
+  await expect(raw).toContainText("8DgwLzqG2AXmPMnJsy6y6CiDmcDvAcGS38j6KLxD2MnK");
+  await expect(raw.getByTestId("s11-raw-account-0")).toContainText("B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL");
+  await expect(raw.getByTestId("s11-raw-account-0")).toContainText("signer");
+  await expect(raw.getByTestId("s11-raw-account-0")).toContainText("writable");
+  await expect(raw.getByTestId("s11-raw-account-1")).toContainText("2hd2M1MftPuSgKmZRgogyrhkqtzkuVrsQuMry4KRk7zw");
+  await expect(raw.getByTestId("s11-raw-account-1")).toContainText("writable");
+  await expect(raw.getByTestId("s11-raw-account-1")).not.toContainText("signer");
+  await expect(raw.getByTestId("s11-raw-data")).toHaveText("e445a52e51cb9a1d40420f0000000000");
+  // A worded action has no raw block, and the raw block stays inside the sheet at every width.
+  await expect(page.getByTestId("s11-action-0").getByTestId("s11-raw")).toHaveCount(0);
+  const sheet = (await page.getByTestId("s11").boundingBox())!;
+  const box = (await raw.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(sheet.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(sheet.x + sheet.width + 0.5);
+  await raw.scrollIntoViewIfNeeded();
+  await shot(page, info, "s11-raw");
 });

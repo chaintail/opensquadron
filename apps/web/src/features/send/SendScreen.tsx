@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { useSquadron, useBalances, useProposals } from "../../data/api/index.ts";
-import { Link, navigate, useIdentity, useParams } from "../../app/index.ts";
+import { assetLabel, Link, navigate, useIdentity, useParams } from "../../app/index.ts";
 import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
 import { Button, IconButton, KitStyles, NBSP, SourceChip, Tag, ToneTag, keepUnits, shortKey, tokenAmount, usd, Sheet } from "@opensquadron/ui-web";
 import { compare, subtract } from "@opensquadron/risk";
@@ -56,7 +56,7 @@ function ToolButton({ label, onClick, disabled, testId, children }: { label: str
 }
 
 function AssetDisc({ asset }: { asset: AssetRef }) {
-  return <span className="s07-disc os-t-label" aria-hidden>{(asset.symbol ?? "?").slice(0, 1)}</span>;
+  return <span className="s07-disc os-t-label" aria-hidden>{assetLabel(asset).slice(0, 1)}</span>;
 }
 
 function useAutosize(value: string) {
@@ -82,7 +82,7 @@ export function SendScreen() {
   const holding = rows.find((r) => r.asset.mint === mint) ?? rows[0];
   const asset = holding?.asset;
   const held = holding ? holdingAmount(holding) : "0";
-  const symbol = asset?.symbol ?? "";
+  const symbol = asset ? assetLabel(asset) : "";
 
   const [amountText, setAmountText] = useState("");
   const [recipientText, setRecipientText] = useState("");
@@ -420,8 +420,8 @@ export function SendScreen() {
           {rows.map((r) => (
             <button key={r.asset.mint} type="button" role="option" aria-selected={r.asset.mint === asset?.mint} className="s07-assetrow os-press" onClick={() => chooseAsset(r.asset.mint)}>
               <AssetDisc asset={r.asset} />
-              <span className="os-t-label s07-grow">{r.asset.symbol}</span>
-              <span className="os-t-caption" data-numeric="">{tokenAmount(holdingAmount(r), r.asset.symbol ?? "", r.asset.decimals, "towardZero")}</span>
+              <span className="os-t-label s07-grow">{assetLabel(r.asset)}</span>
+              <span className="os-t-caption" data-numeric="">{tokenAmount(holdingAmount(r), assetLabel(r.asset), r.asset.decimals, "towardZero")}</span>
             </button>
           ))}
         </div>

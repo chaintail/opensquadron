@@ -35,6 +35,8 @@ async function verified(rpc: Rpc, addresses: Address[]) {
   return value;
 }
 
+const NOTHING_READ: { accounts: (AccountInfo | null)[]; read: Pick<VerifiedRead, 'accounts'> } = { accounts: [], read: { accounts: [] } };
+
 function sameState(a: AccountInfo | null, b: AccountInfo | null): boolean {
   return a === null || b === null ? a === b : a.address === b.address && a.owner === b.owner && a.lamports === b.lamports && a.dataB64 === b.dataB64 && a.executable === b.executable;
 }
@@ -45,7 +47,8 @@ async function run(rpc: Rpc, input: Common, scope: SimulationCheck['scope'], txB
     const expected = expectations(input.actions, input.balances, input.keeperDeposits);
     const closes = input.actions.filter(a => a.kind === 'perp.close' && a.venue === 'jupiter');
     const addresses = [...new Set([...expected.targets.map(t => t.account), ...closes.map(a => 'account' in a ? a.account : '')])];
-    const baseline = await verified(rpc, addresses);
+    // With no balance to check there is nothing to compare; a verified read of nothing is refused by readVerified.
+    const baseline = addresses.length ? await verified(rpc, addresses) : NOTHING_READ;
     const result = await rpc.simulate(txB64, { sigVerify: false, replaceRecentBlockhash: true, accounts: addresses, commitment: 'confirmed' });
     const units = result.unitsConsumed === undefined ? {} : { unitsConsumed: result.unitsConsumed };
     if (result.err !== null) {
@@ -63,7 +66,7 @@ async function run(rpc: Rpc, input: Common, scope: SimulationCheck['scope'], txB
     const minSlot = Math.max(0, ...input.read.accounts.map(a => a.slot), ...baseline.read.accounts.map(a => a.slot));
     if (result.slot < minSlot || result.accounts.some(a => a !== null && a.slot !== result.slot)) return failed('Simulation state predates verified reads');
     // The RPC contract cannot pin a bank for both calls. Discard comparisons if the live baseline moved.
-    const stable = await verified(rpc, addresses);
+    const stable = addresses.length ? await verified(rpc, addresses) : NOTHING_READ;
     if (baseline.accounts.some((a, i) => !sameState(a, stable.accounts[i]!))) return failed('Account state changed during simulation');
     const diffs = balanceDiffs(expected.targets, addresses, baseline.accounts, result.accounts);
     // Fee payer SOL includes an RPC fee whose value is absent from the frozen simulation contract.

@@ -68,6 +68,28 @@ const signCss = String.raw`
 .sg-skel--strip{height:calc(var(--layout-control-height) * 2)}
 .sg-error{display:flex;flex-direction:column;gap:var(--spacing-3);align-items:stretch}
 .sg-note{margin:0;color:var(--color-text-secondary)}
+.sg-acts{display:flex;flex-direction:column;gap:var(--spacing-2);padding-top:var(--spacing-3);border-top:var(--stroke-hairline) solid var(--color-line-subtle)}
+.sg-acts__head{margin:0;color:var(--color-text-secondary)}
+.sg-acts__list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--spacing-3)}
+.sg-act{display:flex;flex-direction:column;gap:var(--spacing-1);min-width:0}
+.sg-acts__list .sg-act+.sg-act{padding-top:var(--spacing-3);border-top:var(--stroke-hairline) dashed var(--color-line-subtle)}
+.sg-act__title{overflow-wrap:anywhere}
+.sg-act__lines{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--spacing-1);color:var(--color-text-secondary);overflow-wrap:anywhere}
+.sg-raw{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--spacing-2) var(--spacing-3);margin:0;padding:var(--spacing-3);border-radius:var(--radius-sm);background:var(--color-surface-sunken);min-width:0}
+.sg-raw dt{color:var(--color-text-muted)}
+.sg-raw dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.sg-raw ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--spacing-1)}
+.sg-raw li{display:flex;align-items:center;flex-wrap:wrap;gap:var(--spacing-1) var(--spacing-2);min-width:0}
+.sg-raw li>span:first-child{color:var(--color-text-muted)}
+.sg-raw__data{margin:0;max-height:calc(var(--layout-control-height) * 4);overflow:auto;overflow-wrap:anywhere;word-break:break-all;user-select:all}
+.sg-warns{display:flex;flex-direction:column;gap:var(--spacing-2)}
+.sg-warn{display:flex;gap:var(--spacing-3);align-items:flex-start;padding:var(--spacing-3);border-radius:var(--radius-sm);background:var(--color-surface-sunken);min-width:0}
+.sg-warn--danger{background:var(--color-verdict-stop-wash)}
+.sg-warn--danger .sg-glyph{color:var(--color-verdict-stop)}
+.sg-warn--warn .sg-glyph{color:var(--color-verdict-review)}
+.sg-warn__text{display:flex;flex-direction:column;gap:var(--spacing-1);min-width:0}
+.sg-warn__ev{display:grid;grid-template-columns:auto 1fr;gap:var(--spacing-1) var(--spacing-3);margin:0;color:var(--color-text-secondary)}
+.sg-warn__ev dd{margin:0;overflow-wrap:anywhere}
 `;
 
 export function SignStyles() {

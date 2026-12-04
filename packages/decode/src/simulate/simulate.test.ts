@@ -245,3 +245,22 @@ test('SPL and Token-2022 raw balances are exact; a different mint or malformed t
   }
   assert.equal(balance(null, { account, asset: usdc }), 0n);
 });
+
+// Signing-path review QA-03a: a proposal with no balance to check must not ask for a verified read of nothing.
+test('a memo-only proposal simulates without an empty verified read, as vault and as the real execute', async () => {
+  const svm = makeSvm(), squad = setupMultisig(svm);
+  const memo = new TransactionInstruction({ programId: new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'), data: Buffer.from('payroll'),
+    keys: [{ pubkey: squad.vaultPda, isSigner: true, isWritable: false }] });
+  const transaction = createVaultTransaction(svm, squad, [memo]);
+  const action: DecodedAction = { kind: 'memo', detail: 'payroll' };
+  const rpc = localRpc(svm);
+  const input = { vault: squad.vaultPda.toBase58(), feePayer: squad.member.publicKey.toBase58(),
+    message: stored(svm, transaction.transactionPda), actions: [action], read: readEvidence([transaction.transactionPda.toBase58()], Number(svm.getClock().slot)) };
+  const inner = await simulateInnerAsVault(rpc, input);
+  assert.equal(inner.verdict, 'confirmed', inner.error);
+  assert.deepEqual(inner.diffs, []);
+  requireSuccess(propose(svm, squad)); requireSuccess(approve(svm, squad));
+  const executed = await simulateExecute(rpc, { actions: input.actions, transaction: await preparedExecute(svm, squad),
+    read: readEvidence([transaction.transactionPda.toBase58(), transaction.proposalPda.toBase58()], Number(svm.getClock().slot)) });
+  assert.equal(executed.verdict, 'confirmed', executed.error);
+});

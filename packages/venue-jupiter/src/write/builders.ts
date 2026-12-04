@@ -2,7 +2,7 @@ import type { BuildEnv, InnerPlan, PerpsVenue } from '@opensquadron/contracts';
 import { BuildEnvSchema, PerpPositionSchema, PerpQuoteSchema } from '@opensquadron/contracts';
 import { custodyMetadata, positionState, verifiedAccounts } from './accounts.ts';
 import { decode } from './decode.ts';
-import { CUSTODIES, DECREASE, INCREASE, USDC, USDC_CUSTODY, atoms, bps, counter, decimal, positionAddress, requestIx, u64 } from './wire.ts';
+import { CUSTODIES, CUSTODY_MINTS, DECREASE, INCREASE, USDC, USDC_CUSTODY, atoms, bps, counter, decimal, positionAddress, requestIx, u64 } from './wire.ts';
 import { Buffer } from './bytes.ts';
 
 function env(e: BuildEnv): bigint {
@@ -34,6 +34,7 @@ export const buildOpen: PerpsVenue['buildOpen'] = async (c, q, e) => {
     const [account] = await verifiedAccounts(c, [custody]);
     if (!account) throw new Error('Missing collateral custody');
     const meta = custodyMetadata(account);
+    if (meta.mint !== CUSTODY_MINTS[q.request.symbol]) throw new Error('Collateral custody mint differs from the pinned mint');
     if (meta.decimals !== (q.request.symbol === 'SOL' ? 9 : 8)) throw new Error('Unsupported collateral precision');
     mint = meta.mint;
     // Adapter conversion from USD6 to native collateral atoms, explicitly rounded down.
@@ -60,6 +61,7 @@ export const buildClose: PerpsVenue['buildClose'] = async (c, p, fraction, maxSl
   const [positionAccount, custodyAccount] = await verifiedAccounts(c, [p.account, collateral]);
   if (!positionAccount || !custodyAccount) throw new Error('Missing position or collateral custody');
   const state = positionState(positionAccount), meta = custodyMetadata(custodyAccount);
+  if (meta.mint !== (p.side === 'short' ? USDC : CUSTODY_MINTS[p.symbol as keyof typeof CUSTODIES])) throw new Error('Collateral custody mint differs from the pinned mint');
   if (state.owner !== e.vault || state.side !== p.side) throw new Error('Position identity mismatch');
   const entire = numerator === denominator;
   // Partial size is rounded down at the on-chain USD6 boundary. Full closes use entirePosition.

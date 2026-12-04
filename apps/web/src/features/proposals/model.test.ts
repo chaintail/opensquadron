@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData, FIXTURE_OBSERVED_AT } from "../../data/fixture/index.ts";
-import { dockState, inTab, isFlagged, kindWord, needsYou, simView, stripAge, stripState, TABS } from "./model.ts";
+import { encodeVaultMessage } from "@opensquadron/txcheck";
+import { context, LIVE_INDEX, LIVE_MULTISIG, testSource } from "../../data/live/testsupport/source.ts";
+import { dockState, inTab, isFlagged, kindWord, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
 import type { Tab, Viewer } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -68,4 +70,33 @@ test("ages read as now, minutes, then a date", () => {
   assert.equal(stripAge(NOW - 5_000, NOW), "now");
   assert.equal(stripAge(NOW - 20 * 60_000, NOW), "20\u00a0min", "number and unit stay on one line");
   assert.match(stripAge(NOW - 3 * 86_400_000, NOW), /^\d{1,2}\s[A-Z][a-z]{2}$/);
+});
+
+test("Raw shows the stored message the read path carries, lookup-table accounts by table and entry (QA-03a MEDIUM-1)", async () => {
+  const source = testSource();
+  const live = await source.provider.read("useProposal", { multisig: LIVE_MULTISIG, index: LIVE_INDEX }, context());
+  const fromRead = rawInstructions(live.innerMessageB64);
+  assert.ok(fromRead, "the live stored message decodes");
+  assert.equal(fromRead.length, live.actions.length);
+
+  const vault = "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4";
+  const system = "11111111111111111111111111111111";
+  const table = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
+  const bytes = encodeVaultMessage({
+    numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 0,
+    accountKeys: [vault, system],
+    instructions: [{ programIdIndex: 1, accountIndexes: [0, 2, 3], data: Uint8Array.from([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]) }],
+    addressTableLookups: [{ accountKey: table, writableIndexes: [4], readonlyIndexes: [7] }],
+  });
+  const raw = rawInstructions(Buffer.from(bytes).toString("base64"));
+  assert.deepEqual(raw, [{
+    programId: { pubkey: system, isSigner: false, isWritable: false },
+    keys: [
+      { pubkey: vault, isSigner: true, isWritable: true },
+      { table, entry: 4, isSigner: false, isWritable: true },
+      { table, entry: 7, isSigner: false, isWritable: false },
+    ],
+    dataHex: "020000000100000000000000",
+  }]);
+  assert.equal(rawInstructions("AAAA"), null);
 });

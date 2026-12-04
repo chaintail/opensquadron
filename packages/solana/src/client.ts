@@ -3,6 +3,8 @@ import type {
   SendOptions, Sig, SignatureStatus, SimulateOptions, SimulationResult, U64, VerifiedRead,
 } from '@opensquadron/contracts';
 import { account, address, balanceDiffs, bytes, context, decodeLookupTable, hash, mintDecimals, sameAccount, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, tokenBalance } from './accounts.ts';
+import { CLOCK_SYSVAR, clockAgreement, MAX_SLOT_GAP } from './clock.ts';
+import type { ClockRead } from './clock.ts';
 import { EndpointUnavailableError, Transport } from './transport.ts';
 import { verificationEndpoint } from './domains.ts';
 import { array, base64, errorJson, natural, object, ProtocolError, string, u64 } from './wire.ts';
@@ -58,14 +60,17 @@ export class SolanaRpc implements Rpc {
   async getAccounts(keys: Address[], o: ReadOptions = {}): Promise<(AccountInfo | null)[]> {
     return (await this.#accounts(keys, o)).accounts;
   }
-  async readVerified(keys: Address[], o: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
-    keys = [...keys];
+  #signingConfig(keys: Address[], o: ReadOptions): ReadOptions & { commitment: Commitment } {
     if (!keys.length) throw new Error('Verification requires accounts');
     if (keys.length > 100) throw new Error('Verification supports at most 100 accounts per snapshot');
     const config = { ...o, commitment: commitment(o.commitment ?? this.#commitment) };
     options(config, this.#commitment);
     keys.forEach(address);
     if (config.commitment === 'processed') throw new Error('Signing commitment must be confirmed or finalized');
+    return config;
+  }
+  /** Reads `keys` once from each leg of the first readable independent pair. Neither leg can switch afterwards. */
+  async #pair(keys: Address[], config: ReadOptions) {
     const candidates = this.#transport.endpoints.map(verificationEndpoint);
     if (new Set(candidates.map(c => c.domain)).size < 2) throw new Error('Verification requires two independent RPC domains');
     // Find a readable primary before selecting a pair. Once the second leg is
@@ -80,30 +85,51 @@ export class SolanaRpc implements Rpc {
         if (error instanceof EndpointUnavailableError) continue;
         throw error;
       }
-      let b = await this.#accounts(keys, config, second.endpoint);
-      let match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
-      if (!match) {
-        const aligned = { ...config, minContextSlot: Math.max(...a.slots, ...b.slots) };
-        [a, b] = await Promise.all([
-          this.#accounts(keys, aligned, first.endpoint), this.#accounts(keys, aligned, second.endpoint),
-        ]);
-        match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
-      }
-      if (a.slots.some((slot, j) => Math.abs(slot - b.slots[j]!) > 150)) throw new Error('Verification slot gap exceeds 150');
-      const read: VerifiedRead = {
-        match, endpoints: [first.endpoint, second.endpoint],
-        accounts: await Promise.all(a.accounts.map(async (item, j) => {
-          const data = item ? bytes(item.dataB64) : new Uint8Array();
-          const tagged = new Uint8Array(data.length + 1);
-          tagged[0] = item ? 1 : 0;
-          tagged.set(data, 1);
-          return { address: keys[j]!, dataHash: await hash(tagged), slot: a.slots[j]! };
-        })),
-      };
-      // A mismatch supplies evidence, but no account payload for a caller to accidentally use.
-      return { accounts: match ? a.accounts : [], read };
+      const b = await this.#accounts(keys, config, second.endpoint);
+      return { first: first.endpoint, second: second.endpoint, a, b };
     }
     throw new EndpointUnavailableError('RPC endpoints unavailable');
+  }
+  async readVerified(keys: Address[], o: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
+    keys = [...keys];
+    const config = this.#signingConfig(keys, o);
+    const pair = await this.#pair(keys, config), { first, second } = pair;
+    let { a, b } = pair;
+    let match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
+    if (!match) {
+      const aligned = { ...config, minContextSlot: Math.max(...a.slots, ...b.slots) };
+      [a, b] = await Promise.all([
+        this.#accounts(keys, aligned, first), this.#accounts(keys, aligned, second),
+      ]);
+      match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
+    }
+    if (a.slots.some((slot, j) => Math.abs(slot - b.slots[j]!) > MAX_SLOT_GAP)) throw new Error('Verification slot gap exceeds 150');
+    const read: VerifiedRead = {
+      match, endpoints: [first, second],
+      accounts: await Promise.all(a.accounts.map(async (item, j) => {
+        const data = item ? bytes(item.dataB64) : new Uint8Array();
+        const tagged = new Uint8Array(data.length + 1);
+        tagged[0] = item ? 1 : 0;
+        tagged.set(data, 1);
+        return { address: keys[j]!, dataHash: await hash(tagged), slot: a.slots[j]! };
+      })),
+    };
+    // A mismatch supplies evidence, but no account payload for a caller to accidentally use.
+    return { accounts: match ? a.accounts : [], read };
+  }
+  /**
+   * The Clock sysvar from both legs of the signing pair. Clock bytes change every slot, so two honest
+   * endpoints never agree byte for byte; `clockAgreement` is the written rule that replaces the byte
+   * comparison for this one account, and the earlier of the two clocks is returned.
+   */
+  async readClock(o: ReadOptions = {}): Promise<ClockRead> {
+    const keys = [CLOCK_SYSVAR];
+    const config = this.#signingConfig(keys, o);
+    const { first, second, a, b } = await this.#pair(keys, config);
+    const slots: [number, number] = [a.slots[0]!, b.slots[0]!];
+    if (Math.abs(slots[0] - slots[1]) > MAX_SLOT_GAP) throw new Error('Verification slot gap exceeds 150');
+    const clock = clockAgreement(a.accounts[0] ?? null, b.accounts[0] ?? null);
+    return { clock, read: { match: clock !== null, endpoints: [first, second], slots } };
   }
   async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[], o: ReadOptions = {}): Promise<AccountInfo[]> {
     address(programId);

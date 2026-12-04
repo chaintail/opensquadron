@@ -4,7 +4,7 @@
  * device's two-endpoint read names the vault; the payload hash covers the exact bytes the sheet
  * decoded and rendered.
  */
-import type { Address, PreparedTx, SignIntent, U64 } from "@opensquadron/contracts";
+import type { Address, PreparedTx, Rpc, Sig, SignatureStatus, SignIntent, U64 } from "@opensquadron/contracts";
 import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { TxRefusal } from "@opensquadron/txcheck";
 import type { SheetAction } from "./engine.ts";
@@ -70,4 +70,33 @@ export function payerSigned(signed: Uint8Array): boolean {
   while ((signed[i] ?? 0) & 0x80) i++;
   const first = signed.subarray(i + 1, i + 65);
   return first.length === 64 && first.some((x) => x !== 0);
+}
+
+/** An `Rpc` that can wait for a signature until its blockhash expires (`SolanaRpc.confirm`). */
+export type ConfirmingRpc = Rpc & {
+  confirm(signature: Sig, o?: { lastValidBlockHeight?: number }): Promise<SignatureStatus>;
+};
+
+function canConfirm(rpc: Rpc): rpc is ConfirmingRpc {
+  return typeof (rpc as Partial<ConfirmingRpc>).confirm === "function";
+}
+
+/**
+ * Waits for a sent transaction. With a client that can confirm, it waits until the blockhash
+ * expires and checks history on the same endpoint before calling it expired; otherwise it reads
+ * statuses `polls` times. A failed transaction throws. Never rebroadcasts.
+ */
+export async function confirmSent(rpc: Rpc, signature: Sig, lastValidBlockHeight: number, poll: { ms: number; polls: number }): Promise<SignatureStatus> {
+  if (canConfirm(rpc)) {
+    const status = await rpc.confirm(signature, { lastValidBlockHeight });
+    if (status.err) throw new Error(`The transaction failed: ${status.err}`);
+    return status;
+  }
+  for (let i = 0; i < poll.polls; i++) {
+    const [status] = await rpc.getSignatureStatuses([signature]);
+    if (status?.err) throw new Error(`The transaction failed: ${status.err}`);
+    if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")) return status;
+    await new Promise((r) => setTimeout(r, poll.ms));
+  }
+  throw new Error("The transaction was not confirmed in time");
 }

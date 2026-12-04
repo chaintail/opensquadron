@@ -15,11 +15,14 @@ import { chromium } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
 import type { StateName } from "./states.ts";
+import { injectWallet } from "../../hedge/e2e/wallet.ts";
 
 const WEB = fileURLToPath(new URL("../../../../", import.meta.url));
 const VITE = fileURLToPath(new URL("../../../../../../node_modules/vite/bin/vite.js", import.meta.url));
 const PORT = 4331;
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
+/** A member of the local data set's squadron that can propose and vote. */
+const MEMBER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -44,10 +47,11 @@ async function serve(): Promise<() => void> {
   throw new Error("vite did not start");
 }
 
-async function open(browser: Browser, state: StateName, width: number, height: number, opts: { scale?: number; ageMs?: number } = {}): Promise<Page> {
+async function open(browser: Browser, state: StateName, width: number, height: number, opts: { scale?: number; ageMs?: number; close?: string; wallet?: string } = {}): Promise<Page> {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+  if (opts.wallet) await injectWallet(page, opts.wallet);
   await page.clock.setFixedTime(new Date(FIXTURE_OBSERVED_AT + (opts.ageMs ?? 4000)));
-  await page.goto(`http://localhost:${PORT}/src/features/positions/check/index.html?state=${state}`);
+  await page.goto(`http://localhost:${PORT}/src/features/positions/check/index.html?state=${state}${opts.close ? `&close=${opts.close}` : ""}`);
   await page.getByTestId("s19").waitFor();
   if (opts.scale) await page.addStyleTag({ content: `html{zoom:${opts.scale}}` });
   if (state !== "loading") await page.waitForFunction(() => !document.querySelector('[data-testid="s19"][aria-busy="true"]'));
@@ -135,6 +139,34 @@ try {
     await closeBuilds(page, w === 1280);
     await shot(page, `S19-${w}-day-close.png`);
     await page.close();
+  }
+
+  // ---- a close that stops after the hold: the reason stands where the hold was ----
+  for (const [w, h] of [[1280, 800], [390, 844]] as const) {
+    for (const stopKind of ["refused", "endpoints", "error"] as const) {
+      const page = await open(browser, "default", w, h, { close: stopKind, wallet: MEMBER });
+      const row = page.locator('[data-testid^="s19-row-"]').filter({ has: page.locator('button[data-testid^="s19-close-"]') }).first();
+      const account = (await row.getAttribute("data-testid"))!.slice("s19-row-".length);
+      await page.getByTestId(`s19-close-${account}`).click();
+      const sheet = page.getByTestId("s19-close-sheet");
+      const hold = sheet.getByTestId("s19-close-hold");
+      await hold.waitFor({ timeout: 10000 });
+      await page.waitForTimeout(600);
+      await hold.hover();
+      await page.mouse.down();
+      await page.clock.runFor(1500);
+      await page.mouse.up();
+      const note = sheet.getByTestId("s19-close-failure");
+      await note.waitFor({ timeout: 10000 });
+      const text = (await note.textContent()) ?? "";
+      const holds = await sheet.getByTestId("s19-close-hold").count();
+      if (stopKind === "refused") check(`${w} a refused close says why and offers nothing to sign`, text.includes("different transaction index") && text.includes("Nothing to sign.") && holds === 0, text);
+      if (stopKind === "endpoints") check(`${w} endpoints that disagree stop the close`, text.includes("Endpoints disagree. Nothing to sign.") && holds === 0, text);
+      if (stopKind === "error") check(`${w} a failed close says what failed and keeps the hold`, text.includes("cannot sign") && holds === 1, text);
+      check(`${w} ${stopKind} no sideways scroll`, (await overflowX(page)) <= 0);
+      await shot(page, `S19-${w}-day-close-${stopKind}.png`);
+      await page.close();
+    }
   }
 
   // ---- states at 390 ----

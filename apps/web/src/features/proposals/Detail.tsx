@@ -3,9 +3,9 @@
  * the detail panels found by folder, the instructions, the signers, where it was read, the dock.
  */
 import { useMemo, useState } from "react";
-import type { DecodedAction, Ix, ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import type { DecodedAction, ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { DETAIL_PANEL_ORDER } from "@opensquadron/contracts";
-import { describe, decompileStoredMessage } from "@opensquadron/decode";
+import { describe } from "@opensquadron/decode";
 import { CountdownChip, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
 import { DetailPanels, explorerUrl, navigate, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
@@ -13,34 +13,13 @@ import { Dock } from "./Dock.tsx";
 import { useNow } from "./hooks.ts";
 import {
   amountLine, approvalRows, changeRows, createdAt, evidenceLabel, formationInput, initials, kindWord, memberOf, needsYou,
-  perpActions, proposalsHref, simView, statusView, timeLockLine,
+  perpActions, proposalsHref, rawInstructions, simView, statusView, timeLockLine,
 } from "./model.ts";
-import type { Tab, Viewer } from "./model.ts";
+import type { RawInstruction, RawKey, Tab, Viewer } from "./model.ts";
 import { keepNames, proposalTitle } from "./Strip.tsx";
 import { FLAG_TITLES, W } from "./words.ts";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Raw instructions from the stored message when the read carries it. */
-function rawInstructions(p: ProposalView): Ix[] | null {
-  if (!p.innerMessageB64) return null;
-  try {
-    return decompileStoredMessage(base64ToBytes(p.innerMessageB64));
-  } catch {
-    return null;
-  }
-}
 
 function hostOf(url: string): string {
   try {
@@ -180,20 +159,24 @@ function ActionLines({ a }: { a: DecodedAction }) {
   );
 }
 
-function RawIx({ ix }: { ix: { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; dataHex: string } }) {
+function RawAccount({ k }: { k: RawKey }) {
+  return "pubkey" in k ? <KeyText value={k.pubkey} /> : <span>{W.tableEntry(shortKey(k.table), k.entry)}</span>;
+}
+
+function RawIx({ ix }: { ix: RawInstruction }) {
   return (
     <dl className="pd-raw os-t-mono-small">
       <dt>{W.program}</dt>
       <dd>
-        <KeyText value={ix.programId} full />
+        {"pubkey" in ix.programId ? <KeyText value={ix.programId.pubkey} full /> : <RawAccount k={ix.programId} />}
       </dd>
       <dt>{W.accounts}</dt>
       <dd>
         <ol>
           {ix.keys.map((k, i) => (
-            <li key={`${k.pubkey}-${i}`}>
+            <li key={`${"pubkey" in k ? k.pubkey : `${k.table}-${k.entry}`}-${i}`}>
               <span>{i}</span>
-              <KeyText value={k.pubkey} />
+              <RawAccount k={k} />
               {k.isSigner ? <span>{W.signer}</span> : null}
               {k.isWritable ? <span>{W.writable}</span> : null}
             </li>
@@ -210,7 +193,7 @@ function RawIx({ ix }: { ix: { programId: string; keys: { pubkey: string; isSign
 
 function Instructions({ p }: { p: ProposalView }) {
   const [raw, setRaw] = useState(false);
-  const message = useMemo(() => rawInstructions(p), [p]);
+  const message = useMemo(() => rawInstructions(p.innerMessageB64), [p.innerMessageB64]);
   const toggle = (
     <span className="pp-seg" role="group" aria-label={W.secInstructions} data-testid="s10-raw-toggle">
       <button type="button" className="os-t-label" aria-pressed={!raw} onClick={() => setRaw(false)}>{W.decoded}</button>
@@ -227,10 +210,10 @@ function Instructions({ p }: { p: ProposalView }) {
                 <div className="pd-ix__top">
                   <span className="pd-ix__n os-t-mono-small">{i + 1}</span>
                   <span>
-                    <b className="os-t-label">{shortKey(ix.programId)}</b>
+                    <b className="os-t-label">{"pubkey" in ix.programId ? shortKey(ix.programId.pubkey) : W.tableEntry(shortKey(ix.programId.table), ix.programId.entry)}</b>
                   </span>
                 </div>
-                <RawIx ix={{ programId: ix.programId, keys: ix.keys, dataHex: bytesToHex(base64ToBytes(ix.dataB64)) }} />
+                <RawIx ix={ix} />
               </div>
             ))
           : p.actions.map((a, i) => (
@@ -241,7 +224,7 @@ function Instructions({ p }: { p: ProposalView }) {
                     <b className="os-t-label">{keepNames(describe(a).title)}</b>
                   </span>
                 </div>
-                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: a.programId, keys: a.accounts, dataHex: a.dataHex }} /> : null) : <ActionLines a={a} />}
+                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: { pubkey: a.programId, isSigner: false, isWritable: false }, keys: a.accounts, dataHex: a.dataHex }} /> : null) : <ActionLines a={a} />}
               </div>
             ))}
       </div>

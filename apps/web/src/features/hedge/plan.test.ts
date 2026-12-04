@@ -7,7 +7,7 @@ import { computePlan, liquidationOf, stepLeverage, LIMITS } from "./plan.ts";
 import { capText, carryText, feeText, statusWord, venueRows } from "./venues.ts";
 import { ledgerData, LEDGER } from "./ledger.ts";
 import { createFixtureChain, encodeMultisigAccount, fixtureQuote } from "./engine/fixture.ts";
-import { decodeVaultMessage, prepareHedgeProposal, submitHedgeProposal } from "./engine/build.ts";
+import { decodeVaultMessage, PrepareError, prepareHedgeProposal, submitHedgeProposal } from "./engine/build.ts";
 
 const data = ledgerData();
 const jupiter = data.markets.find((m) => m.venue === "jupiter")!;
@@ -18,6 +18,21 @@ function plan(ratioPct: number, movePct = -20, lev: string = LIMITS.leverageCap)
     ratioPct, leverage: lev, market: jupiter, carryModel: "borrow", movePct,
   });
 }
+
+test("a mark with 8 places gives a notional in the venue's 6-place USD unit", () => {
+  const fine = { ...jupiter, mark: { ...jupiter.mark, value: "136.12345678" } };
+  const p = computePlan({
+    heldSol: "1.52", price: "136.12345678", exposure: null, navUsd: "500",
+    ratioPct: 50, leverage: "3", market: fine, carryModel: "borrow", movePct: -20,
+  });
+  assert.equal(p.sizeSol, "0.76");
+  assert.equal(p.notionalUsd, divide(multiply("0.76", "136.12345678"), "1", { places: 6, rounding: "halfEven" }));
+  assert.equal(p.notionalUsd, "103.453827");
+  assert.equal(p.request?.notionalUsd, p.notionalUsd);
+  for (const figure of [p.request!.notionalUsd, p.request!.collateralUsd]) {
+    assert.ok((figure.split(".")[1] ?? "").length <= 6, figure);
+  }
+});
 
 test("ratio 50% sizes the ledger's short from risk's notional", () => {
   const p = plan(50);
@@ -107,4 +122,40 @@ test("the built proposal passes verifyPrepared and decodes to the planned perp.o
   const sent = await submitHedgeProposal({ rpc: chain, prepared, signTransaction: async (tx) => tx, pollMs: 0 });
   assert.ok(sent.signature.length > 40);
   assert.equal(chain.transactionIndex(), 3n);
+});
+
+test("an index that moves during the build is refused with its reason (QA-03a MEDIUM-3a)", async () => {
+  const p = plan(50);
+  const quote = fixtureQuote(p.request!, jupiter, 1796385600000);
+  const chain = createFixtureChain(data.snapshot);
+  const steer = globalThis as { __s20FixtureChain?: { raceIndex?: boolean } };
+  steer.__s20FixtureChain = { raceIndex: true };
+  try {
+    await assert.rejects(
+      prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key }),
+      (e: unknown) => e instanceof PrepareError && e.failure.kind === "refused" && e.failure.refusal.message.length > 0,
+    );
+  } finally {
+    delete steer.__s20FixtureChain;
+  }
+});
+
+test("a sent hedge waits through blockhash expiry with the client's confirm (QA-03a MEDIUM-3d)", async () => {
+  const p = plan(50);
+  const quote = fixtureQuote(p.request!, jupiter, 1796385600000);
+  const chain = createFixtureChain(data.snapshot);
+  const prepared = await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key });
+  const asked: { signature: string; lastValidBlockHeight?: number }[] = [];
+  const confirming = Object.assign(Object.create(chain) as typeof chain, {
+    confirm: async (signature: string, o?: { lastValidBlockHeight?: number }) => {
+      asked.push({ signature, ...o });
+      return { signature, slot: 1, confirmationStatus: "confirmed" as const, err: null };
+    },
+  });
+  const sent = await submitHedgeProposal({ rpc: confirming, prepared, signTransaction: async (tx) => tx, pollMs: 0 });
+  assert.deepEqual(asked, [{ signature: sent.signature, lastValidBlockHeight: prepared.prepared.lastValidBlockHeight }]);
+  const failing = Object.assign(Object.create(chain) as typeof chain, {
+    confirm: async () => { throw new Error("Transaction blockhash expired"); },
+  });
+  await assert.rejects(submitHedgeProposal({ rpc: failing, prepared, signTransaction: async (tx) => tx, pollMs: 0 }), /expired/);
 });

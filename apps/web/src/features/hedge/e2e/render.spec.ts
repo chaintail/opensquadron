@@ -103,6 +103,14 @@ test("creating and created", async ({ page }) => {
   await shot(page, `S20-${width(page)}-day-created.png`, false);
 });
 
+test("refused", async ({ page }) => {
+  await page.addInitScript(() => { (globalThis as { __s20FixtureChain?: unknown }).__s20FixtureChain = { raceIndex: true }; });
+  await open(page);
+  await page.getByTestId("s20-create").click();
+  await expect(page.getByTestId("s20-sign-refused")).toBeVisible();
+  await shot(page, `S20-${width(page)}-day-refused.png`, false);
+});
+
 test("dock", async ({ page }) => {
   test.skip(width(page) >= 900, "phones only");
   await open(page);

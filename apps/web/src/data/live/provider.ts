@@ -4,13 +4,13 @@ import {
   SettlementSchema, U64Schema, ValuedBalanceSchema,
 } from "@opensquadron/contracts";
 import type {
-  Address, DataHookName, DataHookParams, DataHookResult, Finding, PerpsVenue, ProposalView, Sig,
+  Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, PerpsVenue, ProposalView, Sig,
   SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
 import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
-import { healthFindings, loadProposals, loadSquadron, proposalPda } from "@opensquadron/squads";
+import { healthFindings, loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
-import { decodeInstructions, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
+import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
 import { abortable, LiveDataError, unavailable } from "./errors.ts";
 import { bytes, verifiedRpc } from "./verified.ts";
@@ -21,6 +21,7 @@ import type { LiveMarketOptions } from "./market.ts";
 import { portfolio } from "./portfolio.ts";
 import type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
 import { tokenMetadata } from "./metadata.ts";
+import { decodeWithVenues } from "./venueDecode.ts";
 
 export interface LiveProviderOptions extends LiveMarketOptions {
   /** Inject an RPC client, or supply two independent hosts to construct one per request. */
@@ -84,8 +85,19 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       return once(`snapshot:${multisig}`, () => loadSquadron(rpc, multisig, { vaultIndexes, agentKeys }));
     }
     async function decode(proposal: ProposalView): Promise<ProposalView> {
+      if (proposal.kind === "config") {
+        // The ConfigTransaction itself, read from both endpoints, worded against the squadron as it
+        // stands now (members, threshold and spending limits); the proposer's rights raise their flags.
+        const minContextSlot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
+        const address = transactionPda(proposal.multisig, proposal.index);
+        const [squadron, info] = await Promise.all([snapshot(proposal.multisig), rpc.getAccount(address, { minContextSlot })]);
+        if (!info) throw new LiveDataError("NOT_FOUND", `Config transaction not found: ${address}`);
+        const decoded = decodeConfigTransaction(info, squadron);
+        if (decoded.index !== proposal.index) throw new LiveDataError("INVALID_DATA", `Config transaction index mismatch: ${address}`);
+        return { ...proposal, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
+      }
       if (!proposal.innerMessageB64) {
-        // Config and batch decoders are separate tasks. Preserve evidence and visibly flag the gap.
+        // The batch decoder is a separate task. Preserve evidence and visibly flag the gap.
         return { ...proposal, flags: [...proposal.flags, { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory",
           evidence: { kind: proposal.kind, reason: "Transaction actions have not been decoded" } }] };
       }
@@ -103,14 +115,10 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         () => tokenMetadata(rpc, instructions, minContextSlot));
       const actions: ProposalView["actions"] = [];
       const flags: ProposalView["flags"] = [...proposal.flags];
+      const venues = options.venues.list().map(venue => (ix: Ix) => venue.decode(ix));
       for (const ix of instructions) {
-        let decoded = null;
-        for (const venue of options.venues.list()) { decoded = venue.decode(ix); if (decoded) break; }
-        if (decoded) actions.push(decoded);
-        else {
-          const result = decodeInstructions([ix], metadata);
-          actions.push(...result.actions); flags.push(...result.flags);
-        }
+        const result = decodeWithVenues(ix, venues, metadata);
+        actions.push(...result.actions); flags.push(...result.flags);
       }
       return { ...proposal, actions, flags };
     }

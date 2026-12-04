@@ -46,6 +46,47 @@ The frozen `VerifiedRead` records only the first endpoint's slot; both slots are
 checked internally. Recording the second slot requires the contract change
 listed in [CHANGE-REQUESTS.md](./CHANGE-REQUESTS.md).
 
+### Accounts that change every slot: the Clock rule
+
+The Clock sysvar (`SysvarC1ock11111111111111111111111111111111`) holds the slot
+and time of the bank that served the read, so two honest endpoints read at the
+same moment differ byte for byte. `readVerified` still compares it byte for byte
+and reports the mismatch. A signing decision that needs chain time uses
+`readClock` instead, which applies one written rule in `src/clock.ts`:
+
+1. Both legs of the same independent pair, at `confirmed` or `finalized`
+   commitment, with context slots at most 150 apart (as for every signing read).
+2. Each leg returns the 40-byte Clock account owned by
+   `Sysvar1111111111111111111111111111111111111`, not executable.
+3. The two Clock `slot` fields are at most 150 apart and the two
+   `unix_timestamp` fields at most 150 seconds apart.
+4. The result is the clock with the earlier timestamp. A "time has passed"
+   decision taken on it holds on both endpoints; a leg ahead of the other can
+   delay that decision but never advance it.
+
+Any reading outside the rule returns `match: false` and no clock. The rule
+covers the Clock sysvar only. Another account that differs between honest
+endpoints needs its own written rule and tests; there is no list of accounts
+exempt from comparison.
+
+### Lookup tables for signing
+
+`signingLookupTable(account, address)` accepts a table read by `readVerified`
+only when it is the account for that address, is owned by the Address Lookup
+Table program, is not executable, has the 56-byte header with an authority tag
+of 0 or 1 followed by whole addresses, and is active. `decodeLookupTable` keeps
+the owner and layout checks for the read path, where deactivated tables are
+still shown.
+
+### Endpoint pairs
+
+`checkEndpointPair(first, second)` is the offline form of the pair check
+`readVerified` makes before any request: each URL parses, is HTTPS unless
+loopback, sits under a registrable domain, and the two registrable domains
+differ. It returns `{ ok: true, domains }` or `{ ok: false, problem }` with
+`invalid`, `insecure` or `sameDomain`, so settings can refuse a pair the signing
+read would refuse.
+
 Ordinary reads retry network errors, HTTP 408/429/5xx and transient node errors,
 then try the next provider. Malformed JSON or invalid batch IDs move directly to
 the next provider without retrying the malformed provider. Pinned calls reject

@@ -67,6 +67,8 @@ export function localRpc(svm: Svm): Rpc & { beforeSimulation?: () => void; simul
     getAccount: unavailable, getAccounts: unavailable, getProgramAccounts: unavailable,
     send: unavailable, getSignatureStatuses: unavailable,
     readVerified: async addresses => {
+      // Like packages/solana, a verified read of no accounts is refused rather than vacuously matched.
+      if (addresses.length === 0) throw new Error('Verification requires accounts');
       // Two deterministic local readers are the offline stand-in for independent RPCs.
       const first = addresses.map(account), second = addresses.map(account);
       assert.deepEqual(first, second);

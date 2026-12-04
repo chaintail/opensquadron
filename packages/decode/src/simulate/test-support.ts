@@ -28,6 +28,8 @@ export function localRpc(svm: Svm): Rpc {
     getAccount: async address => account(address),
     getAccounts: async addresses => addresses.map(account),
     readVerified: async addresses => {
+      // As packages/solana does, a verified read of no accounts is refused rather than vacuously matched.
+      if (addresses.length === 0) throw new Error('Verification requires accounts');
       const values = addresses.map(account), read = readEvidence(addresses, Number(svm.getClock().slot));
       read.accounts.forEach((r, i) => { r.dataHash = createHash('sha256').update(Buffer.from(values[i]?.dataB64 ?? '', 'base64')).digest('hex'); });
       return { accounts: values, read };

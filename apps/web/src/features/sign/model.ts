@@ -4,7 +4,8 @@
  */
 import type { Address, DecodedAction, ProposalView, RiskFlag } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
-import { NBSP, tokenAmount, usd } from "@opensquadron/ui-web";
+import { decimalParts, MINUS, NBSP, tokenPlaces } from "@opensquadron/ui-web";
+import { assetLabel } from "../../app/address.ts";
 import type { HoldVerb } from "@opensquadron/ui-web";
 import type { SheetAction, SigningRead } from "./engine.ts";
 
@@ -132,40 +133,72 @@ export function approveRunsNow(read: Pick<SigningRead, "timeLockSec" | "approved
   return read.timeLockSec === 0 && read.executors.includes(key) && !read.approved.includes(key) && read.approved.length + 1 >= read.threshold;
 }
 
-const SETUP_KINDS = new Set<DecodedAction["kind"]>(["compute.budget", "token.account.create", "account.create", "memo", "perp.account"]);
+// Set-up work a proposal does around its main action. A System account create is not set-up: it
+// can move any amount of SOL out of the vault, so it is never passed over.
+const SETUP_KINDS = new Set<DecodedAction["kind"]>(["compute.budget", "token.account.create", "memo", "perp.account"]);
+// Kinds that do nothing a signer weighs on their own; every other action counts as "more".
+const QUIET_KINDS = new Set<DecodedAction["kind"]>(["compute.budget", "memo"]);
 
 /** The action a proposal is about: the first one that is not set-up work. */
 export function mainAction(actions: readonly DecodedAction[]): DecodedAction | undefined {
   return actions.find((a) => !SETUP_KINDS.has(a.kind)) ?? actions[0];
 }
 
-/** The summary line: the main action's title from the wording table. */
+/** The summary line: the main action's title from the wording table, and how many more actions follow. */
 export function summaryOf(actions: readonly DecodedAction[]): string {
   const a = mainAction(actions);
-  return a ? describe(a).title : "No actions";
+  if (!a) return "No actions";
+  const more = actions.filter((x) => x !== a && !QUIET_KINDS.has(x.kind)).length;
+  const title = describe(a).title;
+  return more === 0 ? title : `${title}, and ${more} more ${more === 1 ? "action" : "actions"}`;
 }
 
-/** "Amount": a figure with its unit on one line, or null when the action moves no amount. */
+/**
+ * A decimal with every digit it has, and at least the places the unit is shown with: what is
+ * shown is exactly what is signed, never rounded. "1.00009 SOL", "100.009999 EPjF…Dt1v".
+ */
+export function exactFigure(value: string, places: number): string {
+  const digits = value.split(".")[1]?.length ?? 0;
+  const parts = decimalParts(value, Math.max(places, digits), "towardZero");
+  const sign = parts.negative && !parts.zero ? MINUS : "";
+  return `${sign}${parts.fraction ? `${parts.whole}.${parts.fraction}` : parts.whole}`;
+}
+
+function exactToken(value: string, asset: { mint: string; symbol?: string | undefined; decimals?: number | undefined }): string {
+  const unit = assetLabel(asset);
+  return `${exactFigure(value, tokenPlaces(unit, asset.decimals ?? 6))}${NBSP}${unit}`;
+}
+
+/** "Amount": the exact figure with its unit on one line, or null when the action moves no amount. */
 export function amountOf(actions: readonly DecodedAction[]): string | null {
   const a = mainAction(actions);
   if (!a) return null;
   switch (a.kind) {
     case "transfer":
-      return tokenAmount(a.amount, a.asset.symbol ?? "", a.asset.decimals ?? 6, "towardZero");
+      return exactToken(a.amount, a.asset);
     case "swap":
-      return tokenAmount(a.sellAmount, a.sell.symbol ?? "", a.sell.decimals ?? 6, "towardZero");
+      return exactToken(a.sellAmount, a.sell);
     case "perp.open":
     case "perp.close": {
       const base = a.market.replace(/-PERP$/, "");
-      if (a.sizeBase !== undefined) return `${tokenAmount(a.sizeBase, base, 9, "towardZero")}${NBSP}${a.side}`;
-      if (a.sizeUsd !== undefined) return `${usd(a.sizeUsd, "towardZero")}${NBSP}${a.side}`;
+      if (a.sizeBase !== undefined) return `${exactFigure(a.sizeBase, tokenPlaces(base, 9))}${NBSP}${base}${NBSP}${a.side}`;
+      if (a.sizeUsd !== undefined) return `$${exactFigure(a.sizeUsd, 2)}${NBSP}${a.side}`;
       return null;
     }
     case "perp.collateral":
-      return tokenAmount(a.amount, a.asset.symbol ?? "", a.asset.decimals ?? 6, "towardZero");
+      return exactToken(a.amount, a.asset);
     default:
       return null;
   }
+}
+
+/** True when two reads show the same thing: the same bytes, decode, warnings and state. */
+export function sameShown(a: SigningRead, b: SigningRead): boolean {
+  const same = (x: Uint8Array, y: Uint8Array) => x.length === y.length && x.every((v, i) => v === y[i]);
+  return same(a.payload, b.payload) && same(a.transactionAccount, b.transactionAccount) &&
+    a.multisig === b.multisig && a.index === b.index && a.txKind === b.txKind && a.vaultIndex === b.vaultIndex &&
+    a.status === b.status && a.stale === b.stale && a.threshold === b.threshold && a.timeLockSec === b.timeLockSec &&
+    JSON.stringify(a.actions) === JSON.stringify(b.actions) && JSON.stringify(a.flags) === JSON.stringify(b.flags);
 }
 
 /** The proposal needs "I read the warning above" before an approval or an execute. */

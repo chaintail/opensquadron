@@ -124,6 +124,8 @@ export const hedgeCss = String.raw`
   box-sizing:border-box;border-radius:${v("radius.sm")};background:${v("color.surface.sunken")};color:${v("color.text.secondary")};text-align:center}
 .s20-err{display:flex;align-items:center;gap:${v("space.3")};flex-wrap:wrap;color:${v("color.verdict.stop")}}
 .s20-err .os-glyph{width:${v("space.4")};height:${v("space.4")}}
+.s20-err__text{display:flex;flex-direction:column;gap:${v("space.1")};flex:1;min-width:0;overflow-wrap:anywhere}
+.s20-err__text .os-t-caption{color:${v("color.text.secondary")}}
 
 /* scenarios */
 .s20-scs{display:grid;grid-template-columns:repeat(11,minmax(calc(${v("space.7")} + ${v("space.4")} + ${v("space.1")}),1fr));overflow-x:auto;scrollbar-width:thin;

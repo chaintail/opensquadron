@@ -4,12 +4,16 @@
  * Two endpoints serve two jobs.
  * - Signing path: every account a person signs against is read from both endpoints of the pair and
  *   compared byte for byte. The hosted default pair is the public Solana endpoint and the server's
- *   `/v1/rpc` proxy. A user-set RPC replaces the public endpoint. The two must be different hosts.
+ *   `/v1/rpc` proxy. A user-set RPC replaces the public endpoint. The two must pass the check the
+ *   signing read applies (`checkEndpointPair` in `@opensquadron/solana`): HTTPS unless on this
+ *   machine, and two different registrable domains, so two subdomains or two ports of one operator
+ *   are refused here rather than at signing time.
  * - Read path: valuations and lists read through one endpoint: the user's RPC when set, otherwise
  *   the server proxy, otherwise the public endpoint. A multisig keeps working with only an RPC URL.
  *
  * Pure; storage is passed in. Tested under `node --test`.
  */
+import { checkEndpointPair } from "@opensquadron/solana";
 
 export type Network = "mainnet-beta" | "devnet";
 export type Explorer = "solscan" | "solana-explorer" | "solanafm";
@@ -100,14 +104,18 @@ export function readEndpoint(s: Settings): string {
 
 export type PairResult =
   | { ok: true; pair: readonly [string, string] }
-  | { ok: false; problem: "secondMissing" | "sameHost"; pair: readonly [string, string | null] };
+  | { ok: false; problem: "secondMissing" | "sameHost" | "invalid"; pair: readonly [string, string | null] };
 
-/** The two endpoints the signing path compares. */
+/**
+ * The two endpoints the signing path compares, accepted only when the signing read would accept
+ * them. "sameHost" means one registrable domain: one operator, whatever the subdomain or port.
+ */
 export function endpointPair(s: Settings): PairResult {
   const a = primaryEndpoint(s);
   const b = secondaryEndpoint(s);
   if (b === null) return { ok: false, problem: "secondMissing", pair: [a, null] };
-  if (new URL(a).host === new URL(b).host) return { ok: false, problem: "sameHost", pair: [a, b] };
+  const check = checkEndpointPair(a, b);
+  if (!check.ok) return { ok: false, problem: check.problem === "sameDomain" ? "sameHost" : "invalid", pair: [a, b] };
   return { ok: true, pair: [a, b] };
 }
 
@@ -148,9 +156,9 @@ export function applyPatch(current: Settings, patch: SettingsPatch): { ok: true;
     }
   }
   const pair = endpointPair(next);
-  if (!pair.ok && pair.problem === "sameHost") {
+  if (!pair.ok && (pair.problem === "sameHost" || pair.problem === "invalid")) {
     const field = patch.rpcSecondary !== undefined ? "rpcSecondary" : "rpcPrimary";
-    return { ok: false, error: { field, problem: "sameHost" } };
+    return { ok: false, error: { field, problem: pair.problem } };
   }
   return { ok: true, settings: next };
 }

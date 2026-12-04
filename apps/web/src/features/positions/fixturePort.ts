@@ -8,9 +8,10 @@
  */
 import "./nodeGlobals.ts";
 import type { AccountInfo, Address, Ctx, PerpPosition, Rpc, SquadronSnapshot } from "@opensquadron/contracts";
+import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
 import { JUPITER_CUSTODIES, JUPITER_POOL, JUPITER_PROGRAM_ID, buildClose, decode } from "@opensquadron/venue-jupiter";
 import { PublicKey } from "@solana/web3.js";
-import { buildCloseDraft } from "./close.ts";
+import { buildCloseDraft, CloseError } from "./close.ts";
 import type { ClosePort, ClosePortDeps } from "./close.ts";
 
 /** Anchor account discriminators (first 8 bytes of sha256("account:<Name>")) of the pinned program. */
@@ -101,7 +102,11 @@ export function createClosePort(_deps: ClosePortDeps): ClosePort {
       return buildCloseDraft({ position, snapshot, ctx, venue: { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode } });
     },
     async submit() {
-      throw new Error("The local data set cannot sign");
+      // The browser check steers how the close stops, to render each stop the sheet can show.
+      const steer = (globalThis as { __s19Close?: string }).__s19Close;
+      if (steer === "endpoints") throw new CloseError({ kind: "endpoints" });
+      if (steer === "refused") throw new CloseError({ kind: "refused", message: TX_REFUSAL_MESSAGES.wrongTransactionIndex });
+      throw new CloseError({ kind: "error", message: "The local data set cannot sign." });
     },
   };
 }

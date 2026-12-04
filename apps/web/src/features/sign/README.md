@@ -30,6 +30,11 @@ The page's strip and actions use the `apps/web` data hooks. Development builds r
 follows it. Release builds run `live.ts` on the two endpoints from Settings. The local modules load
 only through `import.meta.env.DEV`.
 
+An instruction no decoder words, including a venue operation the venue leaves raw, carries
+`UNKNOWN_PROGRAM` and shows raw on the sheet: its program, every account with its signer and
+writable bits, and all its data. For an execute, every venue the actions belong to supplies its
+prelude, including the venue whose decoder claims the program of a raw action.
+
 ## Acceptance
 
 From `apps/web`:

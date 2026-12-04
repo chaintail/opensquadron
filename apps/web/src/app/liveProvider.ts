@@ -12,7 +12,9 @@ export function createStartupProvider(settings: Settings, watching: string | nul
     async read() {
       throw new Error(pair.problem === "secondMissing"
         ? "Set a second independent RPC endpoint in Connection settings."
-        : "The two RPC endpoints must use independent hosts.");
+        : pair.problem === "sameHost"
+          ? "The two RPC endpoints must come from two different providers."
+          : "Check the RPC endpoints in Connection settings. Use HTTPS URLs.");
     },
   };
   const provider: DataProvider = createLiveProvider({

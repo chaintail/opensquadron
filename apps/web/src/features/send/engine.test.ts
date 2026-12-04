@@ -5,7 +5,7 @@ import { decodeStoredMessage, describe } from "@opensquadron/decode";
 import { associatedTokenAddress } from "@opensquadron/solana";
 import { encodeVaultMessage, verifyPrepared } from "@opensquadron/txcheck";
 import { createBank } from "./dev/bank.ts";
-import { carriedTransfer, planTransfer, prepareCreate, SendStop, simulatePlanned, sameMessage, toTransaction } from "./engine.ts";
+import { carriedTransfer, EndpointMismatchError, planTransfer, prepareCreate, SendStop, simulatePlanned, sameMessage, toTransaction } from "./engine.ts";
 import type { TransferInput } from "./engine.ts";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -113,4 +113,47 @@ test("the check refuses a transaction whose message is not the one shown", async
   const other = await planTransfer(b.rpc, input(b, { amount: "26" }));
   const refused = verifyPrepared(made.value.prepared, creator, { ...made.value.intent, payloadHash: other.payloadHash });
   assert.equal(refused.ok, false);
+});
+
+test("a plan made for one recipient is never built or accepted for another (QA-03a HIGH-1)", async () => {
+  const b = bank();
+  const alice = input(b, { asset: sol, amount: "10", recipient });
+  const bob = { ...alice, recipient: other };
+  const forAlice = await planTransfer(b.rpc, alice);
+  // The form now says Bob while the simulation result still holds Alice's plan.
+  const made = await prepareCreate(b.rpc, bob, forAlice, false);
+  assert.equal(made.ok, false);
+  assert.ok(!made.ok && "stop" in made && made.stop.code === "planChanged");
+  // Even a plan that claims Bob's input is checked against Bob, from the input alone.
+  const built = await prepareCreate(b.rpc, alice, forAlice, false);
+  assert.ok(built.ok);
+  assert.equal(carriedTransfer(built.value.checked, bob, { ...forAlice, input: bob }), null);
+  assert.deepEqual(carriedTransfer(built.value.checked, alice, forAlice)?.to, recipient);
+});
+
+test("a token transfer is accepted only to the token account of the entered recipient", async () => {
+  const b = bank();
+  const i = input(b, {});
+  const planned = await planTransfer(b.rpc, i);
+  const made = await prepareCreate(b.rpc, i, planned, false);
+  assert.ok(made.ok);
+  assert.ok(carriedTransfer(made.value.checked, i, planned));
+  const elsewhere = { ...i, recipient: other };
+  assert.equal(carriedTransfer(made.value.checked, elsewhere, { ...planned, input: elsewhere }), null);
+});
+
+test("endpoints that disagree inside the proposal builder stop as an endpoint mismatch (QA-03a MEDIUM-3b)", async () => {
+  const b = bank();
+  const i = input(b, { asset: sol, amount: "1" });
+  const planned = await planTransfer(b.rpc, i);
+  let multisigReads = 0;
+  const rpc = {
+    ...b.rpc,
+    readVerified: async (list: string[], o?: Parameters<typeof b.rpc.readVerified>[1]) => {
+      const r = await b.rpc.readVerified(list, o);
+      if (list.includes(b.multisig) && ++multisigReads >= 2) return { accounts: [], read: { ...r.read, match: false } };
+      return r;
+    },
+  };
+  await assert.rejects(prepareCreate(rpc, i, planned, false), (e: unknown) => e instanceof EndpointMismatchError);
 });

@@ -6,7 +6,7 @@ import { localWorld } from "./world.ts";
 export function createLocalStack(): SignStack {
   const world = localWorld();
   return {
-    engine: createSignEngine({ rpc: world.chain, decode: world.chain.decode }),
+    engine: createSignEngine({ rpc: world.chain, decode: world.chain.decode, readers: world.chain.readers() }),
     provider: world.provider,
     relocate: { from: world.recorded, to: world.multisig },
   };

@@ -1,11 +1,13 @@
 import {
-  AddressLookupTableAccount, AddressLookupTableProgram, ComputeBudgetProgram, PublicKey,
+  AddressLookupTableAccount, ComputeBudgetProgram, PublicKey, SYSVAR_CLOCK_PUBKEY,
   TransactionInstruction, TransactionMessage, VersionedTransaction,
 } from '@solana/web3.js';
 import type { MessageV0 } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
 import { U64Schema } from '@opensquadron/contracts';
-import type { AccountInfo, Address, Ix, PreparedTx, PreparedTxPurpose, Rpc, RpcHelpers } from '@opensquadron/contracts';
+import type { AccountInfo, Address, Ix, PreparedTx, PreparedTxPurpose, ReadOptions, Rpc, RpcHelpers } from '@opensquadron/contracts';
+import { signingLookupTable } from '@opensquadron/solana';
+import type { ClockRead } from '@opensquadron/solana';
 import { DEFAULT_MAX_PRIORITY_FEE_LAMPORTS } from '@opensquadron/txcheck';
 import { Buffer } from './bytes.ts';
 
@@ -19,6 +21,7 @@ export const COMPUTE_FLOORS: Readonly<Record<PreparedTxPurpose, number>> = {
 };
 
 export class SigningReadError extends Error {}
+const SYSVAR_OWNER = 'Sysvar1111111111111111111111111111111111111';
 export class SimulationFailure extends Error {}
 
 export function instruction(ix: Ix): TransactionInstruction {
@@ -64,15 +67,35 @@ export function squadsBytes(account: AccountInfo | null | undefined, discriminat
   return bytes;
 }
 
+/** No lookup tables means no read: a verified read of nothing proves nothing and `readVerified` refuses it. */
 export async function lookupTables(rpc: Rpc, addresses: Address[]): Promise<AddressLookupTableAccount[]> {
+  if (addresses.length === 0) return [];
   if (new Set(addresses).size !== addresses.length) throw new Error('Duplicate lookup table');
   const accounts = await verified(rpc, addresses);
-  return accounts.map((account, i) => {
-    const table = new AddressLookupTableAccount({ key: new PublicKey(addresses[i]!),
-      state: AddressLookupTableAccount.deserialize(accountBytes(account, AddressLookupTableProgram.programId)) });
-    if (!table.isActive()) throw new Error('Lookup table is deactivated');
-    return table;
-  });
+  return accounts.map((account, i) => signingLookupTable(account, addresses[i]!));
+}
+
+type ClockReader = { readClock(o?: ReadOptions): Promise<ClockRead> };
+
+/**
+ * Chain time for a time-lock decision, from both signing endpoints. A client with `readClock` applies the
+ * Clock rule of `@opensquadron/solana` (earlier of two clocks that agree within bounds); any other `Rpc` falls
+ * back to the byte-for-byte verified read, which is stricter and never weaker.
+ */
+export async function chainTime(rpc: Rpc): Promise<bigint> {
+  if ('readClock' in rpc && typeof (rpc as Rpc & ClockReader).readClock === 'function') {
+    const { clock, read } = await (rpc as Rpc & ClockReader).readClock();
+    const [first, second] = read.endpoints;
+    if (!read.match || !clock || read.endpoints.length !== 2 || !first || !second || first === second) {
+      throw new SigningReadError('Signing read mismatch: two independent endpoints must agree on the clock');
+    }
+    if (!Number.isSafeInteger(clock.unixTimestamp)) throw new SigningReadError('Invalid verified Clock sysvar');
+    return BigInt(clock.unixTimestamp);
+  }
+  const [clock] = await verified(rpc, [SYSVAR_CLOCK_PUBKEY.toBase58()]);
+  const clockBytes = accountBytes(clock, new PublicKey(SYSVAR_OWNER));
+  if (clockBytes.length !== 40) throw new Error('Invalid verified Clock sysvar');
+  return clockBytes.readBigInt64LE(32);
 }
 
 export function compile(payer: Address, blockhash: string, instructions: TransactionInstruction[],

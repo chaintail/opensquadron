@@ -5,7 +5,7 @@ import * as squads from '@sqds/multisig';
 import { PreparedTxSchema } from '@opensquadron/contracts';
 import type { AccountInfo, ConfigAction, CreateConfigProposalArgs } from '@opensquadron/contracts';
 import { advance, approve, createVaultTransaction, makeSvm, requireSuccess, sendV0, setupMultisig } from '@opensquadron/testkit';
-import { createSquadsConfigBuilders, loadSquadron } from '@opensquadron/squads';
+import { createSquadsConfigBuilders, loadSpendingLimitsVerified, loadSquadron } from '@opensquadron/squads';
 import { accountFilters } from '../read/accounts.ts';
 import { localRpc, submit, transfer } from '../write/support/chain.ts';
 
@@ -349,4 +349,19 @@ test('config builders retain the vault execute path', async () => {
   assert.deepEqual(tx.squadsInstructions, ['proposal_approve', 'vault_transaction_execute']);
   submit(f.svm, tx, [f.owner]);
   assert.equal(f.proposal(transaction.idx.toString()).status.__kind, 'Executed');
+});
+
+// Signing-path review QA-03a, BLOCKER-4c: a signing device decodes config proposals with spending limits it verified.
+test('verified spending limits equal the chain, need the verified pair, and stop on a discovery mismatch', async () => {
+  const f = fixture(), limit = f.addLimit();
+  const slot = () => Number(f.svm.getClock().slot);
+  assert.deepEqual(await loadSpendingLimitsVerified(f.rpc, [f.rpc, f.secondReader], f.multisig, slot()), []);
+  await f.execute(await f.create([limit.action]));
+  const views = await loadSpendingLimitsVerified(f.rpc, [f.rpc, f.secondReader], f.multisig, slot());
+  assert.deepEqual(views, (await f.snapshot()).spendingLimits);
+  assert.deepEqual(views.map(v => [v.address, v.members]), [[limit.address, [f.other.publicKey.toBase58()]]]);
+  await assert.rejects(loadSpendingLimitsVerified(f.rpc, undefined, f.multisig, slot()), /two pinned/);
+  await assert.rejects(loadSpendingLimitsVerified(f.rpc, [f.rpc, { ...f.secondReader, endpoint: 'local:third' }], f.multisig, slot()), /verified RPC pair/);
+  f.secondReader.getProgramAccounts = async () => [];
+  await assert.rejects(loadSpendingLimitsVerified(f.rpc, [f.rpc, f.secondReader], f.multisig, slot()), /discovery endpoints did not match/);
 });

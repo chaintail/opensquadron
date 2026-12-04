@@ -19,6 +19,7 @@ import { encodeVaultMessage, sha256Hex, transactionPda, vaultPda, verifyPrepared
 import type { CheckedTx, SignIntent, TxRefusal } from "@opensquadron/txcheck";
 import { createDecoderRegistry, decodeStoredMessage, describe } from "@opensquadron/decode";
 import type { Description } from "@opensquadron/decode";
+import { confirmSent } from "../../sign/intent.ts";
 import { buildOpen as jupiterBuildOpen, decode as jupiterDecode, JUPITER_PROGRAM_ID } from "@opensquadron/venue-jupiter";
 
 export const HEDGE_VAULT_INDEX = 0;
@@ -170,7 +171,7 @@ export interface SubmitInput {
   /** The wallet: signs the exact bytes it is given. */
   signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction>;
   pollMs: number;
-  /** Status reads before giving up. */
+  /** Status reads before giving up, for a client that cannot wait for blockhash expiry. */
   maxPolls?: number;
 }
 
@@ -186,12 +187,7 @@ export async function submitHedgeProposal(input: SubmitInput): Promise<{ signatu
   const b = checked.message.serialize();
   if (a.length !== b.length || a.some((x, i) => x !== b[i])) throw new Error("The wallet changed the transaction");
   const signature = await input.rpc.send(base64(out), { skipPreflight: false });
-  const polls = input.maxPolls ?? 60;
-  for (let i = 0; i < polls; i++) {
-    const [status] = await input.rpc.getSignatureStatuses([signature]);
-    if (status?.err) throw new Error(`The transaction failed: ${status.err}`);
-    if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")) return { signature };
-    await new Promise((r) => setTimeout(r, input.pollMs));
-  }
-  throw new Error("The transaction was not confirmed in time");
+  // Until confirmed, failed, or the blockhash expired (checked on the endpoint that saw the expiry).
+  await confirmSent(input.rpc, signature, input.prepared.prepared.lastValidBlockHeight, { ms: input.pollMs, polls: input.maxPolls ?? 60 });
+  return { signature };
 }

@@ -107,3 +107,19 @@ test("the built proposal decodes to the planned perp.open", async ({ page }) => 
   expect(compare(open.collateral!.amount, "43.5")).toBe(0);
   await page.waitForURL(/\/proposals\/3$/);
 });
+
+test("a refused build shows why and offers nothing to sign (QA-03a MEDIUM-3a)", async ({ page }) => {
+  await injectWallet(page, MEMBER);
+  // Another proposal lands between the planner's read and the build: the device check refuses.
+  await page.addInitScript(() => { (globalThis as { __s20FixtureChain?: unknown }).__s20FixtureChain = { raceIndex: true }; });
+  await page.goto(HARNESS);
+  await setRatio(page, 50);
+  const create = page.getByTestId("s20-create");
+  await expect(create).toBeEnabled();
+  await create.click();
+  const refused = page.getByTestId("s20-sign-refused");
+  await expect(refused).toBeVisible();
+  await expect(refused).toContainText("Nothing to sign.");
+  await expect(refused).not.toHaveText("Nothing to sign.");
+  await expect(page.getByTestId("s20-hold")).toHaveCount(0);
+});

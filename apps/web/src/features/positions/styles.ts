@@ -79,6 +79,9 @@ export const positionsCss = String.raw`
 /* close: inline failure on the row, the decoded close in the sheet */
 .s19-fail{display:flex;align-items:center;gap:${v("space.2")};justify-content:flex-end}
 .s19-card .s19-fail{justify-content:space-between}
+.s19-fail__why{color:${v("color.text.secondary")};overflow-wrap:anywhere;min-width:0}
+.s19-failed{display:flex;flex-direction:column;align-items:stretch;gap:${v("space.2")}}
+.s19-sheet .s19-fail{justify-content:flex-start;flex-wrap:wrap}
 .s19-sheet{display:flex;flex-direction:column;gap:${v("space.4")}}
 .s19-sheet ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:${v("space.1")};color:${v("color.text.secondary")}}
 .s19-sheet li{overflow-wrap:anywhere}

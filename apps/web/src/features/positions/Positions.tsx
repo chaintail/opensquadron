@@ -10,12 +10,13 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import type { ReactNode } from "react";
 import type { Exact, PerpPosition, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
 import {
-  Button, Gauge, HoldToConfirm, KeyText, KitStyles, LiveValue, Money, SectionHead, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
+  Button, Gauge, Glyph, HoldToConfirm, KeyText, KitStyles, LiveValue, Money, NothingToSign, SectionHead, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { IdentityControl, Link, explorerUrl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { usePositions, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
-import type { CloseDraft, ClosePort, ClosePortDeps } from "./close.ts";
+import { closeFailure } from "./close.ts";
+import type { CloseDraft, CloseFailure, ClosePort, ClosePortDeps } from "./close.ts";
 import { buildVenues, closePathOpen, VENUE_NAMES } from "./model.ts";
 import type { Metric, RowView, VenueView } from "./model.ts";
 import { positionsCss } from "./styles.ts";
@@ -97,8 +98,28 @@ function carryClass(row: RowView): string | undefined {
 
 type CloseState =
   | { account: string; phase: "building" }
-  | { account: string; phase: "failed" }
-  | { account: string; phase: "ready" | "submitting" | "submitFailed"; draft: CloseDraft; attempt: number };
+  | { account: string; phase: "failed"; failure: CloseFailure }
+  | { account: string; phase: "ready" | "submitting"; draft: CloseDraft; attempt: number }
+  | { account: string; phase: "submitFailed"; draft: CloseDraft; attempt: number; failure: CloseFailure };
+
+/** What stands in place of the hold after a close stopped: a Stop for endpoints and refusals. */
+function FailureNote({ failure, testId }: { failure: CloseFailure; testId: string }) {
+  if (failure.kind === "endpoints") return <NothingToSign reason="endpoints" testId={testId} />;
+  if (failure.kind === "refused") {
+    return (
+      <div className="os-block" role="alert" data-testid={testId}>
+        <Glyph name="x" />
+        <span>{failure.message} Nothing to sign.</span>
+      </div>
+    );
+  }
+  return (
+    <span className="s19-fail" role="alert" data-testid={testId}>
+      <ToneTag tone="stop">Failed</ToneTag>
+      <span className="os-t-caption s19-fail__why">{failure.message}</span>
+    </span>
+  );
+}
 
 interface CloseApi {
   state: CloseState | null;
@@ -115,8 +136,8 @@ function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: b
   const start = api.start;
   if (s?.phase === "failed") {
     return (
-      <span className="s19-fail" role="alert">
-        <ToneTag tone="stop">Failed</ToneTag>
+      <span className="s19-failed">
+        <FailureNote failure={s.failure} testId={`s19-close-${row.account}-failure`} />
         <Button small={wide} wide={!wide} onClick={() => start(row)} testId={`s19-close-${row.account}`}>
           Try again
         </Button>
@@ -147,12 +168,8 @@ function CloseSheet({ api, onDismiss, onConfirm }: { api: CloseApi; onDismiss: (
             <Tag id="notSimulated" />
             <Tag id="fillByKeeper" />
           </span>
-          {s.phase === "submitFailed" ? (
-            <span className="s19-fail" role="alert">
-              <ToneTag tone="stop">Failed</ToneTag>
-            </span>
-          ) : null}
-          {canSign ? (
+          {s.phase === "submitFailed" ? <FailureNote failure={s.failure} testId="s19-close-failure" /> : null}
+          {s.phase === "submitFailed" && s.failure.kind !== "error" ? null : canSign ? (
             <HoldToConfirm key={s.attempt} verb="approve" object={`proposal ${s.draft.env.transactionIndex}`} onConfirm={() => onConfirm(s.draft)} disabled={s.phase === "submitting"} testId="s19-close-hold" />
           ) : identity.mode === "none" ? (
             <IdentityControl />
@@ -454,7 +471,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       setClose({ account: row.account, phase: "building" });
       port.build(row.position, snapshot).then(
         (draft) => setClose({ account: row.account, phase: "ready", draft, attempt: 0 }),
-        () => setClose({ account: row.account, phase: "failed" }),
+        (e: unknown) => setClose({ account: row.account, phase: "failed", failure: closeFailure(e) }),
       );
     },
     [port, snapshot],
@@ -468,7 +485,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
           setClose(null);
           navigate(`/s/${draft.env.multisig}/proposals/${index}`);
         },
-        () => setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1 } : s)),
+        (e: unknown) => setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1, failure: closeFailure(e) } : s)),
       );
     },
     [port, identity],

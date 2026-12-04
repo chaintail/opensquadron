@@ -40,3 +40,12 @@ export function isAddress(text: string): boolean {
 export function shortAddress(address: string): string {
   return address.length <= 10 ? address : `${address.slice(0, 4)}…${address.slice(-4)}`;
 }
+
+/**
+ * The name a token is shown by: its symbol when the read names one, SOL for native SOL, otherwise
+ * the short mint address, so a signer always sees which token moves.
+ */
+export function assetLabel(asset: { mint: string; symbol?: string | undefined }): string {
+  if (asset.symbol) return asset.symbol;
+  return asset.mint === "SOL" ? "SOL" : shortAddress(asset.mint);
+}
