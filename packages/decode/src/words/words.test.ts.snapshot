@@ -1,0 +1,277 @@
+exports[`each fixture action renders one title and its lines 1`] = `
+[
+  {
+    "key": "config",
+    "title": "Add a member",
+    "lines": [
+      "Now: 3 members",
+      "After: 4 members; 33oevG4WYMgLNRwQ6HqdiNV4oztmkfXnF2hPYNqGMapw with Initiate only"
+    ]
+  },
+  {
+    "key": "transfer",
+    "title": "Send 12.5 SOL to GUj1...uAQP",
+    "lines": [
+      "Send 12.5 SOL",
+      "From B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+      "To GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP"
+    ]
+  },
+  {
+    "key": "memo",
+    "title": "Attach a note",
+    "lines": [
+      "Note: Contractor invoice 2026-11"
+    ]
+  },
+  {
+    "key": "token.authority",
+    "title": "Let another account spend tokens",
+    "lines": [
+      "That account can move these tokens without a vote.",
+      "Token account 5whNVgEXqY3MNinRkmxxbQ7o9fbwCtjXNoiHWdTap6EC",
+      "Spender: Qfp1azV4Z5bzbr9s94ydS3ftJsegqLdYgbHPvFUHFWn"
+    ]
+  },
+  {
+    "key": "compute.budget",
+    "title": "Set how much work this step may use",
+    "lines": [
+      "Compute unit limit 400000"
+    ]
+  },
+  {
+    "key": "perp.open",
+    "title": "Open a short SOL-PERP position on Jupiter",
+    "lines": [
+      "Size 483.70 USD",
+      "Collateral 250 USDC",
+      "Limit price 141.80 USD",
+      "Fills a moment after you run it, not in the same step.",
+      "Account Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F"
+    ]
+  },
+  {
+    "key": "token.account.create",
+    "title": "Create a token account",
+    "lines": [
+      "Associated token account for JUP owned by B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL"
+    ]
+  },
+  {
+    "key": "swap",
+    "title": "Swap 1000 USDC for JUP",
+    "lines": [
+      "Sell 1000 USDC",
+      "Get at least 1872.4 JUP",
+      "Route: Jupiter: USDC > JUP via Meteora DLMM"
+    ]
+  },
+  {
+    "key": "perp.close",
+    "title": "Close a short SOL-PERP position on Jupiter",
+    "lines": [
+      "Size 241.85 USD",
+      "Limit price 139.60 USD",
+      "Fills a moment after you run it, not in the same step.",
+      "Account Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F"
+    ]
+  },
+  {
+    "key": "system.takeover",
+    "title": "Hand an account to another program",
+    "lines": [
+      "After this the other program controls the account.",
+      "Account B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+      "New owner 8DgwLzqG2AXmPMnJsy6y6CiDmcDvAcGS38j6KLxD2MnK"
+    ]
+  },
+  {
+    "key": "unknown",
+    "title": "Unknown action",
+    "lines": [
+      "This program is not recognized.",
+      "Program 8DgwLzqG2AXmPMnJsy6y6CiDmcDvAcGS38j6KLxD2MnK",
+      "2 accounts",
+      "Data e445a52e51cb9a1d40420f0000000000",
+      "Do not approve unless you know what it does."
+    ]
+  },
+  {
+    "key": "account.create",
+    "title": "Create an account",
+    "lines": [
+      "Create account Bfw9nxkU7LSYkPu4Gv3kHx1W7tiErRvif3tvt1GkdxhX, 0.0182 SOL rent, owner Percolator"
+    ]
+  },
+  {
+    "key": "perp.account",
+    "title": "Open a Percolator account",
+    "lines": [
+      "A trading account the vault needs before it can trade.",
+      "Account Bfw9nxkU7LSYkPu4Gv3kHx1W7tiErRvif3tvt1GkdxhX"
+    ]
+  },
+  {
+    "key": "perp.collateral",
+    "title": "Add 5 USDC to the Percolator account",
+    "lines": [
+      "Amount 5 USDC",
+      "The money leaves the vault and backs your positions.",
+      "Account Bfw9nxkU7LSYkPu4Gv3kHx1W7tiErRvif3tvt1GkdxhX"
+    ]
+  },
+  {
+    "key": "perp.open",
+    "title": "Open a short SOL-PERP position on Percolator",
+    "lines": [
+      "Size 0.07 SOL",
+      "Collateral 5 USDC",
+      "Limit price 137.90 USD",
+      "Fills in the same step.",
+      "Account Bfw9nxkU7LSYkPu4Gv3kHx1W7tiErRvif3tvt1GkdxhX"
+    ]
+  }
+]
+`;
+
+exports[`every push type renders a title, with and without an index 1`] = `
+[
+  {
+    "withIndex": {
+      "key": "push.proposal.new",
+      "title": "New proposal to vote on",
+      "lines": [
+        "Proposal #7",
+        "Open it to read what it does."
+      ]
+    },
+    "bare": {
+      "key": "push.proposal.new",
+      "title": "New proposal to vote on",
+      "lines": [
+        "Open it to read what it does."
+      ]
+    }
+  },
+  {
+    "withIndex": {
+      "key": "push.proposal.approved",
+      "title": "A proposal has enough approvals",
+      "lines": [
+        "Proposal #7",
+        "It can run once any wait before running is over."
+      ]
+    },
+    "bare": {
+      "key": "push.proposal.approved",
+      "title": "A proposal has enough approvals",
+      "lines": [
+        "It can run once any wait before running is over."
+      ]
+    }
+  },
+  {
+    "withIndex": {
+      "key": "push.proposal.unlocked",
+      "title": "A proposal can run now",
+      "lines": [
+        "Proposal #7",
+        "The wait is over. Open it to run it."
+      ]
+    },
+    "bare": {
+      "key": "push.proposal.unlocked",
+      "title": "A proposal can run now",
+      "lines": [
+        "The wait is over. Open it to run it."
+      ]
+    }
+  },
+  {
+    "withIndex": {
+      "key": "push.proposal.executed",
+      "title": "A proposal has run",
+      "lines": [
+        "Proposal #7",
+        "It went through on chain."
+      ]
+    },
+    "bare": {
+      "key": "push.proposal.executed",
+      "title": "A proposal has run",
+      "lines": [
+        "It went through on chain."
+      ]
+    }
+  },
+  {
+    "withIndex": {
+      "key": "push.position.health",
+      "title": "A position is getting risky",
+      "lines": [
+        "SOL-PERP",
+        "Its safety margin is low. Open it to review."
+      ]
+    },
+    "bare": {
+      "key": "push.position.health",
+      "title": "A position is getting risky",
+      "lines": [
+        "Its safety margin is low. Open it to review."
+      ]
+    }
+  },
+  {
+    "withIndex": {
+      "key": "push.agent.proposal",
+      "title": "Your agent made a proposal",
+      "lines": [
+        "Proposal #7",
+        "Read it before you vote."
+      ]
+    },
+    "bare": {
+      "key": "push.agent.proposal",
+      "title": "Your agent made a proposal",
+      "lines": [
+        "Read it before you vote."
+      ]
+    }
+  },
+  {
+    "withIndex": {
+      "key": "push.policy.breach",
+      "title": "A rule you set was broken",
+      "lines": [
+        "Proposal #7",
+        "Open the squadron to see which rule."
+      ]
+    },
+    "bare": {
+      "key": "push.policy.breach",
+      "title": "A rule you set was broken",
+      "lines": [
+        "Open the squadron to see which rule."
+      ]
+    }
+  },
+  {
+    "withIndex": {
+      "key": "push.audit.verdict",
+      "title": "A proposal check has finished",
+      "lines": [
+        "Proposal #7",
+        "Open it to read the result."
+      ]
+    },
+    "bare": {
+      "key": "push.audit.verdict",
+      "title": "A proposal check has finished",
+      "lines": [
+        "Open it to read the result."
+      ]
+    }
+  }
+]
+`;
