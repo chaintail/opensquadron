@@ -352,6 +352,18 @@ test('release map references and malformed mappings fail closed', (t) => {
   assert.equal(f.run('text-gate', '--release', 'dist').status, 2);
 });
 
+test('workspace modules under node_modules remain first-party release code', (t) => {
+  const f = fixture(t), map = mappedRelease(f, 'Sample');
+  map.sources[1] = '../node_modules/@opensquadron/ui-web/src/index.ts';
+  map.sourcesContent[1] = 'console.log("Squadrons");';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+  // A third-party dependency nested within a workspace remains third-party.
+  map.sources[1] = '../node_modules/@opensquadron/ui-web/node_modules/provider/index.js';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', undefined, '--release', 'dist');
+});
+
 test('real bundled multiline vendor strings pass while our generated copy still fails', async (t) => {
   const { build } = await import('esbuild');
   const f = fixture(t);

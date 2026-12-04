@@ -35,8 +35,11 @@ export function sourceMap(path, root) {
   }
   const sources = data.sources.map((source, i) => {
     const absolute = resolve(dirname(path), data.sourceRoot ?? '', source);
-    return { path: relative(root, absolute).replaceAll('\\', '/'),
-      vendor: /(?:^|\/)node_modules\//.test(absolute.replaceAll('\\', '/')),
+    const normalized = absolute.replaceAll('\\', '/');
+    const dependency = normalized.split('/node_modules/').slice(1).at(-1);
+    const workspace = /^@opensquadron\/([^/]+)\/(.+)$/.exec(dependency ?? '');
+    return { path: workspace ? `packages/${workspace[1]}/${workspace[2]}` : relative(root, absolute).replaceAll('\\', '/'),
+      vendor: dependency !== undefined && !workspace,
       text: data.sourcesContent?.[i] };
   });
   return { ...data, sources };

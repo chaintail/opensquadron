@@ -10,14 +10,16 @@
     "failures": [
       "check-ownership"
     ],
-    "receipt": "/tmp/opensquadron-verify/1796395151537-2422881.json",
-    "sha256": "8fb715aea8d1763e866bd657f83ba2d9702642c743d0113238ebc826270884f3"
+    "receipt": "/tmp/opensquadron-verify/1796395344146-2482512.json",
+    "sha256": "4173f8c0e1bc18eae45352717e5d3da56872cb1ae1d0fb8f9179573b4c0160eb"
   },
   "tests": {
     "status": "PASS",
-    "verifierAndGuardTests": 59,
-    "guardTests": 43,
-    "note": "The full offline run executed the guard tests with the verifier tests. Final verifier keeps its original test discovery; run guard tests directly."
+    "guardTests": 44,
+    "guardAndRunnerTests": 46,
+    "verifierTests": 16,
+    "previousCombinedVerifierAndGuardRun": 59,
+    "note": "Final guard/runner suite: 46 of 46. The offline verifier independently executes 16 verifier tests, including those same 2 runner tests."
   },
   "release": {
     "status": "PASS",
@@ -114,15 +116,36 @@
       "exitCode": 1,
       "logSha256": "f144ff4e88c4f923fea88f0768673d150f6de856553cb8ea71915902cfddd329",
       "hashMatch": true
+    },
+    "final-guard-tests": {
+      "path": "/tmp/fix-guards-receipts/final-guard-tests.json",
+      "sha256": "c361f7b0edcdcd192fe3b9cdc4cf088097ac9c34827cb0a48d6318404df0360a",
+      "exitCode": 0,
+      "logSha256": "f86d3f3abbaf582217ab957e6392ef351945433faaab5da77149f23a6033c947",
+      "hashMatch": true
+    },
+    "final-release": {
+      "path": "/tmp/fix-guards-receipts/final-release.json",
+      "sha256": "b109ba5921bfb16645cbd14602574adae06abc43545b98282d9d7a8d2bab17e2",
+      "exitCode": 0,
+      "logSha256": "560f08ae71c1bb84594d7e28b66bf70753b4b266d0486b39e091213caef14678",
+      "hashMatch": true
+    },
+    "final-offline": {
+      "path": "/tmp/fix-guards-receipts/final-offline.json",
+      "sha256": "2b4c4421291ba108cc58349333547de3141e40e4c30cd3dd789de714db1b957a",
+      "exitCode": 1,
+      "logSha256": "5df1f7ac81d3b8cb7323bac28521b21e501406c01dfe22dec2fee71e3ab96207",
+      "hashMatch": true
     }
   },
   "sources": {
     "scripts/guards/cli.mjs": "9014ba613470060580d2a962b6c5923dd74b50e8a94f0ebf28a95ef48702c9da",
     "scripts/guards/content.mjs": "f3fef43e571fb074c6b6915771f15730744abf7d24f8aec0f88200517a5f53ba",
     "scripts/guards/context.mjs": "2fab263d2bad7dca8316bcbe560cdf96ceef1f95348d05ddf32bccf78728e718",
-    "scripts/guards/guards.test.mjs": "d8c0a8f08a892d283466bb7b30647ef0ae06d2ebec324376381aa43e2e0df6ff",
+    "scripts/guards/guards.test.mjs": "2ad53ff60e70e029fff7d0859503a4b61a0be245f4e7e53c3f2bad39be217875",
     "scripts/guards/policy.mjs": "414b6d30164e3a550add93f8e020ee1e3ab5b5be2224fa346f4c55073bd3e892",
-    "scripts/guards/release-sources.mjs": "db8ea5ee71234f3a478b90fc582a38341ede04676a2b4e43ef2caf8c09e62e63",
+    "scripts/guards/release-sources.mjs": "765201f4ee1a0e8bc7d3ccf6c460f081f93d4aa874cdc57be75acd3eb12ab157",
     "scripts/guards/text-allowlist.json": "1305f75095660b42a275604724d31ffafa3bee2c7025fec66e77971d1a2d2485",
     "scripts/verify/runner.mjs": "bb5c1297de4efa74c08dd92fea4ecea3b5db28b6388c58417b91efe439283539",
     "scripts/verify/runner.test.mjs": "294095ad2b5def275775af44e3e1dddd70ffc1dc888c0406197a579976fef533"
