@@ -1,0 +1,630 @@
+{
+  "gate": "G-LT1",
+  "status": "PASS",
+  "readAtUtc": "2026-12-04T23:22:35.500Z",
+  "shortlistTarget": 3,
+  "qualifiedCount": 2,
+  "shortlistNote": "Only 2 of 3 target candidates qualified under all hard criteria; list is not padded.",
+  "demoSize": {
+    "usdc": "25",
+    "usdcRaw": "25000000",
+    "rehearsalUsdc": "10",
+    "rehearsalUsdcRaw": "10000000",
+    "targetImpactPctRange": [
+      "1.5",
+      "3.0"
+    ],
+    "jupiterPriceImpactUnit": "decimal fraction (e.g. \"0.02\" = 2.0% = 200 bps)",
+    "poolImpactCapBps": 100,
+    "rationale": "Demo vault holds ~2 SOL and 60 USDC plus ~25 USDC of one long-tail token for Cut 3 (PLAN.md section 5.2 G-LT1, section 11 row 7, O-06b, docs/video/demo-ledger.md D-10); rehearsal vault buys ~10 USDC (F-06d, R-15). At 25 USDC, 1.5% to 3.0% impact demonstrates both liquidity-adjusted valuation below mark and the 1.0% (100 bps) pool-impact cap splitting a rebalance sale into multiple tranches."
+  },
+  "endpoints": {
+    "rpc": [
+      "https://api.mainnet-beta.solana.com",
+      "https://solana-rpc.publicnode.com"
+    ],
+    "coingeckoHost": "https://pro-api.coingecko.com/api/v3",
+    "cmcHost": "https://pro-api.coinmarketcap.com",
+    "jupiterHost": "https://lite-api.jup.ag",
+    "jupiterQuotePath": "/swap/v1/quote"
+  },
+  "budgets": {
+    "coingecko": {
+      "maxRequests": 80,
+      "requestsUsedFinalPass": 6,
+      "cumulativeTaskRequests": 69,
+      "minGapMs": 1550
+    },
+    "cmc": {
+      "maxCredits": 20,
+      "creditsReportedFinalPass": 2,
+      "cumulativeTaskCredits": 4,
+      "creditsMonthBeforeFinalPass": 67,
+      "creditsMonthAfterFinalPass": 69,
+      "requestsUsedFinalPass": 4,
+      "minGapMs": 1550
+    },
+    "jupiter": {
+      "maxRequests": 80,
+      "requestsUsedFinalPass": 0,
+      "cumulativeTaskRequests": 80,
+      "minGapMs": 1050
+    }
+  },
+  "recommended": {
+    "rank": 1,
+    "mint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+    "symbol": "OTK",
+    "name": "Octokn",
+    "coingeckoPool": "Df7vWhJQXNvtQACxiDBFYba8ogaAi7oqTGvsW7jYphHD",
+    "demoBuyImpactPercent": "1.8729",
+    "modelImpactPctAtDemoSize": "0.2253",
+    "tranchesAtCap": 1,
+    "cmcServed": true,
+    "cmcId": 24381,
+    "rationale": "mint & freeze authorities both revoked; classic SPL Token program; CoinGecko summed pool-model impact 0.2253% is below 100 bps cap (Jupiter quotes 1.8729% due to concentrated/active liquidity); served by both CoinGecko main price API and CoinMarketCap; clean bidirectional Jupiter route (1.8729% buy / 0% sell, 99.29% round-trip recovery)"
+  },
+  "candidates": [
+    {
+      "rank": 1,
+      "mint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+      "symbol": "OTK",
+      "name": "Octokn",
+      "decimals": 9,
+      "coingecko": {
+        "network": "solana",
+        "coinId": "octo-gaming",
+        "simplePriceUsd": "0.000931751648064503",
+        "onchainPriceUsd": "0.00098361579925483639711082253147856160651296288",
+        "primaryPool": {
+          "address": "Df7vWhJQXNvtQACxiDBFYba8ogaAi7oqTGvsW7jYphHD",
+          "dex": "orca",
+          "name": "OTK / SOL",
+          "baseMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+          "quoteMint": "So11111111111111111111111111111111111111112",
+          "reserveUsd": "5272.9662",
+          "volume24hUsd": "7866.8741501701",
+          "createdAt": "2023-07-12T06:03:02Z"
+        },
+        "poolCount": 20,
+        "totalReserveUsd": "22140.0678",
+        "totalVolume24hUsd": "8359.1509",
+        "pools": [
+          {
+            "address": "Df7vWhJQXNvtQACxiDBFYba8ogaAi7oqTGvsW7jYphHD",
+            "dex": "orca",
+            "name": "OTK / SOL",
+            "baseMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+            "quoteMint": "So11111111111111111111111111111111111111112",
+            "reserveUsd": "5272.9662",
+            "volume24hUsd": "7866.8741501701",
+            "createdAt": "2023-07-12T06:03:02Z"
+          },
+          {
+            "address": "FGLM8SwD6creA6Fy2FUzzXU9vK89qDk4NrwkZof4y8Vc",
+            "dex": "meteora",
+            "name": "OTK / USDC",
+            "baseMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "2995.833",
+            "volume24hUsd": "104.1741977191",
+            "createdAt": "2025-12-08T01:43:15Z"
+          },
+          {
+            "address": "Fa5izCeRcZb21kbMwRk5iJxQg7ohpcGHu8HTHYoX5v35",
+            "dex": "orca",
+            "name": "OTK / USDC",
+            "baseMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "2529.2711",
+            "volume24hUsd": "0",
+            "createdAt": "2023-07-07T18:03:02Z"
+          },
+          {
+            "address": "B43vy1b6MAH53BCgqdxqQcdVbUPVA2wdcqyzwiuqsibt",
+            "dex": "orca",
+            "name": "OTK / ORCA",
+            "baseMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+            "quoteMint": "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE",
+            "reserveUsd": "2068.3155",
+            "volume24hUsd": "0",
+            "createdAt": "2023-07-07T18:03:02Z"
+          },
+          {
+            "address": "GBTAPSxfha9saGJn6bZuRbh6hK5kfNE1QDJzgpYMpK5E",
+            "dex": "meteora",
+            "name": "OTK / USDC",
+            "baseMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "1652.5089",
+            "volume24hUsd": "55.9976909845",
+            "createdAt": "2026-10-06T00:37:46Z"
+          },
+          {
+            "address": "91efUuunJSyi11NXmibJXLsg3UxAEzgKWJYcXFLRvT3r",
+            "dex": "raydium",
+            "name": "OTK / USDC",
+            "baseMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "1326.3101",
+            "volume24hUsd": "331.9747489721",
+            "createdAt": "2023-11-07T15:00:03Z"
+          }
+        ],
+        "tokenInfo": {
+          "gtScore": "53.142857142857146",
+          "gtVerified": true,
+          "holdersCount": 12589,
+          "isHoneypot": "unknown",
+          "mintAuthorityReported": "no",
+          "freezeAuthorityReported": "no"
+        }
+      },
+      "cmc": {
+        "served": true,
+        "id": 24381,
+        "slug": "octo-gaming",
+        "symbol": "OTK",
+        "name": "Octokn",
+        "priceUsd": "0.000945805397129468",
+        "volume24hUsd": "27435.707814120294642635",
+        "marketCapUsd": "859165.619422987920839477",
+        "lookupMethod": "/v2/cryptocurrency/info + /v3/cryptocurrency/quotes/latest"
+      },
+      "jupiter": {
+        "priceImpactUnit": "decimal fraction (0.02 = 2.0%)",
+        "demoBuy": {
+          "inMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmountRaw": "25000000",
+          "inAmountUsdc": "25",
+          "outMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+          "outAmountRaw": "25772362633151",
+          "otherAmountThresholdRaw": null,
+          "slippageBps": 500,
+          "priceImpactPct": "0.018729",
+          "impactPercent": "1.8729",
+          "impactBps": "187.29",
+          "swapUsdValue": "24.986464977366525",
+          "routeHops": 2,
+          "routeLabels": [
+            "Hadron",
+            "Whirlpool"
+          ],
+          "routeAmmKeys": [],
+          "contextSlot": null
+        },
+        "demoSellRoundTrip": {
+          "inMint": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+          "inAmountRaw": "25772362633151",
+          "outMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "outAmountRaw": "24822971",
+          "otherAmountThresholdRaw": "23581823",
+          "slippageBps": 500,
+          "priceImpactPct": "0",
+          "impactPercent": "0",
+          "impactBps": "0",
+          "swapUsdValue": "24.814816854913541833148",
+          "routeHops": 2,
+          "routeLabels": [
+            "Whirlpool",
+            "Raydium CLMM"
+          ],
+          "routeAmmKeys": [
+            "Df7vWhJQXNvtQACxiDBFYba8ogaAi7oqTGvsW7jYphHD",
+            "CYbD9RaToYMtWKA7QZyoLahnHdWq553Vm62Lh6qWtuxq"
+          ],
+          "contextSlot": 477556115
+        },
+        "roundTripRecoveryPct": "99.29"
+      },
+      "onChain": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slots": [
+          477556548,
+          477556529
+        ],
+        "dataSha256": "c3a33c088f8481b96fad41aec00d4c67c38aa5e1200fe6b28c1792a8f3391376",
+        "verifiedEqual": true,
+        "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "tokenProgramLabel": "spl-token",
+        "isInitialized": true,
+        "decimals": 9,
+        "supplyRaw": "1199933243803401297",
+        "mintAuthority": null,
+        "freezeAuthority": null,
+        "token2022Extensions": [],
+        "hasTransferFee": false,
+        "hasTransferHook": false,
+        "defaultAccountStateFrozen": false,
+        "eligible": true,
+        "rejectionReasons": []
+      },
+      "riskModel": {
+        "tokenSideReserveUsd": "11070.0339",
+        "demo": {
+          "sizeUsd": "25",
+          "tokenSideReserveUsd": "11070.0339",
+          "modelImpactBps": "22.5327",
+          "modelImpactPct": "0.2253",
+          "liquidityAdjustedUsd": "24.9436",
+          "liquidityGapUsd": "0.0564",
+          "capBps": 100,
+          "maxSaleAtCapUsd": "111.81",
+          "capBinds": false,
+          "tranchesAtCap": 1
+        },
+        "rehearsal": {
+          "sizeUsd": "10",
+          "tokenSideReserveUsd": "11070.0339",
+          "modelImpactBps": "9.0253",
+          "modelImpactPct": "0.0903",
+          "liquidityAdjustedUsd": "9.9909",
+          "liquidityGapUsd": "0.0091",
+          "capBps": 100,
+          "maxSaleAtCapUsd": "111.81",
+          "capBinds": false,
+          "tranchesAtCap": 1
+        },
+        "primaryPoolOnlyDemo": {
+          "sizeUsd": "25",
+          "tokenSideReserveUsd": "2636.4831",
+          "modelImpactBps": "93.9326",
+          "modelImpactPct": "0.9393",
+          "liquidityAdjustedUsd": "24.7651",
+          "liquidityGapUsd": "0.2349",
+          "capBps": 100,
+          "maxSaleAtCapUsd": "26.63",
+          "capBinds": false,
+          "tranchesAtCap": 1
+        }
+      },
+      "qualification": {
+        "qualified": true,
+        "rankingReasons": [
+          "mint & freeze authorities both revoked",
+          "classic SPL Token program",
+          "CoinGecko summed pool-model impact 0.2253% is below 100 bps cap (Jupiter quotes 1.8729% due to concentrated/active liquidity)",
+          "served by both CoinGecko main price API and CoinMarketCap",
+          "clean bidirectional Jupiter route (1.8729% buy / 0% sell, 99.29% round-trip recovery)"
+        ]
+      }
+    },
+    {
+      "rank": 2,
+      "mint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+      "symbol": "ABR",
+      "name": "Allbridge",
+      "decimals": 9,
+      "coingecko": {
+        "network": "solana",
+        "coinId": "allbridge",
+        "simplePriceUsd": "0.029138418689476815",
+        "onchainPriceUsd": "0.0316783288260619492848945407672826814318957246638540855371246831",
+        "primaryPool": {
+          "address": "rxwsjytcEBvXpXrXBL1rpsjhoh78imBn8WbxjKmLRge",
+          "dex": "orca",
+          "name": "ABR / USDC",
+          "baseMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+          "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "reserveUsd": "4991.1274",
+          "volume24hUsd": "307.3747352491",
+          "createdAt": "2024-08-06T05:14:00Z"
+        },
+        "poolCount": 9,
+        "totalReserveUsd": "9299.8011",
+        "totalVolume24hUsd": "416.9315",
+        "pools": [
+          {
+            "address": "rxwsjytcEBvXpXrXBL1rpsjhoh78imBn8WbxjKmLRge",
+            "dex": "orca",
+            "name": "ABR / USDC",
+            "baseMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "4991.1274",
+            "volume24hUsd": "307.3747352491",
+            "createdAt": "2024-08-06T05:14:00Z"
+          },
+          {
+            "address": "8ti7881buMRqGkzNmFzEfm8m5SetR86FdiX7sqMQ17Ho",
+            "dex": "meteora",
+            "name": "ABR / USDC",
+            "baseMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "2297.1102",
+            "volume24hUsd": "0",
+            "createdAt": "2024-04-10T01:44:00Z"
+          },
+          {
+            "address": "F7qyox3dAegTNfd8oBQD97LuCHWzQ9hSjbsF7Kv8kTNc",
+            "dex": "orca",
+            "name": "ABR / USDC",
+            "baseMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "1906.2484",
+            "volume24hUsd": "107.5930317691",
+            "createdAt": "2023-07-05T14:45:01Z"
+          },
+          {
+            "address": "Ah3tYiMyuTfJoFDQw8MvxQu4hQtaBcX3nLVa1Kq2zDLq",
+            "dex": "meteora",
+            "name": "ABR / SOL",
+            "baseMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+            "quoteMint": "So11111111111111111111111111111111111111112",
+            "reserveUsd": "82.7476",
+            "volume24hUsd": "0",
+            "createdAt": "2024-09-22T17:45:28Z"
+          },
+          {
+            "address": "GQJjrG6f8HbxkE3ZVSRpzoyWhQ2RiivT68BybVK9DxME",
+            "dex": "raydium",
+            "name": "ABR / USDC",
+            "baseMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+            "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "reserveUsd": "13.085",
+            "volume24hUsd": "0.8103421626",
+            "createdAt": "2022-04-28T09:49:02Z"
+          },
+          {
+            "address": "4HinMqWLHNegEejanKm7udAXVkryKULtVb7QRBhg2TSp",
+            "dex": "saros-amm",
+            "name": "ABR / RAY",
+            "baseMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+            "quoteMint": "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",
+            "reserveUsd": "6.6577",
+            "volume24hUsd": "1.153522011",
+            "createdAt": "2025-05-13T09:03:40Z"
+          }
+        ],
+        "tokenInfo": {
+          "gtScore": "41.81818181818182",
+          "gtVerified": true,
+          "holdersCount": 4595,
+          "isHoneypot": "unknown",
+          "mintAuthorityReported": "yes",
+          "freezeAuthorityReported": "no"
+        }
+      },
+      "cmc": {
+        "served": true,
+        "id": 12212,
+        "slug": "allbridge",
+        "symbol": "ABR",
+        "name": "Allbridge",
+        "priceUsd": "0.02860532073017131",
+        "volume24hUsd": "0",
+        "marketCapUsd": "0",
+        "lookupMethod": "/v2/cryptocurrency/info + /v3/cryptocurrency/quotes/latest"
+      },
+      "jupiter": {
+        "priceImpactUnit": "decimal fraction (0.02 = 2.0%)",
+        "demoBuy": {
+          "inMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "inAmountRaw": "25000000",
+          "inAmountUsdc": "25",
+          "outMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+          "outAmountRaw": "779016858942",
+          "otherAmountThresholdRaw": "740066015995",
+          "slippageBps": 500,
+          "priceImpactPct": "0.022947384701270515575974235",
+          "impactPercent": "2.2947",
+          "impactBps": "229.47",
+          "swapUsdValue": "24.9917877023197",
+          "routeHops": 1,
+          "routeLabels": [
+            "Orca V2"
+          ],
+          "routeAmmKeys": [
+            "rxwsjytcEBvXpXrXBL1rpsjhoh78imBn8WbxjKmLRge"
+          ],
+          "contextSlot": 477556121
+        },
+        "demoSellRoundTrip": {
+          "inMint": "a11bdAAuV8iB2fu7X6AxAvDTo1QZ8FXB3kk5eecdasp",
+          "inAmountRaw": "779016858942",
+          "outMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "outAmountRaw": "24355780",
+          "otherAmountThresholdRaw": "23137991",
+          "slippageBps": 500,
+          "priceImpactPct": "0.0028876800026443297177545098",
+          "impactPercent": "0.2888",
+          "impactBps": "28.88",
+          "swapUsdValue": "24.34777932337616411464",
+          "routeHops": 1,
+          "routeLabels": [
+            "Orca V2"
+          ],
+          "routeAmmKeys": [
+            "rxwsjytcEBvXpXrXBL1rpsjhoh78imBn8WbxjKmLRge"
+          ],
+          "contextSlot": 477556126
+        },
+        "roundTripRecoveryPct": "97.42"
+      },
+      "onChain": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slots": [
+          477556548,
+          477556529
+        ],
+        "dataSha256": "68c8874135f3dff94804cdc4811341cfecd06a4bac4aa36e1067ce7374dec305",
+        "verifiedEqual": true,
+        "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "tokenProgramLabel": "spl-token",
+        "isInitialized": true,
+        "decimals": 9,
+        "supplyRaw": "92586161076273305",
+        "mintAuthority": "CYEFQXzQM6E5P8ZrXgS7XMSwU3CiqHMMyACX4zuaA2Z4",
+        "freezeAuthority": null,
+        "token2022Extensions": [],
+        "hasTransferFee": false,
+        "hasTransferHook": false,
+        "defaultAccountStateFrozen": false,
+        "eligible": true,
+        "rejectionReasons": []
+      },
+      "riskModel": {
+        "tokenSideReserveUsd": "4649.90055",
+        "demo": {
+          "sizeUsd": "25",
+          "tokenSideReserveUsd": "4649.90055",
+          "modelImpactBps": "53.4771",
+          "modelImpactPct": "0.5348",
+          "liquidityAdjustedUsd": "24.8663",
+          "liquidityGapUsd": "0.1337",
+          "capBps": 100,
+          "maxSaleAtCapUsd": "46.96",
+          "capBinds": false,
+          "tranchesAtCap": 1
+        },
+        "rehearsal": {
+          "sizeUsd": "10",
+          "tokenSideReserveUsd": "4649.90055",
+          "modelImpactBps": "21.4597",
+          "modelImpactPct": "0.2146",
+          "liquidityAdjustedUsd": "9.9785",
+          "liquidityGapUsd": "0.0215",
+          "capBps": 100,
+          "maxSaleAtCapUsd": "46.96",
+          "capBinds": false,
+          "tranchesAtCap": 1
+        },
+        "primaryPoolOnlyDemo": {
+          "sizeUsd": "25",
+          "tokenSideReserveUsd": "2495.5637",
+          "modelImpactBps": "99.1842",
+          "modelImpactPct": "0.9918",
+          "liquidityAdjustedUsd": "24.752",
+          "liquidityGapUsd": "0.248",
+          "capBps": 100,
+          "maxSaleAtCapUsd": "25.2",
+          "capBinds": false,
+          "tranchesAtCap": 1
+        }
+      },
+      "qualification": {
+        "qualified": true,
+        "rankingReasons": [
+          "freeze authority revoked (mint authority still set)",
+          "classic SPL Token program",
+          "CoinGecko summed pool-model impact 0.5348% is below 100 bps cap (Jupiter quotes 2.2947% due to concentrated/active liquidity)",
+          "served by both CoinGecko main price API and CoinMarketCap",
+          "clean bidirectional Jupiter route (2.2947% buy / 0.2888% sell, 97.42% round-trip recovery)"
+        ]
+      }
+    }
+  ],
+  "screenedSummary": {
+    "note": "Screened Solana thin-pool tokens via CoinGecko Pro /onchain/pools/megafilter and /onchain/networks/solana/tokens/multi, verified mint accounts byte-for-byte across both proof/rig.json RPC endpoints, and quoted eligible mints on lite-api.jup.ag within the 80-request Jupiter cap. Two candidates qualified inside the 1.5%-3.0% impact band at 25 USDC; list is not padded to three.",
+    "calibration": {
+      "endpoint": "https://lite-api.jup.ag/swap/v1/quote",
+      "observation": "1 USDC -> SOL quoted priceImpactPct=0.000166 (0.0166%); 1,000,000 USDC -> SOL quoted priceImpactPct=0.005825 (0.5825%, empirical out-ratio drop ~0.43%), confirming Jupiter priceImpactPct is a decimal fraction (0.02 = 2.0%)."
+    },
+    "totals": {
+      "coingeckoMegafilterSweeps": 34,
+      "coingeckoMultiTokenBatches": 15,
+      "coingeckoPoolInfoPriceCalls": 20,
+      "dualRpcMintReads": 168,
+      "onChainRejectedFreezeOrRestrictedToken2022": 19,
+      "jupiterBuyQuotesProbed": 76,
+      "jupiterReverseSellQuotesProbed": 2,
+      "jupiterCalibrationQuotes": 2,
+      "qualifiedInBand": 2
+    },
+    "nearMissesOutsideBand": [
+      {
+        "symbol": "Sue",
+        "mint": "2NffKvfZTcFj2tyoY1Ev84PkqxA7DZnstyv6EwELpump",
+        "dex": "pumpswap",
+        "buyImpactPercent": "1.2763",
+        "reason": "below 1.5% lower bound"
+      },
+      {
+        "symbol": "Fronk",
+        "mint": "5yxNbU8DgYJZNi3mPD9rs4XLh9ckXrhPjJ5VCujUWg5H",
+        "dex": "raydium",
+        "buyImpactPercent": "0.9789",
+        "reason": "below 1.5% lower bound"
+      },
+      {
+        "symbol": "CALLOOOR",
+        "mint": "A48KeWUuiDSdRQBqAFssgyYATDuBv7cer54V2JSDpump",
+        "dex": "pumpswap",
+        "buyImpactPercent": "0.8169",
+        "reason": "below 1.5% lower bound"
+      },
+      {
+        "symbol": "PODCAT",
+        "mint": "2fnGKgfwYjqv99ppnKCq5nCLLhRSJAPAhSMVkqjipump",
+        "dex": "pumpswap",
+        "buyImpactPercent": "3.4284",
+        "reason": "above 3.0% upper bound"
+      },
+      {
+        "symbol": "JONATHAN",
+        "mint": "DZvFAebHx4tGwchGmF2uSDhD21s88uNG1JPGKnrnoRhB",
+        "dex": "pumpswap",
+        "buyImpactPercent": "3.5388",
+        "reason": "above 3.0% upper bound"
+      },
+      {
+        "symbol": "BAG",
+        "mint": "4g7EmE4EnfiGde11HjPA3C4t8WKR4oW6VDcezP4aqhr4",
+        "dex": "pumpswap",
+        "buyImpactPercent": "3.5986",
+        "reason": "above 3.0% upper bound"
+      },
+      {
+        "symbol": "ACS",
+        "mint": "5MAYDfq5yxtudAhtfyuMBuHZjgAbaS9tbEyEQYAhDS5y",
+        "dex": "orca",
+        "buyImpactPercent": "4.2398",
+        "reason": "above 3.0% upper bound"
+      }
+    ],
+    "onChainRejectedExamples": [
+      {
+        "symbol": "HONEY",
+        "mint": "4vMsoUT2BWatFweudnQM1xedRLfJgJ7hswhcpz4xgBTy",
+        "reasons": [
+          "active freeze authority"
+        ]
+      },
+      {
+        "symbol": "WLFI",
+        "mint": "WLFinEv6ypjkczcS83FZqFpgFZYwQXutRbxGe7oC16g",
+        "reasons": [
+          "active freeze authority"
+        ]
+      },
+      {
+        "symbol": "OPENAI",
+        "mint": "PreweJYECqtQwBtpxHL171nL2K6umo692gTm7Q3rpgF",
+        "reasons": [
+          "active freeze authority",
+          "Token-2022 TransferFeeConfig",
+          "Token-2022 TransferHook",
+          "PermanentDelegate",
+          "PausableConfig"
+        ]
+      },
+      {
+        "symbol": "ANTHRP",
+        "mint": "Pren1FvFX6J3E4kXhJuCiAD5aDmGEb7qJRncwA8Lkhw",
+        "reasons": [
+          "active freeze authority",
+          "Token-2022 TransferFeeConfig",
+          "Token-2022 TransferHook",
+          "PermanentDelegate",
+          "PausableConfig"
+        ]
+      }
+    ],
+    "poolModelObservationForCut3": "For both qualified candidates, real Jupiter 25 USDC impact (1.87% OTK, 2.29% ABR) exceeds the constant-product model over summed CoinGecko page-1 reserves (0.23% OTK, 0.54% ABR; 0.94% OTK and 0.99% ABR on the primary Orca pool alone) because active concentrated liquidity around spot is narrower than total reported reserve. Cut 3 policy tuning can set maxPoolImpactBps below 22 bps (OTK) or 50 bps (ABR) if tranche splitting is driven by the constant-product formula over all CoinGecko pools."
+  }
+}
