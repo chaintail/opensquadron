@@ -1,0 +1,48 @@
+{
+  "data": {
+    "id": "solana_DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    "type": "token",
+    "attributes": {
+      "address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      "name": "Bonk",
+      "symbol": "Bonk",
+      "decimals": 5,
+      "image_url": "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg",
+      "image": {
+        "thumb": "https://coin-images.coingecko.com/coins/images/28600/thumb/bonk.jpg",
+        "small": "https://coin-images.coingecko.com/coins/images/28600/small/bonk.jpg",
+        "large": "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": "bonk",
+      "websites": ["https://www.bonkcoin.com"],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": "bonk_inu",
+      "description": "Bonk token on Solana.",
+      "gt_score": 57.03318181818182,
+      "gt_score_details": { "pool": 62.857, "transaction": 80, "creation": 100, "info": 100, "holders": 68.75 },
+      "gt_verified": true,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 1015162,
+        "distribution_percentage": {
+          "top_10": "40.7234",
+          "11_20": "9.7992",
+          "21_40": "11.391",
+          "rest": "38.0864"
+        },
+        "last_updated": "2026-12-04T11:58:00Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "yes",
+      "is_honeypot": "no",
+      "is_nsfw": false,
+      "developer_address": "ERo5RiMfU5GcuWwmikUr6ZpcCGy79nmMrpmTak6DmDQG",
+      "developer_holding_percentage": "0.125"
+    }
+  }
+}

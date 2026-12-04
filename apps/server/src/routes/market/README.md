@@ -13,7 +13,7 @@ Each price `Reading` keeps what its provider set: `source`, `observedAt` (the ag
 ## Behaviour
 
 - A stale or missing CoinGecko price is replaced by a fresh keyless one; if no keyless price exists, the stale CoinGecko reading is returned with `stale: true`.
-- Pools and history are reused for 30 seconds. Prices are never reused here; the composite reader (MKT-03) owns price caching.
+- Pools and history are reused for 30 seconds by the router; all CoinGecko outbound requests also pass through the `@opensquadron/market` adapter cache (15 s default) and rate limiter.
 - Errors are the contracts `ApiError`: 400 `INVALID_REQUEST`, 502 `PROVIDER_UNAVAILABLE` (every provider that was tried failed), 503 `PROVIDER_NOT_CONFIGURED` (pools or history without a CoinGecko key). Provider messages are never forwarded.
 
 ## Configuration
@@ -23,7 +23,7 @@ Read from the server environment when the router is built:
 | Variable | Meaning |
 | --- | --- |
 | `COINGECKO_API_KEY` | Enables CoinGecko. Never logged or returned. |
-| `COINGECKO_PLAN` | `demo` (default) or `pro`; selects the host and header that key belongs to. Any other value stops startup. |
+| `COINGECKO_PLAN` | `pro` or `demo` (read in one place: `apps/server/src/routes/market/coingecko.ts`, shared by `market`, `market-cmc` and `intel`). When unset and `COINGECKO_API_KEY` is present, detected once at startup with a single `GET /key` call to `pro-api.coingecko.com` instead of assuming `demo`. Any other value stops startup. |
 | `RPC_URL`, `RPC_TIMEOUT_MS` | Core settings; the oracle fallback reads Pyth accounts through them. |
 
 ## Verification
@@ -38,7 +38,7 @@ The tests replay the CoinGecko and Jupiter wire shapes through the real `@opensq
 Live check, one call per route, keys from the environment only:
 
 ```sh
-COINGECKO_API_KEY=... COINGECKO_PLAN=demo node apps/server/src/routes/market/live-check.ts
+COINGECKO_API_KEY=... [COINGECKO_PLAN=pro|demo] node apps/server/src/routes/market/live-check.ts
 ```
 
 Without a key it checks the keyless price route and reports pools and history as SKIP.

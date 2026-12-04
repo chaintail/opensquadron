@@ -22,7 +22,7 @@ Read from the server environment when the router is built:
 | --- | --- |
 | `CMC_API_KEY` | Enables CoinMarketCap. Never logged or returned. |
 | `CMC_GATE_FILE` | The G-M1 result. Default `proof/gates/m1.json`. Only endpoints it records with status 200 are called; a missing file enables none. |
-| `COINGECKO_API_KEY`, `COINGECKO_PLAN` | As in the market routes. |
+| `COINGECKO_API_KEY`, `COINGECKO_PLAN` | Read through the single CoinGecko configuration in `../market` (`pro` or `demo`; detected once via `/key` on the paid host when unset). |
 | `RPC_URL`, `RPC_TIMEOUT_MS` | Core settings; the keyless oracle fallback reads Pyth accounts through them. |
 
 ## Errors

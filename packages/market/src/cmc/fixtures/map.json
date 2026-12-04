@@ -2,36 +2,60 @@
   "status": {
     "timestamp": "2026-12-04T12:00:00.000Z",
     "error_code": 0,
-    "credit_count": 1
+    "error_message": null,
+    "elapsed": 2,
+    "credit_count": 0,
+    "notice": null
   },
   "data": [
     {
       "id": 5426,
+      "name": "Solana",
       "symbol": "SOL",
+      "slug": "solana",
+      "rank": 7,
       "platform": null
     },
     {
       "id": 3408,
+      "name": "USDC",
       "symbol": "USDC",
+      "slug": "usd-coin",
+      "rank": 4,
       "platform": {
-        "id": 5426,
-        "token_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        "id": 1,
+        "name": "Ethereum",
+        "symbol": "ETH",
+        "slug": "ethereum",
+        "token_address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
       }
     },
     {
       "id": 23095,
+      "name": "Bonk",
       "symbol": "BONK",
+      "slug": "bonk1",
+      "rank": 95,
       "platform": {
-        "id": 5426,
-        "token_address": "DezXAZ8z7PnrnRJjz3wXBoRgixCaXj1pPB263"
+        "id": 16,
+        "name": "Solana",
+        "symbol": "SOL",
+        "slug": "solana",
+        "token_address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
       }
     },
     {
       "id": 999,
-      "symbol": "USDC",
+      "name": "Other Chain Token",
+      "symbol": "BONK",
+      "slug": "other-chain-token",
+      "rank": null,
       "platform": {
-        "id": 1027,
-        "token_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        "id": 1,
+        "name": "Ethereum",
+        "symbol": "ETH",
+        "slug": "ethereum",
+        "token_address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
       }
     }
   ]

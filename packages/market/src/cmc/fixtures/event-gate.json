@@ -1,6 +1,9 @@
 {
   "gate": "G-M1",
   "tier": "event",
+  "plan": {
+    "rateLimitMinute": 50
+  },
   "endpoints": [
     {
       "path": "/v1/cryptocurrency/map",
@@ -8,6 +11,10 @@
     },
     {
       "path": "/v2/cryptocurrency/info",
+      "status": 200
+    },
+    {
+      "path": "/v3/cryptocurrency/quotes/latest",
       "status": 200
     },
     {
@@ -29,6 +36,14 @@
     {
       "path": "/v4/dex/pairs/quotes/latest",
       "status": 200
+    },
+    {
+      "path": "/v1/dex/token-liquidity/query",
+      "status": 400
+    },
+    {
+      "path": "/v4/dex/pairs/ohlcv/latest",
+      "status": 500
     }
   ]
 }
