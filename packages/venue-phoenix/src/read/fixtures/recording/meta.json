@@ -1,0 +1,10 @@
+{
+  "observedAt": 1796405722133,
+  "apiUrl": "https://perp-api.phoenix.trade",
+  "rpcSlot": 477459728,
+  "sha256": {
+    "stats.json": "771d2e86b0b421d76578423d496fe5240aa24436b1a36f0b69e169f55d7aaf59",
+    "markets.json": "8df1360523b0d3b31f5220214c33a8f01a8b6d292995ad4c97d7e2a10630e678",
+    "perp-asset-map.json": "af5a7e50f5f3605516787d96644169d5be6f3245213648b3b052f45d1c18d4b3"
+  }
+}
