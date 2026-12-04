@@ -1,0 +1,222 @@
+/**
+ * S11 acceptance on the development build: an injected wallet (the Controller), the local chain
+ * and the fixture squadron. Walks approve, the time lock countdown, execute and the three keeper
+ * settlement outcomes; shows that endpoint reads that disagree keep the hold locked. Captures go
+ * to SHOTS (default /tmp/claude-1000/opensquadron-shots/WEB-07).
+ */
+import { mkdirSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
+import { installTestWallet } from "./wallet.ts";
+
+const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
+const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
+const SHOTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-07";
+mkdirSync(SHOTS, { recursive: true });
+
+type Scenario = { mismatch?: boolean; executeFails?: boolean; settlement?: "filled" | "refunded" | "failed"; down?: boolean; stale?: boolean };
+
+async function boot(page: Page, scenario: Scenario = {}, wallet: "wallet" | "watch" | "none" = "wallet") {
+  await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "localhost" ? r.continue() : r.abort()));
+  await page.clock.install();
+  await page.addInitScript((s) => {
+    (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = s;
+  }, scenario);
+  if (wallet === "wallet") await page.addInitScript(installTestWallet, { address: CONTROLLER, name: "Test wallet" });
+  if (wallet === "watch") await page.addInitScript((k) => window.localStorage.setItem("opensquadron.watch.v1", k), CONTROLLER);
+}
+
+async function shot(page: Page, info: TestInfo, name: string) {
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: `${SHOTS}/${info.project.name === "phone" ? 390 : 1280}-${name}.png` });
+}
+
+async function steer(page: Page, scenario: Scenario) {
+  await page.evaluate((s) => {
+    (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = s;
+  }, scenario);
+}
+
+async function hold(page: Page) {
+  const button = page.getByTestId("s11-hold");
+  await expect(button).toBeEnabled({ timeout: 15_000 });
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // Held until the fill completes and the sheet moves on.
+  await button.waitFor({ state: "detached", timeout: 6000 });
+  await page.mouse.up();
+}
+
+async function signed(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __testWallet?: { signed: number } }).__testWallet?.signed ?? 0);
+}
+
+async function approveThenExecute(page: Page, info: TestInfo, tag: string) {
+  await page.goto(`/s/${RECORDED}/proposals/6/sign`);
+  await expect(page.getByTestId("sign-strip")).toBeVisible({ timeout: 30_000 });
+  // Time lock is 600 s, so the plain approve is offered, never approve-and-execute.
+  await expect(page.getByTestId("sign-approve-execute")).toHaveCount(0);
+  await page.getByTestId("sign-approve").click();
+  await expect(page.getByTestId("s11")).toBeVisible();
+  await expect(page.getByTestId("s11-hold")).toContainText("Hold to approve", { timeout: 15_000 });
+  if (tag === "filled") await shot(page, info, "s11-approve-ready");
+  await hold(page);
+  await expect(page.getByTestId("s11-wallet")).toBeVisible();
+  if (tag === "filled") await shot(page, info, "s11-wallet");
+  await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-countdown")).toContainText(/Unlocks\sin\s(10:00|9:5\d)/);
+  await expect(page.getByTestId("s11-formation")).toContainText(/2\sof\s2/);
+  if (tag === "filled") await shot(page, info, "s11-approved-countdown");
+  await page.getByTestId("s11-done").click();
+  await expect(page.getByTestId("s11")).toBeHidden();
+  await expect(page.getByTestId("sign-dock-countdown")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("sign-execute")).toHaveCount(0);
+
+  // The countdown runs out on the device clock and on the chain's.
+  await page.clock.fastForward("10:02");
+  await expect(page.getByTestId("sign-execute")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("sign-execute").click();
+  await expect(page.getByTestId("s11-exec-check")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("s11-hold")).toContainText("Hold to execute");
+  if (tag === "filled") await shot(page, info, "s11-execute-ready");
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Executed", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-step-request")).toHaveAttribute("data-state", "done");
+  await expect(page.getByTestId("s11-step-keeper")).toHaveAttribute("data-state", "now", { timeout: 10_000 });
+  await expect(page.getByTestId("s11-step-keeper")).toContainText(/expires\sin\s0:\d\d/);
+  if (tag === "filled") await shot(page, info, "s11-settlement-pending");
+  expect(await signed(page)).toBe(2);
+}
+
+test("approve, countdown, execute, filled", async ({ page }, info) => {
+  await boot(page, { settlement: "filled" });
+  await approveThenExecute(page, info, "filled");
+  await page.clock.fastForward("00:08");
+  await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-step-fill")).toContainText("Filled");
+  await expect(page.getByTestId("s11-step-keeper")).toHaveAttribute("data-state", "done");
+  await shot(page, info, "s11-settlement-filled");
+});
+
+test("execute, refunded", async ({ page }, info) => {
+  await boot(page, { settlement: "refunded" });
+  await approveThenExecute(page, info, "refunded");
+  await page.clock.fastForward("00:08");
+  await expect(page.getByTestId("s11-step-fill")).toContainText("Refund pending", { timeout: 15_000 });
+  await page.clock.fastForward("00:08");
+  await expect(page.getByTestId("s11-step-fill")).toContainText("Refunded", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "done");
+  await shot(page, info, "s11-settlement-refunded");
+});
+
+test("execute, failed", async ({ page }, info) => {
+  await boot(page, { settlement: "failed" });
+  await approveThenExecute(page, info, "failed");
+  await page.clock.fastForward("00:08");
+  await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "stop", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-step-fill")).toContainText("Failed");
+  await shot(page, info, "s11-settlement-failed");
+});
+
+test("endpoint reads that disagree keep the hold locked", async ({ page }, info) => {
+  await boot(page, { mismatch: true });
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+  await shot(page, info, "s11-endpoints-disagree");
+  // Endpoints that agree again unlock it only after a fresh read.
+  await steer(page, {});
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+  expect(await signed(page)).toBe(0);
+});
+
+test("a disagreement found while the hold is offered locks it", async ({ page }) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 30_000 });
+  await steer(page, { mismatch: true });
+  // Past the re-check age, the hold reads both endpoints again before the wallet opens.
+  await page.clock.fastForward("00:25");
+  await hold(page);
+  await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-wallet")).toHaveCount(0);
+  expect(await signed(page)).toBe(0);
+});
+
+test("a failed execute simulation blocks execute", async ({ page }, info) => {
+  await boot(page, { executeFails: true });
+  await page.goto(`/s/${RECORDED}/proposals/6/sign`);
+  await page.getByTestId("sign-approve").click({ timeout: 30_000 });
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
+  await page.getByTestId("s11-done").click();
+  await page.clock.fastForward("10:02");
+  await page.getByTestId("sign-execute").click({ timeout: 15_000 });
+  await expect(page.getByTestId("s11-blocked")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+  await shot(page, info, "s11-execute-check-failed");
+});
+
+test("reject, the wallet closing, and try again", async ({ page }, info) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/6/sign`);
+  await page.getByTestId("sign-reject").click({ timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
+  await shot(page, info, "s11-reject-ready");
+  await page.evaluate(() => {
+    (window as unknown as { __testWallet: { reject: boolean } }).__testWallet.reject = true;
+  });
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Not sent", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-error-line")).toHaveText("The wallet closed before signing.");
+  await shot(page, info, "s11-not-sent");
+  await page.evaluate(() => {
+    (window as unknown as { __testWallet: { reject: boolean } }).__testWallet.reject = false;
+  });
+  await page.getByTestId("s11-retry").click();
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Rejected", { timeout: 15_000 });
+});
+
+test("states: checking, empty, error, stale, watch only", async ({ page }, info) => {
+  await boot(page, { stale: true });
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11")).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: `${SHOTS}/${info.project.name === "phone" ? 390 : 1280}-s11-checking.png` });
+  await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByTestId("s11")).toContainText("Stale");
+  await shot(page, info, "s11-stale");
+
+  await page.goto(`/s/${RECORDED}/proposals/99/sign`);
+  await expect(page.getByTestId("sign-empty")).toBeVisible({ timeout: 30_000 });
+  await shot(page, info, "sign-empty");
+});
+
+test("states: error with retry", async ({ page }, info) => {
+  await boot(page, { down: true });
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("sign-error")).toBeVisible({ timeout: 30_000 });
+  await shot(page, info, "sign-error");
+  await steer(page, {});
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 15_000 });
+});
+
+test("states: watch only", async ({ page }, info) => {
+  await boot(page, {}, "watch");
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-blocked")).toContainText("Connect a wallet to vote", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+  await shot(page, info, "s11-watch-only");
+});
+
+test("a danger flag holds the approve behind the acknowledgement", async ({ page }, info) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
+  await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toBeDisabled();
+  await shot(page, info, "s11-acknowledge");
+  await page.getByTestId("s11-ack").check();
+  await expect(page.getByTestId("s11-hold")).toBeEnabled();
+});

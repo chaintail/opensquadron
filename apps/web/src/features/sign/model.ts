@@ -1,0 +1,188 @@
+/**
+ * What the sheet may offer and how it reads, as pure rules over the device's two-endpoint read.
+ * No DOM and no network here, so every rule runs under `node --test`.
+ */
+import type { Address, DecodedAction, ProposalView, RiskFlag } from "@opensquadron/contracts";
+import { describe } from "@opensquadron/decode";
+import { NBSP, tokenAmount, usd } from "@opensquadron/ui-web";
+import type { HoldVerb } from "@opensquadron/ui-web";
+import type { SheetAction, SigningRead } from "./engine.ts";
+
+export const VERB_PLACARD: Record<SheetAction, string> = {
+  approve: "Approve",
+  reject: "Reject",
+  cancel: "Cancel",
+  execute: "Execute",
+  approveAndExecute: "Approve and execute",
+};
+
+export const RESULT_WORD: Record<SheetAction, string> = {
+  approve: "Approved",
+  reject: "Rejected",
+  cancel: "Cancelled",
+  execute: "Executed",
+  approveAndExecute: "Executed",
+};
+
+/** The hold verb for each action: approve-and-execute is held as an approval. */
+export const HOLD_VERB: Record<SheetAction, HoldVerb> = {
+  approve: "approve",
+  reject: "reject",
+  cancel: "cancel",
+  execute: "execute",
+  approveAndExecute: "approve",
+};
+
+/** Route segment for each action. */
+export const ACTION_SLUG: Record<SheetAction, string> = {
+  approve: "approve",
+  reject: "reject",
+  cancel: "cancel",
+  execute: "execute",
+  approveAndExecute: "approve-and-execute",
+};
+
+export function actionFromSlug(slug: string | undefined): SheetAction | null {
+  const hit = (Object.entries(ACTION_SLUG) as [SheetAction, string][]).find(([, s]) => s === slug);
+  return hit ? hit[0] : null;
+}
+
+/** Why the hold is not offered. Every reason is shown in a neutral block in place of the hold. */
+export type Block =
+  | { kind: "endpoints" }
+  | { kind: "executeCheck" }
+  | { kind: "refused"; message: string }
+  | { kind: "locked"; releaseAt: number }
+  | { kind: "closed"; text: string };
+
+export const CLOSED = {
+  notVoter: "Your key cannot vote on this squadron. Nothing to sign.",
+  notExecutor: "Your key cannot execute for this squadron. Nothing to sign.",
+  voted: "You approved. Waiting on 1 more.",
+  rejectedAlready: "You rejected this proposal. Nothing to sign.",
+  cancelledAlready: "You voted to cancel. Nothing to sign.",
+  ended: "Rejected. Nothing moved.",
+  executed: "Executed. Nothing to sign.",
+  notOpen: "This proposal is not open for votes. Nothing to sign.",
+  notApproved: "Only an approved proposal can run or be cancelled. Nothing to sign.",
+  stale: "Stale. A settings change replaced this proposal. Nothing to sign.",
+  needsLock0: "Approve and execute needs a time lock of 0. Nothing to sign.",
+  notLast: "Approve and execute needs your approval to be the last one. Nothing to sign.",
+} as const;
+
+function waiting(read: SigningRead): string {
+  const more = Math.max(0, read.threshold - read.approved.length);
+  return more === 1 ? CLOSED.voted : `You approved. Waiting on ${more} more.`;
+}
+
+/** Null when the action is open to `key` now; otherwise what the sheet says instead of the hold. */
+export function blockFor(action: SheetAction, read: SigningRead, key: Address, now: number): Block | null {
+  const voter = read.voters.includes(key);
+  const executor = read.executors.includes(key);
+  if (read.status === "executed") return { kind: "closed", text: CLOSED.executed };
+  if (read.status === "rejected" || read.status === "cancelled") return { kind: "closed", text: CLOSED.ended };
+  switch (action) {
+    case "approve":
+    case "reject": {
+      if (!voter) return { kind: "closed", text: CLOSED.notVoter };
+      if (read.stale) return { kind: "closed", text: CLOSED.stale };
+      if (read.status !== "active") return { kind: "closed", text: read.status === "approved" && read.approved.includes(key) ? waiting(read) : CLOSED.notOpen };
+      if (action === "approve" && read.approved.includes(key)) return { kind: "closed", text: waiting(read) };
+      if (action === "reject" && read.rejected.includes(key)) return { kind: "closed", text: CLOSED.rejectedAlready };
+      return null;
+    }
+    case "cancel": {
+      if (!voter) return { kind: "closed", text: CLOSED.notVoter };
+      if (read.status !== "approved") return { kind: "closed", text: CLOSED.notApproved };
+      if (read.cancelled.includes(key)) return { kind: "closed", text: CLOSED.cancelledAlready };
+      return null;
+    }
+    case "execute": {
+      if (!executor) return { kind: "closed", text: CLOSED.notExecutor };
+      if (read.status !== "approved") return { kind: "closed", text: CLOSED.notApproved };
+      if (read.txKind === "config" && read.stale) return { kind: "closed", text: CLOSED.stale };
+      const releaseAt = read.statusAt + read.timeLockSec * 1000;
+      if (chainTime(read, now) < releaseAt) return { kind: "locked", releaseAt: localTime(read, releaseAt) };
+      return null;
+    }
+    case "approveAndExecute": {
+      if (!voter || !executor) return { kind: "closed", text: voter ? CLOSED.notExecutor : CLOSED.notVoter };
+      if (read.timeLockSec !== 0) return { kind: "closed", text: CLOSED.needsLock0 };
+      if (read.stale) return { kind: "closed", text: CLOSED.stale };
+      if (read.status !== "active") return { kind: "closed", text: CLOSED.notOpen };
+      if (read.approved.includes(key)) return { kind: "closed", text: waiting(read) };
+      if (read.approved.length + 1 < read.threshold) return { kind: "closed", text: CLOSED.notLast };
+      return null;
+    }
+  }
+}
+
+/** Chain time now, from the verified Clock and the local time elapsed since it was read. */
+export function chainTime(read: SigningRead, now: number): number {
+  return read.chainNow + (now - read.readAt);
+}
+
+/** A chain instant on the local clock, for countdowns. */
+export function localTime(read: SigningRead, chainInstant: number): number {
+  return chainInstant - read.chainNow + read.readAt;
+}
+
+/** True when approve-and-execute replaces approve: time lock 0 and this approval meets the threshold. */
+export function approveRunsNow(read: Pick<SigningRead, "timeLockSec" | "approved" | "threshold" | "executors">, key: Address): boolean {
+  return read.timeLockSec === 0 && read.executors.includes(key) && !read.approved.includes(key) && read.approved.length + 1 >= read.threshold;
+}
+
+const SETUP_KINDS = new Set<DecodedAction["kind"]>(["compute.budget", "token.account.create", "account.create", "memo", "perp.account"]);
+
+/** The action a proposal is about: the first one that is not set-up work. */
+export function mainAction(actions: readonly DecodedAction[]): DecodedAction | undefined {
+  return actions.find((a) => !SETUP_KINDS.has(a.kind)) ?? actions[0];
+}
+
+/** The summary line: the main action's title from the wording table. */
+export function summaryOf(actions: readonly DecodedAction[]): string {
+  const a = mainAction(actions);
+  return a ? describe(a).title : "No actions";
+}
+
+/** "Amount": a figure with its unit on one line, or null when the action moves no amount. */
+export function amountOf(actions: readonly DecodedAction[]): string | null {
+  const a = mainAction(actions);
+  if (!a) return null;
+  switch (a.kind) {
+    case "transfer":
+      return tokenAmount(a.amount, a.asset.symbol ?? "", a.asset.decimals ?? 6, "towardZero");
+    case "swap":
+      return tokenAmount(a.sellAmount, a.sell.symbol ?? "", a.sell.decimals ?? 6, "towardZero");
+    case "perp.open":
+    case "perp.close": {
+      const base = a.market.replace(/-PERP$/, "");
+      if (a.sizeBase !== undefined) return `${tokenAmount(a.sizeBase, base, 9, "towardZero")}${NBSP}${a.side}`;
+      if (a.sizeUsd !== undefined) return `${usd(a.sizeUsd, "towardZero")}${NBSP}${a.side}`;
+      return null;
+    }
+    case "perp.collateral":
+      return tokenAmount(a.amount, a.asset.symbol ?? "", a.asset.decimals ?? 6, "towardZero");
+    default:
+      return null;
+  }
+}
+
+/** The proposal needs "I read the warning above" before an approval or an execute. */
+export function needsAck(action: SheetAction, read: Pick<SigningRead, "flags" | "txKind">, projection?: Pick<ProposalView, "simulation" | "flags">): boolean {
+  if (action === "reject" || action === "cancel") return false;
+  const flags: RiskFlag[] = [...read.flags, ...(projection?.flags ?? [])];
+  if (flags.some((f) => f.severity === "danger" || f.code === "AGENT_CONFIG_PROPOSAL")) return true;
+  if (projection?.simulation?.verdict === "contradicted") return true;
+  return read.txKind === "config";
+}
+
+/** Long hold for reject and after an acknowledgement. Execute uses the normal hold. */
+export function longHold(action: SheetAction, acknowledged: boolean): boolean {
+  return action === "reject" || acknowledged;
+}
+
+/** True when the proposal settles through a keeper after it runs. */
+export function settlesByKeeper(actions: readonly DecodedAction[]): boolean {
+  return actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
+}
