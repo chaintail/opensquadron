@@ -1,0 +1,18 @@
+{
+  "command": [
+    "python3",
+    "apps/android/chaincore/testsupport/verify-scaffold.py",
+    "--report",
+    "apps/android/chaincore/rpc/evidence/shared-inputs.json"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 94,
+    "pass": 94,
+    "fail": 0
+  },
+  "sha256": "68c21bf40ba370a9d05a8c3c127f2280ff7360b4c91e9a299c3012621c01f106",
+  "duration_seconds": 0.166,
+  "log": "apps/android/chaincore/rpc/evidence/shared-preflight.log",
+  "recorded_at": "2026-12-04T17:01:22.151483+00:00"
+}
