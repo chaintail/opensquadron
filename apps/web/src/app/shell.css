@@ -258,10 +258,11 @@
 .os-col {
   min-width: 0;
 }
+/* The bars stack at 10, under a screen's own dock (20) and its sheets, as the frame did before. */
 .os-top {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -303,7 +304,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: 10;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
