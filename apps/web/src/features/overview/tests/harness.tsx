@@ -1,0 +1,184 @@
+/**
+ * Test page for S05: the real shell and screen over the offline data set, put into one of the
+ * states the spec lists. Served by the Vite dev server at
+ * /src/features/overview/tests/harness.html?state=<state>; never part of a build.
+ *
+ * States: default, watch, loading, cached, empty, error, long, health, many.
+ * `window.__s05` lets a test release a held load, fail every read, or recover.
+ */
+import "../../../data/live/runtime.ts";
+import "../../../app/shell.css";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
+import { createFixtureData, createFixtureProvider, FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
+import type { FixtureData } from "../../../data/fixture/index.ts";
+import { DataProviderRoot } from "../../../data/api/index.ts";
+import type { DataProvider, DataReadContext } from "../../../data/api/index.ts";
+import { SettingsProvider } from "../../../app/SettingsProvider.tsx";
+import { IdentityProvider } from "../../../app/identity.tsx";
+import { RouterProvider } from "../../../app/router.tsx";
+import { routes } from "../../../app/discover.ts";
+import { Shell } from "../../../app/Shell.tsx";
+import { WALLET_STORAGE_KEY } from "../../../app/wallet.tsx";
+import { decodeBase58 } from "../../../app/address.ts";
+
+export const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
+const WALLET_NAME = "Browser wallet";
+
+const q = new URLSearchParams(location.search);
+const state = q.get("state") ?? "default";
+const wallet = state === "watch" ? null : (q.get("wallet") ?? CONTROLLER);
+
+/** The offline data set, moved to the present so ages read as they would live. */
+function dataFor(name: string): FixtureData {
+  const d = createFixtureData();
+  const now = Date.now();
+  const shift = now - FIXTURE_OBSERVED_AT - 4_000;
+  const age = name === "cached" ? 3 * 60_000 : 4_000;
+  const restamp = <T extends { observedAt: number; sourceAt?: number; stale: boolean }>(r: T): T => ({
+    ...r,
+    observedAt: now - age,
+    sourceAt: now - age,
+    stale: name === "cached",
+  });
+  d.overview.observedAt += shift;
+  d.overview.balances = d.overview.balances.map((b) => (b.price ? { ...b, price: restamp(b.price) } : b));
+  d.prices = Object.fromEntries(Object.entries(d.prices).map(([k, r]) => [k, restamp(r)]));
+  d.proposals = d.proposals.map((p) => ({
+    ...p,
+    statusAt: p.statusAt + shift,
+    executableAt: p.index === "5" ? now - 30_000 : p.executableAt === undefined ? undefined : p.executableAt + shift,
+  }));
+  Object.assign(d.overview, { dayChangeUsd: "-212.40", dayChangePct: "-1.26", monthlySpendUsd: "2000", runwayMonths: "7.615" });
+  if (name === "empty") d.proposals = d.proposals.filter((p) => p.status !== "active" && p.status !== "approved");
+  if (name === "long") Object.assign(d.overview, { navUsd: "12480915.27", liquidReservesUsd: "9480915.27" });
+  if (name === "many") {
+    const six = d.proposals.find((p) => p.index === "6")!;
+    for (const index of ["9", "10", "11"]) d.proposals.push({ ...six, index, statusAt: now - Number(index) * 60_000 });
+  }
+  if (name === "health") d.health = [...d.health, { check: "H4", verdict: "stop", title: "One key can approve alone", code: "HEALTH", inputs: {}, sources: [] }];
+  return d;
+}
+
+interface Control {
+  hold: boolean;
+  fail: boolean;
+  held: (() => void)[];
+}
+const control: Control = { hold: state === "loading", fail: false, held: [] };
+
+function controlled(base: DataProvider): DataProvider {
+  return {
+    read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
+      if (control.fail) return Promise.reject(new Error("Both endpoints failed"));
+      if (!control.hold) return base.read(name, params, context);
+      return new Promise((resolve, reject) => {
+        control.held.push(() => base.read(name, params, context).then(resolve, reject));
+      });
+    },
+  };
+}
+
+const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false } } });
+
+declare global {
+  interface Window {
+    __s05: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient };
+  }
+}
+window.__s05 = {
+  client,
+  release() {
+    control.hold = false;
+    for (const go of control.held.splice(0)) go();
+  },
+  async failNow() {
+    control.fail = true;
+    await client.refetchQueries();
+  },
+  recover() {
+    control.fail = false;
+  },
+};
+
+/** A wallet-standard wallet as an extension injects it, already approved for this page. */
+function registerWallet(address: string): void {
+  const publicKey = decodeBase58(address) ?? new Uint8Array(32);
+  const chains = ["solana:mainnet", "solana:devnet"] as const;
+  const listeners: ((e: unknown) => void)[] = [];
+  let accounts: unknown[] = [];
+  const account = { address, publicKey, chains, features: ["solana:signTransaction"], label: WALLET_NAME };
+  const icon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIvPg==";
+  const w = {
+    version: "1.0.0",
+    name: WALLET_NAME,
+    icon,
+    chains,
+    get accounts() {
+      return accounts;
+    },
+    features: {
+      "standard:connect": {
+        version: "1.0.0",
+        connect: async () => {
+          accounts = [account];
+          for (const l of listeners) l({ accounts });
+          return { accounts };
+        },
+      },
+      "standard:disconnect": {
+        version: "1.0.0",
+        disconnect: async () => {
+          accounts = [];
+          for (const l of listeners) l({ accounts });
+        },
+      },
+      "standard:events": {
+        version: "1.0.0",
+        on: (_event: string, l: (e: unknown) => void) => {
+          listeners.push(l);
+          return () => listeners.splice(listeners.indexOf(l), 1);
+        },
+      },
+      "solana:signTransaction": {
+        version: "1.0.0",
+        supportedTransactionVersions: ["legacy", 0],
+        signTransaction: async () => {
+          throw new Error("This page signs nothing");
+        },
+      },
+    },
+  };
+  const callback = ({ register }: { register: (x: unknown) => void }) => register(w);
+  window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: callback }));
+  window.addEventListener("wallet-standard:app-ready", (e) => callback((e as CustomEvent).detail));
+}
+
+const data = dataFor(state);
+if (wallet) {
+  localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify(WALLET_NAME));
+  registerWallet(wallet);
+} else localStorage.removeItem(WALLET_STORAGE_KEY);
+
+// The shell routes by path: open the squadron's overview in place of this file's path.
+history.replaceState(null, "", `/s/${data.snapshot.multisig}${location.search}`);
+
+const root = document.getElementById("root");
+if (!root) throw new Error("harness.html has no #root");
+createRoot(root).render(
+  <StrictMode>
+    <SettingsProvider>
+      <QueryClientProvider client={client}>
+        <DataProviderRoot provider={controlled(createFixtureProvider(data))}>
+          <IdentityProvider>
+            <RouterProvider routes={routes}>
+              <Shell />
+            </RouterProvider>
+          </IdentityProvider>
+        </DataProviderRoot>
+      </QueryClientProvider>
+    </SettingsProvider>
+  </StrictMode>,
+);
