@@ -32,7 +32,7 @@ Both variants show the same proposal, the same amounts and the same five beats w
 | Keeper fill | inside 45 s of the execute | Basis, Prices at fill |
 | Entry price and PnL | entry equals the reference price; PnL 0 | Basis, Prices at fill |
 
-- USD figures move with the SOL price at recording; native amounts (SOL, USDC collateral, ratio) are what the ledger fixes. Collateral is notional divided by 3.0, rounded up to 0.50 USDC (ledger Basis, Leverage cap), so a different SOL price at recording gives a different collateral. The take then uses the figures `proof/cut1/demo.json` records, and QA-11a checks them against that rule.
+- USD figures move with the SOL price at recording; native amounts (SOL, USDC collateral, ratio) are what the ledger fixes. Collateral is notional divided by 3.0, rounded up to 0.50 USDC (ledger Working policy values, Leverage cap and Demo collateral; Basis, Collateral rule), so a different SOL price at recording gives a different collateral. The take then uses the figures `proof/cut1/demo.json` records, and QA-11a checks them against that rule.
 - The liquidation price, carry and runway are computed by the app on screen. The ledger gives no figure for them, so neither the voice nor any caption names one.
 - Who signs (ledger D-02): the Desktop wallet creates and approves; the Seeker key approves, then executes after the 60 s lock; a Jupiter keeper fills.
 
