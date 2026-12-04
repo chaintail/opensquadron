@@ -1,0 +1,53 @@
+{
+  "format": "vectors-decode-v1",
+  "network": "offline",
+  "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+  "emberProgramId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+  "emberState": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+  "oracle": {
+    "package": "@ellipsis-labs/rise",
+    "version": "0.12.1",
+    "integrity": "sha512-iZW6ANrcOobKBOm9sxR4+UxNP/tkh/GuIVJQmZaNXM2OsmwQbCa4e6KLZUFzUaRQA5Tp+M2viU7V1UZHg1QkDw==",
+    "kitVersion": "8.6.0",
+    "kitIntegrity": "sha512-UaigU+LiTzkU237FxfiJhxufvEfb1J02djJOnGpSz1GAjZtbZ8oc4EkQ1bS4sHewSRyR9RUk6yhBb5bLHG0w4w==",
+    "fixtureSha256": "7f64e916f97930218163336d8cfdd5ebc094ecd2e2f38f48c0930efc1808bb07",
+    "mainnetProofCrossCheck": {
+      "x1aRegisterSha256": "90430703eba378544a3a072cb8bf91b2d79c2e9e9b7a3e08ddac536010aa08fd",
+      "x1bDepositExecuteSig": "5nM4PSeTX8ecjteiNuzi7Qv5pG7mjgzCCSUPgteKdaSjfjx4M7WGBZbbePcFScPesG7QhG3L5HGY2ygCf9pYLE57",
+      "x1bOpenExecuteSig": "2MfqfbMcDRAjiNcmYkcSWZohK6XUzjo3LTuDdebzVtTGQchFaS5ZJoUNZ3NLCHqndct1HDAivaU8favtaXJ619kt",
+      "x1bCloseExecuteSig": "ADSaXfo6EKnA3cUt29dUFrsDjzGBM11tW3myuzfxY1UsxqyoPUedUFLc4vhJcnQJcdF4NQh6Yz2ytNkHLm5WhBV",
+      "x1bWithdrawExecuteSig": "3a8dURE5sUuiHX1v7PJ7mJkaskSpq3A33KRp5LfQwu8ybE9zKodQ7JjqDBzVS5Wpd1FrAAA5wTFbd81uwecgeFjs"
+    }
+  },
+  "coverage": {
+    "symbols": [
+      "SOL",
+      "BTC",
+      "ETH"
+    ],
+    "instructions": [
+      "CreateAssociatedTokenAccountIdempotent",
+      "EmberDeposit",
+      "DepositFunds",
+      "PlaceMarketOrder",
+      "SplTokenApprove",
+      "WithdrawFunds",
+      "EmberWithdraw",
+      "RegisterTrader"
+    ],
+    "singleCases": 40,
+    "sequenceCases": 6
+  },
+  "files": {
+    "ix.json": {
+      "sha256": "3d3f63f4ef7bda60dceef66399b1b3897e8c7849103e17637f5e4ff97f0d965b",
+      "bytes": 110038,
+      "cases": 40
+    },
+    "withdraw-approval.json": {
+      "sha256": "9836459edf1a9233d514de3ad64652865134e10188905fbc6b592598928c56f9",
+      "bytes": 30080,
+      "cases": 6
+    }
+  }
+}
