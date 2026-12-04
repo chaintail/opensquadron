@@ -1,8 +1,0 @@
-{
-  "command": "ops/run-box/android-gate.sh /home/claude/code/opensquadron-wt/A-23a A-23a",
-  "result": "ANDROID-GATE FAIL chaincore=228/228 app=FAIL duration=94 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-A-23a-20261204-133629.log",
-  "log": "/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-A-23a-20261204-133629.log",
-  "logSha256": "862580b2d7203a02921426448e5dfec86fe04c4c72c655c7690e9bbcc4cd21c0",
-  "firstErrorPath": "/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-A-23a-20261204-133629.log.first-error",
-  "cause": "App has no opensquadron:chaincore dependency; build and source-set changes belong to A-01."
-}

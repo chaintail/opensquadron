@@ -1,0 +1,39 @@
+# Wallet bridge and app lock
+
+`com.opensquadron.app.wallet` is the only path from the app to a wallet; `com.opensquadron.app.auth` is the app lock.
+
+## Signing rule
+
+The phone signs only what it decoded itself and what the person was shown.
+
+- `WalletBridge.sign(prepared, intent, route)` is the one signing entry. It takes the contract `PreparedTx` and the `SignIntent` the screen showed.
+- Before the wallet opens, the bridge calls its `TransactionVerifier` with the connected account. A `Refuse` ends the request with `SignOutcome.Refused`; the wallet never opens.
+- On `Pass` the verifier returns the wire bytes it checked. The bridge parses them, checks the size limit and that the fee payer is the connected account, and hands exactly those bytes to the wallet.
+- A wallet request needs a `Release`. `Release` is a sealed interface whose only implementation is private to `WalletBridge.kt`, so neither a transport nor any other code can ask a wallet to sign bytes the verifier did not pass.
+- The verifier is fixed when the bridge is created. `WalletBridge` takes the contract `PreparedTx` and `SignIntent` from `opensquadron.chaincore.model` directly.
+- `MwaWalletTransport` implements `WalletTransport` over Solana Mobile Wallet Adapter `clientlib-ktx` 2.0.8 (`authorize`, `reauthorize`, `getCapabilities`, `signAndSendTransactions`, `signTransactions`) and is the only file in the app that imports `com.solana.mobilewalletadapter.*`.
+
+## Sessions
+
+- Every `sign` opens its own Mobile Wallet Adapter association, reauthorizes with the kept token, checks that the wallet still grants the account the transaction was built for, reads `get_capabilities`, sends one request with one transaction and closes. Sessions never overlap (`SignOutcome.Busy`).
+- `SignRoute.SignAndSend` (default) uses `signAndSendTransactions`. `SignRoute.SignOnly` uses `signTransactions` and is refused unless the wallet reports `solana:signTransactions`. A transaction returned by `signTransactions` must carry the cleared message byte for byte, keep every signature that was already there and add ours; anything else is `SignOutcome.Altered` and must not be submitted.
+- A token the wallet no longer accepts is dropped and the wallet is asked again in the same association.
+- The session has one deadline (`WalletTimeouts`). `TimedOut(requestSent = true)` and `Unsettled` mean the wallet may have submitted: read the proposal from chain before signing again.
+
+## Wallet picker
+
+`WalletPicker.installed(packageManager)` lists apps that answer `solana-wallet:/v1/associate/local`, in this order: Seed Vault Wallet, other preinstalled wallets, the rest by name. Seed Vault Wallet is the preinstalled wallet labelled "Seed Vault Wallet"; a wallet the person installed under that name is not taken for it.
+
+## Identity
+
+`AppIdentity.Ours`: name OpenSquadron, uri `https://<web host>` from `docs/decisions/owner.json`, icon `app-icon-512.png` relative to that uri.
+
+## App lock
+
+- `AppLock` starts locked, unlocks when the person confirms, and locks again after 60 s or more in the background. Trips to a wallet (`WalletTrips`, which `AppLock` implements and the bridge reports) are not background time.
+- `PlatformPresence` asks for a strong biometric or the screen lock through the platform `BiometricPrompt` on Android 10 and later, and through the screen-lock confirmation before that. A phone without a screen lock opens without the lock (`LockState.NoScreenLock`).
+- `AppLockGate { content }` covers the content while locked, keeps it composed, and prompts when the app comes to the front.
+
+## What only a Seeker settles
+
+Gate G-A1 settles these on the device: Seed Vault Wallet's label and preinstalled flag as the picker reads them; whether it reports `solana:signTransactions` (G-A1 f); v0 transactions with and without lookup tables through `signAndSendTransactions` (G-A1 b, b2); that a wallet trip does not relock the app; the biometric prompt on the Seeker's fingerprint sensor.

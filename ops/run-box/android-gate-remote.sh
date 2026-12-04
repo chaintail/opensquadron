@@ -6,7 +6,7 @@
 #
 # Expects the sources under ~/opensquadron-ci/<name>/src (same layout as the repository).
 # Everything goes to <log>; stdout carries exactly one line:
-#   RESULT chaincore=<passed>/<total>|FAIL:<passed>/<total>|not-run:<why> app=OK|FAIL|not-run:<why>
+#   RESULT chaincore=<passed>/<total>|FAIL:<passed>/<total>|not-run:<why> app=OK|FAIL|not-run:<why> apptests=<passed>/<total>|FAIL:<passed>/<total>|not-run:<why>
 #
 # Toolchain: the JDK 21 and Android SDK already on the box (read-only; see TOOLS below),
 # a Gradle distribution downloaded once into ~/opensquadron-ci/toolchain at the version and
@@ -14,7 +14,7 @@
 # our own. The SDK is a folder of our own whose packages link to the box's SDK, so nothing
 # Gradle or AGP writes lands outside ~/opensquadron-ci.
 # Lock: the box-wide heavy-job lock /var/lib/folio-gate/gate-chain.lock, the one the owner's
-# gate-remote.sh chain takes, held for both Gradle steps. It is opened read-only (flock does
+# gate-remote.sh chain takes, held for all Gradle steps. It is opened read-only (flock does
 # not need write access), so no group change is needed.
 set -uo pipefail
 
@@ -34,7 +34,19 @@ MIN_FREE_GIB=${OSQ_MIN_FREE_GIB:-20}
 mkdir -p "$(dirname "$LOG")"
 : >"$LOG"
 say() { printf '[%s] %s\n' "$(date -u +%H:%M:%SZ)" "$*" >>"$LOG"; }
-result() { say "result chaincore=$1 app=$2"; echo "RESULT chaincore=$1 app=$2"; exit 0; }
+result() { say "result chaincore=$1 app=$2 apptests=$3"; echo "RESULT chaincore=$1 app=$2 apptests=$3"; exit 0; }
+
+count_junit() {
+  python3 -I - "$1" <<'PY'
+import sys, glob, xml.etree.ElementTree as ET
+t = f = s = 0
+for p in glob.glob(sys.argv[1] + "/TEST-*.xml"):
+    r = ET.parse(p).getroot()
+    t += int(r.get("tests", 0)); s += int(r.get("skipped", 0))
+    f += int(r.get("failures", 0)) + int(r.get("errors", 0))
+print(t, f, s)
+PY
+}
 
 say "gate $NAME on $(hostname) as $(id -un)"
 
@@ -43,13 +55,13 @@ free_gib=$(df -P -BG "$CI" | awk 'NR==2 {sub("G","",$4); print $4}')
 say "free disk under $CI: ${free_gib} GiB (minimum ${MIN_FREE_GIB})"
 if [ "${free_gib:-0}" -lt "$MIN_FREE_GIB" ]; then
   say "STOP: less than ${MIN_FREE_GIB} GiB free"
-  result "not-run:disk-${free_gib}GiB" "not-run:disk-${free_gib}GiB"
+  result "not-run:disk-${free_gib}GiB" "not-run:disk-${free_gib}GiB" "not-run:disk-${free_gib}GiB"
 fi
 
 # 2. Toolchain.
-if [ ! -x "$JDK/bin/java" ]; then say "STOP: no JDK at $JDK"; result not-run:no-jdk not-run:no-jdk; fi
+if [ ! -x "$JDK/bin/java" ]; then say "STOP: no JDK at $JDK"; result not-run:no-jdk not-run:no-jdk not-run:no-jdk; fi
 for p in platforms/android-35 build-tools/35.0.0 platform-tools licenses; do
-  [ -e "$SDK_SOURCE/$p" ] || { say "STOP: $SDK_SOURCE/$p missing"; result not-run:no-sdk not-run:no-sdk; }
+  [ -e "$SDK_SOURCE/$p" ] || { say "STOP: $SDK_SOURCE/$p missing"; result not-run:no-sdk not-run:no-sdk not-run:no-sdk; }
 done
 mkdir -p "$SDK/platforms" "$SDK/build-tools" "$SDK/licenses"
 for p in "$SDK_SOURCE"/platforms/* "$SDK_SOURCE"/build-tools/*; do
@@ -64,16 +76,16 @@ props="$SRC/apps/android/gradle/wrapper/gradle-wrapper.properties"
 dist_url=$(sed -n 's#^distributionUrl=##p' "$props" | sed 's#\\:#:#g')
 dist_sha=$(sed -n 's#^distributionSha256Sum=##p' "$props")
 gradle_version=$(printf '%s' "$dist_url" | sed -n 's#.*/gradle-\(.*\)-bin\.zip$#\1#p')
-[ -n "$gradle_version" ] && [ -n "$dist_sha" ] || { say "STOP: cannot read the Gradle version from $props"; result not-run:gradle-props not-run:gradle-props; }
+[ -n "$gradle_version" ] && [ -n "$dist_sha" ] || { say "STOP: cannot read the Gradle version from $props"; result not-run:gradle-props not-run:gradle-props not-run:gradle-props; }
 GRADLE_DIR="$TC/gradle-$gradle_version"
 if [ ! -x "$GRADLE_DIR/bin/gradle" ]; then
   mkdir -p "$TC"
   zip="$TC/gradle-$gradle_version-bin.zip"
   say "download $dist_url"
-  curl -fsSL --retry 3 -o "$zip.part" "$dist_url" >>"$LOG" 2>&1 || { say "STOP: Gradle download failed"; result not-run:gradle-download not-run:gradle-download; }
-  echo "$dist_sha  $zip.part" | sha256sum -c - >>"$LOG" 2>&1 || { say "STOP: Gradle sha256 mismatch"; result not-run:gradle-sha256 not-run:gradle-sha256; }
+  curl -fsSL --retry 3 -o "$zip.part" "$dist_url" >>"$LOG" 2>&1 || { say "STOP: Gradle download failed"; result not-run:gradle-download not-run:gradle-download not-run:gradle-download; }
+  echo "$dist_sha  $zip.part" | sha256sum -c - >>"$LOG" 2>&1 || { say "STOP: Gradle sha256 mismatch"; result not-run:gradle-sha256 not-run:gradle-sha256 not-run:gradle-sha256; }
   mv "$zip.part" "$zip"
-  unzip -q -o "$zip" -d "$TC" >>"$LOG" 2>&1 || { say "STOP: unzip failed"; result not-run:gradle-unzip not-run:gradle-unzip; }
+  unzip -q -o "$zip" -d "$TC" >>"$LOG" 2>&1 || { say "STOP: unzip failed"; result not-run:gradle-unzip not-run:gradle-unzip not-run:gradle-unzip; }
 fi
 
 export JAVA_HOME="$JDK" ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
@@ -87,13 +99,13 @@ say "java: $("$JDK/bin/java" -version 2>&1 | head -1)"
 say "gradle: $gradle_version at $GRADLE_DIR; sdk: $SDK -> $SDK_SOURCE"
 
 # 3. Lock.
-[ -r "$LOCK" ] || { say "STOP: cannot read $LOCK"; result not-run:lock-open not-run:lock-open; }
+[ -r "$LOCK" ] || { say "STOP: cannot read $LOCK"; result not-run:lock-open not-run:lock-open not-run:lock-open; }
 exec 9<"$LOCK"
 say "waiting for $LOCK (up to ${LOCK_WAIT}s)"
 t0=$(date +%s)
 if ! flock -w "$LOCK_WAIT" 9; then
   say "STOP: $LOCK still held after ${LOCK_WAIT}s"
-  result not-run:lock-held not-run:lock-held
+  result not-run:lock-held not-run:lock-held not-run:lock-held
 fi
 say "lock acquired after $(( $(date +%s) - t0 ))s"
 
@@ -102,23 +114,14 @@ say "step chaincore: gradle -p apps/android/chaincore check"
 results="$SRC/apps/android/chaincore/build/test-results/test"
 ( cd "$SRC" && gradle "${GRADLE_ARGS[@]}" -p apps/android/chaincore check ) >>"$LOG" 2>&1
 cc_rc=$?
-counts=$(python3 -I - "$results" <<'PY'
-import sys, glob, xml.etree.ElementTree as ET
-t = f = s = 0
-for p in glob.glob(sys.argv[1] + "/TEST-*.xml"):
-    r = ET.parse(p).getroot()
-    t += int(r.get("tests", 0)); s += int(r.get("skipped", 0))
-    f += int(r.get("failures", 0)) + int(r.get("errors", 0))
-print(t, f, s)
-PY
-)
+counts=$(count_junit "$results")
 read -r cc_total cc_failed cc_skipped <<<"${counts:-0 0 0}"
 cc_passed=$(( cc_total - cc_failed - cc_skipped ))
 say "step chaincore exit $cc_rc: tests=$cc_total failed=$cc_failed skipped=$cc_skipped"
 if [ "$cc_rc" -eq 0 ] && [ "$cc_total" -gt 0 ]; then cc="$cc_passed/$cc_total"; else cc="FAIL:$cc_passed/$cc_total"; fi
 [ "$cc_skipped" -gt 0 ] && cc="$cc,skipped:$cc_skipped"
 
-# 5. Debug build of the app. Runs even when chaincore failed, so one gate shows both.
+# 5. Debug build of the app. Runs even when chaincore failed, so one gate shows all steps.
 say "step app: gradle -p apps/android :app:assembleDebug"
 ( cd "$SRC" && gradle "${GRADLE_ARGS[@]}" -p apps/android :app:assembleDebug ) >>"$LOG" 2>&1
 app_rc=$?
@@ -128,4 +131,17 @@ if [ "$app_rc" -eq 0 ] && [ -f "$apk" ]; then
 else
   say "step app exit $app_rc"; app=FAIL
 fi
-result "$cc" "$app"
+
+# 6. App debug unit tests.
+say "step apptests: gradle -p apps/android :app:testDebugUnitTest"
+app_results="$SRC/apps/android/app/build/test-results/testDebugUnitTest"
+( cd "$SRC" && gradle "${GRADLE_ARGS[@]}" -p apps/android :app:testDebugUnitTest ) >>"$LOG" 2>&1
+at_rc=$?
+counts=$(count_junit "$app_results")
+read -r at_total at_failed at_skipped <<<"${counts:-0 0 0}"
+at_passed=$(( at_total - at_failed - at_skipped ))
+say "step apptests exit $at_rc: tests=$at_total failed=$at_failed skipped=$at_skipped"
+if [ "$at_rc" -eq 0 ] && [ "$at_total" -gt 0 ]; then at="$at_passed/$at_total"; else at="FAIL:$at_passed/$at_total"; fi
+[ "$at_skipped" -gt 0 ] && at="$at,skipped:$at_skipped"
+
+result "$cc" "$app" "$at"

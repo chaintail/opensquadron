@@ -6,8 +6,8 @@ service, its pools or another project's folders.
 
 | file | runs on | does |
 |---|---|---|
-| `android-gate.sh <worktree> <name>` | do-box | rsyncs the Android sources and their inputs to `~/opensquadron-ci/<name>/src`, runs the box half, copies the log back to `~/claudes-world/tmp/opensquadron-ci/` and prints one `ANDROID-GATE PASS|FAIL ...` line |
-| `android-gate-remote.sh <name> <log>` | run-box | checks free disk, prepares the toolchain, takes the lock, runs chaincore `check` and `:app:assembleDebug` |
+| `android-gate.sh <worktree> <name>` | do-box | rsyncs the Android sources and their inputs to `~/opensquadron-ci/<name>/src`, runs the box half, copies the log back to `~/claudes-world/tmp/opensquadron-ci/` and prints one `ANDROID-GATE PASS|FAIL chaincore=... app=... apptests=...` line |
+| `android-gate-remote.sh <name> <log>` | run-box | checks free disk, prepares the toolchain, takes the lock, runs chaincore `check`, `:app:assembleDebug` and `:app:testDebugUnitTest` |
 
 The box half is always the copy next to `android-gate.sh`, so worktrees of branches that do
 not carry `ops/run-box` can be gated too. Commands and the versions that built are in

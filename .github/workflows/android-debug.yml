@@ -85,8 +85,8 @@ jobs:
       - name: Test the APK check
         run: node --test apps/android/gradle/ci/check-apk.test.mjs
 
-      - name: Build debug and release
-        run: gradle $GRADLE_ARGS :app:assembleDebug :app:assembleRelease
+      - name: Build debug and release and run debug unit tests
+        run: gradle $GRADLE_ARGS :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
 
       - name: Check the debug APK
         run: node apps/android/gradle/ci/check-apk.mjs --debug "$APK_DEBUG" $FORBID
@@ -118,18 +118,18 @@ jobs:
 
       - name: A new feature folder joins navigation
         run: |
-          folder=apps/android/app/src/main/kotlin/opensquadron/feature/cicheck
+          folder=apps/android/app/src/main/kotlin/com/opensquadron/app/feature/cicheck
           test ! -e "$folder"
           mkdir -p "$folder"
           cat > "$folder/Feature.kt" <<'KOTLIN'
-          package opensquadron.feature.cicheck
+          package com.opensquadron.app.feature.cicheck
 
           import androidx.compose.material3.Text
           import androidx.compose.runtime.Composable
-          import opensquadron.shell.Feature
-          import opensquadron.shell.Placement
-          import opensquadron.shell.RouteArgs
-          import opensquadron.shell.ShellNavigator
+          import com.opensquadron.app.shell.Feature
+          import com.opensquadron.app.shell.Placement
+          import com.opensquadron.app.shell.RouteArgs
+          import com.opensquadron.app.shell.ShellNavigator
 
           object CiCheckFeature : Feature {
               override val route = "cicheck"
@@ -144,7 +144,7 @@ jobs:
           }
           KOTLIN
           gradle $GRADLE_ARGS :app:compileDebugKotlin
-          grep -rl --include=ShellRegistry.kt 'opensquadron.feature.cicheck.CiCheckFeature' apps/android/app/build/generated
-          git diff --exit-code -- apps/android/app/src/main/kotlin/opensquadron/shell
-          test -z "$(git status --porcelain -- apps/android/app/src/main/kotlin/opensquadron/shell)"
+          grep -rl --include=ShellRegistry.kt 'com.opensquadron.app.feature.cicheck.CiCheckFeature' apps/android/app/build/generated
+          git diff --exit-code -- apps/android/app/src/main/kotlin/com/opensquadron/app/shell
+          test -z "$(git status --porcelain -- apps/android/app/src/main/kotlin/com/opensquadron/app/shell)"
           echo "The cicheck folder is in ShellRegistry.features; shell/ is unchanged." >> "$GITHUB_STEP_SUMMARY"

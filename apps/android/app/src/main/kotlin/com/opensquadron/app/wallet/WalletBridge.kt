@@ -1,0 +1,280 @@
+package com.opensquadron.app.wallet
+
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
+import opensquadron.chaincore.model.PreparedTx
+import opensquadron.chaincore.model.SignIntent
+
+/**
+ * The only way from the app to a wallet.
+ *
+ * - [connect] authorizes the app with a wallet and keeps the account and token.
+ * - [sign] is the one signing entry. It takes the contract [PreparedTx] and the [SignIntent] the
+ *   screen showed, runs the [verifier] on them with the connected account, and opens the wallet
+ *   only when the verifier passes. The wallet receives exactly the bytes the verifier checked.
+ *
+ * Every [sign] opens its own association and makes one request with one transaction in it: one
+ * `signAndSendTransactions` per session, or one `signTransactions` when the wallet reports that
+ * feature and the caller asks for [SignRoute.SignOnly]. Requests never overlap; a second call
+ * while one is open answers [SignOutcome.Busy].
+ */
+class WalletBridge(
+    private val transport: WalletTransport,
+    private val verifier: TransactionVerifier,
+    private val store: AuthorizationStore,
+    private val identity: AppIdentity = AppIdentity.Ours,
+    private val trips: WalletTrips = WalletTrips.None,
+    private val timeouts: WalletTimeouts = WalletTimeouts(),
+    private val chain: String = SOLANA_MAINNET,
+) {
+    private val session = Mutex()
+
+    /** The kept connection, or null before the first [connect] and after [forget]. */
+    val authorization: Authorization? get() = store.load()
+
+    /** Authorizes the app with [wallet] (the system chooses when null) and keeps the first account it grants. */
+    suspend fun connect(wallet: WalletApp?): ConnectOutcome {
+        if (!session.tryLock()) return ConnectOutcome.Busy
+        trips.begin()
+        try {
+            val previous = store.load()?.takeIf { wallet == null || it.walletPackage == wallet.packageName }
+            val target = WalletTarget(wallet?.packageName ?: previous?.walletPackage, previous?.walletUriBase)
+            val result: Pair<WalletGrant, WalletCapabilities> = withTimeoutOrNull(timeouts.sessionMillis) {
+                transport.associate<Pair<WalletGrant, WalletCapabilities>>(target) {
+                    val grant = authorizeOrAsk(this, previous?.authToken)
+                    grant to capabilities()
+                }
+            } ?: return ConnectOutcome.TimedOut
+            val (grant, capabilities) = result
+            val account = grant.accounts.firstOrNull() ?: return ConnectOutcome.Failed("the wallet granted no account")
+            val authorization = Authorization(
+                walletPackage = target.packageName,
+                account = account,
+                authToken = grant.authToken,
+                walletUriBase = grant.walletUriBase ?: target.uriBase,
+                capabilities = capabilities,
+            )
+            store.save(authorization)
+            return ConnectOutcome.Connected(authorization)
+        } catch (failure: WalletFailure) {
+            return when (failure) {
+                is WalletFailure.Declined, is WalletFailure.NotAuthorized -> ConnectOutcome.Declined
+                is WalletFailure.NoWallet -> ConnectOutcome.NoWallet
+                else -> ConnectOutcome.Failed(failure.message ?: "the wallet failed")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return ConnectOutcome.Failed(error.message ?: error.javaClass.simpleName)
+        } finally {
+            trips.end()
+            session.unlock()
+        }
+    }
+
+    /**
+     * Signs [prepared] after the verifier passes it for [intent] and the connected account.
+     * A refusal returns before the wallet opens. See [SignOutcome] for what each answer means.
+     */
+    suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignAndSend): SignOutcome {
+        val authorization = store.load() ?: return SignOutcome.NotConnected
+
+        val verdict = try {
+            verifier.verify(prepared, authorization.account.address, intent)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return SignOutcome.Refused("malformed", "the check stopped: ${error.message ?: error.javaClass.simpleName}")
+        }
+        val cleared = when (verdict) {
+            is VerifierVerdict.Refuse -> return SignOutcome.Refused(verdict.code, verdict.message)
+            is VerifierVerdict.Pass -> verdict.transaction
+        }
+        if (cleared.size > MAX_TRANSACTION_BYTES) {
+            return SignOutcome.Refused("tooLarge", "the transaction is ${cleared.size} bytes; the limit is $MAX_TRANSACTION_BYTES")
+        }
+        val wire = TransactionWire.parse(cleared)
+            ?: return SignOutcome.Refused("malformed", "the transaction does not parse")
+        if (!authorization.account.sameKey(wire.feePayer)) {
+            return SignOutcome.Refused("wrongFeePayer", "the fee payer is not the connected account")
+        }
+        if (route == SignRoute.SignOnly && !authorization.capabilities.signTransactions) {
+            return SignOutcome.Unsupported("the wallet does not offer signTransactions")
+        }
+
+        if (!session.tryLock()) return SignOutcome.Busy
+        trips.begin()
+        var requested = false
+        try {
+            val target = WalletTarget(authorization.walletPackage, authorization.walletUriBase)
+            val outcome: SignOutcome? = withTimeoutOrNull(timeouts.sessionMillis) {
+                transport.associate<SignOutcome>(target) {
+                    val grant = authorizeOrAsk(this, authorization.authToken)
+                    if (grant.accounts.none { it == authorization.account }) {
+                        return@associate SignOutcome.OtherAccount(
+                            expected = authorization.account.address,
+                            granted = grant.accounts.map { it.address },
+                        )
+                    }
+                    val capabilities = capabilities()
+                    store.save(
+                        authorization.copy(
+                            authToken = grant.authToken,
+                            walletUriBase = grant.walletUriBase ?: authorization.walletUriBase,
+                            capabilities = capabilities,
+                        ),
+                    )
+                    if (capabilities.versions.isNotEmpty() && wire.version !in capabilities.versions) {
+                        return@associate SignOutcome.Unsupported("the wallet does not take ${wire.version} transactions")
+                    }
+                    if (route == SignRoute.SignOnly && !capabilities.signTransactions) {
+                        return@associate SignOutcome.Unsupported("the wallet does not offer signTransactions")
+                    }
+                    val release: Release = ClearedRelease(cleared, wire.version)
+                    requested = true
+                    when (route) {
+                        SignRoute.SignAndSend -> {
+                            val signature = signAndSend(release)
+                            if (signature.size == 64 && !TransactionWire.isEmptySignature(signature)) {
+                                SignOutcome.Sent(Base58.encode(signature))
+                            } else {
+                                SignOutcome.Unsettled("the wallet answered without a signature")
+                            }
+                        }
+                        SignRoute.SignOnly -> checkSigned(signTransactions(release), wire)
+                    }
+                }
+            }
+            return outcome ?: SignOutcome.TimedOut(requestSent = requested)
+        } catch (failure: WalletFailure) {
+            return when (failure) {
+                is WalletFailure.Declined -> SignOutcome.Declined
+                is WalletFailure.NotAuthorized -> {
+                    store.clear()
+                    SignOutcome.NotAuthorized
+                }
+                is WalletFailure.NoWallet -> SignOutcome.NoWallet
+                is WalletFailure.NotSubmitted -> SignOutcome.Unsettled(failure.message ?: "the wallet signed but did not submit")
+                is WalletFailure.InvalidPayload -> SignOutcome.Failed(failure.message ?: "the wallet rejected the transaction")
+                is WalletFailure.TooManyPayloads -> SignOutcome.Unsupported(failure.message ?: "the wallet takes fewer transactions")
+                is WalletFailure.Other ->
+                    if (requested) SignOutcome.Unsettled(failure.message ?: "the wallet failed after the request")
+                    else SignOutcome.Failed(failure.message ?: "the wallet failed")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val detail = error.message ?: error.javaClass.simpleName
+            return if (requested) SignOutcome.Unsettled(detail) else SignOutcome.Failed(detail)
+        } finally {
+            trips.end()
+            session.unlock()
+        }
+    }
+
+    /** Forgets the kept connection on this phone. The wallet keeps its own record until it revokes it. */
+    fun forget() = store.clear()
+
+    /**
+     * `authorize` with the kept token; when the wallet no longer accepts that token, asks again
+     * without it in the same association, as Mobile Wallet Adapter prescribes.
+     */
+    private suspend fun authorizeOrAsk(channel: WalletChannel, token: String?): WalletGrant {
+        if (token == null) return channel.authorize(identity, chain, null)
+        return try {
+            channel.authorize(identity, chain, token)
+        } catch (stale: WalletFailure.NotAuthorized) {
+            channel.authorize(identity, chain, null)
+        }
+    }
+
+    /** A transaction back from `signTransactions` must carry the cleared message unchanged and our signature. */
+    private fun checkSigned(signed: ByteArray, cleared: TransactionWire.Parsed): SignOutcome {
+        val back = TransactionWire.parse(signed)
+            ?: return SignOutcome.Altered("the wallet returned bytes that do not parse")
+        if (!back.message.contentEquals(cleared.message)) {
+            return SignOutcome.Altered("the wallet changed the transaction message")
+        }
+        if (back.signatures.size != cleared.signatures.size) {
+            return SignOutcome.Altered("the wallet changed the signature count")
+        }
+        cleared.signatures.forEachIndexed { index, before ->
+            if (!TransactionWire.isEmptySignature(before) && !before.contentEquals(back.signatures[index])) {
+                return SignOutcome.Altered("the wallet replaced an existing signature")
+            }
+        }
+        val ours = back.signatures[0]
+        if (TransactionWire.isEmptySignature(ours)) {
+            return SignOutcome.Altered("the wallet returned the transaction without our signature")
+        }
+        return SignOutcome.Signed(signed, Base58.encode(ours))
+    }
+}
+
+/** The only [Release] there is: created by [WalletBridge.sign] after the verifier passed. */
+private class ClearedRelease(bytes: ByteArray, override val version: TxVersion) : Release {
+    private val bytes: ByteArray = bytes.copyOf()
+    override fun transaction(): ByteArray = bytes.copyOf()
+}
+
+/** What [WalletBridge.connect] ended in. */
+sealed interface ConnectOutcome {
+    data class Connected(val authorization: Authorization) : ConnectOutcome
+    data object Declined : ConnectOutcome
+    data object NoWallet : ConnectOutcome
+    data object TimedOut : ConnectOutcome
+    data object Busy : ConnectOutcome
+    data class Failed(val message: String) : ConnectOutcome
+}
+
+/** What [WalletBridge.sign] ended in. */
+sealed interface SignOutcome {
+    /** The wallet signed and submitted. [signature] is the transaction signature in base58; confirm it through the app's RPC. */
+    data class Sent(val signature: String) : SignOutcome
+
+    /** The wallet signed and returned the transaction unchanged apart from our signature; the app submits it. */
+    class Signed(transaction: ByteArray, val signature: String) : SignOutcome {
+        private val bytes: ByteArray = transaction.copyOf()
+        fun transaction(): ByteArray = bytes.copyOf()
+    }
+
+    /** The verifier or the bridge's own checks refused; the wallet never opened. [code] is a contract `TxRefusalCode`. */
+    data class Refused(val code: String, val message: String) : SignOutcome
+
+    /** No wallet is connected. */
+    data object NotConnected : SignOutcome
+
+    /** The wallet withdrew its authorization; the kept connection is forgotten. Connect again. */
+    data object NotAuthorized : SignOutcome
+
+    /** The wallet authorized other accounts than the one the transaction was built for. Nothing was signed. */
+    data class OtherAccount(val expected: String, val granted: List<String>) : SignOutcome
+
+    /** The person declined in the wallet. Nothing was signed. */
+    data object Declined : SignOutcome
+
+    /** The wallet cannot take this request as asked. Nothing was signed. */
+    data class Unsupported(val message: String) : SignOutcome
+
+    /**
+     * The session ran out of time. When [requestSent] is false, nothing was signed. When it is
+     * true, the wallet may have signed and submitted: read the proposal from chain before signing again.
+     */
+    data class TimedOut(val requestSent: Boolean) : SignOutcome
+
+    /** The request reached the wallet and the answer does not say whether it was submitted. Read the proposal from chain before signing again. */
+    data class Unsettled(val message: String) : SignOutcome
+
+    /** `signTransactions` returned something other than the cleared transaction with our signature. Never submit it. */
+    data class Altered(val message: String) : SignOutcome
+
+    /** Another wallet session is open. */
+    data object Busy : SignOutcome
+
+    /** No installed wallet answered. */
+    data object NoWallet : SignOutcome
+
+    /** The wallet failed before the request; nothing was signed. */
+    data class Failed(val message: String) : SignOutcome
+}
