@@ -1,0 +1,165 @@
+{
+  "task": "INT-01",
+  "baseCommit": "638f6fabe3a3f719d293d890bf182eee979efb10",
+  "acceptance": "PASS: fixture coverage for all nine checks and their 21 applicable verdict pairs",
+  "tests": {
+    "pass": 38,
+    "total": 38,
+    "skipped": 0
+  },
+  "sourceSha256": {
+    "packages/intel/src/checks/index.ts": "ce11cfe80cfdcf94038ea706961a0862c5710ce5920c7beee59d847aedd31fdc",
+    "packages/intel/src/checks/checks.test.ts": "4b21bd0332833a16806b642bb30e1cdb3b9e42dca87f2028aaf6cf7e868cf296",
+    "packages/intel/src/checks/README.md": "ba6a9cd73a9bc772666ed55bd8fd6e93aeb8ebec1ccb0f5afb89657f279dfa3e",
+    "packages/intel/src/checks/NEXT-SESSION.md": "e2c8b04a713bf8c41854feb82f8a332f51de63e092046067eea5b6b1acd8dddb"
+  },
+  "checks": [
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/intel",
+        "test"
+      ],
+      "exitCode": 0,
+      "counts": {
+        "tests": 38,
+        "pass": 38,
+        "fail": 0,
+        "skipped": 0
+      },
+      "log": "/tmp/int-01-receipts/intel-test.log",
+      "sha256": "2d5f4b9549beea81e5361b249cd263f488561a7104d955bfa291016f1431ccd7",
+      "durationSec": 0.613
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exitCode": 0,
+      "counts": {},
+      "log": "/tmp/int-01-receipts/root-typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "durationSec": 9.293
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/check-ownership",
+        "--base",
+        "HEAD",
+        "--task",
+        "INT-01"
+      ],
+      "exitCode": 0,
+      "counts": {},
+      "log": "/tmp/int-01-receipts/check-ownership.log",
+      "sha256": "8b8f024afb64b99796dddcf220c0141334be0f58d2981bdd3e31401509d9820c",
+      "durationSec": 0.869
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/check-frozen",
+        "--base",
+        "HEAD",
+        "--task",
+        "INT-01"
+      ],
+      "exitCode": 0,
+      "counts": {},
+      "log": "/tmp/int-01-receipts/check-frozen.log",
+      "sha256": "cc49cf2ecde0be6953497b1edda2f5568d4ee4878a945d4b5c8d483c84b0c67f",
+      "durationSec": 0.268
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/check-boundaries",
+        "--base",
+        "HEAD",
+        "--task",
+        "INT-01"
+      ],
+      "exitCode": 0,
+      "counts": {},
+      "log": "/tmp/int-01-receipts/check-boundaries.log",
+      "sha256": "ad14f48470e6f1638a1d4126aada0b1eec68251fb5d9cfad1e03cc69e8a4c075",
+      "durationSec": 0.431
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/secret-scan",
+        "--base",
+        "HEAD",
+        "--task",
+        "INT-01"
+      ],
+      "exitCode": 0,
+      "counts": {},
+      "log": "/tmp/int-01-receipts/secret-scan.log",
+      "sha256": "cb991afa755adaae782e65092940bd53b239de5c7aedf80806a6a28a2c9ac0a0",
+      "durationSec": 0.244
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/all",
+        "--base",
+        "HEAD",
+        "--task",
+        "INT-01"
+      ],
+      "exitCode": 1,
+      "counts": {},
+      "log": "/tmp/int-01-receipts/guards.log",
+      "sha256": "b8bc92666b13179e051c56db8a125de9a41cddf880586bcb8111510e67b8fd11",
+      "durationSec": 0.749
+    },
+    {
+      "command": [
+        "node",
+        "scripts/guards/all",
+        "--base",
+        "HEAD",
+        "--head",
+        "HEAD",
+        "--task",
+        "INT-01"
+      ],
+      "exitCode": 1,
+      "counts": {},
+      "log": "/tmp/int-01-receipts/guards-baseline.log",
+      "sha256": "50c7e56869b678c6dcdc6b185f8e2de1b17b1e25d8881c8236069cc038843798",
+      "durationSec": 5.64
+    }
+  ],
+  "baselineGuardComparison": {
+    "baselineMatchesWorkingErrors": true,
+    "count": 3,
+    "errors": [
+      "TEXT_FORBIDDEN_COPY packages/market/src/coingecko/README.md contains prohibited product copy",
+      "TEXT_FORBIDDEN_COPY packages/market/src/coingecko/index.ts contains prohibited product copy",
+      "TEXT_FORBIDDEN_COPY packages/market/src/coingecko/smoke.ts contains prohibited product copy"
+    ],
+    "unchangedFiles": true
+  },
+  "changeRequests": [
+    {
+      "owner": "MKT-01",
+      "paths": [
+        "packages/market/src/coingecko/README.md",
+        "packages/market/src/coingecko/index.ts",
+        "packages/market/src/coingecko/smoke.ts"
+      ],
+      "request": "Remove existing forbidden product copy so the repository text gate can pass."
+    }
+  ],
+  "limits": [
+    "Pure fixture execution; no live chain, signing UI, keeper settlement or provider calls are asserted.",
+    "Treasury share is a caller-supplied exact percentage computed by risk; endpoint comparison is performed on the signing device."
+  ]
+}
