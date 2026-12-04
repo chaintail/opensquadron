@@ -1,0 +1,92 @@
+{
+  "transaction": {
+    "signatures": [
+      "5akLTsaSCotGL6xewLeteXS28ERr8PxXsyLH7a1dg5yy2U81Ew7Jj3pg8cfkpyCki4MQjcPLvgh1Q1Ev3L5yTFB3"
+    ],
+    "message": {
+      "header": {
+        "numRequiredSignatures": 1,
+        "numReadonlySignedAccounts": 0,
+        "numReadonlyUnsignedAccounts": 3
+      },
+      "accountKeys": [
+        "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+        "GxFzeTRjRkau7wcBC9HjnurK8L7s4K96suXSzVz2dW2T",
+        "ComputeBudget111111111111111111111111111111",
+        "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt"
+      ],
+      "recentBlockhash": "F8m8GVbNCw3Hy9pmcnPwamqjJBXx4ySggpvk4LeFi2o3",
+      "instructions": [
+        {
+          "programIdIndex": 2,
+          "accounts": [],
+          "data": "G9oAjh",
+          "stackHeight": 1
+        },
+        {
+          "programIdIndex": 2,
+          "accounts": [],
+          "data": "3GAG5eogvTjV",
+          "stackHeight": 1
+        },
+        {
+          "programIdIndex": 3,
+          "accounts": [
+            4,
+            0,
+            1
+          ],
+          "data": "2qRHAEUKPa4CF",
+          "stackHeight": 1
+        }
+      ],
+      "addressTableLookups": []
+    }
+  },
+  "meta": {
+    "err": null,
+    "status": {
+      "Ok": null
+    },
+    "fee": 5500,
+    "preBalances": [
+      79986500,
+      2468880,
+      1,
+      12171440,
+      1823720
+    ],
+    "postBalances": [
+      79981000,
+      2468880,
+      1,
+      12171440,
+      1823720
+    ],
+    "innerInstructions": [],
+    "logMessages": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: ProposalApprove",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8897 of 49700 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+    ],
+    "preTokenBalances": [],
+    "postTokenBalances": [],
+    "rewards": [],
+    "loadedAddresses": {
+      "writable": [],
+      "readonly": []
+    },
+    "computeUnitsConsumed": 9197,
+    "costUnits": 10882
+  },
+  "version": 0,
+  "slot": 477537215,
+  "transactionIndex": 42,
+  "blockTime": 1796422379
+}
