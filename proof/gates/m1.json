@@ -1,0 +1,843 @@
+{
+  "gate": "G-M1",
+  "status": "PASS",
+  "readAt": "2026-12-04T20:55:10.877Z",
+  "host": "https://pro-api.coinmarketcap.com",
+  "plan": {
+    "planFields": [
+      "credit_limit_monthly",
+      "credit_limit_monthly_reset",
+      "credit_limit_monthly_reset_timestamp",
+      "rate_limit_minute"
+    ],
+    "creditLimitMonthly": 15000,
+    "creditLimitMonthlyReset": "In 27 days, 3 hours, 5 minutes",
+    "creditLimitMonthlyResetTimestamp": "2027-01-01T00:00:00.000Z",
+    "rateLimitMinute": 50,
+    "planExpiryFields": {},
+    "usage": {
+      "monthCreditsUsed": 0,
+      "monthCreditsLeft": 15000,
+      "dayCreditsUsed": 0,
+      "minuteRequestsMade": 2,
+      "minuteRequestsLeft": 48
+    },
+    "usageAfter": {
+      "monthCreditsUsed": 25,
+      "monthCreditsLeft": 14975,
+      "dayCreditsUsed": 25,
+      "minuteRequestsMade": 8,
+      "minuteRequestsLeft": 42
+    }
+  },
+  "planExpiry": {
+    "source": "not reported by /v1/key/info",
+    "note": "expiresAt is omitted so the adapter does not treat the monthly credit reset as plan expiry"
+  },
+  "endpoints": [
+    {
+      "path": "/v1/cryptocurrency/map",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 0,
+      "subjects": [
+        {
+          "subject": "SOL,USDC,BONK",
+          "status": 200,
+          "credits": 0,
+          "latencyMs": 213,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "id",
+              "name",
+              "platform",
+              "rank",
+              "slug",
+              "symbol"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v2/cryptocurrency/info",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL,USDC,BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 223,
+          "shape": {
+            "at": "{key}",
+            "fields": [
+              "category",
+              "contract_address",
+              "date_added",
+              "date_launched",
+              "description",
+              "id",
+              "infinite_supply",
+              "is_hidden",
+              "logo",
+              "name",
+              "notice",
+              "platform",
+              "self_reported_circulating_supply",
+              "self_reported_market_cap",
+              "slug",
+              "subreddit",
+              "symbol",
+              "tag-groups",
+              "tag-names",
+              "tags",
+              "twitter_username",
+              "urls"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v3/cryptocurrency/quotes/latest",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL,USDC,BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 243,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "circulating_supply",
+              "cmc_rank",
+              "date_added",
+              "id",
+              "infinite_supply",
+              "is_active",
+              "is_fiat",
+              "last_updated",
+              "max_supply",
+              "minted_market_cap",
+              "name",
+              "num_market_pairs",
+              "platform",
+              "quote",
+              "self_reported_circulating_supply",
+              "self_reported_market_cap",
+              "slug",
+              "symbol",
+              "tags",
+              "total_supply",
+              "tvl_ratio"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v2/cryptocurrency/quotes/latest",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL,USDC,BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 381,
+          "shape": {
+            "at": "{key}",
+            "fields": [
+              "circulating_supply",
+              "cmc_rank",
+              "date_added",
+              "id",
+              "infinite_supply",
+              "is_active",
+              "is_fiat",
+              "last_updated",
+              "max_supply",
+              "minted_market_cap",
+              "name",
+              "num_market_pairs",
+              "platform",
+              "quote",
+              "self_reported_circulating_supply",
+              "self_reported_market_cap",
+              "slug",
+              "symbol",
+              "tags",
+              "total_supply",
+              "tvl_ratio"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v1/cryptocurrency/quotes/latest",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL,USDC,BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 210,
+          "shape": {
+            "at": "{key}",
+            "fields": [
+              "circulating_supply",
+              "cmc_rank",
+              "date_added",
+              "id",
+              "infinite_supply",
+              "is_active",
+              "is_fiat",
+              "last_updated",
+              "max_supply",
+              "minted_market_cap",
+              "name",
+              "num_market_pairs",
+              "platform",
+              "quote",
+              "self_reported_circulating_supply",
+              "self_reported_market_cap",
+              "slug",
+              "symbol",
+              "tags",
+              "total_supply",
+              "tvl_ratio"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v1/global-metrics/quotes/latest",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "global",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 209,
+          "shape": {
+            "at": "data",
+            "fields": [
+              "active_cryptocurrencies",
+              "active_exchanges",
+              "active_market_pairs",
+              "btc_dominance",
+              "btc_dominance_24h_percentage_change",
+              "btc_dominance_yesterday",
+              "defi_24h_percentage_change",
+              "defi_market_cap",
+              "defi_volume_24h",
+              "defi_volume_24h_reported",
+              "derivatives_24h_percentage_change",
+              "derivatives_volume_24h",
+              "derivatives_volume_24h_reported",
+              "eth_dominance",
+              "eth_dominance_24h_percentage_change",
+              "eth_dominance_yesterday",
+              "last_updated",
+              "past_24h_incremental_crypto_number",
+              "past_30d_incremental_crypto_number",
+              "past_7d_incremental_crypto_number",
+              "quote",
+              "stablecoin_24h_percentage_change",
+              "stablecoin_market_cap",
+              "stablecoin_volume_24h",
+              "stablecoin_volume_24h_reported",
+              "today_change_percent",
+              "today_incremental_crypto_number",
+              "total_crypto_dex_currencies",
+              "total_cryptocurrencies",
+              "total_exchanges",
+              "tracked_yearly_number"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v3/fear-and-greed/latest",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "global",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 196,
+          "shape": {
+            "at": "data",
+            "fields": [
+              "update_time",
+              "value",
+              "value_classification"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v4/dex/spot-pairs/latest",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL",
+          "status": 400,
+          "credits": 0,
+          "latencyMs": 200,
+          "error": "Please provide either a dex id or dex slug.",
+          "attempt": 1
+        },
+        {
+          "subject": "USDC",
+          "status": 400,
+          "credits": 0,
+          "latencyMs": 207,
+          "error": "Please provide either a dex id or dex slug.",
+          "attempt": 1
+        },
+        {
+          "subject": "BONK",
+          "status": 400,
+          "credits": 0,
+          "latencyMs": 201,
+          "error": "Please provide either a dex id or dex slug.",
+          "attempt": 1
+        },
+        {
+          "attempt": 2,
+          "subject": "SOL",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 1110,
+          "query": {
+            "network_slug": "solana",
+            "dex_slug": "raydium,orca,meteora",
+            "base_asset_contract_address": "So11111111111111111111111111111111111111112",
+            "convert_id": "2781",
+            "limit": "5"
+          },
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "base_asset_contract_address",
+              "base_asset_id",
+              "base_asset_name",
+              "base_asset_symbol",
+              "base_asset_ucid",
+              "contract_address",
+              "created_at",
+              "dex_id",
+              "dex_slug",
+              "last_updated",
+              "name",
+              "network_id",
+              "network_slug",
+              "quote",
+              "quote_asset_contract_address",
+              "quote_asset_id",
+              "quote_asset_name",
+              "quote_asset_symbol",
+              "quote_asset_ucid",
+              "scroll_id"
+            ]
+          }
+        },
+        {
+          "attempt": 2,
+          "subject": "USDC",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 1122,
+          "query": {
+            "network_slug": "solana",
+            "dex_slug": "raydium,orca,meteora",
+            "base_asset_contract_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "convert_id": "2781",
+            "limit": "5"
+          },
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "base_asset_contract_address",
+              "base_asset_id",
+              "base_asset_name",
+              "base_asset_symbol",
+              "base_asset_ucid",
+              "contract_address",
+              "created_at",
+              "dex_id",
+              "dex_slug",
+              "last_updated",
+              "name",
+              "network_id",
+              "network_slug",
+              "quote",
+              "quote_asset_contract_address",
+              "quote_asset_id",
+              "quote_asset_name",
+              "quote_asset_symbol",
+              "quote_asset_ucid",
+              "scroll_id"
+            ]
+          }
+        },
+        {
+          "attempt": 2,
+          "subject": "BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 940,
+          "query": {
+            "network_slug": "solana",
+            "dex_slug": "raydium,orca,meteora",
+            "base_asset_contract_address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+            "convert_id": "2781",
+            "limit": "5"
+          },
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "base_asset_contract_address",
+              "base_asset_id",
+              "base_asset_name",
+              "base_asset_symbol",
+              "base_asset_ucid",
+              "contract_address",
+              "created_at",
+              "dex_id",
+              "dex_slug",
+              "last_updated",
+              "name",
+              "network_id",
+              "network_slug",
+              "quote",
+              "quote_asset_contract_address",
+              "quote_asset_id",
+              "quote_asset_name",
+              "quote_asset_symbol",
+              "quote_asset_ucid",
+              "scroll_id"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/v1/dex/token/pools",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 434,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "addr",
+              "bidx",
+              "exid",
+              "exn",
+              "fa",
+              "liqUsd",
+              "mi",
+              "pubAt",
+              "t0",
+              "t1",
+              "top",
+              "v24"
+            ]
+          },
+          "attempt": 1
+        },
+        {
+          "subject": "USDC",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 426,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "addr",
+              "bidx",
+              "exid",
+              "exn",
+              "fa",
+              "liqUsd",
+              "mi",
+              "pubAt",
+              "t0",
+              "t1",
+              "top",
+              "v24"
+            ]
+          },
+          "attempt": 1
+        },
+        {
+          "subject": "BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 520,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "addr",
+              "bidx",
+              "exid",
+              "exn",
+              "fa",
+              "liqUsd",
+              "mi",
+              "pubAt",
+              "t0",
+              "t1",
+              "top",
+              "v24"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v1/dex/token-liquidity/query",
+      "status": 400,
+      "served": false,
+      "method": "GET",
+      "creditsPerCall": 0,
+      "subjects": [
+        {
+          "subject": "SOL",
+          "status": 400,
+          "credits": 0,
+          "latencyMs": 431,
+          "error": "Parameter error",
+          "attempt": 1
+        },
+        {
+          "subject": "USDC",
+          "status": 400,
+          "credits": 0,
+          "latencyMs": 402,
+          "error": "Parameter error",
+          "attempt": 1
+        },
+        {
+          "subject": "BONK",
+          "status": 400,
+          "credits": 0,
+          "latencyMs": 379,
+          "error": "Parameter error",
+          "attempt": 1
+        },
+        {
+          "attempt": 2,
+          "subject": "SOL",
+          "status": 400,
+          "credits": 0,
+          "latencyMs": 372,
+          "query": {
+            "platform": "solana",
+            "address": "So11111111111111111111111111111111111111112",
+            "interval": "1h",
+            "limit": "2",
+            "needLatest": "true"
+          },
+          "error": "Parameter error"
+        }
+      ]
+    },
+    {
+      "path": "/v1/dex/security/detail",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 380,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "categoryLevel",
+              "extra",
+              "platformId",
+              "platformName",
+              "securityItems",
+              "securityLevel",
+              "solanaDisplay",
+              "tags",
+              "tokenContractAddress"
+            ]
+          },
+          "attempt": 1
+        },
+        {
+          "subject": "USDC",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 495,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "categoryLevel",
+              "extra",
+              "platformId",
+              "platformName",
+              "securityItems",
+              "securityLevel",
+              "solanaDisplay",
+              "tags",
+              "tokenContractAddress"
+            ]
+          },
+          "attempt": 1
+        },
+        {
+          "subject": "BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 407,
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "categoryLevel",
+              "extra",
+              "platformId",
+              "platformName",
+              "securityItems",
+              "securityLevel",
+              "solanaDisplay",
+              "tags",
+              "tokenContractAddress"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v1/dex/holders/list",
+      "status": 200,
+      "served": true,
+      "method": "POST",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "SOL",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 610,
+          "shape": {
+            "at": "data",
+            "fields": [
+              "holders"
+            ]
+          },
+          "attempt": 1
+        },
+        {
+          "subject": "USDC",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 597,
+          "shape": {
+            "at": "data",
+            "fields": [
+              "holders"
+            ]
+          },
+          "attempt": 1
+        },
+        {
+          "subject": "BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 640,
+          "shape": {
+            "at": "data",
+            "fields": [
+              "holders"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v1/dex/holders/count",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 1,
+      "subjects": [
+        {
+          "subject": "BONK",
+          "status": 200,
+          "credits": 1,
+          "latencyMs": 434,
+          "shape": {
+            "at": "data",
+            "fields": [
+              "count",
+              "platformId",
+              "tokenAddress"
+            ]
+          },
+          "attempt": 1
+        }
+      ]
+    },
+    {
+      "path": "/v4/dex/pairs/quotes/latest",
+      "status": 200,
+      "served": true,
+      "method": "GET",
+      "creditsPerCall": 6,
+      "subjects": [
+        {
+          "attempt": 2,
+          "subject": "discovered pairs",
+          "status": 200,
+          "credits": 6,
+          "latencyMs": 587,
+          "query": {
+            "network_slug": "solana",
+            "contract_address": "58iQRQbAKgPU2ADzRLS4QJxBS2RsdUTEd567dPpMcLHe,DSUvc5qf5LJHHV5e2tD184ixotSnCnwj7i4jJa4Xsrmt,8Vy5Rjb9vg5nLb8L1r4Di8p9py5BTkp8UJSMHG8AD2zs,A4D97SV1dfCffDo58FEJtZoYycqVTaGVZiDdLiZffDNK,HxrqS96uHco2a8LxTvUwb9e2tS963Ec6nYkvZso9TDii,Dsxt7wUigQU5puH9nHjmfwnUenMycAgsFtrkfggLh8P1",
+            "convert_id": "2781"
+          },
+          "shape": {
+            "at": "[0]",
+            "fields": [
+              "base_asset_contract_address",
+              "base_asset_id",
+              "base_asset_name",
+              "base_asset_symbol",
+              "base_asset_ucid",
+              "contract_address",
+              "created_at",
+              "dex_id",
+              "dex_slug",
+              "last_updated",
+              "name",
+              "network_id",
+              "network_slug",
+              "quote",
+              "quote_asset_contract_address",
+              "quote_asset_id",
+              "quote_asset_name",
+              "quote_asset_symbol",
+              "quote_asset_ucid"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/v4/dex/pairs/ohlcv/latest",
+      "status": 500,
+      "served": false,
+      "method": "GET",
+      "creditsPerCall": 0,
+      "subjects": [
+        {
+          "attempt": 2,
+          "subject": "first discovered pair",
+          "status": 500,
+          "credits": 0,
+          "latencyMs": 197,
+          "query": {
+            "network_slug": "solana",
+            "contract_address": "58iQRQbAKgPU2ADzRLS4QJxBS2RsdUTEd567dPpMcLHe",
+            "convert_id": "2781"
+          },
+          "error": "An internal server error occurred. "
+        },
+        {
+          "attempt": 2,
+          "subject": "first discovered pair",
+          "status": 500,
+          "credits": 0,
+          "latencyMs": 946,
+          "query": {
+            "network_id": "16",
+            "contract_address": "58iQRQbAKgPU2ADzRLS4QJxBS2RsdUTEd567dPpMcLHe"
+          },
+          "error": "An internal server error occurred. "
+        }
+      ]
+    }
+  ],
+  "servedPaths": [
+    "/v1/cryptocurrency/map",
+    "/v2/cryptocurrency/info",
+    "/v3/cryptocurrency/quotes/latest",
+    "/v2/cryptocurrency/quotes/latest",
+    "/v1/cryptocurrency/quotes/latest",
+    "/v1/global-metrics/quotes/latest",
+    "/v3/fear-and-greed/latest",
+    "/v4/dex/spot-pairs/latest",
+    "/v1/dex/token/pools",
+    "/v1/dex/security/detail",
+    "/v1/dex/holders/list",
+    "/v1/dex/holders/count",
+    "/v4/dex/pairs/quotes/latest"
+  ],
+  "notServedPaths": [
+    {
+      "path": "/v1/dex/token-liquidity/query",
+      "status": 400
+    },
+    {
+      "path": "/v4/dex/pairs/ohlcv/latest",
+      "status": 500
+    }
+  ],
+  "calls": {
+    "total": 34,
+    "keyInfo": 4,
+    "creditsReported": 25
+  }
+}
