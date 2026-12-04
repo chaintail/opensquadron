@@ -1,0 +1,14 @@
+{
+  "command": [
+    "python3",
+    "apps/android/chaincore/accounts/verify-source.py"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "4066f1a211835ba00ee8ca5790812a09a49675e2174e496aada7202c5e0dd2c0",
+  "duration_seconds": 0.06,
+  "log": "apps/android/chaincore/accounts/evidence/source-preflight.log",
+  "recorded_at": "2026-12-04T16:58:41.607209+00:00"
+}

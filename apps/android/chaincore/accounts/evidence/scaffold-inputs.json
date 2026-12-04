@@ -1,0 +1,90 @@
+{
+  "areas": 12,
+  "checks": 94,
+  "fixture_files": 5,
+  "fixture_sha256": {
+    "packages/contracts/fixtures/core/findings.json": "2732db02dd6fba5b55832032ad79624f692f9ea5dc382adab89cf6649cf92616",
+    "packages/contracts/fixtures/core/index.json": "95d69f397bf998391f20cce70ddf6fcd0d3464acc5b58a5bd6e7c8fa7c8ec2d8",
+    "packages/contracts/fixtures/core/positions.json": "8b44d5f84873ffa9e244c1ed50206192ac4affa367e16da0cf7d574a6b0112df",
+    "packages/contracts/fixtures/core/proposals.json": "33783cd0d2f36e8d3d97bee60d0cf96b85ed5a058ba9d3dd22e6c7249fe16bf7",
+    "packages/contracts/fixtures/core/snapshot.json": "b6af796359ef93428c1bef5ac19367cefb55ef378e48b4aaf02d336006cabeb7"
+  },
+  "instrument": "offline source and input preflight",
+  "manifest_sha256": {
+    "packages/vectors/out/decode-core/manifest.json": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5",
+    "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
+    "packages/vectors/out/squads/manifest.json": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+  },
+  "not_executed": [
+    "Gradle",
+    "Kotlin compilation",
+    "JVM tests",
+    "GitHub Actions"
+  ],
+  "source_sha256": {
+    ".github/workflows/chaincore.yml": "a7de05faf0f746c55f68d97c8c38d62ac6be4b3d140299d320e3b719d54b99a1",
+    "apps/android/chaincore/build.gradle.kts": "10669275af3849d6d5d0cfc5447073b31e6d1c10e5c4b756bca930a1169246c9",
+    "apps/android/chaincore/settings.gradle.kts": "adbfc80127ffb333a328e91dd9711753b22af5115cabe2f70319135065c1c573",
+    "apps/android/chaincore/testsupport/src/main/kotlin/opensquadron/chaincore/testsupport/VectorLoader.kt": "79624d2b70f1eaeac99a3a90a93a60b55a71b9d82241eea0ca773718233ef2ed",
+    "apps/android/chaincore/testsupport/src/test/kotlin/opensquadron/chaincore/accounts/AccountsScaffoldTest.kt": "6371aac31e04735dbb29fb47a386ec946d2be519a7c764f07060be426ee68f15",
+    "apps/android/chaincore/testsupport/src/test/kotlin/opensquadron/chaincore/decode/DecodeScaffoldTest.kt": "ad3017756b93927c59b773f7b0551ada51d13c71ade61ddb75536061c8bcee42",
+    "apps/android/chaincore/testsupport/src/test/kotlin/opensquadron/chaincore/model/ModelScaffoldTest.kt": "9408dfb793faea22ce34bf0d011c001ab8ec3b62e76fa928344fb556161fe776",
+    "apps/android/chaincore/testsupport/src/test/kotlin/opensquadron/chaincore/rpc/RpcScaffoldTest.kt": "cb8fbe4b01e1ab4815bbb5efa41e7e677927777895c49caf7ab1c70ec81738ba",
+    "apps/android/chaincore/testsupport/src/test/kotlin/opensquadron/chaincore/testsupport/VectorLoaderTest.kt": "cc57ead53a8527a71ee9a9e6d88d09e894546802e064325a342295ef20966711",
+    "apps/android/chaincore/testsupport/src/test/kotlin/opensquadron/chaincore/tx/TxScaffoldTest.kt": "06db815d286ce1ef3ed5c19a1ca8c0d4bba205a647316cbac13afc1c13067ffe",
+    "apps/android/chaincore/testsupport/src/test/kotlin/opensquadron/chaincore/verify/VerifyScaffoldTest.kt": "36a3b1ab27a01f0fd2e00b0e70afdbc3b4f2dd797e31967c3ef956547f731862",
+    "apps/android/chaincore/testsupport/verify-scaffold.py": "6efac2c2020aaf7cd2420a44a59aca2765ca000ef15003c9981a2d972f7b30ba"
+  },
+  "vector_cases": 222,
+  "vector_files": 12,
+  "vectors": {
+    "packages/vectors/out/decode-core/ata.json": {
+      "cases": 8,
+      "sha256": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6"
+    },
+    "packages/vectors/out/decode-core/compute-budget.json": {
+      "cases": 8,
+      "sha256": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9"
+    },
+    "packages/vectors/out/decode-core/memo.json": {
+      "cases": 9,
+      "sha256": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b"
+    },
+    "packages/vectors/out/decode-core/system.json": {
+      "cases": 12,
+      "sha256": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc"
+    },
+    "packages/vectors/out/decode-core/token-2022.json": {
+      "cases": 29,
+      "sha256": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa"
+    },
+    "packages/vectors/out/decode-core/token.json": {
+      "cases": 29,
+      "sha256": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25"
+    },
+    "packages/vectors/out/decode-jupiter/ix.json": {
+      "cases": 12,
+      "sha256": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8"
+    },
+    "packages/vectors/out/squads/accounts.json": {
+      "cases": 30,
+      "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c"
+    },
+    "packages/vectors/out/squads/ix.json": {
+      "cases": 53,
+      "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d"
+    },
+    "packages/vectors/out/squads/message.json": {
+      "cases": 5,
+      "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7"
+    },
+    "packages/vectors/out/squads/pda.json": {
+      "cases": 21,
+      "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5"
+    },
+    "packages/vectors/out/squads/tx.json": {
+      "cases": 6,
+      "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+    }
+  }
+}
