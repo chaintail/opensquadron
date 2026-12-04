@@ -1,0 +1,32 @@
+(node:1692852) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✖ browser bundle with SDK shims creates successfully; unconfigured SDK bootstrap is refused (578.595428ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1040.509815
+
+✖ failing tests:
+
+test at packages/squads/src/create/browser.test.ts:11:1
+✖ browser bundle with SDK shims creates successfully; unconfigured SDK bootstrap is refused (578.595428ms)
+  ZodError: [
+    {
+      "code": "invalid_format",
+      "format": "base64",
+      "path": [
+        "dataB64"
+      ],
+      "message": "Invalid base64-encoded string"
+    }
+  ]
+      at prepareCreation (evalmachine.<anonymous>:63213:45)
+      at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+      at async Object.createSquadron (evalmachine.<anonymous>:63264:26)
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/SQ-06/packages/squads/src/create/browser.test.ts:34:20)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)

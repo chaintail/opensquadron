@@ -1,0 +1,15 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "077ae32b7f7494dc2133fa415193ec016e208a519e98d39bd56b9b2f8c1740ac",
+  "duration_seconds": 22.625,
+  "log": "packages/squads/src/create/proof/typecheck-red.log",
+  "recorded_at": "2026-12-04T17:35:33.764927+00:00"
+}

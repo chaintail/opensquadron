@@ -1,0 +1,19 @@
+{
+  "command": [
+    "node",
+    "node_modules/esbuild/bin/esbuild",
+    "packages/squads/src/create/index.ts",
+    "--bundle",
+    "--platform=browser",
+    "--format=esm",
+    "--outfile=/tmp/SQ-06-create.browser.mjs"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "152609525e3530acf3b669508cc1f8a21fb0f6e3aac5140236ec2b01363d096f",
+  "duration_seconds": 0.275,
+  "log": "packages/squads/src/create/proof/browser-command-red.log",
+  "recorded_at": "2026-12-04T17:38:10.951021+00:00"
+}

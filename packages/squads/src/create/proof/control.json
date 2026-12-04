@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/testkit/test/lifecycle.test.ts"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 8,
+    "pass": 8,
+    "fail": 0
+  },
+  "sha256": "ab3455a155c527c3cb36cca544b7640ade0b6365e4291a07144161fe4285ba29",
+  "duration_seconds": 2.744,
+  "log": "packages/squads/src/create/proof/control.log",
+  "recorded_at": "2026-12-04T17:35:30.044630+00:00"
+}

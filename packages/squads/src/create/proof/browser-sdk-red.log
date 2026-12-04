@@ -1,0 +1,31 @@
+(node:1677070) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✖ browser bundle prepares a valid creation without a host Buffer or Node globals (306.455333ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 772.416085
+
+✖ failing tests:
+
+test at packages/squads/src/create/browser.test.ts:11:1
+✖ browser bundle prepares a valid creation without a host Buffer or Node globals (306.455333ms)
+  evalmachine.<anonymous>:21
+        throw mod = 0, e;
+        ^
+  
+  ReferenceError: process is not defined
+      at node_modules/util/util.js (evalmachine.<anonymous>:26792:7)
+      at __require (evalmachine.<anonymous>:19:54)
+      at node_modules/assert/build/internal/assert/assertion_error.js (evalmachine.<anonymous>:27685:22)
+      at __require (evalmachine.<anonymous>:19:54)
+      at node_modules/assert/build/assert.js (evalmachine.<anonymous>:29056:28)
+      at __require (evalmachine.<anonymous>:19:54)
+      at node_modules/@metaplex-foundation/beet/dist/cjs/src/types.js (evalmachine.<anonymous>:29541:22)
+      at __require (evalmachine.<anonymous>:19:54)
+      at node_modules/@metaplex-foundation/beet/dist/cjs/src/beets/collections.js (evalmachine.<anonymous>:30322:21)
+      at __require (evalmachine.<anonymous>:19:54)
