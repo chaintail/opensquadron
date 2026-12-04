@@ -88,3 +88,21 @@ test("panels register by folder and render in the given order", () => {
   assert.equal(problems.length, 1);
   assert.deepEqual(orderedPanels(panels, ["venue", "intel", "why"]).map((p) => p.id), ["venue", "why"]);
 });
+
+test("a screen that is not merged has no route and no entry; its folder alone adds both", () => {
+  const merged = {
+    "../features/overview/route.tsx": { path: "/s/:multisig", title: "Overview", nav: { order: 10 }, element: Component },
+    "../features/positions/route.tsx": { path: "/s/:multisig/positions", title: "Positions", nav: { order: 40 }, element: Component },
+  };
+  const before = buildRoutes(merged).routes;
+  assert.deepEqual(navRoutes(before).map((r) => r.feature), ["overview", "positions"]);
+  assert.equal(matchRoute(before, "/s/SMPLecH534NA9acpos4G6x7uf3LWbCAwZQE9e8ZekMu/risk"), null);
+
+  const after = buildRoutes({
+    ...merged,
+    "../features/risk/route.tsx": { path: "/s/:multisig/risk", title: "Risk", nav: { order: 45 }, element: Component },
+    "../features/health/route.tsx": { path: "/s/:multisig/health", title: "Health", nav: { order: 70 }, element: Component },
+  }).routes;
+  assert.deepEqual(navRoutes(after).map((r) => r.feature), ["overview", "positions", "risk", "health"]);
+  assert.equal(matchRoute(after, "/s/SMPLecH534NA9acpos4G6x7uf3LWbCAwZQE9e8ZekMu/risk")?.route.feature, "risk");
+});

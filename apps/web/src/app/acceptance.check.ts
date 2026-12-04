@@ -4,11 +4,14 @@
  * 1. Writes a feature folder `src/features/shell-check/route.tsx` (no shell file is edited), builds,
  *    and removes the folder again whatever happens.
  * 2. Serves the build with `vite preview` and loads it in Chromium at 1280 px and at 390 px.
- * 3. Checks the new feature appears in navigation at both widths, that `/` opens it, that an
- *    unknown path shows "Page not found", and that nothing scrolls sideways at 390 px.
+ * 3. Checks the new feature appears in navigation at both widths, that an unknown path shows
+ *    "Page not found", and that nothing scrolls sideways at 390 px.
  * 4. Registers a wallet through the wallet standard in the page (as a desktop wallet extension
  *    does), connects it from the identity dialog, and checks the connected key; then disconnects
  *    and watches an address.
+ * 5. Pushed screens: at 390 px the feature's detail route asks for the pushed mode, the back bar
+ *    replaces the app bar and the tab bar hides, and back returns to the list in one history step;
+ *    at 1280 px nothing changes. A screen opens the identity sheet with useOpenIdentity().
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -28,10 +31,23 @@ const WALLET_KEY = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf";
 const WATCH_KEY = "11111111111111111111111111111111";
 const shots = process.argv[2];
 
-const ROUTE = `export const path = "/shell-check";
+const ROUTE = `import { Link, useOpenIdentity, usePushedScreen } from "../../app/index.ts";
+function Detail() {
+  const shown = usePushedScreen({ title: "#7", mono: true, back: "/shell-check", backLabel: "Shell check" });
+  const openIdentity = useOpenIdentity();
+  return (
+    <div>
+      <h1 className="text-xl font-semibold">Shell check detail</h1>
+      <p data-testid="pushed-mode">{shown ? "pushed" : "columns"}</p>
+      <button type="button" onClick={openIdentity}>Open identity</button>
+    </div>
+  );
+}
+export const path = "/shell-check";
 export const title = "Shell check";
 export const nav = { order: 1 };
-export const element = <h1 className="text-xl font-semibold">Shell check</h1>;
+export const element = <div><h1 className="text-xl font-semibold">Shell check</h1><Link to="/shell-check/detail">Open detail</Link></div>;
+export const routes = [{ path: "/shell-check/detail", title: "Shell check detail", element: <Detail /> }];
 `;
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<void> {
@@ -172,8 +188,10 @@ async function main(): Promise<void> {
     await desktop.addInitScript(injectWallet, keyBytes);
     const res = await desktop.goto(`${base}/`);
     check(res?.ok() === true, "the build loads");
-    await desktop.waitForURL(`${base}/shell-check`);
-    check(true, "/ opens the first navigation entry");
+    // "/" belongs to the landing screen now that it is merged; the check feature opens by its path.
+    await desktop.goto(`${base}/shell-check`);
+    // The first frame waits for the two font faces (fonts.ts), so wait for the frame, not the load event.
+    await desktop.locator("aside nav a").first().waitFor();
     const sideLink = desktop.locator("aside nav a", { hasText: "Shell check" });
     check((await sideLink.count()) === 1 && (await sideLink.isVisible()), "the new feature folder appears in the desktop navigation");
     check((await sideLink.getAttribute("aria-current")) === "page", "its entry is marked as the current page");
@@ -208,7 +226,16 @@ async function main(): Promise<void> {
     await desktop.getByTestId("identity-button").filter({ hasText: "Watch only" }).waitFor();
     check(true, "watch-only mode by address");
 
+    await desktop.goto(`${base}/shell-check/detail`);
+    check((await desktop.getByTestId("pushed-mode").textContent()) === "columns", "at 1280 px a pushed screen keeps the desktop frame");
+    check((await desktop.getByTestId("back-title").count()) === 0, "at 1280 px there is no back bar");
+    await desktop.getByRole("button", { name: "Open identity" }).click();
+    await desktop.getByRole("dialog").waitFor();
+    check(true, "a screen opens the identity sheet with useOpenIdentity()");
+    await desktop.keyboard.press("Escape");
+
     await desktop.goto(`${base}/no/such/page`);
+    await desktop.getByRole("heading", { name: "Page not found" }).waitFor({ timeout: 10_000 }).catch(() => undefined);
     check(await desktop.getByRole("heading", { name: "Page not found" }).isVisible(), "an unknown path shows Page not found");
     check(errors.length === 0, `no page errors and no policy refusals (${errors.join("; ")})`);
     await context.close();
@@ -217,6 +244,7 @@ async function main(): Promise<void> {
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await phone.goto(`${base}/shell-check`);
     const tabLink = phone.locator("nav a", { hasText: "Shell check" }).last();
+    await tabLink.waitFor();
     check(await tabLink.isVisible(), "the new feature appears in the 390 px tab bar");
     check(!(await phone.locator("aside").isVisible()), "the desktop column is hidden at 390 px");
     const box = await tabLink.boundingBox();
@@ -229,6 +257,39 @@ async function main(): Promise<void> {
     await phone.getByRole("dialog").waitFor();
     await phone.waitForTimeout(400);
     if (shots) await phone.screenshot({ path: join(shots, "connect-390.png") });
+    await phone.keyboard.press("Escape");
+
+    // Record the view-transition kinds the shell sets on <html> (pushed.tsx).
+    await phone.evaluate(() => {
+      const seen: string[] = ((window as unknown as { __osNav: string[] }).__osNav = []);
+      new MutationObserver(() => {
+        const kind = document.documentElement.dataset.osNav;
+        if (kind) seen.push(kind);
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-os-nav"] });
+    });
+    const navKinds = () => phone.evaluate(() => (window as unknown as { __osNav: string[] }).__osNav.join(" "));
+    await phone.getByRole("link", { name: "Open detail" }).click();
+    await phone.waitForURL(`${base}/shell-check/detail`);
+    await phone.getByTestId("back-title").waitFor();
+    check((await phone.getByTestId("pushed-mode").textContent()) === "pushed", "at 390 px the detail is a pushed screen");
+    check((await navKinds()) === "push", `opening the detail runs the push transition (${await navKinds()})`);
+    check((await phone.getByTestId("back-title").textContent()) === "#7", "the back bar shows the detail's title");
+    check((await phone.getByTestId("identity-button").count()) === 0, "the back bar replaces the app bar");
+    check(!(await phone.locator("nav[aria-label=Main]").last().isVisible()), "the tab bar hides on a pushed screen");
+    const back = phone.getByRole("button", { name: "Back to Shell check" });
+    const backBox = await back.boundingBox();
+    check(backBox !== null && backBox.height >= 44 && backBox.width >= 44, `the back button is at least 44 px (${backBox?.width} x ${backBox?.height})`);
+    const barBox = await phone.locator("header").boundingBox();
+    check(barBox !== null && Math.abs(barBox.height - 56) <= 1, `the back bar is 56 px tall (${barBox?.height})`);
+    await phone.waitForTimeout(500);
+    if (shots) await phone.screenshot({ path: join(shots, "pushed-390.png") });
+    await back.click();
+    await phone.waitForURL(`${base}/shell-check`);
+    await phone.getByTestId("identity-button").waitFor();
+    check(await tabLink.isVisible(), "back shows the app bar and the tab bar again");
+    check((await navKinds()) === "push pop", `back runs the pop transition (${await navKinds()})`);
+    await phone.goForward();
+    check(phone.url() === `${base}/shell-check/detail`, "back took one history step, so forward returns to the detail");
     await phone.close();
   } finally {
     await browser.close();

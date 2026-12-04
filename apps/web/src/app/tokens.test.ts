@@ -39,3 +39,29 @@ test("colours, spacing, radius and type feed Tailwind namespaces", () => {
   assert.match(root, /--layout-touch-target: 48px;/);
   assert.doesNotMatch(theme, /--layout-/);
 });
+
+test("type roles name a font face and a text transform, as tokens.css does", () => {
+  const { vars } = tokensToThemeCss({
+    font: { family: { sans: "\"Archivo\", sans-serif", mono: "\"Martian Mono\", monospace" } },
+    type: { label: { family: "sans", case: "none" }, tag: { family: "mono", case: "upper" } },
+  });
+  assert.equal(vars.get("--type-label-family"), "var(--font-sans)");
+  assert.equal(vars.get("--type-tag-family"), "var(--font-mono)");
+  assert.equal(vars.get("--type-label-case"), "none");
+  assert.equal(vars.get("--type-tag-case"), "uppercase");
+});
+
+test("every type role resolves to a declared family", () => {
+  const { vars } = tokensToThemeCss(tokens);
+  const families = [...vars].filter(([name]) => /^--type-.*-family$/.test(name));
+  assert.ok(families.length > 0);
+  for (const [name, value] of families) {
+    const face = /^var\((--font-[a-z]+)\)$/.exec(value)?.[1];
+    assert.ok(face && vars.has(face), `${name} is ${value}`);
+  }
+});
+
+test("the phone layout holds below layout.desktopMin", () => {
+  const { theme } = tokensToThemeCss(tokens);
+  assert.match(theme, new RegExp(`--breakpoint-md: ${tokens.layout.desktopMin}px;`));
+});
