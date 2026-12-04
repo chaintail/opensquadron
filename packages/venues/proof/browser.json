@@ -1,0 +1,18 @@
+{
+  "command": [
+    "node_modules/.bin/esbuild",
+    "packages/venues/src/index.ts",
+    "--bundle",
+    "--platform=browser",
+    "--format=esm",
+    "--outfile=/tmp/VEN-06-browser.mjs"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "293b29e08360622c773c2b6d141c3c11ae17cb414529a0283277e02d981e4626",
+  "duration_seconds": 0.098,
+  "log": "packages/venues/proof/browser.log",
+  "recorded_at": "2026-12-04T14:39:13.551689+00:00"
+}

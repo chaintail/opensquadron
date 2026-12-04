@@ -1,0 +1,18 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/venues",
+    "test"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 44,
+    "pass": 44,
+    "fail": 0
+  },
+  "sha256": "d94725bcedfeabb4ecd3e582723a709b6dc814327807a54e1cd543cb94fc09c1",
+  "duration_seconds": 0.678,
+  "log": "packages/venues/proof/acceptance.log",
+  "recorded_at": "2026-12-04T14:39:14.144284+00:00"
+}

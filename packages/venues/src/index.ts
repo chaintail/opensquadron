@@ -3,4 +3,6 @@
  *
  * Other packages import this package by name, never by deep path.
  */
-export {};
+export { createVenueRegistry } from './registry.ts';
+export { VENUE_GATES } from './gates.ts';
+export type { ReadGateFile } from './gates.ts';

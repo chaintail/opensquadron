@@ -1,0 +1,15 @@
+{
+  "command": [
+    "scripts/guards/check-frozen",
+    "--task",
+    "VEN-06"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "eb56620f3ec786fdda80dd103e3712d8b7c7c98e7543aadea85166e9ac4abaa3",
+  "duration_seconds": 0.168,
+  "log": "packages/venues/proof/frozen.log",
+  "recorded_at": "2026-12-04T14:39:49.736594+00:00"
+}

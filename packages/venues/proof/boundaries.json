@@ -1,0 +1,15 @@
+{
+  "command": [
+    "scripts/guards/check-boundaries",
+    "--task",
+    "VEN-06"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "b859e5131094b92abc0e617508e10611636cb51a96c27bb3020961a1fb577103",
+  "duration_seconds": 0.274,
+  "log": "packages/venues/proof/boundaries.log",
+  "recorded_at": "2026-12-04T14:39:49.837206+00:00"
+}

@@ -1,0 +1,15 @@
+{
+  "command": [
+    "scripts/guards/check-ownership",
+    "--task",
+    "VEN-06"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "7906c9922a7a4c27f4c461e408721028e1d4fe51f9ce415cce90439c7fa8a325",
+  "duration_seconds": 0.746,
+  "log": "packages/venues/proof/ownership.log",
+  "recorded_at": "2026-12-04T14:39:50.331374+00:00"
+}

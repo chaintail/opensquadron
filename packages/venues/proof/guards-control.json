@@ -1,0 +1,19 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "HEAD",
+    "--head",
+    "HEAD",
+    "--task",
+    "VEN-06"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "bdba20c000f6328c9a5e6bae7a93f42caffeca965e5e6942bac56380d46da114",
+  "duration_seconds": 4.873,
+  "log": "packages/venues/proof/guards-control.log",
+  "recorded_at": "2026-12-04T14:39:54.429358+00:00"
+}
