@@ -1,0 +1,6 @@
+{
+  "gate": "G-M1",
+  "endpoints": [
+    { "path": "/v2/cryptocurrency/quotes/latest", "status": 200 }
+  ]
+}
