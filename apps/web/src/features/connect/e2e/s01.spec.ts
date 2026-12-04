@@ -94,7 +94,8 @@ test.describe("S01 connect", () => {
     await expect(page.getByTestId("s01-wallet-phantom")).toContainText("Approve in Phantom");
     const other = page.getByTestId("s01-wallet-solflare");
     await expect(other).toBeDisabled();
-    expect(await other.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.4");
+    // The row fades over motion.fast; read the settled value.
+    await expect.poll(() => other.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.4");
     await shot(page, `S01-${frame(info)}-day-connecting`);
   });
 

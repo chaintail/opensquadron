@@ -6,6 +6,8 @@
  * `error` fails every read until `window.__readsRecover()` is called; `loading` holds every read
  * until `window.__readsRelease()` is called.
  */
+// Buffer and process before any module of the app (main.tsx does the same before mounting).
+import "../../../data/live/runtime.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";

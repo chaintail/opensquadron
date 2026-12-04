@@ -28,7 +28,7 @@ async function go(page: Page, o: Go = {}) {
   await page.goto(`${base}/src/features/send/check/harness.html?case=${o.case ?? "default"}`);
   await page.waitForSelector('[data-testid="s07"]');
   if (o.wallet !== false && !o.watch) {
-    await page.locator("header").getByRole("button", { name: /connect/i }).first().click();
+    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
     await page.getByRole("dialog").getByText("Connected").waitFor();
     await page.keyboard.press("Escape");

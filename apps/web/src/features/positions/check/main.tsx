@@ -3,6 +3,8 @@
  * browser check (positions.check.ts). Open /src/features/positions/check/index.html?state=<name>.
  * Not part of a build: vite builds from apps/web/index.html, which never imports this file.
  */
+// Buffer and process before any module of the app (main.tsx does the same before mounting).
+import "../../../data/live/runtime.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";

@@ -3,6 +3,8 @@
  * `scenario` search parameter, opened at the app path in `at`. Served only by the Vite dev server
  * for the Playwright spec; it is not part of a build.
  */
+// Buffer and process before any module of the app (main.tsx does the same before mounting).
+import "../../../data/live/runtime.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";

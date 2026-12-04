@@ -23,7 +23,7 @@ async function open(page: Page, o: { case?: string; wallet?: boolean } = {}) {
   await page.goto(`${PAGE}?case=${o.case ?? "default"}`);
   await page.getByTestId("s07").waitFor();
   if (o.wallet !== false) {
-    await page.locator("header").getByRole("button", { name: /connect/i }).first().click();
+    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
     await page.getByRole("dialog").getByText("Connected").waitFor();
     await page.keyboard.press("Escape");

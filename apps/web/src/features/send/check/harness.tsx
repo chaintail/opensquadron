@@ -4,6 +4,8 @@
  *
  * cases: default, loading, error, empty, stale
  */
+// Buffer and process before any module of the app (main.tsx does the same before mounting).
+import "../../../data/live/runtime.ts";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
