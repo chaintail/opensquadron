@@ -1,0 +1,64 @@
+{
+  "gate": "G-J0",
+  "kind": "simulation",
+  "engine": "LiteSVM 1.6.3, mainnet program binaries and one-slot account clones, mainnet feature set",
+  "path": [
+    "multisig_create_v2",
+    "vault_transaction_create",
+    "proposal_create",
+    "proposal_approve",
+    "vault_transaction_execute"
+  ],
+  "harness": "tools/gates/sim",
+  "network_transactions": 0,
+  "signatures": [],
+  "snapshot": {
+    "slot": 477340479
+  },
+  "programs": {
+    "jupiter_perps": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+    "squads": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"
+  },
+  "increase_request": {
+    "instruction": "createIncreasePositionMarketRequest",
+    "result": "ok",
+    "position_owner_is_vault": true,
+    "escrow_raw_usdc": "10000000",
+    "request_instruction_compute_units": 89332,
+    "ok": true,
+    "compute_units": 125890,
+    "execute_tx_bytes": 814,
+    "execute_account_keys": 21,
+    "max_cpi_depth": 4,
+    "inner_message_bytes": 548,
+    "lookup_table": false,
+    "cpi_not_allowed_6033": false
+  },
+  "decrease_request": {
+    "instruction": "createDecreasePositionMarketRequest",
+    "before_fill": {
+      "result": "refused",
+      "error_code": 6015,
+      "anchor_error": "InvalidArgument (6015)",
+      "ok": false,
+      "compute_units": 112490,
+      "execute_tx_bytes": 814,
+      "execute_account_keys": 21,
+      "max_cpi_depth": 4,
+      "inner_message_bytes": 549,
+      "lookup_table": false
+    },
+    "after_emulated_fill": {
+      "result": "ok",
+      "ok": true,
+      "compute_units": 139188,
+      "execute_tx_bytes": 814,
+      "execute_account_keys": 21,
+      "max_cpi_depth": 4,
+      "inner_message_bytes": 549,
+      "lookup_table": false
+    }
+  },
+  "also_on_mainnet": "A program other than Squads made the same CPI with an off-curve owner after the last redeploy (slot 473837140, no error).",
+  "remaining": "G-J1: whether the keepers fill and close a vault request."
+}

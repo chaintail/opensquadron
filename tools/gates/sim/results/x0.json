@@ -1,0 +1,762 @@
+{
+ "gate": "G-X0",
+ "date": "2026-12-04T12:23:15.330Z",
+ "scope": "Local simulation only (LiteSVM 1.6.3, in-process). Tests whether Phoenix Eternal and Ember trading instructions accept a Squads v4 vault PDA authority that signs by CPI (invoke_signed inside vault_transaction_execute). Onboarding is not exercised: no Phoenix API, no Phoenix onboarder key, no SetTraderCapabilitiesDelegated, no check of whether Phoenix will register an off-curve authority on mainnet (that is G-X1a).",
+ "programs": {
+  "eternal": {
+   "program": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+   "programData": "B5ayDaz9HegiNZqYeBtcFqfZBVSGwjB2CJgHshoSfMQg",
+   "deploySlot": 476706611,
+   "upgradeAuthority": "GPgADQrhzGoUgLqxsZMKvSpwcLaJFVTq6gEixKhmcwpm",
+   "elfBytes": 3624048,
+   "eFlags": 3,
+   "fetchedAtSlot": 477371265
+  },
+  "ember": {
+   "program": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+   "programData": "FMQDVS8VXVWiDDpLce8XBC7UyUqye4x6nFABARvoKkjS",
+   "deploySlot": 395020704,
+   "upgradeAuthority": "GPgADQrhzGoUgLqxsZMKvSpwcLaJFVTq6gEixKhmcwpm",
+   "elfBytes": 91480,
+   "eFlags": 0,
+   "fetchedAtSlot": 477371270
+  },
+  "hawkeye": {
+   "program": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj",
+   "programData": "Gv1WgG864CQqF5vedJVbpnhpRpRbTW1A7SyARzSw9B4Y",
+   "deploySlot": 466314629,
+   "upgradeAuthority": "GhcyhaiSvr6Sd9FDp5Bpe4LT4ny4WqZfwZEvnFxAgMgE",
+   "elfBytes": 798520,
+   "eFlags": 3,
+   "fetchedAtSlot": 477371271
+  }
+ },
+ "squads": {
+  "program": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "source": "mainnet ProgramData dump (cache/programs), as in P0"
+ },
+ "sdk": {
+  "package": "@ellipsis-labs/rise",
+  "version": "0.12.1",
+  "builders": [
+   "buildEmberDepositIxResolved",
+   "buildDepositFundsIx",
+   "buildPlaceMarketOrderIx",
+   "buildWithdrawFundsIx",
+   "buildEmberWithdrawIxResolved",
+   "getPhoenixTraderSubaccountAddress",
+   "orderPriceUsdToTicksWithMarketParams"
+  ]
+ },
+ "state": {
+  "kind": "synthetic local exchange",
+  "source": "Rise SDK 0.12.1 localnet fixture test-fixtures/default-localnet.json (sha256 20c1b873dae14b356ec0adf61ebf409f96e4a2948125ebf32a19c1347605f21f), replayed against the mainnet Eternal/Ember binaries. Same program ids and global-config address as mainnet; exchange admin, fake USDC mint, markets, oracle prices, makers and splines are the fixture's, not mainnet's.",
+  "featuresDeactivated": 31,
+  "setupInstructions": 63,
+  "setupOk": true,
+  "setupFailures": []
+ },
+ "vts": [
+  {
+   "label": "VT-deposit",
+   "innerMessageBytes": 651,
+   "createProposeApproveBytes": 1051,
+   "createInline": true,
+   "executeOk": true,
+   "executeBytes": 913,
+   "executeKeys": 24,
+   "executeAccounts": 22,
+   "executeCu": 80442,
+   "maxCpiDepth": 3,
+   "outerAlt": false,
+   "steps": {
+    "create": {
+     "ok": true,
+     "bytes": 979,
+     "cu": 44127,
+     "err": null
+    },
+    "propose": {
+     "ok": true,
+     "bytes": 289,
+     "cu": 12698,
+     "err": null
+    },
+    "approve": {
+     "ok": true,
+     "bytes": 247,
+     "cu": 8419,
+     "err": null
+    },
+    "execute": {
+     "ok": true,
+     "bytes": 913,
+     "cu": 80442,
+     "err": null
+    }
+   },
+   "instructions": [
+    {
+     "name": "createATA(Phoenix token, payer = vault)",
+     "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+     "accounts": 5,
+     "dataBytes": 1,
+     "ok": true,
+     "cu": 13421,
+     "depth": 3,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    },
+    {
+     "name": "EmberDeposit 5 USDC",
+     "program": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+     "accounts": 8,
+     "dataBytes": 16,
+     "ok": true,
+     "cu": 10225,
+     "depth": 3,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    },
+    {
+     "name": "DepositFunds 5",
+     "program": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+     "accounts": 10,
+     "dataBytes": 16,
+     "ok": true,
+     "cu": 11061,
+     "depth": 3,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    }
+   ],
+   "error": null
+  },
+  {
+   "label": "VT-open",
+   "innerMessageBytes": 405,
+   "createProposeApproveBytes": 805,
+   "createInline": true,
+   "executeOk": true,
+   "executeBytes": 649,
+   "executeKeys": 16,
+   "executeAccounts": 14,
+   "executeCu": 77780,
+   "maxCpiDepth": 3,
+   "outerAlt": false,
+   "steps": {
+    "create": {
+     "ok": true,
+     "bytes": 733,
+     "cu": 32083,
+     "err": null
+    },
+    "propose": {
+     "ok": true,
+     "bytes": 289,
+     "cu": 21698,
+     "err": null
+    },
+    "approve": {
+     "ok": true,
+     "bytes": 247,
+     "cu": 8419,
+     "err": null
+    },
+    "execute": {
+     "ok": true,
+     "bytes": 649,
+     "cu": 77780,
+     "err": null
+    }
+   },
+   "instructions": [
+    {
+     "name": "PlaceMarketOrder SOL ask 1 lot (0.01 SOL)",
+     "program": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+     "accounts": 10,
+     "dataBytes": 65,
+     "ok": true,
+     "cu": 37067,
+     "depth": 3,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    }
+   ],
+   "error": null
+  },
+  {
+   "label": "VT-close",
+   "innerMessageBytes": 405,
+   "createProposeApproveBytes": 805,
+   "createInline": true,
+   "executeOk": true,
+   "executeBytes": 649,
+   "executeKeys": 16,
+   "executeAccounts": 14,
+   "executeCu": 81216,
+   "maxCpiDepth": 3,
+   "outerAlt": false,
+   "steps": {
+    "create": {
+     "ok": true,
+     "bytes": 733,
+     "cu": 38083,
+     "err": null
+    },
+    "propose": {
+     "ok": true,
+     "bytes": 289,
+     "cu": 12698,
+     "err": null
+    },
+    "approve": {
+     "ok": true,
+     "bytes": 247,
+     "cu": 8419,
+     "err": null
+    },
+    "execute": {
+     "ok": true,
+     "bytes": 649,
+     "cu": 81216,
+     "err": null
+    }
+   },
+   "instructions": [
+    {
+     "name": "PlaceMarketOrder SOL bid 1 lot ReduceOnly",
+     "program": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+     "accounts": 10,
+     "dataBytes": 65,
+     "ok": true,
+     "cu": 40503,
+     "depth": 3,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    }
+   ],
+   "error": null
+  },
+  {
+   "label": "VT-withdraw",
+   "innerMessageBytes": 659,
+   "createProposeApproveBytes": 1059,
+   "createInline": true,
+   "executeOk": true,
+   "executeBytes": 913,
+   "executeKeys": 24,
+   "executeAccounts": 22,
+   "executeCu": 87814,
+   "maxCpiDepth": 3,
+   "outerAlt": false,
+   "steps": {
+    "create": {
+     "ok": true,
+     "bytes": 987,
+     "cu": 39725,
+     "err": null
+    },
+    "propose": {
+     "ok": true,
+     "bytes": 289,
+     "cu": 12698,
+     "err": null
+    },
+    "approve": {
+     "ok": true,
+     "bytes": 247,
+     "cu": 8419,
+     "err": null
+    },
+    "execute": {
+     "ok": true,
+     "bytes": 913,
+     "cu": 87814,
+     "err": null
+    }
+   },
+   "instructions": [
+    {
+     "name": "SPL approve(Phoenix ATA -> Ember state)",
+     "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "accounts": 3,
+     "dataBytes": 9,
+     "ok": true,
+     "cu": 126,
+     "depth": 2,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    },
+    {
+     "name": "WithdrawFunds 4988949",
+     "program": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+     "accounts": 12,
+     "dataBytes": 16,
+     "ok": true,
+     "cu": 23061,
+     "depth": 3,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    },
+    {
+     "name": "EmberWithdraw 4988949",
+     "program": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+     "accounts": 8,
+     "dataBytes": 17,
+     "ok": true,
+     "cu": 11801,
+     "depth": 3,
+     "err": null,
+     "errLogs": [],
+     "result": "OK"
+    }
+   ],
+   "error": null
+  }
+ ],
+ "traderAccount": {
+  "address": "9nV9oEmaPivfTx5Q3MzKHK2GUFvXyiu1AxixZ9x6NHVz",
+  "seeds": "[trader, vault, [0, 0]]",
+  "exists": true,
+  "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+  "bytes": 5360,
+  "authorityField": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+  "authorityEqualsVault": true,
+  "how": "RegisterTrader from the fixture (payer = fixture payer signs; authority = vault PDA, read-only non-signer), then the fixture's admin capability grant (placeLimitOrder, placeMarketOrder, riskReducingTrade, riskIncreasingTrade, depositCollateral, withdrawCollateral) with the trader account substituted. Same pattern as the fixture's own takers.",
+  "register": {
+   "ok": true,
+   "cu": 16052,
+   "err": null
+  },
+  "capabilities": {
+   "ok": true,
+   "cu": 11392,
+   "err": null
+  }
+ },
+ "afterDeposit": {
+  "vaultUsdc": "0",
+  "vaultPhoenixToken": "0",
+  "trader": {
+   "sequenceNumber": {
+    "sequenceNumber": "2",
+    "lastUpdateSlot": "203"
+   },
+   "key": "9nV9oEmaPivfTx5Q3MzKHK2GUFvXyiu1AxixZ9x6NHVz",
+   "authority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "state": {
+    "quoteLotCollateral": "5000000",
+    "flags": 62,
+    "globalPositionSequenceNumber": 0,
+    "makerFeeOverrideMultiplier": 0,
+    "takerFeeOverrideMultiplier": 0
+   },
+   "maxPositions": 128,
+   "positionAuthority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "numMarketsWithSplines": 0,
+   "traderPdaIndex": 0,
+   "traderSubaccountIndex": 0,
+   "fundingKey": "CFupopDymBDnia6zh8vRxY6oKJp8WPaKahv4ooFebyEw",
+   "lastDepositSlot": "203",
+   "traderPreferenceBits": 2,
+   "traderPreferenceFlags": {
+    "bits": 2,
+    "reservedBits": 0,
+    "hasReservedBits": false,
+    "enabled": [
+     1
+    ],
+    "preferences": {
+     "disableCollateralSweep": false,
+     "disablePositionAuthoritySwap": true
+    }
+   },
+   "preferences": {
+    "disableCollateralSweep": false,
+    "disablePositionAuthoritySwap": true
+   },
+   "disableCollateralSweep": false,
+   "disablePositionAuthoritySwap": true,
+   "positions": {
+    "len": "0",
+    "capacity": "128",
+    "entries": []
+   },
+   "nativeSolCollateral": "0",
+   "spotCollaterals": [],
+   "lockedDeposit": null,
+   "conditionalOrderBits": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "occupiedConditionalOrderIndices": []
+  }
+ },
+ "controls": [
+  {
+   "control": "member key signs as trader for the vault's trader account",
+   "ok": false,
+   "cu": 7464,
+   "error": {
+    "code": null,
+    "name": null,
+    "message": "Incorrect authority provided"
+   },
+   "logTail": [
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 193144 compute units",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 7464 of 200000 compute units",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih failed: Incorrect authority provided"
+   ]
+  },
+  {
+   "control": "vault listed as trader but not a signer",
+   "ok": false,
+   "cu": 8216,
+   "error": {
+    "code": null,
+    "name": null,
+    "message": "missing required signature for instruction"
+   },
+   "logTail": [
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 192392 compute units",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 8216 of 200000 compute units",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih failed: missing required signature for instruction"
+   ]
+  }
+ ],
+ "afterOpen": {
+  "trader": {
+   "sequenceNumber": {
+    "sequenceNumber": "2",
+    "lastUpdateSlot": "203"
+   },
+   "key": "9nV9oEmaPivfTx5Q3MzKHK2GUFvXyiu1AxixZ9x6NHVz",
+   "authority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "state": {
+    "quoteLotCollateral": "4999476",
+    "flags": 62,
+    "globalPositionSequenceNumber": 1,
+    "makerFeeOverrideMultiplier": 0,
+    "takerFeeOverrideMultiplier": 0
+   },
+   "maxPositions": 128,
+   "positionAuthority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "numMarketsWithSplines": 0,
+   "traderPdaIndex": 0,
+   "traderSubaccountIndex": 0,
+   "fundingKey": "CFupopDymBDnia6zh8vRxY6oKJp8WPaKahv4ooFebyEw",
+   "lastDepositSlot": "203",
+   "traderPreferenceBits": 2,
+   "traderPreferenceFlags": {
+    "bits": 2,
+    "reservedBits": 0,
+    "hasReservedBits": false,
+    "enabled": [
+     1
+    ],
+    "preferences": {
+     "disableCollateralSweep": false,
+     "disablePositionAuthoritySwap": true
+    }
+   },
+   "preferences": {
+    "disableCollateralSweep": false,
+    "disablePositionAuthoritySwap": true
+   },
+   "disableCollateralSweep": false,
+   "disablePositionAuthoritySwap": true,
+   "positions": {
+    "len": "1",
+    "capacity": "128",
+    "entries": [
+     {
+      "key": "2",
+      "value": {
+       "baseLotPosition": "-1",
+       "virtualQuoteLotPosition": "1495000",
+       "cumulativeFundingSnapshot": "0",
+       "positionSequenceNumber": 1,
+       "accumulatedFundingForActivePosition": "0"
+      }
+     }
+    ]
+   },
+   "nativeSolCollateral": "0",
+   "spotCollaterals": [],
+   "lockedDeposit": null,
+   "conditionalOrderBits": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "occupiedConditionalOrderIndices": []
+  }
+ },
+ "afterClose": {
+  "trader": {
+   "sequenceNumber": {
+    "sequenceNumber": "2",
+    "lastUpdateSlot": "203"
+   },
+   "key": "9nV9oEmaPivfTx5Q3MzKHK2GUFvXyiu1AxixZ9x6NHVz",
+   "authority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "state": {
+    "quoteLotCollateral": "4988949",
+    "flags": 62,
+    "globalPositionSequenceNumber": 2,
+    "makerFeeOverrideMultiplier": 0,
+    "takerFeeOverrideMultiplier": 0
+   },
+   "maxPositions": 128,
+   "positionAuthority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "numMarketsWithSplines": 0,
+   "traderPdaIndex": 0,
+   "traderSubaccountIndex": 0,
+   "fundingKey": "CFupopDymBDnia6zh8vRxY6oKJp8WPaKahv4ooFebyEw",
+   "lastDepositSlot": "203",
+   "traderPreferenceBits": 2,
+   "traderPreferenceFlags": {
+    "bits": 2,
+    "reservedBits": 0,
+    "hasReservedBits": false,
+    "enabled": [
+     1
+    ],
+    "preferences": {
+     "disableCollateralSweep": false,
+     "disablePositionAuthoritySwap": true
+    }
+   },
+   "preferences": {
+    "disableCollateralSweep": false,
+    "disablePositionAuthoritySwap": true
+   },
+   "disableCollateralSweep": false,
+   "disablePositionAuthoritySwap": true,
+   "positions": {
+    "len": "0",
+    "capacity": "128",
+    "entries": []
+   },
+   "nativeSolCollateral": "0",
+   "spotCollaterals": [],
+   "lockedDeposit": null,
+   "conditionalOrderBits": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "occupiedConditionalOrderIndices": []
+  }
+ },
+ "withdrawWarp": {
+  "fromSlot": "212",
+  "toSlot": "400",
+  "reason": "fixture setWithdrawCooldown (the SDK example deposit/withdraw test warps to slot 351)"
+ },
+ "afterWithdraw": {
+  "vaultUsdc": "4988949",
+  "vaultPhoenixToken": "0",
+  "trader": {
+   "sequenceNumber": {
+    "sequenceNumber": "3",
+    "lastUpdateSlot": "403"
+   },
+   "key": "9nV9oEmaPivfTx5Q3MzKHK2GUFvXyiu1AxixZ9x6NHVz",
+   "authority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "state": {
+    "quoteLotCollateral": "0",
+    "flags": 62,
+    "globalPositionSequenceNumber": 2,
+    "makerFeeOverrideMultiplier": 0,
+    "takerFeeOverrideMultiplier": 0
+   },
+   "maxPositions": 128,
+   "positionAuthority": "FFdCdz8owHby4oLXvKZJUhKKUP24DiWms3adyca3DXzm",
+   "numMarketsWithSplines": 0,
+   "traderPdaIndex": 0,
+   "traderSubaccountIndex": 0,
+   "fundingKey": "CFupopDymBDnia6zh8vRxY6oKJp8WPaKahv4ooFebyEw",
+   "lastDepositSlot": "203",
+   "traderPreferenceBits": 2,
+   "traderPreferenceFlags": {
+    "bits": 2,
+    "reservedBits": 0,
+    "hasReservedBits": false,
+    "enabled": [
+     1
+    ],
+    "preferences": {
+     "disableCollateralSweep": false,
+     "disablePositionAuthoritySwap": true
+    }
+   },
+   "preferences": {
+    "disableCollateralSweep": false,
+    "disablePositionAuthoritySwap": true
+   },
+   "disableCollateralSweep": false,
+   "disablePositionAuthoritySwap": true,
+   "positions": {
+    "len": "0",
+    "capacity": "128",
+    "entries": []
+   },
+   "nativeSolCollateral": "0",
+   "spotCollaterals": [],
+   "lockedDeposit": null,
+   "conditionalOrderBits": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "occupiedConditionalOrderIndices": []
+  }
+ },
+ "summary": [
+  {
+   "vt": "VT-deposit",
+   "executeOk": true,
+   "executeBytes": 913,
+   "executeCu": 80442,
+   "depth": 3,
+   "instructions": [
+    "OK createATA(Phoenix token, payer = vault)",
+    "OK EmberDeposit 5 USDC",
+    "OK DepositFunds 5"
+   ]
+  },
+  {
+   "vt": "VT-open",
+   "executeOk": true,
+   "executeBytes": 649,
+   "executeCu": 77780,
+   "depth": 3,
+   "instructions": [
+    "OK PlaceMarketOrder SOL ask 1 lot (0.01 SOL)"
+   ]
+  },
+  {
+   "vt": "VT-close",
+   "executeOk": true,
+   "executeBytes": 649,
+   "executeCu": 81216,
+   "depth": 3,
+   "instructions": [
+    "OK PlaceMarketOrder SOL bid 1 lot ReduceOnly"
+   ]
+  },
+  {
+   "vt": "VT-withdraw",
+   "executeOk": true,
+   "executeBytes": 913,
+   "executeCu": 87814,
+   "depth": 3,
+   "instructions": [
+    "OK SPL approve(Phoenix ATA -> Ember state)",
+    "OK WithdrawFunds 4988949",
+    "OK EmberWithdraw 4988949"
+   ]
+  }
+ ],
+ "limits": {
+  "packet": 1232,
+  "bufferMax": 10128,
+  "cpiDepthLimit": 5
+ }
+}

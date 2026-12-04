@@ -1,0 +1,36 @@
+LiteSVM: snapshot slot 477340479 (2026-12-04T10:29:09.000Z), 31 non-mainnet features deactivated
+multisig FUoXyeFvtDDnHSwVhNUvLMsZ4fRm7kxsKZ3ZAMfqBUiH vault HbpboQPaWKo1TVJb6dQgwssstiD9Gs6qfQSbNmr7CEeS vault USDC ATA Boh3v7jAxPrWQmZfw7GE8jktTUEW4cU4RGSrdsyRVhuc
+
+== VT-open: msg 548 B (buffer max 10128); create tx 876 B inline=true; execute tx 814 B keys=21 CU=125890 depth=4 ok=true outerALT=false
+  OK   createIncreasePositionMarketRequest  accts=15 data=42B cu=89332 depth=4
+  position 3PgjJ6rakdCtQdUkzsbJqGUjAkVnvKChRgCJfjyDtRif {"owner":"HbpboQPaWKo1TVJb6dQgwssstiD9Gs6qfQSbNmr7CEeS","side":2,"price":"0","sizeUsd":"0","collateralUsd":"0","len":216}
+  request 84Duijvyp1HoDSCmPAEebanpDPt52KqrHqUGNfE1krMY exists=true owner=PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu escrow USDC=10000000 vault USDC=1000000
+
+== VT-close (no keeper fill): msg 549 B (buffer max 10128); create tx 877 B inline=true; execute tx 814 B keys=21 CU=112490 depth=4 ok=false outerALT=false
+FAIL VT-close (no keeper fill): vault_transaction_execute: FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(1, Custom(6015)), meta: TransactionMetadata { signature: 5kSkXoeFWa3gzLxZSrm3Vp3Fa6M7tHzrLdVnfxvvbsqUeWM2fZLPYGLZ89rHYaEhfDVhAh5Lz758B643FxCK9wsZ, logs: ["Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8p
+   | Program 11111111111111111111111111111111 success
+   | Program log: Initialize the associated token account
+   | Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [4]
+   | Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 38 of 214572 compute units
+   | Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success
+   | Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [4]
+   | Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 235 of 212108 compute units
+   | Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success
+   | Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 15017 of 226586 compute units
+   | Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL success
+   | Program log: Check permissions
+   | Program log: Validate inputs
+   | Program log: AnchorError thrown in programs/perpetuals/src/instructions/create_decrease_position_market_request.rs:161. Error Code: InvalidArgument. Error Number: 6015. Error Message: Invalid argument.
+   | Program PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu consumed 77551 of 265061 compute units
+   | Program PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu failed: custom program error: 0x177f
+   | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 112340 of 299850 compute units
+  FAIL createDecreasePositionMarketRequest  accts=15 data=43B cu=77551 depth=4 err=custom program error: 0x177f | Program log: Instruction: CreateDecreasePositionMarketRequest | Program log: Check permissions | Program log: Validate inputs | Program log: AnchorError thrown in programs/perpetuals/src/instructions/create_decrease_position_market_request.rs:161. Error Code: InvalidArgument. Error Number: 6015. Error Message: Invalid argument.
+  decrease request HW9ddLWe6cDauFwSVmSUxM86mBEvvyNqAq4ocHRsFt4q exists=false
+
+  PATCH: position sizeUsd=11000000 collateralUsd=9990000 price=130000000 side=Short (keeper fill emulated, local only)
+
+== VT-close (after emulated keeper fill): msg 549 B (buffer max 10128); create tx 877 B inline=true; execute tx 814 B keys=21 CU=139188 depth=4 ok=true outerALT=false
+  OK   createDecreasePositionMarketRequest  accts=15 data=43B cu=102622 depth=4
+  decrease request Dx2HSsECPnVXzz3sigUanvfq6bvfo7d7nchCoZsEJFkj exists=true
+(node:2751953) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

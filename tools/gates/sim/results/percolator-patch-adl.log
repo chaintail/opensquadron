@@ -1,0 +1,22 @@
+LiteSVM: snapshot slot 477340475 (2026-12-04T10:29:08.000Z), 31 non-mainnet features deactivated
+multisig 6R5n9sWUYKmzijBkqYJfZSFLmqnYrdLvy5oHoueNGRFr vault 9SZmGCDYnfu8Ek9ooEP3SPtHPKjm6ss1HB7aTrbnKVYm (creation fee 0) create CU 15204 size 487
+
+== VT-open: msg 605 B (buffer max 10128); create tx 933 B inline=true; execute tx 822 B keys=21 CU=59130 depth=3 ok=true outerALT=false
+  OK   createAccount      accts=2 data=52B cu=null depth=2
+  OK   InitPortfolio      accts=3 data=1B cu=1127 depth=2
+  OK   DepositCollateral  accts=7 data=9B cu=1834 depth=3
+  OK   TradeWithMatcher   accts=9 data=20B cu=7841 depth=3
+  E0 FEW5hcKPXE8imx3VshrcTcEN8wCiffiQeucm6jLT3hM1 owner@56=9SZmGCDYnfu8Ek9ooEP3SPtHPKjm6ss1HB7aTrbnKVYm (vault match true) capital=2681519 legs=[{"side":2,"rawBasis":"101"}]
+  core/matcher log lines: Program log: Instruction: VaultTransactionExecute || Program log: 0x4, 0x2a, 0x2dc6c0, 0x2dc6c0, 0x0 || Program log: 0x2, 0x103, 0x64, 0xbfd8f270e, 0xc0250753f
+  PATCH: BTC adlShort 994037760 -> 1000000000 (local only)
+
+== VT-close: msg 359 B (buffer max 10128); create tx 687 B inline=true; execute tx 657 B keys=16 CU=38630 depth=3 ok=true outerALT=false
+  OK   TradeWithMatcher   accts=9 data=20B cu=8679 depth=3
+  E0 after close: capital=2980941 legCount=0 legs=[]
+
+== VT-exit: msg 290 B (buffer max 10128); create tx 618 B inline=true; execute tx 583 B keys=14 CU=32827 depth=3 ok=true outerALT=false
+  OK   WithdrawCollateral accts=7 data=9B cu=2214 depth=3
+  OK   CloseAccount       accts=2 data=1B cu=1124 depth=2
+  E0 exists after exit: false; vault USDC 4980941 (start 5000000)
+(node:2751804) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
