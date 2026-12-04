@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "instrument": "Finalized transactions, R1 config, closed PDAs, and frozen ALT verified on both public RPCs plus pinned receipts",
+  "proof": {
+    "path": "proof/gates/sim.json",
+    "sha256": "bc74daae6283b10d364912e0014a52678883c573393ec24e88e905b8e81db38e"
+  },
+  "receipts": 36,
+  "transactions": 6,
+  "acceptance": {
+    "caseAAllPublicEndpoints": true,
+    "caseBAllPublicEndpoints": true,
+    "caseCBeforeTimeLockAllPublicEndpoints": true,
+    "caseCAfterTimeLockAllPublicEndpoints": true,
+    "r1Restored": true,
+    "allCreatedAccountsClosed": true,
+    "zeroNetVaultDelta": true,
+    "withinSpendingCap": true
+  }
+}

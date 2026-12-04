@@ -1,0 +1,59 @@
+{
+  "instrument": "Two independent finalized public RPCs, exact account bytes",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "r1": {
+    "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+    "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "threshold": 1,
+    "timeLock": 0,
+    "transactionIndex": "9",
+    "staleTransactionIndex": "0",
+    "rentCollector": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "configAuthority": "11111111111111111111111111111111",
+    "members": [
+      [
+        "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        7
+      ]
+    ],
+    "dataSha256": "51691d29c83458972db797c837c4f35188f931aa71e6cf94488349e78d8763b2",
+    "slots": [
+      477513448,
+      477513445
+    ]
+  },
+  "balances": {
+    "rigLamports": "330369540",
+    "rigUsdcRaw": "24979997",
+    "vaultLamports": "4089400",
+    "vaultUsdcRaw": "0",
+    "slots": [
+      477513448,
+      477513447
+    ]
+  },
+  "frozenAlt": {
+    "address": "8YdCE6tJAAjwr5jYUQVUKwTMWCKiptTE1u2MRVmt3o7D",
+    "authority": null,
+    "deactivationSlot": "18446744073709551615",
+    "addressCount": 72,
+    "systemProgramIndex": 5,
+    "destinationIndex": 64,
+    "destinationAddress": "71LDDUQfwuxpGs1BE1CNqQpHF9NdW5NgYrTYLMvNZvBx",
+    "dataSha256": "c923471bab2235602893b79a30e0b0fa6c99f8efd3d4883013f4b8b079686a2e",
+    "slots": [
+      477513449,
+      477513448
+    ]
+  },
+  "rents": {
+    "0": "650240",
+    "119": "1254760",
+    "166": "1493520"
+  },
+  "exactRestoreConfigRent": "2748280",
+  "canAtomicRestoreRentCollector": true
+}
