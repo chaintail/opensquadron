@@ -105,5 +105,5 @@ test("the built proposal decodes to the planned perp.open", async ({ page }) => 
   expect(usd(open.sizeUsd!, "halfEven")).toBe(notional);
   expect(open.collateral?.asset.symbol).toBe("USDC");
   expect(compare(open.collateral!.amount, "43.5")).toBe(0);
-  await page.waitForURL(/\/p\/3$/);
+  await page.waitForURL(/\/proposals\/3$/);
 });

@@ -131,7 +131,7 @@ function hedgeModel(p: ProposalView, overview: SquadronOverview, now: number): H
     ageMs: now - p.statusAt,
     threshold: p.threshold,
     signers: signerRows(overview, p),
-    href: `/s/${p.multisig}/p/${p.index}`,
+    href: `/s/${p.multisig}/proposals/${p.index}`,
   };
 }
 

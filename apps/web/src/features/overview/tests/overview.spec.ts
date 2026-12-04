@@ -230,7 +230,7 @@ test("a strip opens its proposal in place, without a reload", async ({ page }) =
     (window as unknown as { __kept: boolean }).__kept = true;
   });
   await page.getByTestId("s05-needs-row-0").click();
-  await expect(page).toHaveURL(new RegExp(`/s/${MULTISIG}/p/7`));
+  await expect(page).toHaveURL(new RegExp(`/s/${MULTISIG}/proposals/7`));
   expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
 });
 

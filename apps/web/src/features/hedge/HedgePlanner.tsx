@@ -331,7 +331,7 @@ export function HedgePlanner() {
       await submitHedgeProposal({ rpc: engine.rpc(), prepared, signTransaction: wallet.signTransaction, pollMs: engine.confirmPollMs });
       setSign({ phase: "closed" });
       setToast(W.created(prepared.index));
-      window.setTimeout(() => navigate(`/s/${multisig}/p/${prepared.index}`), TOAST_MS);
+      window.setTimeout(() => navigate(`/s/${multisig}/proposals/${prepared.index}`), TOAST_MS);
     } catch (e) {
       setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
     }

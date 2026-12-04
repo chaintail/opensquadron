@@ -19,6 +19,7 @@ import { Dialog } from "./Dialog.tsx";
 import { ConnectionSettings } from "./ConnectionSettings.tsx";
 import { WatchSquadron } from "./WatchSquadron.tsx";
 import { useIdentity } from "./identity.tsx";
+import { KitStyles } from "@opensquadron/ui-web";
 
 const PRODUCT = "OpenSquadron";
 const TAB_LIMIT = 5;
@@ -189,6 +190,7 @@ export function Shell() {
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
+      <KitStyles />
       <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:gap-5 md:overflow-y-auto md:border-e md:border-line-subtle md:p-4">
         <Link to="/" className="os-target flex items-center px-3 text-md font-semibold whitespace-nowrap text-text-primary">
           {PRODUCT}

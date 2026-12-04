@@ -32,7 +32,7 @@ Screen spec: `docs/design/screens/cut1/S19-positions.md`. Route `/s/:multisig/po
 
 ## Close
 
-`close.ts`: the venue adapter (`buildClose` of `@opensquadron/venue-jupiter`) builds the inner plan from a two-endpoint verified read; the plan's instructions are decoded again with the decode registry plus the venue decoder, and anything other than exactly one `perp.close` on that position stops the close. The sheet shows the close in the wording table's words with "Not simulated" and "Fill by keeper"; with a connected wallet a hold creates and approves the proposal (`createSquadsWriteBuilders().createProposal`, `alsoApprove`), each step signed by the wallet and sent to the primary endpoint, then S10 opens at `/s/<multisig>/p/<index>`.
+`close.ts`: the venue adapter (`buildClose` of `@opensquadron/venue-jupiter`) builds the inner plan from a two-endpoint verified read; the plan's instructions are decoded again with the decode registry plus the venue decoder, and anything other than exactly one `perp.close` on that position stops the close. The sheet shows the close in the wording table's words with "Not simulated" and "Fill by keeper"; with a connected wallet a hold creates and approves the proposal (`createSquadsWriteBuilders().createProposal`, `alsoApprove`), each step signed by the wallet and sent to the primary endpoint, then S10 opens at `/s/<multisig>/proposals/<index>`.
 
 - Development builds: `fixturePort.ts` serves the builder's read from account bytes laid out from the position on screen. It cannot sign.
 - Release builds: `livePort.ts` uses the settings pair (`useSettings().pair`) and the wallet. Not yet run against mainnet: the first live close belongs to the rehearsal squadron run (WEB-14).

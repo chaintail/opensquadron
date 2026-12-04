@@ -92,11 +92,11 @@ export function roster(b: Book, listed: readonly string[]): { active: string[]; 
   return { active: all.filter((k) => !b.archived.includes(k)), archived: all.filter((k) => b.archived.includes(k)) };
 }
 
-const LINK_PATH = /^\/s\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/p\/[0-9]+)?\/?$/;
+const LINK_PATH = /^\/s\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/(?:p|proposals)\/[0-9]+)?\/?$/;
 
 export type Parsed = { ok: true; multisig: string } | { ok: false };
 
-/** An address, an https link `/s/<multisig>` (with or without `/p/<index>`), or `opensquadron://s/<multisig>`. */
+/** An address, an https link `/s/<multisig>` (with or without `/proposals/<index>` or `/p/<index>`), or `opensquadron://s/<multisig>`. */
 export function parseSquadronInput(text: string): Parsed {
   const t = text.trim();
   if (isAddress(t)) return { ok: true, multisig: t };

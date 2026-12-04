@@ -466,7 +466,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       port.submit(draft, identity.key).then(
         ({ index }) => {
           setClose(null);
-          navigate(`/s/${draft.env.multisig}/p/${index}`);
+          navigate(`/s/${draft.env.multisig}/proposals/${index}`);
         },
         () => setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1 } : s)),
       );

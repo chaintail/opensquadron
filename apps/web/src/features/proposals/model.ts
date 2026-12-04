@@ -414,9 +414,20 @@ export function detailHref(multisig: string, index: string, tab?: Tab): string {
   return tab && tab !== "needs" ? `${base}?tab=${tab}` : base;
 }
 
+/** The route segment the sign sheet (S11) reads for each dock verb. */
+const SIGN_SLUG: Record<SignAction, string> = {
+  approve: "approve",
+  "approve-anyway": "approve",
+  "approve-execute": "approve-and-execute",
+  reject: "reject",
+  execute: "execute",
+  cancel: "cancel",
+  repropose: "repropose",
+};
+
 /** The sign sheet (S11) route a dock verb opens. */
 export function signHref(multisig: string, index: string, action: SignAction): string {
-  return `/s/${encodeURIComponent(multisig)}/proposals/${encodeURIComponent(index)}/sign/${action}`;
+  return `/s/${encodeURIComponent(multisig)}/proposals/${encodeURIComponent(index)}/sign/${SIGN_SLUG[action]}`;
 }
 
 /** Initials for an avatar: "Treasury agent" -> "TA". */

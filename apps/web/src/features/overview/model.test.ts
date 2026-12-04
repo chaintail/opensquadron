@@ -83,7 +83,7 @@ test("needs you: votes still open for your key, flagged first by edge, newest fi
   assert.equal(six.amount, "$241.85");
   assert.deepEqual(six.checks.map((c) => c.text), ["Request simulated", "Fill by keeper"]);
   assert.deepEqual(six.end, { type: "formation", formation: { voters: 3, threshold: 2, approved: 1, rejected: 0, yourTurn: true } });
-  assert.equal(six.href, `/s/${d.snapshot.multisig}/p/6`);
+  assert.equal(six.href, `/s/${d.snapshot.multisig}/proposals/6`);
 });
 
 test("needs you: an approved proposal joins once its time lock has passed", () => {
