@@ -1,0 +1,81 @@
+# Smoke test for the run-box GARM runners of this repository (ops/run-box/ci/README.md).
+#
+# One job per runner set. The runner images are stock-app's dated images on run-box: Node 24,
+# Python, gh, JDK 21 and the Android SDK (platforms;android-35, build-tools;35.0.0) are already
+# installed and on PATH through the runner's .env, so there are no setup-node/setup-java steps
+# (same as stock-app's fast.yml and gate.yml). The repository has no gradlew script, so the
+# Android job fetches the Gradle distribution named in gradle-wrapper.properties and checks its
+# sha256, as ops/run-box/android-gate-remote.sh does. GitHub-hosted runners are never used.
+name: runner-smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [task/CI-GARM]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    runs-on: [self-hosted, linux, x64, opensquadron-ci]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node 24 from the runner image
+        run: |
+          node -v
+          npm -v
+          node -v | grep -q '^v24\.' || { echo "expected Node 24, got $(node -v)"; exit 1; }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node scripts/verify.mjs --offline
+
+  android:
+    runs-on: [self-hosted, linux, x64, opensquadron-android]
+    timeout-minutes: 45
+    env:
+      # As in apps/android/README.md (run-box gate): no daemon, two workers, 3 GiB heap,
+      # Kotlin compiler in process (the runner has a 6 GiB hard memory cap).
+      GRADLE_FLAGS: >-
+        --no-daemon --console=plain --max-workers=2
+        -Dorg.gradle.jvmargs=-Xmx3g
+        -Pkotlin.compiler.execution.strategy=in-process
+        -Pandroid.useAndroidX=true
+    steps:
+      - uses: actions/checkout@v4
+      - name: JDK 21 and Android SDK from the runner image
+        run: |
+          java -version
+          echo "JAVA_HOME=$JAVA_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Gradle from gradle-wrapper.properties (sha256 checked)
+        run: |
+          props=apps/android/gradle/wrapper/gradle-wrapper.properties
+          url=$(sed -n 's/^distributionUrl=//p' "$props" | sed 's/\\:/:/g')
+          sha=$(sed -n 's/^distributionSha256Sum=//p' "$props")
+          ver=$(printf '%s' "$url" | sed -n 's#.*/gradle-\(.*\)-bin\.zip$#\1#p')
+          test -n "$url" && test -n "$sha" && test -n "$ver"
+          zip="$RUNNER_TEMP/gradle-$ver-bin.zip"
+          curl -fsSL --retry 3 -o "$zip" "$url"
+          echo "$sha  $zip" | sha256sum -c -
+          if command -v unzip >/dev/null; then
+            unzip -q "$zip" -d "$RUNNER_TEMP"
+          else
+            python3 -m zipfile -e "$zip" "$RUNNER_TEMP"
+            chmod +x "$RUNNER_TEMP/gradle-$ver/bin/gradle"
+          fi
+          echo "$RUNNER_TEMP/gradle-$ver/bin" >> "$GITHUB_PATH"
+      - name: chaincore JVM tests
+        run: gradle $GRADLE_FLAGS -p apps/android/chaincore check
+      - name: App debug build
+        run: |
+          gradle $GRADLE_FLAGS -p apps/android :app:assembleDebug
+          ls -l apps/android/app/build/outputs/apk/debug/app-debug.apk
