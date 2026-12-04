@@ -321,6 +321,7 @@ final class DecodeVectorsTests: XCTestCase {
             XCTAssertEqual(raw.dataHex, ByteCodec.hexEncode(Data(entry.payload)))
 
             XCTAssertEqual(result.flags.map(\.code), [.UNKNOWN_PROGRAM, .NONCE_USE], "Tag \(entry.tag)")
+            XCTAssertEqual(result.flags[0].evidence["reason"], "unsupportedOrMalformedInstruction", "Tag \(entry.tag)")
             let nonceFlag = result.flags[1]
             XCTAssertEqual(nonceFlag.severity, .danger)
             XCTAssertEqual(nonceFlag.enforcement, .advisory)
@@ -550,6 +551,7 @@ final class DecodeVectorsTests: XCTestCase {
         let loaderRes = try registry.decode(loaderSetAuth)
         XCTAssertEqual(loaderRes.actions.first?.kind, "unknown")
         XCTAssertEqual(loaderRes.flags.map(\.code), [.UNKNOWN_PROGRAM, .AUTHORITY_CHANGE])
+        XCTAssertEqual(loaderRes.flags[0].evidence["reason"], "unsupportedOrMalformedInstruction")
         XCTAssertEqual(loaderRes.flags[1].evidence["role"], "program-upgrade-authority")
 
         let stakeAuth = Ix(
@@ -560,7 +562,20 @@ final class DecodeVectorsTests: XCTestCase {
         let stakeRes = try registry.decode(stakeAuth)
         XCTAssertEqual(stakeRes.actions.first?.kind, "unknown")
         XCTAssertEqual(stakeRes.flags.map(\.code), [.UNKNOWN_PROGRAM, .AUTHORITY_CHANGE])
+        XCTAssertEqual(stakeRes.flags[0].evidence["reason"], "unsupportedOrMalformedInstruction")
         XCTAssertEqual(stakeRes.flags[1].evidence["role"], "stake-withdrawer")
+
+        // Stake AuthorizeWithSeed / AuthorizeCheckedWithSeed reject >32-byte seeds without AUTHORITY_CHANGE.
+        let seed33 = u64LE(33) + Array(repeating: UInt8(ascii: "s"), count: 33)
+        let badStakeSeed = Ix(
+            programId: try Address(DecodePrograms.stake),
+            keys: [IxKey(pubkey: acct, isSigner: false, isWritable: true)],
+            dataB64: Data(u32LE(8) + otherBytes + u32LE(1) + seed33 + otherBytes).base64EncodedString()
+        )
+        let badStakeSeedRes = try registry.decode(badStakeSeed)
+        XCTAssertEqual(badStakeSeedRes.actions.first?.kind, "unknown")
+        XCTAssertEqual(badStakeSeedRes.flags.map(\.code), [.UNKNOWN_PROGRAM])
+        XCTAssertEqual(badStakeSeedRes.flags[0].evidence["reason"], "unsupportedOrMalformedInstruction")
 
         let voteAuth = Ix(
             programId: try Address(DecodePrograms.vote),
@@ -570,7 +585,19 @@ final class DecodeVectorsTests: XCTestCase {
         let voteRes = try registry.decode(voteAuth)
         XCTAssertEqual(voteRes.actions.first?.kind, "unknown")
         XCTAssertEqual(voteRes.flags.map(\.code), [.UNKNOWN_PROGRAM, .AUTHORITY_CHANGE])
+        XCTAssertEqual(voteRes.flags[0].evidence["reason"], "unsupportedOrMalformedInstruction")
         XCTAssertEqual(voteRes.flags[1].evidence["role"], "vote-withdrawer")
+
+        // Vote AuthorizeWithSeed / AuthorizeCheckedWithSeed reject >32-byte seeds without AUTHORITY_CHANGE.
+        let badVoteSeed = Ix(
+            programId: try Address(DecodePrograms.vote),
+            keys: [IxKey(pubkey: acct, isSigner: false, isWritable: true)],
+            dataB64: Data(u32LE(10) + u32LE(1) + otherBytes + seed33 + otherBytes).base64EncodedString()
+        )
+        let badVoteSeedRes = try registry.decode(badVoteSeed)
+        XCTAssertEqual(badVoteSeedRes.actions.first?.kind, "unknown")
+        XCTAssertEqual(badVoteSeedRes.flags.map(\.code), [.UNKNOWN_PROGRAM])
+        XCTAssertEqual(badVoteSeedRes.flags[0].evidence["reason"], "unsupportedOrMalformedInstruction")
     }
 
     func testJupiterTamperedAccountsPrivilegesOptionsAndLongMintCheck() throws {
