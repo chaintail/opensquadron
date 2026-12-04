@@ -31,6 +31,7 @@ export interface GeneratedMessageCase {
   messageHex: string;
   lookupTables: LookupTableSpec[];
   context: SerializedDecodeContext;
+  expectDecompileError?: boolean;
 }
 
 export interface GeneratedCorpus {
@@ -913,8 +914,605 @@ export async function generateCorpus(): Promise<GeneratedCorpus> {
     pushCase('bundle', vault, instructions, [], context);
   }
 
-  if (cases.length !== 500) {
-    throw new Error(`Expected 500 generated messages, got ${cases.length}`);
+  const baselineCount: number = cases.length;
+  if (baselineCount !== 500) {
+    throw new Error(`Expected 500 baseline generated messages, got ${baselineCount}`);
+  }
+
+  // ---- 10. FIX-DIV Divergence-Closure Cases (50 messages: DIV-01..DIV-07, 25 Borsh + 25 compact) ----
+  const divVault = offCurvePublicKey('fix-div-vault');
+  const divAcct0 = labeledPublicKey('fix-div-acct-0');
+  const divAcct1 = labeledPublicKey('fix-div-acct-1');
+  const divAcct2 = labeledPublicKey('fix-div-acct-2');
+  const divAcct3 = labeledPublicKey('fix-div-acct-3');
+  const divOwner = labeledPublicKey('fix-div-owner');
+  const BPF_UPGRADEABLE_LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
+  const STAKE_PROGRAM = new PublicKey('Stake11111111111111111111111111111111111111');
+  const VOTE_PROGRAM = new PublicKey('Vote111111111111111111111111111111111111111');
+  const USDC_MINT = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+  const WSOL_MINT = new PublicKey('So11111111111111111111111111111111111111112');
+
+  let divIdx = 0;
+  function pushNamedCase(
+    id: string,
+    category: string,
+    instructions: TransactionInstruction[],
+    tables: AddressLookupTableAccount[] = [],
+    context: SerializedDecodeContext = emptyContext(),
+  ): void {
+    const encoding: 'borsh' | 'compact' = divIdx++ % 2 === 0 ? 'borsh' : 'compact';
+    const messageHex = compileStoredMessage(divVault, instructions, tables, encoding);
+    cases.push({
+      id,
+      category,
+      encoding,
+      messageHex,
+      lookupTables: tables.map(t => ({
+        key: t.key.toBase58(),
+        addresses: t.state.addresses.map(a => a.toBase58()),
+      })),
+      context,
+    });
+    categories[category] = (categories[category] ?? 0) + 1;
+  }
+
+  function serializeRawStored(
+    stored: squadsSdk.generated.VaultTransactionMessage,
+    encoding: 'borsh' | 'compact',
+  ): string {
+    if (encoding === 'borsh') {
+      const [borshBytes] = squadsSdk.generated.vaultTransactionMessageBeet.serialize(stored);
+      return Buffer.from(borshBytes).toString('hex');
+    }
+    const compact: squadsSdk.types.TransactionMessage = {
+      numSigners: stored.numSigners,
+      numWritableSigners: stored.numWritableSigners,
+      numWritableNonSigners: stored.numWritableNonSigners,
+      accountKeys: stored.accountKeys,
+      instructions: stored.instructions.map(ix => ({
+        programIdIndex: ix.programIdIndex,
+        accountIndexes: Array.from(ix.accountIndexes),
+        data: Array.from(ix.data),
+      })),
+      addressTableLookups: stored.addressTableLookups.map(l => ({
+        accountKey: l.accountKey,
+        writableIndexes: Array.from(l.writableIndexes),
+        readonlyIndexes: Array.from(l.readonlyIndexes),
+      })),
+    };
+    const [compactBytes] = squadsSdk.types.transactionMessageBeet.serialize(compact);
+    return Buffer.from(compactBytes).toString('hex');
+  }
+
+  function pushRejectedCase(
+    id: string,
+    category: string,
+    stored: squadsSdk.generated.VaultTransactionMessage,
+    tables: AddressLookupTableAccount[] = [],
+  ): void {
+    const encoding: 'borsh' | 'compact' = divIdx++ % 2 === 0 ? 'borsh' : 'compact';
+    cases.push({
+      id,
+      category,
+      encoding,
+      messageHex: serializeRawStored(stored, encoding),
+      lookupTables: tables.map(t => ({
+        key: t.key.toBase58(),
+        addresses: t.state.addresses.map(a => a.toBase58()),
+      })),
+      context: emptyContext(),
+      expectDecompileError: true,
+    });
+    categories[category] = (categories[category] ?? 0) + 1;
+  }
+
+  const rawBytesSeed = (bytes: Buffer): Buffer => Buffer.concat([rawU64Le(BigInt(bytes.length)), bytes]);
+
+  // DIV-01 (6): System and ComputeBudget trailing bytes -> unknown + UNKNOWN_PROGRAM
+  {
+    const sysTransfer = SystemProgram.transfer({ fromPubkey: divVault, toPubkey: divAcct0, lamports: 1_000n });
+    pushNamedCase('div-01-system-transfer-trailing', 'div-01', [
+      new TransactionInstruction({ programId: sysTransfer.programId, keys: sysTransfer.keys, data: Buffer.concat([sysTransfer.data, Buffer.from([0xaa])]) }),
+    ]);
+    const sysAssign = SystemProgram.assign({ accountPubkey: divVault, programId: splToken.TOKEN_PROGRAM_ID });
+    pushNamedCase('div-01-system-assign-trailing', 'div-01', [
+      new TransactionInstruction({ programId: sysAssign.programId, keys: sysAssign.keys, data: Buffer.concat([sysAssign.data, Buffer.from([0x00])]) }),
+    ]);
+    const sysCreate = SystemProgram.createAccount({ fromPubkey: divVault, newAccountPubkey: divAcct0, lamports: 2_039_280, space: 165, programId: splToken.TOKEN_PROGRAM_ID });
+    pushNamedCase('div-01-system-create-trailing', 'div-01', [
+      new TransactionInstruction({ programId: sysCreate.programId, keys: sysCreate.keys, data: Buffer.concat([sysCreate.data, Buffer.from([0x01])]) }),
+    ]);
+    const cbLimit = ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 });
+    pushNamedCase('div-01-compute-limit-trailing', 'div-01', [
+      new TransactionInstruction({ programId: cbLimit.programId, keys: [], data: Buffer.concat([cbLimit.data, Buffer.from([0xbb])]) }),
+    ]);
+    const cbPrice = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 15_000n });
+    pushNamedCase('div-01-compute-price-trailing', 'div-01', [
+      new TransactionInstruction({ programId: cbPrice.programId, keys: [], data: Buffer.concat([cbPrice.data, Buffer.from([0x00])]) }),
+    ]);
+    const cbHeap = ComputeBudgetProgram.requestHeapFrame({ bytes: 65_536 });
+    pushNamedCase('div-01-compute-heap-trailing', 'div-01', [
+      new TransactionInstruction({ programId: cbHeap.programId, keys: [], data: Buffer.concat([cbHeap.data, Buffer.from([0xff])]) }),
+    ]);
+  }
+
+  // DIV-02 (4): SPL Token / Token-2022 SetAuthority authorityType > 3 -> unknown + UNKNOWN_PROGRAM
+  {
+    const patchAuthType = (ix: TransactionInstruction, type: number) => {
+      const data = Buffer.from(ix.data);
+      data[1] = type;
+      return new TransactionInstruction({ programId: ix.programId, keys: ix.keys, data });
+    };
+    pushNamedCase('div-02-token-set-auth-type-4', 'div-02', [
+      patchAuthType(splToken.createSetAuthorityInstruction(divAcct0, divVault, 2, divAcct1, [], splToken.TOKEN_PROGRAM_ID), 4),
+    ]);
+    pushNamedCase('div-02-token-set-auth-type-255', 'div-02', [
+      patchAuthType(splToken.createSetAuthorityInstruction(divAcct0, divVault, 2, divAcct1, [], splToken.TOKEN_PROGRAM_ID), 255),
+    ]);
+    pushNamedCase('div-02-token2022-set-auth-perm-delegate', 'div-02', [
+      patchAuthType(splToken.createSetAuthorityInstruction(divAcct0, divVault, 2, divAcct1, [], splToken.TOKEN_2022_PROGRAM_ID), 8),
+    ]);
+    pushNamedCase('div-02-token2022-set-auth-type-255-none', 'div-02', [
+      patchAuthType(splToken.createSetAuthorityInstruction(divAcct0, divVault, 2, null, [], splToken.TOKEN_2022_PROGRAM_ID), 255),
+    ]);
+  }
+
+  // DIV-03 (2): Jupiter Perps substituted long collateral mint -> unknown + UNKNOWN_PROGRAM (regression lock)
+  {
+    const subMint = (baseIx: TransactionInstruction, fakeMint: PublicKey) => {
+      const requestPda = baseIx.keys[5]!.pubkey;
+      const keys = baseIx.keys.map((k, i) => {
+        if (i === 1) return { ...k, pubkey: splToken.getAssociatedTokenAddressSync(fakeMint, divVault, true, splToken.TOKEN_PROGRAM_ID, splToken.ASSOCIATED_TOKEN_PROGRAM_ID) };
+        if (i === 6) return { ...k, pubkey: splToken.getAssociatedTokenAddressSync(fakeMint, requestPda, true, splToken.TOKEN_PROGRAM_ID, splToken.ASSOCIATED_TOKEN_PROGRAM_ID) };
+        if (i === 9) return { ...k, pubkey: fakeMint };
+        return k;
+      });
+      return new TransactionInstruction({ programId: baseIx.programId, keys, data: baseIx.data });
+    };
+    pushNamedCase('div-03-jupiter-long-usdc-mint', 'div-03', [
+      subMint(buildJupiterOpenIx({
+        owner: divVault, market: 'SOL', side: 'long',
+        sizeUsdDelta: 10_000_000n, collateralTokenDelta: 1_000_000_000n, priceSlippage: 130_000_000n, counter: 7n,
+      }), USDC_MINT),
+    ]);
+    pushNamedCase('div-03-jupiter-long-wrong-custody-mint', 'div-03', [
+      subMint(buildJupiterCloseIx({
+        owner: divVault, market: 'BTC', side: 'long',
+        collateralUsdDelta: 0n, sizeUsdDelta: 0n, priceSlippage: 90_000_000_000n, entirePosition: true, counter: 8n,
+      }), WSOL_MINT),
+    ]);
+  }
+
+  // DIV-04 (8): System seeded instructions seed length/UTF-8 and AllocateWithSeed/AssignWithSeed account count
+  {
+    const seed33 = Buffer.alloc(33, 0x61);
+    const badUtf8A = Buffer.from([0xff, 0xfe]);
+    const badUtf8B = Buffer.from([0xc3, 0x28]);
+    pushNamedCase('div-04-create-seed-33-bytes', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [
+          { pubkey: divVault, isSigner: true, isWritable: true },
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(3), divAcct1.toBuffer(), rawBytesSeed(seed33), rawU64Le(2_039_280n), rawU64Le(165n), splToken.TOKEN_PROGRAM_ID.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-04-transfer-seed-invalid-utf8', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct1, isSigner: false, isWritable: true },
+        ],
+        data: Buffer.concat([rawU32Le(11), rawU64Le(500n), rawBytesSeed(badUtf8A), SystemProgram.programId.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-04-allocate-seed-33-bytes', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(9), divVault.toBuffer(), rawBytesSeed(seed33), rawU64Le(128n), splToken.TOKEN_PROGRAM_ID.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-04-assign-seed-invalid-utf8', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(10), divVault.toBuffer(), rawBytesSeed(badUtf8B), splToken.TOKEN_PROGRAM_ID.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-04-allocate-seed-missing-base-key', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [{ pubkey: divAcct0, isSigner: false, isWritable: true }],
+        data: Buffer.concat([rawU32Le(9), divVault.toBuffer(), rawBincodeString('ok'), rawU64Le(128n), splToken.TOKEN_PROGRAM_ID.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-04-assign-seed-missing-base-key', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [{ pubkey: divAcct0, isSigner: false, isWritable: true }],
+        data: Buffer.concat([rawU32Le(10), divVault.toBuffer(), rawBincodeString('ok'), splToken.TOKEN_PROGRAM_ID.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-04-transfer-seed-empty-valid', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct1, isSigner: false, isWritable: true },
+        ],
+        data: Buffer.concat([rawU32Le(11), rawU64Le(1_000_000_000n), rawBincodeString(''), SystemProgram.programId.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-04-create-seed-bom-valid', 'div-04', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [
+          { pubkey: divVault, isSigner: true, isWritable: true },
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+        ],
+        data: Buffer.concat([rawU32Le(3), divVault.toBuffer(), rawBincodeString('\uFEFFabc'), rawU64Le(2_039_280n), rawU64Le(165n), splToken.TOKEN_PROGRAM_ID.toBuffer()]),
+      }),
+    ]);
+  }
+
+  // DIV-05 (4): Duplicate static accountKeys and duplicate stored addressTableLookups -> BOTH reject decompile
+  {
+    const lut = makeLookupTable(labeledPublicKey('fix-div-lut'), [divAcct1, divAcct2]);
+    pushRejectedCase('div-05-dup-static-keys-borsh', 'div-05', {
+      numSigners: 1,
+      numWritableSigners: 1,
+      numWritableNonSigners: 0,
+      accountKeys: [divVault, divVault],
+      instructions: [],
+      addressTableLookups: [],
+    });
+    pushRejectedCase('div-05-dup-static-keys-compact', 'div-05', {
+      numSigners: 1,
+      numWritableSigners: 1,
+      numWritableNonSigners: 1,
+      accountKeys: [divVault, divAcct0, divAcct0],
+      instructions: [],
+      addressTableLookups: [],
+    });
+    pushRejectedCase('div-05-dup-stored-lut-borsh', 'div-05', {
+      numSigners: 1,
+      numWritableSigners: 1,
+      numWritableNonSigners: 0,
+      accountKeys: [divVault],
+      instructions: [],
+      addressTableLookups: [
+        { accountKey: lut.key, writableIndexes: Uint8Array.from([0]), readonlyIndexes: Uint8Array.from([]) },
+        { accountKey: lut.key, writableIndexes: Uint8Array.from([]), readonlyIndexes: Uint8Array.from([1]) },
+      ],
+    }, [lut]);
+    pushRejectedCase('div-05-dup-stored-lut-compact', 'div-05', {
+      numSigners: 1,
+      numWritableSigners: 1,
+      numWritableNonSigners: 0,
+      accountKeys: [divVault],
+      instructions: [],
+      addressTableLookups: [
+        { accountKey: lut.key, writableIndexes: Uint8Array.from([0]), readonlyIndexes: Uint8Array.from([]) },
+        { accountKey: lut.key, writableIndexes: Uint8Array.from([]), readonlyIndexes: Uint8Array.from([1]) },
+      ],
+    }, [lut]);
+  }
+
+  // DIV-06 (8): System Nonce instructions (tags 4, 5, 6, 7, 12) + malformed/trailing + bundle
+  {
+    const advance = SystemProgram.nonceAdvance({ noncePubkey: divAcct0, authorizedPubkey: divVault });
+    pushNamedCase('div-06-nonce-advance', 'div-06', [advance]);
+    pushNamedCase('div-06-nonce-withdraw', 'div-06', [
+      SystemProgram.nonceWithdraw({ noncePubkey: divAcct0, authorizedPubkey: divVault, toPubkey: divAcct1, lamports: 1_500_000 }),
+    ]);
+    pushNamedCase('div-06-nonce-initialize', 'div-06', [
+      SystemProgram.nonceInitialize({ noncePubkey: divAcct0, authorizedPubkey: divVault }),
+    ]);
+    pushNamedCase('div-06-nonce-authorize', 'div-06', [
+      SystemProgram.nonceAuthorize({ noncePubkey: divAcct0, authorizedPubkey: divVault, newAuthorizedPubkey: divAcct1 }),
+    ]);
+    pushNamedCase('div-06-nonce-upgrade', 'div-06', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [{ pubkey: divAcct0, isSigner: false, isWritable: true }],
+        data: rawU32Le(12),
+      }),
+    ]);
+    pushNamedCase('div-06-nonce-advance-trailing', 'div-06', [
+      new TransactionInstruction({ programId: advance.programId, keys: advance.keys, data: Buffer.concat([advance.data, Buffer.from([0x00])]) }),
+    ]);
+    pushNamedCase('div-06-nonce-withdraw-truncated', 'div-06', [
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [{ pubkey: divAcct0, isSigner: false, isWritable: true }],
+        data: Buffer.concat([rawU32Le(5), Buffer.from([1, 2, 3])]),
+      }),
+    ]);
+    pushNamedCase('div-06-nonce-bundle-with-transfer', 'div-06', [
+      advance,
+      SystemProgram.transfer({ fromPubkey: divVault, toPubkey: divAcct1, lamports: 42_000n }),
+    ]);
+  }
+
+  // DIV-07 (18): BPF Upgradeable Loader (5), Stake (6), Vote (7) authority warnings and malformed cases
+  {
+    // Loader (5)
+    pushNamedCase('div-07-loader-set-authority', 'div-07-loader', [
+      new TransactionInstruction({
+        programId: BPF_UPGRADEABLE_LOADER,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+        ],
+        data: rawU32Le(4),
+      }),
+    ]);
+    pushNamedCase('div-07-loader-set-authority-none', 'div-07-loader', [
+      new TransactionInstruction({
+        programId: BPF_UPGRADEABLE_LOADER,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: rawU32Le(4),
+      }),
+    ]);
+    pushNamedCase('div-07-loader-set-authority-checked', 'div-07-loader', [
+      new TransactionInstruction({
+        programId: BPF_UPGRADEABLE_LOADER,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct1, isSigner: true, isWritable: false },
+        ],
+        data: rawU32Le(7),
+      }),
+    ]);
+    pushNamedCase('div-07-loader-close-program', 'div-07-loader', [
+      new TransactionInstruction({
+        programId: BPF_UPGRADEABLE_LOADER,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct2, isSigner: false, isWritable: true },
+        ],
+        data: rawU32Le(5),
+      }),
+    ]);
+    pushNamedCase('div-07-loader-close-buffer-and-trailing', 'div-07-loader', [
+      new TransactionInstruction({
+        programId: BPF_UPGRADEABLE_LOADER,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: rawU32Le(5),
+      }),
+      new TransactionInstruction({
+        programId: BPF_UPGRADEABLE_LOADER,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(4), Buffer.from([0x00])]),
+      }),
+    ]);
+
+    // Stake (6)
+    pushNamedCase('div-07-stake-authorize-staker', 'div-07-stake', [
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(1), divAcct2.toBuffer(), rawU32Le(0)]),
+      }),
+    ]);
+    pushNamedCase('div-07-stake-authorize-withdrawer', 'div-07-stake', [
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(1), divAcct2.toBuffer(), rawU32Le(1)]),
+      }),
+    ]);
+    pushNamedCase('div-07-stake-authorize-with-seed', 'div-07-stake', [
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(8), divAcct2.toBuffer(), rawU32Le(1), rawBincodeString('stake-seed'), divOwner.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-07-stake-authorize-checked', 'div-07-stake', [
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct2, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(10), rawU32Le(0)]),
+      }),
+    ]);
+    pushNamedCase('div-07-stake-authorize-checked-with-seed', 'div-07-stake', [
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divAcct2, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(11), rawU32Le(1), rawBincodeString('checked-seed'), divOwner.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-07-stake-delegate-and-malformed', 'div-07-stake', [
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: rawU32Le(2),
+      }),
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(8), divAcct2.toBuffer(), rawU32Le(1), rawBytesSeed(Buffer.alloc(33, 0x73)), divOwner.toBuffer()]),
+      }),
+      new TransactionInstruction({
+        programId: STAKE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(1), divAcct2.toBuffer(), rawU32Le(1), Buffer.from([0x00])]),
+      }),
+    ]);
+
+    // Vote (7)
+    pushNamedCase('div-07-vote-authorize-withdrawer', 'div-07-vote', [
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(1), divAcct2.toBuffer(), rawU32Le(1)]),
+      }),
+    ]);
+    pushNamedCase('div-07-vote-authorize-voter-and-bls', 'div-07-vote', [
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(1), divAcct2.toBuffer(), rawU32Le(0)]),
+      }),
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(1), divAcct2.toBuffer(), rawU32Le(2), Buffer.alloc(48 + 96, 0x11)]),
+      }),
+    ]);
+    pushNamedCase('div-07-vote-authorize-checked-withdrawer', 'div-07-vote', [
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct2, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(7), rawU32Le(1)]),
+      }),
+    ]);
+    pushNamedCase('div-07-vote-authorize-with-seed-withdrawer', 'div-07-vote', [
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(10), rawU32Le(1), divOwner.toBuffer(), rawBincodeString('vote-seed'), divAcct2.toBuffer()]),
+      }),
+    ]);
+    pushNamedCase('div-07-vote-authorize-checked-with-seed', 'div-07-vote', [
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+          { pubkey: divAcct2, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(11), rawU32Le(1), divOwner.toBuffer(), rawBincodeString('vote-chk')]),
+      }),
+    ]);
+    pushNamedCase('div-07-vote-commission-collector-redirect', 'div-07-vote', [
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct3, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(17), rawU32Le(0)]),
+      }),
+    ]);
+    pushNamedCase('div-07-vote-commission-collector-self-and-trailing', 'div-07-vote', [
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct0, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(17), rawU32Le(1)]),
+      }),
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(1), divAcct2.toBuffer(), rawU32Le(1), Buffer.from([0x00])]),
+      }),
+      new TransactionInstruction({
+        programId: VOTE_PROGRAM,
+        keys: [
+          { pubkey: divAcct0, isSigner: false, isWritable: true },
+          { pubkey: divAcct1, isSigner: false, isWritable: false },
+          { pubkey: divVault, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.concat([rawU32Le(10), rawU32Le(1), divOwner.toBuffer(), rawBytesSeed(Buffer.alloc(33, 0x76)), divAcct2.toBuffer()]),
+      }),
+    ]);
+  }
+
+  const totalCount: number = cases.length;
+  if (totalCount !== 550) {
+    throw new Error(`Expected 550 generated messages, got ${totalCount}`);
   }
 
   return {

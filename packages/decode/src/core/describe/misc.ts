@@ -36,13 +36,18 @@ function upgradeAuthorityChange(ix: Ix, newAuthority: string | null) {
 
 const loaderDecoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   0: (ix) => loaderCall(ix, 'Initialize Buffer', ['Buffer account', 'Buffer authority']),
-  1: (ix, r) =>
-    loaderCall(
+  1: (ix, r) => {
+    const offset = r.u32();
+    const length = r.u64();
+    if (length > BigInt(r.remaining)) throw new Error('Write payload exceeds remaining bytes');
+    r.bytes(Number(length));
+    return loaderCall(
       ix,
       'Write',
       ['Buffer account', 'Buffer authority'],
-      [text('Offset', String(r.u32()))]
-    ),
+      [text('Offset', String(offset))]
+    );
+  },
   2: (ix, r) =>
     loaderCall(
       ix,
@@ -140,7 +145,9 @@ export const decodeLoaderInstruction: ProgramDecoder = (ix) => {
   try {
     const r = new ByteReader(decodeBase64(ix.dataB64));
     const decode = loaderDecoders[r.u32()];
-    return decode ? decode(ix, r) : null;
+    if (!decode) return null;
+    const decoded = decode(ix, r);
+    return r.remaining === 0 ? decoded : null;
   } catch {
     return null;
   }
@@ -151,28 +158,34 @@ const budgetCall = callOf('Compute Budget Program');
 export const decodeComputeBudgetInstruction: ProgramDecoder = (ix) => {
   try {
     const r = new ByteReader(decodeBase64(ix.dataB64));
+    let decoded: DecodedCall | null = null;
     switch (r.u8()) {
       case 1:
-        return budgetCall(ix, 'Request Heap Frame', [], [text('Bytes', String(r.u32()))]);
+        decoded = budgetCall(ix, 'Request Heap Frame', [], [text('Bytes', String(r.u32()))]);
+        break;
       case 2:
-        return budgetCall(ix, 'Set Compute Unit Limit', [], [text('Units', String(r.u32()))]);
+        decoded = budgetCall(ix, 'Set Compute Unit Limit', [], [text('Units', String(r.u32()))]);
+        break;
       case 3:
-        return budgetCall(
+        decoded = budgetCall(
           ix,
           'Set Compute Unit Price',
           [],
           [text('Micro-lamports per unit', r.u64().toString())]
         );
+        break;
       case 4:
-        return budgetCall(
+        decoded = budgetCall(
           ix,
           'Set Loaded Accounts Data Size Limit',
           [],
           [text('Bytes', String(r.u32()))]
         );
+        break;
       default:
         return null;
     }
+    return r.remaining === 0 ? decoded : null;
   } catch {
     return null;
   }
