@@ -47,8 +47,10 @@ export function navigate(to: string, options: { replace?: boolean } = {}): void 
   const next = url.pathname + url.search + url.hash;
   const current = window.location.pathname + window.location.search + window.location.hash;
   if (next === current) return;
-  if (options.replace) window.history.replaceState(null, "", next);
-  else window.history.pushState(null, "", next);
+  // Each entry remembers the in-app page before it, so a back button can step back in history
+  // instead of stacking a second copy of the list.
+  if (options.replace) window.history.replaceState(window.history.state, "", next);
+  else window.history.pushState({ osPrev: current }, "", next);
   for (const l of listeners) l();
 }
 

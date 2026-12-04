@@ -63,6 +63,21 @@
     cursor: default;
   }
 
+  /* The word mark: type.wordmark, with "Open" in type.wordmarkLight. */
+  .os-wordmark,
+  .os-wordmark-light {
+    font-family: var(--type-wordmark-family);
+    font-size: var(--type-wordmark-size);
+    font-weight: var(--type-wordmark-weight);
+    font-stretch: var(--type-wordmark-width);
+    line-height: var(--type-wordmark-line-height);
+    letter-spacing: var(--type-wordmark-tracking);
+    text-transform: var(--type-wordmark-case);
+  }
+  .os-wordmark-light {
+    font-weight: var(--type-wordmark-light-weight);
+  }
+
   .os-target {
     min-height: var(--layout-touch-target);
     min-width: var(--layout-touch-target);
@@ -82,7 +97,7 @@
     color: var(--color-text-primary);
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  @media (width >= 48rem) {
+  @variant md {
     .os-dialog {
       margin: auto;
       width: min(100% - 2 * var(--spacing-5), var(--container-md));
@@ -119,5 +134,56 @@
         opacity: 0;
       }
     }
+  }
+}
+
+/*
+ * Pushed screens on phones (pushed.tsx). A view transition, so no ancestor of the page is
+ * transformed and fixed docks stay put. Push: opacity leads by 40 ms, then a 12 px slide from the
+ * trailing side over motion.sheetMs. Back: the detail fades and slides 12 px away over
+ * motion.exitMs while the list fades in. Reduced motion keeps the fades and drops the slides.
+ */
+:root {
+  --os-push-lead: 40ms;
+  --os-push-shift: var(--spacing-3);
+}
+
+@keyframes os-fade-in {
+  from { opacity: 0; }
+}
+@keyframes os-fade-out {
+  to { opacity: 0; }
+}
+@keyframes os-from-end {
+  from { translate: var(--os-push-shift) 0; }
+}
+@keyframes os-to-end {
+  to { translate: var(--os-push-shift) 0; }
+}
+
+:root[data-os-nav="push"]::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
+}
+:root[data-os-nav="push"]::view-transition-new(root) {
+  animation:
+    os-fade-in var(--motion-normal) var(--motion-ease-out) both,
+    os-from-end var(--motion-sheet) var(--motion-ease-out) var(--os-push-lead) both;
+}
+:root[data-os-nav="pop"]::view-transition-old(root) {
+  animation:
+    os-fade-out calc(var(--motion-exit) - var(--os-push-lead)) var(--motion-ease-out) both,
+    os-to-end var(--motion-exit) var(--motion-ease-out) both;
+}
+:root[data-os-nav="pop"]::view-transition-new(root) {
+  animation: os-fade-in var(--motion-normal) var(--motion-ease-out) var(--os-push-lead) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-os-nav="push"]::view-transition-new(root) {
+    animation: os-fade-in var(--motion-normal) var(--motion-ease-out) both;
+  }
+  :root[data-os-nav="pop"]::view-transition-old(root) {
+    animation: os-fade-out calc(var(--motion-exit) - var(--os-push-lead)) var(--motion-ease-out) both;
   }
 }

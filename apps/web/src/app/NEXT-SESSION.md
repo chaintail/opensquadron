@@ -1,3 +1,30 @@
+# WEB-SHELL handoff
+
+Header: one line at every width. Phones (below layout.desktopMin, 900 px): a 56 px app bar
+(layout.appbarHeight) with the mark, the word mark from 381 px, and the identity control; hairline
+after 4 px of scroll. Desktop keeps its 64 px top row. Connection settings moved into the identity
+sheet (a row with the network and the endpoint count); the header has one control.
+`node apps/web/src/app/header.check.ts [shots]` checks 320, 390 and 1280 px (one line, 56 px,
+controls inside the window and at least 44 px, no sideways scroll, type in Archivo and Martian
+Mono, both faces loaded, layout shift 0).
+
+For screens (exported from src/app/index.ts):
+- `useOpenIdentity()` and `useOpenConnection()` open the shell's sheets. `<IdentityControl />` in a
+  screen opens the same sheet.
+- `usePushedScreen({ title, mono?, back, backLabel, trailing? } | null)`: below 900 px the shell
+  swaps the app bar for a back bar and hides the tab bar; returns true while it does, so the screen
+  drops its own back row. Back steps back in history when the list is the entry before.
+  Push and back run as view transitions (no transformed ancestor, fixed docks stay put).
+- Navigation is only what feature folders export as `nav`. A screen that is not merged has no entry;
+  risk and health appear when their folders land. The phone tab bar shows the first four by order,
+  then More.
+
+Fonts: tokens.css declares both faces; type roles now resolve to `var(--font-sans|mono)` and case to
+`uppercase|none` (tokens.ts), which was the serif fallback. main.tsx starts both downloads before
+the app's code loads and renders the first frame when they are ready (cap 3000 ms, fonts.ts).
+Buffer and process: globals.ts, imported first by main.tsx; nothing else in the shell sets them.
+Tailwind `md` is now layout.desktopMin (900 px).
+
 # WEB-WIRE handoff
 
 Primary: release startup mounts the verified live provider, settings and watch-only identity.

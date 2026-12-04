@@ -18,4 +18,6 @@ export { useIdentity } from "./identity.tsx";
 export type { Identity, IdentityApi } from "./identity.tsx";
 export { isAddress, shortAddress } from "./address.ts";
 export { Dialog } from "./Dialog.tsx";
-export { IdentityControl } from "./IdentityControl.tsx";
+export { IdentityControl, useOpenConnection, useOpenIdentity } from "./IdentityControl.tsx";
+export { usePushedScreen } from "./pushed.tsx";
+export type { PushedScreen } from "./pushed.tsx";

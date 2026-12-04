@@ -64,8 +64,13 @@ let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 let failure: string | undefined;
 let browserEndpoints = [...endpoints];
 const check = (condition: unknown, name: string) => { assert.ok(condition, name); passed.push(name); };
-async function connection(page: Page, secondary: string) {
+/** Connection settings open from the identity sheet, the header's one control. */
+async function openConnection(page: Page) {
+  await page.getByTestId("identity-button").first().click();
   await page.getByRole("button", { name: "Connection settings", exact: true }).click();
+}
+async function connection(page: Page, secondary: string) {
+  await openConnection(page);
   await page.getByLabel("Second RPC endpoint", { exact: true }).fill(secondary);
   await page.getByRole("button", { name: "Save connection", exact: true }).click();
 }
@@ -150,7 +155,7 @@ try {
     bytes.writeBigUInt64LE(18446744073709551615n);
     return bytes.toString("hex") === "ffffffffffffffff" && bytes.readBigUInt64LE() === 18446744073709551615n;
   }), "browser Buffer preserves exact u64 bytes");
-  await page.getByRole("button", { name: "Connection settings", exact: true }).click();
+  await openConnection(page);
   await page.getByLabel("Primary RPC endpoint", { exact: true }).fill(browserEndpoints[0]!);
   await page.getByLabel("Second RPC endpoint", { exact: true }).fill(browserEndpoints[1]!);
   if (relay) await page.getByLabel("Server URL (optional)", { exact: true }).fill(base);

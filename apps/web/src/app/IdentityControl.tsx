@@ -1,15 +1,21 @@
 /**
- * The identity button in the shell header and its dialog: connect a wallet-standard wallet,
- * switch wallet, disconnect, or watch an address.
+ * The identity button in the shell header and its sheet: connect a wallet-standard wallet, switch
+ * wallet, disconnect, or watch an address. The sheet also holds the connection settings (network
+ * and the two RPC endpoints), so the header carries one control and stays one line at 320 px.
+ *
+ * The sheets live once in the shell (`IdentitySheets`). A screen opens them with `useOpenIdentity()`
+ * or `useOpenConnection()`, or renders its own `<IdentityControl />` button, which opens the same sheet.
  */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import type { WalletName } from "@solana/wallet-adapter-base";
 import { Dialog } from "./Dialog.tsx";
 import { useIdentity } from "./identity.tsx";
 import { shortAddress } from "./address.ts";
+import { ConnectionForm, ConnectionSummary } from "./ConnectionSettings.tsx";
+import { ChevronGlyph, EyeGlyph, GearGlyph } from "./glyphs.tsx";
 
 const buttonBase = "os-press os-target inline-flex items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap";
 const buttonQuiet = `${buttonBase} border border-line-strong text-text-primary hover:bg-surface-raised`;
@@ -162,90 +168,193 @@ function KeyRow({ address }: { address: string }) {
   );
 }
 
-export function IdentityControl() {
+type Sheet = "identity" | "connection" | null;
+
+interface SheetsApi {
+  openIdentity(): void;
+  openConnection(): void;
+}
+
+const SheetsContext = createContext<SheetsApi | null>(null);
+
+/** Opens the identity sheet: connect, switch or disconnect a wallet, or watch an address. */
+export function useOpenIdentity(): () => void {
+  return useContext(SheetsContext)?.openIdentity ?? noop;
+}
+
+/** Opens the connection settings: network, the two RPC endpoints and the server. */
+export function useOpenConnection(): () => void {
+  return useContext(SheetsContext)?.openConnection ?? noop;
+}
+
+function noop(): void {
+  console.error("The identity sheet needs the app shell");
+}
+
+function ConnectionRow({ onOpen }: { onOpen: () => void }) {
+  const label = useId();
+  const summary = useId();
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-labelledby={label}
+      aria-describedby={summary}
+      className="os-press os-target flex w-full items-center gap-3 rounded-md border border-line-subtle bg-surface-raised px-4 py-2 text-start hover:border-line-strong"
+      data-testid="connection-row"
+    >
+      <GearGlyph className="h-5 w-5 shrink-0 text-text-secondary" />
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span id={label} className="os-t-label text-text-primary">Connection settings</span>
+        <ConnectionSummary id={summary} />
+      </span>
+      <ChevronGlyph className="h-4 w-4 shrink-0 text-text-muted" />
+    </button>
+  );
+}
+
+function IdentitySheet({ open, onClose, onConnection }: { open: boolean; onClose: () => void; onConnection: () => void }) {
   const { identity, stopWatching } = useIdentity();
   const { disconnect } = useWallet();
-  const [open, setOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
   const close = useCallback(() => {
-    setOpen(false);
+    onClose();
     setSwitching(false);
-  }, []);
+  }, [onClose]);
 
   const title = identity.mode === "wallet" ? "Connected" : identity.mode === "watch" ? "Watching" : "Connect";
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={identity.mode === "none" ? buttonQuiet : `${buttonBase} border border-line-subtle bg-surface-raised hover:border-line-strong`}
-        data-testid="identity-button"
-      >
-        {identity.mode === "none" ? "Connect" : null}
-        {identity.mode === "wallet" ? <WalletIcon src={identity.walletIcon} /> : null}
-        {identity.mode === "watch" ? <span className="rounded-sm border border-line-strong px-1 text-xs font-medium text-text-secondary">Watch only</span> : null}
-        {identity.mode !== "none" ? <span className="font-mono" title={identity.key}>{shortAddress(identity.key)}</span> : null}
-      </button>
+    <Dialog open={open} onClose={close} title={title}>
+      {identity.mode === "none" ? (
+        <>
+          <WalletList onConnected={close} />
+          <WatchForm onWatching={close} />
+        </>
+      ) : null}
 
-      <Dialog open={open} onClose={close} title={title}>
-        {identity.mode === "none" ? (
-          <>
-            <WalletList onConnected={close} />
-            <WatchForm onWatching={close} />
-          </>
-        ) : null}
-
-        {identity.mode === "wallet" ? (
-          <>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2 text-sm text-text-secondary">
-                <WalletIcon src={identity.walletIcon} />
-                <span>{identity.walletName}</span>
-              </div>
-              <KeyRow address={identity.key} />
+      {identity.mode === "wallet" ? (
+        <>
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-sm text-text-secondary">
+              <WalletIcon src={identity.walletIcon} />
+              <span>{identity.walletName}</span>
             </div>
-            {switching ? (
-              <WalletList onConnected={close} />
-            ) : (
-              <div className="flex flex-wrap gap-3">
-                <button type="button" className={buttonQuiet} onClick={() => setSwitching(true)}>
-                  Switch wallet
-                </button>
-                <button
-                  type="button"
-                  className={buttonQuiet}
-                  onClick={() => {
-                    void disconnect().catch(() => undefined);
-                    close();
-                  }}
-                >
-                  Disconnect
-                </button>
-              </div>
-            )}
-          </>
-        ) : null}
-
-        {identity.mode === "watch" ? (
-          <>
             <KeyRow address={identity.key} />
+          </div>
+          {switching ? (
+            <WalletList onConnected={close} />
+          ) : (
             <div className="flex flex-wrap gap-3">
+              <button type="button" className={buttonQuiet} onClick={() => setSwitching(true)}>
+                Switch wallet
+              </button>
               <button
                 type="button"
                 className={buttonQuiet}
                 onClick={() => {
-                  stopWatching();
+                  void disconnect().catch(() => undefined);
                   close();
                 }}
               >
-                Stop watching
+                Disconnect
               </button>
             </div>
-            <WalletList onConnected={close} />
+          )}
+        </>
+      ) : null}
+
+      {identity.mode === "watch" ? (
+        <>
+          <KeyRow address={identity.key} />
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              className={buttonQuiet}
+              onClick={() => {
+                stopWatching();
+                close();
+              }}
+            >
+              Stop watching
+            </button>
+          </div>
+          <WalletList onConnected={close} />
+        </>
+      ) : null}
+
+      <ConnectionRow
+        onOpen={() => {
+          setSwitching(false);
+          onConnection();
+        }}
+      />
+    </Dialog>
+  );
+}
+
+/** The identity and connection sheets, once per app; the shell wraps every screen in it. */
+export function IdentitySheets({ children }: { children: ReactNode }) {
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const api = useMemo<SheetsApi>(() => ({ openIdentity: () => setSheet("identity"), openConnection: () => setSheet("connection") }), []);
+  // A dialog's close event fires also when it closes because the other sheet opened; each one
+  // clears only itself.
+  const closeIdentity = useCallback(() => setSheet((s) => (s === "identity" ? null : s)), []);
+  const closeConnection = useCallback(() => setSheet((s) => (s === "connection" ? null : s)), []);
+  return (
+    <SheetsContext.Provider value={api}>
+      {children}
+      <IdentitySheet open={sheet === "identity"} onClose={closeIdentity} onConnection={api.openConnection} />
+      <Dialog open={sheet === "connection"} onClose={closeConnection} title="Connection settings">
+        {sheet === "connection" ? <ConnectionForm onSaved={closeConnection} /> : null}
+      </Dialog>
+    </SheetsContext.Provider>
+  );
+}
+
+function IdentityButton({ onOpen }: { onOpen: () => void }) {
+  const { identity } = useIdentity();
+  const face =
+    identity.mode === "none"
+      ? "border-line-strong text-text-primary hover:bg-surface-raised"
+      : "border-line-subtle bg-surface-raised text-text-primary hover:border-line-strong";
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="os-press os-target inline-flex shrink-0 items-center justify-center"
+      data-testid="identity-button"
+    >
+      {/* The visible control is layout.controlHeightSmall tall; the hit area stays layout.touchTarget. */}
+      <span className={`inline-flex h-[var(--layout-control-height-small)] items-center gap-2 rounded-md border px-3 whitespace-nowrap ${face}`}>
+        {identity.mode === "none" ? <span className="os-t-label">Connect</span> : null}
+        {identity.mode === "wallet" ? <WalletIcon src={identity.walletIcon} /> : null}
+        {identity.mode === "watch" ? (
+          <>
+            <EyeGlyph className="h-5 w-5 shrink-0 text-text-secondary" />
+            <span className="sr-only">Watch only</span>
           </>
         ) : null}
-      </Dialog>
-    </>
+        {identity.mode !== "none" ? <span className="os-t-mono" title={identity.key}>{shortAddress(identity.key)}</span> : null}
+      </span>
+    </button>
   );
+}
+
+/**
+ * The identity button. Inside the shell it opens the shared sheet; on its own (a screen rendered
+ * without the shell) it brings its own sheets.
+ */
+export function IdentityControl() {
+  const api = useContext(SheetsContext);
+  if (api) return <IdentityButton onOpen={api.openIdentity} />;
+  return (
+    <IdentitySheets>
+      <StandaloneButton />
+    </IdentitySheets>
+  );
+}
+
+function StandaloneButton() {
+  return <IdentityButton onOpen={useOpenIdentity()} />;
 }

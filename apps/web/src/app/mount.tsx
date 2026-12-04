@@ -10,6 +10,8 @@ const dataProvider = import.meta.env.DEV
   ? (await import("./devProvider.ts")).createDevProvider()
   : undefined;
 
-const root = document.getElementById("root");
-if (!root) throw new Error("index.html has no #root element");
-createRoot(root).render(<StrictMode><App dataProvider={dataProvider} /></StrictMode>);
+export function mount(): void {
+  const root = document.getElementById("root");
+  if (!root) throw new Error("index.html has no #root element");
+  createRoot(root).render(<StrictMode><App dataProvider={dataProvider} /></StrictMode>);
+}

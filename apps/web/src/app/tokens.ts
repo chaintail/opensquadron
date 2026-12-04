@@ -15,6 +15,11 @@
  *   font.lineHeight.*  -> --leading-*      (leading-tight)
  * Every other token becomes a plain custom property on :root, for example
  * layout.touchTarget -> --layout-touch-target and motion.fastMs -> --motion-fast.
+ * Inside type roles the family names a face and the case names a transform, as in the generated
+ * tokens.css: type.label.family "sans" -> var(--font-sans), type.tag.case "upper" -> uppercase.
+ *
+ * One value is derived rather than copied: Tailwind's `md` breakpoint is layout.desktopMin, so the
+ * phone layout (app bar, tab bar) holds below 900 px and the rail layout starts there.
  */
 
 type TokenTree = { readonly [key: string]: TokenValue };
@@ -68,6 +73,19 @@ function themeName(path: string[]): string | null {
   }
 }
 
+/** The CSS value of a token leaf. */
+function cssValue(path: string[], value: string): string {
+  if (path[0] === "type" && path[2] === "family") return `var(--font-${value})`;
+  if (path[0] === "type" && path[2] === "case") return value === "upper" ? "uppercase" : "none";
+  return value;
+}
+
+function derived(tokens: TokenTree): string[] {
+  const layout = tokens.layout;
+  const desktopMin = layout !== undefined && isTree(layout) ? layout.desktopMin : undefined;
+  return typeof desktopMin === "number" ? [`  --breakpoint-md: ${desktopMin}px;`] : [];
+}
+
 function walk(node: TokenTree, path: string[], out: (path: string[], value: string | number) => void): void {
   for (const [key, value] of Object.entries(node)) {
     if (isTree(value)) walk(value, [...path, key], out);
@@ -81,14 +99,14 @@ export function tokensToThemeCss(tokens: TokenTree): ThemeCss {
   const vars = new Map<string, string>();
   walk(tokens, [], (path, value) => {
     if (path.length === 1 && (path[0] === "name" || path[0] === "version")) return;
-    const { name, css } = typeof value === "number" ? withUnit(path, value) : { name: path, css: value };
+    const { name, css } = typeof value === "number" ? withUnit(path, value) : { name: path, css: cssValue(path, value) };
     const inTheme = themeName(name);
     const varName = inTheme ?? `--${name.map(kebab).join("-")}`;
     vars.set(varName, css);
     (inTheme ? theme : root).push(`  ${varName}: ${css};`);
   });
   return {
-    theme: ["@theme static {", ...RESET.map((r) => `  ${r}: initial;`), ...theme, "}"].join("\n"),
+    theme: ["@theme static {", ...RESET.map((r) => `  ${r}: initial;`), ...theme, ...derived(tokens), "}"].join("\n"),
     root: [":root {", ...root, "}"].join("\n"),
     vars,
   };
