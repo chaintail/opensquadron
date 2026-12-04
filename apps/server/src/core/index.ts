@@ -11,7 +11,7 @@ export type { ServerConfig } from "./config.ts";
 export { HttpError } from "./errors.ts";
 export { sessionFrom } from "./auth.ts";
 
-export async function startServer(config: ServerConfig = loadConfig(), options: AppOptions = {}) {
+export async function startServer(config: ServerConfig = loadConfig(), options: AppOptions & { socketPath?: string } = {}) {
   const runtime = await createApp(config, options);
   const server = createServer(runtime.app);
   server.requestTimeout = 15_000;
@@ -20,19 +20,26 @@ export async function startServer(config: ServerConfig = loadConfig(), options: 
   try {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(config.port, config.host, () => { server.off("error", reject); resolve(); });
+      const listening = () => { server.off("error", reject); resolve(); };
+      if (options.socketPath) server.listen(options.socketPath, listening);
+      else server.listen(config.port, config.host, listening);
     });
-  } catch (error) { runtime.close(); throw error; }
+    runtime.start();
+  } catch (error) {
+    if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
+    await runtime.close(); throw error;
+  }
   let closing: Promise<void> | undefined;
-  const close = () => closing ??= new Promise<void>((resolve, reject) => {
+  const close = () => closing ??= (async () => {
     const timeout = setTimeout(() => server.closeAllConnections(), 5_000);
     timeout.unref();
-    server.close((error) => {
+    try {
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    } finally {
       clearTimeout(timeout);
-      runtime.close();
-      if (error) reject(error); else resolve();
-    });
-  });
+      await runtime.close();
+    }
+  })();
   return { ...runtime, server, close };
 }
 

@@ -38,7 +38,7 @@ async function fixture(t: TestContext, options: AppOptions = {}, env: Record<str
   });
   t.after(async () => {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-    runtime.close();
+    await runtime.close();
     await rm(dir, { recursive: true, force: true });
   });
   async function call(path: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) {

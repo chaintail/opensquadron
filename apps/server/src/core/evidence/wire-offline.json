@@ -1,0 +1,31 @@
+{
+  "command": [
+    "node",
+    "scripts/verify.mjs",
+    "--offline"
+  ],
+  "exitCode": 0,
+  "counts": {},
+  "durationSeconds": 61.85,
+  "log": "/tmp/SRV-01-wire-offline-i82geqzf.log",
+  "logSha256": "7e2667894d9453cb432344d3a0e6ab801ff14806e22b5ff398c8212152dc860a",
+  "inputs": {
+    "apps/server/src/core/NEXT-SESSION.md": "a546ebacded90c071f37a06cb9345bd243ff141e60888fb8f451b4d1a5473c0c",
+    "apps/server/src/core/README.md": "9d3f86437b35d3b45bd8dfd44b326db5731204574edea96827fcd6d8c70c5a99",
+    "apps/server/src/core/app.ts": "edaf5dde4ef53d5122a73111eb9e9a62e5f80567a5ad857471992c35bd2ff9e5",
+    "apps/server/src/core/auth.ts": "ff39e4a0c4aabfac4da0db1072ab5b7cd028ae6b88b08757baf459c09a134105",
+    "apps/server/src/core/base58.ts": "e9ad3fef60a2cb40206e4880a7f01e684a3e8a86f035b499aab54a76c63f1faa",
+    "apps/server/src/core/config.ts": "2e7ae44613d2d97c067724a8498f0be8da1ce0f88874ab9fddbf2e826185ce3d",
+    "apps/server/src/core/core.test.ts": "7947d40897af9e480e510e1d5ac756b4680266b59a4b69eee4e86b79aef7d309",
+    "apps/server/src/core/errors.ts": "68ddc5a1a550e91d7c3b2cbe55fb7734535f58db8290f6cdf44a5b12f6303f18",
+    "apps/server/src/core/index.ts": "9ab3c06a2fe58bc9647879eb7e12c52d407a795cb367e4c71fe164587af263b1",
+    "apps/server/src/core/membership.ts": "ec034bb3086d06ea87462c9c7ca2936084b0fc08f10889cf10b3035e74ba1638",
+    "apps/server/src/core/notifications.test.ts": "cfa6ef0715ac5b7b54cd409e00f0371041e2c55281601c6fac53c50937e88953",
+    "apps/server/src/core/notifications.ts": "74f85ab58473e0f571f913f59d1913138450b864e41d74999ee7636f0c75f045",
+    "apps/server/src/core/routes.ts": "4c81a8ef19892d425cc8cd8146290f04fb00accabe5f9d5222b198b6bc950689",
+    "apps/server/src/core/runtime-proof.py": "0b0dae7689ba6c747691bd89b9e519d6e626c6ffc7b3d7271d8d8f3950725d3d",
+    "apps/server/src/core/store.ts": "ec1e4ab7e8f19cdffe99824759a80743114a25beda49ca4cc7362771fc850be8",
+    "apps/server/src/core/verify.py": "3b4eb8718ad9c600231a8178bed7b59ad7c4924286eb41b971795e9dc894d1d5",
+    "package-lock.json": "2c9b35ac5c28799837bbcbdf8d3d46f1a95eb1bcd0e5009f40f3e5fa588f6862"
+  }
+}
