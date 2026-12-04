@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { PACKAGE_ROOT, PROFILE_PATH, brandOutputs, profileText, readTokens, sameOutput, tokenOutputs } from "../src/outputs.ts";
 import { cssName, cssValue, toCss } from "../src/generate/css.ts";
-import { leaves, type TokenTree } from "../src/model.ts";
+import { at, kebab, leaves, type TokenTree } from "../src/model.ts";
 
 const tokens = readTokens();
 
@@ -71,4 +71,65 @@ test("colour-scheme follows the page surface", () => {
   const night = JSON.parse(JSON.stringify(tokens)) as { color: { surface: { base: string } } };
   night.color.surface.base = "#0B1019";
   assert.match(toCss(night as unknown as TokenTree), /color-scheme: dark;/);
+});
+
+/** Every role the Cut 1 screen specs name (docs/design/screens/cut1/README.md, "Token roles"). */
+const SPEC_ROLES = [
+  "color.surface.base", "color.surface.sunken", "color.surface.raised", "color.surface.inset", "color.surface.overlay",
+  "color.line.subtle", "color.line.strong", "color.line.tick",
+  "color.text.primary", "color.text.secondary", "color.text.muted", "color.text.inverse",
+  "color.you.base", "color.you.wash", "color.machine.base", "color.machine.wash",
+  "color.verdict.pass", "color.verdict.passWash", "color.verdict.review", "color.verdict.reviewWash",
+  "color.verdict.stop", "color.verdict.stopWash", "color.pnl.up", "color.pnl.down", "color.focus",
+  "font.family.sans", "font.family.mono", "font.lineHeight.tight", "font.lineHeight.normal", "font.numeric",
+  "space.1", "space.2", "space.3", "space.4", "space.5", "space.6", "space.7",
+  "layout.gutter", "layout.gutterWide", "layout.sideWidth", "layout.topbarHeight", "layout.appbarHeight",
+  "layout.tabbarHeight", "layout.contentMax", "layout.readingMax", "layout.controlHeight", "layout.controlHeightSmall",
+  "layout.touchTarget", "layout.stripEdge",
+  "radius.sm", "radius.md", "radius.lg", "radius.pill", "elevation.card", "elevation.lift",
+  "motion.fastMs", "motion.normalMs", "motion.sheetMs", "motion.exitMs", "motion.highlightMs",
+  "motion.holdToConfirmMs", "motion.holdToConfirmLongMs", "motion.ease.out", "motion.ease.inOut",
+];
+const SPEC_TYPE_ROLES = ["display", "title", "figure", "heading", "placard", "body", "label", "caption", "mono", "monoSmall"];
+
+test("every role the Cut 1 screen specs name is a CSS variable or a type class", () => {
+  const css = readFileSync(`${PACKAGE_ROOT}out/tokens.css`, "utf8");
+  for (const role of SPEC_ROLES) {
+    const path = role.split(".");
+    const value = at(tokens, path);
+    assert.ok(typeof value === "string" || typeof value === "number", `${role} missing from tokens.json`);
+    assert.ok(css.includes(`  ${cssName(path)}: ${cssValue(path, value)};\n`), `${role} missing from out/tokens.css`);
+  }
+  for (const name of SPEC_TYPE_ROLES) assert.ok(css.includes(`\n.type-${kebab(name)} {\n`), `type.${name} missing from out/tokens.css`);
+  assert.match(css, /--font-weight-/);
+});
+
+test("spec role names carry the same value as the older role they share an entry value with", () => {
+  const same: [string, string][] = [
+    ["color.surface.sunken", "color.surface.secondary"],
+    ["color.you.wash", "color.you.surface"],
+    ["color.machine.wash", "color.machine.surface"],
+    ["color.verdict.pass", "color.cleared.base"],
+    ["color.verdict.passWash", "color.cleared.surface"],
+    ["color.verdict.reviewWash", "color.caution.surface"],
+    ["color.verdict.stopWash", "color.stop.surface"],
+    ["color.focus", "color.you.base"],
+    ["type.title", "type.pageTitle"],
+    ["type.mono", "type.identifier"],
+    ["layout.gutter", "layout.gutterPhone"],
+    ["layout.gutterWide", "layout.gutterDesktop"],
+    ["layout.sideWidth", "layout.sidebar"],
+    ["layout.topbarHeight", "layout.topBar"],
+    ["layout.appbarHeight", "layout.appBar"],
+    ["layout.tabbarHeight", "layout.tabBar"],
+    ["layout.readingMax", "layout.detailMax"],
+    ["layout.stripEdge", "stroke.stripEdge"],
+    ["motion.sheetMs", "motion.enterMs"],
+    ["motion.exitMs", "motion.holdReleaseMs"],
+    ["motion.holdToConfirmLongMs", "motion.holdToConfirmFlaggedMs"],
+    ["motion.ease.out", "motion.easing.standard"],
+  ];
+  for (const [spec, older] of same) assert.deepEqual(at(tokens, spec.split(".")), at(tokens, older.split(".")), `${spec} differs from ${older}`);
+  assert.ok(Number(at(tokens, ["motion", "exitMs"])) < Number(at(tokens, ["motion", "sheetMs"])), "exits are shorter than enters");
+  assert.ok(Number(at(tokens, ["motion", "highlightMs"])) <= 1000, "a value tint fades within 1000 ms");
 });

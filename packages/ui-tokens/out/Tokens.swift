@@ -4,7 +4,7 @@ import SwiftUI
 
 public enum OSTokens {
     public static let name = "chart-paper"
-    public static let version: Int = 2
+    public static let version: Int = 3
 }
 
 public enum OSFontFamily: Sendable {
@@ -48,6 +48,7 @@ public enum OSColor {
         public static let overlay = Color(.sRGB, red: 251 / 255, green: 250 / 255, blue: 246 / 255, opacity: 1)
         public static let inset = Color(.sRGB, red: 230 / 255, green: 225 / 255, blue: 213 / 255, opacity: 1)
         public static let secondary = Color(.sRGB, red: 234 / 255, green: 230 / 255, blue: 219 / 255, opacity: 1)
+        public static let sunken = Color(.sRGB, red: 234 / 255, green: 230 / 255, blue: 219 / 255, opacity: 1)
         public static let glass = Color(.sRGB, red: 241 / 255, green: 238 / 255, blue: 230 / 255, opacity: 0.858824)
     }
     public enum Line {
@@ -69,12 +70,14 @@ public enum OSColor {
     }
     public enum You {
         public static let base = Color(.sRGB, red: 29 / 255, green: 88 / 255, blue: 210 / 255, opacity: 1)
+        public static let wash = Color(.sRGB, red: 226 / 255, green: 233 / 255, blue: 248 / 255, opacity: 1)
         public static let surface = Color(.sRGB, red: 226 / 255, green: 233 / 255, blue: 248 / 255, opacity: 1)
         public static let text = Color(.sRGB, red: 29 / 255, green: 88 / 255, blue: 210 / 255, opacity: 1)
         public static let strong = Color(.sRGB, red: 18 / 255, green: 62 / 255, blue: 156 / 255, opacity: 1)
     }
     public enum Machine {
         public static let base = Color(.sRGB, red: 174 / 255, green: 30 / 255, blue: 120 / 255, opacity: 1)
+        public static let wash = Color(.sRGB, red: 245 / 255, green: 226 / 255, blue: 237 / 255, opacity: 1)
         public static let surface = Color(.sRGB, red: 245 / 255, green: 226 / 255, blue: 237 / 255, opacity: 1)
         public static let text = Color(.sRGB, red: 174 / 255, green: 30 / 255, blue: 120 / 255, opacity: 1)
         public static let strong = Color(.sRGB, red: 134 / 255, green: 20 / 255, blue: 91 / 255, opacity: 1)
@@ -95,9 +98,12 @@ public enum OSColor {
         public static let text = Color(.sRGB, red: 186 / 255, green: 46 / 255, blue: 28 / 255, opacity: 1)
     }
     public enum Verdict {
-        public static let pass = Color(.sRGB, red: 20 / 255, green: 113 / 255, blue: 70 / 255, opacity: 1)
+        public static let pass = Color(.sRGB, red: 21 / 255, green: 120 / 255, blue: 74 / 255, opacity: 1)
+        public static let passWash = Color(.sRGB, red: 220 / 255, green: 237 / 255, blue: 226 / 255, opacity: 1)
         public static let review = Color(.sRGB, red: 144 / 255, green: 84 / 255, blue: 0 / 255, opacity: 1)
+        public static let reviewWash = Color(.sRGB, red: 246 / 255, green: 231 / 255, blue: 202 / 255, opacity: 1)
         public static let stop = Color(.sRGB, red: 186 / 255, green: 46 / 255, blue: 28 / 255, opacity: 1)
+        public static let stopWash = Color(.sRGB, red: 247 / 255, green: 221 / 255, blue: 214 / 255, opacity: 1)
     }
     public enum Pnl {
         public static let up = Color(.sRGB, red: 20 / 255, green: 113 / 255, blue: 70 / 255, opacity: 1)
@@ -200,12 +206,19 @@ public enum OSLayout {
     public static let wideMin: CGFloat = 1181
     public static let gutterPhone: CGFloat = 16
     public static let gutterDesktop: CGFloat = 40
+    public static let gutter: CGFloat = 16
+    public static let gutterWide: CGFloat = 40
     public static let contentMax: CGFloat = 1320
     public static let sidebar: CGFloat = 252
+    public static let sideWidth: CGFloat = 252
     public static let appBar: CGFloat = 56
+    public static let appbarHeight: CGFloat = 56
     public static let topBar: CGFloat = 60
+    public static let topbarHeight: CGFloat = 60
     public static let tabBar: CGFloat = 64
+    public static let tabbarHeight: CGFloat = 64
     public static let detailMax: CGFloat = 780
+    public static let readingMax: CGFloat = 780
     public static let queueMin: CGFloat = 360
     public static let queueMax: CGFloat = 440
     public static let columnGap: CGFloat = 24
@@ -219,6 +232,7 @@ public enum OSLayout {
     public static let heroPaddingDesktop: CGFloat = 28
     public static let controlHeight: CGFloat = 52
     public static let controlHeightSmall: CGFloat = 38
+    public static let stripEdge: CGFloat = 6
     public static let chipHeight: CGFloat = 36
     public static let tagHeight: CGFloat = 20
     public static let iconButton: CGFloat = 40
@@ -235,13 +249,21 @@ public enum OSMotion {
     public static let hoverMs: Int = 180
     public static let normalMs: Int = 250
     public static let enterMs: Int = 320
+    public static let sheetMs: Int = 320
+    public static let exitMs: Int = 250
+    public static let highlightMs: Int = 1000
     public static let holdToConfirmMs: Int = 1100
     public static let holdToConfirmFlaggedMs: Int = 2400
+    public static let holdToConfirmLongMs: Int = 2400
     public static let holdReleaseMs: Int = 250
     public static let pressScale: Double = 0.96
     public enum Easing {
         public static let standard = OSCurve(x1: 0.2, y1: 0.7, x2: 0.1, y2: 1)
         public static let press = OSCurve(x1: 0.23, y1: 1, x2: 0.32, y2: 1)
+    }
+    public enum Ease {
+        public static let out = OSCurve(x1: 0.2, y1: 0.7, x2: 0.1, y2: 1)
+        public static let inOut = OSCurve(x1: 0.25, y1: 0.1, x2: 0.25, y2: 1)
     }
 }
 
@@ -318,6 +340,17 @@ public enum OSType {
         width: 112,
         lineHeight: 1.05,
         trackingEm: -0.02,
+        uppercase: false
+    )
+    public static let title = OSTypeRole(
+        family: .sans,
+        size: 28,
+        sizeDesktop: 40,
+        sizeNarrow: 28,
+        weight: 760,
+        width: 122,
+        lineHeight: 1.05,
+        trackingEm: -0.012,
         uppercase: false
     )
     public static let pageTitle = OSTypeRole(
@@ -538,6 +571,17 @@ public enum OSType {
         width: 85,
         lineHeight: 1,
         trackingEm: -0.02,
+        uppercase: false
+    )
+    public static let mono = OSTypeRole(
+        family: .mono,
+        size: 12.5,
+        sizeDesktop: 12.5,
+        sizeNarrow: 12.5,
+        weight: 380,
+        width: 87.5,
+        lineHeight: 1.3,
+        trackingEm: -0.01,
         uppercase: false
     )
     public static let identifier = OSTypeRole(

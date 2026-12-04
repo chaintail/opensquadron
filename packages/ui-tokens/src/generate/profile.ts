@@ -13,8 +13,19 @@ export interface Pairing {
   readonly against: readonly string[];
 }
 
-const PAGE = ["color.surface.base", "color.surface.raised", "color.surface.secondary", "color.surface.inset"];
-const WASHES = ["color.you.surface", "color.machine.surface", "color.cleared.surface", "color.caution.surface", "color.stop.surface"];
+const PAGE = ["color.surface.base", "color.surface.raised", "color.surface.secondary", "color.surface.sunken", "color.surface.inset"];
+const WASHES = [
+  "color.you.surface",
+  "color.you.wash",
+  "color.machine.surface",
+  "color.machine.wash",
+  "color.cleared.surface",
+  "color.verdict.passWash",
+  "color.caution.surface",
+  "color.verdict.reviewWash",
+  "color.stop.surface",
+  "color.verdict.stopWash",
+];
 
 /**
  * Where each colour role is drawn, and what it must reach there. Text needs 4.5:1 (plan section 2,
@@ -28,18 +39,25 @@ export const PAIRINGS: readonly Pairing[] = [
   {
     role: "color.text.inverse",
     need: "text",
-    against: ["color.text.primary", "color.you.base", "color.machine.base", "color.cleared.base", "color.stop.base"],
+    against: ["color.text.primary", "color.you.base", "color.machine.base", "color.cleared.base", "color.verdict.pass", "color.stop.base"],
   },
-  { role: "color.you.text", need: "text", against: [...PAGE, "color.you.surface"] },
-  { role: "color.you.strong", need: "text", against: [...PAGE, "color.you.surface"] },
-  { role: "color.machine.text", need: "text", against: [...PAGE, "color.machine.surface"] },
-  { role: "color.machine.strong", need: "text", against: [...PAGE, "color.machine.surface"] },
+  { role: "color.you.text", need: "text", against: [...PAGE, "color.you.surface", "color.you.wash"] },
+  { role: "color.you.strong", need: "text", against: [...PAGE, "color.you.surface", "color.you.wash"] },
+  { role: "color.machine.text", need: "text", against: [...PAGE, "color.machine.surface", "color.machine.wash"] },
+  { role: "color.machine.strong", need: "text", against: [...PAGE, "color.machine.surface", "color.machine.wash"] },
   { role: "color.cleared.text", need: "text", against: [...PAGE, "color.cleared.surface"] },
   { role: "color.caution.text", need: "text", against: [...PAGE, "color.caution.surface"] },
   { role: "color.stop.text", need: "text", against: [...PAGE, "color.stop.surface"] },
-  { role: "color.verdict.pass", need: "text", against: PAGE },
-  { role: "color.verdict.review", need: "text", against: PAGE },
-  { role: "color.verdict.stop", need: "text", against: PAGE },
+  // The entry's green, unadjusted: words in it sit on the page, a sheet or its own wash; on the rail,
+  // a neutral block or a well it is a mark only, and green words there use cleared.text.
+  {
+    role: "color.verdict.pass",
+    need: "text",
+    against: ["color.surface.base", "color.surface.raised", "color.surface.overlay", "color.verdict.passWash"],
+  },
+  { role: "color.verdict.pass", need: "graphic", against: ["color.surface.secondary", "color.surface.sunken", "color.surface.inset"] },
+  { role: "color.verdict.review", need: "text", against: [...PAGE, "color.verdict.reviewWash"] },
+  { role: "color.verdict.stop", need: "text", against: [...PAGE, "color.verdict.stopWash"] },
   { role: "color.pnl.up", need: "text", against: PAGE },
   { role: "color.pnl.down", need: "text", against: PAGE },
   { role: "color.focus", need: "graphic", against: PAGE },
@@ -47,8 +65,8 @@ export const PAIRINGS: readonly Pairing[] = [
   { role: "color.icon.secondary", need: "graphic", against: PAGE },
   { role: "color.icon.muted", need: "graphic", against: PAGE },
   { role: "color.line.marker", need: "graphic", against: PAGE },
-  { role: "color.you.base", need: "graphic", against: PAGE },
-  { role: "color.machine.base", need: "graphic", against: PAGE },
+  { role: "color.you.base", need: "graphic", against: [...PAGE, "color.you.wash"] },
+  { role: "color.machine.base", need: "graphic", against: [...PAGE, "color.machine.wash"] },
   { role: "color.cleared.base", need: "graphic", against: PAGE },
   { role: "color.caution.base", need: "graphic", against: PAGE },
   { role: "color.stop.base", need: "graphic", against: PAGE },
@@ -112,6 +130,7 @@ export function colourTable(tokens: TokenTree): string {
 export const TYPE_USE: Record<string, string> = {
   display: "The one number a screen answers: total holdings",
   metric: "Figures in a metric strip (hedge coverage, exposure)",
+  title: "Page and proposal title in screen specs; the values of pageTitle",
   pageTitle: "Screen title",
   detailTitle: "Proposal title on the detail screen",
   figure: "A key figure beside a chart or tape (price deviation)",
@@ -132,6 +151,7 @@ export const TYPE_USE: Record<string, string> = {
   wordmark: "Wordmark, heavy half (SQUADRON)",
   wordmarkLight: "Wordmark, light half (OPEN)",
   callsign: "Proposal number on a flight strip",
+  mono: "Addresses, signatures, program ids, raw amounts, slots in screen specs; the values of identifier",
   identifier: "Addresses, program ids, signatures, with copy",
   monoData: "Exact amounts and facts in venue and position rows",
   monoField: "Decoded instruction fields",
