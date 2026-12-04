@@ -1,0 +1,16 @@
+(node:1337505) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ s0 and rig proof files load and match pinned R1 and Jupiter endpoints (2.273703ms)
+✔ spending caps, priority fee caps, endpoint mismatch, and integer checks fail closed (0.763899ms)
+✔ stripSwapInstructions strips compute-budget and Jito tip instructions and rejects unexpected ones (82.790339ms)
+✔ parseExecutionLogs extracts deepest invoke level and DEX programs for multi-hop Squads swap (2.314206ms)
+✔ planSquadsSwap selects inline, lookup_table, and buffer paths accurately (59.609673ms)
+✔ LiteSVM verifies buffer path, heap-frame v0 execute, decodeStoredVaultMessage, cancel and reclaim (119.971628ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 737.288947

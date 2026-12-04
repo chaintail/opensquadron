@@ -1,0 +1,3398 @@
+{
+  "format": "opensquadron-s1-v1",
+  "gate": "G-S1",
+  "status": "PASS",
+  "network": "mainnet-beta",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "jupiter": {
+    "sourceProof": {
+      "path": "proof/gates/s0.json",
+      "sha256": "c35661c576ce4976c59c6eea3aadc766e363ba05ce96861760b72b25cf6a7928"
+    },
+    "host": "lite-api.jup.ag",
+    "quotePath": "/swap/v1/quote",
+    "swapInstructionsPath": "/swap/v1/swap-instructions",
+    "keyNeeded": false
+  },
+  "rigProof": {
+    "path": "proof/rig.json",
+    "sha256": "2256012c75614ff01b4fb1a00b80888fde657bbc0aa71b28a0e0655c909c98f8"
+  },
+  "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "squadron": "R1",
+  "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+  "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+  "vaultUsdcAccount": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+  "vaultWsolAccount": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+  "caps": {
+    "solLamports": "20000000",
+    "usdcRaw": "2500000",
+    "maxPriorityFeeLamports": "20000"
+  },
+  "spent": {
+    "sol": "3394440",
+    "usdc": "-1877"
+  },
+  "vaultLedger": {
+    "sol": "3266440",
+    "usdc": "0"
+  },
+  "routes": {
+    "direct": {
+      "kind": "direct",
+      "status": "PASS",
+      "onlyDirectRoutes": true,
+      "excludeDexes": [],
+      "attempts": [],
+      "stepKey": "direct",
+      "transactionIndex": "15",
+      "path": "lookup_table",
+      "prepareMode": "combined",
+      "heapFrameBytes": 262144,
+      "quote": {
+        "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "outputMint": "So11111111111111111111111111111111111111112",
+        "inAmount": "2000000",
+        "outAmount": "32438799",
+        "otherAmountThreshold": "31952218",
+        "slippageBps": 150,
+        "priceImpactPct": "0",
+        "routeHops": 1,
+        "routePlan": [
+          {
+            "label": "1DEX",
+            "ammKey": "DbuvwPuLvH8uy2B1sKuu18aCd2QpCvfZdfDtdRZztBd2",
+            "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "outputMint": "So11111111111111111111111111111111111111112",
+            "inAmount": "2000000",
+            "outAmount": "32438799",
+            "percent": 100
+          }
+        ]
+      },
+      "quoteReceipt": {
+        "path": "tools/gates/s1/receipts/quote-direct.json",
+        "sha256": "e3a6db2287cf237dbe9d9dfdbb0ef524e7b67ac3e6a2eedd59d262f33dc015d0"
+      },
+      "swapIxReceipt": {
+        "path": "tools/gates/s1/receipts/swap-ix-direct.json",
+        "sha256": "b23a37dd70fad9d6f0e8013e8f529714ee805fab76b6c86d1c9e7487c00656de"
+      },
+      "strippedInstructions": {
+        "computeBudgetCount": 1,
+        "tipCount": 0,
+        "strippedProgramIds": [
+          "ComputeBudget111111111111111111111111111111"
+        ],
+        "strippedAccounts": []
+      },
+      "keptInnerInstructions": [
+        {
+          "role": "setup",
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "accountCount": 6,
+          "dataBytes": 1
+        },
+        {
+          "role": "swap",
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "accountCount": 21,
+          "dataBytes": 35
+        },
+        {
+          "role": "cleanup",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "accountCount": 3,
+          "dataBytes": 1
+        }
+      ],
+      "lookupTables": [
+        "EMyPMBawgsAJ528GhvC4yfg96ixZzVeUN892FUospSpr"
+      ],
+      "sizes": {
+        "innerMessageBytes": 322,
+        "innerMessageBytesNoAlt": 629,
+        "innerMessageBytesWithAlt": 322,
+        "prepareTransactionBytes": 734,
+        "prepareTransactionBytesNoAlt": 1041,
+        "prepareTransactionBytesWithAlt": 734,
+        "prepareCreateOnlyBytesWithAlt": 662,
+        "inlineFitsWithoutLookupTable": true,
+        "executeTransactionBytes": 626,
+        "executeTransactionBytesNoAlt": 900,
+        "executeAccountCount": 24,
+        "executeStaticAccountCount": 13,
+        "executeRemainingAccountCount": 18
+      },
+      "execute": {
+        "signature": "szbfiee5JyPnf6GoQ64zUmuPcAHWZkeTin62smq6HEQz2jVK3Afd8oWWMuPNUvJdMQ5qPSRXMSL2HpemsVfZZEx",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "expectedError": null,
+        "slot": 477514263,
+        "blockTime": 1796417445,
+        "unitsConsumed": 129733,
+        "feeLamports": "11000",
+        "priorityFeeLamports": "6000",
+        "transaction": {
+          "path": "tools/gates/s1/receipts/tx-direct-execute.json",
+          "sha256": "2d155be093d9136a090f48d028fdcf4bf44ad087d8c6eb16abea5b85c23d1bf3"
+        },
+        "simulation": {
+          "path": "tools/gates/s1/receipts/simulation-direct-execute.json",
+          "sha256": "9cb14d73ae6304a0ef877c01d93b6a0880b5cfda054cb6352dbea34032829d93"
+        }
+      },
+      "vaultBalanceDelta": {
+        "usdcBefore": "2000000",
+        "usdcAfter": "0",
+        "usdcDelta": "-2000000",
+        "solBefore": "6289400",
+        "solAfter": "38710459",
+        "solDelta": "32421059",
+        "quotedOutSol": "32438799",
+        "quotedMinOutSol": "31952218",
+        "metMinimumQuote": true,
+        "wsolAccountClosed": true
+      },
+      "deepestInvokeLevel": 4,
+      "innerInstructionsMaxStackHeight": 4,
+      "jupiterInvokeLevel": 2,
+      "jupiterUnitsConsumed": 67882,
+      "squadsUnitsConsumed": 129227,
+      "dexPrograms": [
+        {
+          "programId": "DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm",
+          "label": "1DEX",
+          "ammKey": "DbuvwPuLvH8uy2B1sKuu18aCd2QpCvfZdfDtdRZztBd2",
+          "invokeLevel": 3,
+          "deepestInvokeLevel": 4,
+          "unitsConsumed": 61726,
+          "status": "success"
+        }
+      ]
+    },
+    "routed": {
+      "kind": "routed",
+      "status": "PASS",
+      "onlyDirectRoutes": false,
+      "excludeDexes": [
+        "Meteora DLMM",
+        "Deriverse",
+        "Hadron",
+        "BisonFi",
+        "PancakeSwap",
+        "Quantum",
+        "Whirlpool"
+      ],
+      "attempts": [],
+      "unconstrainedProbe": {
+        "routeHops": 1,
+        "routeLabels": [
+          "Meteora DLMM"
+        ],
+        "outAmount": "32450722"
+      },
+      "stepKey": "routed",
+      "transactionIndex": "17",
+      "path": "lookup_table",
+      "prepareMode": "combined",
+      "heapFrameBytes": 262144,
+      "quote": {
+        "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "outputMint": "So11111111111111111111111111111111111111112",
+        "inAmount": "2000000",
+        "outAmount": "32455418",
+        "otherAmountThreshold": "31968587",
+        "slippageBps": 150,
+        "priceImpactPct": "0.0000554739373709543199639306",
+        "routeHops": 2,
+        "routePlan": [
+          {
+            "label": "Byreal",
+            "ammKey": "23XoPQqGw9WMsLoqTu8HMzJLD6RnXsufbKyWPLJywsCT",
+            "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "outputMint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+            "inAmount": "2000000",
+            "outAmount": "2002918",
+            "percent": 100
+          },
+          {
+            "label": "Raydium CLMM",
+            "ammKey": "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF",
+            "inputMint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+            "outputMint": "So11111111111111111111111111111111111111112",
+            "inAmount": "2002918",
+            "outAmount": "32455418",
+            "percent": 100
+          }
+        ]
+      },
+      "quoteReceipt": {
+        "path": "tools/gates/s1/receipts/quote-routed.json",
+        "sha256": "b5b9a97ad0af0d9eea15c7f54cc650a4bbd47614011f591964c33cf0ccaf4228"
+      },
+      "swapIxReceipt": {
+        "path": "tools/gates/s1/receipts/swap-ix-routed.json",
+        "sha256": "f6ec481689aa051d7b4ba3612ceb7ff004325f5f195e896cac7a686a966d5188"
+      },
+      "strippedInstructions": {
+        "computeBudgetCount": 1,
+        "tipCount": 0,
+        "strippedProgramIds": [
+          "ComputeBudget111111111111111111111111111111"
+        ],
+        "strippedAccounts": []
+      },
+      "keptInnerInstructions": [
+        {
+          "role": "setup",
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "accountCount": 6,
+          "dataBytes": 1
+        },
+        {
+          "role": "swap",
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "accountCount": 49,
+          "dataBytes": 40
+        },
+        {
+          "role": "cleanup",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "accountCount": 3,
+          "dataBytes": 1
+        }
+      ],
+      "lookupTables": [
+        "5A5XJTxSYiFzmYtMiFwjqH9Cu3Lan6wFsjMuLTSjsGLB",
+        "FwFUpbw1uxhE2T8RQN3dhW7wvWj4dHAkV5gt39qt79E6"
+      ],
+      "sizes": {
+        "innerMessageBytes": 597,
+        "innerMessageBytesNoAlt": 1366,
+        "innerMessageBytesWithAlt": 597,
+        "prepareTransactionBytes": 1009,
+        "prepareTransactionBytesNoAlt": 1778,
+        "prepareTransactionBytesWithAlt": 1009,
+        "prepareCreateOnlyBytesWithAlt": 937,
+        "inlineFitsWithoutLookupTable": false,
+        "executeTransactionBytes": 923,
+        "executeTransactionBytesNoAlt": 1626,
+        "executeAccountCount": 47,
+        "executeStaticAccountCount": 20,
+        "executeRemainingAccountCount": 41
+      },
+      "execute": {
+        "signature": "5K6GPEoW4doQ1zgaJt4UNfyYYHxKACLaheiQATCKeRhFKZcy7q2cduwe7mnPeN93drH5bcFp7A8sYzo3WJbE546D",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "expectedError": null,
+        "slot": 477514549,
+        "blockTime": 1796417507,
+        "unitsConsumed": 238078,
+        "feeLamports": "17000",
+        "priorityFeeLamports": "12000",
+        "transaction": {
+          "path": "tools/gates/s1/receipts/tx-routed-execute.json",
+          "sha256": "911db46850cb9f32f4f49dbb2f801c83f44229e28ad531dcfe3612d17e388784"
+        },
+        "simulation": {
+          "path": "tools/gates/s1/receipts/simulation-routed-execute.json",
+          "sha256": "9fb9dc0b6e9fc9f4be220de57159836d9ae78126fecc916ecbe09a052dbc4082"
+        }
+      },
+      "vaultBalanceDelta": {
+        "usdcBefore": "2000000",
+        "usdcAfter": "0",
+        "usdcDelta": "-2000000",
+        "solBefore": "9555840",
+        "solAfter": "42038359",
+        "solDelta": "32482519",
+        "quotedOutSol": "32455418",
+        "quotedMinOutSol": "31968587",
+        "metMinimumQuote": true,
+        "wsolAccountClosed": true
+      },
+      "deepestInvokeLevel": 4,
+      "innerInstructionsMaxStackHeight": 4,
+      "jupiterInvokeLevel": 2,
+      "jupiterUnitsConsumed": 142839,
+      "squadsUnitsConsumed": 237572,
+      "dexPrograms": [
+        {
+          "programId": "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2",
+          "label": "Byreal",
+          "ammKey": "23XoPQqGw9WMsLoqTu8HMzJLD6RnXsufbKyWPLJywsCT",
+          "invokeLevel": 3,
+          "deepestInvokeLevel": 4,
+          "unitsConsumed": 81390,
+          "status": "success"
+        },
+        {
+          "programId": "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
+          "label": "Raydium CLMM",
+          "ammKey": "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF",
+          "invokeLevel": 3,
+          "deepestInvokeLevel": 4,
+          "unitsConsumed": 45497,
+          "status": "success"
+        }
+      ]
+    }
+  },
+  "dexProgramsFailed": [],
+  "vaultTransactions": {
+    "direct": {
+      "label": "direct",
+      "index": "15",
+      "path": "lookup_table",
+      "prepareMode": "combined",
+      "heapFrameBytes": 262144,
+      "executeComputeUnits": 600000,
+      "lookupTables": [
+        "EMyPMBawgsAJ528GhvC4yfg96ixZzVeUN892FUospSpr"
+      ],
+      "strippedInstructions": {
+        "computeBudgetCount": 1,
+        "tipCount": 0,
+        "strippedProgramIds": [
+          "ComputeBudget111111111111111111111111111111"
+        ],
+        "strippedAccounts": []
+      },
+      "keptInnerInstructions": [
+        {
+          "role": "setup",
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "accountCount": 6,
+          "dataBytes": 1
+        },
+        {
+          "role": "swap",
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "accountCount": 21,
+          "dataBytes": 35
+        },
+        {
+          "role": "cleanup",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "accountCount": 3,
+          "dataBytes": 1
+        }
+      ],
+      "sizes": {
+        "innerMessageBytes": 322,
+        "innerMessageBytesNoAlt": 629,
+        "innerMessageBytesWithAlt": 322,
+        "prepareTransactionBytes": 734,
+        "prepareTransactionBytesNoAlt": 1041,
+        "prepareTransactionBytesWithAlt": 734,
+        "prepareCreateOnlyBytesWithAlt": 662,
+        "inlineFitsWithoutLookupTable": true,
+        "executeTransactionBytes": 626,
+        "executeTransactionBytesNoAlt": 900,
+        "executeAccountCount": 24,
+        "executeStaticAccountCount": 13,
+        "executeRemainingAccountCount": 18
+      },
+      "quote": {
+        "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "outputMint": "So11111111111111111111111111111111111111112",
+        "inAmount": "2000000",
+        "outAmount": "32438799",
+        "otherAmountThreshold": "31952218",
+        "slippageBps": 150,
+        "priceImpactPct": "0",
+        "routeHops": 1,
+        "routePlan": [
+          {
+            "label": "1DEX",
+            "ammKey": "DbuvwPuLvH8uy2B1sKuu18aCd2QpCvfZdfDtdRZztBd2",
+            "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "outputMint": "So11111111111111111111111111111111111111112",
+            "inAmount": "2000000",
+            "outAmount": "32438799",
+            "percent": 100
+          }
+        ]
+      },
+      "quoteReceipt": {
+        "path": "tools/gates/s1/receipts/quote-direct.json",
+        "sha256": "e3a6db2287cf237dbe9d9dfdbb0ef524e7b67ac3e6a2eedd59d262f33dc015d0"
+      },
+      "swapIxReceipt": {
+        "path": "tools/gates/s1/receipts/swap-ix-direct.json",
+        "sha256": "b23a37dd70fad9d6f0e8013e8f529714ee805fab76b6c86d1c9e7487c00656de"
+      },
+      "instructions": [
+        {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "So11111111111111111111111111111111111111112",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "data": "AQ=="
+        },
+        {
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "keys": [
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "So11111111111111111111111111111111111111112",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "5nmAbnjJfW1skrPvYjLTBNdhoKzJfznnbvDcM8G2U7Ki",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "DbuvwPuLvH8uy2B1sKuu18aCd2QpCvfZdfDtdRZztBd2",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "Enc6rB84ZwGxZU8aqAF41dRJxg3yesiJgD7uJFVhMraM",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "AHFAv95Z67xnPYuHTf5a9uMEHdXFvbQvwc4EazY3tpt7",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "HZ5JFB1ZoZs6NQLr7bb4MMEXDgty4Vs1ZghoyX35mNnV",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "DhqdGGgkAnj8AYqh2zbb8JRS3bfZZ8j2JQTQZ739moCk",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "52ZjrBJDGueUBegcdknHZcwa5bnAiJcAJ65hgymxDdRB",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "data": "5RfLl3rjrSoBAAAAMGQAAYCEHgAAAAAAD/ruAQAAAACWAAA="
+        },
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "data": "CQ=="
+        }
+      ],
+      "expectedIntent": [
+        {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "accounts": [
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "So11111111111111111111111111111111111111112",
+            "11111111111111111111111111111111",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          ],
+          "data": "AQ=="
+        },
+        {
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "accounts": [
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "So11111111111111111111111111111111111111112",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm",
+            "5nmAbnjJfW1skrPvYjLTBNdhoKzJfznnbvDcM8G2U7Ki",
+            "DbuvwPuLvH8uy2B1sKuu18aCd2QpCvfZdfDtdRZztBd2",
+            "Enc6rB84ZwGxZU8aqAF41dRJxg3yesiJgD7uJFVhMraM",
+            "AHFAv95Z67xnPYuHTf5a9uMEHdXFvbQvwc4EazY3tpt7",
+            "HZ5JFB1ZoZs6NQLr7bb4MMEXDgty4Vs1ZghoyX35mNnV",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+            "DhqdGGgkAnj8AYqh2zbb8JRS3bfZZ8j2JQTQZ739moCk",
+            "52ZjrBJDGueUBegcdknHZcwa5bnAiJcAJ65hgymxDdRB",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          ],
+          "data": "5RfLl3rjrSoBAAAAMGQAAYCEHgAAAAAAD/ruAQAAAACWAAA="
+        },
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "accounts": [
+            "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ],
+          "data": "CQ=="
+        }
+      ],
+      "reclaimed": true
+    },
+    "sweep-after-direct": {
+      "label": "sweep-after-direct",
+      "index": "16",
+      "instructions": [
+        {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "data": "AgAAADtyMQIAAAAA"
+        }
+      ],
+      "expectedIntent": [
+        {
+          "programId": "11111111111111111111111111111111",
+          "accounts": [
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+          ],
+          "data": "AgAAADtyMQIAAAAA"
+        }
+      ],
+      "reclaimed": true
+    },
+    "routed": {
+      "label": "routed",
+      "index": "17",
+      "path": "lookup_table",
+      "prepareMode": "combined",
+      "heapFrameBytes": 262144,
+      "executeComputeUnits": 1200000,
+      "lookupTables": [
+        "5A5XJTxSYiFzmYtMiFwjqH9Cu3Lan6wFsjMuLTSjsGLB",
+        "FwFUpbw1uxhE2T8RQN3dhW7wvWj4dHAkV5gt39qt79E6"
+      ],
+      "strippedInstructions": {
+        "computeBudgetCount": 1,
+        "tipCount": 0,
+        "strippedProgramIds": [
+          "ComputeBudget111111111111111111111111111111"
+        ],
+        "strippedAccounts": []
+      },
+      "keptInnerInstructions": [
+        {
+          "role": "setup",
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "accountCount": 6,
+          "dataBytes": 1
+        },
+        {
+          "role": "swap",
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "accountCount": 49,
+          "dataBytes": 40
+        },
+        {
+          "role": "cleanup",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "accountCount": 3,
+          "dataBytes": 1
+        }
+      ],
+      "sizes": {
+        "innerMessageBytes": 597,
+        "innerMessageBytesNoAlt": 1366,
+        "innerMessageBytesWithAlt": 597,
+        "prepareTransactionBytes": 1009,
+        "prepareTransactionBytesNoAlt": 1778,
+        "prepareTransactionBytesWithAlt": 1009,
+        "prepareCreateOnlyBytesWithAlt": 937,
+        "inlineFitsWithoutLookupTable": false,
+        "executeTransactionBytes": 923,
+        "executeTransactionBytesNoAlt": 1626,
+        "executeAccountCount": 47,
+        "executeStaticAccountCount": 20,
+        "executeRemainingAccountCount": 41
+      },
+      "quote": {
+        "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "outputMint": "So11111111111111111111111111111111111111112",
+        "inAmount": "2000000",
+        "outAmount": "32455418",
+        "otherAmountThreshold": "31968587",
+        "slippageBps": 150,
+        "priceImpactPct": "0.0000554739373709543199639306",
+        "routeHops": 2,
+        "routePlan": [
+          {
+            "label": "Byreal",
+            "ammKey": "23XoPQqGw9WMsLoqTu8HMzJLD6RnXsufbKyWPLJywsCT",
+            "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "outputMint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+            "inAmount": "2000000",
+            "outAmount": "2002918",
+            "percent": 100
+          },
+          {
+            "label": "Raydium CLMM",
+            "ammKey": "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF",
+            "inputMint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+            "outputMint": "So11111111111111111111111111111111111111112",
+            "inAmount": "2002918",
+            "outAmount": "32455418",
+            "percent": 100
+          }
+        ]
+      },
+      "quoteReceipt": {
+        "path": "tools/gates/s1/receipts/quote-routed.json",
+        "sha256": "b5b9a97ad0af0d9eea15c7f54cc650a4bbd47614011f591964c33cf0ccaf4228"
+      },
+      "swapIxReceipt": {
+        "path": "tools/gates/s1/receipts/swap-ix-routed.json",
+        "sha256": "f6ec481689aa051d7b4ba3612ceb7ff004325f5f195e896cac7a686a966d5188"
+      },
+      "instructions": [
+        {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "So11111111111111111111111111111111111111112",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "data": "AQ=="
+        },
+        {
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "keys": [
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "BQ72nSv9f3PRyRKCBnHLVrerrv37CYTHm5h3s9VSGQDV",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "7u7cD7NxcZEuzRCBaYo8uVpotRdqZwez47vvuwzCov43",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "8ctcHN52LY21FEipCjr1MVWtoZa1irJQTPyAaTj72h7S",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "So11111111111111111111111111111111111111112",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "BQ72nSv9f3PRyRKCBnHLVrerrv37CYTHm5h3s9VSGQDV",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "96FHuHDcv9FL55qhoBoUGAmxZg9XM47fBM3t2vdefGW2",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "23XoPQqGw9WMsLoqTu8HMzJLD6RnXsufbKyWPLJywsCT",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "7u7cD7NxcZEuzRCBaYo8uVpotRdqZwez47vvuwzCov43",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6pXVFSACE5BND2C3ibGRWMG1fNtV7hfynWrfNKtCXhN3",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6nMF76wKdFZaE78eRRDcNikVw1jMKMC4zoj7ibq1N25f",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "J9WJF4NbJwio4DiKiTGsb7uDnxbruWjEVkj7M6bLhCRa",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "EWXF1h46ahk9i4c768wRCxxWjR7eEDs3PAvFwms95hqf",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "AsotAq6Hb5KW6bAExHq2hJctDNuErLEjaVSaR4yJ5WEj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "5ipEofiHQt2z9EXBZZMbMLcgeD6SFRFGKfQgfo65PKCc",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "DbRjFtYNCvPCs7YSk3Cs1feaRfxe2HuCZnpUYEjmR3nQ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GDqetVZ6WdDYJb7edydzqg53CtDWnqQZVSAM8FxeRnvC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "Dpw1EAVrSB1ibxiDQyTAW6Zip3J4Btk2x4SgApQCeFbX",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "HT2PLQBcG5EiCcNSaMHAjSgd9F98ecpATbk4Sk5oYuM",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "BQ72nSv9f3PRyRKCBnHLVrerrv37CYTHm5h3s9VSGQDV",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "9iFER3bpjf1PTTCQCfTRu17EJgvsxo9pVyA9QWwEuX4x",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6pXVFSACE5BND2C3ibGRWMG1fNtV7hfynWrfNKtCXhN3",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "8ctcHN52LY21FEipCjr1MVWtoZa1irJQTPyAaTj72h7S",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2n6fxuD6PA5NYgEnXXYMh2iWD1JBJ1LGf76kFJAayZmX",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "AbcuyoPeYnddzFoFQudsiFka8qd6tTwvLgxwtpTKTpKC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "Cqb16WaM7dDDP8koxYASDJLWgan4STDB1R3LiSH8r3GR",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "9jjrUJjC5LwNtPmEFoM86LkEgvkzxcLDBqonRk2PUDQJ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2ncinnTcJxbZ1nUHavBVJ3Ap3R4CE7p2LJ6Jtpd1vLzd",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "7UHYRAbS1q1VzSPve1EKoyogyeb43bumj4kenLmaUz43",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "7yGg2YU8n1bKFmUqNJKfSJ6mFUcFKJgu5MJQUK6DHwz5",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "data": "wSCbM0HWnIECAgAAAJxkAAEaZAECgIQeAAAAAAD6Ou8BAAAAAJYAAA=="
+        },
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "data": "CQ=="
+        }
+      ],
+      "expectedIntent": [
+        {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "accounts": [
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "So11111111111111111111111111111111111111112",
+            "11111111111111111111111111111111",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          ],
+          "data": "AQ=="
+        },
+        {
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "accounts": [
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "BQ72nSv9f3PRyRKCBnHLVrerrv37CYTHm5h3s9VSGQDV",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "7u7cD7NxcZEuzRCBaYo8uVpotRdqZwez47vvuwzCov43",
+            "8ctcHN52LY21FEipCjr1MVWtoZa1irJQTPyAaTj72h7S",
+            "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+            "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "So11111111111111111111111111111111111111112",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2",
+            "BQ72nSv9f3PRyRKCBnHLVrerrv37CYTHm5h3s9VSGQDV",
+            "96FHuHDcv9FL55qhoBoUGAmxZg9XM47fBM3t2vdefGW2",
+            "23XoPQqGw9WMsLoqTu8HMzJLD6RnXsufbKyWPLJywsCT",
+            "7u7cD7NxcZEuzRCBaYo8uVpotRdqZwez47vvuwzCov43",
+            "6pXVFSACE5BND2C3ibGRWMG1fNtV7hfynWrfNKtCXhN3",
+            "6nMF76wKdFZaE78eRRDcNikVw1jMKMC4zoj7ibq1N25f",
+            "J9WJF4NbJwio4DiKiTGsb7uDnxbruWjEVkj7M6bLhCRa",
+            "EWXF1h46ahk9i4c768wRCxxWjR7eEDs3PAvFwms95hqf",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+            "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+            "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+            "AsotAq6Hb5KW6bAExHq2hJctDNuErLEjaVSaR4yJ5WEj",
+            "5ipEofiHQt2z9EXBZZMbMLcgeD6SFRFGKfQgfo65PKCc",
+            "DbRjFtYNCvPCs7YSk3Cs1feaRfxe2HuCZnpUYEjmR3nQ",
+            "GDqetVZ6WdDYJb7edydzqg53CtDWnqQZVSAM8FxeRnvC",
+            "Dpw1EAVrSB1ibxiDQyTAW6Zip3J4Btk2x4SgApQCeFbX",
+            "HT2PLQBcG5EiCcNSaMHAjSgd9F98ecpATbk4Sk5oYuM",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+            "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
+            "BQ72nSv9f3PRyRKCBnHLVrerrv37CYTHm5h3s9VSGQDV",
+            "9iFER3bpjf1PTTCQCfTRu17EJgvsxo9pVyA9QWwEuX4x",
+            "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF",
+            "6pXVFSACE5BND2C3ibGRWMG1fNtV7hfynWrfNKtCXhN3",
+            "8ctcHN52LY21FEipCjr1MVWtoZa1irJQTPyAaTj72h7S",
+            "2n6fxuD6PA5NYgEnXXYMh2iWD1JBJ1LGf76kFJAayZmX",
+            "AbcuyoPeYnddzFoFQudsiFka8qd6tTwvLgxwtpTKTpKC",
+            "Cqb16WaM7dDDP8koxYASDJLWgan4STDB1R3LiSH8r3GR",
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "9jjrUJjC5LwNtPmEFoM86LkEgvkzxcLDBqonRk2PUDQJ",
+            "2ncinnTcJxbZ1nUHavBVJ3Ap3R4CE7p2LJ6Jtpd1vLzd",
+            "7UHYRAbS1q1VzSPve1EKoyogyeb43bumj4kenLmaUz43",
+            "7yGg2YU8n1bKFmUqNJKfSJ6mFUcFKJgu5MJQUK6DHwz5",
+            "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
+          ],
+          "data": "wSCbM0HWnIECAgAAAJxkAAEaZAECgIQeAAAAAAD6Ou8BAAAAAJYAAA=="
+        },
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "accounts": [
+            "GqrVJ6mdHrPNMnpvjpr1MwURPzHyfv3tgPd3uW2WNpxy",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ],
+          "data": "CQ=="
+        }
+      ],
+      "reclaimed": true
+    },
+    "final-sweep": {
+      "label": "final-sweep",
+      "index": "18",
+      "instructions": [
+        {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "data": "AgAAAK+TmwIAAAAA"
+        }
+      ],
+      "expectedIntent": [
+        {
+          "programId": "11111111111111111111111111111111",
+          "accounts": [
+            "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+          ],
+          "data": "AgAAAK+TmwIAAAAA"
+        }
+      ],
+      "reclaimed": true
+    }
+  },
+  "steps": {
+    "fund-direct": {
+      "signature": "2JhRvxpvjPXPYLMbsJjfneSzrjJRbaxDgmTcGzDgMfDyTLMG8PJkuYespy98xD16HfMwZEXUeD4itmyx78Qi7pfs",
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "fund-direct",
+      "slot": 477513619,
+      "blockTime": 1796417309,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 526,
+      "accountCount": 7,
+      "transactionBytes": 380,
+      "rigBefore": {
+        "rigLamports": "327087100",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477513614,
+          477513613
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "324881100",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477513646,
+          477513645
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "2206000",
+        "usdcRaw": "2000000"
+      },
+      "attributedVaultDelta": {
+        "lamports": "2200000",
+        "usdcRaw": "2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "0",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "2250000",
+          "usdc": "2000000"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-fund-direct.json",
+        "sha256": "66b7f4028b28f5c2b8f0a82d2e13e85ecf95d5444e8728857110c9f8b5c5547c"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-fund-direct.json",
+        "sha256": "5f86ba780ffbf784bd31b4c05d6799f15d3fb0dd373dff676953c30ac02cfad6"
+      }
+    },
+    "direct-prepare": {
+      "signature": "4mbESpyBs32ATXJEq4rcXxNvrSo86mbVbUg49vwcog3QjZGguUgxixmyYs4CRwAhtepEh3itTr5RhUvJ47i79nLY",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "direct-prepare",
+      "slot": 477514231,
+      "blockTime": 1796417439,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "computeUnitLimit": 300000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 55538,
+      "accountCount": 7,
+      "transactionBytes": 734,
+      "rigBefore": {
+        "rigLamports": "328115540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514226,
+          477514226
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "323733660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514256,
+          477514255
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "4381880",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "2206000",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "7293280",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-direct-prepare.json",
+        "sha256": "58aa5dc12a41edabbea828e5973454b94e310b33efced55c2acdf5f033e366be"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-direct-prepare.json",
+        "sha256": "2c6f8e4cd9d38a796afdec8aff286ada923cc1c286af8ecefa7976020e63a793"
+      }
+    },
+    "direct-execute": {
+      "signature": "szbfiee5JyPnf6GoQ64zUmuPcAHWZkeTin62smq6HEQz2jVK3Afd8oWWMuPNUvJdMQ5qPSRXMSL2HpemsVfZZEx",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "direct-execute",
+      "slot": 477514263,
+      "blockTime": 1796417445,
+      "feeLamports": "11000",
+      "priorityFeeLamports": "6000",
+      "computeUnitLimit": 600000,
+      "heapFrameBytes": 262144,
+      "unitsConsumed": 129733,
+      "accountCount": 24,
+      "transactionBytes": 626,
+      "rigBefore": {
+        "rigLamports": "323733660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514258,
+          477514257
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "323722660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "38710459",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514288,
+          477514287
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "11000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "32421059",
+        "usdcRaw": "-2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "6587880",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-direct-execute.json",
+        "sha256": "9cb14d73ae6304a0ef877c01d93b6a0880b5cfda054cb6352dbea34032829d93"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-direct-execute.json",
+        "sha256": "2d155be093d9136a090f48d028fdcf4bf44ad087d8c6eb16abea5b85c23d1bf3"
+      }
+    },
+    "reclaim-direct": {
+      "signature": "SCBPobGiZQBWjv7NAqXZbsnZqHV34ko5BUjWCm6ANcAremmHuzkXCjwSW7tPRHU2sCYndBjskpL3aCrQEz6p57K",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-direct",
+      "slot": 477514294,
+      "blockTime": 1796417452,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 14580,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "323722660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "38710459",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514289,
+          477514288
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "323716660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514320,
+          477514319
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "4373880",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "6598880",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-direct.json",
+        "sha256": "d06561de3b3b1e72f2eed39cbb99d6c0e0665835984de352d1c78954187af4b6"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-direct.json",
+        "sha256": "6e48063c353cb1baa1a9768b3117b4a7b5e95a38bbfa381100ff381d688f900b"
+      }
+    },
+    "sweep-after-direct-prepare": {
+      "signature": "3gxmRWM4TkC9wWYiEq8SCB9zPzJbDgV12zbUn7RVQF8JWz5KhjRKZN3oZ6Papc2Yaa85Pq6QQowHMcRGG7KFdGd5",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-after-direct-prepare",
+      "slot": 477514326,
+      "blockTime": 1796417459,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 52507,
+      "accountCount": 7,
+      "transactionBytes": 532,
+      "rigBefore": {
+        "rigLamports": "323716660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514321,
+          477514320
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "320442720",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514351,
+          477514350
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "3273940",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "6604880",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "5500000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-sweep-after-direct-prepare.json",
+        "sha256": "d863a3817fd81f49a5d506cce8fc147a21a06ba38dafa366f68222231f969dda"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-sweep-after-direct-prepare.json",
+        "sha256": "aea97a871079ee3561258b5825c8732e19c7953fa9e9456378863d59c9baffa5"
+      }
+    },
+    "sweep-after-direct-execute": {
+      "signature": "4wewySuM9BsTpQYHiH4L3BfWv4KS7BnCfhx8fTPYEqRn5CmKos5cvWCcYmoCDzSBSrPn3KDEgCn9PvSRfR6MAsYz",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-after-direct-execute",
+      "slot": 477514357,
+      "blockTime": 1796417465,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 20280,
+      "accountCount": 8,
+      "transactionBytes": 398,
+      "rigBefore": {
+        "rigLamports": "320442720",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514352,
+          477514352
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "357230159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514400,
+          477514399
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-36787439",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "-36794939",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "9878820",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-sweep-after-direct-execute.json",
+        "sha256": "132a5d7ef00efee7d0e945ce75326d1e9678f70d8a4f3b27ee683ca0375b3c90"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-sweep-after-direct-execute.json",
+        "sha256": "dec26471c80dc874fb48c9f9dc6a30b19db1790c95ef47aad308065257043eed"
+      }
+    },
+    "reclaim-sweep-after-direct": {
+      "signature": "nejJYs6TdjreMCRS3atutby7EdLhEvFymQUCBPtN9kQGgiVcZVSp48XpP4YASgDHTiVb41tqKCXt44LdVLHF66a",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-sweep-after-direct",
+      "slot": 477514405,
+      "blockTime": 1796417476,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 14726,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "357230159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514401,
+          477514400
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "357224159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514431,
+          477514430
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "3266440",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-26908619",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-sweep-after-direct.json",
+        "sha256": "aee184c35fa7ff3514bd25609ddb2b7086b22e4dcfc1c746c8aef6514104ab2e"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-sweep-after-direct.json",
+        "sha256": "ac2f3d89ee112cff8a440b7edcb5379c3f71f2053ae524f186f1765e3ac1350c"
+      }
+    },
+    "rebalance-sol-to-usdc": {
+      "signature": "5A9ASeyAAhr3ruNQGFzkEsK4CEQ43yHm5GiHsauJPqYknr3KxXGVZPErKYa8WE8NuYGr6ZngnVYysARYZMxFrVYb",
+      "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "rebalance-sol-to-usdc",
+      "slot": 477514440,
+      "blockTime": 1796417483,
+      "feeLamports": "9000",
+      "priorityFeeLamports": "4000",
+      "computeUnitLimit": 400000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 72359,
+      "accountCount": 21,
+      "transactionBytes": 652,
+      "rigBefore": {
+        "rigLamports": "357224159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514435,
+          477514434
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "324794100",
+        "rigUsdcRaw": "24979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514463,
+          477514463
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "32430059",
+        "usdcRaw": "-1999081"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-26902619",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "32921059",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-rebalance-sol-to-usdc.json",
+        "sha256": "c8823606779add38f3e0a76bb3fe9fd17c0e00c75489cb9be91a7fe0ee76bf61"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-rebalance-sol-to-usdc.json",
+        "sha256": "37f9e0d28afaeebed10fff5576c76fe6ff742f6fbb85bd7726abd14fb2abc765"
+      }
+    },
+    "fund-routed": {
+      "signature": "2STZHXM2PXuY72qiW3oFjATw94oDw941SbEb5Pd1WmB1FEgNxpYBFNTSuNrsbZv9asg1U8TZxQq28cCnoTeDiNrs",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "fund-routed",
+      "slot": 477514470,
+      "blockTime": 1796417490,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 376,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "rigBefore": {
+        "rigLamports": "324794100",
+        "rigUsdcRaw": "24979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514464,
+          477514463
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "324788100",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514495,
+          477514494
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "2000000"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "5527440",
+          "usdc": "919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "2000000"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-fund-routed.json",
+        "sha256": "55e1564cddbde62b8153644757284a3069060a7a60a0932794cb51983e01bf21"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-fund-routed.json",
+        "sha256": "75e0d20033dcfff4a496dc4a120f75b91663eeee977e29b8f9a10a6dba09b176"
+      }
+    },
+    "routed-prepare": {
+      "signature": "34v1vrmxtp7jf9aPbSwgunMuNb3myKHXcoKDa1wdXDL3NfYpqiLNQ4pbAeUKWGH5nvf4d2oWbYdVQgedzFTiPeVu",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "routed-prepare",
+      "slot": 477514519,
+      "blockTime": 1796417500,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "computeUnitLimit": 300000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 65746,
+      "accountCount": 7,
+      "transactionBytes": 1009,
+      "rigBefore": {
+        "rigLamports": "324788100",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514514,
+          477514514
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "318978740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514543,
+          477514543
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "5809360",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "5533440",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "10087280",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-routed-prepare.json",
+        "sha256": "3d555ce5b4b788c8cf5f3bd3ad848f9c5f756d2f786062644307e71e1174c5f9"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-routed-prepare.json",
+        "sha256": "9706ac9cbbcef9e3d092538f303dd2b14a6896f8396aa85fc6bc344b86f8c9f3"
+      }
+    },
+    "routed-execute": {
+      "signature": "5K6GPEoW4doQ1zgaJt4UNfyYYHxKACLaheiQATCKeRhFKZcy7q2cduwe7mnPeN93drH5bcFp7A8sYzo3WJbE546D",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "routed-execute",
+      "slot": 477514549,
+      "blockTime": 1796417507,
+      "feeLamports": "17000",
+      "priorityFeeLamports": "12000",
+      "computeUnitLimit": 1200000,
+      "heapFrameBytes": 262144,
+      "unitsConsumed": 238078,
+      "accountCount": 47,
+      "transactionBytes": 923,
+      "rigBefore": {
+        "rigLamports": "318978740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514545,
+          477514544
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "318961740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "42038359",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514571,
+          477514571
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "17000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "32482519",
+        "usdcRaw": "-2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "11342800",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-routed-execute.json",
+        "sha256": "9fb9dc0b6e9fc9f4be220de57159836d9ae78126fecc916ecbe09a052dbc4082"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-routed-execute.json",
+        "sha256": "911db46850cb9f32f4f49dbb2f801c83f44229e28ad531dcfe3612d17e388784"
+      }
+    },
+    "reclaim-routed": {
+      "signature": "3BQRZE345BCEFTkNFo4gdHk5wfeBxMF3pBdNUUQxkEPp833JkzXf6Ma31e9nJkaAVPwEubbUqNifaWsUE2dGwyxN",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-routed",
+      "slot": 477514576,
+      "blockTime": 1796417513,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 17447,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "318961740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "42038359",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514572,
+          477514571
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "318955740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514602,
+          477514601
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "5801360",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "11359800",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-routed.json",
+        "sha256": "3c9accc8a61a3c125935a5f6ffa61de5192bddd2edc062b1018df7d705b441b6"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-routed.json",
+        "sha256": "85bda66186018e5151dec2fbde6074df8838f7dcc7fbac56ac47f89d97d63c3c"
+      }
+    },
+    "final-sweep-prepare": {
+      "signature": "5EgCge7s56dYxu5rjHZ8DPED3FQ7NdH36YnrDZCJ2yuE3Aa8EcmY4EW8k3whS4k5onGxbeuGxGnj7NJ43CWVW3W6",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "final-sweep-prepare",
+      "slot": 477514608,
+      "blockTime": 1796417520,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 54007,
+      "accountCount": 7,
+      "transactionBytes": 532,
+      "rigBefore": {
+        "rigLamports": "318955740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514602,
+          477514602
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "315681800",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514631,
+          477514629
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "3273940",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "11365800",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "5500000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-final-sweep-prepare.json",
+        "sha256": "a5f3157472bf37edace16d6e368504b20ec55bdf6927f53e1310def794845308"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-final-sweep-prepare.json",
+        "sha256": "868f74e5ccfcc528178879a727139505a9b186a43c965b0e4314a4e9bd23a4ed"
+      }
+    },
+    "final-sweep-execute": {
+      "signature": "24wKzD2q9UAZvqUSLnVKVmfwwAu1KiavmrK1N6iJ9fRjspBXEpoYbQsavWdapgHkR5jAPimLvovePU3Aho7uNNwN",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "final-sweep-execute",
+      "slot": 477514644,
+      "blockTime": 1796417529,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 20280,
+      "accountCount": 8,
+      "transactionBytes": 398,
+      "rigBefore": {
+        "rigLamports": "315681800",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514632,
+          477514632
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "359424619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514670,
+          477514669
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-43742819",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "-43750319",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "14639740",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-final-sweep-execute.json",
+        "sha256": "5a7966777154123a671ea129ccb0b93c807e4feddf959af7765fad734e5c018f"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-final-sweep-execute.json",
+        "sha256": "a1a17d48961866f77bf73c3ce55bd8f9f3592d064d2ed4cc1ce697dc199206d6"
+      }
+    },
+    "reclaim-final-sweep": {
+      "signature": "5tEeF6ENE93FcHw4YeMD1xGc8QY9p4qZQUT78GyD4KjYbBcU1CZqi6eTgp95quTz7CwmVUiYNYqLrKas9AhvqRGw",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-final-sweep",
+      "slot": 477514676,
+      "blockTime": 1796417535,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 14726,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "359424619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514670,
+          477514670
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "359418619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514780,
+          477514779
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "3266440",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-29103079",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-final-sweep.json",
+        "sha256": "b4d87f7055ee71de1c6d4a7e6daed6e82333622545db53558e5d009d09b08715"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-final-sweep.json",
+        "sha256": "39b944f04e74943c477f240e09217e6f5455014eb448163c64fc84ee9fc704d4"
+      }
+    },
+    "final-rebalance-sol-to-usdc": {
+      "signature": "3QAitPefUXZNCM19fGXyvQKeVbAKukSjiX8XMVcGHTDPM6i9YYdajcbv5bc6eMYgF5wKxGoMBohvtWRY51mdSsZN",
+      "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "final-rebalance-sol-to-usdc",
+      "slot": 477514788,
+      "blockTime": 1796417559,
+      "feeLamports": "9000",
+      "priorityFeeLamports": "4000",
+      "computeUnitLimit": 400000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 71714,
+      "accountCount": 21,
+      "transactionBytes": 652,
+      "rigBefore": {
+        "rigLamports": "359418619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514783,
+          477514783
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "326927100",
+        "rigUsdcRaw": "24981874",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514813,
+          477514812
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "32491519",
+        "usdcRaw": "-2002796"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-29097079",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "32982519",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-final-rebalance-sol-to-usdc.json",
+        "sha256": "77f1dcd02aa503dc36ca4a2e0a9129d4259c5d68c6f1626cacb53dda128373b1"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-final-rebalance-sol-to-usdc.json",
+        "sha256": "f0a349ab6a66f9ae9b5883ede74510c02e693811238e53a9db14db90d97f37cb"
+      }
+    }
+  },
+  "transactions": [
+    {
+      "signature": "2JhRvxpvjPXPYLMbsJjfneSzrjJRbaxDgmTcGzDgMfDyTLMG8PJkuYespy98xD16HfMwZEXUeD4itmyx78Qi7pfs",
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "fund-direct",
+      "slot": 477513619,
+      "blockTime": 1796417309,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 526,
+      "accountCount": 7,
+      "transactionBytes": 380,
+      "rigBefore": {
+        "rigLamports": "327087100",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477513614,
+          477513613
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "324881100",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477513646,
+          477513645
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "2206000",
+        "usdcRaw": "2000000"
+      },
+      "attributedVaultDelta": {
+        "lamports": "2200000",
+        "usdcRaw": "2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "0",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "2250000",
+          "usdc": "2000000"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-fund-direct.json",
+        "sha256": "66b7f4028b28f5c2b8f0a82d2e13e85ecf95d5444e8728857110c9f8b5c5547c"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-fund-direct.json",
+        "sha256": "5f86ba780ffbf784bd31b4c05d6799f15d3fb0dd373dff676953c30ac02cfad6"
+      }
+    },
+    {
+      "signature": "4mbESpyBs32ATXJEq4rcXxNvrSo86mbVbUg49vwcog3QjZGguUgxixmyYs4CRwAhtepEh3itTr5RhUvJ47i79nLY",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "direct-prepare",
+      "slot": 477514231,
+      "blockTime": 1796417439,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "computeUnitLimit": 300000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 55538,
+      "accountCount": 7,
+      "transactionBytes": 734,
+      "rigBefore": {
+        "rigLamports": "328115540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514226,
+          477514226
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "323733660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514256,
+          477514255
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "4381880",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "2206000",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "7293280",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-direct-prepare.json",
+        "sha256": "58aa5dc12a41edabbea828e5973454b94e310b33efced55c2acdf5f033e366be"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-direct-prepare.json",
+        "sha256": "2c6f8e4cd9d38a796afdec8aff286ada923cc1c286af8ecefa7976020e63a793"
+      }
+    },
+    {
+      "signature": "szbfiee5JyPnf6GoQ64zUmuPcAHWZkeTin62smq6HEQz2jVK3Afd8oWWMuPNUvJdMQ5qPSRXMSL2HpemsVfZZEx",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "direct-execute",
+      "slot": 477514263,
+      "blockTime": 1796417445,
+      "feeLamports": "11000",
+      "priorityFeeLamports": "6000",
+      "computeUnitLimit": 600000,
+      "heapFrameBytes": 262144,
+      "unitsConsumed": 129733,
+      "accountCount": 24,
+      "transactionBytes": 626,
+      "rigBefore": {
+        "rigLamports": "323733660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514258,
+          477514257
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "323722660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "38710459",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514288,
+          477514287
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "11000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "32421059",
+        "usdcRaw": "-2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "6587880",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-direct-execute.json",
+        "sha256": "9cb14d73ae6304a0ef877c01d93b6a0880b5cfda054cb6352dbea34032829d93"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-direct-execute.json",
+        "sha256": "2d155be093d9136a090f48d028fdcf4bf44ad087d8c6eb16abea5b85c23d1bf3"
+      }
+    },
+    {
+      "signature": "SCBPobGiZQBWjv7NAqXZbsnZqHV34ko5BUjWCm6ANcAremmHuzkXCjwSW7tPRHU2sCYndBjskpL3aCrQEz6p57K",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-direct",
+      "slot": 477514294,
+      "blockTime": 1796417452,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 14580,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "323722660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "38710459",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514289,
+          477514288
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "323716660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514320,
+          477514319
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "4373880",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "6598880",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-direct.json",
+        "sha256": "d06561de3b3b1e72f2eed39cbb99d6c0e0665835984de352d1c78954187af4b6"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-direct.json",
+        "sha256": "6e48063c353cb1baa1a9768b3117b4a7b5e95a38bbfa381100ff381d688f900b"
+      }
+    },
+    {
+      "signature": "3gxmRWM4TkC9wWYiEq8SCB9zPzJbDgV12zbUn7RVQF8JWz5KhjRKZN3oZ6Papc2Yaa85Pq6QQowHMcRGG7KFdGd5",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-after-direct-prepare",
+      "slot": 477514326,
+      "blockTime": 1796417459,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 52507,
+      "accountCount": 7,
+      "transactionBytes": 532,
+      "rigBefore": {
+        "rigLamports": "323716660",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514321,
+          477514320
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "320442720",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514351,
+          477514350
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "3273940",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "6604880",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "5500000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-sweep-after-direct-prepare.json",
+        "sha256": "d863a3817fd81f49a5d506cce8fc147a21a06ba38dafa366f68222231f969dda"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-sweep-after-direct-prepare.json",
+        "sha256": "aea97a871079ee3561258b5825c8732e19c7953fa9e9456378863d59c9baffa5"
+      }
+    },
+    {
+      "signature": "4wewySuM9BsTpQYHiH4L3BfWv4KS7BnCfhx8fTPYEqRn5CmKos5cvWCcYmoCDzSBSrPn3KDEgCn9PvSRfR6MAsYz",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-after-direct-execute",
+      "slot": 477514357,
+      "blockTime": 1796417465,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 20280,
+      "accountCount": 8,
+      "transactionBytes": 398,
+      "rigBefore": {
+        "rigLamports": "320442720",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "43084339",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514352,
+          477514352
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "357230159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514400,
+          477514399
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-36787439",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "-36794939",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "9878820",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-sweep-after-direct-execute.json",
+        "sha256": "132a5d7ef00efee7d0e945ce75326d1e9678f70d8a4f3b27ee683ca0375b3c90"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-sweep-after-direct-execute.json",
+        "sha256": "dec26471c80dc874fb48c9f9dc6a30b19db1790c95ef47aad308065257043eed"
+      }
+    },
+    {
+      "signature": "nejJYs6TdjreMCRS3atutby7EdLhEvFymQUCBPtN9kQGgiVcZVSp48XpP4YASgDHTiVb41tqKCXt44LdVLHF66a",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-sweep-after-direct",
+      "slot": 477514405,
+      "blockTime": 1796417476,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 14726,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "357230159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514401,
+          477514400
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "357224159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514431,
+          477514430
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "3266440",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-26908619",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-sweep-after-direct.json",
+        "sha256": "aee184c35fa7ff3514bd25609ddb2b7086b22e4dcfc1c746c8aef6514104ab2e"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-sweep-after-direct.json",
+        "sha256": "ac2f3d89ee112cff8a440b7edcb5379c3f71f2053ae524f186f1765e3ac1350c"
+      }
+    },
+    {
+      "signature": "5A9ASeyAAhr3ruNQGFzkEsK4CEQ43yHm5GiHsauJPqYknr3KxXGVZPErKYa8WE8NuYGr6ZngnVYysARYZMxFrVYb",
+      "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "rebalance-sol-to-usdc",
+      "slot": 477514440,
+      "blockTime": 1796417483,
+      "feeLamports": "9000",
+      "priorityFeeLamports": "4000",
+      "computeUnitLimit": 400000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 72359,
+      "accountCount": 21,
+      "transactionBytes": 652,
+      "rigBefore": {
+        "rigLamports": "357224159",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514435,
+          477514434
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "324794100",
+        "rigUsdcRaw": "24979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514463,
+          477514463
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "32430059",
+        "usdcRaw": "-1999081"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-26902619",
+          "usdc": "2000000"
+        },
+        "next": {
+          "sol": "32921059",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-rebalance-sol-to-usdc.json",
+        "sha256": "c8823606779add38f3e0a76bb3fe9fd17c0e00c75489cb9be91a7fe0ee76bf61"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-rebalance-sol-to-usdc.json",
+        "sha256": "37f9e0d28afaeebed10fff5576c76fe6ff742f6fbb85bd7726abd14fb2abc765"
+      }
+    },
+    {
+      "signature": "2STZHXM2PXuY72qiW3oFjATw94oDw941SbEb5Pd1WmB1FEgNxpYBFNTSuNrsbZv9asg1U8TZxQq28cCnoTeDiNrs",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "fund-routed",
+      "slot": 477514470,
+      "blockTime": 1796417490,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 376,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "rigBefore": {
+        "rigLamports": "324794100",
+        "rigUsdcRaw": "24979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514464,
+          477514463
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "324788100",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514495,
+          477514494
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "2000000"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "5527440",
+          "usdc": "919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "2000000"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-fund-routed.json",
+        "sha256": "55e1564cddbde62b8153644757284a3069060a7a60a0932794cb51983e01bf21"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-fund-routed.json",
+        "sha256": "75e0d20033dcfff4a496dc4a120f75b91663eeee977e29b8f9a10a6dba09b176"
+      }
+    },
+    {
+      "signature": "34v1vrmxtp7jf9aPbSwgunMuNb3myKHXcoKDa1wdXDL3NfYpqiLNQ4pbAeUKWGH5nvf4d2oWbYdVQgedzFTiPeVu",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "routed-prepare",
+      "slot": 477514519,
+      "blockTime": 1796417500,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "computeUnitLimit": 300000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 65746,
+      "accountCount": 7,
+      "transactionBytes": 1009,
+      "rigBefore": {
+        "rigLamports": "324788100",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514514,
+          477514514
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "318978740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514543,
+          477514543
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "5809360",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "5533440",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "10087280",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-routed-prepare.json",
+        "sha256": "3d555ce5b4b788c8cf5f3bd3ad848f9c5f756d2f786062644307e71e1174c5f9"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-routed-prepare.json",
+        "sha256": "9706ac9cbbcef9e3d092538f303dd2b14a6896f8396aa85fc6bc344b86f8c9f3"
+      }
+    },
+    {
+      "signature": "5K6GPEoW4doQ1zgaJt4UNfyYYHxKACLaheiQATCKeRhFKZcy7q2cduwe7mnPeN93drH5bcFp7A8sYzo3WJbE546D",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "routed-execute",
+      "slot": 477514549,
+      "blockTime": 1796417507,
+      "feeLamports": "17000",
+      "priorityFeeLamports": "12000",
+      "computeUnitLimit": 1200000,
+      "heapFrameBytes": 262144,
+      "unitsConsumed": 238078,
+      "accountCount": 47,
+      "transactionBytes": 923,
+      "rigBefore": {
+        "rigLamports": "318978740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "9555840",
+        "vaultUsdcRaw": "2000000",
+        "vaultWsolExists": false,
+        "slots": [
+          477514545,
+          477514544
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "318961740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "42038359",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514571,
+          477514571
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "17000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "32482519",
+        "usdcRaw": "-2000000"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "11342800",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-routed-execute.json",
+        "sha256": "9fb9dc0b6e9fc9f4be220de57159836d9ae78126fecc916ecbe09a052dbc4082"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-routed-execute.json",
+        "sha256": "911db46850cb9f32f4f49dbb2f801c83f44229e28ad531dcfe3612d17e388784"
+      }
+    },
+    {
+      "signature": "3BQRZE345BCEFTkNFo4gdHk5wfeBxMF3pBdNUUQxkEPp833JkzXf6Ma31e9nJkaAVPwEubbUqNifaWsUE2dGwyxN",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-routed",
+      "slot": 477514576,
+      "blockTime": 1796417513,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 17447,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "318961740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "42038359",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514572,
+          477514571
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "318955740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514602,
+          477514601
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "5801360",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "11359800",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-routed.json",
+        "sha256": "3c9accc8a61a3c125935a5f6ffa61de5192bddd2edc062b1018df7d705b441b6"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-routed.json",
+        "sha256": "85bda66186018e5151dec2fbde6074df8838f7dcc7fbac56ac47f89d97d63c3c"
+      }
+    },
+    {
+      "signature": "5EgCge7s56dYxu5rjHZ8DPED3FQ7NdH36YnrDZCJ2yuE3Aa8EcmY4EW8k3whS4k5onGxbeuGxGnj7NJ43CWVW3W6",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "final-sweep-prepare",
+      "slot": 477514608,
+      "blockTime": 1796417520,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 54007,
+      "accountCount": 7,
+      "transactionBytes": 532,
+      "rigBefore": {
+        "rigLamports": "318955740",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514602,
+          477514602
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "315681800",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514631,
+          477514629
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "3273940",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "11365800",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "5500000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-final-sweep-prepare.json",
+        "sha256": "a5f3157472bf37edace16d6e368504b20ec55bdf6927f53e1310def794845308"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-final-sweep-prepare.json",
+        "sha256": "868f74e5ccfcc528178879a727139505a9b186a43c965b0e4314a4e9bd23a4ed"
+      }
+    },
+    {
+      "signature": "24wKzD2q9UAZvqUSLnVKVmfwwAu1KiavmrK1N6iJ9fRjspBXEpoYbQsavWdapgHkR5jAPimLvovePU3Aho7uNNwN",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "final-sweep-execute",
+      "slot": 477514644,
+      "blockTime": 1796417529,
+      "feeLamports": "7500",
+      "priorityFeeLamports": "2500",
+      "computeUnitLimit": 250000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 20280,
+      "accountCount": 8,
+      "transactionBytes": 398,
+      "rigBefore": {
+        "rigLamports": "315681800",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "47839719",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514632,
+          477514632
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "359424619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514670,
+          477514669
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-43742819",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "-43750319",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "14639740",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-final-sweep-execute.json",
+        "sha256": "5a7966777154123a671ea129ccb0b93c807e4feddf959af7765fad734e5c018f"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-final-sweep-execute.json",
+        "sha256": "a1a17d48961866f77bf73c3ce55bd8f9f3592d064d2ed4cc1ce697dc199206d6"
+      }
+    },
+    {
+      "signature": "5tEeF6ENE93FcHw4YeMD1xGc8QY9p4qZQUT78GyD4KjYbBcU1CZqi6eTgp95quTz7CwmVUiYNYqLrKas9AhvqRGw",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "reclaim-final-sweep",
+      "slot": 477514676,
+      "blockTime": 1796417535,
+      "feeLamports": "6000",
+      "priorityFeeLamports": "1000",
+      "computeUnitLimit": 100000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 14726,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "rigBefore": {
+        "rigLamports": "359424619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514670,
+          477514670
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "359418619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514780,
+          477514779
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "6000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDelta": {
+        "lamports": "3266440",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-29103079",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "50000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-reclaim-final-sweep.json",
+        "sha256": "b4d87f7055ee71de1c6d4a7e6daed6e82333622545db53558e5d009d09b08715"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-reclaim-final-sweep.json",
+        "sha256": "39b944f04e74943c477f240e09217e6f5455014eb448163c64fc84ee9fc704d4"
+      }
+    },
+    {
+      "signature": "3QAitPefUXZNCM19fGXyvQKeVbAKukSjiX8XMVcGHTDPM6i9YYdajcbv5bc6eMYgF5wKxGoMBohvtWRY51mdSsZN",
+      "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "final-rebalance-sol-to-usdc",
+      "slot": 477514788,
+      "blockTime": 1796417559,
+      "feeLamports": "9000",
+      "priorityFeeLamports": "4000",
+      "computeUnitLimit": 400000,
+      "heapFrameBytes": 0,
+      "unitsConsumed": 71714,
+      "accountCount": 21,
+      "transactionBytes": 652,
+      "rigBefore": {
+        "rigLamports": "359418619",
+        "rigUsdcRaw": "22979078",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514783,
+          477514783
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "326927100",
+        "rigUsdcRaw": "24981874",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultWsolExists": false,
+        "slots": [
+          477514813,
+          477514812
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "32491519",
+        "usdcRaw": "-2002796"
+      },
+      "attributedVaultDelta": {
+        "lamports": "0",
+        "usdcRaw": "0"
+      },
+      "capBefore": {
+        "spent": {
+          "sol": "-29097079",
+          "usdc": "2000919"
+        },
+        "next": {
+          "sol": "32982519",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/s1/receipts/simulation-final-rebalance-sol-to-usdc.json",
+        "sha256": "77f1dcd02aa503dc36ca4a2e0a9129d4259c5d68c6f1626cacb53dda128373b1"
+      },
+      "transaction": {
+        "path": "tools/gates/s1/receipts/tx-final-rebalance-sol-to-usdc.json",
+        "sha256": "f0a349ab6a66f9ae9b5883ede74510c02e693811238e53a9db14db90d97f37cb"
+      }
+    }
+  ],
+  "startedAt": "2026-12-04T20:47:32.052Z",
+  "programLabelsReceipt": {
+    "path": "tools/gates/s1/receipts/jupiter-program-labels.json",
+    "sha256": "be41d629432d7dc09ce3991572fcfa9b58b954b2ecd9e2d32024bd372401ba64"
+  },
+  "preflight": {
+    "checkedAt": "2026-12-04T20:47:34.524Z",
+    "rigVerified": true,
+    "r1TransactionIndex": "9",
+    "balances": {
+      "rigLamports": "330369540",
+      "rigUsdcRaw": "24979997",
+      "vaultLamports": "4089400",
+      "vaultUsdcRaw": "0",
+      "vaultWsolExists": false,
+      "slots": [
+        477513353,
+        477513351
+      ]
+    },
+    "rents": {
+      "0": "650240",
+      "165": "1488440"
+    },
+    "directPreview": {
+      "routeLabels": [
+        "Meteora DLMM"
+      ],
+      "outAmount": "32595959",
+      "path": "lookup_table",
+      "prepareMode": "combined",
+      "fitsExecute": true,
+      "stripped": {
+        "computeBudgetCount": 1,
+        "tipCount": 0,
+        "strippedProgramIds": [
+          "ComputeBudget111111111111111111111111111111"
+        ],
+        "strippedAccounts": []
+      },
+      "sizes": {
+        "innerMessageBytes": 425,
+        "innerMessageBytesNoAlt": 701,
+        "innerMessageBytesWithAlt": 425,
+        "prepareTransactionBytes": 837,
+        "prepareTransactionBytesNoAlt": 1113,
+        "prepareTransactionBytesWithAlt": 837,
+        "prepareCreateOnlyBytesWithAlt": 765,
+        "inlineFitsWithoutLookupTable": true,
+        "executeTransactionBytes": 723,
+        "executeTransactionBytesNoAlt": 966,
+        "executeAccountCount": 26,
+        "executeStaticAccountCount": 16,
+        "executeRemainingAccountCount": 20
+      }
+    },
+    "routedPreview": {
+      "unconstrainedProbe": {
+        "routeHops": 1,
+        "routeLabels": [
+          "Meteora DLMM"
+        ],
+        "outAmount": "32595959"
+      },
+      "excludeDexes": [
+        "Meteora DLMM"
+      ],
+      "routeLabels": [
+        "Deriverse",
+        "Raydium CLMM",
+        "Byreal"
+      ],
+      "outAmount": "32592539",
+      "path": "lookup_table",
+      "prepareMode": "combined",
+      "fitsExecute": true,
+      "stripped": {
+        "computeBudgetCount": 1,
+        "tipCount": 0,
+        "strippedProgramIds": [
+          "ComputeBudget111111111111111111111111111111"
+        ],
+        "strippedAccounts": []
+      },
+      "sizes": {
+        "innerMessageBytes": 659,
+        "innerMessageBytesNoAlt": 1611,
+        "innerMessageBytesWithAlt": 659,
+        "prepareTransactionBytes": 1071,
+        "prepareTransactionBytesNoAlt": 2023,
+        "prepareTransactionBytesWithAlt": 1071,
+        "prepareCreateOnlyBytesWithAlt": 999,
+        "inlineFitsWithoutLookupTable": false,
+        "executeTransactionBytes": 1004,
+        "executeTransactionBytesNoAlt": 1857,
+        "executeAccountCount": 55,
+        "executeStaticAccountCount": 21,
+        "executeRemainingAccountCount": 49
+      }
+    }
+  },
+  "preflightReceipt": {
+    "path": "tools/gates/s1/receipts/preflight.json",
+    "sha256": "0245ffec9825c76f0f58c81d84c6a9d8fff8366e17217a5e2a1a799be8024a1b"
+  },
+  "initialBalances": {
+    "rigLamports": "327087100",
+    "rigUsdcRaw": "24979997",
+    "vaultLamports": "4089400",
+    "vaultUsdcRaw": "0",
+    "vaultWsolExists": false,
+    "slots": [
+      477513611,
+      477513610
+    ]
+  },
+  "rents": {
+    "0": "650240",
+    "165": "1488440",
+    "wsolRentReserve": "2200000"
+  },
+  "currentBalances": {
+    "rigLamports": "324881100",
+    "rigUsdcRaw": "22979997",
+    "vaultLamports": "6289400",
+    "vaultUsdcRaw": "2000000",
+    "vaultWsolExists": false,
+    "slots": [
+      477513647,
+      477513646
+    ]
+  },
+  "finalBalances": {
+    "rigLamports": "326927100",
+    "rigUsdcRaw": "24981874",
+    "vaultLamports": "7355840",
+    "vaultUsdcRaw": "0",
+    "vaultWsolExists": false,
+    "slots": [
+      477514813,
+      477514812
+    ]
+  },
+  "finishedAt": "2026-12-04T20:52:45.405Z"
+}
