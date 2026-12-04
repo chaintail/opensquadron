@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CreateSquadronArgs.json",
+  "title": "CreateSquadronArgs",
+  "type": "object",
+  "properties": {
+    "creator": {
+      "$ref": "Address.json"
+    },
+    "members": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "Member.json"
+      }
+    },
+    "threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "timeLockSec": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "rentCollector": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "vault0"
+            },
+            {
+              "$ref": "Address.json"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "creator",
+    "members",
+    "threshold",
+    "timeLockSec",
+    "rentCollector"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Sig.json",
+  "title": "Sig",
+  "type": "string",
+  "pattern": "^[1-9A-HJ-NP-Za-km-z]{64,88}$",
+  "description": "Base58 transaction signature"
+}

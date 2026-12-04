@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Notification.json",
+  "title": "Notification",
+  "type": "object",
+  "properties": {
+    "type": {
+      "$ref": "PushType.json"
+    },
+    "severity": {
+      "$ref": "Severity.json"
+    },
+    "title": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "link": {
+      "type": "string"
+    },
+    "dedupeKey": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "severity",
+    "title",
+    "body",
+    "link",
+    "dedupeKey"
+  ],
+  "additionalProperties": false
+}

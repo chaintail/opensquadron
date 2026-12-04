@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ReadVerifiedResult.json",
+  "title": "ReadVerifiedResult",
+  "type": "object",
+  "properties": {
+    "accounts": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "AccountInfo.json"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "read": {
+      "$ref": "VerifiedRead.json"
+    }
+  },
+  "required": [
+    "accounts",
+    "read"
+  ],
+  "additionalProperties": false
+}

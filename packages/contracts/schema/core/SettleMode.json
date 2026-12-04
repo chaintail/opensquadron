@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SettleMode.json",
+  "title": "SettleMode",
+  "type": "string",
+  "enum": [
+    "sync",
+    "keeper"
+  ]
+}

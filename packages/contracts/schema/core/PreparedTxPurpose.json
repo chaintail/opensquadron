@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PreparedTxPurpose.json",
+  "title": "PreparedTxPurpose",
+  "type": "string",
+  "enum": [
+    "squadron.create",
+    "proposal.create",
+    "proposal.vote",
+    "proposal.execute",
+    "buffer.step",
+    "accounts.close"
+  ]
+}

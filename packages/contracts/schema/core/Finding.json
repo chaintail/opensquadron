@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Finding.json",
+  "title": "Finding",
+  "type": "object",
+  "properties": {
+    "check": {
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "FindingVerdict.json"
+    },
+    "title": {
+      "type": "string"
+    },
+    "code": {
+      "$ref": "RiskCode.json"
+    },
+    "inputs": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "ReadingString.json"
+      }
+    }
+  },
+  "required": [
+    "check",
+    "verdict",
+    "title",
+    "inputs",
+    "sources"
+  ],
+  "additionalProperties": false
+}

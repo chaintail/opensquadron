@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SquadronListItem.json",
+  "title": "SquadronListItem",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "name": {
+      "type": "string"
+    },
+    "threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "memberCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "navUsd": {
+      "$ref": "Exact.json"
+    },
+    "pendingCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "health": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "ok"
+        },
+        {
+          "$ref": "Severity.json"
+        }
+      ]
+    }
+  },
+  "required": [
+    "multisig",
+    "threshold",
+    "memberCount",
+    "pendingCount",
+    "health"
+  ],
+  "additionalProperties": false
+}

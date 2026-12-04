@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "GlobalMetrics.json",
+  "title": "GlobalMetrics",
+  "type": "object",
+  "properties": {
+    "marketCapUsd": {
+      "$ref": "Exact.json"
+    },
+    "btcDominancePct": {
+      "$ref": "Exact.json"
+    },
+    "fearGreed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "observedAt": {
+      "$ref": "UnixMs.json"
+    }
+  },
+  "required": [
+    "marketCapUsd",
+    "btcDominancePct",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

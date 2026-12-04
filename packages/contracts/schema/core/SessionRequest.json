@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SessionRequest.json",
+  "title": "SessionRequest",
+  "type": "object",
+  "properties": {
+    "address": {
+      "$ref": "Address.json"
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "signature": {
+      "$ref": "Sig.json"
+    }
+  },
+  "required": [
+    "address",
+    "message",
+    "signature"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CreateProposalArgs.json",
+  "title": "CreateProposalArgs",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "creator": {
+      "$ref": "Address.json"
+    },
+    "rentPayer": {
+      "$ref": "Address.json"
+    },
+    "plan": {
+      "$ref": "InnerPlan.json"
+    },
+    "alsoApprove": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "multisig",
+    "creator",
+    "plan",
+    "alsoApprove"
+  ],
+  "additionalProperties": false
+}

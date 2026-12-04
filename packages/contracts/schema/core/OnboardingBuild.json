@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OnboardingBuild.json",
+  "title": "OnboardingBuild",
+  "type": "object",
+  "properties": {
+    "txB64": {
+      "type": "string",
+      "format": "base64",
+      "contentEncoding": "base64",
+      "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+    },
+    "submitUrl": {
+      "type": "string",
+      "format": "uri"
+    }
+  },
+  "required": [
+    "txB64",
+    "submitUrl"
+  ],
+  "additionalProperties": false
+}

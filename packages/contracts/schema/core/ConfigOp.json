@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ConfigOp.json",
+  "title": "ConfigOp",
+  "type": "string",
+  "enum": [
+    "addMember",
+    "removeMember",
+    "changeThreshold",
+    "setTimeLock",
+    "setRentCollector",
+    "addSpendingLimit",
+    "removeSpendingLimit"
+  ]
+}

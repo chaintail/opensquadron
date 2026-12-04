@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "UnixMs.json",
+  "title": "UnixMs",
+  "type": "integer",
+  "minimum": 0,
+  "maximum": 9007199254740991,
+  "description": "Milliseconds since the Unix epoch"
+}

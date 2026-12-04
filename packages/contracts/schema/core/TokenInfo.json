@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "TokenInfo.json",
+  "title": "TokenInfo",
+  "type": "object",
+  "properties": {
+    "marketCapUsd": {
+      "$ref": "Exact.json"
+    },
+    "volume24hUsd": {
+      "$ref": "Exact.json"
+    },
+    "top10HolderPct": {
+      "$ref": "Exact.json"
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "$ref": "RiskFlag.json"
+      }
+    }
+  },
+  "required": [
+    "flags"
+  ],
+  "additionalProperties": false
+}

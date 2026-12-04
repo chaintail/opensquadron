@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OuterPrelude.json",
+  "title": "OuterPrelude",
+  "type": "object",
+  "properties": {
+    "instructions": {
+      "type": "array",
+      "items": {
+        "$ref": "Ix.json"
+      }
+    },
+    "lookupTables": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "computeUnitLimit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1400000
+    },
+    "heapBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 262144
+    }
+  },
+  "required": [
+    "instructions",
+    "lookupTables",
+    "computeUnitLimit"
+  ],
+  "additionalProperties": false
+}

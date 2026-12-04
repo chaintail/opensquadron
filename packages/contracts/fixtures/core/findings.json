@@ -1,0 +1,136 @@
+[
+  {
+    "check": "recipient.novelty",
+    "verdict": "review",
+    "title": "First payment to this address",
+    "code": "NEW_RECIPIENT",
+    "inputs": {
+      "recipient": "GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP",
+      "priorPayments": "0",
+      "lookbackDays": "180"
+    },
+    "sources": [
+      {
+        "value": "0 prior transfers from the squadron's vaults",
+        "source": "chain",
+        "observedAt": 1796212800000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      }
+    ]
+  },
+  {
+    "check": "program.unknown",
+    "verdict": "stop",
+    "title": "Calls a program no decoder knows",
+    "code": "UNKNOWN_PROGRAM",
+    "inputs": {
+      "programId": "8DgwLzqG2AXmPMnJsy6y6CiDmcDvAcGS38j6KLxD2MnK",
+      "proposal": "7"
+    },
+    "sources": [
+      {
+        "value": "not executable by any registered decoder",
+        "source": "chain",
+        "observedAt": 1796384400000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      }
+    ]
+  },
+  {
+    "check": "market.minReceived",
+    "verdict": "pass",
+    "title": "Minimum received is within tolerance of the reference price",
+    "inputs": {
+      "minBuyAmount": "1872.4",
+      "referenceAmount": "1874.27",
+      "shortfallPct": "0.1",
+      "tolerancePct": "0.5"
+    },
+    "sources": [
+      {
+        "value": "0.53403",
+        "source": "coingecko",
+        "observedAt": 1796385420000,
+        "sourceAt": 1796385360000,
+        "stale": false,
+        "endpoint": "/simple/token_price/solana"
+      },
+      {
+        "value": "0.53412",
+        "source": "cmc",
+        "observedAt": 1796385420000,
+        "sourceAt": 1796385300000,
+        "stale": false,
+        "endpoint": "/v2/cryptocurrency/quotes/latest"
+      }
+    ]
+  },
+  {
+    "check": "market.minReceived",
+    "verdict": "stop",
+    "title": "Minimum received is 1.9% under the reference price",
+    "code": "PRICE_TOLERANCE_EXCEEDED",
+    "inputs": {
+      "minBuyAmount": "1838.66",
+      "referenceAmount": "1874.27",
+      "shortfallPct": "1.9",
+      "tolerancePct": "0.5"
+    },
+    "sources": [
+      {
+        "value": "0.53403",
+        "source": "coingecko",
+        "observedAt": 1796385420000,
+        "sourceAt": 1796385360000,
+        "stale": false,
+        "endpoint": "/simple/token_price/solana"
+      }
+    ]
+  },
+  {
+    "check": "data.stale",
+    "verdict": "review",
+    "title": "SOL price is older than the freshness limit",
+    "code": "DATA_STALE",
+    "inputs": {
+      "asset": "SOL",
+      "ageSec": "412",
+      "limitSec": "120"
+    },
+    "sources": [
+      {
+        "value": "138.20",
+        "source": "pyth",
+        "observedAt": 1796385600000,
+        "sourceAt": 1796385188000,
+        "stale": true,
+        "endpoint": "hermes"
+      }
+    ]
+  },
+  {
+    "check": "H1",
+    "verdict": "pass",
+    "title": "Autonomous: no config authority can change members alone",
+    "code": "HEALTH",
+    "inputs": {
+      "configAuthority": "none",
+      "threshold": "2",
+      "voters": "3"
+    },
+    "sources": [
+      {
+        "value": "multisig HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+        "source": "chain",
+        "observedAt": 1796385600000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      }
+    ]
+  }
+]

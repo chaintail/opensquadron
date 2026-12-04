@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CallLogEntry.json",
+  "title": "CallLogEntry",
+  "type": "object",
+  "properties": {
+    "provider": {
+      "type": "string",
+      "enum": [
+        "coingecko",
+        "cmc"
+      ]
+    },
+    "endpoint": {
+      "type": "string"
+    },
+    "at": {
+      "$ref": "UnixMs.json"
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+    },
+    "latencyMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "lastLiveAt": {
+      "$ref": "UnixMs.json"
+    }
+  },
+  "required": [
+    "provider",
+    "endpoint",
+    "at",
+    "status",
+    "latencyMs"
+  ],
+  "additionalProperties": false
+}

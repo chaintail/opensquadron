@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PerpPosition.json",
+  "title": "PerpPosition",
+  "type": "object",
+  "properties": {
+    "venue": {
+      "$ref": "VenueId.json"
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "side": {
+      "$ref": "Side.json"
+    },
+    "account": {
+      "$ref": "Address.json"
+    },
+    "owner": {
+      "$ref": "Address.json"
+    },
+    "sizeBase": {
+      "$ref": "Exact.json"
+    },
+    "notionalUsd": {
+      "$ref": "Exact.json"
+    },
+    "entryPrice": {
+      "$ref": "Exact.json"
+    },
+    "markPrice": {
+      "$ref": "Exact.json"
+    },
+    "collateralUsd": {
+      "$ref": "Exact.json"
+    },
+    "unrealizedPnlUsd": {
+      "$ref": "Exact.json"
+    },
+    "liquidationPrice": {
+      "$ref": "Exact.json"
+    },
+    "leverage": {
+      "$ref": "Exact.json"
+    },
+    "health": {
+      "$ref": "Exact.json"
+    },
+    "pending": {
+      "$ref": "Settlement.json"
+    }
+  },
+  "required": [
+    "venue",
+    "symbol",
+    "side",
+    "account",
+    "owner",
+    "sizeBase",
+    "notionalUsd",
+    "entryPrice",
+    "markPrice",
+    "collateralUsd",
+    "unrealizedPnlUsd",
+    "liquidationPrice",
+    "leverage",
+    "health"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Member.json",
+  "title": "Member",
+  "type": "object",
+  "properties": {
+    "key": {
+      "$ref": "Address.json"
+    },
+    "initiate": {
+      "type": "boolean"
+    },
+    "vote": {
+      "type": "boolean"
+    },
+    "execute": {
+      "type": "boolean"
+    },
+    "label": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "human",
+        "agent"
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "initiate",
+    "vote",
+    "execute",
+    "kind"
+  ],
+  "additionalProperties": false
+}

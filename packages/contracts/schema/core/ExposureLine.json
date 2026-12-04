@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ExposureLine.json",
+  "title": "ExposureLine",
+  "type": "object",
+  "properties": {
+    "asset": {
+      "type": "string"
+    },
+    "spotUsd": {
+      "$ref": "Exact.json"
+    },
+    "perpUsd": {
+      "$ref": "Exact.json"
+    },
+    "netUsd": {
+      "$ref": "Exact.json"
+    },
+    "grossUsd": {
+      "$ref": "Exact.json"
+    },
+    "navSharePct": {
+      "$ref": "Exact.json"
+    }
+  },
+  "required": [
+    "asset",
+    "spotUsd",
+    "perpUsd",
+    "netUsd",
+    "grossUsd",
+    "navSharePct"
+  ],
+  "additionalProperties": false
+}

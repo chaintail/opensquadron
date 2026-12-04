@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MemberPermissions.json",
+  "title": "MemberPermissions",
+  "type": "object",
+  "properties": {
+    "key": {
+      "$ref": "Address.json"
+    },
+    "initiate": {
+      "type": "boolean"
+    },
+    "vote": {
+      "type": "boolean"
+    },
+    "execute": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "key",
+    "initiate",
+    "vote",
+    "execute"
+  ],
+  "additionalProperties": false
+}

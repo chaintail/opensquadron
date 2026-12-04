@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PoolLiquidity.json",
+  "title": "PoolLiquidity",
+  "type": "object",
+  "properties": {
+    "pool": {
+      "$ref": "Address.json"
+    },
+    "dex": {
+      "type": "string"
+    },
+    "baseMint": {
+      "$ref": "Address.json"
+    },
+    "quoteMint": {
+      "$ref": "Address.json"
+    },
+    "reserveUsd": {
+      "$ref": "Exact.json"
+    },
+    "volume24hUsd": {
+      "$ref": "Exact.json"
+    },
+    "source": {
+      "$ref": "Source.json"
+    },
+    "observedAt": {
+      "$ref": "UnixMs.json"
+    }
+  },
+  "required": [
+    "pool",
+    "dex",
+    "baseMint",
+    "quoteMint",
+    "reserveUsd",
+    "volume24hUsd",
+    "source",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

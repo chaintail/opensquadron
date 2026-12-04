@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SquadronOverview.json",
+  "title": "SquadronOverview",
+  "type": "object",
+  "properties": {
+    "snapshot": {
+      "$ref": "SquadronSnapshot.json"
+    },
+    "balances": {
+      "type": "array",
+      "items": {
+        "$ref": "ValuedBalance.json"
+      }
+    },
+    "navUsd": {
+      "$ref": "Exact.json"
+    },
+    "dayChangeUsd": {
+      "$ref": "Exact.json"
+    },
+    "dayChangePct": {
+      "$ref": "Exact.json"
+    },
+    "liquidReservesUsd": {
+      "$ref": "Exact.json"
+    },
+    "monthlySpendUsd": {
+      "$ref": "Exact.json"
+    },
+    "runwayMonths": {
+      "$ref": "Exact.json"
+    },
+    "exposure": {
+      "type": "array",
+      "items": {
+        "$ref": "ExposureLine.json"
+      }
+    },
+    "pendingCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "observedAt": {
+      "$ref": "UnixMs.json"
+    }
+  },
+  "required": [
+    "snapshot",
+    "balances",
+    "navUsd",
+    "liquidReservesUsd",
+    "exposure",
+    "pendingCount",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

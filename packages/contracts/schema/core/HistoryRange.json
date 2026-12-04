@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "HistoryRange.json",
+  "title": "HistoryRange",
+  "type": "string",
+  "enum": [
+    "1D",
+    "30D",
+    "1Y"
+  ]
+}

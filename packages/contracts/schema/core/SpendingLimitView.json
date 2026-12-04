@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SpendingLimitView.json",
+  "title": "SpendingLimitView",
+  "type": "object",
+  "properties": {
+    "address": {
+      "$ref": "Address.json"
+    },
+    "vaultIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "mint": {
+      "$ref": "AssetMint.json"
+    },
+    "amount": {
+      "$ref": "U64.json"
+    },
+    "remaining": {
+      "$ref": "U64.json"
+    },
+    "period": {
+      "$ref": "SpendingLimitPeriod.json"
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "destinations": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    }
+  },
+  "required": [
+    "address",
+    "vaultIndex",
+    "mint",
+    "amount",
+    "remaining",
+    "period",
+    "members",
+    "destinations"
+  ],
+  "additionalProperties": false
+}

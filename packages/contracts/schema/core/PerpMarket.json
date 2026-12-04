@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PerpMarket.json",
+  "title": "PerpMarket",
+  "type": "object",
+  "properties": {
+    "venue": {
+      "$ref": "VenueId.json"
+    },
+    "symbol": {
+      "$ref": "PerpSymbol.json"
+    },
+    "mark": {
+      "$ref": "ReadingExact.json"
+    },
+    "feeBps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "carryAprPct": {
+      "$ref": "ReadingExact.json"
+    },
+    "maxSizeUsd": {
+      "$ref": "Exact.json"
+    },
+    "minCollateralUsd": {
+      "$ref": "Exact.json"
+    },
+    "maxLeverage": {
+      "$ref": "Exact.json"
+    },
+    "active": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "venue",
+    "symbol",
+    "mark",
+    "feeBps",
+    "carryAprPct",
+    "maxSizeUsd",
+    "minCollateralUsd",
+    "maxLeverage",
+    "active"
+  ],
+  "additionalProperties": false
+}

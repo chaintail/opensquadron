@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PricePoint.json",
+  "title": "PricePoint",
+  "type": "object",
+  "properties": {
+    "t": {
+      "$ref": "UnixMs.json"
+    },
+    "price": {
+      "$ref": "Exact.json"
+    }
+  },
+  "required": [
+    "t",
+    "price"
+  ],
+  "additionalProperties": false
+}

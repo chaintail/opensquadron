@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DetailPanelId.json",
+  "title": "DetailPanelId",
+  "type": "string",
+  "enum": [
+    "venue",
+    "intel",
+    "why"
+  ]
+}

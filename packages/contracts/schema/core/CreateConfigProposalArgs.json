@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CreateConfigProposalArgs.json",
+  "title": "CreateConfigProposalArgs",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "creator": {
+      "$ref": "Address.json"
+    },
+    "actions": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "ConfigAction.json"
+      }
+    },
+    "alsoApprove": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "multisig",
+    "creator",
+    "actions",
+    "alsoApprove"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PreparedTx.json",
+  "title": "PreparedTx",
+  "type": "object",
+  "properties": {
+    "txB64": {
+      "type": "string",
+      "format": "base64",
+      "contentEncoding": "base64",
+      "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+    },
+    "purpose": {
+      "$ref": "PreparedTxPurpose.json"
+    },
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "transactionIndex": {
+      "$ref": "U64.json"
+    },
+    "feePayer": {
+      "$ref": "Address.json"
+    },
+    "requiredSigners": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "squadsInstructions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      }
+    },
+    "preludePrograms": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "computeUnitLimit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1400000
+    },
+    "heapBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 262144
+    },
+    "lastValidBlockHeight": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "sequence": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "of": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "step",
+        "of"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "txB64",
+    "purpose",
+    "multisig",
+    "feePayer",
+    "requiredSigners",
+    "squadsInstructions",
+    "preludePrograms",
+    "computeUnitLimit",
+    "lastValidBlockHeight"
+  ],
+  "additionalProperties": false
+}

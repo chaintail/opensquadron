@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CloseArgs.json",
+  "title": "CloseArgs",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "index": {
+      "$ref": "U64.json"
+    },
+    "payer": {
+      "$ref": "Address.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "index",
+    "payer"
+  ],
+  "additionalProperties": false
+}

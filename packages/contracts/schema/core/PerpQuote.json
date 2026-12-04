@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PerpQuote.json",
+  "title": "PerpQuote",
+  "type": "object",
+  "properties": {
+    "venue": {
+      "$ref": "VenueId.json"
+    },
+    "request": {
+      "$ref": "HedgeRequest.json"
+    },
+    "sizeBase": {
+      "$ref": "Exact.json"
+    },
+    "expectedPrice": {
+      "$ref": "Exact.json"
+    },
+    "limitPrice": {
+      "$ref": "Exact.json"
+    },
+    "feeUsd": {
+      "$ref": "Exact.json"
+    },
+    "carryAprPct": {
+      "$ref": "Exact.json"
+    },
+    "liquidationPrice": {
+      "$ref": "Exact.json"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "observedAt": {
+      "$ref": "UnixMs.json"
+    }
+  },
+  "required": [
+    "venue",
+    "request",
+    "sizeBase",
+    "expectedPrice",
+    "limitPrice",
+    "feeUsd",
+    "carryAprPct",
+    "liquidationPrice",
+    "warnings",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

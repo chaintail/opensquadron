@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Settlement.json",
+  "title": "Settlement",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "filled"
+        },
+        "fillSig": {
+          "$ref": "Sig.json"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "pending"
+        },
+        "request": {
+          "$ref": "Address.json"
+        },
+        "expiresAt": {
+          "$ref": "UnixMs.json"
+        }
+      },
+      "required": [
+        "state",
+        "request",
+        "expiresAt"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "refundPending"
+        },
+        "request": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "state",
+        "request"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "refunded"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "refundSig": {
+          "$ref": "Sig.json"
+        }
+      },
+      "required": [
+        "state",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "failed"
+        },
+        "code": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "code",
+        "retryable"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
