@@ -1,6 +1,6 @@
 import { PublicKey } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import { CreateConfigProposalArgsSchema, ExecuteArgsSchema, VoteArgsSchema } from '@opensquadron/contracts';
+import { CreateConfigProposalArgsSchema, ExecuteArgsSchema, HexSchema, VoteArgsSchema } from '@opensquadron/contracts';
 import type { CreateConfigProposalArgs, ExecuteArgs, PreparedTx, Rpc, VoteArgs } from '@opensquadron/contracts';
 import { decodeMultisig, decodeSquadsAccount, requireAddress, spendingLimitView } from '../read/accounts.ts';
 import { WriteBuilders } from '../write/builders.ts';
@@ -110,9 +110,39 @@ export class ConfigBuilders extends WriteBuilders {
       feePayer: a.member, squadsInstructions: ['config_transaction_execute'], preludePrograms: [] }, [ix], []);
   }
 
+  // The write builder's vote binds VaultTransaction accounts only, so plain votes on a
+  // config proposal verify the ConfigTransaction here, with the same optional hash binding.
+  private async configVote(input: VoteArgs, a: VoteArgs): Promise<PreparedTx> {
+    const expectedHash = 'expectedTransactionHash' in input && input.expectedTransactionHash !== undefined
+      ? HexSchema.parse(input.expectedTransactionHash) : undefined;
+    if (expectedHash !== undefined && expectedHash.length !== 64) throw new Error('Expected transaction hash must be SHA-256');
+    const multisigPda = new PublicKey(a.multisig), transactionIndex = BigInt(a.index);
+    const [proposalPda] = squads.getProposalPda({ multisigPda, transactionIndex });
+    const [transactionPda] = squads.getTransactionPda({ multisigPda, index: transactionIndex });
+    const [m, p, t] = await read(this.rpc, [a.multisig, proposalPda.toBase58(), transactionPda.toBase58()]);
+    decodeMultisig(requireAddress(m, a.multisig));
+    const proposal = decodeSquadsAccount(requireAddress(p, proposalPda.toBase58()), 'Proposal');
+    const info = requireAddress(t, transactionPda.toBase58());
+    const transaction = decodeSquadsAccount(info, 'ConfigTransaction');
+    if (!transaction.multisig.equals(multisigPda) || !proposal.multisig.equals(multisigPda)
+      || transaction.index.toString() !== a.index || proposal.transactionIndex.toString() !== a.index) {
+      throw new Error('Proposal identity mismatch');
+    }
+    if (expectedHash !== undefined) {
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(Buffer.from(info.dataB64, 'base64'))));
+      if (Buffer.from(digest).toString('hex') !== expectedHash) throw new Error('Reviewed transaction hash mismatch');
+    }
+    const vote = { approve: squads.instructions.proposalApprove, reject: squads.instructions.proposalReject,
+      cancel: squads.instructions.proposalCancelV2 }[a.vote];
+    return prepare(this.rpc, { purpose: 'proposal.vote', multisig: a.multisig, transactionIndex: a.index, feePayer: a.member,
+      squadsInstructions: [a.vote === 'cancel' ? 'proposal_cancel_v2' : `proposal_${a.vote}`], preludePrograms: [] },
+    [vote({ multisigPda, transactionIndex, member: new PublicKey(a.member) })], []);
+  }
+
   override async vote(input: VoteArgs): Promise<PreparedTx> {
     const a = VoteArgsSchema.parse(input);
-    if (!a.andExecute || await this.transactionKind(a.multisig, a.index) === 'vault') return super.vote(a);
+    if (await this.transactionKind(a.multisig, a.index) === 'vault') return super.vote(input);
+    if (!a.andExecute) return this.configVote(input, a);
     if (a.vote !== 'approve') throw new Error('Approve-and-execute requires an approve vote and time lock 0');
     const { state, ix } = await this.configExecution(a);
     if (state.timeLock !== 0) throw new Error('Approve-and-execute requires time lock 0');
