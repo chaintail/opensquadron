@@ -139,7 +139,7 @@ WEB-24: apps/web/e2e-mobile/**
 WEB-25: apps/web/src/features/mcp/**
 WEB-26: apps/web/integration/cut2/**
 WEB-27: apps/web/integration/cut3/**
-A-00: apps/android/chaincore/build.gradle.kts apps/android/chaincore/settings.gradle.kts apps/android/chaincore/testsupport/** .github/workflows/chaincore.yml
+A-00: apps/android/chaincore/build.gradle.kts apps/android/chaincore/settings.gradle.kts apps/android/chaincore/testsupport/** .github/workflows/chaincore.yml ops/run-box/**
 A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/opensquadron/shell/** apps/android/app/src/debug/kotlin/opensquadron/fixture/** .github/workflows/android-debug.yml apps/android/README.md
 A-21: apps/android/app/src/main/kotlin/opensquadron/ui/kit/**
 A-22: apps/android/app/src/main/kotlin/opensquadron/wallet/** apps/android/app/src/main/kotlin/opensquadron/auth/**
