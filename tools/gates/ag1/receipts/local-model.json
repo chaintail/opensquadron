@@ -1,0 +1,36 @@
+{
+  "instrument": "LiteSVM pinned mainnet Squads binary; local R2 clone",
+  "vaultTransactionBytes": 235,
+  "vaultTransactionLamports": "1844040",
+  "proposalBytes": 262,
+  "proposalLamports": "1981200",
+  "sweepTransactionBytes": 276,
+  "sweepTransactionLamports": "2052320",
+  "sweepProposalLamports": "1981200",
+  "wireBytes": {
+    "createInitial": 545,
+    "raceWinner": 543,
+    "raceLoser": 639,
+    "raceRetry": 639,
+    "cleanupRejectClose": 601,
+    "cleanupSweepPrepare": 595,
+    "cleanupSweepExecute": 431
+  },
+  "unitsConsumed": {
+    "createInitial": 42374,
+    "refusals": {
+      "approve": 10126,
+      "reject": 10149,
+      "cancelV2": 10953,
+      "execute": 15940
+    },
+    "raceWinner": 37826,
+    "raceLoser": 9745,
+    "raceRetry": 47192,
+    "cleanupRejectClose": 69823,
+    "cleanupSweepPrepare": 50246,
+    "cleanupSweepExecute": 24594
+  },
+  "rigNetSpentLamports": "4128520",
+  "modelHash": "8e239e4fc7e4604b8f0fbca7cc2d8bf2051086f582bce7ad3aeb9a6e3bb76e13"
+}
