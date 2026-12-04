@@ -178,7 +178,8 @@ test('static audit probes confirm the documented TS-side edge-case behaviors for
     keys: substitutedKeys.map(k => ({ pubkey: k.pubkey.toBase58(), isSigner: k.isSigner, isWritable: k.isWritable })),
     dataB64: validLong.data.toString('base64'),
   });
-  assert.equal(subLongRes.actions[0]!.kind, 'perp.open');
+  // Closed on main by FIX-QA03A LOW-1: a long whose mint is not the market custody mint no longer decodes.
+  assert.equal(subLongRes.actions[0]!.kind, 'unknown');
 
   // DIV-05: TS decompileStoredMessage accepts duplicate static accountKeys (Kotlin StoredMessages.kt rejects them).
   const dupMsg = {
