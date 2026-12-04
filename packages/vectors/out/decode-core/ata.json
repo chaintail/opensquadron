@@ -1,0 +1,502 @@
+{
+  "format": "vectors-decode-v1",
+  "family": "ata",
+  "cases": [
+    {
+      "name": "token_create_mint",
+      "input": {
+        "builder": "createAssociatedTokenAccountInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": ""
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for 7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    },
+    {
+      "name": "token_create_symbol",
+      "input": {
+        "builder": "createAssociatedTokenAccountInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        "context": {
+          "assets": {
+            "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj": {
+              "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "symbol": "USD",
+              "decimals": 6
+            }
+          },
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": ""
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for USD owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    },
+    {
+      "name": "token_idempotent_mint",
+      "input": {
+        "builder": "createAssociatedTokenAccountIdempotentInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AQ=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for 7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    },
+    {
+      "name": "token_idempotent_symbol",
+      "input": {
+        "builder": "createAssociatedTokenAccountIdempotentInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        "context": {
+          "assets": {
+            "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj": {
+              "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "symbol": "USD",
+              "decimals": 6
+            }
+          },
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GnvTgjrp8cGHUW6GB7UTyAQxGKPRo17zhqXUqWMTYW43",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AQ=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for USD owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    },
+    {
+      "name": "token_2022_create_mint",
+      "input": {
+        "builder": "createAssociatedTokenAccountInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": ""
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for 7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    },
+    {
+      "name": "token_2022_create_symbol",
+      "input": {
+        "builder": "createAssociatedTokenAccountInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        "context": {
+          "assets": {
+            "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj": {
+              "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "symbol": "USD",
+              "decimals": 6
+            }
+          },
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": ""
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for USD owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    },
+    {
+      "name": "token_2022_idempotent_mint",
+      "input": {
+        "builder": "createAssociatedTokenAccountIdempotentInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AQ=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for 7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    },
+    {
+      "name": "token_2022_idempotent_symbol",
+      "input": {
+        "builder": "createAssociatedTokenAccountIdempotentInstruction",
+        "params": {
+          "payer": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "associatedToken": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+          "owner": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+          "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+          "tokenProgramId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        "context": {
+          "assets": {
+            "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj": {
+              "mint": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "symbol": "USD",
+              "decimals": 6
+            }
+          },
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3Mog1ravD9DPi2DXaKxTj3XWtdJ9vxYxV7zENg6t4M6s",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7k65NZ1FBjp3kw5GK4sqZQQF1cBLR7eEXxKuKafebsaj",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AQ=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for USD owned by GgE4CkeyEunbjxpMnQW35nrEcp9eKC8dhqtqDgoy4cub"
+        }
+      ]
+    }
+  ]
+}

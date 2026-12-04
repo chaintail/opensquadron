@@ -1,0 +1,303 @@
+{
+  "format": "vectors-decode-v1",
+  "family": "memo",
+  "cases": [
+    {
+      "name": "current_empty",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "",
+          "multiSigners": []
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
+          "keys": [],
+          "dataB64": ""
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "name": "current_treasury",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "Treasury payment 42",
+          "multiSigners": [
+            "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL"
+          ]
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
+          "keys": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "VHJlYXN1cnkgcGF5bWVudCA0Mg=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury payment 42"
+        }
+      ]
+    },
+    {
+      "name": "current_unicode",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "Treasury • café • 東京 🚀\nInvoice 42",
+          "multiSigners": [
+            "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+            "5dgEJhzdKB4rpJCGhSsUdKCfi9jyhx85XvgikEocXCjw"
+          ]
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
+          "keys": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "5dgEJhzdKB4rpJCGhSsUdKCfi9jyhx85XvgikEocXCjw",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "VHJlYXN1cnkg4oCiIGNhZsOpIOKAoiDmnbHkuqwg8J+agApJbnZvaWNlIDQy"
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury • café • 東京 🚀\nInvoice 42"
+        }
+      ]
+    },
+    {
+      "name": "v2_empty",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "",
+          "multiSigners": [],
+          "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "keys": [],
+          "dataB64": ""
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "name": "v2_treasury",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "Treasury payment 42",
+          "multiSigners": [
+            "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL"
+          ],
+          "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "keys": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "VHJlYXN1cnkgcGF5bWVudCA0Mg=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury payment 42"
+        }
+      ]
+    },
+    {
+      "name": "v2_unicode",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "Treasury • café • 東京 🚀\nInvoice 42",
+          "multiSigners": [
+            "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+            "5dgEJhzdKB4rpJCGhSsUdKCfi9jyhx85XvgikEocXCjw"
+          ],
+          "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "keys": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "5dgEJhzdKB4rpJCGhSsUdKCfi9jyhx85XvgikEocXCjw",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "VHJlYXN1cnkg4oCiIGNhZsOpIOKAoiDmnbHkuqwg8J+agApJbnZvaWNlIDQy"
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury • café • 東京 🚀\nInvoice 42"
+        }
+      ]
+    },
+    {
+      "name": "v1_empty",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "",
+          "multiSigners": [],
+          "programId": "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+          "keys": [],
+          "dataB64": ""
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "name": "v1_treasury",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "Treasury payment 42",
+          "multiSigners": [
+            "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL"
+          ],
+          "programId": "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+          "keys": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "VHJlYXN1cnkgcGF5bWVudCA0Mg=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury payment 42"
+        }
+      ]
+    },
+    {
+      "name": "v1_unicode",
+      "input": {
+        "builder": "createMemoInstruction",
+        "params": {
+          "memo": "Treasury • café • 東京 🚀\nInvoice 42",
+          "multiSigners": [
+            "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+            "5dgEJhzdKB4rpJCGhSsUdKCfi9jyhx85XvgikEocXCjw"
+          ],
+          "programId": "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+          "keys": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "5dgEJhzdKB4rpJCGhSsUdKCfi9jyhx85XvgikEocXCjw",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "VHJlYXN1cnkg4oCiIGNhZsOpIOKAoiDmnbHkuqwg8J+agApJbnZvaWNlIDQy"
+        }
+      },
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury • café • 東京 🚀\nInvoice 42"
+        }
+      ]
+    }
+  ]
+}

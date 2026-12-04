@@ -1,0 +1,509 @@
+{
+  "format": "vectors-decode-v1",
+  "family": "system",
+  "cases": [
+    {
+      "name": "transfer_zero",
+      "input": {
+        "builder": "SystemProgram.transfer",
+        "params": {
+          "fromPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "toPubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "lamports": "0"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "AgAAAAAAAAAAAAAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "transfer",
+          "asset": {
+            "mint": "SOL",
+            "symbol": "SOL",
+            "decimals": 9
+          },
+          "from": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "to": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "amount": "0"
+        }
+      ]
+    },
+    {
+      "name": "transfer_one_lamport",
+      "input": {
+        "builder": "SystemProgram.transfer",
+        "params": {
+          "fromPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "toPubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "lamports": "1"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "AgAAAAEAAAAAAAAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "transfer",
+          "asset": {
+            "mint": "SOL",
+            "symbol": "SOL",
+            "decimals": 9
+          },
+          "from": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "to": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "amount": "0.000000001"
+        }
+      ]
+    },
+    {
+      "name": "transfer_fraction",
+      "input": {
+        "builder": "SystemProgram.transfer",
+        "params": {
+          "fromPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "toPubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "lamports": "1234567890"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "AgAAANIClkkAAAAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "transfer",
+          "asset": {
+            "mint": "SOL",
+            "symbol": "SOL",
+            "decimals": 9
+          },
+          "from": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "to": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "amount": "1.23456789"
+        }
+      ]
+    },
+    {
+      "name": "transfer_above_safe_integer",
+      "input": {
+        "builder": "SystemProgram.transfer",
+        "params": {
+          "fromPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "toPubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "lamports": "9007199254740993"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "AgAAAAEAAAAAACAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "transfer",
+          "asset": {
+            "mint": "SOL",
+            "symbol": "SOL",
+            "decimals": 9
+          },
+          "from": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "to": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "amount": "9007199.254740993"
+        }
+      ]
+    },
+    {
+      "name": "transfer_u64_max",
+      "input": {
+        "builder": "SystemProgram.transfer",
+        "params": {
+          "fromPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "toPubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "lamports": "18446744073709551615"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "AgAAAP//////////"
+        }
+      },
+      "expected": [
+        {
+          "kind": "transfer",
+          "asset": {
+            "mint": "SOL",
+            "symbol": "SOL",
+            "decimals": 9
+          },
+          "from": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "to": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "amount": "18446744073.709551615"
+        }
+      ]
+    },
+    {
+      "name": "transfer_with_seed",
+      "input": {
+        "builder": "SystemProgram.transferWithSeed",
+        "params": {
+          "fromPubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+          "toPubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "basePubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+          "seed": "treasury",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "lamports": "1000000001"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "CwAAAAHKmjsAAAAACAAAAAAAAAB0cmVhc3VyeQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCp"
+        }
+      },
+      "expected": [
+        {
+          "kind": "transfer",
+          "asset": {
+            "mint": "SOL",
+            "symbol": "SOL",
+            "decimals": 9
+          },
+          "from": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+          "to": "2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM",
+          "amount": "1.000000001"
+        }
+      ]
+    },
+    {
+      "name": "create_account",
+      "input": {
+        "builder": "SystemProgram.createAccount",
+        "params": {
+          "fromPubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "newAccountPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "lamports": "2039280",
+          "space": 165,
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "AAAAAPAdHwAAAAAApQAAAAAAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQ=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "account.create",
+          "detail": "Create account 4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v, 0.00203928 SOL rent, owner TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ]
+    },
+    {
+      "name": "assign",
+      "input": {
+        "builder": "SystemProgram.assign",
+        "params": {
+          "accountPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "AQAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCp"
+        }
+      },
+      "expected": [
+        {
+          "kind": "system.takeover",
+          "op": "assign",
+          "account": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "to": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ]
+    },
+    {
+      "name": "allocate",
+      "input": {
+        "builder": "SystemProgram.allocate",
+        "params": {
+          "accountPubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+          "space": 165
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "CAAAAKUAAAAAAAAA"
+        }
+      },
+      "expected": [
+        {
+          "kind": "system.takeover",
+          "op": "allocate",
+          "account": "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v"
+        }
+      ]
+    },
+    {
+      "name": "create_account_with_seed",
+      "input": {
+        "builder": "SystemProgram.createAccountWithSeed",
+        "params": {
+          "fromPubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+          "newAccountPubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+          "lamports": "2039280",
+          "space": 165,
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "basePubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+          "seed": "treasury"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "4Y4dzt4gXyZEDEiMwX5tEUiJgD27fU5wwN4TjHidmS5i",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AwAAAJtrlNGrNB/CwnuurOCeDXawo2uiLeMDETSX4o2aDPbdCAAAAAAAAAB0cmVhc3VyefAdHwAAAAAApQAAAAAAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQ=="
+        }
+      },
+      "expected": [
+        {
+          "kind": "account.create",
+          "detail": "Create account 2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD, 0.00203928 SOL rent, owner TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ]
+    },
+    {
+      "name": "assign_with_seed",
+      "input": {
+        "builder": "SystemProgram.assignWithSeed",
+        "params": {
+          "accountPubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "basePubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+          "seed": "treasury"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "CgAAAJtrlNGrNB/CwnuurOCeDXawo2uiLeMDETSX4o2aDPbdCAAAAAAAAAB0cmVhc3VyeQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCp"
+        }
+      },
+      "expected": [
+        {
+          "kind": "system.takeover",
+          "op": "assign",
+          "account": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+          "to": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ]
+    },
+    {
+      "name": "allocate_with_seed",
+      "input": {
+        "builder": "SystemProgram.allocateWithSeed",
+        "params": {
+          "accountPubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+          "space": 165,
+          "basePubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+          "seed": "treasury",
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        "context": {
+          "assets": {},
+          "tokenAccounts": {}
+        },
+        "instruction": {
+          "programId": "11111111111111111111111111111111",
+          "keys": [
+            {
+              "pubkey": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BThLe88caG87mw6Q8G9g5UHtMzdZ2NsDwLasrEgUPKEc",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "CQAAAJtrlNGrNB/CwnuurOCeDXawo2uiLeMDETSX4o2aDPbdCAAAAAAAAAB0cmVhc3VyeaUAAAAAAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKk="
+        }
+      },
+      "expected": [
+        {
+          "kind": "system.takeover",
+          "op": "allocate",
+          "account": "2CTbzq4K37SLuri7txpxQUrVC1nngJCnqiVRJXFZyedD",
+          "to": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ]
+    }
+  ]
+}

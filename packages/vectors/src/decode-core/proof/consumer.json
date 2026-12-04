@@ -1,0 +1,78 @@
+{
+  "instrument": "decodeInstruction with serialized vector metadata; action JSON comparison only",
+  "total": 95,
+  "matched": 92,
+  "mismatches": [
+    {
+      "file": "memo.json",
+      "name": "current_empty",
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": ""
+        }
+      ],
+      "actual": [
+        {
+          "kind": "unknown",
+          "programId": "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
+          "accounts": [],
+          "dataHex": ""
+        }
+      ]
+    },
+    {
+      "file": "memo.json",
+      "name": "current_treasury",
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury payment 42"
+        }
+      ],
+      "actual": [
+        {
+          "kind": "unknown",
+          "programId": "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
+          "accounts": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataHex": "5472656173757279207061796d656e74203432"
+        }
+      ]
+    },
+    {
+      "file": "memo.json",
+      "name": "current_unicode",
+      "expected": [
+        {
+          "kind": "memo",
+          "detail": "Treasury • café • 東京 🚀\nInvoice 42"
+        }
+      ],
+      "actual": [
+        {
+          "kind": "unknown",
+          "programId": "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
+          "accounts": [
+            {
+              "pubkey": "44mPq1ReGvVPkqdQAQzgBe5iCDgRMWCRSAUJCHdnT3JL",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "5dgEJhzdKB4rpJCGhSsUdKCfi9jyhx85XvgikEocXCjw",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataHex": "547265617375727920e280a220636166c3a920e280a220e69db1e4baac20f09f9a800a496e766f696365203432"
+        }
+      ]
+    }
+  ]
+}
