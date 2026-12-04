@@ -1,0 +1,126 @@
+{
+  "task": "VEN-01",
+  "status": "PASS",
+  "branch": "task/VEN-01",
+  "baseHead": "45194e2879f1f7e926d3122c648f897c986404ff",
+  "instrument": "Offline Node tests against recorded chain bytes and pinned reference outputs; browser bundle execution; workspace typechecking. No transactions sent.",
+  "counts": {
+    "acceptance": 25,
+    "passed": 25,
+    "failed": 0,
+    "referenceCases": 9,
+    "custodies": 6,
+    "historicalPositions": 3,
+    "browserMethods": 4
+  },
+  "checks": [
+    {
+      "status": "PASS",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/venue-jupiter",
+        "test"
+      ],
+      "exit": 0,
+      "sha256": "5523b64901b3ac56683de52b6193c2e44e44aa04bca136dc8e8f9a352dfaa105",
+      "durationSec": 0.82,
+      "log": "packages/venue-jupiter/src/read/proof/acceptance.log",
+      "counts": {
+        "tests": 25,
+        "pass": 25,
+        "fail": 0
+      },
+      "rawLogSha256": "5523b64901b3ac56683de52b6193c2e44e44aa04bca136dc8e8f9a352dfaa105",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "status": "PASS",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a",
+      "durationSec": 5.05,
+      "log": "packages/venue-jupiter/src/read/proof/typecheck.log",
+      "counts": {
+        "commands": 1
+      },
+      "rawLogSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "status": "PASS",
+      "command": [
+        "node",
+        "packages/venue-jupiter/src/read/tools/browser-proof.mjs"
+      ],
+      "exit": 0,
+      "sha256": "7db6f4c8edb110c3d57ca4dc8a2a0567bbf3b0aa762b3ad685cd7e714df54b60",
+      "durationSec": 0.37,
+      "log": "packages/venue-jupiter/src/read/proof/browser.log",
+      "counts": {
+        "commands": 1
+      },
+      "rawLogSha256": "7db6f4c8edb110c3d57ca4dc8a2a0567bbf3b0aa762b3ad685cd7e714df54b60",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "status": "PASS",
+      "command": [
+        "node",
+        "packages/venue-jupiter/src/read/tools/reference-vectors.mjs",
+        "/tmp/ven01-idl"
+      ],
+      "exit": 0,
+      "sha256": "421bd08a81210574c21b748ab3925d4d9275276f675b1c4a50e59b44581617f0",
+      "durationSec": 0.56,
+      "log": "packages/venue-jupiter/src/read/proof/formula-oracle.log",
+      "counts": {
+        "commands": 1
+      },
+      "rawLogSha256": "421bd08a81210574c21b748ab3925d4d9275276f675b1c4a50e59b44581617f0",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "status": "PASS",
+      "command": [
+        "node",
+        "packages/venue-jupiter/src/read/capture.ts"
+      ],
+      "exit": 0,
+      "sha256": "9ea14be74d670c37fae06f8a4d5e8a9ce540e65b5d64de2d711253b74df8f5bd",
+      "durationSec": 1.08,
+      "log": "packages/venue-jupiter/src/read/proof/capture.log",
+      "rawLogSha256": "9ea14be74d670c37fae06f8a4d5e8a9ce540e65b5d64de2d711253b74df8f5bd",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    }
+  ],
+  "inputs": {
+    "packages/venue-jupiter/src/pins.ts": "a70410713f6548c929857d9c99a9baecbd0cc6f71d5c48072d93fcb4718ac157",
+    "packages/venue-jupiter/src/read/NEXT-SESSION.md": "829d911fd59d2c1b5a62d248f484b013ab6ade45071ede30e03f2053804c243e",
+    "packages/venue-jupiter/src/read/README.md": "7a34db2d327ee7fa3a33afde4f25dd71f2e19a25305987cb00f9bfd076de978c",
+    "packages/venue-jupiter/src/read/acceptance-inputs.ts": "f3594456f09d46e7db363369aaea88ee2b7862241160f27cbdb668b38c696d9e",
+    "packages/venue-jupiter/src/read/accounts.ts": "03751dfead46fff6562200c3439cbce8d64eb26af80b18a07f6287cf3cfe88b5",
+    "packages/venue-jupiter/src/read/capture.ts": "bce3a8abf631ff25507fde7c8116cb34f39925bf5eee5782a92ab26ec68e3c8c",
+    "packages/venue-jupiter/src/read/fixtures/doves-idl.json": "63287792f098bf120da0b9d2e36fbf8df9fb10dc8dfaa2c43c239e1515433194",
+    "packages/venue-jupiter/src/read/fixtures/formulas.json": "f03fd56c57c0868e742bef403a7fd49291b195218141bae23f0bb57ce7c2613d",
+    "packages/venue-jupiter/src/read/fixtures/integrity.json": "0cf2a253a93624f6e4d921f006d5a2df71724d8e595d952a9b41e3cb50c833f1",
+    "packages/venue-jupiter/src/read/fixtures/mainnet.json": "9befa8ba913624adbeb8d3c7ad82f6d9c1be00c2c0f5dbfeed60f5bb27d2cb85",
+    "packages/venue-jupiter/src/read/fixtures/onchain-idl.json": "f5c2e77bf4e27e7c54d48cce2a602d5ce3343569f05918d4cf397b51e3005ac2",
+    "packages/venue-jupiter/src/read/index.ts": "34a0d4b19203119a00d33a12fa5f6594dc731b8d0488a3ad0c13a9522ab12ee2",
+    "packages/venue-jupiter/src/read/math.test.ts": "7e273a2350e86d8cb0f162439bcefe3b87ef84dc21f3ce6ffd0c64e013cc5e49",
+    "packages/venue-jupiter/src/read/math.ts": "7f1ec368bf8eea74381d3d91b81b84705d06160fd0b8b3066ac2b112b9e56a7c",
+    "packages/venue-jupiter/src/read/read.test.ts": "8738a0ed7175b344101ba06e955c34302e03bb85e8faa942c4c1c8a7a136264d",
+    "packages/venue-jupiter/src/read/reader.ts": "30749a85b46903e920e7aeca24379a12360e668953310793b97c0c36ec5bdbea",
+    "packages/venue-jupiter/src/read/tools/browser-proof.mjs": "d4e3074d05e722ac286e66278a7e603e537a084e812694e038f08500bb99cb63",
+    "packages/venue-jupiter/src/read/tools/reference-vectors.mjs": "939c3ce20c1dc1f54d8a52fed1a040bc37c6bedac4dc5c232c89dd7ca391618f"
+  },
+  "open": [
+    "G-J1 live keeper fill/close and minimum collateral",
+    "RISK-01 exact helper exports and frozen manifest dependency",
+    "Unknown minimum and side/collateral-aware market contracts"
+  ]
+}

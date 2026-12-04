@@ -1,0 +1,91 @@
+
+> opensquadron@0.1.0 typecheck
+> npm run typecheck --workspaces --if-present
+
+
+> @opensquadron/agent@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/contracts@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/decode@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/intel@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/market@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/mcp@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/policy@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/risk@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/solana@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/squads@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/swap@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/testkit@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/txcheck@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/ui-tokens@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/ui-web@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/vectors@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venue-jupiter@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venue-percolator@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venue-phoenix@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venues@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/web@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/server@0.1.0 typecheck
+> tsc -p tsconfig.json
