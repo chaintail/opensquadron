@@ -1,0 +1,154 @@
+{
+  "task": "F-10",
+  "acceptance": "PASS",
+  "network": "offline",
+  "baseCommit": "638f6fabe3a3f719d293d890bf182eee979efb10",
+  "coverage": {
+    "requiredCases": 9,
+    "precisionCases": 3,
+    "totalCases": 12,
+    "existingDecoderMatches": 12
+  },
+  "checks": {
+    "acceptance": {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/vectors",
+        "test"
+      ],
+      "exit": 0,
+      "counts": {
+        "tests": 12,
+        "pass": 12,
+        "fail": 0
+      },
+      "log": "packages/vectors/src/decode-jupiter/proof/acceptance.log",
+      "sha256": "52b7c9cc3b4dfb1662873c1cbacdd4fa12b235389d1abcd406e911934720c095",
+      "seconds": 0.922
+    },
+    "typecheck": {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "counts": {
+        "workspaces": 22
+      },
+      "log": "packages/vectors/src/decode-jupiter/proof/typecheck.log",
+      "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a",
+      "seconds": 9.102,
+      "rawLogSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "logNormalization": "Removed extra blank line at EOF for git whitespace policy; captured output hash retained."
+    },
+    "regeneration": {
+      "command": [
+        "node",
+        "packages/vectors/src/decode-jupiter/generate.ts",
+        "--check"
+      ],
+      "exit": 0,
+      "counts": {
+        "files": 2,
+        "cases": 12
+      },
+      "log": "packages/vectors/src/decode-jupiter/proof/regeneration.log",
+      "sha256": "0a0c505e76dea736490a929ff34cd37b30a9b3eba30598dbcd7020d10e4da1c6",
+      "seconds": 0.526
+    },
+    "consumer-compatibility": {
+      "command": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import assert from \"node:assert/strict\"; import {readFileSync} from \"node:fs\"; import {decode} from \"@opensquadron/venue-jupiter\"; const {cases}=JSON.parse(readFileSync(\"packages/vectors/out/decode-jupiter/ix.json\",\"utf8\")); for(const c of cases) assert.deepEqual(decode(c.input),c.expected,c.name); console.log(`PASS production-decoder cases=${cases.length}`);"
+      ],
+      "exit": 0,
+      "counts": {
+        "cases": 12
+      },
+      "log": "packages/vectors/src/decode-jupiter/proof/consumer-compatibility.log",
+      "sha256": "fd5014a9946242564f41b97c15eee65fb96baaa5f4800380f913b3bd7b1c263b",
+      "seconds": 0.333
+    },
+    "scoped-guards": {
+      "command": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import {context,options} from \"./scripts/guards/context.mjs\"; import {ownership,frozen} from \"./scripts/guards/policy.mjs\"; import {boundaries} from \"./scripts/guards/boundaries.mjs\"; import {textGate,secrets} from \"./scripts/guards/content.mjs\"; const ctx=context(options([\"--task\",\"F-10\",\"--base\",\"HEAD\",\"--label\",\"contract-cr\"])); const errors=[...ownership(ctx),...frozen(ctx),...boundaries(ctx),...secrets(ctx),...textGate({...ctx,files:ctx.changed})]; for(const error of errors)console.error(error); console.log(`${errors.length?\"FAIL\":\"PASS\"} scoped-guards checks=5 changed=${ctx.changed.length} errors=${errors.length}`); process.exitCode=errors.length?1:0;"
+      ],
+      "exit": 0,
+      "counts": {
+        "checks": 5,
+        "changed": 10,
+        "errors": 0
+      },
+      "log": "packages/vectors/src/decode-jupiter/proof/scoped-guards.log",
+      "sha256": "c5b1dcaacf7dcb2ab62a4338d35ee1901267b05e88e7619c80b065de6f026d79",
+      "seconds": 0.746
+    },
+    "guards": {
+      "command": [
+        "node",
+        "scripts/guards/all",
+        "--task",
+        "F-10",
+        "--base",
+        "HEAD",
+        "--label",
+        "contract-cr"
+      ],
+      "exit": 1,
+      "counts": {
+        "checks": 5,
+        "changed": 9,
+        "errors": 3
+      },
+      "log": "packages/vectors/src/decode-jupiter/proof/guards.log",
+      "sha256": "33e7e91ca25ab22317af24cd097df79be93f2b2b218d5d462baef151efa398b2",
+      "seconds": 0.672
+    },
+    "guard-control": {
+      "command": [
+        "node",
+        "scripts/guards/all",
+        "--task",
+        "F-10",
+        "--base",
+        "HEAD",
+        "--head",
+        "HEAD",
+        "--label",
+        "contract-cr"
+      ],
+      "exit": 1,
+      "counts": {
+        "checks": 5,
+        "changed": 0,
+        "errors": 3
+      },
+      "log": "packages/vectors/src/decode-jupiter/proof/guard-control.log",
+      "sha256": "63f6659a68856ebac280908cbd2aa11f678f90c9341e17fe9861d8dc005f054c",
+      "seconds": 3.641
+    }
+  },
+  "artifacts": {
+    "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8",
+    "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
+    "packages/vectors/src/decode-jupiter/CHANGE-REQUEST.md": "754fc4ea67c19f8c2a8188eee456d1c62cc286cd0ccf75b51fb365e581fae7b1",
+    "packages/vectors/src/decode-jupiter/NEXT-SESSION.md": "2cb0c3633452afe0e2f1a7d5ce4711f18fd70af2ec2b3a99c8280189c178ac51",
+    "packages/vectors/src/decode-jupiter/README.md": "eef06037e58897466902c965c6b8c49716368cd82da9cab39e627d145286f732",
+    "packages/vectors/src/decode-jupiter/corpus.ts": "1b5f936fe4798d3af5045bd5c7370c810c87dbd453958988397375e03561cf94",
+    "packages/vectors/src/decode-jupiter/fixtures/published-idl.json": "e93d610270006c16b70cb17b33e49385cb5db037c8aaa164971254ca705c3170",
+    "packages/vectors/src/decode-jupiter/generate.ts": "1c0a3fb8141a644ecc7dad1e9bd0dd19e14cf7f2ab81fa564dd8fe7020cf86d6",
+    "packages/vectors/src/decode-jupiter/oracle.ts": "46c140248aacf7d2c1e63fc77fb47b2b3b68d566eea01095af78771da8f4992f",
+    "packages/vectors/src/decode-jupiter/vectors.test.ts": "1e3bb692da42e3d17f959b77fbc7707941b70657bea6c5c61820b3333c05cecf"
+  },
+  "integration": [
+    "Apply contract-cr label for generated vector additions.",
+    "Baseline all-guards failure: three TEXT_FORBIDDEN_COPY findings in unchanged CoinGecko README.md, index.ts, smoke.ts; unchanged-HEAD control reproduces all three."
+  ]
+}

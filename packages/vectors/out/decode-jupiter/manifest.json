@@ -1,0 +1,39 @@
+{
+  "format": "vectors-decode-v1",
+  "network": "offline",
+  "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+  "oracle": {
+    "package": "@coral-xyz/anchor",
+    "version": "0.32.1",
+    "idlAccount": "38GK1i4cQPAxqrbfKX4RRMNfXpKRn5PgLFHVJeXm1C8Y",
+    "slot": 477340479,
+    "idlSha256": "1d90a653a1cc88bddb7c5876acee52d3f26c6b1e3306e0833234020dc6f7d653",
+    "accountSha256": "9e29411850d443e990dfae93d9c1efcec8b2b8c8c816ef5821492204874b0484",
+    "recordingSha256": "e93d610270006c16b70cb17b33e49385cb5db037c8aaa164971254ca705c3170",
+    "snapshotSha256": "036c4536040c9128c53d8f3555291b5c6a027cdd4d840a651a5c860256dc4644"
+  },
+  "coverage": {
+    "symbols": [
+      "SOL",
+      "BTC",
+      "ETH"
+    ],
+    "operations": [
+      "short_open",
+      "short_full_close",
+      "short_partial_close"
+    ],
+    "additional": [
+      "above_2p53",
+      "u64_max",
+      "one_micro"
+    ]
+  },
+  "files": {
+    "ix.json": {
+      "sha256": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8",
+      "bytes": 43097,
+      "cases": 12
+    }
+  }
+}
