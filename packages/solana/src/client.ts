@@ -1,0 +1,235 @@
+import type {
+  AccountInfo, Address, Blockhash, Commitment, ProgramAccountFilter, Reading, ReadOptions, Rpc,
+  SendOptions, Sig, SignatureStatus, SimulateOptions, SimulationResult, U64, VerifiedRead,
+} from '@opensquadron/contracts';
+import { account, address, balanceDiffs, bytes, context, decodeLookupTable, hash, mintDecimals, sameAccount, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, tokenBalance } from './accounts.ts';
+import { Transport } from './transport.ts';
+import { array, base64, errorJson, natural, object, ProtocolError, string, u64 } from './wire.ts';
+
+type ClientOptions = ConstructorParameters<typeof Transport>[1] & { commitment?: Commitment };
+type ConfirmOptions = { commitment?: Commitment; lastValidBlockHeight?: number; timeoutMs?: number; pollIntervalMs?: number };
+const ranks: Record<Commitment, number> = { processed: 0, confirmed: 1, finalized: 2 };
+function commitment(value: unknown): Commitment {
+  if (value !== 'processed' && value !== 'confirmed' && value !== 'finalized') throw new ProtocolError('Invalid commitment');
+  return value;
+}
+function options(o: ReadOptions, fallback: Commitment): Record<string, unknown> {
+  if (o.minContextSlot !== undefined && (!Number.isSafeInteger(o.minContextSlot) || o.minContextSlot < 0)) throw new Error('Invalid minContextSlot');
+  return { commitment: commitment(o.commitment ?? fallback), ...(o.minContextSlot === undefined ? {} : { minContextSlot: o.minContextSlot }) };
+}
+function tx(value: string): string {
+  if (!base64(value)) throw new Error('Empty transaction');
+  return value;
+}
+
+/** Read-path failover is separate from the pinned, fail-closed signing-path read. */
+export class SolanaRpc implements Rpc {
+  readonly endpoint: string;
+  readonly #transport: Transport;
+  readonly #commitment: Commitment;
+  constructor(endpoints: string[], o: ClientOptions = {}) {
+    this.#transport = new Transport(endpoints, o);
+    this.endpoint = this.#transport.endpoints[0]!;
+    this.#commitment = commitment(o.commitment ?? 'confirmed');
+  }
+  async getAccount(key: Address, o: ReadOptions = {}): Promise<AccountInfo | null> {
+    address(key);
+    const result = await this.#transport.call('getAccountInfo', [key, { ...options(o, this.#commitment), encoding: 'base64' }]);
+    const c = context(result.value, o.minContextSlot);
+    return account(c.value, key, c.slot);
+  }
+  async #accounts(keys: Address[], o: ReadOptions, pinned?: string) {
+    keys.forEach(address);
+    const config = { ...options(o, this.#commitment), encoding: 'base64' };
+    const chunks: Promise<{ accounts: (AccountInfo | null)[]; slots: number[] }>[] = [];
+    for (let i = 0; i < keys.length; i += 100) {
+      const part = keys.slice(i, i + 100);
+      chunks.push(this.#transport.call('getMultipleAccounts', [part, config], pinned).then(result => {
+        const c = context(result.value, o.minContextSlot);
+        const values = array(c.value);
+        if (values.length !== part.length) throw new ProtocolError('Account count differs');
+        return { accounts: values.map((value, j) => account(value, part[j]!, c.slot)), slots: part.map(() => c.slot) };
+      }));
+    }
+    const results = await Promise.all(chunks);
+    return { accounts: results.flatMap(r => r.accounts), slots: results.flatMap(r => r.slots) };
+  }
+  async getAccounts(keys: Address[], o: ReadOptions = {}): Promise<(AccountInfo | null)[]> {
+    return (await this.#accounts(keys, o)).accounts;
+  }
+  async readVerified(keys: Address[], o: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
+    keys = [...keys];
+    const first = this.endpoint;
+    const host = (endpoint: string) => new URL(endpoint).hostname.replace(/\.$/, '');
+    const second = this.#transport.endpoints.find(endpoint => host(endpoint) !== host(first));
+    if (!second) throw new Error('Verification requires two independent RPC hosts');
+    if (!keys.length) throw new Error('Verification requires accounts');
+    // Neither side may fail over into the other; endpoint failure cannot establish a match.
+    const [a, b] = await Promise.all([this.#accounts(keys, o, first), this.#accounts(keys, o, second)]);
+    const match = a.accounts.every((item, i) => sameAccount(item, b.accounts[i]!));
+    const read: VerifiedRead = {
+      match, endpoints: [first, second],
+      accounts: await Promise.all(a.accounts.map(async (item, i) => ({
+        address: keys[i]!, dataHash: await hash(item ? bytes(item.dataB64) : new Uint8Array()), slot: a.slots[i]!,
+      }))),
+    };
+    // A mismatch supplies evidence, but no account payload for a caller to accidentally use.
+    return { accounts: match ? a.accounts : [], read };
+  }
+  async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[], o: ReadOptions = {}): Promise<AccountInfo[]> {
+    address(programId);
+    const rpcFilters = filters.map(f => 'memcmp' in f
+      ? { memcmp: { offset: f.memcmp.offset, bytes: f.memcmp.bytesB58 } } : f);
+    const result = await this.#transport.call('getProgramAccounts', [programId, {
+      ...options(o, this.#commitment), encoding: 'base64', withContext: true, filters: rpcFilters,
+    }]);
+    const c = context(result.value, o.minContextSlot);
+    return array(c.value).map(item => {
+      const row = object(item);
+      const info = account(row.account, address(row.pubkey), c.slot);
+      if (!info || info.owner !== programId) throw new ProtocolError('Invalid program account');
+      return info;
+    });
+  }
+  async getLatestBlockhash(o: ReadOptions = {}): Promise<Blockhash> {
+    const result = await this.#transport.call('getLatestBlockhash', [options(o, this.#commitment)]);
+    const c = context(result.value, o.minContextSlot);
+    const value = object(c.value);
+    return { blockhash: address(value.blockhash), lastValidBlockHeight: natural(value.lastValidBlockHeight), slot: c.slot };
+  }
+  async #simulate(txB64: string, o: SimulateOptions, pinned?: string, minContextSlot?: number): Promise<SimulationResult> {
+    if (o.sigVerify && o.replaceRecentBlockhash) throw new Error('Signature verification cannot replace the blockhash');
+    o.accounts?.forEach(address);
+    const result = await this.#transport.call('simulateTransaction', [tx(txB64), {
+      encoding: 'base64', sigVerify: o.sigVerify, replaceRecentBlockhash: o.replaceRecentBlockhash,
+      commitment: commitment(o.commitment ?? this.#commitment),
+      ...(minContextSlot === undefined ? {} : { minContextSlot }),
+      ...(o.accounts ? { accounts: { encoding: 'base64', addresses: o.accounts } } : {}),
+    }], pinned);
+    const c = context(result.value, minContextSlot);
+    const value = object(c.value);
+    const simulation: SimulationResult = { err: errorJson(value.err), logs: value.logs === null ? [] : array(value.logs).map(string), slot: c.slot };
+    if (value.unitsConsumed !== undefined) simulation.unitsConsumed = natural(value.unitsConsumed);
+    if (value.accounts !== undefined && value.accounts !== null) {
+      const accounts = array(value.accounts);
+      if (!o.accounts || accounts.length !== o.accounts.length) throw new ProtocolError('Simulation account count differs');
+      simulation.accounts = accounts.map((item, i) => account(item, o.accounts![i]!, c.slot));
+    }
+    return simulation;
+  }
+  simulate(txB64: string, o: SimulateOptions): Promise<SimulationResult> { return this.#simulate(txB64, o); }
+  async send(txB64: string, o: SendOptions = {}): Promise<Sig> {
+    const result = await this.#transport.call('sendTransaction', [tx(txB64), { ...o, encoding: 'base64', preflightCommitment: this.#commitment }]);
+    const signature = string(result.value);
+    if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)) throw new ProtocolError('Invalid signature');
+    return signature;
+  }
+  async getSignatureStatuses(signatures: Sig[]): Promise<(SignatureStatus | null)[]> {
+    if (!signatures.length) return [];
+    const chunks: Promise<(SignatureStatus | null)[]>[] = [];
+    for (let i = 0; i < signatures.length; i += 256) {
+      const part = signatures.slice(i, i + 256);
+      chunks.push(this.#transport.call('getSignatureStatuses', [part, { searchTransactionHistory: true }]).then(result => {
+        const c = context(result.value);
+        const values = array(c.value);
+        if (values.length !== part.length) throw new ProtocolError('Signature count differs');
+        return values.map((item, j) => {
+          if (item === null) return null;
+          const row = object(item);
+          return { signature: part[j]!, slot: natural(row.slot), err: errorJson(row.err),
+            confirmationStatus: row.confirmationStatus === null ? null : commitment(row.confirmationStatus) };
+        });
+      }));
+    }
+    return (await Promise.all(chunks)).flat();
+  }
+  async getSolBalance(key: Address, o: ReadOptions = {}): Promise<Reading<U64>> {
+    address(key);
+    const result = await this.#transport.call('getBalance', [key, options(o, this.#commitment)]);
+    const c = context(result.value, o.minContextSlot);
+    return { value: u64(c.value), source: 'chain', observedAt: Date.now(), slot: c.slot, endpoint: result.endpoint, stale: false };
+  }
+  async getTokenBalances(owner: Address, o: ReadOptions = {}) {
+    address(owner);
+    return (await Promise.all([TOKEN_PROGRAM, TOKEN_2022_PROGRAM].map(async programId => {
+      const result = await this.#transport.call('getTokenAccountsByOwner', [owner, { programId }, { ...options(o, this.#commitment), encoding: 'base64' }]);
+      const c = context(result.value, o.minContextSlot);
+      return array(c.value).map(item => {
+        const row = object(item);
+        const info = account(row.account, address(row.pubkey), c.slot);
+        if (!info || info.owner !== programId) throw new ProtocolError('Invalid token program');
+        const balance = tokenBalance(info);
+        if (balance.owner !== owner) throw new ProtocolError('Token owner differs');
+        const amount: Reading<U64> = { value: balance.amount, source: 'chain', observedAt: Date.now(), slot: c.slot, endpoint: result.endpoint, stale: false };
+        return { ...balance, amount };
+      });
+    }))).flat();
+  }
+  async getLookupTable(key: Address, o: ReadOptions = {}) {
+    const info = await this.getAccount(key, o);
+    return info ? decodeLookupTable(info) : null;
+  }
+  async simulateWithDiffs(txB64: string, o: SimulateOptions & { accounts: Address[] }) {
+    const before = await this.#accounts(o.accounts, { commitment: o.commitment }, this.endpoint);
+    const simulation = await this.#simulate(txB64, o, this.endpoint, Math.max(0, ...before.slots));
+    if (simulation.err !== null) return { simulation, diffs: [] };
+    if (!simulation.accounts) throw new ProtocolError('Simulation omitted post-state');
+    const tokens = [...before.accounts, ...simulation.accounts].filter((info): info is AccountInfo =>
+      info !== null && [TOKEN_PROGRAM, TOKEN_2022_PROGRAM].includes(info.owner)).map(tokenBalance);
+    const mints = [...new Set(tokens.map(token => token.mint))];
+    const mintInfos = await this.#accounts(mints, { commitment: o.commitment, minContextSlot: simulation.slot }, this.endpoint);
+    const decimals = new Map<Address, number>();
+    mintInfos.accounts.forEach((info, i) => {
+      if (!info || tokens.some(token => token.mint === mints[i] && token.tokenProgram !== info.owner)) throw new ProtocolError('Invalid token mint owner');
+      decimals.set(mints[i]!, mintDecimals(info));
+    });
+    return { simulation, diffs: balanceDiffs(before.accounts, simulation.accounts, o.accounts, decimals) };
+  }
+  /** Nearest-rank percentile, exact micro-lamports per compute unit; no float arithmetic. */
+  async getPriorityFee(writableAccounts: Address[] = [], percentile = 75): Promise<Reading<U64>> {
+    writableAccounts.forEach(address);
+    if (!Number.isInteger(percentile) || percentile < 0 || percentile > 100) throw new Error('Invalid fee percentile');
+    if (writableAccounts.length > 128) throw new Error('At most 128 writable fee accounts');
+    const result = await this.#transport.call('getRecentPrioritizationFees', [writableAccounts]);
+    const fees = array(result.value).map(item => {
+      const row = object(item);
+      return { fee: BigInt(u64(row.prioritizationFee)), slot: natural(row.slot) };
+    }).sort((a, b) => a.fee < b.fee ? -1 : a.fee > b.fee ? 1 : 0);
+    if (!fees.length) throw new ProtocolError('No recent priority fees');
+    const selected = fees[Math.max(0, Math.ceil(percentile * fees.length / 100) - 1)]!;
+    return { value: selected.fee.toString(), source: 'chain', observedAt: Date.now(), endpoint: result.endpoint, slot: selected.slot, stale: false };
+  }
+  #confirmationOptions(o: ConfirmOptions) {
+    const desired = commitment(o.commitment ?? this.#commitment);
+    const timeout = o.timeoutMs ?? 60_000;
+    const interval = o.pollIntervalMs ?? 500;
+    if (!Number.isSafeInteger(timeout) || timeout <= 0 || !Number.isSafeInteger(interval) || interval < 0 ||
+        (o.lastValidBlockHeight !== undefined && (!Number.isSafeInteger(o.lastValidBlockHeight) || o.lastValidBlockHeight < 0))) throw new Error('Invalid confirmation options');
+    return { desired, timeout, interval };
+  }
+  async confirm(signature: Sig, o: ConfirmOptions = {}): Promise<SignatureStatus> {
+    const { desired, timeout, interval } = this.#confirmationOptions(o);
+    const deadline = Date.now() + timeout;
+    // Polling is read-only and never rebroadcasts or re-signs a transaction.
+    while (Date.now() < deadline) {
+      const status = (await this.getSignatureStatuses([signature]))[0];
+      if (status?.err) throw new Error(`Transaction failed: ${status.err}`);
+      if (status?.confirmationStatus && ranks[status.confirmationStatus] >= ranks[desired]) return status;
+      if (o.lastValidBlockHeight !== undefined) {
+        const height = await this.#transport.call('getBlockHeight', [{ commitment: desired }]);
+        if (natural(height.value) > o.lastValidBlockHeight) {
+          // A landed transaction can continue to finalize after its blockhash expires.
+          if (!status) throw new Error('Transaction blockhash expired');
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(interval, Math.max(0, deadline - Date.now()))));
+    }
+    throw new Error('Transaction confirmation timed out');
+  }
+  async sendAndConfirm(txB64: string, o: SendOptions & { lastValidBlockHeight: number; commitment?: Commitment; timeoutMs?: number; pollIntervalMs?: number }) {
+    const { lastValidBlockHeight, commitment: desired, timeoutMs, pollIntervalMs, ...sendOptions } = o;
+    this.#confirmationOptions({ lastValidBlockHeight, commitment: desired, timeoutMs, pollIntervalMs });
+    const signature = await this.send(txB64, sendOptions);
+    return this.confirm(signature, { lastValidBlockHeight, commitment: desired, timeoutMs, pollIntervalMs });
+  }
+}

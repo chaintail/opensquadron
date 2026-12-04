@@ -1,6 +1,4 @@
-/**
- * @opensquadron/solana: RPC client with failover, verified two-endpoint reads, balances, lookup tables, simulation, sending and fees.
- *
- * Other packages import this package by name, never by deep path.
- */
-export {};
+/** RPC implementation; all shared RPC and account types come from contracts. */
+export { SolanaRpc } from './client.ts';
+export { associatedTokenAddress, decodeLookupTable, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from './accounts.ts';
+export { RpcError, ProtocolError } from './wire.ts';

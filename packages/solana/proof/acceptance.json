@@ -1,0 +1,38 @@
+{
+  "outputSha256": {},
+  "dependencySha256": {
+    "package.json": "6001908b0d1785cce87e128f13fdb42bcb127b90d59181bc0e4fe6c349b9bb99",
+    "tsconfig.json": "ccc5c1ec3c306a21985c7ba10a83ef1a2a2fd5c0d3268205197c38836882328d",
+    "../../package.json": "d976db92b2fb71c7a06f12242ce3fbf2711492463317dbf8f9e950f982eda558",
+    "../../tsconfig.base.json": "263e0bf60dd9d8599880227fb77fa93d62b2c6e5a2f1dc90ac6e7d4d0ac17073",
+    "../contracts/src/core/rpc.ts": "8a1d164f468e7f24e6867ed9fa7d9782c4a93ccbf8d21c478061083aa4bcd849",
+    "../contracts/src/core/base.ts": "aecac49978290ce9c285c48657ab14fec67ecc3dd8d1c8a48909e887d4d4bbf2",
+    "../contracts/src/core/decode.ts": "11d1459ddfdddb8503da230a23e14dc0dd103f5fffea1a3ff89e303ac61df00b"
+  },
+  "sourceSha256": {
+    "scripts/check.mjs": "4ca6ce70c7cf63c88c2415ac50b9d8420f414e64e6f944a324724c3a7f10be1e",
+    "scripts/smoke-rpc.ts": "d01548263136f7c4b7b76949c6ab08753c0fe346d256c294dc694d2a16af2258",
+    "scripts/verify-receipts.mjs": "aba3228542a39d52a62bb2c03bf7eeed0ec75d91e65c822978029e9201d4f72c",
+    "src/accounts.ts": "d89a00913d14dc6d46d73727b3bae68b4804b29faefd88298fc48dc9092485f6",
+    "src/client.ts": "aaebc608ed3e20370e067f4636a50178013d0f6236f1cbe89d5af0e69ed7039e",
+    "src/index.ts": "b3f8402aec508eb1fa56fa5d693472d5c71307262d5041e52a023c9a778a4119",
+    "src/transport.ts": "d6a11c748f632a14b3295e3505328f2f8ed95d2f2caeb98d7ac86647bcbcaac3",
+    "src/wire.ts": "956edc13240cfdddb6668922070713e7e930acf0b066d80a74210c97e0c0df5a",
+    "test/rpc.test.ts": "cc8633a5b681c9984015a4fc4de7ea7e048eee6203192276b18352fa6568f51a",
+    "test/support.ts": "50ff630349703e77940f4fb94957acf9d9ee4684b05a9f5c007bcd426d510c33"
+  },
+  "packageLockSha256": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747",
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/solana",
+    "test"
+  ],
+  "exitCode": 0,
+  "pass": true,
+  "tests": 49,
+  "failed": 0,
+  "sha256": "92c96ec4726d732ae930c552de179535f7c138244efb341df52af5624f72be1f",
+  "log": "/home/claude/code/opensquadron-wt/SOL-01/packages/solana/proof/acceptance.log",
+  "durationMs": 1302
+}
