@@ -47,7 +47,7 @@ function steered(base: DataProvider): DataProvider {
 export function createLocalStack(): ReclaimStack {
   const world = localWorld();
   const rpc = new ClosingRpc(world.chain, world.multisig);
-  const decode: PayloadDecoder = (tx, tables, context) => world.chain.decode(tx, tables, context).actions;
+  const decode: PayloadDecoder = (tx) => world.chain.recorded(tx).actions;
   return {
     port: createReclaimPort({ rpc, decode }),
     provider: steered(world.provider),

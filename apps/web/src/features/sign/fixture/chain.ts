@@ -9,8 +9,8 @@
  */
 import { VersionedTransaction } from "@solana/web3.js";
 import type {
-  AccountInfo, Address, Blockhash, ProgramAccountFilter, ProposalView, ReadOptions, Rpc, Settlement, Sig,
-  SignatureStatus, SimulateOptions, SimulationResult, SquadronSnapshot, VerifiedRead,
+  AccountInfo, Address, Blockhash, DecodedAction, ProgramAccountFilter, ProposalView, ReadOptions, Rpc, Settlement, Sig,
+  RiskFlag, SignatureStatus, SimulateOptions, SimulationResult, SquadronSnapshot, VerifiedRead,
 } from "@opensquadron/contracts";
 import {
   encodeVaultMessage, ephemeralSignerPda, proposalPda, SQUADS_PROGRAM_ID, sha256Hex, squadsInstructionName, transactionPda, vaultPda,
@@ -175,14 +175,17 @@ export class LocalChain implements Rpc {
   }
 
   /** Decodes the payload a read returns: the projection recorded for exactly these bytes. */
-  readonly decode: PayloadDecoder = (tx: TransactionAccount) => {
+  readonly decode: PayloadDecoder = (tx: TransactionAccount) => this.recorded(tx);
+
+  /** The same projection, synchronously: for callers that decode without reads (Activity's reclaim). */
+  recorded(tx: TransactionAccount): { actions: DecodedAction[]; flags: RiskFlag[] } {
     const found = this.#decoded.get(sha256Hex(tx.payload));
     if (found && this.#scenario().changed) {
       return { actions: structuredClone(found.actions), flags: [...structuredClone(found.flags), { code: "AUTHORITY_CHANGE", severity: "danger", enforcement: "advisory", evidence: { account: tx.multisig } }] };
     }
     if (found) return { actions: structuredClone(found.actions), flags: structuredClone(found.flags) };
     return { actions: [], flags: [{ code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory", evidence: { reason: "The payload is not one this chain recorded" } }] };
-  };
+  }
 
   #account(address: Address): AccountInfo | null {
     const slot = this.#slot();
