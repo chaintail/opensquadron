@@ -63,7 +63,7 @@ written from the specs uses the spec name.
 | `layout.gutter`, `layout.gutterWide` | `.view` padding 16 px and 40 px | `layout.gutterPhone`, `layout.gutterDesktop` |
 | `layout.sideWidth` | rail column 252 px | `layout.sidebar` |
 | `layout.topbarHeight`, `layout.appbarHeight`, `layout.tabbarHeight` | 60 px, `--appbar` 56 px, `--tabbar` 64 px | `layout.topBar`, `layout.appBar`, `layout.tabBar` |
-| `layout.readingMax` | detail column 780 px | `layout.detailMax` |
+| `layout.readingMax` | sign sheet and reading column 520 px (the web kit sheet) | none; `layout.detailMax` stays 780 px |
 | `layout.stripEdge` | strip edge column 6 px | `stroke.stripEdge` |
 | `motion.sheetMs` | `viewin .32s` | `motion.enterMs` |
 | `motion.exitMs` | `.25s`, the tab bar leaving and the hold fill returning | `motion.holdReleaseMs` |
@@ -347,7 +347,7 @@ The screen specs name these by `layout.gutter`, `layout.gutterWide`, `layout.sid
 | `layout.tabBar` | 64 px | `--layout-tab-bar` |
 | `layout.tabbarHeight` | 64 px | `--layout-tabbar-height` |
 | `layout.detailMax` | 780 px | `--layout-detail-max` |
-| `layout.readingMax` | 780 px | `--layout-reading-max` |
+| `layout.readingMax` | 520 px | `--layout-reading-max` |
 | `layout.queueMin` | 360 px | `--layout-queue-min` |
 | `layout.queueMax` | 440 px | `--layout-queue-max` |
 | `layout.columnGap` | 24 px | `--layout-column-gap` |

@@ -218,7 +218,7 @@ public enum OSLayout {
     public static let tabBar: CGFloat = 64
     public static let tabbarHeight: CGFloat = 64
     public static let detailMax: CGFloat = 780
-    public static let readingMax: CGFloat = 780
+    public static let readingMax: CGFloat = 520
     public static let queueMin: CGFloat = 360
     public static let queueMax: CGFloat = 440
     public static let columnGap: CGFloat = 24

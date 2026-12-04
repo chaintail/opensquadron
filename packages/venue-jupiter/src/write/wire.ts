@@ -1,5 +1,6 @@
 import { PublicKey } from '@solana/web3.js';
 import type { Ix } from '@opensquadron/contracts';
+import { Buffer } from './bytes.ts';
 
 // Addresses/layouts measured in the F-07 snapshot, Jupiter deploy slot 465131236.
 export const PROGRAM = 'PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu';

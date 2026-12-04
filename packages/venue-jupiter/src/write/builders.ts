@@ -3,6 +3,7 @@ import { BuildEnvSchema, PerpPositionSchema, PerpQuoteSchema } from '@opensquadr
 import { custodyMetadata, positionState, verifiedAccounts } from './accounts.ts';
 import { decode } from './decode.ts';
 import { CUSTODIES, DECREASE, INCREASE, USDC, USDC_CUSTODY, atoms, bps, counter, decimal, positionAddress, requestIx, u64 } from './wire.ts';
+import { Buffer } from './bytes.ts';
 
 function env(e: BuildEnv): bigint {
   BuildEnvSchema.parse(e);

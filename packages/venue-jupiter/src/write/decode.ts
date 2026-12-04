@@ -1,5 +1,6 @@
 import type { DecodedAction, PerpsVenue } from '@opensquadron/contracts';
 import { CUSTODIES, Cursor, DECREASE, INCREASE, PROGRAM, USDC, USDC_CUSTODY, decimal, positionAddress, requestIx } from './wire.ts';
+import { Buffer } from './bytes.ts';
 
 export const decode: PerpsVenue['decode'] = ix => {
   try {

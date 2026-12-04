@@ -122,7 +122,6 @@ test("spec role names carry the same value as the older role they share an entry
     ["layout.topbarHeight", "layout.topBar"],
     ["layout.appbarHeight", "layout.appBar"],
     ["layout.tabbarHeight", "layout.tabBar"],
-    ["layout.readingMax", "layout.detailMax"],
     ["layout.stripEdge", "stroke.stripEdge"],
     ["motion.sheetMs", "motion.enterMs"],
     ["motion.exitMs", "motion.holdReleaseMs"],

@@ -1,6 +1,6 @@
 import type { Exact, PerpPosition, RiskReport, SquadronOverview, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
 import { abs, add, calculateExposure, calculateNav, compare, divide, multiply, sum } from "@opensquadron/risk";
-import { KEYLESS_ASSETS } from "@opensquadron/market";
+import { KEYLESS_ASSETS } from "@opensquadron/market/keyless";
 import { unavailable } from "./errors.ts";
 
 export interface PortfolioInput {

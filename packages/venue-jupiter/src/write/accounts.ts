@@ -1,5 +1,6 @@
 import type { AccountInfo, Ctx } from '@opensquadron/contracts';
 import { CUSTODY_DISC, POOL, POSITION_DISC, PROGRAM, REQUEST_DISC, Cursor, addressAt, positionAddress, requestAddress } from './wire.ts';
+import { Buffer } from './bytes.ts';
 
 export function accountBytes(account: AccountInfo, discriminator: Buffer, minimum: number): Buffer {
   const b = Buffer.from(account.dataB64, 'base64');

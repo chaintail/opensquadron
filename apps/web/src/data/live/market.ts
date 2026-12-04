@@ -2,8 +2,8 @@ import {
   CallLogEntrySchema, GlobalMetricsSchema, PoolLiquiditySchema, PricePointSchema, ReadingExactSchema,
 } from "@opensquadron/contracts";
 import type { Address, CallLogEntry, Exact, HistoryRange, MarketData, Reading } from "@opensquadron/contracts";
-import { createKeylessMarket } from "@opensquadron/market";
-import type { KeylessOptions } from "@opensquadron/market";
+import { createKeylessMarket } from "@opensquadron/market/keyless";
+import type { KeylessOptions } from "@opensquadron/market/keyless";
 import { unavailable } from "./errors.ts";
 
 export interface LiveMarketOptions {
