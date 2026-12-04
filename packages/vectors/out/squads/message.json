@@ -1,0 +1,999 @@
+{
+  "format": "vectors-v1",
+  "generatedBy": "@sqds/multisig@2.1.4",
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "cases": [
+    {
+      "name": "transfer_no_lookup",
+      "input": {
+        "vault": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "instructions": [
+          {
+            "programId": "11111111111111111111111111111111",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "020000000100000000002000"
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSignerBumps": []
+      },
+      "expected": {
+        "compactHex": "010101031b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7000000000000000000000000000000000000000000000000000000000000000001020200010c0002000000010000000000200000",
+        "storedBorshHex": "010101030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7000000000000000000000000000000000000000000000000000000000000000001000000020200000000010c00000002000000010000000000200000000000",
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 1,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+            "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+            "11111111111111111111111111111111"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 2,
+              "accountIndexes": [
+                0,
+                1
+              ],
+              "data": [
+                2,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                32,
+                0
+              ]
+            }
+          ],
+          "addressTableLookups": []
+        },
+        "resolvedInstructions": [
+          {
+            "programId": "11111111111111111111111111111111",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "020000000100000000002000"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one_lookup_program_loaded",
+      "input": {
+        "vault": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "instructions": [
+          {
+            "programId": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203"
+          }
+        ],
+        "lookupTables": [
+          {
+            "key": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+            "addresses": [
+              "JDfGbQSVKLfMoQactE9icsZh5YdWS4BkvuLbwjZmxvSe",
+              "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+              "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+              "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+              "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq"
+            ],
+            "authority": null,
+            "deactivationSlot": "18446744073709551615",
+            "lastExtendedSlot": 0,
+            "lastExtendedSlotStartIndex": 0
+          }
+        ],
+        "ephemeralSignerBumps": []
+      },
+      "expected": {
+        "compactHex": "010100011b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143010304000104020401000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030177f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb020401020302",
+        "storedBorshHex": "010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430100000003040000000001040204010000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030100000077f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb020000000401020000000302",
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 3,
+              "accountIndexes": [
+                0,
+                1,
+                4,
+                2
+              ],
+              "data": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114,
+                115,
+                116,
+                117,
+                118,
+                119,
+                120,
+                121,
+                122,
+                123,
+                124,
+                125,
+                126,
+                127,
+                128,
+                129,
+                130,
+                131,
+                132,
+                133,
+                134,
+                135,
+                136,
+                137,
+                138,
+                139,
+                140,
+                141,
+                142,
+                143,
+                144,
+                145,
+                146,
+                147,
+                148,
+                149,
+                150,
+                151,
+                152,
+                153,
+                154,
+                155,
+                156,
+                157,
+                158,
+                159,
+                160,
+                161,
+                162,
+                163,
+                164,
+                165,
+                166,
+                167,
+                168,
+                169,
+                170,
+                171,
+                172,
+                173,
+                174,
+                175,
+                176,
+                177,
+                178,
+                179,
+                180,
+                181,
+                182,
+                183,
+                184,
+                185,
+                186,
+                187,
+                188,
+                189,
+                190,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                197,
+                198,
+                199,
+                200,
+                201,
+                202,
+                203,
+                204,
+                205,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216,
+                217,
+                218,
+                219,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                226,
+                227,
+                228,
+                229,
+                230,
+                231,
+                232,
+                233,
+                234,
+                235,
+                236,
+                237,
+                238,
+                239,
+                240,
+                241,
+                242,
+                243,
+                244,
+                245,
+                246,
+                247,
+                248,
+                249,
+                250,
+                251,
+                252,
+                253,
+                254,
+                255,
+                0,
+                1,
+                2,
+                3
+              ]
+            }
+          ],
+          "addressTableLookups": [
+            {
+              "accountKey": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+              "writableIndexes": [
+                4,
+                1
+              ],
+              "readonlyIndexes": [
+                3,
+                2
+              ]
+            }
+          ]
+        },
+        "resolvedInstructions": [
+          {
+            "programId": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two_lookups_mixed",
+      "input": {
+        "vault": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "instructions": [
+          {
+            "programId": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203"
+          },
+          {
+            "programId": "5YPr4UByfpGNNZNuyHsqqbe3uGa7b7MMSbZa4xciVHGE",
+            "accounts": [
+              {
+                "pubkey": "2SSNPRb3v1J26MsUvA8fQrqD4TECRVZpQqu1HMzq7Ttd",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "090807"
+          }
+        ],
+        "lookupTables": [
+          {
+            "key": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+            "addresses": [
+              "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+              "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+              "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU"
+            ],
+            "authority": null,
+            "deactivationSlot": "18446744073709551615",
+            "lastExtendedSlot": 0,
+            "lastExtendedSlotStartIndex": 0
+          },
+          {
+            "key": "3SGTRAGWb84MmQnCKMw4vy6hpLwJZP7kJSCmo5RfPF2w",
+            "addresses": [
+              "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+              "5YPr4UByfpGNNZNuyHsqqbe3uGa7b7MMSbZa4xciVHGE",
+              "2SSNPRb3v1J26MsUvA8fQrqD4TECRVZpQqu1HMzq7Ttd"
+            ],
+            "authority": null,
+            "deactivationSlot": "18446744073709551615",
+            "lastExtendedSlot": 0,
+            "lastExtendedSlotStartIndex": 0
+          }
+        ],
+        "ephemeralSignerBumps": []
+      },
+      "expected": {
+        "compactHex": "010100011b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143020404000105020401000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0001020306010303000908070277f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb010102000224305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b1380200020101",
+        "storedBorshHex": "010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430200000004040000000001050204010000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203060100000003030000000908070200000077f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb010000000102000000000224305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b1380200000000020100000001",
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 4,
+              "accountIndexes": [
+                0,
+                1,
+                5,
+                2
+              ],
+              "data": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114,
+                115,
+                116,
+                117,
+                118,
+                119,
+                120,
+                121,
+                122,
+                123,
+                124,
+                125,
+                126,
+                127,
+                128,
+                129,
+                130,
+                131,
+                132,
+                133,
+                134,
+                135,
+                136,
+                137,
+                138,
+                139,
+                140,
+                141,
+                142,
+                143,
+                144,
+                145,
+                146,
+                147,
+                148,
+                149,
+                150,
+                151,
+                152,
+                153,
+                154,
+                155,
+                156,
+                157,
+                158,
+                159,
+                160,
+                161,
+                162,
+                163,
+                164,
+                165,
+                166,
+                167,
+                168,
+                169,
+                170,
+                171,
+                172,
+                173,
+                174,
+                175,
+                176,
+                177,
+                178,
+                179,
+                180,
+                181,
+                182,
+                183,
+                184,
+                185,
+                186,
+                187,
+                188,
+                189,
+                190,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                197,
+                198,
+                199,
+                200,
+                201,
+                202,
+                203,
+                204,
+                205,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216,
+                217,
+                218,
+                219,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                226,
+                227,
+                228,
+                229,
+                230,
+                231,
+                232,
+                233,
+                234,
+                235,
+                236,
+                237,
+                238,
+                239,
+                240,
+                241,
+                242,
+                243,
+                244,
+                245,
+                246,
+                247,
+                248,
+                249,
+                250,
+                251,
+                252,
+                253,
+                254,
+                255,
+                0,
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "programIdIndex": 6,
+              "accountIndexes": [
+                3
+              ],
+              "data": [
+                9,
+                8,
+                7
+              ]
+            }
+          ],
+          "addressTableLookups": [
+            {
+              "accountKey": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+              "writableIndexes": [
+                1
+              ],
+              "readonlyIndexes": [
+                0,
+                2
+              ]
+            },
+            {
+              "accountKey": "3SGTRAGWb84MmQnCKMw4vy6hpLwJZP7kJSCmo5RfPF2w",
+              "writableIndexes": [
+                0,
+                2
+              ],
+              "readonlyIndexes": [
+                1
+              ]
+            }
+          ]
+        },
+        "resolvedInstructions": [
+          {
+            "programId": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203"
+          },
+          {
+            "programId": "5YPr4UByfpGNNZNuyHsqqbe3uGa7b7MMSbZa4xciVHGE",
+            "accounts": [
+              {
+                "pubkey": "2SSNPRb3v1J26MsUvA8fQrqD4TECRVZpQqu1HMzq7Ttd",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "090807"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ephemeral_signer",
+      "input": {
+        "vault": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "instructions": [
+          {
+            "programId": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "E6cLCcRX6P1JhVJePk9uqkckrukWUzG3W5ip1r1xZ4gB",
+                "isSigner": true,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "010203"
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSignerBumps": [
+          252
+        ]
+      },
+      "expected": {
+        "compactHex": "020200031b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c297c873f931bc6d52776b678ab0c7f4dbb7f88563cbd26adf7b8429e90866fc0554d828c1e3678e009a226096734babff064edc8d5806a936939efdd92e02360102020001030001020300",
+        "storedBorshHex": "020200030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c297c873f931bc6d52776b678ab0c7f4dbb7f88563cbd26adf7b8429e90866fc0554d828c1e3678e009a226096734babff064edc8d5806a936939efdd92e023601000000020200000000010300000001020300000000",
+        "message": {
+          "numSigners": 2,
+          "numWritableSigners": 2,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+            "E6cLCcRX6P1JhVJePk9uqkckrukWUzG3W5ip1r1xZ4gB",
+            "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 2,
+              "accountIndexes": [
+                0,
+                1
+              ],
+              "data": [
+                1,
+                2,
+                3
+              ]
+            }
+          ],
+          "addressTableLookups": []
+        },
+        "resolvedInstructions": [
+          {
+            "programId": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+            "accounts": [
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "E6cLCcRX6P1JhVJePk9uqkckrukWUzG3W5ip1r1xZ4gB",
+                "isSigner": true,
+                "isWritable": true
+              }
+            ],
+            "dataHex": "010203"
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty_message",
+      "input": {
+        "vault": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "instructions": [],
+        "lookupTables": [],
+        "ephemeralSignerBumps": []
+      },
+      "expected": {
+        "compactHex": "010100011b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430000",
+        "storedBorshHex": "010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430000000000000000",
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE"
+          ],
+          "instructions": [],
+          "addressTableLookups": []
+        },
+        "resolvedInstructions": []
+      }
+    }
+  ]
+}

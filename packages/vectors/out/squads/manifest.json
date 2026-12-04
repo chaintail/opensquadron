@@ -1,0 +1,48 @@
+{
+  "format": "vectors-v1",
+  "generatedBy": "@sqds/multisig@2.1.4",
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "oracle": {
+    "packageVersion": "2.1.4",
+    "esmEntrySha256": "706c49b7872688d740c9b0b6b46df73d61a61bc6ab1631e3073f2ae383df95b3",
+    "cjsEntrySha256": "26d64e506ed1825afef4af31c2e17b9ef8ae016e279098077c98550540cbf163",
+    "bufferAndCancelV2": [
+      "createTransactionBufferCreateInstruction",
+      "createTransactionBufferExtendInstruction",
+      "createTransactionBufferCloseInstruction",
+      "createVaultTransactionCreateFromBufferInstruction",
+      "createProposalCancelV2Instruction"
+    ],
+    "vendored": false
+  },
+  "network": "offline",
+  "encodings": {
+    "publicKeys": "base58",
+    "bytes": "hex fields or integer arrays",
+    "u64": "decimal strings",
+    "i64": "decimal strings",
+    "unsignedSignatures": "64 zero bytes per required signer"
+  },
+  "files": {
+    "pda.json": {
+      "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5",
+      "cases": 21
+    },
+    "accounts.json": {
+      "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c",
+      "cases": 30
+    },
+    "ix.json": {
+      "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d",
+      "cases": 53
+    },
+    "message.json": {
+      "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
+      "cases": 5
+    },
+    "tx.json": {
+      "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0",
+      "cases": 6
+    }
+  }
+}
