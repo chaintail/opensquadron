@@ -7,7 +7,7 @@
  * CoinMarketCap endpoint the adapter uses is called once, so the call list has a row, a time, a
  * status and a latency for each.
  *
- *   node apps/web/src/features/market/e2e/local-server.ts --port 4191
+ *   node apps/web/src/features/market/e2e/testsupport/local-server.ts --port 4191
  */
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -16,7 +16,7 @@ import type { CallLogEntry } from "@opensquadron/contracts";
 
 const SOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const FIXTURES = new URL("../../../../../../packages/market/src/cmc/fixtures/", import.meta.url);
+const FIXTURES = new URL("../../../../../../../packages/market/src/cmc/fixtures/", import.meta.url);
 const read = (name: string): string => readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
 const BODIES: Record<string, string> = {
   "/v1/cryptocurrency/map": "map",

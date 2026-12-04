@@ -34,7 +34,7 @@ npx playwright test -c apps/web/src/features/market/e2e/playwright.spec.config.t
 SHOTS_DIR=/tmp/claude-1000/opensquadron-shots/WEB-17 npx playwright test -c apps/web/src/features/market/e2e/playwright.spec.config.ts shots.spec.ts
 ```
 
-`e2e/market.spec.ts` runs on the local data set at 1280 and 390 px, numeric targets included. `e2e/server.spec.ts` reads the call list over the wire from `e2e/local-server.ts`: the real CoinMarketCap adapter and call log of `@opensquadron/market` behind a `/v1/market/calls` route that answers as the server's does (its `lastCalls`, mirrored because web code cannot import server code), with the provider's answers replayed from saved responses. It needs no key and calls no provider. The drawer lists each endpoint the adapter called with its call time, status and latency.
+`e2e/market.spec.ts` runs on the local data set at 1280 and 390 px, numeric targets included. `e2e/server.spec.ts` reads the call list over the wire from `e2e/testsupport/local-server.ts`: the real CoinMarketCap adapter and call log of `@opensquadron/market` behind a `/v1/market/calls` route that answers as the server's does (its `lastCalls`, mirrored because web code cannot import server code), with the provider's answers replayed from saved responses. It needs no key and calls no provider. The drawer lists each endpoint the adapter called with its call time, status and latency.
 
 Left: the same drawer against a deployed server with a live CoinMarketCap key (`CMC_API_KEY`), which belongs to WEB-26 and the `cmc-proof` script.
 

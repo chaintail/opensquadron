@@ -4,7 +4,7 @@
  *   npx playwright test -c apps/web/src/features/market/e2e/playwright.spec.config.ts
  *
  * The development server starts itself on port 4190 and serves the local data set. The spec named
- * server.spec.ts also starts the local market server (e2e/local-server.ts) on port 4191 and
+ * server.spec.ts also starts the local market server (e2e/testsupport/local-server.ts) on port 4191 and
  * reads the call list from it over the wire. Chrome is $CHROME_PATH, else /usr/bin/google-chrome
  * when it exists, else the browser Playwright installed.
  */
@@ -46,7 +46,7 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: "node apps/web/src/features/market/e2e/local-server.ts --port 4191",
+      command: "node apps/web/src/features/market/e2e/testsupport/local-server.ts --port 4191",
       cwd: root,
       url: "http://127.0.0.1:4191/v1/market/calls",
       reuseExistingServer: true,
