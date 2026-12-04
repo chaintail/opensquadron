@@ -1,0 +1,1475 @@
+{
+  "format": "opensquadron-sim-v1",
+  "task": "G-SIM",
+  "network": "mainnet-beta",
+  "status": "PASS",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "keyedPlanRpcStatus": {
+    "tested": false,
+    "reason": "No provider RPC API key is configured in this environment; run tools/gates/sim-rpc/keyed-check.mjs with PLAN_RPC_URL or HELIUS_RPC_URL once available."
+  },
+  "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "r1": {
+    "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+    "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "usdcTokenAccount": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS"
+  },
+  "caps": {
+    "sol": "10000000",
+    "usdc": "0",
+    "maxPriorityFeeLamports": "20000",
+    "configuredPriorityFeeLamports": "3000"
+  },
+  "spent": {
+    "sol": "48000",
+    "usdc": "0"
+  },
+  "plan": {
+    "enableTimeLockIndex": "10",
+    "lockedProposalIndex": "11",
+    "restoreTimeLockIndex": "12",
+    "restoreVaultIndex": "13",
+    "restoreConfigIndex": "14"
+  },
+  "steps": {
+    "enable-timelock": {
+      "signature": "2QRVPzch2pv1TmUhrnSHYmij4fyJUa7A9J2N4rudYkmbAZAbBZrJRYUXxn5KRsTWTtJKuHydvFMUK5Azdwm3QH1A",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "enable-timelock",
+      "slot": 477513468,
+      "blockTime": 1796417277,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 65684,
+      "accountCount": 7,
+      "transactionBytes": 481,
+      "rigBefore": {
+        "rigLamports": "330369540",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513463,
+          477513462
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "330361540",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513481,
+          477513480
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "8000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "0",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-enable-timelock.json",
+        "sha256": "0297aeb615799f47ac2e3b229349c639282e85c391deeeafff5f16a4bfb51e8e"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-enable-timelock.json",
+        "sha256": "93c864321f078303f27350968100b115c41ca5e0d69b036f265885b9fe247f65"
+      }
+    },
+    "prepare-locked": {
+      "signature": "32c6VMgnwNUYD7AxLxQRutSZHKmYwmRRP6j9RJJU43x3fywxdAcz4TF6caXCDZyCZVD3xZfb4eF7H7rCL41HRmfx",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "prepare-locked",
+      "slot": 477513493,
+      "blockTime": 1796417282,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 54007,
+      "accountCount": 7,
+      "transactionBytes": 532,
+      "rigBefore": {
+        "rigLamports": "330361540",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513482,
+          477513481
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "327087100",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513521,
+          477513521
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "3274440",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "8000",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "4500000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-prepare-locked.json",
+        "sha256": "25b7bac66b55f021d1526822c27aa20eb20f2d314342907cc0a7422ef9a69c73"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-prepare-locked.json",
+        "sha256": "72ce59511cf1d95320a0fadd9803cd34b48159f9110cea1e3ea9b9a698732768"
+      }
+    },
+    "cancel-and-close-locked": {
+      "signature": "3qWfYEb3d7iwyTkWP72et1akjumpUxW6UcPGHbJrz9qqsxfRwiVPEfipW4S2vpFQ3413v4rtzQfbWgm8wTuvJhVV",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "cancel-and-close-locked",
+      "slot": 477513734,
+      "blockTime": 1796417333,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 23483,
+      "accountCount": 7,
+      "transactionBytes": 380,
+      "rigBefore": {
+        "rigLamports": "324881100",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513728,
+          477513727
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "328139540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513747,
+          477513747
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-3258440",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "3282440",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-cancel-and-close-locked.json",
+        "sha256": "4f69345c2d299f7b01b8cddbd454c48846ddfa25b168a9bb0a32b8796eeb5a19"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-cancel-and-close-locked.json",
+        "sha256": "7070f90467c1b4280b1d8338814e83f1034fe535c8f751541f37559b735afa04"
+      }
+    },
+    "restore-timelock-prepare": {
+      "signature": "4LzV2Ggtu18FmmURY8qbWK5qe6DzMQRkvL9mZCf9Anjm5PpU3ogdVzpEPRUwzdeK9hNeg7NMGvULetxaa49YvGBi",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "restore-timelock-prepare",
+      "slot": 477513754,
+      "blockTime": 1796417337,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 38966,
+      "accountCount": 7,
+      "transactionBytes": 414,
+      "rigBefore": {
+        "rigLamports": "328139540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513748,
+          477513747
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "325530580",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513765,
+          477513765
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "2608960",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "24000",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "4000000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-restore-timelock-prepare.json",
+        "sha256": "0e0ca526f2b8d10f807e68113084b7a6c9ccaa1c34f78aaee38533c80693f8f9"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-restore-timelock-prepare.json",
+        "sha256": "9787512b5c82a8d7f5e0c7c9351b37bf5cc30c996bcf1e6e55bd403a04890caa"
+      }
+    },
+    "restore-timelock-execute": {
+      "signature": "5FyBGDV3a9f1DGpXEoK4Gdjtbnuagnxy4WjpbcMatP7YL4fiWdFEPL149DYg1XTrPT2Dmt1YDNax388Zog3xCbEY",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "restore-timelock-execute",
+      "slot": 477513984,
+      "blockTime": 1796417387,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 27352,
+      "accountCount": 7,
+      "transactionBytes": 381,
+      "rigBefore": {
+        "rigLamports": "325530580",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513978,
+          477513978
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "328123540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513998,
+          477513997
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-2592960",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "2632960",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-restore-timelock-execute.json",
+        "sha256": "146e505a8efbeb0f0fe83cecad6e8ff07ede7363f7f7dd0b68397eb292567183"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-restore-timelock-execute.json",
+        "sha256": "19e42226d8fdd0fc000cd7beea16d073cfe0cecc628c8c748dfb9b1bffee9dd9"
+      }
+    },
+    "restore-rent-collector": {
+      "signature": "4mfW2292Tvg6gTMH1bLJpTTjiuEfwyjjsxCxai4E5v154TQSfFGR4aBZzYBPWiXwYU697JT3aUZAXVNvmEgKaPcZ",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "restore-rent-collector",
+      "slot": 477514004,
+      "blockTime": 1796417391,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 143678,
+      "accountCount": 10,
+      "transactionBytes": 790,
+      "rigBefore": {
+        "rigLamports": "328123540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513999,
+          477513999
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "328115540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477514017,
+          477514016
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "8000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "40000",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-restore-rent-collector.json",
+        "sha256": "e55f976c5ad3f3c028a991372e985a1078ce82cc49d113df46f5bb1ed2f44994"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-restore-rent-collector.json",
+        "sha256": "319986072434a0f07e91b13a5015424441372c0898ecf8716a67769120489c39"
+      }
+    }
+  },
+  "transactions": [
+    {
+      "signature": "2QRVPzch2pv1TmUhrnSHYmij4fyJUa7A9J2N4rudYkmbAZAbBZrJRYUXxn5KRsTWTtJKuHydvFMUK5Azdwm3QH1A",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "enable-timelock",
+      "slot": 477513468,
+      "blockTime": 1796417277,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 65684,
+      "accountCount": 7,
+      "transactionBytes": 481,
+      "rigBefore": {
+        "rigLamports": "330369540",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513463,
+          477513462
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "330361540",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513481,
+          477513480
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "8000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "0",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-enable-timelock.json",
+        "sha256": "0297aeb615799f47ac2e3b229349c639282e85c391deeeafff5f16a4bfb51e8e"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-enable-timelock.json",
+        "sha256": "93c864321f078303f27350968100b115c41ca5e0d69b036f265885b9fe247f65"
+      }
+    },
+    {
+      "signature": "32c6VMgnwNUYD7AxLxQRutSZHKmYwmRRP6j9RJJU43x3fywxdAcz4TF6caXCDZyCZVD3xZfb4eF7H7rCL41HRmfx",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "prepare-locked",
+      "slot": 477513493,
+      "blockTime": 1796417282,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 54007,
+      "accountCount": 7,
+      "transactionBytes": 532,
+      "rigBefore": {
+        "rigLamports": "330361540",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513482,
+          477513481
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "327087100",
+        "rigUsdcRaw": "24979997",
+        "vaultLamports": "4089400",
+        "vaultUsdcRaw": "0",
+        "slots": [
+          477513521,
+          477513521
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "3274440",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "8000",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "4500000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-prepare-locked.json",
+        "sha256": "25b7bac66b55f021d1526822c27aa20eb20f2d314342907cc0a7422ef9a69c73"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-prepare-locked.json",
+        "sha256": "72ce59511cf1d95320a0fadd9803cd34b48159f9110cea1e3ea9b9a698732768"
+      }
+    },
+    {
+      "signature": "3qWfYEb3d7iwyTkWP72et1akjumpUxW6UcPGHbJrz9qqsxfRwiVPEfipW4S2vpFQ3413v4rtzQfbWgm8wTuvJhVV",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "cancel-and-close-locked",
+      "slot": 477513734,
+      "blockTime": 1796417333,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 23483,
+      "accountCount": 7,
+      "transactionBytes": 380,
+      "rigBefore": {
+        "rigLamports": "324881100",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513728,
+          477513727
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "328139540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513747,
+          477513747
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-3258440",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "3282440",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-cancel-and-close-locked.json",
+        "sha256": "4f69345c2d299f7b01b8cddbd454c48846ddfa25b168a9bb0a32b8796eeb5a19"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-cancel-and-close-locked.json",
+        "sha256": "7070f90467c1b4280b1d8338814e83f1034fe535c8f751541f37559b735afa04"
+      }
+    },
+    {
+      "signature": "4LzV2Ggtu18FmmURY8qbWK5qe6DzMQRkvL9mZCf9Anjm5PpU3ogdVzpEPRUwzdeK9hNeg7NMGvULetxaa49YvGBi",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "restore-timelock-prepare",
+      "slot": 477513754,
+      "blockTime": 1796417337,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 38966,
+      "accountCount": 7,
+      "transactionBytes": 414,
+      "rigBefore": {
+        "rigLamports": "328139540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513748,
+          477513747
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "325530580",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513765,
+          477513765
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "2608960",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "24000",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "4000000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-restore-timelock-prepare.json",
+        "sha256": "0e0ca526f2b8d10f807e68113084b7a6c9ccaa1c34f78aaee38533c80693f8f9"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-restore-timelock-prepare.json",
+        "sha256": "9787512b5c82a8d7f5e0c7c9351b37bf5cc30c996bcf1e6e55bd403a04890caa"
+      }
+    },
+    {
+      "signature": "5FyBGDV3a9f1DGpXEoK4Gdjtbnuagnxy4WjpbcMatP7YL4fiWdFEPL149DYg1XTrPT2Dmt1YDNax388Zog3xCbEY",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "restore-timelock-execute",
+      "slot": 477513984,
+      "blockTime": 1796417387,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 27352,
+      "accountCount": 7,
+      "transactionBytes": 381,
+      "rigBefore": {
+        "rigLamports": "325530580",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513978,
+          477513978
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "328123540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513998,
+          477513997
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "-2592960",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "2632960",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-restore-timelock-execute.json",
+        "sha256": "146e505a8efbeb0f0fe83cecad6e8ff07ede7363f7f7dd0b68397eb292567183"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-restore-timelock-execute.json",
+        "sha256": "19e42226d8fdd0fc000cd7beea16d073cfe0cecc628c8c748dfb9b1bffee9dd9"
+      }
+    },
+    {
+      "signature": "4mfW2292Tvg6gTMH1bLJpTTjiuEfwyjjsxCxai4E5v154TQSfFGR4aBZzYBPWiXwYU697JT3aUZAXVNvmEgKaPcZ",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "restore-rent-collector",
+      "slot": 477514004,
+      "blockTime": 1796417391,
+      "feeLamports": "8000",
+      "priorityFeeLamports": "3000",
+      "unitsConsumed": 143678,
+      "accountCount": 10,
+      "transactionBytes": 790,
+      "rigBefore": {
+        "rigLamports": "328123540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477513999,
+          477513999
+        ]
+      },
+      "rigAfter": {
+        "rigLamports": "328115540",
+        "rigUsdcRaw": "22979997",
+        "vaultLamports": "6289400",
+        "vaultUsdcRaw": "2000000",
+        "slots": [
+          477514017,
+          477514016
+        ]
+      },
+      "attributedRigDebit": {
+        "lamports": "8000",
+        "usdcRaw": "0"
+      },
+      "attributedVaultDeltaLamports": "0",
+      "capBefore": {
+        "spent": {
+          "sol": "40000",
+          "usdc": "0"
+        },
+        "next": {
+          "sol": "25000",
+          "usdc": "0"
+        }
+      },
+      "simulation": {
+        "path": "tools/gates/sim-rpc/receipts/simulation-restore-rent-collector.json",
+        "sha256": "e55f976c5ad3f3c028a991372e985a1078ce82cc49d113df46f5bb1ed2f44994"
+      },
+      "transaction": {
+        "path": "tools/gates/sim-rpc/receipts/tx-restore-rent-collector.json",
+        "sha256": "319986072434a0f07e91b13a5015424441372c0898ecf8716a67769120489c39"
+      }
+    }
+  ],
+  "cases": {
+    "a": {
+      "description": "Inner SOL transfer simulated as the R1 vault PDA at top level with sigVerify:false and replaceRecentBlockhash:true",
+      "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "recipient": "7cbZDyuB88JvT3oT6iPbifXf7eRvzQhiw76VHzDa8hfR",
+      "amountLamports": "1000000",
+      "envelopeBytes": 353,
+      "requiredSigners": [
+        "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+      ],
+      "pass": true,
+      "endpoints": {
+        "https://api.mainnet-beta.solana.com": {
+          "endpoint": "https://api.mainnet-beta.solana.com",
+          "err": null,
+          "unitsConsumed": 300,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program 11111111111111111111111111111111 invoke [1]",
+            "Program 11111111111111111111111111111111 success"
+          ],
+          "baselineSlot": 477513451,
+          "simSlot": 477513451,
+          "postBaselineSlot": 477513452,
+          "simSlotNotBehindBaseline": true,
+          "baselineStable": true,
+          "diff": {
+            "expectedLamports": "1000000",
+            "vaultBefore": "4089400",
+            "vaultAfter": "3089400",
+            "vaultDelta": "-1000000",
+            "destBefore": "0",
+            "destAfter": "1000000",
+            "destDelta": "1000000",
+            "exactMatch": true
+          },
+          "decodeCheck": {
+            "scope": "innerAsVault",
+            "verdict": "confirmed",
+            "reason": null,
+            "error": null,
+            "unitsConsumed": 300,
+            "diffs": [
+              {
+                "account": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "4089400",
+                "after": "3089400"
+              },
+              {
+                "account": "7cbZDyuB88JvT3oT6iPbifXf7eRvzQhiw76VHzDa8hfR",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "0",
+                "after": "1000000"
+              }
+            ],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-a-api-mainnet-beta-solana-com.json",
+            "sha256": "11bfb17aafce5e69defcf6f074c47a5937fe55faa6d9fcf306f396787f5d3b1e"
+          }
+        },
+        "https://solana-rpc.publicnode.com": {
+          "endpoint": "https://solana-rpc.publicnode.com",
+          "err": null,
+          "unitsConsumed": 300,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program 11111111111111111111111111111111 invoke [1]",
+            "Program 11111111111111111111111111111111 success"
+          ],
+          "baselineSlot": 477513454,
+          "simSlot": 477513454,
+          "postBaselineSlot": 477513454,
+          "simSlotNotBehindBaseline": true,
+          "baselineStable": true,
+          "diff": {
+            "expectedLamports": "1000000",
+            "vaultBefore": "4089400",
+            "vaultAfter": "3089400",
+            "vaultDelta": "-1000000",
+            "destBefore": "0",
+            "destAfter": "1000000",
+            "destDelta": "1000000",
+            "exactMatch": true
+          },
+          "decodeCheck": {
+            "scope": "innerAsVault",
+            "verdict": "confirmed",
+            "reason": null,
+            "error": null,
+            "unitsConsumed": 300,
+            "diffs": [
+              {
+                "account": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "4089400",
+                "after": "3089400"
+              },
+              {
+                "account": "7cbZDyuB88JvT3oT6iPbifXf7eRvzQhiw76VHzDa8hfR",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "0",
+                "after": "1000000"
+              }
+            ],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-a-solana-rpc-publicnode-com.json",
+            "sha256": "8cfca167fd8d799e2a7bcef076765ec134ba52938111f6e553c605ca907ff51c"
+          }
+        }
+      }
+    },
+    "b": {
+      "description": "Message whose invoked program ID sits in a frozen mainnet ALT, simulated through the hoisting envelope (plus raw unhoisted control)",
+      "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "lookupTable": "8YdCE6tJAAjwr5jYUQVUKwTMWCKiptTE1u2MRVmt3o7D",
+      "programIdInAlt": "11111111111111111111111111111111",
+      "programIndexInAlt": 5,
+      "destIndexInAlt": 64,
+      "recipient": "71LDDUQfwuxpGs1BE1CNqQpHF9NdW5NgYrTYLMvNZvBx",
+      "amountLamports": "1000000",
+      "hoistedStaticProgramIndex": 3,
+      "hoistedLookupTableCount": 1,
+      "hoistedBytes": 356,
+      "rawUnhoistedBytes": 285,
+      "pass": true,
+      "endpoints": {
+        "https://api.mainnet-beta.solana.com": {
+          "endpoint": "https://api.mainnet-beta.solana.com",
+          "err": null,
+          "unitsConsumed": 300,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program 11111111111111111111111111111111 invoke [1]",
+            "Program 11111111111111111111111111111111 success"
+          ],
+          "baselineSlot": 477513457,
+          "simSlot": 477513458,
+          "postBaselineSlot": 477513458,
+          "simSlotNotBehindBaseline": true,
+          "baselineStable": true,
+          "diff": {
+            "expectedLamports": "1000000",
+            "vaultBefore": "4089400",
+            "vaultAfter": "3089400",
+            "vaultDelta": "-1000000",
+            "destBefore": "0",
+            "destAfter": "1000000",
+            "destDelta": "1000000",
+            "exactMatch": true
+          },
+          "decodeCheck": {
+            "scope": "innerAsVault",
+            "verdict": "confirmed",
+            "reason": null,
+            "error": null,
+            "unitsConsumed": 300,
+            "diffs": [
+              {
+                "account": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "4089400",
+                "after": "3089400"
+              },
+              {
+                "account": "71LDDUQfwuxpGs1BE1CNqQpHF9NdW5NgYrTYLMvNZvBx",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "0",
+                "after": "1000000"
+              }
+            ],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-b-hoisted-api-mainnet-beta-solana-com.json",
+            "sha256": "17a91f64d37550333ae8e38fb7c79b7e474892087232405f4480fa3a7b93f4c0"
+          },
+          "controlUnhoisted": {
+            "rejected": true,
+            "rpcError": {
+              "code": -32602,
+              "message": "invalid transaction: Transaction failed to sanitize accounts offsets correctly"
+            },
+            "simErr": null,
+            "receipt": {
+              "path": "tools/gates/sim-rpc/receipts/sim-b-raw-unhoisted-api-mainnet-beta-solana-com.json",
+              "sha256": "0667d1a1220e71f622132d8ab56aed8f2a123870a0e09030eb7351b0a22f5a74"
+            }
+          }
+        },
+        "https://solana-rpc.publicnode.com": {
+          "endpoint": "https://solana-rpc.publicnode.com",
+          "err": null,
+          "unitsConsumed": 300,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program 11111111111111111111111111111111 invoke [1]",
+            "Program 11111111111111111111111111111111 success"
+          ],
+          "baselineSlot": 477513460,
+          "simSlot": 477513460,
+          "postBaselineSlot": 477513460,
+          "simSlotNotBehindBaseline": true,
+          "baselineStable": true,
+          "diff": {
+            "expectedLamports": "1000000",
+            "vaultBefore": "4089400",
+            "vaultAfter": "3089400",
+            "vaultDelta": "-1000000",
+            "destBefore": "0",
+            "destAfter": "1000000",
+            "destDelta": "1000000",
+            "exactMatch": true
+          },
+          "decodeCheck": {
+            "scope": "innerAsVault",
+            "verdict": "confirmed",
+            "reason": null,
+            "error": null,
+            "unitsConsumed": 300,
+            "diffs": [
+              {
+                "account": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "4089400",
+                "after": "3089400"
+              },
+              {
+                "account": "71LDDUQfwuxpGs1BE1CNqQpHF9NdW5NgYrTYLMvNZvBx",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "0",
+                "after": "1000000"
+              }
+            ],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-b-hoisted-solana-rpc-publicnode-com.json",
+            "sha256": "f9ba50e0be81c5953e7555e390365ebcecfb94edc946a4f948dab629b8ad14bf"
+          },
+          "controlUnhoisted": {
+            "rejected": true,
+            "rpcError": {
+              "code": -32602,
+              "message": "invalid transaction: Transaction failed to sanitize accounts offsets correctly"
+            },
+            "simErr": null,
+            "receipt": {
+              "path": "tools/gates/sim-rpc/receipts/sim-b-raw-unhoisted-solana-rpc-publicnode-com.json",
+              "sha256": "0667d1a1220e71f622132d8ab56aed8f2a123870a0e09030eb7351b0a22f5a74"
+            }
+          }
+        }
+      }
+    },
+    "c": {
+      "description": "Real Squads vault_transaction_execute of an approved R1 proposal simulated before and after its time lock",
+      "proposal": {
+        "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+        "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "recipient": "F7B8LppNLzpfxztcA7N9gsJ4q46VJwrPqgf5NWRy1MGP",
+        "amountLamports": "1000000",
+        "transactionIndex": "11",
+        "transactionPda": "Dr52vaSAjnLv6V1KsHG2kQaykZuAgHAoyKeNj7Uj5J73",
+        "proposalPda": "7iguCx19vfh6dCcs4MR1MHJaKCRkZgyk53y4Lsu63qLJ",
+        "status": "Approved",
+        "approvedTimestamp": 1796417282,
+        "timeLockSeconds": 45,
+        "unlockTimestamp": 1796417327,
+        "verifiedReadSlots": [
+          477513522,
+          477513521
+        ]
+      },
+      "executeTransactionBytes": 418,
+      "beforeTimeLock": {
+        "https://api.mainnet-beta.solana.com": {
+          "endpoint": "https://api.mainnet-beta.solana.com",
+          "chainSlot": 477513522,
+          "chainBlockTime": 1796417288,
+          "secondsRemaining": 39,
+          "err": {
+            "InstructionError": [
+              1,
+              {
+                "Custom": 6021
+              }
+            ]
+          },
+          "unitsConsumed": 15940,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+            "Program log: Instruction: VaultTransactionExecute",
+            "Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/vault_transaction_execute.rs:70. Error Code: TimeLockNotReleased. Error Number: 6021. Error Message: Proposal time lock has not been released.",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 15790 of 199850 compute units",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x1785"
+          ],
+          "simSlot": 477513524,
+          "timeLockCheck": {
+            "matched": true,
+            "customCode": 6021,
+            "squadsAnchorLog": true,
+            "squadsFailedCode": true,
+            "decodeReason": "locked"
+          },
+          "decodeCheck": {
+            "scope": "execute",
+            "verdict": "unconfirmed",
+            "reason": "locked",
+            "error": "{\"InstructionError\":[1,{\"Custom\":6021}]}",
+            "unitsConsumed": 15940,
+            "diffs": [],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-c-before-api-mainnet-beta-solana-com.json",
+            "sha256": "82823b5d7f35bf25b8435ba436aba70388a9f69f561857de7d475e02bd62297b"
+          }
+        },
+        "https://solana-rpc.publicnode.com": {
+          "endpoint": "https://solana-rpc.publicnode.com",
+          "chainSlot": 477513525,
+          "chainBlockTime": 1796417289,
+          "secondsRemaining": 38,
+          "err": {
+            "InstructionError": [
+              1,
+              {
+                "Custom": 6021
+              }
+            ]
+          },
+          "unitsConsumed": 15940,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+            "Program log: Instruction: VaultTransactionExecute",
+            "Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/vault_transaction_execute.rs:70. Error Code: TimeLockNotReleased. Error Number: 6021. Error Message: Proposal time lock has not been released.",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 15790 of 199850 compute units",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x1785"
+          ],
+          "simSlot": 477513525,
+          "timeLockCheck": {
+            "matched": true,
+            "customCode": 6021,
+            "squadsAnchorLog": true,
+            "squadsFailedCode": true,
+            "decodeReason": "locked"
+          },
+          "decodeCheck": {
+            "scope": "execute",
+            "verdict": "unconfirmed",
+            "reason": "locked",
+            "error": "{\"InstructionError\":[1,{\"Custom\":6021}]}",
+            "unitsConsumed": 15940,
+            "diffs": [],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-c-before-solana-rpc-publicnode-com.json",
+            "sha256": "0deb1e0174e22c1784415b2581938f864092023f7c3303f0e069b969d2d5b79b"
+          }
+        }
+      },
+      "afterTimeLock": {
+        "https://api.mainnet-beta.solana.com": {
+          "endpoint": "https://api.mainnet-beta.solana.com",
+          "chainSlot": 477513721,
+          "chainBlockTime": 1796417331,
+          "secondsSinceUnlock": 4,
+          "err": null,
+          "unitsConsumed": 20312,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+            "Program log: Instruction: VaultTransactionExecute",
+            "Program 11111111111111111111111111111111 invoke [2]",
+            "Program 11111111111111111111111111111111 success",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 20162 of 199850 compute units",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+          ],
+          "baselineSlot": 477513722,
+          "simSlot": 477513722,
+          "postBaselineSlot": 477513723,
+          "simSlotNotBehindBaseline": true,
+          "baselineStable": true,
+          "diff": {
+            "expectedLamports": "1000000",
+            "vaultBefore": "6289400",
+            "vaultAfter": "5289400",
+            "vaultDelta": "-1000000",
+            "destBefore": "0",
+            "destAfter": "1000000",
+            "destDelta": "1000000",
+            "exactMatch": true
+          },
+          "decodeCheck": {
+            "scope": "execute",
+            "verdict": "confirmed",
+            "reason": null,
+            "error": null,
+            "unitsConsumed": 20312,
+            "diffs": [
+              {
+                "account": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "6289400",
+                "after": "5289400"
+              },
+              {
+                "account": "F7B8LppNLzpfxztcA7N9gsJ4q46VJwrPqgf5NWRy1MGP",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "0",
+                "after": "1000000"
+              }
+            ],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-c-after-api-mainnet-beta-solana-com.json",
+            "sha256": "9237cef16f84a7388b7e00e64d85d19042f65a663e22948ef6124f897fb21ab2"
+          }
+        },
+        "https://solana-rpc.publicnode.com": {
+          "endpoint": "https://solana-rpc.publicnode.com",
+          "chainSlot": 477513724,
+          "chainBlockTime": 1796417331,
+          "secondsSinceUnlock": 4,
+          "err": null,
+          "unitsConsumed": 20312,
+          "logs": [
+            "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+            "Program ComputeBudget111111111111111111111111111111 success",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+            "Program log: Instruction: VaultTransactionExecute",
+            "Program 11111111111111111111111111111111 invoke [2]",
+            "Program 11111111111111111111111111111111 success",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 20162 of 199850 compute units",
+            "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+          ],
+          "baselineSlot": 477513724,
+          "simSlot": 477513725,
+          "postBaselineSlot": 477513725,
+          "simSlotNotBehindBaseline": true,
+          "baselineStable": true,
+          "diff": {
+            "expectedLamports": "1000000",
+            "vaultBefore": "6289400",
+            "vaultAfter": "5289400",
+            "vaultDelta": "-1000000",
+            "destBefore": "0",
+            "destAfter": "1000000",
+            "destDelta": "1000000",
+            "exactMatch": true
+          },
+          "decodeCheck": {
+            "scope": "execute",
+            "verdict": "confirmed",
+            "reason": null,
+            "error": null,
+            "unitsConsumed": 20312,
+            "diffs": [
+              {
+                "account": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "6289400",
+                "after": "5289400"
+              },
+              {
+                "account": "F7B8LppNLzpfxztcA7N9gsJ4q46VJwrPqgf5NWRy1MGP",
+                "asset": {
+                  "mint": "SOL",
+                  "symbol": "SOL",
+                  "decimals": 9
+                },
+                "before": "0",
+                "after": "1000000"
+              }
+            ],
+            "attempts": 1
+          },
+          "receipt": {
+            "path": "tools/gates/sim-rpc/receipts/sim-c-after-solana-rpc-publicnode-com.json",
+            "sha256": "8249a08fcee5014ac3685ff4807829698d1dceaf83e370993830cefc1b4d9268"
+          }
+        }
+      },
+      "pass": true
+    }
+  },
+  "startedAt": "2026-12-04T20:47:09.268Z",
+  "preflight": {
+    "instrument": "Two independent finalized public RPCs, exact account bytes",
+    "endpoints": [
+      "https://api.mainnet-beta.solana.com",
+      "https://solana-rpc.publicnode.com"
+    ],
+    "r1": {
+      "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+      "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "threshold": 1,
+      "timeLock": 0,
+      "transactionIndex": "9",
+      "staleTransactionIndex": "0",
+      "rentCollector": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "configAuthority": "11111111111111111111111111111111",
+      "members": [
+        [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+          7
+        ]
+      ],
+      "dataSha256": "51691d29c83458972db797c837c4f35188f931aa71e6cf94488349e78d8763b2",
+      "slots": [
+        477513448,
+        477513445
+      ]
+    },
+    "balances": {
+      "rigLamports": "330369540",
+      "rigUsdcRaw": "24979997",
+      "vaultLamports": "4089400",
+      "vaultUsdcRaw": "0",
+      "slots": [
+        477513448,
+        477513447
+      ]
+    },
+    "frozenAlt": {
+      "address": "8YdCE6tJAAjwr5jYUQVUKwTMWCKiptTE1u2MRVmt3o7D",
+      "authority": null,
+      "deactivationSlot": "18446744073709551615",
+      "addressCount": 72,
+      "systemProgramIndex": 5,
+      "destinationIndex": 64,
+      "destinationAddress": "71LDDUQfwuxpGs1BE1CNqQpHF9NdW5NgYrTYLMvNZvBx",
+      "dataSha256": "c923471bab2235602893b79a30e0b0fa6c99f8efd3d4883013f4b8b079686a2e",
+      "slots": [
+        477513449,
+        477513448
+      ]
+    },
+    "rents": {
+      "0": "650240",
+      "119": "1254760",
+      "166": "1493520"
+    },
+    "exactRestoreConfigRent": "2748280",
+    "canAtomicRestoreRentCollector": true,
+    "receipt": {
+      "path": "tools/gates/sim-rpc/receipts/preflight.json",
+      "sha256": "73c0d72fb3c9325bdcba7b7377d3ad3ccaabc01870e644185bfb2b6152f2c8cb"
+    }
+  },
+  "initialBalances": {
+    "rigLamports": "330369540",
+    "rigUsdcRaw": "24979997",
+    "vaultLamports": "4089400",
+    "vaultUsdcRaw": "0",
+    "slots": [
+      477513448,
+      477513447
+    ]
+  },
+  "lastPreflightAt": "2026-12-04T20:47:14.311Z",
+  "finalR1": {
+    "threshold": 1,
+    "timeLock": 0,
+    "transactionIndex": "14",
+    "staleTransactionIndex": "12",
+    "rentCollector": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "configAuthority": "11111111111111111111111111111111",
+    "members": [
+      [
+        "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        7
+      ]
+    ],
+    "dataSha256": "7a920a8aab33e2e8ff81eacb2e588029e9992466898e469f5f07c6a5482d8dcd",
+    "slots": [
+      477514018,
+      477514017
+    ]
+  },
+  "finalBalances": {
+    "rigLamports": "328115540",
+    "rigUsdcRaw": "22979997",
+    "vaultLamports": "6289400",
+    "vaultUsdcRaw": "2000000",
+    "slots": [
+      477514018,
+      477514017
+    ]
+  },
+  "closedAccounts": [
+    {
+      "transactionIndex": "10",
+      "transactionPda": "45feEc7Juq1cb4jiXAxRNrf4cAUccaXVnyF8kTmTbJsL",
+      "transactionClosed": true,
+      "proposalPda": "AWNcGymsrWNwgcQk6tTwAKcps2bxiwVpmtm3nzwGm241",
+      "proposalClosed": true
+    },
+    {
+      "transactionIndex": "11",
+      "transactionPda": "Dr52vaSAjnLv6V1KsHG2kQaykZuAgHAoyKeNj7Uj5J73",
+      "transactionClosed": true,
+      "proposalPda": "7iguCx19vfh6dCcs4MR1MHJaKCRkZgyk53y4Lsu63qLJ",
+      "proposalClosed": true
+    },
+    {
+      "transactionIndex": "12",
+      "transactionPda": "2z8VAnHzFWtRoiGgMseCsqpcEBbiaRkhmsCKtuJ3ZhiN",
+      "transactionClosed": true,
+      "proposalPda": "BpDSm8YtTTYcxxtKxGWVTgNcsNF1fKyEQ8sPNQccqjGB",
+      "proposalClosed": true
+    },
+    {
+      "transactionIndex": "13",
+      "transactionPda": "HNstd2NvVXfNdY317fXizRcpCNnP12E6baTxa6EfeCHL",
+      "transactionClosed": true,
+      "proposalPda": "2NsEhLeMGVDWA1FSksnmM28pNTCexmUwo6PZLcYfTLs1",
+      "proposalClosed": true
+    },
+    {
+      "transactionIndex": "14",
+      "transactionPda": "5cf5SvNgThwZy1T9ngxC162TXxBnJErjvnUgMgC8UYP4",
+      "transactionClosed": true,
+      "proposalPda": "683dzywVGx1uDePSUYczfKHnKn7qgGejfKXq8JKVBiug",
+      "proposalClosed": true
+    }
+  ],
+  "remainingAccounts": [
+    {
+      "address": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+      "role": "R1 multisig (restored)",
+      "lamports": "1488440",
+      "dataBytes": 165,
+      "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"
+    },
+    {
+      "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "role": "R1 vault",
+      "lamports": "6289400",
+      "dataBytes": 0,
+      "owner": "11111111111111111111111111111111"
+    },
+    {
+      "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+      "role": "R1 vault USDC ATA",
+      "lamports": "1488440",
+      "dataBytes": 165,
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "usdcRaw": "2000000"
+    },
+    {
+      "address": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "role": "rig key",
+      "lamports": "328115540",
+      "dataBytes": 0,
+      "owner": "11111111111111111111111111111111"
+    },
+    {
+      "address": "FLf1ed7FatGCmhUJfi9w7m4pEkKiWYfKHaKEhcZq41Ad",
+      "role": "rig USDC ATA",
+      "lamports": "1488440",
+      "dataBytes": 165,
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "usdcRaw": "22979997"
+    }
+  ],
+  "finishedAt": "2026-12-04T20:49:54.915Z",
+  "stateReceipt": {
+    "path": "tools/gates/sim-rpc/state.json",
+    "sha256": "e1cb5dcd01dd34710eecf164cac469975133b2aa4e320149174c3b2c743f9d63"
+  },
+  "netVaultDeltaLamports": "0",
+  "acceptance": {
+    "caseAAllPublicEndpoints": true,
+    "caseBAllPublicEndpoints": true,
+    "caseCBeforeTimeLockAllPublicEndpoints": true,
+    "caseCAfterTimeLockAllPublicEndpoints": true,
+    "r1Restored": true,
+    "allCreatedAccountsClosed": true,
+    "zeroNetVaultDelta": true,
+    "withinSpendingCap": true
+  },
+  "openItems": {
+    "pendingTransaction": null,
+    "keyedPlanRpcPending": true,
+    "unclosedAccounts": []
+  }
+}

@@ -1,0 +1,375 @@
+/**
+ * S12 changes on the offline data set, at 1280 x 800 and 390 x 844. The first block holds the numeric
+ * targets of the design intent in ../README.md. The rest walk each change, the remove-member checks
+ * and the create flow, and decode what the screen sent.
+ *
+ *   npx playwright test -c apps/web/src/features/members-change/tests/playwright.config.ts
+ */
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { PublicKey, TransactionMessage, VersionedTransaction, ComputeBudgetProgram } from "@solana/web3.js";
+import * as squads from "@sqds/multisig";
+import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
+import type { ConfigAction } from "@opensquadron/contracts";
+import { walletInit } from "../../send/check/fakeWallet.ts";
+import { AGENT, CONTROLLER, DIRECTOR, NEW_KEY, TREASURER } from "./constants.ts";
+
+const PAGE = "/src/features/members-change/tests/harness.html";
+const nbsp = (s: string) => s.replace(/ /g, " ");
+const APP_BAR = 56;
+
+async function open(page: Page, o: { case?: string; wallet?: string | null } = {}) {
+  const wallet = o.wallet === undefined ? CONTROLLER : o.wallet;
+  if (wallet) await page.addInitScript(walletInit, { address: wallet });
+  await page.goto(`${PAGE}?case=${o.case ?? "default"}`);
+  await page.getByTestId("wc").waitFor();
+  if (wallet) {
+    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+    await page.getByRole("dialog").getByText("Connected").waitFor();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(page.getByTestId("wc")).toHaveAttribute("data-state", "ready");
+  }
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+/** The device has read the squadron and its limits from both endpoints: the create buttons are no longer held by a stop. */
+async function deviceReady(page: Page) {
+  await expect(page.getByTestId("wc-stop")).toHaveCount(0);
+}
+
+async function box(l: Locator) {
+  const b = await l.boundingBox();
+  if (!b) throw new Error("element has no box");
+  return b;
+}
+
+async function headerBottom(page: Page): Promise<number> {
+  return page.evaluate(() => document.querySelector("header")?.getBoundingClientRect().bottom ?? 0);
+}
+
+async function hold(page: Page, testId: string) {
+  const b = await box(page.getByTestId(testId));
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+}
+
+const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+
+test.describe("numeric targets", () => {
+  test("the kinds start in the top quarter, every control is 48 px or more, the create button is 52 px", async ({ page }) => {
+    await open(page, { case: "rich" });
+    await deviceReady(page);
+    const vh = page.viewportSize()!.height;
+    const offset = isDesktop(page) ? 0 : (await headerBottom(page)) - APP_BAR;
+    const first = await box(page.getByTestId("wc-kind-add"));
+    expect((first.y - offset) / vh, "kind picker top edge").toBeLessThanOrEqual(0.26);
+    for (const k of ["add", "remove", "threshold", "timelock", "rent"]) expect((await box(page.getByTestId(`wc-kind-${k}`))).height, k).toBeGreaterThanOrEqual(48);
+    await page.getByTestId("wc-kind-remove").click();
+    for (const key of [CONTROLLER, TREASURER, DIRECTOR, AGENT]) expect((await box(page.getByTestId(`wc-remove-${key}`))).height, key).toBeGreaterThanOrEqual(64);
+    await page.getByTestId(`wc-remove-${TREASURER}`).click();
+    expect((await box(page.getByTestId("wc-create"))).height).toBe(52);
+  });
+
+  test("two columns of 58% and 42% on desktop, one column on the phone, never a sideways scroll", async ({ page }) => {
+    await open(page, { case: "rich" });
+    const form = await box(page.locator(".wc-form"));
+    const side = await box(page.locator(".wc-side"));
+    if (isDesktop(page)) {
+      const share = form.width / (form.width + side.width);
+      expect(Math.abs(share - 0.58)).toBeLessThanOrEqual(0.03);
+      expect(Math.abs(form.y - side.y)).toBeLessThanOrEqual(2);
+    } else {
+      expect(side.y).toBeGreaterThan(form.y + form.height - 1);
+      expect(Math.abs(form.width - side.width)).toBeLessThanOrEqual(1);
+    }
+    await page.getByTestId("wc-kind-remove").click();
+    await page.getByTestId(`wc-remove-${TREASURER}`).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test("before and after sit just under the action title, in the words of the wording table", async ({ page }) => {
+    await open(page, { case: "rich" });
+    await page.getByTestId("wc-kind-timelock").click();
+    await page.getByTestId("wc-timelock-3600").click();
+    const title = await box(page.getByTestId("wc-action-0-title"));
+    const before = await box(page.getByTestId("wc-action-0-before"));
+    expect(before.y - (title.y + title.height)).toBeGreaterThanOrEqual(4);
+    expect(before.y - (title.y + title.height)).toBeLessThanOrEqual(12);
+    await expect(page.getByTestId("wc-action-0-before")).toHaveText("10 minutes");
+    await expect(page.getByTestId("wc-action-0-after")).toHaveText("1 hour");
+  });
+});
+
+test.describe("each change shows its before and after", () => {
+  test("add a member: a bad key says so, a good key reads 4 members then 5", async ({ page }) => {
+    await open(page);
+    await expect(page.getByTestId("wc-diff-empty")).toHaveText("Fill in the change to see it here.");
+    await page.getByTestId("wc-add-key").fill("7xKXtg2CW87d97");
+    await expect(page.getByText("That is not a Solana address.")).toBeVisible();
+    await page.getByTestId("wc-add-key").fill(CONTROLLER);
+    await expect(page.getByText("That key is already a member.")).toBeVisible();
+    await page.getByTestId("wc-add-key").fill(NEW_KEY);
+    await page.getByTestId("wc-add-execute").click();
+    await expect(page.getByTestId("wc-action-0-before")).toHaveText("4 members");
+    await expect(page.getByTestId("wc-action-0-after")).toContainText("5 members");
+    await expect(page.getByTestId("wc-action-0-after")).toContainText("Initiate and Vote");
+    for (const p of ["propose", "vote", "execute"]) await page.getByTestId(`wc-add-${p}`).click();
+    // Vote and Execute were on, Propose too: after three taps Propose and Vote are off, Execute is back on.
+    await expect(page.getByTestId("wc-add-propose")).toHaveAttribute("data-on", "false");
+    await expect(page.getByTestId("wc-add-execute")).toHaveAttribute("data-on", "true");
+  });
+
+  test("threshold: the stepper stays between 1 and the voters", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("wc-kind-threshold").click();
+    await expect(page.getByTestId("wc-threshold-value")).toHaveText(nbsp("2 of 3"));
+    await expect(page.getByText("That is the threshold now.")).toHaveCount(0);
+    await page.getByTestId("wc-threshold-more").click();
+    await expect(page.getByTestId("wc-threshold-value")).toHaveText(nbsp("3 of 3"));
+    await expect(page.getByTestId("wc-threshold-more")).toBeDisabled();
+    await expect(page.getByTestId("wc-action-0-before")).toHaveText("2 approvals of 3 voters");
+    await expect(page.getByTestId("wc-action-0-after")).toHaveText("3 approvals of 3 voters");
+    await page.getByTestId("wc-threshold-less").click();
+    await expect(page.getByText("That is the threshold now.")).toBeVisible();
+    await expect(page.getByTestId("wc-create")).toBeDisabled();
+  });
+
+  test("time lock and rent collector", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("wc-kind-timelock").click();
+    await page.getByTestId("wc-timelock-input").fill("0");
+    await expect(page.getByTestId("wc-timelock-zero")).toBeVisible();
+    await expect(page.getByTestId("wc-action-0-after")).toHaveText("no wait");
+    await page.getByTestId("wc-timelock-input").fill("600");
+    await expect(page.getByText("That is the time lock now.")).toBeVisible();
+    await page.getByTestId("wc-kind-rent").click();
+    await page.getByTestId("wc-rent-none").click();
+    await expect(page.getByTestId("wc-action-0-after")).toContainText("none");
+    await page.getByTestId("wc-rent-other").click();
+    await page.getByTestId("wc-rent-key").fill(NEW_KEY);
+    await expect(page.getByTestId("wc-action-0-after")).toContainText("7xKX");
+    await expect(page.getByTestId("wc-stale")).toHaveCount(0);
+  });
+
+  test("a change to members or the time lock says every open proposal goes stale, with the count", async ({ page }) => {
+    await open(page, { case: "rich" });
+    await page.getByTestId("wc-kind-timelock").click();
+    await page.getByTestId("wc-timelock-60").click();
+    await expect(page.getByTestId("wc-stale")).toHaveText("Every open proposal goes stale when this runs. Open now: 3.");
+  });
+});
+
+test.describe("removing a member", () => {
+  test("lists the spending limits that name the key and the approved proposals that stay", async ({ page }) => {
+    await open(page, { case: "rich" });
+    await page.getByTestId("wc-kind-remove").click();
+    await expect(page.getByTestId("wc-checks")).toHaveCount(0);
+    await page.getByTestId(`wc-remove-${TREASURER}`).click();
+
+    // the limits naming the Treasurer: the USDC limit and the weekly SOL limit; the Director's own daily limit is not listed
+    await expect(page.getByTestId("wc-limits-count")).toHaveText("2");
+    // (the chain lists limits by address, so the order is not asserted)
+    await expect(page.getByTestId("wc-limits").locator("li")).toHaveCount(2);
+    await expect(page.getByTestId("wc-limits")).toContainText("per month");
+    await expect(page.getByTestId("wc-limits")).toContainText("per week");
+    await expect(page.getByTestId("wc-limits")).toContainText("Treasurer, Director");
+    await expect(page.getByTestId("wc-limits")).not.toContainText("per day");
+    await expect(page.getByTestId("wc-limits-note")).toHaveText("Removed in the same proposal.");
+
+    // the approved proposals: #5 waits (approved by two others), #6 carries the Treasurer's approval and comes first
+    await expect(page.getByTestId("wc-approved-count")).toHaveText("2");
+    const rows = page.getByTestId("wc-approved").locator("li");
+    await expect(rows.nth(0)).toHaveAttribute("data-testid", "wc-approved-6");
+    await expect(rows.nth(1)).toHaveAttribute("data-testid", "wc-approved-5");
+    await expect(page.getByTestId("wc-approved-6-by")).toHaveText("Approved by this key");
+    await expect(page.getByTestId("wc-approved-5-by")).toHaveCount(0);
+    await expect(page.getByTestId("wc-approved-note")).toHaveText("They stay approved. Removing a key cancels nothing.");
+
+    // the proposal carries three actions: the removal and one cleanup per limit, each with before and after
+    await expect(page.getByTestId("wc-action-0")).toHaveAttribute("data-op", "removeMember");
+    await expect(page.getByTestId("wc-action-1")).toHaveAttribute("data-op", "removeSpendingLimit");
+    await expect(page.getByTestId("wc-action-2")).toHaveAttribute("data-op", "removeSpendingLimit");
+    await expect(page.getByTestId("wc-action-3")).toHaveCount(0);
+    await expect(page.getByTestId("wc-action-0-after")).toContainText("2 spending limits still name this key");
+    await expect(page.getByTestId("wc-action-0-before")).toContainText("Treasurer has all permissions");
+    await expect(page.getByTestId("wc-stale")).toContainText("Open now: 3.");
+  });
+
+  test("a key no limit names says so", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("wc-kind-remove").click();
+    await page.getByTestId(`wc-remove-${DIRECTOR}`).click();
+    await expect(page.getByTestId("wc-limits-count")).toHaveText("0");
+    await expect(page.getByTestId("wc-limits-none")).toHaveText("No spending limit names this key.");
+    await expect(page.getByTestId("wc-approved-5")).toBeVisible();
+    await expect(page.getByTestId("wc-approved-5-by")).toHaveText("Approved by this key");
+    await expect(page.getByTestId("wc-action-1")).toHaveCount(0);
+    await expect(page.getByTestId("wc-create")).toBeEnabled();
+  });
+
+  test("a removal that leaves fewer voters than the threshold says the numbers and cannot be created", async ({ page }) => {
+    await open(page, { case: "tight" });
+    await page.getByTestId("wc-kind-remove").click();
+    await page.getByTestId(`wc-remove-${TREASURER}`).click();
+    await expect(page.getByText("Threshold 3 needs 3 voters. 2 would stay. Lower the threshold first.")).toBeVisible();
+    await expect(page.getByTestId("wc-create")).toBeDisabled();
+    await expect(page.getByTestId("wc-diff-empty")).toBeVisible();
+    // the agent holds no vote: removing it is allowed
+    await page.getByTestId(`wc-remove-${AGENT}`).click();
+    await expect(page.getByTestId("wc-action-0")).toHaveAttribute("data-op", "removeMember");
+  });
+});
+
+test.describe("creating", () => {
+  test("remove a member: hold, toast, and the proposal carries the removal and every cleanup, nothing else", async ({ page }) => {
+    await open(page, { case: "rich" });
+    await page.getByTestId("wc-kind-remove").click();
+    await page.getByTestId(`wc-remove-${TREASURER}`).click();
+    await deviceReady(page);
+    await page.getByTestId("wc-create").click();
+    await expect(page.getByTestId("wc-sign")).toContainText("3 changes");
+    await expect(page.getByTestId("wc-sign-action-0")).toContainText("Treasurer has all permissions");
+    await expect(page.getByTestId("wc-sign-action-2")).toBeVisible();
+    await expect(page.getByTestId("wc-hold")).toHaveAccessibleName("Hold to create");
+    // A tap is not a signature: nothing is sent until the hold completes.
+    await page.getByTestId("wc-hold").click().catch(() => undefined);
+    expect(await sentCount(page)).toBe(0);
+    await hold(page, "wc-hold");
+    await expect(page.getByTestId("wc-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/proposals\/1$/);
+    expect(await page.evaluate(() => (window as unknown as { __walletSigned?: number }).__walletSigned)).toBe(1);
+
+    const sent = await created(page);
+    // The expected list is built here, from the entered key and the limits the chain holds, not from the screen.
+    const naming = sent.limits.filter((l) => l.members.includes(TREASURER)).map((l) => l.address).sort();
+    expect(naming.length).toBe(2);
+    const expected: ConfigAction[] = [{ op: "removeMember", oldMember: TREASURER }, ...naming.map((spendingLimit): ConfigAction => ({ op: "removeSpendingLimit", spendingLimit }))];
+    checkSent(sent, "config.create", expected, CONTROLLER);
+  });
+
+  test("add a member with create and approve", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("wc-add-key").fill(NEW_KEY);
+    await deviceReady(page);
+    await page.getByTestId("wc-create-approve").click();
+    await expect(page.getByTestId("wc-hold")).toHaveAccessibleName("Hold to create and approve");
+    await hold(page, "wc-hold");
+    await expect(page.getByTestId("wc-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
+    await page.mouse.up();
+    const sent = await created(page);
+    checkSent(sent, "config.createAndApprove", [{ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: true } }], CONTROLLER);
+  });
+
+  test("releasing the hold early sends nothing", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("wc-kind-timelock").click();
+    await page.getByTestId("wc-timelock-3600").click();
+    await deviceReady(page);
+    await page.getByTestId("wc-create").click();
+    await page.getByTestId("wc-hold").waitFor();
+    await hold(page, "wc-hold");
+    await page.waitForTimeout(400);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    expect(await sentCount(page)).toBe(0);
+    await expect(page.getByTestId("wc-hold")).toHaveAttribute("data-phase", "idle");
+  });
+});
+
+test.describe("stops and states", () => {
+  test("no wallet: nothing to create", async ({ page }) => {
+    await open(page, { wallet: null });
+    await expect(page.getByTestId("wc-stop")).toHaveText("Connect a wallet to create a proposal.");
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+  });
+
+  test("watching only offers no create", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("opensquadron.watch.v1", "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf"));
+    await open(page, { wallet: null });
+    await expect(page.getByTestId("wc-stop")).toContainText("Watching only.");
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+  });
+
+  test("a squadron with a config authority offers no create", async ({ page }) => {
+    await open(page, { case: "authority" });
+    await expect(page.getByTestId("wc-stop")).toHaveText("A config authority is set. Changes here need none.");
+  });
+
+  test("a key that cannot propose is told so", async ({ page }) => {
+    await open(page, { wallet: DIRECTOR });
+    await expect(page.getByTestId("wc-stop")).toHaveText("This key cannot propose in this squadron.");
+  });
+
+  test("loading keeps the form's place; an error offers a retry", async ({ page }) => {
+    await open(page, { case: "loading", wallet: null });
+    await expect(page.getByTestId("wc")).toHaveAttribute("data-state", "loading");
+    await expect(page.getByTestId("wc-diff")).toBeVisible();
+    await page.goto(`${PAGE}?case=error`);
+    await expect(page.getByTestId("wc-error")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("wc-error-retry")).toHaveText("Try again");
+  });
+});
+
+// ---- what was sent ----
+
+interface Sent {
+  txB64: string;
+  multisig: string;
+  limits: { address: string; members: string[] }[];
+}
+
+async function sentCount(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const chains = (window as unknown as { __opensquadronChange?: Map<string, { sent: string[] }> }).__opensquadronChange;
+    return chains ? [...chains.values()].reduce((n, c) => n + c.sent.length, 0) : 0;
+  });
+}
+
+async function created(page: Page): Promise<Sent> {
+  const raw = await page.evaluate(() => {
+    const chains = (window as unknown as { __opensquadronChange: Map<string, { sent: string[]; device: { multisig: string }; limits: Map<string, { dataB64: string }> }> }).__opensquadronChange;
+    const chain = [...chains.values()][0]!;
+    return { txB64: chain.sent[0]!, multisig: chain.device.multisig, limits: [...chain.limits].map(([address, info]) => ({ address, dataB64: info.dataB64 })) };
+  });
+  // The member lists are decoded here from the account bytes the chain holds, not read from the screen.
+  const limits = raw.limits.map((l) => ({
+    address: l.address,
+    members: squads.accounts.SpendingLimit.fromAccountInfo({ data: Buffer.from(l.dataB64, "base64") } as never)[0].members.map((k) => k.toBase58()),
+  }));
+  return { txB64: raw.txB64, multisig: raw.multisig, limits };
+}
+
+function sdkAction(a: ConfigAction): squads.types.ConfigAction {
+  switch (a.op) {
+    case "addMember":
+      return { __kind: "AddMember", newMember: { key: new PublicKey(a.newMember.key), permissions: { mask: Number(a.newMember.initiate) | (Number(a.newMember.vote) << 1) | (Number(a.newMember.execute) << 2) } } };
+    case "removeMember":
+      return { __kind: "RemoveMember", oldMember: new PublicKey(a.oldMember) };
+    case "removeSpendingLimit":
+      return { __kind: "RemoveSpendingLimit", spendingLimit: new PublicKey(a.spendingLimit) };
+    default:
+      throw new Error(`${a.op} is not part of these checks`);
+  }
+}
+
+/** The transaction the screen sent must pass `verifyPrepared` against a hash of the expected actions built here with the SDK. */
+function checkSent(sent: Sent, action: "config.create" | "config.createAndApprove", expected: ConfigAction[], creator: string) {
+  const ix = squads.instructions.configTransactionCreate({
+    multisigPda: new PublicKey(sent.multisig), transactionIndex: 1n, creator: new PublicKey(creator), rentPayer: new PublicKey(creator), actions: expected.map(sdkAction),
+  });
+  const data = Uint8Array.from(ix.data);
+  const hash = sha256Hex(data.subarray(8, data.length - 1));
+  const tx = VersionedTransaction.deserialize(Buffer.from(sent.txB64, "base64"));
+  const outer = TransactionMessage.decompile(tx.message).instructions;
+  const budget = outer.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 2);
+  const names = ["config_transaction_create", "proposal_create", ...(action === "config.createAndApprove" ? ["proposal_approve"] : [])];
+  const prepared = { txB64: sent.txB64, purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: creator, requiredSigners: [creator],
+    squadsInstructions: names, preludePrograms: [], computeUnitLimit: budget ? budget.data.readUInt32LE(1) : 0, lastValidBlockHeight: 1 };
+  const result = verifyPrepared(prepared, creator, { action, multisig: sent.multisig, vaultIndex: null, transactionIndex: "1", payloadHash: hash });
+  expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
+}

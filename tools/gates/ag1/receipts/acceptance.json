@@ -1,0 +1,30 @@
+{
+  "status": "PASS",
+  "instrument": "Finalized transactions and account state at both public RPCs plus pinned receipts",
+  "proof": {
+    "path": "proof/gates/ag1.json",
+    "sha256": "da4976161dee22ce87133bdbd3a4eb3d3bcbce65435e95930c7029a44955fa7b"
+  },
+  "receipts": 45,
+  "transactions": 11,
+  "spent": {
+    "sol": "4123520",
+    "usdc": "0"
+  },
+  "agentSpent": {
+    "sol": "0"
+  },
+  "remainingRentLamports": "4033520",
+  "totalFeesLamports": "90000",
+  "acceptance": {
+    "r2TestAgentInitiateOnly": true,
+    "initialCreateOnChain": true,
+    "fourUnauthorizedRefusalsOnChain": true,
+    "rpcForwardsFailingTxWithPreflightOff": true,
+    "raceLoserFailedOnSeeds": true,
+    "raceRetrySucceededWithRederivedAddresses": true,
+    "r2VaultSweptEmpty": true,
+    "testAgentFloatRestored": true,
+    "withinSpendingCap": true
+  }
+}

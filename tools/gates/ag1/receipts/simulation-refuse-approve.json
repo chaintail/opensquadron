@@ -1,0 +1,57 @@
+{
+  "context": {
+    "apiVersion": "4.4.2",
+    "slot": 477512653
+  },
+  "value": {
+    "accounts": [
+      null,
+      null
+    ],
+    "err": {
+      "InstructionError": [
+        2,
+        {
+          "Custom": 6004
+        }
+      ]
+    },
+    "fee": 7500,
+    "innerInstructions": null,
+    "loadedAccountsDataSize": 1471363,
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logs": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: ProposalApprove",
+      "Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/proposal_vote.rs:58. Error Code: Unauthorized. Error Number: 6004. Error Message: Attempted to perform an unauthorized action.",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 9826 of 99700 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x1774"
+    ],
+    "postBalances": [
+      6160260,
+      1981200,
+      1,
+      12171440,
+      1656080
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      6167760,
+      1981200,
+      1,
+      12171440,
+      1656080
+    ],
+    "preTokenBalances": [],
+    "replacementBlockhash": null,
+    "returnData": null,
+    "unitsConsumed": 10126
+  }
+}

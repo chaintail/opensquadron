@@ -1,0 +1,54 @@
+{
+  "gate": "G-M1",
+  "ranAt": "2026-12-04",
+  "budget": { "limit": 60, "requestsMade": 44, "creditsUsed": 31, "monthlyCredits": 15000, "note": "35 probe requests (proof/gates/m1.json), 1 key info after the checks, 3 market-cmc live check, 5 market cmc smoke. One key info call made before this task is not counted." },
+  "liveChecks": [
+    {
+      "script": "apps/server/src/routes/market-cmc/live-check.ts",
+      "requests": 3,
+      "result": "PASS composite SOL; PASS global; PASS calls (v1 global-metrics, v3 quotes, v3 fear-and-greed, all 200, 208 to 528 ms)"
+    },
+    {
+      "script": "apps/server/src/routes/intel/live-check.ts",
+      "requests": 0,
+      "result": "SKIP (needs INTEL_MULTISIG and INTEL_INDEX, a rehearsal proposal this task does not have)"
+    },
+    {
+      "script": "packages/market/src/cmc/smoke.ts --live",
+      "requests": 5,
+      "result": "FAIL cmc-live count=5, stopped after the info lookup for USDC found no Solana match; all 5 requests answered 200"
+    }
+  ],
+  "changeRequests": [
+    {
+      "owner": "packages/market/src/cmc/index.ts (MKT-02)",
+      "id": "CR-1",
+      "endpoint": "/v2/cryptocurrency/info",
+      "difference": "A token whose primary platform is not Solana (USDC, id 3408, primary platform Ethereum) carries its Solana contract only in contract_address[] as { contract_address, platform: { name: \"Solana\", coin: { id: \"5426\" } } }. The top-level platform object is the primary platform. The adapter reads only platform.id === \"5426\" with platform.token_address, so USDC is not resolved. Tokens whose primary platform is Solana (BONK id 23095, wrapped SOL id 16116) match the fixture shape: platform.id \"5426\", platform.token_address."
+    },
+    {
+      "owner": "packages/market/src/cmc/index.ts (MKT-02)",
+      "id": "CR-2",
+      "endpoint": "/v1/cryptocurrency/map",
+      "difference": "Real map rows carry platform.id as the network id as a number (Solana is 16, Ethereum 1, BNB Smart Chain 14), not the platform coin id 5426 as a string the fixture uses. Rows list only the primary platform address, so USDC on Solana is absent from the map."
+    },
+    {
+      "owner": "packages/market/src/cmc/index.ts (MKT-02)",
+      "id": "CR-3",
+      "endpoint": "/v4/dex/spot-pairs/latest",
+      "difference": "The request fails with HTTP 400 \"Please provide either a dex id or dex slug.\" when only network_slug and base_asset_contract_address are sent. Adding dex_slug (e.g. raydium,orca,meteora) returns 200 with 100 rows per page for 1 credit; the limit parameter did not reduce the row count."
+    },
+    {
+      "owner": "packages/market/src/cmc/index.ts (MKT-02)",
+      "id": "CR-4",
+      "endpoint": "/v4/dex/spot-pairs/latest and /v4/dex/pairs/quotes/latest",
+      "difference": "Row field network_slug is \"Solana\" (capitalised); the adapter requires \"solana\" and throws \"CMC pool network mismatch\". Replaying the recorded real responses through the adapter reproduces this. Other fields the adapter reads match: quote[].convert_id \"2781\", quote[].liquidity, quote[].volume_24h and quote[].last_updated, contract_address, dex_slug, base_asset_contract_address, quote_asset_contract_address. Pair quotes cost 1 credit per pair."
+    },
+    {
+      "owner": "apps/server/src/routes/market-cmc and packages/market/src/cmc (MKT-02, SRV)",
+      "id": "CR-5",
+      "endpoint": "/v4/dex/pairs/ohlcv/latest and /v1/dex/token-liquidity/query",
+      "difference": "Not served as called: pairs OHLCV answered HTTP 500 twice (network_slug with convert_id, then network_id 16); token-liquidity query answered HTTP 400 \"Parameter error\" with and without interval. The adapter calls neither, so no code change is needed; the README may not name them."
+    }
+  ]
+}

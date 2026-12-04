@@ -64,8 +64,8 @@ async function start(t: TestContext, deps: MarketRouterDeps) {
   };
 }
 
-const keyed = (calls: string[], o: { sourceAt?: number; fail?: boolean } = {}): MarketData =>
-  createCoinGecko({ plan: "demo", apiKey: SECRET, fetch: coingeckoFetch(calls, o), now: () => instant });
+const keyed = (calls: string[], o: { sourceAt?: number; fail?: boolean; now?: () => number; cacheTtlMs?: number } = {}): MarketData =>
+  createCoinGecko({ plan: "demo", apiKey: SECRET, fetch: coingeckoFetch(calls, o), now: o.now ?? (() => instant), ...(o.cacheTtlMs === undefined ? {} : { cacheTtlMs: o.cacheTtlMs }) });
 const keyless = (calls: string[], fail = false) =>
   createKeylessMarket({ jupiter: { fetch: jupiterFetch(calls, fail), now: () => instant } });
 
@@ -144,7 +144,7 @@ test("bad price requests are rejected before any provider is called", async (t) 
 test("pools and history return contract shapes and are reused within the cache window", async (t) => {
   const cg: string[] = [];
   let time = instant;
-  const get = await start(t, { coingecko: keyed(cg), keyless: keyless([]), now: () => time, cacheTtlMs: 30_000 });
+  const get = await start(t, { coingecko: keyed(cg, { now: () => time }), keyless: keyless([]), now: () => time, cacheTtlMs: 30_000 });
   const pools = await get(`/v1/market/pools?mint=${USDC}`);
   assert.equal(pools.status, 200);
   const rows = (pools.body as unknown[]).map((row) => PoolLiquiditySchema.parse(row));
@@ -182,12 +182,76 @@ test("pools and history reject bad input and say plainly when no key is configur
   assert.doesNotMatch(JSON.stringify(res.body), /CG-test/);
 });
 
+test("two identical price calls inside the CoinGecko cache window make one outbound request", async (t) => {
+  const cg: string[] = [];
+  let time = instant;
+  const get = await start(t, { coingecko: keyed(cg, { now: () => time }), keyless: keyless([]), now: () => time });
+  assert.equal((await get("/v1/market/prices?mints=SOL")).status, 200);
+  time += 5_000;
+  assert.equal((await get("/v1/market/prices?mints=SOL")).status, 200);
+  assert.equal(cg.filter((p) => p.endsWith("/simple/price")).length, 1);
+  time += 15_000;
+  assert.equal((await get("/v1/market/prices?mints=SOL")).status, 200);
+  assert.equal(cg.filter((p) => p.endsWith("/simple/price")).length, 2);
+});
+
 test("the router factory reads the plan from the environment and fails closed on a bad one", () => {
   const core = { config: { rpcUrl: "https://rpc.invalid", rpcTimeoutMs: 1000 } } as unknown as Parameters<typeof createRouter>[0];
   assert.equal(typeof createRouter(core, {}), "function");
   assert.equal(typeof createRouter(core, { COINGECKO_API_KEY: SECRET, COINGECKO_PLAN: "pro" }), "function");
+  assert.equal(typeof createRouter(core, { COINGECKO_API_KEY: SECRET, COINGECKO_PLAN: "demo" }), "function");
   assert.throws(() => createRouter(core, { COINGECKO_API_KEY: SECRET, COINGECKO_PLAN: "free" }), /COINGECKO_PLAN/);
   assert.equal(typeof createRouter(core, { COINGECKO_PLAN: "free" }), "function");
+});
+
+test("when COINGECKO_PLAN is unset and a key is present, /key on the paid host detects pro vs demo once per startup", async (t) => {
+  const { createRouter: createCmcRouter } = await import("../market-cmc/index.ts");
+  const { createRouter: createIntelRouter } = await import("../intel/index.ts");
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+
+  for (const mode of ["pro", "demo"] as const) {
+    const core = { config: { rpcUrl: "https://rpc.invalid", rpcTimeoutMs: 1000 } } as unknown as Parameters<typeof createRouter>[0];
+    const seen: { origin: string; pathname: string; header: string | null }[] = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (!url.hostname.endsWith("coingecko.com")) return realFetch(input, init);
+      const headers = new Headers(init?.headers);
+      seen.push({ origin: url.origin, pathname: url.pathname, header: headers.get("x-cg-pro-api-key") ? "pro" : headers.get("x-cg-demo-api-key") ? "demo" : null });
+      if (url.pathname === "/api/v3/key") {
+        assert.equal(url.origin, "https://pro-api.coingecko.com");
+        return mode === "pro"
+          ? json({ plan: "Other", rate_limit_request_per_minute: 500 }, 200)
+          : json({ status: { error_code: 10011, error_message: "Demo key on pro host" } }, 400);
+      }
+      if (url.pathname === "/api/v3/simple/price") {
+        assert.equal(url.origin, mode === "pro" ? "https://pro-api.coingecko.com" : "https://api.coingecko.com");
+        assert.equal(headers.get(`x-cg-${mode}-api-key`), SECRET);
+        return json({ solana: { usd: 150.25, last_updated_at: Math.floor(Date.now() / 1000) } }, 200);
+      }
+      return json({}, 404);
+    }) as Fetch;
+
+    const env = { COINGECKO_API_KEY: SECRET };
+    const marketRouter = createRouter(core, env);
+    // Mounting sibling routers on the same core reuses the single /key detection call.
+    createCmcRouter(core, env);
+    createIntelRouter(core, env);
+
+    const app = express();
+    app.use("/v1", marketRouter);
+    app.use(errorHandler);
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
+    const res = await realFetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/market/prices?mints=SOL`);
+    assert.equal(res.status, 200);
+    const body = await res.json() as Record<string, Reading<Exact>>;
+    assert.equal(body.SOL?.source, "coingecko");
+    assert.equal(seen.filter((c) => c.pathname === "/api/v3/key").length, 1);
+    assert.equal(seen.filter((c) => c.pathname === "/api/v3/simple/price").length, 1);
+    assert.equal(seen.find((c) => c.pathname === "/api/v3/simple/price")?.header, mode);
+  }
 });
 
 test("core discovers the folder and serves it under /v1 with no core edit", async (t) => {

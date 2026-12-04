@@ -1,0 +1,626 @@
+{
+ "format": "opensquadron-x1a-v1",
+ "gate": "G-X1a",
+ "status": "PASS",
+ "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+ "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+ "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+ "traderPda": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+ "spent": {
+  "lamports": "8381840",
+  "usdc": "0"
+ },
+ "steps": {
+  "register": {
+   "step": "register",
+   "signature": "2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM",
+   "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+   "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "expectedError": null,
+   "slot": 477502721,
+   "blockTime": 1796414958,
+   "feeLamports": "10000",
+   "unitsConsumed": 24529,
+   "cpiDepth": 2,
+   "accountCount": 11,
+   "signers": 2,
+   "rigDebit": {
+    "lamports": "8381840",
+    "usdc": "0"
+   },
+   "apiReturnedSignature": "2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM",
+   "transaction": {
+    "path": "tools/gates/x1a/receipts/tx-register.json",
+    "sha256": "1c5256481525b002773a390e26d04597f26ea41e3b7e570fa4c85f02f822f41d"
+   },
+   "simulation": {
+    "mode": "run",
+    "simulation": {
+     "path": "tools/gates/x1a/receipts/simulation-register-run.json",
+     "sha256": "8c4773118e581a4af550a670e5b697f7236b4fe5f8c2668bce7e8cec4ebf687e"
+    },
+    "endpoints": [
+     {
+      "err": null,
+      "unitsConsumed": 24529,
+      "rigLamportsAfter": 346627960,
+      "trader": {
+       "exists": true,
+       "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+       "lamports": "8371840",
+       "bytes": 1520,
+       "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+       "maxPositions": 32,
+       "traderPdaIndex": 0,
+       "traderSubaccountIndex": 0,
+       "state": {
+        "quoteLotCollateral": "0",
+        "flags": 62,
+        "globalPositionSequenceNumber": 0,
+        "makerFeeOverrideMultiplier": 0,
+        "takerFeeOverrideMultiplier": 0
+       },
+       "authorityIsVault": true,
+       "ownerIsEternal": true,
+       "dataSha256": "2375f96d4bc5a5a954559eb45bc5117326b9f66421a807f5f08ed1edc441d757"
+      },
+      "logsTail": [
+       "Program log: Capability toggle applied: RiskReducingTrade -> enabled",
+       "Program log: Capability toggle applied: RiskIncreasingTrade -> enabled",
+       "Program log: Capability toggle applied: DepositCollateral -> enabled",
+       "Program log: Capability toggle applied: WithdrawCollateral -> enabled",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 377694 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 376068 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11382 of 386853 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+      ]
+     },
+     {
+      "err": null,
+      "unitsConsumed": 24529,
+      "rigLamportsAfter": 346627960,
+      "trader": {
+       "exists": true,
+       "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+       "lamports": "8371840",
+       "bytes": 1520,
+       "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+       "maxPositions": 32,
+       "traderPdaIndex": 0,
+       "traderSubaccountIndex": 0,
+       "state": {
+        "quoteLotCollateral": "0",
+        "flags": 62,
+        "globalPositionSequenceNumber": 0,
+        "makerFeeOverrideMultiplier": 0,
+        "takerFeeOverrideMultiplier": 0
+       },
+       "authorityIsVault": true,
+       "ownerIsEternal": true,
+       "dataSha256": "93d0a4d6a529190bf9658db6b36b5d29b4a9c6345888874dc9e5ecfd507d4368"
+      },
+      "logsTail": [
+       "Program log: Capability toggle applied: RiskReducingTrade -> enabled",
+       "Program log: Capability toggle applied: RiskIncreasingTrade -> enabled",
+       "Program log: Capability toggle applied: DepositCollateral -> enabled",
+       "Program log: Capability toggle applied: WithdrawCollateral -> enabled",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 377694 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 376068 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11382 of 386853 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+      ]
+     }
+    ],
+    "simulatedRigDebit": "8381840",
+    "transactionBytes": 583,
+    "numSignatures": 2
+   },
+   "transactionBytes": 583
+  }
+ },
+ "transactions": [
+  {
+   "step": "register",
+   "signature": "2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM",
+   "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+   "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "expectedError": null,
+   "slot": 477502721,
+   "blockTime": 1796414958,
+   "feeLamports": "10000",
+   "unitsConsumed": 24529,
+   "cpiDepth": 2,
+   "accountCount": 11,
+   "signers": 2,
+   "rigDebit": {
+    "lamports": "8381840",
+    "usdc": "0"
+   },
+   "apiReturnedSignature": "2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM",
+   "transaction": {
+    "path": "tools/gates/x1a/receipts/tx-register.json",
+    "sha256": "1c5256481525b002773a390e26d04597f26ea41e3b7e570fa4c85f02f822f41d"
+   },
+   "simulation": {
+    "mode": "run",
+    "simulation": {
+     "path": "tools/gates/x1a/receipts/simulation-register-run.json",
+     "sha256": "8c4773118e581a4af550a670e5b697f7236b4fe5f8c2668bce7e8cec4ebf687e"
+    },
+    "endpoints": [
+     {
+      "err": null,
+      "unitsConsumed": 24529,
+      "rigLamportsAfter": 346627960,
+      "trader": {
+       "exists": true,
+       "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+       "lamports": "8371840",
+       "bytes": 1520,
+       "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+       "maxPositions": 32,
+       "traderPdaIndex": 0,
+       "traderSubaccountIndex": 0,
+       "state": {
+        "quoteLotCollateral": "0",
+        "flags": 62,
+        "globalPositionSequenceNumber": 0,
+        "makerFeeOverrideMultiplier": 0,
+        "takerFeeOverrideMultiplier": 0
+       },
+       "authorityIsVault": true,
+       "ownerIsEternal": true,
+       "dataSha256": "2375f96d4bc5a5a954559eb45bc5117326b9f66421a807f5f08ed1edc441d757"
+      },
+      "logsTail": [
+       "Program log: Capability toggle applied: RiskReducingTrade -> enabled",
+       "Program log: Capability toggle applied: RiskIncreasingTrade -> enabled",
+       "Program log: Capability toggle applied: DepositCollateral -> enabled",
+       "Program log: Capability toggle applied: WithdrawCollateral -> enabled",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 377694 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 376068 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11382 of 386853 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+      ]
+     },
+     {
+      "err": null,
+      "unitsConsumed": 24529,
+      "rigLamportsAfter": 346627960,
+      "trader": {
+       "exists": true,
+       "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+       "lamports": "8371840",
+       "bytes": 1520,
+       "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+       "maxPositions": 32,
+       "traderPdaIndex": 0,
+       "traderSubaccountIndex": 0,
+       "state": {
+        "quoteLotCollateral": "0",
+        "flags": 62,
+        "globalPositionSequenceNumber": 0,
+        "makerFeeOverrideMultiplier": 0,
+        "takerFeeOverrideMultiplier": 0
+       },
+       "authorityIsVault": true,
+       "ownerIsEternal": true,
+       "dataSha256": "93d0a4d6a529190bf9658db6b36b5d29b4a9c6345888874dc9e5ecfd507d4368"
+      },
+      "logsTail": [
+       "Program log: Capability toggle applied: RiskReducingTrade -> enabled",
+       "Program log: Capability toggle applied: RiskIncreasingTrade -> enabled",
+       "Program log: Capability toggle applied: DepositCollateral -> enabled",
+       "Program log: Capability toggle applied: WithdrawCollateral -> enabled",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 377694 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 376068 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11382 of 386853 compute units",
+       "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+      ]
+     }
+    ],
+    "simulatedRigDebit": "8381840",
+    "transactionBytes": 583,
+    "numSignatures": 2
+   },
+   "transactionBytes": 583
+  }
+ ],
+ "http": [
+  {
+   "name": "build-register-ixs",
+   "method": "POST",
+   "url": "https://perp-api.phoenix.trade/v1/exchange/build-register-ixs",
+   "request": {
+    "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "maxPositions": 32
+   },
+   "status": 200,
+   "body": "{\"instructions\":[{\"data\":[75,243,224,167,1,5,51,32,32,0,0,0,0,0,0,0,0,0],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"isSigner\":true,\"isWritable\":true},{\"pubkey\":\"72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"11111111111111111111111111111111\",\"isSigner\":false,\"isWritable\":false}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"},{\"data\":[207,170,17,21,53,35,88,151,6,0,0,0,0,1,1,1,3,1,2,1,4,1,5,1],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"isSigner\":true,\"isWritable\":false},{\"pubkey\":\"6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok\",\"isSigner\":false,\"isWritable\":true}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"}],\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+   "bodySha256": "9416174798d5008dc92695547de68c459c08553db885f9f80509d9fd2145cfb1",
+   "at": "2026-12-04T20:08:23.140Z",
+   "receipt": {
+    "path": "tools/gates/x1a/receipts/http-build-register-ixs-0.json",
+    "sha256": "90430703eba378544a3a072cb8bf91b2d79c2e9e9b7a3e08ddac536010aa08fd"
+   }
+  },
+  {
+   "name": "build-register-ixs",
+   "method": "POST",
+   "url": "https://perp-api.phoenix.trade/v1/exchange/build-register-ixs",
+   "request": {
+    "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "maxPositions": 32
+   },
+   "status": 200,
+   "body": "{\"instructions\":[{\"data\":[75,243,224,167,1,5,51,32,32,0,0,0,0,0,0,0,0,0],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"isSigner\":true,\"isWritable\":true},{\"pubkey\":\"72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"11111111111111111111111111111111\",\"isSigner\":false,\"isWritable\":false}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"},{\"data\":[207,170,17,21,53,35,88,151,6,0,0,0,0,1,1,1,3,1,2,1,4,1,5,1],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"isSigner\":true,\"isWritable\":false},{\"pubkey\":\"6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok\",\"isSigner\":false,\"isWritable\":true}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"}],\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+   "bodySha256": "9416174798d5008dc92695547de68c459c08553db885f9f80509d9fd2145cfb1",
+   "at": "2026-12-04T20:08:34.855Z",
+   "receipt": {
+    "path": "tools/gates/x1a/receipts/http-build-register-ixs-1.json",
+    "sha256": "2c6d4edb23d3b0d5ec1a326a1bbbb1391d16057a3884278d63e6fe2d88945b5d"
+   }
+  },
+  {
+   "name": "build-register-ixs",
+   "method": "POST",
+   "url": "https://perp-api.phoenix.trade/v1/exchange/build-register-ixs",
+   "request": {
+    "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "maxPositions": 32
+   },
+   "status": 200,
+   "body": "{\"instructions\":[{\"data\":[75,243,224,167,1,5,51,32,32,0,0,0,0,0,0,0,0,0],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"isSigner\":true,\"isWritable\":true},{\"pubkey\":\"72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"11111111111111111111111111111111\",\"isSigner\":false,\"isWritable\":false}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"},{\"data\":[207,170,17,21,53,35,88,151,6,0,0,0,0,1,1,1,3,1,2,1,4,1,5,1],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"isSigner\":true,\"isWritable\":false},{\"pubkey\":\"6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok\",\"isSigner\":false,\"isWritable\":true}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"}],\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+   "bodySha256": "9416174798d5008dc92695547de68c459c08553db885f9f80509d9fd2145cfb1",
+   "at": "2026-12-04T20:09:16.519Z",
+   "receipt": {
+    "path": "tools/gates/x1a/receipts/http-build-register-ixs-2.json",
+    "sha256": "407fbb561beffb38d0b07af73fa5afb2ea19c581b3796f119823251222c21d12"
+   }
+  },
+  {
+   "name": "send-register-ixs",
+   "method": "POST",
+   "url": "https://perp-api.phoenix.trade/v1/exchange/send-register-ixs",
+   "request": {
+    "transaction": "<base64 v0 transaction, 583 bytes, sha256 16218c467ad47c215b5cb2c45887c28b682142ab49a0fdd009733d19141fe226>",
+    "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "maxPositions": 32,
+    "traderPdaIndex": 0,
+    "traderSubaccountIndex": 0
+   },
+   "status": 200,
+   "body": "{\"signature\":\"2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM\",\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+   "bodySha256": "9f2fba26daf3de4376bfc9e54eac769a0be1219529214b0cfd2c6f79fe74b0e2",
+   "at": "2026-12-04T20:09:17.684Z",
+   "receipt": {
+    "path": "tools/gates/x1a/receipts/http-send-register-ixs-3.json",
+    "sha256": "e1ab3fb6ae00925634a3728b68d02f2b145b31af02d0885997521d563504da3d"
+   }
+  }
+ ],
+ "startedAt": "2026-12-04T20:08:22.541Z",
+ "initialBalances": {
+  "rigLamports": "355009800",
+  "rigUsdc": "24980455",
+  "vaultLamports": "0",
+  "vaultUsdc": "0",
+  "slots": [
+   477502465,
+   477502462
+  ]
+ },
+ "traderBefore": {
+  "view": {
+   "exists": false
+  },
+  "slots": [
+   477502465,
+   477502465
+  ]
+ },
+ "builtInstructions": {
+  "response": {
+   "instructions": [
+    {
+     "data": [
+      75,
+      243,
+      224,
+      167,
+      1,
+      5,
+      51,
+      32,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "keys": [
+      {
+       "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+       "isSigner": false,
+       "isWritable": false
+      },
+      {
+       "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+       "isSigner": false,
+       "isWritable": false
+      },
+      {
+       "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+       "isSigner": false,
+       "isWritable": false
+      },
+      {
+       "pubkey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+       "isSigner": true,
+       "isWritable": true
+      },
+      {
+       "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+       "isSigner": false,
+       "isWritable": false
+      },
+      {
+       "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+       "isSigner": false,
+       "isWritable": true
+      },
+      {
+       "pubkey": "11111111111111111111111111111111",
+       "isSigner": false,
+       "isWritable": false
+      }
+     ],
+     "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+    },
+    {
+     "data": [
+      207,
+      170,
+      17,
+      21,
+      53,
+      35,
+      88,
+      151,
+      6,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      3,
+      1,
+      2,
+      1,
+      4,
+      1,
+      5,
+      1
+     ],
+     "keys": [
+      {
+       "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+       "isSigner": false,
+       "isWritable": false
+      },
+      {
+       "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+       "isSigner": false,
+       "isWritable": false
+      },
+      {
+       "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+       "isSigner": false,
+       "isWritable": false
+      },
+      {
+       "pubkey": "EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z",
+       "isSigner": true,
+       "isWritable": false
+      },
+      {
+       "pubkey": "6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr",
+       "isSigner": false,
+       "isWritable": true
+      },
+      {
+       "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+       "isSigner": false,
+       "isWritable": true
+      },
+      {
+       "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+       "isSigner": false,
+       "isWritable": true
+      },
+      {
+       "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+       "isSigner": false,
+       "isWritable": true
+      }
+     ],
+     "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+    }
+   ],
+   "traderPda": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+   "traderOnboarder": "EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z",
+   "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "maxPositions": 32,
+   "includeRegisterTrader": true
+  },
+  "problems": []
+ },
+ "registerSimulation": {
+  "mode": "run",
+  "simulation": {
+   "path": "tools/gates/x1a/receipts/simulation-register-run.json",
+   "sha256": "8c4773118e581a4af550a670e5b697f7236b4fe5f8c2668bce7e8cec4ebf687e"
+  },
+  "endpoints": [
+   {
+    "err": null,
+    "unitsConsumed": 24529,
+    "rigLamportsAfter": 346627960,
+    "trader": {
+     "exists": true,
+     "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+     "lamports": "8371840",
+     "bytes": 1520,
+     "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+     "maxPositions": 32,
+     "traderPdaIndex": 0,
+     "traderSubaccountIndex": 0,
+     "state": {
+      "quoteLotCollateral": "0",
+      "flags": 62,
+      "globalPositionSequenceNumber": 0,
+      "makerFeeOverrideMultiplier": 0,
+      "takerFeeOverrideMultiplier": 0
+     },
+     "authorityIsVault": true,
+     "ownerIsEternal": true,
+     "dataSha256": "2375f96d4bc5a5a954559eb45bc5117326b9f66421a807f5f08ed1edc441d757"
+    },
+    "logsTail": [
+     "Program log: Capability toggle applied: RiskReducingTrade -> enabled",
+     "Program log: Capability toggle applied: RiskIncreasingTrade -> enabled",
+     "Program log: Capability toggle applied: DepositCollateral -> enabled",
+     "Program log: Capability toggle applied: WithdrawCollateral -> enabled",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 377694 compute units",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 376068 compute units",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11382 of 386853 compute units",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+    ]
+   },
+   {
+    "err": null,
+    "unitsConsumed": 24529,
+    "rigLamportsAfter": 346627960,
+    "trader": {
+     "exists": true,
+     "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+     "lamports": "8371840",
+     "bytes": 1520,
+     "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+     "maxPositions": 32,
+     "traderPdaIndex": 0,
+     "traderSubaccountIndex": 0,
+     "state": {
+      "quoteLotCollateral": "0",
+      "flags": 62,
+      "globalPositionSequenceNumber": 0,
+      "makerFeeOverrideMultiplier": 0,
+      "takerFeeOverrideMultiplier": 0
+     },
+     "authorityIsVault": true,
+     "ownerIsEternal": true,
+     "dataSha256": "93d0a4d6a529190bf9658db6b36b5d29b4a9c6345888874dc9e5ecfd507d4368"
+    },
+    "logsTail": [
+     "Program log: Capability toggle applied: RiskReducingTrade -> enabled",
+     "Program log: Capability toggle applied: RiskIncreasingTrade -> enabled",
+     "Program log: Capability toggle applied: DepositCollateral -> enabled",
+     "Program log: Capability toggle applied: WithdrawCollateral -> enabled",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 377694 compute units",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 376068 compute units",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11382 of 386853 compute units",
+     "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+    ]
+   }
+  ],
+  "simulatedRigDebit": "8381840",
+  "transactionBytes": 583,
+  "numSignatures": 2
+ },
+ "traderAfter": {
+  "view": {
+   "exists": true,
+   "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+   "lamports": "8371840",
+   "bytes": 1520,
+   "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "maxPositions": 32,
+   "traderPdaIndex": 0,
+   "traderSubaccountIndex": 0,
+   "state": {
+    "quoteLotCollateral": "0",
+    "flags": 62,
+    "globalPositionSequenceNumber": 0,
+    "makerFeeOverrideMultiplier": 0,
+    "takerFeeOverrideMultiplier": 0
+   },
+   "authorityIsVault": true,
+   "ownerIsEternal": true,
+   "dataSha256": "5379d1db9ec6d607b31bc31229970e4f775dbd6ec1c593b9690180d50ffe5a6e"
+  },
+  "slots": [
+   477502745,
+   477502744
+  ]
+ },
+ "finalBalances": {
+  "rigLamports": "346627960",
+  "rigUsdc": "24980455",
+  "vaultLamports": "0",
+  "vaultUsdc": "0",
+  "slots": [
+   477502746,
+   477502745
+  ]
+ },
+ "finishedAt": "2026-12-04T20:09:23.875Z"
+}

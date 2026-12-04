@@ -1,0 +1,8 @@
+{
+  "jsonrpc": "2.0",
+  "error": {
+    "code": -32602,
+    "message": "invalid transaction: Transaction failed to sanitize accounts offsets correctly"
+  },
+  "id": 1
+}

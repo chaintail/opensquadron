@@ -1,0 +1,52 @@
+{
+  "data": {
+    "id": "solana_58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "130.123456789012345678901234",
+      "base_token_price_native_currency": "1.0",
+      "quote_token_price_usd": "0.999999999999999999",
+      "quote_token_price_native_currency": "0.007685009",
+      "base_token_price_quote_token": "130.123456789",
+      "quote_token_price_base_token": "0.007685009",
+      "address": "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2",
+      "name": "SOL / USDC",
+      "pool_name": "SOL / USDC",
+      "pool_fee_percentage": "0.25",
+      "pool_created_at": "2026-12-03T14:30:19Z",
+      "fdv_usd": "75000000000.123456789",
+      "market_cap_usd": null,
+      "price_change_percentage": {
+        "m5": "0",
+        "m15": "0.05",
+        "m30": "-0.12",
+        "h1": "-0.138",
+        "h6": "-5.649",
+        "h24": "-12.382"
+      },
+      "transactions": {
+        "m5": { "buys": 1, "sells": 0, "buyers": 1, "sellers": 0, "unique_traders": 1 },
+        "m15": { "buys": 2, "sells": 1, "buyers": 2, "sellers": 1, "unique_traders": 3 },
+        "m30": { "buys": 3, "sells": 2, "buyers": 3, "sellers": 2, "unique_traders": 4 },
+        "h1": { "buys": 4, "sells": 4, "buyers": 4, "sellers": 4, "unique_traders": 4 },
+        "h6": { "buys": 28, "sells": 29, "buyers": 6, "sellers": 7, "unique_traders": 8 },
+        "h24": { "buys": 68, "sells": 66, "buyers": 8, "sellers": 8, "unique_traders": 10 }
+      },
+      "volume_usd": {
+        "m5": "10.5",
+        "m15": "25.0",
+        "m30": "50.0",
+        "h1": "49123.5855509126",
+        "h6": "2746463.93418855",
+        "h24": "98765.432100"
+      },
+      "reserve_in_usd": "12345678901234567890.123456789",
+      "locked_liquidity_percentage": "12.5"
+    },
+    "relationships": {
+      "base_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+      "quote_token": { "data": { "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "type": "token" } },
+      "dex": { "data": { "id": "raydium", "type": "dex" } }
+    }
+  }
+}

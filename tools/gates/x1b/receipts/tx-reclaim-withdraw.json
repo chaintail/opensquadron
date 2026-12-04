@@ -1,0 +1,103 @@
+{
+ "blockTime": 1796415407,
+ "meta": {
+  "computeUnitsConsumed": 18988,
+  "costUnits": 21273,
+  "err": null,
+  "fee": 5600,
+  "innerInstructions": [],
+  "loadedAddresses": {
+   "readonly": [],
+   "writable": []
+  },
+  "logMessages": [
+   "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+   "Program ComputeBudget111111111111111111111111111111 success",
+   "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+   "Program ComputeBudget111111111111111111111111111111 success",
+   "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+   "Program log: Instruction: VaultTransactionAccountsClose",
+   "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 18688 of 59700 compute units",
+   "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+  ],
+  "postBalances": [
+   334364280,
+   0,
+   0,
+   6497320,
+   1,
+   12171440,
+   1488440,
+   1
+  ],
+  "postTokenBalances": [],
+  "preBalances": [
+   334369880,
+   1493520,
+   5003800,
+   0,
+   1,
+   12171440,
+   1488440,
+   1
+  ],
+  "preTokenBalances": [],
+  "rewards": [],
+  "status": {
+   "Ok": null
+  }
+ },
+ "slot": 477504802,
+ "transaction": {
+  "message": {
+   "accountKeys": [
+    "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "GrMppTwxjwq1ac1FonyhMqiSJ4HbpJaAiaruLDP6YqXo",
+    "ATV4MNyEUakBBNFnZrFqw4BvUYnrqKA7TpWPKeQdNEgA",
+    "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "ComputeBudget111111111111111111111111111111",
+    "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+    "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+    "11111111111111111111111111111111"
+   ],
+   "addressTableLookups": [],
+   "header": {
+    "numReadonlySignedAccounts": 0,
+    "numReadonlyUnsignedAccounts": 4,
+    "numRequiredSignatures": 1
+   },
+   "instructions": [
+    {
+     "accounts": [],
+     "data": "GZk52X",
+     "programIdIndex": 4,
+     "stackHeight": 1
+    },
+    {
+     "accounts": [],
+     "data": "3GAG5eogvTjV",
+     "programIdIndex": 4,
+     "stackHeight": 1
+    },
+    {
+     "accounts": [
+      6,
+      1,
+      2,
+      3,
+      7
+     ],
+     "data": "ZqAWJrnYGa8",
+     "programIdIndex": 5,
+     "stackHeight": 1
+    }
+   ],
+   "recentBlockhash": "FTW4kcEJNeaSwmkUPWjGCJew63CdWHc5KFNbEKUCteVN"
+  },
+  "signatures": [
+   "3MZvrgukbvphnErcbKCkMVyc8Lisck6kqN1k48mB73wFBqCCofTu6ZffS9EDNJS29RNMj4LDRg31noVuPvEb65hZ"
+  ]
+ },
+ "transactionIndex": 83,
+ "version": 0
+}

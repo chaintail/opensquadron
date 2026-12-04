@@ -16,7 +16,7 @@ function setup(scenario: LocalScenario = {}) {
   const data = relocatedData();
   const chain = new LocalChain({ snapshot: data.snapshot, proposals: data.proposals, startAt: FIXTURE_OBSERVED_AT, scenario: () => scenario });
   const rpc = new ClosingRpc(chain, data.snapshot.multisig);
-  const port = createReclaimPort({ rpc, decode: (tx, tables, ctx) => chain.decode(tx, tables, ctx).actions });
+  const port = createReclaimPort({ rpc, decode: (tx) => chain.recorded(tx).actions });
   return { data, chain, rpc, port, multisig: data.snapshot.multisig };
 }
 

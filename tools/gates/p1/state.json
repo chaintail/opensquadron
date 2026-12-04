@@ -1,0 +1,1159 @@
+{
+  "gate": "G-P1",
+  "status": "pass",
+  "startedAtUtc": "2026-12-04T20:14:09.096Z",
+  "path": "bilateral",
+  "ammCloseAllowed": false,
+  "portfolioRent": "5608320",
+  "cpDeposit": "950000",
+  "liveMarketBefore": [
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com",
+      "slot": "477504041",
+      "ammPaused": 0,
+      "deploySlots": {
+        "core": "476408265",
+        "matcher": "476695324",
+        "adapter": "476408292"
+      },
+      "pinsMatch": true,
+      "btc": {
+        "status": 0,
+        "deficitMode": 0,
+        "marketId": "1",
+        "markPrice": "48417918906",
+        "markPriceUsd": "48417.918906",
+        "lastOracleSlot": "477504019",
+        "oracleAgeSlots": "22",
+        "maxStaleness": "9000",
+        "rampSlot": "477338563",
+        "imBps": "1000",
+        "mmBps": "600",
+        "tradeFeeBps": "2",
+        "oiLong": "3001",
+        "oiShort": "3001",
+        "rawBasisLong": "3001",
+        "rawBasisShort": "3019",
+        "adlLong": "1000000000",
+        "adlShort": "994037760",
+        "ramping": true,
+        "ammSide": "short",
+        "ammInventoryRaw": "-2200",
+        "ammInventory": "-0.002200",
+        "closeOfShortAllowed": false
+      },
+      "eth": {
+        "status": 0,
+        "deficitMode": 0,
+        "marketId": "6",
+        "markPrice": "1537402976",
+        "markPriceUsd": "1537.402976",
+        "lastOracleSlot": "477503957",
+        "oracleAgeSlots": "84",
+        "maxStaleness": "9000",
+        "rampSlot": "477467427",
+        "imBps": "1000",
+        "mmBps": "600",
+        "tradeFeeBps": "2",
+        "oiLong": "0",
+        "oiShort": "0",
+        "rawBasisLong": "0",
+        "rawBasisShort": "100000",
+        "adlLong": "1000000000",
+        "adlShort": "0",
+        "ramping": true,
+        "ammSide": "flat",
+        "ammInventoryRaw": "0",
+        "ammInventory": "0.000000",
+        "closeOfShortAllowed": false
+      },
+      "pythAgeSec": {
+        "btc": "5",
+        "eth": "19"
+      }
+    },
+    {
+      "endpoint": "https://solana-rpc.publicnode.com",
+      "slot": "477504044",
+      "ammPaused": 0,
+      "deploySlots": {
+        "core": "476408265",
+        "matcher": "476695324",
+        "adapter": "476408292"
+      },
+      "pinsMatch": true,
+      "btc": {
+        "status": 0,
+        "deficitMode": 0,
+        "marketId": "1",
+        "markPrice": "48387426979",
+        "markPriceUsd": "48387.426979",
+        "lastOracleSlot": "477504044",
+        "oracleAgeSlots": "0",
+        "maxStaleness": "9000",
+        "rampSlot": "477338563",
+        "imBps": "1000",
+        "mmBps": "600",
+        "tradeFeeBps": "2",
+        "oiLong": "3001",
+        "oiShort": "3001",
+        "rawBasisLong": "3001",
+        "rawBasisShort": "3019",
+        "adlLong": "1000000000",
+        "adlShort": "994037760",
+        "ramping": true,
+        "ammSide": "short",
+        "ammInventoryRaw": "-2200",
+        "ammInventory": "-0.002200",
+        "closeOfShortAllowed": false
+      },
+      "eth": {
+        "status": 0,
+        "deficitMode": 0,
+        "marketId": "6",
+        "markPrice": "1537402976",
+        "markPriceUsd": "1537.402976",
+        "lastOracleSlot": "477503957",
+        "oracleAgeSlots": "87",
+        "maxStaleness": "9000",
+        "rampSlot": "477467427",
+        "imBps": "1000",
+        "mmBps": "600",
+        "tradeFeeBps": "2",
+        "oiLong": "0",
+        "oiShort": "0",
+        "rawBasisLong": "0",
+        "rawBasisShort": "100000",
+        "adlLong": "1000000000",
+        "adlShort": "0",
+        "ramping": true,
+        "ammSide": "flat",
+        "ammInventoryRaw": "0",
+        "ammInventory": "0.000000",
+        "closeOfShortAllowed": false
+      },
+      "pythAgeSec": {
+        "btc": "2",
+        "eth": "21"
+      }
+    }
+  ],
+  "beforeOwnerScan": {
+    "portfolioCount": 36,
+    "uniqueOwnerCount": 21,
+    "offCurveCount": 0,
+    "offCurve": [],
+    "ownedByR1Vault": [],
+    "ownedByRig": [],
+    "verification": "gPA on https://api.mainnet-beta.solana.com; all 36 portfolios' owner@56 bytes verified via getMultipleAccounts on https://solana-rpc.publicnode.com at slot 477504050",
+    "secondarySlot": 477504050
+  },
+  "initial": {
+    "rigLamports": "346627960",
+    "rigUsdc": "24980455",
+    "r1VaultLamports": "0",
+    "r1Usdc": "0",
+    "r1TxIndex": "0",
+    "slots": [
+      477504047,
+      477504046
+    ]
+  },
+  "lastSlot": 477504304,
+  "pendingTx": null,
+  "steps": {
+    "fundVault": {
+      "done": true,
+      "signature": "7B39zEMQh3R33petUn1jgbg2noPL9DcyUE8X2J5iLMgdwAscj6gEHpscgMvQr594aLNRUxXzYBXSFctNoSq2ioC",
+      "slot": 477504065
+    },
+    "cpSetup": {
+      "done": true,
+      "signature": "5uURuu5CWdXPaMtSWE9iQo4q7c2ceXvJVkdAN68Ub6GVsvVq994hksYB8mZhHJaBCJCtfcm2sjUH9KdvMP79fZbj",
+      "slot": 477504079,
+      "portfolio": "EAxJRMmYNta1rssHbDPw5LB93Y51VWznZd3XdvEW7Yo"
+    },
+    "vtOpenCreate": {
+      "done": true,
+      "signature": "3kRKCkCkQ1kiuAEh7TQXELptdq8jjdX4GQGLFMS6oKUR3eLJqmAT1HkPE4XfKvkWdDrVs7p34PmeUZV1NmhLncwc",
+      "slot": 477504091,
+      "transactionIndex": "1",
+      "transactionPda": "X5c7UpCQ8m11uAXAuQLiRF7Re9SjBuPQTxDMEwmKt2K",
+      "proposalPda": "24p79ereKzsrWtBvdDNKW657Uf7LE6wHvFrbZLQqQTJk",
+      "ephemeral0": "E17y82EQueTqtbkrACHZFxKXxivwcpfyGbNyuJEXH1RM",
+      "innerMsgBytes": 504
+    },
+    "vtOpenExecute": {
+      "done": true,
+      "signature": "3RENAuFWbzq1QSETWoN1juquTc3kNW2Xvb5Z8o6sKvgxbk6P6Ptcd2WBLa3wSrtLYvXwuh44mKaqMuQLEJpqroNA",
+      "slot": 477504103
+    },
+    "vtCloseCreate": {
+      "done": true,
+      "signature": "pMLe2eiVP586pvJtB4MzisiHmCiKp9aBHZgzBYHqfyLu8ENrAqq22goWYKqfSSqbwPsCgT42hALmziJZHQnN5ur",
+      "slot": 477504168,
+      "transactionIndex": "2",
+      "transactionPda": "2csN28Q96wLSHFvkkqxNYbD2XWf9fCTcKo7R9fzZFu7L",
+      "proposalPda": "4pGc5ZzUGRm64X9sE7aYbgaiGjsGKkR1dNG4gh1zcAL7",
+      "innerMsgBytes": 258,
+      "meta": {
+        "closeQty": "100",
+        "vaultShortCloseCap": "101",
+        "counterpartyLongCloseCap": "100"
+      }
+    },
+    "vtCloseExecute": {
+      "done": true,
+      "signature": "5xhaRm5FrBom7TbmAT9jx6PB9EKZcFAbXswpiK5d1MqZrCZCEqRfz8vcUeA66ycepBwQ78t9obSsrod8gsDWv7f4",
+      "slot": 477504174
+    },
+    "cpExit": {
+      "done": true,
+      "signature": "5ZeuY3aa2cZFQ4XXqbuqcTeWKkAnSaJsNhoY6we4qDnXBbTQSWS2v78gXVrRxQCuVn8UFy7k2SB4UEARCe8789ZH",
+      "slot": 477504183
+    },
+    "vtExitCreate": {
+      "done": true,
+      "signature": "3AN8CAgaDrh47rymZT1K97EBFqsztg53B1ErdHbBgPExswpMJmnHMpHxzWHkc2ohztUfDE6Ht13Up5LdE3KCBx4d",
+      "slot": 477504241,
+      "transactionIndex": "3",
+      "transactionPda": "JC5oQjnbRzNJ5tcJZDGnQFBTfRnQB748nrnNQL2tXQ89",
+      "proposalPda": "HaWHoWiPTvkfopM2zsH9DDEJrvoByJAcCtTLXrdiUni",
+      "innerMsgBytes": 290,
+      "withdrawAmount": "3001881"
+    },
+    "vtExitExecute": {
+      "done": true,
+      "signature": "4d18AnsAS8WrZuGKcJhkLMESgcGnpeh7Vjgm2axCUCswhu2RnYBkXr69jSCMudzVV9p9RB3Asmwg6dfVHm6vp6Rb",
+      "slot": 477504258
+    },
+    "closeSquadsAccounts": {
+      "done": true,
+      "signature": "4tZLaJco18tV1uTadouCKDMVRXVfXaqPiovP1U4aXSysT3GrrtV3yTq3P4J8fDg1pF8nACH9gXrCcWfC9qzjXhGK",
+      "slot": 477504272,
+      "reclaimedLamports": "13421360"
+    },
+    "vtSweepCreate": {
+      "done": true,
+      "signature": "5LEkn7C2EqV2sL1kHrGVng89uZhvMGufYrkcJTv761NWFh9LisHrwDxbHTnNDKJPQxAPc7eosBKwjnMkuhxok4Cg",
+      "slot": 477504283,
+      "transactionIndex": "4",
+      "transactionPda": "Emu7c2pA7GRTqjze42u3yPsEeoU3sfrQQXKbRtmRZTqn",
+      "proposalPda": "2GbuuuHBKX2fTNh6FBFRKkEoDYA5gs6HoM8FcPo96ptC",
+      "innerMsgBytes": 266,
+      "sweepUsdcRaw": "3001881",
+      "sweepSolLamports": "19029680"
+    },
+    "vtSweepExecute": {
+      "done": true,
+      "signature": "anASpx7uX6m9ndknuxzvVoSaYKPExrBzdgYjSQWNqbkvgN1CubKuhxZjai3jfMNoSDpBRxVXTP4ViF9nkpKVVku",
+      "slot": 477504304
+    }
+  },
+  "transactions": [
+    {
+      "name": "fund-vault",
+      "signature": "7B39zEMQh3R33petUn1jgbg2noPL9DcyUE8X2J5iLMgdwAscj6gEHpscgMvQr594aLNRUxXzYBXSFctNoSq2ioC",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504065,
+      "txBytes": 414,
+      "accountCount": 8,
+      "computeUnits": 555,
+      "maxInvokeDepth": 1,
+      "feeLamports": "10000",
+      "priorityFeeLamports": "5000",
+      "rigOutflow": {
+        "lamports": "5618320",
+        "usdc": "3000000"
+      },
+      "before": {
+        "rigLamports": "346627960",
+        "rigUsdc": "24980455",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504057,
+          477504055
+        ]
+      },
+      "after": {
+        "rigLamports": "341009640",
+        "rigUsdc": "21980455",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3000000",
+        "slots": [
+          477504069,
+          477504068
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 555,
+        "slot": 477504061,
+        "wireSha256": "a8ac599c8727da4a4420c83437d93fa20793308f0673772c48868704bd07471d",
+        "logsTail": [
+          "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+          "Program ComputeBudget111111111111111111111111111111 success",
+          "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+          "Program ComputeBudget111111111111111111111111111111 success",
+          "Program 11111111111111111111111111111111 invoke [1]",
+          "Program 11111111111111111111111111111111 success",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 105 of 39550 compute units",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+        ]
+      },
+      "fundedSolLamports": "5608320",
+      "fundedUsdcRaw": "3000000"
+    },
+    {
+      "name": "cp-setup",
+      "signature": "5uURuu5CWdXPaMtSWE9iQo4q7c2ceXvJVkdAN68Ub6GVsvVq994hksYB8mZhHJaBCJCtfcm2sjUH9KdvMP79fZbj",
+      "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504079,
+      "txBytes": 591,
+      "accountCount": 10,
+      "computeUnits": 3411,
+      "maxInvokeDepth": 2,
+      "feeLamports": "15000",
+      "priorityFeeLamports": "5000",
+      "rigOutflow": {
+        "lamports": "5623320",
+        "usdc": "950000"
+      },
+      "before": {
+        "rigLamports": "341009640",
+        "rigUsdc": "21980455",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3000000",
+        "slots": [
+          477504075,
+          477504073
+        ]
+      },
+      "after": {
+        "rigLamports": "335386320",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3000000",
+        "slots": [
+          477504081,
+          477504079
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 3411,
+        "slot": 477504076,
+        "wireSha256": "0b0b19486a870fe6fc66b551b1574d9b6194475d11f780f54c98544512e241ba",
+        "logsTail": [
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1127 of 79550 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 105 of 76854 compute units",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+          "Program log: 0x4, 0x32, 0xe7ef0, 0xe7ef0, 0x0",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1834 of 78423 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success"
+        ]
+      },
+      "portfolio": "EAxJRMmYNta1rssHbDPw5LB93Y51VWznZd3XdvEW7Yo",
+      "depositUsdcRaw": "950000"
+    },
+    {
+      "name": "vt-open-create",
+      "signature": "3kRKCkCkQ1kiuAEh7TQXELptdq8jjdX4GQGLFMS6oKUR3eLJqmAT1HkPE4XfKvkWdDrVs7p34PmeUZV1NmhLncwc",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504091,
+      "txBytes": 916,
+      "accountCount": 7,
+      "computeUnits": 65489,
+      "maxInvokeDepth": 2,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "5311440",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "335386320",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3000000",
+        "slots": [
+          477504087,
+          477504086
+        ]
+      },
+      "after": {
+        "rigLamports": "330074880",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3000000",
+        "slots": [
+          477504096,
+          477504095
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 65489,
+        "slot": 477504087,
+        "wireSha256": "653b971b03368c01e8ea526b880125f3326be5333aedfe0f6697fd81720780ad",
+        "logsTail": [
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalCreate",
+          "Program 11111111111111111111111111111111 invoke [2]",
+          "Program 11111111111111111111111111111111 success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 17196 of 140124 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalApprove",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8417 of 122928 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "1",
+        "transactionPda": "X5c7UpCQ8m11uAXAuQLiRF7Re9SjBuPQTxDMEwmKt2K",
+        "proposalPda": "24p79ereKzsrWtBvdDNKW657Uf7LE6wHvFrbZLQqQTJk",
+        "ephemeralSigners": 1,
+        "ephemeral0": "E17y82EQueTqtbkrACHZFxKXxivwcpfyGbNyuJEXH1RM",
+        "innerMsgBytes": 504
+      },
+      "vaultPortfolio": "E17y82EQueTqtbkrACHZFxKXxivwcpfyGbNyuJEXH1RM",
+      "tradeQty": "100"
+    },
+    {
+      "name": "vt-open-execute",
+      "signature": "3RENAuFWbzq1QSETWoN1juquTc3kNW2Xvb5Z8o6sKvgxbk6P6Ptcd2WBLa3wSrtLYvXwuh44mKaqMuQLEJpqroNA",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504103,
+      "txBytes": 695,
+      "accountCount": 17,
+      "computeUnits": 50492,
+      "maxInvokeDepth": 3,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "13000",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "330074880",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3000000",
+        "slots": [
+          477504098,
+          477504097
+        ]
+      },
+      "after": {
+        "rigLamports": "330061880",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504107,
+          477504105
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 50492,
+        "slot": 477504100,
+        "wireSha256": "39246268fadf7117721a3d9aae0ac34bcce4661b7f36bd86cdbe8729b239a98b",
+        "logsTail": [
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+          "Program log: 0x4, 0x33, 0x2dc6c0, 0x2dc6c0, 0x0",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1834 of 139125 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [2]",
+          "Program log: 0x2, 0x100, 0x64, 0x0, 0xb4427a71f",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 4255 of 135424 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 50192 of 179700 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "1",
+        "outerPreludeCount": 0,
+        "lookupTableCount": 0
+      }
+    },
+    {
+      "name": "vt-close-create",
+      "signature": "pMLe2eiVP586pvJtB4MzisiHmCiKp9aBHZgzBYHqfyLu8ENrAqq22goWYKqfSSqbwPsCgT42hALmziJZHQnN5ur",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504168,
+      "txBytes": 670,
+      "accountCount": 7,
+      "computeUnits": 52345,
+      "maxInvokeDepth": 2,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "3980480",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "330061880",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504162,
+          477504161
+        ]
+      },
+      "after": {
+        "rigLamports": "326081400",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504169,
+          477504169
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 52345,
+        "slot": 477504165,
+        "wireSha256": "3f27cb65002936e93eb0c7228e2fb32d36ffaf66169c44a32be4f89e0132b9f9",
+        "logsTail": [
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalCreate",
+          "Program 11111111111111111111111111111111 invoke [2]",
+          "Program 11111111111111111111111111111111 success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 12696 of 118768 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalApprove",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8417 of 106072 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "2",
+        "transactionPda": "2csN28Q96wLSHFvkkqxNYbD2XWf9fCTcKo7R9fzZFu7L",
+        "proposalPda": "4pGc5ZzUGRm64X9sE7aYbgaiGjsGKkR1dNG4gh1zcAL7",
+        "ephemeralSigners": 0,
+        "innerMsgBytes": 258
+      },
+      "closeQty": "100",
+      "vaultShortCloseCap": "101",
+      "counterpartyLongCloseCap": "100"
+    },
+    {
+      "name": "vt-close-execute",
+      "signature": "5xhaRm5FrBom7TbmAT9jx6PB9EKZcFAbXswpiK5d1MqZrCZCEqRfz8vcUeA66ycepBwQ78t9obSsrod8gsDWv7f4",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504174,
+      "txBytes": 530,
+      "accountCount": 12,
+      "computeUnits": 28437,
+      "maxInvokeDepth": 2,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "13000",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "326081400",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504170,
+          477504170
+        ]
+      },
+      "after": {
+        "rigLamports": "326068400",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504176,
+          477504175
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 28437,
+        "slot": 477504171,
+        "wireSha256": "2ed720893e2cc9496190c3493384fbbcf458a0a77fd4a6b5a506cc567951ddfb",
+        "logsTail": [
+          "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+          "Program ComputeBudget111111111111111111111111111111 success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: VaultTransactionExecute",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [2]",
+          "Program log: 0x2, 0x101, 0x64, 0x0, 0xb42769de4",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 3514 of 116407 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 28137 of 139700 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "2",
+        "outerPreludeCount": 0,
+        "lookupTableCount": 0
+      }
+    },
+    {
+      "name": "cp-exit",
+      "signature": "5ZeuY3aa2cZFQ4XXqbuqcTeWKkAnSaJsNhoY6we4qDnXBbTQSWS2v78gXVrRxQCuVn8UFy7k2SB4UEARCe8789ZH",
+      "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504183,
+      "txBytes": 438,
+      "accountCount": 9,
+      "computeUnits": 3660,
+      "maxInvokeDepth": 2,
+      "feeLamports": "10000",
+      "priorityFeeLamports": "5000",
+      "rigOutflow": {
+        "lamports": "-5598320",
+        "usdc": "-946193"
+      },
+      "before": {
+        "rigLamports": "326068400",
+        "rigUsdc": "21030455",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504178,
+          477504177
+        ]
+      },
+      "after": {
+        "rigLamports": "331666720",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504184,
+          477504183
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 3660,
+        "slot": 477504180,
+        "wireSha256": "a112d790b76137bf894fee1c9d9da1fc457c13960c20f548928914cce0070820",
+        "logsTail": [
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 187 of 57772 compute units",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+          "Program log: 0x5, 0x32, 0xe7011, 0x0, 0x0",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 2236 of 59700 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1124 of 57464 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success"
+        ]
+      },
+      "withdrawAmount": "946193",
+      "portfolio": "EAxJRMmYNta1rssHbDPw5LB93Y51VWznZd3XdvEW7Yo"
+    },
+    {
+      "name": "vt-exit-create",
+      "signature": "3AN8CAgaDrh47rymZT1K97EBFqsztg53B1ErdHbBgPExswpMJmnHMpHxzWHkc2ohztUfDE6Ht13Up5LdE3KCBx4d",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504241,
+      "txBytes": 702,
+      "accountCount": 7,
+      "computeUnits": 63469,
+      "maxInvokeDepth": 2,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "4168440",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "331666720",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504186,
+          477504186
+        ]
+      },
+      "after": {
+        "rigLamports": "327498280",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504252,
+          477504251
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 63469,
+        "slot": 477504238,
+        "wireSha256": "3269b10b57875147a30d220bd9cc664687ba8228586dfcc77fcf3ea20229a621",
+        "logsTail": [
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalCreate",
+          "Program 11111111111111111111111111111111 invoke [2]",
+          "Program 11111111111111111111111111111111 success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 18696 of 113644 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalApprove",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8417 of 94948 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "3",
+        "transactionPda": "JC5oQjnbRzNJ5tcJZDGnQFBTfRnQB748nrnNQL2tXQ89",
+        "proposalPda": "HaWHoWiPTvkfopM2zsH9DDEJrvoByJAcCtTLXrdiUni",
+        "ephemeralSigners": 0,
+        "innerMsgBytes": 290
+      },
+      "withdrawAmount": "3001881"
+    },
+    {
+      "name": "vt-exit-execute",
+      "signature": "4d18AnsAS8WrZuGKcJhkLMESgcGnpeh7Vjgm2axCUCswhu2RnYBkXr69jSCMudzVV9p9RB3Asmwg6dfVHm6vp6Rb",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504258,
+      "txBytes": 595,
+      "accountCount": 14,
+      "computeUnits": 32999,
+      "maxInvokeDepth": 3,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "13000",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "327498280",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504253,
+          477504253
+        ]
+      },
+      "after": {
+        "rigLamports": "327485280",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3001881",
+        "slots": [
+          477504264,
+          477504263
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 32999,
+        "slot": 477504255,
+        "wireSha256": "b2e0ccc9515b536c21cc80b86478c15cc02f3a66c8e216f4a1e44d002ce2836c",
+        "logsTail": [
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 187 of 111327 compute units",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+          "Program log: 0x5, 0x33, 0x2dce19, 0x0, 0x0",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 2236 of 113255 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [2]",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1124 of 109559 compute units",
+          "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 32699 of 139700 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "3",
+        "outerPreludeCount": 0,
+        "lookupTableCount": 0
+      },
+      "withdrawAmount": "3001881"
+    },
+    {
+      "name": "close-squads-accounts",
+      "signature": "4tZLaJco18tV1uTadouCKDMVRXVfXaqPiovP1U4aXSysT3GrrtV3yTq3P4J8fDg1pF8nACH9gXrCcWfC9qzjXhGK",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504272,
+      "txBytes": 556,
+      "accountCount": 12,
+      "computeUnits": 53380,
+      "maxInvokeDepth": 1,
+      "feeLamports": "10000",
+      "priorityFeeLamports": "5000",
+      "rigOutflow": {
+        "lamports": "10000",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "327485280",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "5608320",
+        "r1Usdc": "3001881",
+        "slots": [
+          477504269,
+          477504268
+        ]
+      },
+      "after": {
+        "rigLamports": "327475280",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "19029680",
+        "r1Usdc": "3001881",
+        "slots": [
+          477504274,
+          477504274
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 53380,
+        "slot": 477504270,
+        "wireSha256": "1e47d8233124afa388896438d0d2f97136743516d954668fa538c5e4222870a2",
+        "logsTail": [
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 20651 of 119700 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: VaultTransactionAccountsClose",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 12851 of 99049 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: VaultTransactionAccountsClose",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 19578 of 86198 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "closedTransactionIndices": [
+        "1",
+        "2",
+        "3"
+      ],
+      "reclaimedLamports": "13421360"
+    },
+    {
+      "name": "vt-sweep-create",
+      "signature": "5LEkn7C2EqV2sL1kHrGVng89uZhvMGufYrkcJTv761NWFh9LisHrwDxbHTnNDKJPQxAPc7eosBKwjnMkuhxok4Cg",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504283,
+      "txBytes": 678,
+      "accountCount": 7,
+      "computeUnits": 52246,
+      "maxInvokeDepth": 2,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "4046520",
+        "usdc": "0"
+      },
+      "before": {
+        "rigLamports": "327475280",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "19029680",
+        "r1Usdc": "3001881",
+        "slots": [
+          477504279,
+          477504278
+        ]
+      },
+      "after": {
+        "rigLamports": "323428760",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "19029680",
+        "r1Usdc": "3001881",
+        "slots": [
+          477504294,
+          477504293
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 52246,
+        "slot": 477504281,
+        "wireSha256": "44d424783d7b89cd3a3130c9cab8a290ef297482fd18c2165533eb1b098fdb31",
+        "logsTail": [
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalCreate",
+          "Program 11111111111111111111111111111111 invoke [2]",
+          "Program 11111111111111111111111111111111 success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 12696 of 118867 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: ProposalApprove",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8417 of 106171 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "4",
+        "transactionPda": "Emu7c2pA7GRTqjze42u3yPsEeoU3sfrQQXKbRtmRZTqn",
+        "proposalPda": "2GbuuuHBKX2fTNh6FBFRKkEoDYA5gs6HoM8FcPo96ptC",
+        "ephemeralSigners": 0,
+        "innerMsgBytes": 266
+      },
+      "sweepUsdcRaw": "3001881",
+      "sweepSolLamports": "19029680"
+    },
+    {
+      "name": "vt-sweep-execute",
+      "signature": "anASpx7uX6m9ndknuxzvVoSaYKPExrBzdgYjSQWNqbkvgN1CubKuhxZjai3jfMNoSDpBRxVXTP4ViF9nkpKVVku",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477504304,
+      "txBytes": 530,
+      "accountCount": 12,
+      "computeUnits": 27236,
+      "maxInvokeDepth": 2,
+      "feeLamports": "13000",
+      "priorityFeeLamports": "8000",
+      "rigOutflow": {
+        "lamports": "-19016680",
+        "usdc": "-3001881"
+      },
+      "before": {
+        "rigLamports": "323428760",
+        "rigUsdc": "21976648",
+        "r1VaultLamports": "19029680",
+        "r1Usdc": "3001881",
+        "slots": [
+          477504297,
+          477504296
+        ]
+      },
+      "after": {
+        "rigLamports": "342445440",
+        "rigUsdc": "24978529",
+        "r1VaultLamports": "0",
+        "r1Usdc": "0",
+        "slots": [
+          477504308,
+          477504307
+        ]
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 27236,
+        "slot": 477504300,
+        "wireSha256": "46e29c4aebdd3e0a6543d7d6dbbec899c8ddcdbc259a207cf87e8e45d0f8b9ba",
+        "logsTail": [
+          "Program ComputeBudget111111111111111111111111111111 success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "Program log: Instruction: VaultTransactionExecute",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 105 of 95768 compute units",
+          "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+          "Program 11111111111111111111111111111111 invoke [2]",
+          "Program 11111111111111111111111111111111 success",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 26936 of 119700 compute units",
+          "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+        ]
+      },
+      "squads": {
+        "transactionIndex": "4",
+        "outerPreludeCount": 0,
+        "lookupTableCount": 0
+      },
+      "sweepUsdcRaw": "3001881",
+      "sweepSolLamports": "19029680"
+    }
+  ],
+  "outflow": {
+    "runningLamports": "4182520",
+    "runningUsdc": "1926",
+    "peakLamports": "23199200",
+    "peakUsdc": "3950000"
+  },
+  "afterOpen": {
+    "slots": [
+      477504108,
+      477504106
+    ],
+    "matcherInvoked": false,
+    "vaultPortfolioAddress": "E17y82EQueTqtbkrACHZFxKXxivwcpfyGbNyuJEXH1RM",
+    "vaultPortfolio": {
+      "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "ownerOffCurve": true,
+      "capital": "2708703",
+      "capitalUsdc": "2.708703",
+      "legCount": 1,
+      "totalLockedMm": "290329",
+      "matcherCtx": "11111111111111111111111111111111",
+      "legs": [
+        {
+          "slot": 0,
+          "side": "short",
+          "marketId": "1",
+          "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+          "rawBasis": "101",
+          "posPnl": "0",
+          "lockedMm": "290329"
+        }
+      ]
+    },
+    "counterpartyPortfolio": {
+      "owner": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "ownerOffCurve": false,
+      "capital": "658703",
+      "capitalUsdc": "0.658703",
+      "legCount": 1,
+      "totalLockedMm": "290329",
+      "matcherCtx": "11111111111111111111111111111111",
+      "legs": [
+        {
+          "slot": 0,
+          "side": "long",
+          "marketId": "1",
+          "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+          "rawBasis": "100",
+          "posPnl": "0",
+          "lockedMm": "290329"
+        }
+      ]
+    },
+    "tradeLogs": [
+      "Program log: Instruction: VaultTransactionExecute",
+      "Program log: 0x4, 0x33, 0x2dc6c0, 0x2dc6c0, 0x0",
+      "Program log: 0x2, 0x100, 0x64, 0x0, 0xb4427a71f"
+    ]
+  },
+  "afterClose": {
+    "slots": [
+      477504177,
+      477504176
+    ],
+    "matcherInvoked": false,
+    "vaultPortfolio": {
+      "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "ownerOffCurve": true,
+      "capital": "3001881",
+      "capitalUsdc": "3.001881",
+      "legCount": 0,
+      "totalLockedMm": "0",
+      "matcherCtx": "11111111111111111111111111111111",
+      "legs": []
+    },
+    "counterpartyPortfolio": {
+      "owner": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "ownerOffCurve": false,
+      "capital": "946193",
+      "capitalUsdc": "0.946193",
+      "legCount": 0,
+      "totalLockedMm": "0",
+      "matcherCtx": "11111111111111111111111111111111",
+      "legs": []
+    },
+    "tradeLogs": [
+      "Program log: Instruction: VaultTransactionExecute",
+      "Program log: 0x2, 0x101, 0x64, 0x0, 0xb42769de4"
+    ]
+  },
+  "afterCpExit": {
+    "slots": [
+      477504184,
+      477504184
+    ],
+    "counterpartyPortfolioClosed": true,
+    "withdrawnUsdcRaw": "946193"
+  },
+  "afterExit": {
+    "slots": [
+      477504266,
+      477504265
+    ],
+    "vaultPortfolioClosed": true,
+    "withdrawnUsdcRaw": "3001881",
+    "vaultUsdcDiffFrom3UsdcRaw": "1881",
+    "withinTolerance": true,
+    "r1VaultLamports": "5608320",
+    "r1Usdc": "3001881"
+  },
+  "final": {
+    "rigLamports": "342445440",
+    "rigUsdc": "24978529",
+    "r1VaultLamports": "0",
+    "r1Usdc": "0",
+    "r1TxIndex": "4",
+    "slots": [
+      477504309,
+      477504308
+    ]
+  },
+  "afterOwnerScan": {
+    "portfolioCount": 36,
+    "uniqueOwnerCount": 21,
+    "offCurveCount": 0,
+    "offCurve": [],
+    "ownedByR1Vault": [],
+    "ownedByRig": [],
+    "verification": "gPA on https://api.mainnet-beta.solana.com; all 36 portfolios' owner@56 bytes verified via getMultipleAccounts on https://solana-rpc.publicnode.com at slot 477504309",
+    "secondarySlot": 477504309
+  },
+  "remainingAtEnd": {
+    "percolatorVaultPortfolio": {
+      "address": "E17y82EQueTqtbkrACHZFxKXxivwcpfyGbNyuJEXH1RM",
+      "exists": false,
+      "lamports": "0"
+    },
+    "percolatorCounterpartyPortfolio": {
+      "address": "EAxJRMmYNta1rssHbDPw5LB93Y51VWznZd3XdvEW7Yo",
+      "exists": false,
+      "lamports": "0"
+    },
+    "r1Vault": {
+      "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "lamports": "0",
+      "usdc": "0"
+    },
+    "r1SweepSquadsAccounts": {
+      "note": "Executed VaultTransaction + Proposal for vt-sweep; reclaimable to R1 vault via vault_transaction_accounts_close",
+      "transactionPda": "Emu7c2pA7GRTqjze42u3yPsEeoU3sfrQQXKbRtmRZTqn",
+      "transactionLamports": "2540000",
+      "proposalPda": "2GbuuuHBKX2fTNh6FBFRKkEoDYA5gs6HoM8FcPo96ptC",
+      "proposalLamports": "1493520"
+    },
+    "rig": {
+      "address": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "lamports": "342445440",
+      "usdc": "24978529"
+    }
+  },
+  "completedAtUtc": "2026-12-04T20:15:04.286Z"
+}

@@ -1,0 +1,3 @@
+PASS mode=live txs=16 receipts=75 dexes=1DEX,Byreal,Raydium CLMM
+(node:1467886) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

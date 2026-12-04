@@ -2,32 +2,152 @@
   "status": {
     "timestamp": "2026-12-04T12:00:00.000Z",
     "error_code": 0,
-    "credit_count": 1
+    "error_message": null,
+    "elapsed": 18,
+    "credit_count": 1,
+    "notice": null
   },
   "data": {
     "3408": {
       "id": 3408,
+      "name": "USDC",
       "symbol": "USDC",
+      "category": "token",
+      "description": "USD Coin",
+      "slug": "usd-coin",
+      "logo": "https://s2.coinmarketcap.com/static/img/coins/64x64/3408.png",
+      "subreddit": "",
+      "notice": "",
+      "tags": ["stablecoin"],
+      "tag-names": ["Stablecoin"],
+      "tag-groups": ["CATEGORY"],
+      "urls": {},
       "platform": {
-        "id": 5426,
-        "token_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
-      }
+        "id": "1027",
+        "name": "Ethereum",
+        "symbol": "ETH",
+        "slug": "ethereum",
+        "token_address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+      },
+      "date_added": "2018-10-08T00:00:00.000Z",
+      "twitter_username": "circle",
+      "is_hidden": 0,
+      "date_launched": null,
+      "contract_address": [
+        {
+          "contract_address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "platform": {
+            "name": "Ethereum",
+            "coin": {
+              "id": "1027",
+              "name": "Ethereum",
+              "symbol": "ETH",
+              "slug": "ethereum"
+            }
+          }
+        },
+        {
+          "contract_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "platform": {
+            "name": "Solana",
+            "coin": {
+              "id": "5426",
+              "name": "Solana",
+              "symbol": "SOL",
+              "slug": "solana"
+            }
+          }
+        }
+      ],
+      "self_reported_circulating_supply": null,
+      "self_reported_market_cap": null,
+      "infinite_supply": false
     },
     "23095": {
       "id": 23095,
+      "name": "Bonk",
       "symbol": "BONK",
+      "category": "token",
+      "description": "Bonk on Solana",
+      "slug": "bonk1",
+      "logo": "https://s2.coinmarketcap.com/static/img/coins/64x64/23095.png",
+      "subreddit": "",
+      "notice": "",
+      "tags": ["solana-ecosystem"],
+      "tag-names": ["Solana Ecosystem"],
+      "tag-groups": ["PLATFORM"],
+      "urls": {},
       "platform": {
-        "id": 5426,
-        "token_address": "DezXAZ8z7PnrnRJjz3wXBoRgixCaXj1pPB263"
-      }
+        "id": "5426",
+        "name": "Solana",
+        "symbol": "SOL",
+        "slug": "solana",
+        "token_address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+      },
+      "date_added": "2022-12-30T00:00:00.000Z",
+      "twitter_username": "bonk_inu",
+      "is_hidden": 0,
+      "date_launched": null,
+      "contract_address": [
+        {
+          "contract_address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+          "platform": {
+            "name": "Solana",
+            "coin": {
+              "id": "5426",
+              "name": "Solana",
+              "symbol": "SOL",
+              "slug": "solana"
+            }
+          }
+        }
+      ],
+      "self_reported_circulating_supply": null,
+      "self_reported_market_cap": null,
+      "infinite_supply": false
     },
     "999": {
       "id": 999,
+      "name": "Other Chain USDC",
       "symbol": "USDC",
+      "category": "token",
+      "description": "",
+      "slug": "other-chain-usdc",
+      "logo": "",
+      "subreddit": "",
+      "notice": "",
+      "tags": [],
+      "tag-names": [],
+      "tag-groups": [],
+      "urls": {},
       "platform": {
-        "id": 1027,
+        "id": "1027",
+        "name": "Ethereum",
+        "symbol": "ETH",
+        "slug": "ethereum",
         "token_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
-      }
+      },
+      "date_added": "2020-01-01T00:00:00.000Z",
+      "twitter_username": "",
+      "is_hidden": 0,
+      "date_launched": null,
+      "contract_address": [
+        {
+          "contract_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "platform": {
+            "name": "Ethereum",
+            "coin": {
+              "id": "1027",
+              "name": "Ethereum",
+              "symbol": "ETH",
+              "slug": "ethereum"
+            }
+          }
+        }
+      ],
+      "self_reported_circulating_supply": null,
+      "self_reported_market_cap": null,
+      "infinite_supply": false
     }
   }
 }

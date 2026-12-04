@@ -1,0 +1,48 @@
+{
+  "status": "PASS",
+  "instrument": "Pinned receipts, exact balance/cap identities, and execution log re-verification",
+  "proof": {
+    "path": "proof/gates/s1.json",
+    "sha256": "51a11a4d52cc97277fdbea8031d3209b83c7ee57ff06b3da686a825b1f14a9db"
+  },
+  "receipts": 75,
+  "transactions": 16,
+  "dexProgramsPassed": [
+    {
+      "programId": "DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm",
+      "label": "1DEX",
+      "routes": [
+        "direct"
+      ],
+      "maxInvokeLevel": 4
+    },
+    {
+      "programId": "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2",
+      "label": "Byreal",
+      "routes": [
+        "routed"
+      ],
+      "maxInvokeLevel": 4
+    },
+    {
+      "programId": "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
+      "label": "Raydium CLMM",
+      "routes": [
+        "routed"
+      ],
+      "maxInvokeLevel": 4
+    }
+  ],
+  "acceptance": {
+    "directExecuted": true,
+    "directBalanceAsQuoted": true,
+    "routedExecuted": true,
+    "routedBalanceAsQuoted": true,
+    "computeBudgetAndTipsStripped": true,
+    "lookupTablesCarried": true,
+    "heapFrameUsed": true,
+    "dexProgramsRecorded": true,
+    "capsRespected": true,
+    "vaultFundsSwept": true
+  }
+}

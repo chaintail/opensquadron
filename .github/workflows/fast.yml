@@ -84,8 +84,11 @@ jobs:
           auto_merge_paused: ${{ vars.AUTO_MERGE_PAUSED }}
           run_all: ${{ inputs.run_all }}
 
+      # The guards take a merge-base with main: the checkout above keeps full history
+      # (fetch-depth 0) and a guard run without an explicit base uses origin/main.
       - name: Run repository guards
         env:
+          GUARD_BASE: origin/main
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GUARD_BASE_SHA: ${{ steps.plan.outputs.base_sha }}
           GUARD_HEAD_SHA: ${{ steps.plan.outputs.head_sha }}
@@ -96,6 +99,12 @@ jobs:
         if: steps.plan.outputs.needs_npm == 'true'
         run: npm ci
 
+      # Web workspace tests launch Chromium through @playwright/test; the runner image carries an
+      # older Playwright's browser, so install the build the lockfile's Playwright wants.
+      - name: Playwright Chromium for the lockfile's Playwright
+        if: steps.plan.outputs.needs_npm == 'true'
+        run: npx playwright install chromium
+
       - name: Typecheck and test affected workspaces
         if: >-
           steps.plan.outputs.needs_npm == 'true'
@@ -103,6 +112,7 @@ jobs:
           || steps.plan.outputs.run_verify_tests == 'true'
           || steps.plan.outputs.run_ci_tests == 'true'
         env:
+          GUARD_BASE: origin/main
           AFFECTED_JSON: ${{ steps.plan.outputs.affected_json }}
           RUN_GUARD_TESTS: ${{ steps.plan.outputs.run_guard_tests }}
           RUN_VERIFY_TESTS: ${{ steps.plan.outputs.run_verify_tests }}

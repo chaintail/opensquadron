@@ -4,9 +4,15 @@
 import type { LlmChoice, LlmChoiceInput, LlmProvider, LlmProviderId, LlmWriteKind } from "@opensquadron/contracts/agentic";
 import { renderTemplate } from "./templates.ts";
 
+/**
+ * The provider that runs the Codex command line on the host. It is selected only by explicit
+ * configuration and is not one of the contract's `LlmProviderId` values.
+ */
+export const CODEX_CLI_PROVIDER_ID = "codex-cli";
+
 /** An `LlmProvider` that says which provider it is and, for a model, which model. */
 export interface NamedLlmProvider extends LlmProvider {
-  readonly providerId: LlmProviderId;
+  readonly providerId: LlmProviderId | typeof CODEX_CLI_PROVIDER_ID;
   readonly model?: string;
 }
 

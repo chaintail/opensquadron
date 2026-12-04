@@ -127,6 +127,13 @@ for d in $(find apps/web/src/features apps/web/src/panels -mindepth 1 -maxdepth 
     done
   fi
 done
+# The consolidated browser suite under apps/web/e2e (QA-01): the fixture flows as suite e2e, and the
+# offline LiteSVM rehearsal approve, which serves a production build, as suite e2e-rehearsal.
+[ -f apps/web/e2e/playwright.config.ts ] && add_step e2e "pw apps/web/e2e/playwright.config.ts -"
+if [ -f apps/web/e2e/playwright.rehearsal.config.ts ]; then
+  add_step e2e-rehearsal "build @opensquadron/web -"
+  add_step e2e-rehearsal "pw apps/web/e2e/playwright.rehearsal.config.ts -"
+fi
 if [ "${#SUITES[@]}" -eq 0 ]; then RUN=(typecheck "${ORDER[@]}"); else RUN=("${SUITES[@]}"); fi
 say "suites found: ${ORDER[*]}"
 say "suites to run: ${RUN[*]} (at most $PAR at once, workers <= $MAXW)"
@@ -139,6 +146,12 @@ workers_of() {
 
 run_step() {   # <suite> <idx> <kind> <file> <filter> ; prints "rc passed total"
   local s=$1 i=$2 kind=$3 file=$4 filter=$5 out="$W/$1" port pfd t rc p=0 n=0 k=0 tp tp_line
+  if [ "$kind" = build ]; then
+    echo "== step $i: build $file $(date -u +%H:%M:%SZ)" >>"$out/log"
+    timeout -k 30 "$SUITE_TIMEOUT" npm run build -w "$file" </dev/null >>"$out/log" 2>&1; rc=$?
+    echo "== step $i exit $rc $(date -u +%H:%M:%SZ)" >>"$out/log"
+    echo "$rc 0 0"; return
+  fi
   port=$(port_of "$file")
   if [ -n "$port" ]; then
     exec {pfd}>>"$LOCKS/web-port-$port.lock"
@@ -189,6 +202,7 @@ run_suite() {   # <suite> ; writes $W/<suite>.res = "ok|fail passed total second
       i=$(( i + 1 ))
       read -r r sp sn < <(run_step "$s" "$i" "$kind" "$file" "$filter")
       p=$(( p + sp )); n=$(( n + sn ))
+      if [ "$kind" = build ]; then [ "$r" -eq 0 ] || rc=1; continue; fi
       [ "$r" -eq 0 ] && [ "$sn" -gt 0 ] && [ "$sp" -eq "$sn" ] || rc=1
     done <<<"${STEPS[$s]}"
   fi
@@ -203,7 +217,7 @@ needs_lane() {
   local kind file filter
   [ -n "${STEPS[$1]:-}" ] || return 1
   while read -r kind file filter; do
-    [ -n "$kind" ] || continue
+    [ -n "$kind" ] && [ "$kind" != build ] || continue
     grep -q -- '--bypass-lock' "$file" || return 0
   done <<<"${STEPS[$1]}"
   return 1

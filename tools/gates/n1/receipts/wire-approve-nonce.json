@@ -1,0 +1,59 @@
+{
+  "blockTime": 1796416955,
+  "meta": {
+    "computeUnitsConsumed": 9622,
+    "costUnits": 11624,
+    "err": null,
+    "fee": 6500,
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program 11111111111111111111111111111111 invoke [1]",
+      "Program 11111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: ProposalApprove",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 9172 of 149850 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success"
+    ],
+    "postBalances": [
+      333449420,
+      1056640,
+      1981200,
+      1,
+      42706560,
+      12171440,
+      1656080,
+      1
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      333455920,
+      1056640,
+      1981200,
+      1,
+      42706560,
+      12171440,
+      1656080,
+      1
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": 477511984,
+  "transaction": [
+    "AfpN8ZktTm3C/6gHLPXeBFLz5dYgrsFUm3gtBg4lO6U/Hj0ahgtfWyWI15UEYKRR3AxuXDwuPvlRzlGyAcvJMg+AAQAFCP4tjp/4EqLpYo1WIUJF5AaI1/1PTW9C185ufKzWx5o53uMjUidsaKoXWhCqOvOH87kFLV+JgesIBqEr0RLhl0QYzsS1vyWFjUAR7IVqvfMnQ8VoHko8kOeR40Jj1EGAuQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABqfVFxksVo7gioRfc9KXiM8DXDFFshqzRNgGLqlAAAAGgcTOR+IjaLixVV7Ih68JLvx++7Zso/Uvv2jUrJy3qOQqf+lJUBRv0Y5F2max1PmmzW1i1RdyOoPMMFv/tDuhAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAACBzQRse2/hFoFC0foefSdNu18YZ75xX9+wBMSYNd/ZswQDAwEEAAQEAAAABQMGAAIokCWkiLzYKvgBGwAAAEctTjEgZHVyYWJsZS1ub25jZSBhcHByb3ZhbAcABQLwSQIABwAJAxAnAAAAAAAAAA==",
+    "base64"
+  ],
+  "transactionIndex": 240,
+  "version": 0
+}

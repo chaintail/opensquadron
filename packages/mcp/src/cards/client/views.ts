@@ -1,0 +1,697 @@
+/**
+ * The four cards as node trees: C1 treasury, C2 proposal, C3 risk, C4 draft. Each is a pure function of the
+ * tool's structured content, the clock and the wording table, so every word and number is tested without a
+ * browser. `app.ts` mounts the trees and wires the actions.
+ *
+ * The spec for each card is `docs/design/screens/cut23/C<n>-*.md`; test ids follow it.
+ */
+import type { CardData, DraftCard, ProposalCard, RiskCard, TreasuryCard } from "@opensquadron/contracts/agentic";
+import type { AllocationLine, Attribution, HedgePoint } from "@opensquadron/contracts/agentic";
+import type { DecodedAction, Finding, FindingVerdict, RiskCode, RiskFlag, WordingTable } from "@opensquadron/contracts";
+import { cls, h } from "./vnode.ts";
+import type { Child, VNode } from "./vnode.ts";
+import { glyph, verdictGlyph } from "./glyphs.ts";
+import { NBSP, absExact, compareExact, decimalParts, isNegative, keepUnits, percent, sumExact, usd, usdParts } from "./exact.ts";
+import { age, clock, countdown, shortKey } from "./time.ts";
+import { describeAction, shortenKeys } from "./words.ts";
+import { breachCount, pillText, ruleView } from "./rules.ts";
+import type { RuleView } from "./rules.ts";
+import { checkRow, verdictNumber, worstFirst } from "./checks.ts";
+
+export interface CardEnv {
+  /** Milliseconds since the epoch, from the host's clock. */
+  now: number;
+  timeZone?: string;
+  wording: WordingTable;
+  paths: {
+    /** The four darts of the mark, as path data from the mark tokens. */
+    mark: string[];
+    /** The signer dart, as path data (a 12 by 15 cell). */
+    dart: string;
+  };
+}
+
+/** What the person has done in a draft card; the tool result alone never holds it. */
+export interface DraftUi {
+  ack: boolean;
+  phase: "idle" | "holding" | "submitting" | "done" | "failed";
+  /** Hold progress 0 to 1, drawn while `phase` is "holding". */
+  hold: number;
+  /** The proposal result after "done": its index and its link. */
+  result?: { index?: string; link: string };
+  /** Why a submit failed. */
+  reason?: string;
+  /** The server found no active agent member: the link that opens the draft in the web app. */
+  walletLink?: string;
+}
+export const DRAFT_IDLE: DraftUi = { ack: false, phase: "idle", hold: 0 };
+
+/** Rows of a list shown before "+N more". */
+export const LINES_SHOWN = 6;
+const ALLOCATION_SHOWN = 5;
+const FINDINGS_SHOWN = 3;
+const PASSING_RULES_SHOWN = 3;
+const EXPOSURE_SHOWN = 4;
+const PATTERNS = ["solid", "hatch", "cross", "dots", "lines", "open"];
+
+/**
+ * The Coingecko attribution line and link of the listing (`docs/listings/coingecko-attribution.md`, section 3).
+ * C1 and C3 carry theirs in the tool result; C2 and C4 have no such field, so they use this one when a finding
+ * reads a Coingecko price. A test holds it to the listing.
+ */
+export const COINGECKO_ATTRIBUTION: Attribution = { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" };
+
+// ---- links ----
+
+/** A link a card may open: https, or http on the local machine. Anything else (javascript:, data:) is refused. */
+export function safeHref(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const u = new URL(raw);
+    if (u.protocol === "https:") return u.href;
+    if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return u.href;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function link(testid: string, label: string, href: string | undefined, attrs: Record<string, string> = {}): VNode {
+  const safe = safeHref(href);
+  return h("a", { class: "act type-button-small", "data-testid": testid, "data-action": "open", ...(safe ? { href: safe, target: "_blank", rel: "noopener noreferrer", "data-href": safe } : { "aria-disabled": "true" }), ...attrs }, h("span", null, label), glyph("out", true));
+}
+
+function followUp(testid: string, label: string, prompt: string): VNode {
+  return h("button", { type: "button", class: "act type-button-small", "data-testid": testid, "data-action": "followup", "data-prompt": prompt }, h("span", null, label));
+}
+
+function attribution(a: Attribution | undefined, testid: string): VNode | null {
+  if (!a) return null;
+  const safe = safeHref(a.url);
+  return h("a", { class: "attr type-caption", "data-testid": testid, ...(safe ? { href: safe, target: "_blank", rel: "noopener noreferrer", "data-href": safe } : {}) }, h("span", null, a.text), glyph("out", true));
+}
+
+// ---- shared parts ----
+
+function mark(env: CardEnv): VNode {
+  return h("svg:svg", { class: "mark", viewBox: "0 0 64 64", "aria-hidden": "true", focusable: "false" }, ...env.paths.mark.map((d) => h("svg:path", { d, fill: "currentColor" })));
+}
+
+/** The oldest of some observation times, as the age shown beside the clock. */
+function oldest(...times: (number | undefined)[]): number {
+  const known = times.filter((t): t is number => typeof t === "number");
+  return Math.min(...known);
+}
+
+function head(env: CardEnv, squad: VNode | string, observedAt: number, oldestAt: number): VNode {
+  return h(
+    "div",
+    { class: "head" },
+    mark(env),
+    h("span", { class: "brand type-label" }, "OpenSquadron"),
+    h("span", { class: "squad type-caption", "data-testid": "head-squad" }, squad),
+    h("span", { class: "when type-mono-small", "data-testid": "head-time" }, h("span", null, clock(observedAt, env.now, env.timeZone)), h("span", { class: "when-age" }, age(env.now - oldestAt))),
+  );
+}
+
+function squadName(name: string | undefined, multisig: string): string {
+  return name && name.length > 0 ? name : shortKey(multisig);
+}
+
+function foot(...items: Child[]): VNode | null {
+  const kept = items.filter(Boolean);
+  return kept.length === 0 ? null : h("div", { class: "foot" }, ...kept);
+}
+
+function chip(verdict: FindingVerdict): VNode {
+  const word = verdict === "pass" ? "Pass" : verdict === "review" ? "Review" : "Stop";
+  return h("span", { class: `chip chip-${verdict} type-tag`, "data-verdict": verdict }, verdictGlyph(verdict), h("span", null, word));
+}
+
+function checkRowView(f: Finding, testid: string): VNode {
+  const r = checkRow(f);
+  return h(
+    "li",
+    { class: `check check-${r.verdict}`, "data-testid": testid, "data-verdict": r.verdict },
+    h("span", { class: "check-mark" }, verdictGlyph(r.verdict)),
+    h("span", { class: "check-title type-label" }, r.title),
+    r.number === undefined ? null : h("span", { class: "check-num type-body" }, keepUnits(r.number)),
+  );
+}
+
+function section(label: string | null, ...children: Child[]): VNode {
+  return h("section", { class: "block" }, label === null ? null : h("h2", { class: "placard type-placard" }, label), ...children);
+}
+
+/** One decoded line per entry, folded after `LINES_SHOWN` with "+N more". */
+export function actionLines(actions: readonly DecodedAction[], wording: WordingTable): string[] {
+  const out: string[] = [];
+  for (const a of actions) for (const line of describeAction(a, wording).lines) out.push(shortenKeys(line));
+  return out;
+}
+
+const SIDE_ACTIONS = new Set(["compute.budget", "memo", "account.create", "token.account.create"]);
+
+/** The title of the action the person came for: the first that is not housekeeping. */
+export function actionTitle(actions: readonly DecodedAction[], wording: WordingTable): string {
+  const main = actions.find((a) => !SIDE_ACTIONS.has(a.kind)) ?? actions[0];
+  return main ? shortenKeys(describeAction(main, wording).title) : "";
+}
+
+function linesBlock(lines: readonly string[], testid: string): VNode {
+  const shown = lines.slice(0, LINES_SHOWN);
+  const more = lines.length - shown.length;
+  return h(
+    "ul",
+    { class: "lines", "data-testid": testid },
+    ...shown.map((l) => h("li", { class: "line type-body" }, l)),
+    more > 0 ? h("li", { class: "line line-more type-caption" }, `+${more} more`) : null,
+  );
+}
+
+export const FLAG_TITLES: Record<RiskCode, string> = {
+  VAULT_TAKEOVER: "Vault ownership changes",
+  AUTHORITY_CHANGE: "Account authority changes",
+  TOKEN_DELEGATE_OR_CLOSE: "Token delegate or close",
+  AGENT_CONFIG_PROPOSAL: "Agent proposes a settings change",
+  ORPHANED_SPENDING_LIMIT: "Spending limit left without members",
+  PRICE_TOLERANCE_EXCEEDED: "Price outside tolerance",
+  PROVIDER_SPREAD_HIGH: "Price sources disagree",
+  DATA_STALE: "Price data is old",
+  UNKNOWN_PROGRAM: "Unknown program",
+  NEW_RECIPIENT: "New recipient",
+  DUPLICATE_PAYMENT: "Same payment as before",
+  TREASURY_SHARE_HIGH: "Large share of the treasury",
+  SIMULATION_FAILED: "Simulation failed",
+  SIMULATION_CONTRADICTED: "Simulation contradicts the proposal",
+  ENDPOINT_MISMATCH: "Endpoints disagree",
+  STALES_PENDING_PROPOSALS: "Makes open proposals stale",
+  POLICY_BREACH: "Breaks a policy rule",
+  TOKEN_SECURITY: "Token security warning",
+  PRICE_BAND_PASSED: "Price limit passed",
+  NONCE_USE: "Uses a durable nonce",
+  HEALTH: "Squadron health",
+};
+
+
+function flagsBlock(flags: readonly RiskFlag[]): VNode | null {
+  if (flags.length === 0) return null;
+  return h(
+    "ul",
+    { class: "flags", "data-testid": "c2-flags" },
+    ...flags.map((f) =>
+      h("li", { class: `flag flag-${f.severity === "danger" ? "stop" : "review"}`, "data-testid": `c2-flag-${f.code}` }, verdictGlyph(f.severity === "danger" ? "stop" : "review"), h("span", { class: "type-label" }, FLAG_TITLES[f.code] ?? f.code)),
+    ),
+  );
+}
+
+function findingsBlock(findings: readonly Finding[], testid: string, rowId: (f: Finding) => string): VNode {
+  const bad = worstFirst(findings).filter((f) => f.verdict !== "pass").slice(0, FINDINGS_SHOWN);
+  return bad.length === 0
+    ? h("div", { class: "allpass", "data-testid": testid }, verdictGlyph("pass"), h("span", { class: "type-label" }, "All checks pass"))
+    : h("ul", { class: "checks", "data-testid": testid }, ...bad.map((f) => checkRowView(f, rowId(f))));
+}
+
+// ---- C1 treasury ----
+
+export interface AllocationRow {
+  asset: string;
+  valueUsd: string;
+  sharePct: string;
+  other: boolean;
+}
+
+/** The top 5 assets by value; the rest summed as "Other" with their exact total. */
+export function allocationRows(lines: readonly AllocationLine[]): AllocationRow[] {
+  const sorted = lines.map((l, i) => ({ l, i })).sort((a, b) => -compareExact(a.l.valueUsd, b.l.valueUsd) || a.i - b.i).map((x) => x.l);
+  const top = sorted.slice(0, ALLOCATION_SHOWN).map((l) => ({ asset: l.asset, valueUsd: l.valueUsd, sharePct: l.sharePct, other: false }));
+  const rest = sorted.slice(ALLOCATION_SHOWN);
+  if (rest.length === 0) return top;
+  return [...top, { asset: "Other", valueUsd: sumExact(rest.map((l) => l.valueUsd)), sharePct: sumExact(rest.map((l) => l.sharePct)), other: true }];
+}
+
+function barWidth(sharePct: string): string {
+  if (isNegative(sharePct)) return "0%";
+  return compareExact(sharePct, "100") > 0 ? "100%" : `${sharePct}%`;
+}
+
+function metric(testid: string, label: string, value: string, unit?: string): VNode {
+  return h("div", { class: "metric", "data-testid": testid }, h("span", { class: "metric-label type-caption" }, label), h("span", { class: "metric-value type-figure" }, h("span", null, value), unit ? h("span", { class: "metric-unit type-caption" }, unit) : null));
+}
+
+function months(value: string): string {
+  const p = decimalParts(value, 1, "floor");
+  return `${p.whole}.${p.fraction}`;
+}
+
+export function treasuryView(d: TreasuryCard, env: CardEnv): VNode {
+  const nav = usdParts(d.navUsd, "halfEven");
+  const rows = allocationRows(d.allocation);
+  const breaches = d.breaches.map((e) => ruleView(e));
+  return h(
+    "article",
+    { class: "card card-treasury", "data-testid": "c1", "data-card": "treasury" },
+    head(env, squadName(d.name, d.multisig), d.observedAt, d.observedAt),
+    h(
+      "div",
+      { class: "cols" },
+      h(
+        "div",
+        { class: "col col-a" },
+        h("div", { class: "nav", "data-testid": "c1-nav" }, h("span", { class: "placard type-placard" }, "NAV"), h("span", { class: "nav-value type-display", "data-fit": "narrow" }, h("span", { class: "nav-whole" }, `${nav.sign}${nav.symbol}${nav.whole}`), h("span", { class: "nav-cents" }, nav.cents))),
+        h(
+          "div",
+          { class: "metrics", "data-fit": "metrics" },
+          metric("c1-reserves", "Reserves", usd(d.liquidReservesUsd, "halfEven")),
+          d.runwayMonths !== undefined && d.monthlySpendUsd !== undefined ? metric("c1-runway", "Runway", months(d.runwayMonths), `${NBSP}months`) : metric("c1-runway", "Runway", "Set spend"),
+          metric("c1-pending", "Pending", String(d.pendingCount), `${NBSP}proposals`),
+        ),
+        h(
+          "div",
+          { class: "breaches", "data-testid": "c1-breaches", "data-fit": "pills" },
+          ...(breaches.length === 0
+            ? [h("span", { class: "pill pill-pass type-tag" }, verdictGlyph("pass"), h("span", null, "All rules hold"))]
+            : breaches.map((b) => h("span", { class: "pill pill-stop type-tag", "data-testid": `c1-breach-${b.rule}` }, verdictGlyph("stop"), h("span", null, keepUnits(pillText(b)))))),
+        ),
+      ),
+      h(
+        "div",
+        { class: "col col-b" },
+        h(
+          "div",
+          { class: "alloc", "data-testid": "c1-allocation" },
+          h("h2", { class: "placard type-placard" }, "Allocation"),
+          ...rows.map((r, i) =>
+            h(
+              "div",
+              { class: "arow", "data-testid": r.other ? "c1-asset-Other" : `c1-asset-${r.asset}` },
+              h("span", { class: "arow-sym type-label" }, r.asset),
+              h("span", { class: "bar", role: "img", "aria-label": `${r.asset} ${percent(r.sharePct, 1, "halfEven")}` }, h("i", { class: `fill p-${PATTERNS[i % PATTERNS.length]}`, style: `width:${barWidth(r.sharePct)}` })),
+              h("span", { class: "arow-share type-mono-small" }, percent(r.sharePct, 1, "halfEven")),
+              h("span", { class: "arow-value type-mono-small" }, usd(r.valueUsd, "halfEven")),
+            ),
+          ),
+        ),
+      ),
+    ),
+    foot(attribution(d.attribution, "c1-attribution"), link("c1-open", "Open in app", d.link)),
+  );
+}
+
+// ---- C2 proposal ----
+
+export function kindWord(d: Pick<ProposalCard, "proposalKind" | "actions">): string {
+  if (d.proposalKind === "config") return "Settings change";
+  if (d.proposalKind === "batch") return "Batch";
+  const main = d.actions.find((a) => !SIDE_ACTIONS.has(a.kind)) ?? d.actions[0];
+  switch (main?.kind) {
+    case "transfer":
+      return "Send";
+    case "swap":
+      return "Swap";
+    case "perp.close":
+      return "Close";
+    case "perp.open":
+    case "perp.collateral":
+    case "perp.account":
+      return "Hedge";
+    case "config":
+      return "Settings change";
+    default:
+      return "Action";
+  }
+}
+
+/** The strip edge by state (S09): flagged red, approved green, executed and finished dashed, waiting neutral. */
+export function stripEdge(d: Pick<ProposalCard, "status" | "verdict">): "stop" | "pass" | "done" | "off" | "wait" {
+  if (d.status === "executed") return "done";
+  if (d.status === "rejected" || d.status === "cancelled") return "off";
+  if (d.verdict === "stop") return "stop";
+  if (d.status === "approved") return "pass";
+  return "wait";
+}
+
+export function statusWord(d: Pick<ProposalCard, "status" | "executableAt">, env: CardEnv): string {
+  switch (d.status) {
+    case "active":
+      return "Voting";
+    case "approved":
+      return d.executableAt !== undefined && d.executableAt > env.now ? `Unlocks ${clock(d.executableAt, env.now, env.timeZone)}` : "Approved";
+    case "executed":
+      return "Executed";
+    case "rejected":
+      return "Rejected";
+    case "cancelled":
+      return "Cancelled";
+    default:
+      return "Draft";
+  }
+}
+
+export interface FormationDart {
+  x: number;
+  state: "approved" | "rejected" | "open";
+}
+
+/** Darts in a row, a gate line after the threshold-th one: cell 12, gap 4, gate gap 7 (the signer glyph's sizes). */
+export function formationLayout(approved: number, rejected: number, threshold: number): { darts: FormationDart[]; gateX: number; width: number } {
+  const n = Math.max(threshold, approved + rejected, 1);
+  const darts: FormationDart[] = [];
+  for (let i = 0; i < n; i++) {
+    const state = i < approved ? "approved" : i < approved + rejected ? "rejected" : "open";
+    darts.push({ x: i * 16 + (i >= threshold ? 3 : 0), state });
+  }
+  const gateX = threshold * 16 - 0.5;
+  const width = n * 16 - 4 + (n > threshold ? 3 : threshold === n ? 3 : 0);
+  return { darts, gateX, width };
+}
+
+function formationView(d: ProposalCard, env: CardEnv): VNode {
+  const f = formationLayout(d.approvals.approved, d.approvals.rejected, d.approvals.threshold);
+  const met = d.approvals.approved >= d.approvals.threshold;
+  return h(
+    "svg:svg",
+    { class: `formation${met ? " formation-met" : ""}`, viewBox: `0 0 ${f.width} 15`, width: String(f.width), height: "15", role: "img", "aria-label": `${d.approvals.approved} of ${d.approvals.threshold} approvals` },
+    ...f.darts.map((x) => h("svg:path", { class: `dart dart-${x.state}`, d: env.paths.dart, transform: `translate(${x.x} 0)` })),
+    h("svg:path", { class: "gate", d: `M${f.gateX} 0V15` }),
+  );
+}
+
+export function proposalView(d: ProposalCard, env: CardEnv): VNode {
+  const verdict = d.verdict;
+  const lines = actionLines(d.actions, env.wording);
+  const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
+  const title = actionTitle(d.actions, env.wording);
+  const edge = stripEdge(d);
+  const finished = d.status === "executed" || d.status === "rejected" || d.status === "cancelled";
+  const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
+  const flagged = d.flags.filter((f) => f.severity !== "info");
+  return h(
+    "article",
+    { class: "card card-proposal", "data-testid": "c2", "data-card": "proposal", "data-edge": edge },
+    head(env, squadName(undefined, d.multisig), d.observedAt, oldest(d.observedAt, ...sourceTimes)),
+    h(
+      "div",
+      { class: "strip" },
+      h(
+        "div",
+        { class: "strip-head" },
+        h("span", { class: "idx type-mono", "data-testid": "c2-index" }, `#${d.index}`),
+        h("span", { class: "kind type-placard" }, kindWord(d)),
+        d.byAgent ? h("span", { class: "tag tag-machine type-tag" }, glyph("dartO", true), h("span", null, "Agent")) : null,
+      ),
+      h("h1", { class: "title type-heading", "data-testid": "c2-title" }, keepUnits(title)),
+      h("div", { class: "vrow", "data-testid": "c2-verdict" }, chip(verdict), d.findings.length > 0 ? h("span", { class: `vnum type-figure vnum-${verdict}` }, keepUnits(verdictNumber(d.findings))) : null),
+      h(
+        "div",
+        { class: "cols" },
+        h("div", { class: "col col-a" }, section(null, linesBlock(lines, "c2-actions"), flagsBlock(flagged))),
+        h("div", { class: "col col-b" }, section(null, findingsBlock(d.findings, "c2-findings", (f) => `c2-finding-${f.check}`))),
+      ),
+      h(
+        "div",
+        { class: "approvals", "data-testid": "c2-approvals" },
+        formationView(d, env),
+        h("span", { class: "appr-count type-mono-small" }, d.approvals.rejected > 0 && d.status === "rejected" ? `${d.approvals.rejected} rejected` : `${d.approvals.approved} of ${d.approvals.threshold}`),
+        h("span", { class: "status type-label", "data-testid": "c2-status" }, statusWord(d, env)),
+      ),
+    ),
+    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c2-attribution") : null, link("c2-open", finished ? "Open in OpenSquadron" : "Open in OpenSquadron to sign", d.link)),
+  );
+}
+
+// ---- C3 risk ----
+
+function signedUsd(value: string): string {
+  return usd(value, "halfEven", "always");
+}
+
+export function exposureRows(exposure: RiskCard["exposure"]): RiskCard["exposure"] {
+  return exposure
+    .filter((e) => compareExact(e.grossUsd, "0") !== 0 || compareExact(e.netUsd, "0") !== 0)
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => -compareExact(absExact(a.e.netUsd), absExact(b.e.netUsd)) || a.i - b.i)
+    .slice(0, EXPOSURE_SHOWN)
+    .map((x) => x.e);
+}
+
+function widthOf(value: string, max: string): string {
+  if (compareExact(max, "0") <= 0) return "0%";
+  const a = absExact(value);
+  // Share of the largest bar, as an exact percent string with two places.
+  const [wi = "0", wf = ""] = a.split(".");
+  const [mi = "0", mf = ""] = max.split(".");
+  const s = Math.max(wf.length, mf.length);
+  const av = BigInt(wi + wf.padEnd(s, "0"));
+  const mv = BigInt(mi + mf.padEnd(s, "0"));
+  const x = (av * 10000n) / mv;
+  const v = x > 10000n ? 10000n : x;
+  return `${v / 100n}.${(v % 100n).toString().padStart(2, "0")}%`;
+}
+
+function ruleRowView(v: RuleView): VNode {
+  return h(
+    "li",
+    { class: `rule${v.breach ? " rule-breach" : ""}`, "data-testid": `c3-rule-${v.rule}`, "data-state": v.breach ? "breach" : "pass" },
+    h("span", { class: "rule-name type-label" }, v.name, v.subject !== undefined && !v.current.startsWith(v.subject) ? h("span", { class: "rule-sub" }, ` ${v.subject}`) : null),
+    h("span", { class: `rtag type-tag ${v.onChain ? "rtag-chain" : "rtag-policy"}` }, v.onChain ? "On-chain" : "Policy"),
+    h("span", { class: "rule-cur type-body" }, keepUnits(v.current)),
+    h("span", { class: "rule-lim type-caption" }, keepUnits(v.limit)),
+    h("span", { class: "rule-state" }, verdictGlyph(v.breach ? "stop" : "pass", true), v.breach ? h("span", { class: "rule-word type-caption" }, "Breach") : null),
+  );
+}
+
+function pointView(label: string, p: HedgePoint, testid: string): VNode {
+  const val = (name: string, text: string): VNode => h("span", { class: "hv type-mono-small" }, h("span", { class: "hl type-caption" }, name), h("span", null, text));
+  return h(
+    "div",
+    { class: "hpoint", "data-testid": testid },
+    h("span", { class: "hlabel type-placard" }, label),
+    val("Spot", usd(p.spotUsd, "halfEven")),
+    val("Perp", signedUsd(p.perpUsd)),
+    val("Net", usd(p.netUsd, "halfEven")),
+    h("span", { class: "hpct type-caption" }, `Hedged ${percent(p.hedgePct, 0, "halfEven")}`),
+  );
+}
+
+export function hedgeTitle(h0: NonNullable<RiskCard["hedge"]>): string {
+  const venue = h0.venue === "jupiter" ? "Jupiter" : h0.venue === "percolator" ? "Percolator" : "Phoenix";
+  const side = h0.side === "short" ? "Short" : "Long";
+  return h0.op === "close" ? `Close ${h0.side} ${h0.symbol} on ${venue}` : `${side} ${h0.symbol} on ${venue}`;
+}
+
+function bandView(hedge: NonNullable<RiskCard["hedge"]>): VNode | null {
+  const band = hedge.band;
+  if (!band) return null;
+  const inBand = hedge.after.inBand;
+  return h(
+    "div",
+    { class: "band", "data-testid": "c3-band" },
+    h(
+      "span",
+      { class: "band-track", role: "img", "aria-label": `Band ${band.min}% to ${band.max}%` },
+      h("i", { class: "band-range", style: `left:${band.min}%;width:${band.max - band.min}%` }),
+      h("i", { class: "band-before", style: `left:${barWidth(hedge.before.hedgePct)}` }),
+      h("i", { class: "band-after", style: `left:${barWidth(hedge.after.hedgePct)}` }),
+    ),
+    h("span", { class: "band-text type-caption" }, `Band ${band.min}%${NBSP}to${NBSP}${band.max}%`, inBand === undefined ? null : verdictGlyph(inBand ? "pass" : "stop", true)),
+  );
+}
+
+export function riskActionWord(d: RiskCard): "Draft hedge" | "Draft rebalance" | undefined {
+  const breaches = d.evaluations.filter((e) => e.state === "breach");
+  if (d.hedge === undefined && breaches.length === 0) return undefined;
+  const single = breaches.length > 0 && breaches.every((e) => e.rule.startsWith("singleAsset"));
+  return single ? "Draft rebalance" : "Draft hedge";
+}
+
+function riskPrompt(d: RiskCard): string {
+  if (d.hedge) return `Draft a hedge: ${hedgeTitle(d.hedge)}, ${usd(d.hedge.notionalUsd, "halfEven")}`;
+  const first = d.evaluations.find((e) => e.state === "breach");
+  const v = first ? ruleView(first) : undefined;
+  return v ? `Draft a fix for this breach: ${v.name} ${v.current}` : "Draft a hedge for this treasury";
+}
+
+export function riskView(d: RiskCard, env: CardEnv): VNode {
+  const bandOf = d.hedge?.band ? { symbol: d.hedge.symbol as string, min: d.hedge.band.min, max: d.hedge.band.max } : undefined;
+  const all = d.evaluations.map((e) => ruleView(e, bandOf));
+  const breaches = all.filter((r) => r.breach);
+  const passing = all.filter((r) => !r.breach);
+  const shown = [...breaches, ...passing.slice(0, PASSING_RULES_SHOWN)];
+  const hidden = passing.length - Math.min(passing.length, PASSING_RULES_SHOWN);
+  const exp = exposureRows(d.exposure);
+  const maxBar = exp.reduce((m, e) => (compareExact(absExact(e.spotUsd), m) > 0 ? absExact(e.spotUsd) : compareExact(absExact(e.perpUsd), m) > 0 ? absExact(e.perpUsd) : m), "0");
+  const word = riskActionWord(d);
+  return h(
+    "article",
+    { class: "card card-risk", "data-testid": "c3", "data-card": "risk" },
+    head(env, squadName(undefined, d.multisig), d.observedAt, d.observedAt),
+    h(
+      "div",
+      { class: `summary summary-${breaches.length > 0 ? "stop" : "pass"} type-label`, "data-testid": "c3-summary" },
+      verdictGlyph(breaches.length > 0 ? "stop" : "pass"),
+      h("span", null, breaches.length > 0 ? breachCount(breaches.length) : "All rules hold"),
+    ),
+    h(
+      "div",
+      { class: "cols" },
+      h(
+        "div",
+        { class: "col col-a" },
+        section(null, h("ul", { class: "rules", "data-testid": "c3-rules" }, ...shown.map(ruleRowView), hidden > 0 ? h("li", { class: "rule-more type-caption" }, `+${hidden} rules`) : null)),
+      ),
+      h(
+        "div",
+        { class: "col col-b" },
+        exp.length === 0
+          ? null
+          : section(
+              null,
+              h("div", { class: "ehead" }, h("h2", { class: "placard type-placard" }, "Exposure"), h("span", { class: "elegend type-caption" }, h("span", null, h("i", { class: "sw p-solid" }), "Spot"), h("span", null, h("i", { class: "sw p-hatch" }), "Perp"))),
+              h(
+                "div",
+                { class: "exposure", "data-testid": "c3-exposure" },
+                ...exp.map((e) =>
+                  h(
+                    "div",
+                    { class: "erow", "data-testid": `c3-exposure-${e.asset}` },
+                    h("span", { class: "erow-sym type-label" }, e.asset),
+                    h("span", { class: "ebars", "aria-hidden": "true" }, h("i", { class: "ebar p-solid", style: `width:${widthOf(e.spotUsd, maxBar)}` }), h("i", { class: "ebar p-hatch", style: `width:${widthOf(e.perpUsd, maxBar)}` })),
+                    h("span", { class: "erow-net type-mono-small" }, usd(e.netUsd, "halfEven")),
+                    h("span", { class: "erow-share type-mono-small" }, `${percent(absExact(e.navSharePct), 0, "halfEven")} of NAV`),
+                  ),
+                ),
+              ),
+            ),
+        d.hedge
+          ? h(
+              "div",
+              { class: "hedge", "data-testid": "c3-hedge" },
+              h("div", { class: "hhead-row" }, h("span", { class: "placard type-placard" }, "Preview"), h("span", { class: "hmeta type-body" }, h("span", null, "Notional ", h("b", null, usd(d.hedge.notionalUsd, "halfEven"))), h("span", null, "Fee ", h("b", null, usd(d.hedge.feeUsd, "halfEven"))))),
+              h("span", { class: "htitle type-heading" }, hedgeTitle(d.hedge)),
+              h("div", { class: "hpoints" }, h("div", { class: "hhead type-caption", "aria-hidden": "true" }, h("span", null), h("span", null, "Spot"), h("span", null, "Perp"), h("span", null, "Net"), h("span", null)), pointView("Before", d.hedge.before, "c3-hedge-before"), pointView("After", d.hedge.after, "c3-hedge-after")),
+              bandView(d.hedge),
+            )
+          : null,
+      ),
+    ),
+    foot(attribution(d.attribution, "c3-attribution"), word ? followUp("c3-draft", word, riskPrompt(d)) : null),
+  );
+}
+
+// ---- C4 draft ----
+
+export function draftKindWord(tool: DraftCard["request"]["tool"]): string {
+  return tool === "draft_transfer" ? "Send" : tool === "draft_swap" ? "Swap" : "Hedge";
+}
+
+export function simulationTag(d: Pick<DraftCard, "simulation">): { id: "simulated" | "none" | "contradicted"; text: string; tone: "pass" | "review" | "stop" } {
+  const s = d.simulation;
+  if (s?.verdict === "contradicted") return { id: "contradicted", text: "Contradicted", tone: "stop" };
+  if (s?.verdict === "confirmed" && s.scope === "innerAsVault" && !s.reason && !s.error) return { id: "simulated", text: "Simulated as vault", tone: "pass" };
+  return { id: "none", text: "Not simulated", tone: "review" };
+}
+
+/** Time left on a draft, "4:32"; below zero it is over. */
+export function draftExpiry(d: Pick<DraftCard, "expiresAt">, env: Pick<CardEnv, "now">): { over: boolean; text: string } {
+  const left = d.expiresAt - env.now;
+  return left <= 0 ? { over: true, text: "Draft expired" } : { over: false, text: `Expires in ${countdown(left)}` };
+}
+
+/** What the submit block shows, from the draft and the clock. */
+export function submitMode(d: DraftCard, env: Pick<CardEnv, "now">): "hold" | "wallet" | "contradicted" | "expired" {
+  if (simulationTag(d).id === "contradicted") return "contradicted";
+  if (d.submitWith === "wallet") return "wallet";
+  if (draftExpiry(d, env).over) return "expired";
+  return "hold";
+}
+
+export function holdLabel(d: DraftCard, ui: DraftUi): string {
+  if (ui.phase === "submitting") return "Submitting";
+  if (ui.phase === "done") return "Submitted";
+  if (ui.phase === "failed") return "Not submitted";
+  if (ui.phase === "holding") return "Keep holding";
+  return d.verdict === "stop" ? "Submit proposal anyway" : "Submit proposal";
+}
+
+function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
+  const mode = submitMode(d, env);
+  if (mode === "contradicted") return h("div", { class: "nothing type-label", "data-testid": "c4-nothing" }, verdictGlyph("stop"), h("span", null, "Simulation disagrees. Nothing to submit."));
+  if (mode === "wallet" || ui.walletLink !== undefined) return h("div", { class: "submit" }, link("c4-wallet-link", "Open in OpenSquadron to propose", ui.walletLink ?? d.link));
+  if (mode === "expired" && ui.phase !== "done") {
+    return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`));
+  }
+  const stop = d.verdict === "stop";
+  const locked = stop && !ui.ack && ui.phase === "idle";
+  const done = ui.phase === "done";
+  const failed = ui.phase === "failed";
+  const expiry = draftExpiry(d, env);
+  const result =
+    done
+      ? h("div", { class: "result type-label", "data-testid": "c4-result" }, h("span", null, ui.result?.index !== undefined ? `Proposal #${ui.result.index}` : "Proposal created"), link("c4-result-open", "Open in OpenSquadron", ui.result?.link ?? d.link))
+      : failed
+        ? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`))
+        : null;
+  return h(
+    "div",
+    { class: "submit" },
+    stop && ui.phase === "idle" ? h("label", { class: "ack type-label" }, h("input", { type: "checkbox", "data-testid": "c4-ack", "data-action": "ack", ...(ui.ack ? { checked: "checked" } : {}) }), h("span", null, "I read the warning above")) : null,
+    h(
+      "button",
+      { type: "button", class: `hold type-button hold-${ui.phase}`, "data-testid": "c4-hold", "data-action": "hold", "data-long": stop ? "1" : "0", ...(locked || ui.phase === "submitting" || done || failed ? { disabled: "disabled" } : {}) },
+      h("i", { class: "hold-fill", style: `transform:scaleX(${ui.phase === "holding" ? ui.hold : 0})` }),
+      h("span", { class: "hold-label", "data-testid": "c4-hold-label" }, holdLabel(d, ui)),
+    ),
+    ui.phase === "idle" || ui.phase === "holding"
+      ? h("div", { class: "proposer type-caption" }, glyph("dartO", true), h("span", null, "Proposed by Treasury agent"), h("span", null, "Signers vote next"))
+      : null,
+    done || failed ? null : h("span", { class: "expiry type-mono-small", "data-testid": "c4-expiry" }, expiry.text),
+    result,
+  );
+}
+
+export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE): VNode {
+  const lines = actionLines(d.actions, env.wording);
+  const sim = simulationTag(d);
+  const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
+  const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
+  const title = actionTitle(d.actions, env.wording);
+  return h(
+    "article",
+    { class: "card card-draft", "data-testid": "c4", "data-card": "draft" },
+    head(env, squadName(undefined, d.multisig), d.observedAt, oldest(d.observedAt, ...sourceTimes)),
+    h(
+      "div",
+      { class: "draft-head" },
+      h("span", { class: "placard type-placard" }, "Draft"),
+      h("span", { class: "kind type-placard" }, draftKindWord(d.request.tool)),
+      h("span", { class: "vault type-placard" }, `Vault ${d.vaultIndex}`),
+    ),
+    h("h1", { class: "title type-heading", "data-testid": "c4-title" }, keepUnits(title)),
+    h("div", { class: "vrow", "data-testid": "c4-verdict" }, chip(d.verdict), d.findings.length > 0 ? h("span", { class: `vnum type-figure vnum-${d.verdict}` }, keepUnits(verdictNumber(d.findings))) : null),
+    h(
+      "div",
+      { class: "cols" },
+      h("div", { class: "col col-a" }, findingsBlock(d.findings, "c4-findings", (f) => `c4-finding-${f.check}`)),
+      h("div", { class: "col col-b" }, linesBlock(lines, "c4-actions"), h("span", { class: `tag tag-${sim.tone} type-tag`, "data-testid": "c4-sim-tag" }, verdictGlyph(sim.tone), h("span", null, sim.text))),
+    ),
+    submitBlock(d, env, ui),
+    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c4-attribution") : null),
+  );
+}
+
+// ---- entry ----
+
+/** The tree for a card's structured content; the draft card also takes what the person has done in it. */
+export function cardView(data: CardData, env: CardEnv, ui: DraftUi = DRAFT_IDLE): VNode {
+  switch (data.kind) {
+    case "treasury":
+      return treasuryView(data, env);
+    case "proposal":
+      return proposalView(data, env);
+    case "risk":
+      return riskView(data, env);
+    case "draft":
+      return draftView(data, env, ui);
+  }
+}

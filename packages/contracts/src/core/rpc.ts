@@ -149,6 +149,21 @@ export interface ConfirmOptions {
   pollIntervalMs?: number;
 }
 
+/** The Clock sysvar as one endpoint states it. */
+export interface Clock {
+  slot: number;
+  epoch: number;
+  /** Seconds since the Unix epoch, as the runtime's Clock sysvar states it. */
+  unixTimestamp: number;
+}
+
+/** The Clock read from both endpoints under the clock rule (`packages/solana/src/clock.ts`). */
+export interface ClockRead {
+  /** The earlier of the two clocks, or null when the two readings do not satisfy the clock rule. */
+  clock: Clock | null;
+  read: { match: boolean; endpoints: [string, string]; slots: [number, number] };
+}
+
 /** `associatedTokenAddress(owner, mint, tokenProgram)`; the token program defaults to `TOKEN_PROGRAM_ID`. */
 export type AssociatedTokenAddress = (owner: Address, mint: Address, tokenProgram?: Address) => Address;
 
@@ -167,6 +182,8 @@ export interface RpcHelpers {
   getPriorityFee(writableAccounts?: Address[], percentile?: number): Promise<Reading<U64>>;
   confirm(signature: Sig, o?: ConfirmOptions): Promise<SignatureStatus>;
   sendAndConfirm(txB64: string, o: SendOptions & ConfirmOptions & { lastValidBlockHeight: number }): Promise<SignatureStatus>;
+  /** The Clock from both endpoints; a gap past the clock rule gives `clock: null` (CR-RPC-5). */
+  readClock(o?: ReadOptions): Promise<ClockRead>;
 }
 
 /** An RPC client with the helpers. */
@@ -189,6 +206,11 @@ export const LookupTableSchema = z.object({
   addresses: z.array(AddressSchema).max(256),
 });
 export const BalanceDiffSchema = z.object({ account: AddressSchema, asset: AssetRefSchema, before: U64Schema, after: U64Schema });
+export const ClockSchema = z.object({ slot: SlotSchema, epoch: z.int().nonnegative(), unixTimestamp: z.int() });
+export const ClockReadSchema = z.object({
+  clock: ClockSchema.nullable(),
+  read: z.object({ match: z.boolean(), endpoints: z.tuple([z.string(), z.string()]), slots: z.tuple([SlotSchema, SlotSchema]) }),
+});
 export const SimulationWithDiffsSchema = z.object({
   simulation: SimulationResultSchema,
   diffs: z.array(BalanceDiffSchema),

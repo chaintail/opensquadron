@@ -1,0 +1,98 @@
+{
+  "checkedAt": "2026-12-04T20:47:34.524Z",
+  "rigVerified": true,
+  "r1TransactionIndex": "9",
+  "balances": {
+    "rigLamports": "330369540",
+    "rigUsdcRaw": "24979997",
+    "vaultLamports": "4089400",
+    "vaultUsdcRaw": "0",
+    "vaultWsolExists": false,
+    "slots": [
+      477513353,
+      477513351
+    ]
+  },
+  "rents": {
+    "0": "650240",
+    "165": "1488440"
+  },
+  "directPreview": {
+    "routeLabels": [
+      "Meteora DLMM"
+    ],
+    "outAmount": "32595959",
+    "path": "lookup_table",
+    "prepareMode": "combined",
+    "fitsExecute": true,
+    "stripped": {
+      "computeBudgetCount": 1,
+      "tipCount": 0,
+      "strippedProgramIds": [
+        "ComputeBudget111111111111111111111111111111"
+      ],
+      "strippedAccounts": []
+    },
+    "sizes": {
+      "innerMessageBytes": 425,
+      "innerMessageBytesNoAlt": 701,
+      "innerMessageBytesWithAlt": 425,
+      "prepareTransactionBytes": 837,
+      "prepareTransactionBytesNoAlt": 1113,
+      "prepareTransactionBytesWithAlt": 837,
+      "prepareCreateOnlyBytesWithAlt": 765,
+      "inlineFitsWithoutLookupTable": true,
+      "executeTransactionBytes": 723,
+      "executeTransactionBytesNoAlt": 966,
+      "executeAccountCount": 26,
+      "executeStaticAccountCount": 16,
+      "executeRemainingAccountCount": 20
+    }
+  },
+  "routedPreview": {
+    "unconstrainedProbe": {
+      "routeHops": 1,
+      "routeLabels": [
+        "Meteora DLMM"
+      ],
+      "outAmount": "32595959"
+    },
+    "excludeDexes": [
+      "Meteora DLMM"
+    ],
+    "routeLabels": [
+      "Deriverse",
+      "Raydium CLMM",
+      "Byreal"
+    ],
+    "outAmount": "32592539",
+    "path": "lookup_table",
+    "prepareMode": "combined",
+    "fitsExecute": true,
+    "stripped": {
+      "computeBudgetCount": 1,
+      "tipCount": 0,
+      "strippedProgramIds": [
+        "ComputeBudget111111111111111111111111111111"
+      ],
+      "strippedAccounts": []
+    },
+    "sizes": {
+      "innerMessageBytes": 659,
+      "innerMessageBytesNoAlt": 1611,
+      "innerMessageBytesWithAlt": 659,
+      "prepareTransactionBytes": 1071,
+      "prepareTransactionBytesNoAlt": 2023,
+      "prepareTransactionBytesWithAlt": 1071,
+      "prepareCreateOnlyBytesWithAlt": 999,
+      "inlineFitsWithoutLookupTable": false,
+      "executeTransactionBytes": 1004,
+      "executeTransactionBytesNoAlt": 1857,
+      "executeAccountCount": 55,
+      "executeStaticAccountCount": 21,
+      "executeRemainingAccountCount": 49
+    }
+  }
+}
+(node:1323534) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

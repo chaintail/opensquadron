@@ -2,16 +2,32 @@
   "status": {
     "timestamp": "2026-12-04T12:00:00.000Z",
     "error_code": 0,
-    "credit_count": 1
+    "error_message": null,
+    "elapsed": 15,
+    "credit_count": 1,
+    "notice": null
   },
   "data": [
     {
+      "scroll_id": "MQ==",
       "contract_address": "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2",
-      "network_slug": "solana",
-      "dex_slug": "raydium",
+      "name": "wSOL/USDC",
+      "base_asset_id": null,
+      "base_asset_ucid": "16116",
+      "base_asset_name": "Wrapped SOL",
+      "base_asset_symbol": "wSOL",
       "base_asset_contract_address": "So11111111111111111111111111111111111111112",
+      "quote_asset_id": null,
+      "quote_asset_ucid": "3408",
+      "quote_asset_name": "USD Coin",
+      "quote_asset_symbol": "USDC",
       "quote_asset_contract_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "dex_id": "1342",
+      "dex_slug": "raydium",
+      "network_id": "16",
+      "network_slug": "Solana",
       "last_updated": "2026-12-04T12:00:00.000Z",
+      "created_at": null,
       "quote": [
         {
           "convert_id": "1",
@@ -20,8 +36,13 @@
         },
         {
           "convert_id": "2781",
+          "price": 145.12,
+          "price_by_quote_asset": 145.12,
           "liquidity": 98765.43210987654321,
           "volume_24h": 1.000000000000000001,
+          "percent_change_price_1h": 0,
+          "percent_change_price_24h": 0,
+          "fully_diluted_value": 1000000,
           "last_updated": "2026-12-04T12:00:00.000Z"
         }
       ]

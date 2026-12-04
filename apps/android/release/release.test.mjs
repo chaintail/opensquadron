@@ -181,7 +181,7 @@ test('parseReleaseTag parses stable and rc tags with strictly monotonic versionC
 
 test('repository metadata pins appId and release keystore fingerprint', () => {
   const appId = readOwnerAppId(REPO_ROOT);
-  assert.equal(appId, 'com.chaintail.opensquadron');
+  assert.equal(appId, 'com.opensquadron.app');
 
   const pinned = readPinnedKeystore(REPO_ROOT);
   assert.equal(pinned.alias, 'opensquadron');
@@ -269,7 +269,7 @@ test('resolveReleasePlan writes expected GitHub outputs', () => {
     assert.match(out, /^version_code=10001$/m);
     assert.match(out, /^prerelease=true$/m);
     assert.match(out, /^publish=false$/m);
-    assert.match(out, /^application_id=com\.chaintail\.opensquadron$/m);
+    assert.match(out, /^application_id=com\.opensquadron\.app$/m);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -362,7 +362,7 @@ test('prepare-firebase disables push when secret absent and validates package wh
     const off = prepareFirebase({
       env: {},
       targetPath: target,
-      applicationId: 'com.chaintail.opensquadron',
+      applicationId: 'com.opensquadron.app',
       githubOutput: ghOut,
     });
     assert.equal(off.pushEnabled, false);
@@ -372,12 +372,12 @@ test('prepare-firebase disables push when secret absent and validates package wh
     // Valid raw JSON enables push
     const validDoc = JSON.stringify({
       project_info: { project_id: 'opensquadron-prod' },
-      client: [{ client_info: { android_client_info: { package_name: 'com.chaintail.opensquadron' } } }],
+      client: [{ client_info: { android_client_info: { package_name: 'com.opensquadron.app' } } }],
     });
     const onRaw = prepareFirebase({
       env: { ANDROID_GOOGLE_SERVICES_JSON: validDoc },
       targetPath: target,
-      applicationId: 'com.chaintail.opensquadron',
+      applicationId: 'com.opensquadron.app',
     });
     assert.equal(onRaw.pushEnabled, true);
     assert.equal(onRaw.projectId, 'opensquadron-prod');
@@ -387,7 +387,7 @@ test('prepare-firebase disables push when secret absent and validates package wh
     const onB64 = prepareFirebase({
       env: { ANDROID_GOOGLE_SERVICES_JSON: Buffer.from(validDoc, 'utf8').toString('base64') },
       targetPath: target,
-      applicationId: 'com.chaintail.opensquadron',
+      applicationId: 'com.opensquadron.app',
     });
     assert.equal(onB64.pushEnabled, true);
 
@@ -397,7 +397,7 @@ test('prepare-firebase disables push when secret absent and validates package wh
       client: [{ client_info: { android_client_info: { package_name: 'com.other.app' } } }],
     });
     assert.throws(
-      () => parseGoogleServicesJson(wrongPkg, 'com.chaintail.opensquadron'),
+      () => parseGoogleServicesJson(wrongPkg, 'com.opensquadron.app'),
       /does not include package/,
     );
   } finally {
@@ -427,13 +427,13 @@ test('parsers handle apksigner, aapt2 badging, and aapt2 xmltree output accurate
   );
 
   const badgingOut = [
-    "package: name='com.chaintail.opensquadron' versionCode='10001' versionName='0.1.0-rc1' compileSdkVersion='35'",
+    "package: name='com.opensquadron.app' versionCode='10001' versionName='0.1.0-rc1' compileSdkVersion='35'",
     "sdkVersion:'26'",
     "targetSdkVersion:'35'",
     "application-label:'OpenSquadron'",
   ].join('\n');
   const badging = parseAapt2Badging(badgingOut);
-  assert.equal(badging.packageName, 'com.chaintail.opensquadron');
+  assert.equal(badging.packageName, 'com.opensquadron.app');
   assert.equal(badging.versionCode, 10001);
   assert.equal(badging.versionName, '0.1.0-rc1');
   assert.equal(badging.debuggable, false);
@@ -477,7 +477,7 @@ test('end-to-end sign, verify, checksum, release notes, and cleanup with test bu
       stateFile,
       JSON.stringify({
         certHex: ks.certSha256.replaceAll(':', '').toLowerCase(),
-        appId: 'com.chaintail.opensquadron',
+        appId: 'com.opensquadron.app',
         versionName: '0.1.0-rc1',
         versionCode: 10001,
         debuggable: false,
@@ -922,7 +922,7 @@ test('CLI entrypoints execute the full release pipeline end to end with chained 
       'aapt2',
       `const a=process.argv.slice(2);
       if (a[1]==='badging') {
-        console.log("package: name='com.chaintail.opensquadron' versionCode='10001' versionName='0.1.0-rc1'\\nsdkVersion:'26'\\ntargetSdkVersion:'35'");
+        console.log("package: name='com.opensquadron.app' versionCode='10001' versionName='0.1.0-rc1'\\nsdkVersion:'26'\\ntargetSdkVersion:'35'");
       } else {
         console.log('E: application\\n  E: service\\n    A: android:name="opensquadron.push.PushService"\\n    A: android:enabled=false');
       }`,

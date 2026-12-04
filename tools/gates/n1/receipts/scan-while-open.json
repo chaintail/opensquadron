@@ -1,0 +1,144 @@
+{
+  "stage": "while-open",
+  "observedAt": "2026-12-04T20:42:53.145Z",
+  "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+  "slot": 477512006,
+  "proposalsRead": 1,
+  "targetProposalIndex": "1",
+  "targetProposalStatus": "approved",
+  "memberNonceAccounts": {
+    "foundCount": 1,
+    "accounts": [
+      {
+        "address": "G14PfuptPgj2x2mQu4QbKtR1QB8NMcndU2qroi3RenrF",
+        "authority": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "nonce": "9nTRicnQLdf8r6SrFpNf1TmeVrZEbNFRvrebrPsuJ7Bw"
+      }
+    ],
+    "error": null
+  },
+  "perProposalScan": {
+    "primary": {
+      "endpoint": "https://api.mainnet-beta.solana.com",
+      "proposalsScanned": 1,
+      "flaggedTargetApproval": true,
+      "hits": [
+        {
+          "signature": "61FmA4nKfTzYg4hX9CQkWsWQwyrK2xHRY3V2iBMd2iiPThS5Zk9Dqp9aWsrJGHyAvexzb9giBarHSXqq9Antmrtn",
+          "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+          "expectedError": null,
+          "proposalIndex": "1",
+          "reason": "advanceNonceFirst"
+        }
+      ]
+    },
+    "secondary": {
+      "endpoint": "https://solana-rpc.publicnode.com",
+      "proposalsScanned": 1,
+      "flaggedTargetApproval": true,
+      "hits": [
+        {
+          "signature": "61FmA4nKfTzYg4hX9CQkWsWQwyrK2xHRY3V2iBMd2iiPThS5Zk9Dqp9aWsrJGHyAvexzb9giBarHSXqq9Antmrtn",
+          "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+          "expectedError": null,
+          "proposalIndex": "1",
+          "reason": "advanceNonceFirst"
+        }
+      ]
+    }
+  },
+  "findings": {
+    "h6": {
+      "check": "health.H6.durableNonce",
+      "code": "NONCE_USE",
+      "inputs": {
+        "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+        "proposalsScanned": "1",
+        "signatureHits": "1:advanceNonceFirst:61FmA4nKfTzYg4hX9CQkWsWQwyrK2xHRY3V2iBMd2iiPThS5Zk9Dqp9aWsrJGHyAvexzb9giBarHSXqq9Antmrtn",
+        "memberNonceAccounts": "1",
+        "nonceAccounts": "G14PfuptPgj2x2mQu4QbKtR1QB8NMcndU2qroi3RenrF:J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "innerNonceProposals": ""
+      },
+      "verdict": "stop",
+      "title": "An approval was sent with a durable nonce: it may have been signed ahead of time",
+      "sources": [
+        {
+          "value": "1 durable-nonce transaction(s) on proposal accounts",
+          "source": "chain",
+          "observedAt": 1796416960618,
+          "slot": 477512006,
+          "stale": false,
+          "endpoint": "https://api.mainnet-beta.solana.com"
+        }
+      ]
+    },
+    "h5": {
+      "check": "health.H5.approvedUnexecuted",
+      "verdict": "pass",
+      "title": "No approved proposal is left unexecuted",
+      "inputs": {
+        "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+        "staleTransactionIndex": "0",
+        "approved": "1:vault",
+        "proposalsRead": "1"
+      },
+      "sources": [
+        {
+          "value": "1 approved of 1 read",
+          "source": "chain",
+          "observedAt": 1796416960618,
+          "slot": 477512006,
+          "stale": false,
+          "endpoint": "https://api.mainnet-beta.solana.com"
+        }
+      ]
+    },
+    "loadHealthH6": {
+      "check": "health.H6.durableNonce",
+      "code": "NONCE_USE",
+      "inputs": {
+        "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+        "proposalsScanned": "1",
+        "signatureHits": "1:advanceNonceFirst:61FmA4nKfTzYg4hX9CQkWsWQwyrK2xHRY3V2iBMd2iiPThS5Zk9Dqp9aWsrJGHyAvexzb9giBarHSXqq9Antmrtn",
+        "memberNonceAccounts": "1",
+        "nonceAccounts": "G14PfuptPgj2x2mQu4QbKtR1QB8NMcndU2qroi3RenrF:J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "innerNonceProposals": ""
+      },
+      "verdict": "stop",
+      "title": "An approval was sent with a durable nonce: it may have been signed ahead of time",
+      "sources": [
+        {
+          "value": "1 durable-nonce transaction(s) on proposal accounts",
+          "source": "chain",
+          "observedAt": 1796416960618,
+          "slot": 477512036,
+          "stale": false,
+          "endpoint": "https://api.mainnet-beta.solana.com"
+        }
+      ]
+    },
+    "loadHealthH5": {
+      "check": "health.H5.approvedUnexecuted",
+      "verdict": "pass",
+      "title": "No approved proposal is left unexecuted",
+      "inputs": {
+        "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+        "staleTransactionIndex": "0",
+        "approved": "1:vault",
+        "proposalsRead": "1"
+      },
+      "sources": [
+        {
+          "value": "1 approved of 1 read",
+          "source": "chain",
+          "observedAt": 1796416960618,
+          "slot": 477512036,
+          "stale": false,
+          "endpoint": "https://api.mainnet-beta.solana.com"
+        }
+      ]
+    }
+  }
+}

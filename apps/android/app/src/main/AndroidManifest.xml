@@ -29,7 +29,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
-            android:name="opensquadron.shell.ShellActivity"
+            android:name="com.opensquadron.app.shell.ShellActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -55,7 +55,7 @@
 
         <!-- Push messages (task A-12). -->
         <service
-            android:name="opensquadron.push.PushService"
+            android:name="com.opensquadron.app.push.PushService"
             android:enabled="${pushEnabled}"
             android:exported="false">
             <intent-filter>

@@ -1,0 +1,13 @@
+(node:1241648) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ spending cap and priority fee cap reject overflows and negative bounds (1.856873ms)
+✔ endpoint disagreement stops execution and error-log matcher enforces active program stack (0.916518ms)
+✔ full G-AG1 lifecycle on local R2 clone in LiteSVM (213.60713ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1064.386177

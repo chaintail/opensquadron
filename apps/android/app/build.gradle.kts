@@ -18,20 +18,41 @@ val tokenFonts: Directory = repoRoot.dir("packages/ui-tokens/fonts")
 val brandRes: Directory = repoRoot.dir("packages/ui-tokens/brand/android")
 val contractFixtures: Directory = repoRoot.dir("packages/contracts/fixtures")
 val panelIdSchema: RegularFile = repoRoot.file("packages/contracts/schema/core/DetailPanelId.json")
-val sourceRoot: Directory = layout.projectDirectory.dir("src/main/kotlin/opensquadron")
+val sourceRoot: Directory = layout.projectDirectory.dir("src/main/kotlin/com/opensquadron/app")
 
-/** A decision from docs/decisions/owner.json: the owner's answer once given, otherwise the default. */
-fun ownerDecision(key: String): Map<*, *> {
+/**
+ * A decision value from docs/decisions/owner.json: the owner's answer once given (whether recorded
+ * as a structured map or a single token string), otherwise the default field.
+ */
+fun ownerDecisionString(key: String, defaultField: String, pattern: Regex): String {
     val file = repoRoot.file("docs/decisions/owner.json").asFile
     val decisions = (JsonSlurper().parse(file) as Map<*, *>)["decisions"] as List<*>
     val decision = decisions.map { it as Map<*, *> }.singleOrNull { it["key"] == key }
         ?: throw GradleException("docs/decisions/owner.json has no decision with key \"$key\"")
-    val answer = decision["answer"] as? Map<*, *>
-    return if (decision["answered"] == true && answer != null) answer else decision["default"] as Map<*, *>
+    if (decision["answered"] == true) {
+        when (val answer = decision["answer"]) {
+            is String -> answer.trim().takeIf { pattern.matches(it) }?.let { return it }
+            is Map<*, *> -> (answer[defaultField] as? String)?.trim()?.takeIf { pattern.matches(it) }?.let { return it }
+        }
+    }
+    val defaults = decision["default"] as Map<*, *>
+    val fallback = (defaults[defaultField] as String).trim()
+    if (!pattern.matches(fallback)) {
+        throw GradleException("docs/decisions/owner.json decision \"$key\" has invalid $defaultField: \"$fallback\"")
+    }
+    return fallback
 }
 
-val appId = ownerDecision("appId")["androidApplicationId"] as String
-val webHost = ownerDecision("domain")["host"] as String
+val appId = ownerDecisionString(
+    key = "appId",
+    defaultField = "androidApplicationId",
+    pattern = Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"),
+)
+val webHost = ownerDecisionString(
+    key = "domain",
+    defaultField = "host",
+    pattern = Regex("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"),
+)
 val serverUrl: String = providers.gradleProperty("opensquadron.serverUrl")
     .orElse(providers.environmentVariable("OPENSQUADRON_SERVER_URL"))
     .getOrElse("")
@@ -39,9 +60,12 @@ val versionNameValue: String = providers.gradleProperty("opensquadron.versionNam
 val versionCodeValue: Int = providers.gradleProperty("opensquadron.versionCode").getOrElse("1").toInt()
 // The push service is enabled only when Firebase config is present (task A-12).
 val pushEnabled = layout.projectDirectory.file("google-services.json").asFile.exists()
+// That file is gitignored and copied in only by the release pipeline; without it the build has no
+// Firebase dependency and PushService extends a plain Service (src/push-off).
+if (pushEnabled) apply(plugin = "com.google.gms.google-services")
 
 android {
-    namespace = "opensquadron.app"
+    namespace = "com.opensquadron.app"
     compileSdk = 35
 
     defaultConfig {
@@ -54,6 +78,7 @@ android {
         manifestPlaceholders["pushEnabled"] = pushEnabled.toString()
         buildConfigField("String", "WEB_HOST", "\"$webHost\"")
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+        buildConfigField("boolean", "PUSH_ENABLED", pushEnabled.toString())
     }
 
     buildTypes {
@@ -67,11 +92,13 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir(tokensOut)
+            // PushService's base class: FirebaseMessagingService with Firebase config, a plain Service without.
+            kotlin.srcDir(if (pushEnabled) "src/push-firebase/kotlin" else "src/push-off/kotlin")
             res.srcDir(brandRes)
         }
         getByName("debug") {
             // The debug manifest sits with the fixture server it registers.
-            manifest.srcFile("src/debug/kotlin/opensquadron/fixture/AndroidManifest.xml")
+            manifest.srcFile("src/debug/kotlin/com/opensquadron/app/fixture/AndroidManifest.xml")
         }
     }
 
@@ -86,7 +113,17 @@ android {
     }
 
     packaging {
-        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        resources.excludes += setOf(
+            "/META-INF/{AL2.0,LGPL2.1}",
+            "/META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            "/META-INF/INDEX.LIST",
+            "/META-INF/DEPENDENCIES",
+        )
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -96,9 +133,17 @@ kotlin {
     }
 }
 
-// data/fixture carries its own standalone JVM build (A-23a): its tests and Gradle scripts are not app code.
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    exclude("opensquadron/data/fixture/src/**", "opensquadron/data/fixture/build/**", "**/*.kts")
+tasks.withType<Test>().configureEach {
+    // Keep worker memory bounded on the shared CI box while running Robolectric and Compose tests.
+    maxHeapSize = "1g"
+    maxParallelForks = 1
+    forkEvery = 40
+    systemProperty("opensquadron.repoRoot", repoRoot.asFile.absolutePath)
+    inputs.dir(contractFixtures).withPathSensitivity(PathSensitivity.RELATIVE)
+    testLogging {
+        events("failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
+    }
 }
 
 dependencies {
@@ -111,8 +156,29 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.kotlinx.coroutines.android)
     // chaincore (contract model, decoders, transaction builders) through the composite build.
     implementation("opensquadron:chaincore:0.1.0")
+    // Mobile Wallet Adapter 2.0.8: its POM lists androidx.test.ext:junit-ktx as a runtime dep,
+    // which nothing in the client library uses.
+    implementation(libs.mobile.wallet.adapter.clientlib.ktx) {
+        exclude(group = "androidx.test.ext", module = "junit-ktx")
+    }
+
+    if (pushEnabled) implementation(libs.firebase.messaging)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.kotlin.reflect)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    // Live repositories (A-23b) are tested against local HTTP servers.
+    testImplementation(libs.okhttp.mockwebserver)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -120,10 +186,10 @@ dependencies {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Writes `opensquadron.shell.generated.ShellRegistry` from the folders `feature/<name>/Feature.kt`
- * and `panel/<id>/Panel.kt`. Each file declares one top-level object in package
- * `opensquadron.feature.<name>` or `opensquadron.panel.<id>`. Panels follow the order of
- * `DetailPanelId` in packages/contracts.
+ * Writes `com.opensquadron.app.shell.generated.ShellRegistry` from the folders
+ * `feature/<name>/Feature.kt` and `panel/<id>/Panel.kt`. Each file declares one top-level object
+ * in package `com.opensquadron.app.feature.<name>` or `com.opensquadron.app.panel.<id>`. Panels
+ * follow the order of `DetailPanelId` in packages/contracts.
  */
 abstract class GenerateShellRegistry : DefaultTask() {
     @get:InputFiles
@@ -156,7 +222,7 @@ abstract class GenerateShellRegistry : DefaultTask() {
         }
         val text = file.readText()
         val pkg = packageLine.find(text)?.groupValues?.get(1)
-        val expected = "opensquadron.$kind.$folder"
+        val expected = "com.opensquadron.app.$kind.$folder"
         if (pkg != expected) throw GradleException("$where: package must be $expected, found ${pkg ?: "none"}")
         val objects = topLevelObject.findAll(text).map { it.groupValues[1] }.toList()
         if (objects.size != 1) {
@@ -176,14 +242,14 @@ abstract class GenerateShellRegistry : DefaultTask() {
         }
         val orderedPanels = panels.sortedBy { order.indexOf(it.first) }
 
-        val out = outputDir.get().asFile.resolve("opensquadron/shell/generated")
+        val out = outputDir.get().asFile.resolve("com/opensquadron/app/shell/generated")
         out.mkdirs()
         val text = buildString {
             appendLine("// Generated by the generate<Variant>ShellRegistry Gradle task from the feature/ and panel/ folders. Do not edit.")
-            appendLine("package opensquadron.shell.generated")
+            appendLine("package com.opensquadron.app.shell.generated")
             appendLine()
-            appendLine("import opensquadron.shell.DetailPanel")
-            appendLine("import opensquadron.shell.Feature")
+            appendLine("import com.opensquadron.app.shell.DetailPanel")
+            appendLine("import com.opensquadron.app.shell.Feature")
             appendLine()
             appendLine("object ShellRegistry {")
             appendLine("    /** One entry per folder under feature/, sorted by folder name. */")

@@ -1,0 +1,180 @@
+{
+ "format": "opensquadron-gate-x1a-v1",
+ "gate": "G-X1a",
+ "question": "Will Phoenix onboard a Squads vault PDA as trader authority on mainnet?",
+ "status": "PASS",
+ "answer": "Yes. Phoenix's builder onboarding API built and co-signed the registration for the R1 vault (an off-curve PDA), with the rig key as fee payer, and submitted it. The trader account exists on mainnet with the vault as authority and position authority, and trading capabilities enabled.",
+ "network": "mainnet-beta",
+ "endpoints": [
+  "https://api.mainnet-beta.solana.com",
+  "https://solana-rpc.publicnode.com"
+ ],
+ "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+ "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+ "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+ "vaultIsOnCurve": false,
+ "api": {
+  "base": "https://perp-api.phoenix.trade",
+  "flow": "POST /v1/exchange/build-register-ixs, then POST /v1/exchange/send-register-ixs with the fee payer's partially signed v0 transaction; Phoenix adds the onboarder signature, simulates and submits",
+  "maxPositionsRequested": 32,
+  "calls": [
+   {
+    "name": "build-register-ixs",
+    "method": "POST",
+    "url": "https://perp-api.phoenix.trade/v1/exchange/build-register-ixs",
+    "request": {
+     "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+     "maxPositions": 32
+    },
+    "status": 200,
+    "body": "{\"instructions\":[{\"data\":[75,243,224,167,1,5,51,32,32,0,0,0,0,0,0,0,0,0],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"isSigner\":true,\"isWritable\":true},{\"pubkey\":\"72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"11111111111111111111111111111111\",\"isSigner\":false,\"isWritable\":false}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"},{\"data\":[207,170,17,21,53,35,88,151,6,0,0,0,0,1,1,1,3,1,2,1,4,1,5,1],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"isSigner\":true,\"isWritable\":false},{\"pubkey\":\"6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok\",\"isSigner\":false,\"isWritable\":true}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"}],\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+    "at": "2026-12-04T20:08:23.140Z",
+    "receipt": "tools/gates/x1a/receipts/http-build-register-ixs-0.json",
+    "receiptSha256": "90430703eba378544a3a072cb8bf91b2d79c2e9e9b7a3e08ddac536010aa08fd"
+   },
+   {
+    "name": "build-register-ixs",
+    "method": "POST",
+    "url": "https://perp-api.phoenix.trade/v1/exchange/build-register-ixs",
+    "request": {
+     "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+     "maxPositions": 32
+    },
+    "status": 200,
+    "body": "{\"instructions\":[{\"data\":[75,243,224,167,1,5,51,32,32,0,0,0,0,0,0,0,0,0],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"isSigner\":true,\"isWritable\":true},{\"pubkey\":\"72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"11111111111111111111111111111111\",\"isSigner\":false,\"isWritable\":false}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"},{\"data\":[207,170,17,21,53,35,88,151,6,0,0,0,0,1,1,1,3,1,2,1,4,1,5,1],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"isSigner\":true,\"isWritable\":false},{\"pubkey\":\"6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok\",\"isSigner\":false,\"isWritable\":true}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"}],\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+    "at": "2026-12-04T20:08:34.855Z",
+    "receipt": "tools/gates/x1a/receipts/http-build-register-ixs-1.json",
+    "receiptSha256": "2c6d4edb23d3b0d5ec1a326a1bbbb1391d16057a3884278d63e6fe2d88945b5d"
+   },
+   {
+    "name": "build-register-ixs",
+    "method": "POST",
+    "url": "https://perp-api.phoenix.trade/v1/exchange/build-register-ixs",
+    "request": {
+     "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+     "maxPositions": 32
+    },
+    "status": 200,
+    "body": "{\"instructions\":[{\"data\":[75,243,224,167,1,5,51,32,32,0,0,0,0,0,0,0,0,0],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"isSigner\":true,\"isWritable\":true},{\"pubkey\":\"72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"11111111111111111111111111111111\",\"isSigner\":false,\"isWritable\":false}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"},{\"data\":[207,170,17,21,53,35,88,151,6,0,0,0,0,1,1,1,3,1,2,1,4,1,5,1],\"keys\":[{\"pubkey\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ\",\"isSigner\":false,\"isWritable\":false},{\"pubkey\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"isSigner\":true,\"isWritable\":false},{\"pubkey\":\"6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK\",\"isSigner\":false,\"isWritable\":true},{\"pubkey\":\"2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok\",\"isSigner\":false,\"isWritable\":true}],\"programId\":\"EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih\"}],\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+    "at": "2026-12-04T20:09:16.519Z",
+    "receipt": "tools/gates/x1a/receipts/http-build-register-ixs-2.json",
+    "receiptSha256": "407fbb561beffb38d0b07af73fa5afb2ea19c581b3796f119823251222c21d12"
+   },
+   {
+    "name": "send-register-ixs",
+    "method": "POST",
+    "url": "https://perp-api.phoenix.trade/v1/exchange/send-register-ixs",
+    "request": {
+     "transaction": "<base64 v0 transaction, 583 bytes, sha256 16218c467ad47c215b5cb2c45887c28b682142ab49a0fdd009733d19141fe226>",
+     "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+     "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+     "maxPositions": 32,
+     "traderPdaIndex": 0,
+     "traderSubaccountIndex": 0
+    },
+    "status": 200,
+    "body": "{\"signature\":\"2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM\",\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}",
+    "at": "2026-12-04T20:09:17.684Z",
+    "receipt": "tools/gates/x1a/receipts/http-send-register-ixs-3.json",
+    "receiptSha256": "e1ab3fb6ae00925634a3728b68d02f2b145b31af02d0885997521d563504da3d"
+   }
+  ]
+ },
+ "refusal": null,
+ "refusals": [],
+ "registration": {
+  "signature": "2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM",
+  "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+  "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "expectedError": null,
+  "slot": 477502721,
+  "blockTime": 1796414958,
+  "signers": 2,
+  "onboarder": "EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z",
+  "instructions": [
+   "Eternal RegisterTrader (payer = rig key, authority = vault, read-only, not a signer)",
+   "Eternal SetTraderCapabilitiesDelegated (signer = Phoenix onboarder)"
+  ],
+  "feeLamports": "10000",
+  "unitsConsumed": 24529,
+  "cpiDepth": 2,
+  "accountCount": 11,
+  "transactionBytes": 583,
+  "rigDebit": {
+   "lamports": "8381840",
+   "usdc": "0"
+  },
+  "transactionReceipt": "tools/gates/x1a/receipts/tx-register.json",
+  "transactionReceiptSha256": "1c5256481525b002773a390e26d04597f26ea41e3b7e570fa4c85f02f822f41d"
+ },
+ "traderAccount": {
+  "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+  "seeds": "[trader, vault, [0, 0]]",
+  "owner": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+  "ownerIsEternal": true,
+  "lamports": "8371840",
+  "bytes": 1520,
+  "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+  "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+  "fundingKey": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "authorityIsVault": true,
+  "maxPositions": 32,
+  "capabilityFlags": 62,
+  "quoteLotCollateral": "0",
+  "dataSha256": "640902e458784a254bde0ee6069bab5445eef276691e608ac123baeba3df59b8",
+  "readAtSlots": [
+   477511986,
+   477511985
+  ]
+ },
+ "usHostedMarketListFetch": {
+  "done": false,
+  "reason": "No US-hosted machine was reachable without setup. The one candidate, run-box, reported country AT from https://ipinfo.io/country on 2026-12-04; nothing was set up to get a US address.",
+  "stillOpen": "Reachability of the Phoenix market list from a US address is unchecked; a fetch from a US-hosted runner settles it."
+ },
+ "spent": {
+  "lamports": "8381840",
+  "usdc": "0"
+ },
+ "rigBalances": {
+  "before": {
+   "rigLamports": "355009800",
+   "rigUsdc": "24980455",
+   "vaultLamports": "0",
+   "vaultUsdc": "0",
+   "slots": [
+    477502465,
+    477502462
+   ]
+  },
+  "after": {
+   "rigLamports": "346627960",
+   "rigUsdc": "24980455",
+   "vaultLamports": "0",
+   "vaultUsdc": "0",
+   "slots": [
+    477502746,
+    477502745
+   ]
+  },
+  "note": "Another job spends from the rig key at the same time; this gate's outflow is the sum of its own transactions' rig debits (spent)."
+ },
+ "leftOnChain": [
+  {
+   "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+   "what": "Phoenix trader account of the R1 vault (authority = vault), kept for G-X1b and VEN-07b",
+   "lamports": "8371840"
+  }
+ ],
+ "stateReceipt": {
+  "path": "tools/gates/x1a/state.json",
+  "sha256": "f72f9266e05db4d0cce77cda048a59b3789c1e12301d53735a2c134191dc1296"
+ },
+ "runAt": {
+  "started": "2026-12-04T20:08:22.541Z",
+  "finished": "2026-12-04T20:09:23.875Z"
+ }
+}

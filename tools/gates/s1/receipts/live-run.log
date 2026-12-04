@@ -1,0 +1,3 @@
+PASS spentSol=3394440 spentUsdc=-1877 direct=szbfiee5JyPnf6GoQ64zUmuPcAHWZkeTin62smq6HEQz2jVK3Afd8oWWMuPNUvJdMQ5qPSRXMSL2HpemsVfZZEx routed=5K6GPEoW4doQ1zgaJt4UNfyYYHxKACLaheiQATCKeRhFKZcy7q2cduwe7mnPeN93drH5bcFp7A8sYzo3WJbE546D
+(node:1386331) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

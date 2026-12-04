@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SolanaRpc } from "@opensquadron/solana";
-import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
+import { createCallLog, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
 import type { MarketSource } from "@opensquadron/market";
 import type { CoreServices } from "../../core/index.ts";
+import { createConfiguredCoinGecko } from "../market/index.ts";
 import { createChainReadSource } from "../read/index.ts";
 import { createIntelRouter } from "./router.ts";
 import { createIntelSource } from "./source.ts";
@@ -49,10 +50,8 @@ export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = proces
   ];
   const cmcKey = env.CMC_API_KEY?.trim();
   if (cmcKey) providers.push(createCoinMarketCap({ gate: readGate(env), apiKey: cmcKey, onCall: log.record }));
-  const key = env.COINGECKO_API_KEY?.trim();
-  const plan = env.COINGECKO_PLAN?.trim() || "demo";
-  if (key && plan !== "demo" && plan !== "pro") throw new Error("Invalid COINGECKO_PLAN: use demo or pro.");
-  if (key) providers.push(createCoinGecko({ plan: plan as "demo" | "pro", apiKey: key, fetch: log.fetch("coingecko") }));
+  const coingecko = createConfiguredCoinGecko(core, env, { fetch: log.fetch("coingecko") });
+  if (coingecko) providers.push(coingecko);
   const market = createCompositeMarket({ providers, log });
 
   return createIntelRouter({ source: createIntelSource(rpc, read), market });
