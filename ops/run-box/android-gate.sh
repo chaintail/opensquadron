@@ -61,7 +61,8 @@ ssh "${SSH_OPTS[@]}" "$HOST" "mkdir -p $REMOTE_REL/src $REMOTE_REL/gate opensqua
 
 # What the Gradle builds read (apps/android/README.md, "What the build reads"): the Android
 # sources, the token outputs, fonts and launcher icon, the vectors, the contract schema and
-# fixtures, owner.json, and the decode wording table that chaincore decoders render from.
+# fixtures, owner.json, the decode wording table that chaincore decoders render from, and the
+# QA-02 differential suite with its corpus (tools/proof/diff), which chaincore's tests include.
 # Build outputs and local Gradle state are never sent; --delete keeps the copy exact.
 rsync -a --delete --prune-empty-dirs \
   --exclude='/apps/android/build/' --exclude='/apps/android/.gradle/' --exclude='/apps/android/.kotlin/' \
@@ -77,6 +78,7 @@ rsync -a --delete --prune-empty-dirs \
   --include='/packages/decode/' --include='/packages/decode/src/' \
   --include='/packages/decode/src/words/***' \
   --include='/docs/' --include='/docs/decisions/' --include='/docs/decisions/owner.json' \
+  --include='/tools/' --include='/tools/proof/' --include='/tools/proof/diff/***' \
   --exclude='*' \
   -e "ssh ${SSH_OPTS[*]}" "$WT/" "$HOST:$REMOTE_REL/src/" >>"$LOCAL_LOG.driver" 2>&1 \
   && rsync -a -e "ssh ${SSH_OPTS[*]}" "$HERE/android-gate-remote.sh" "$HOST:$REMOTE_REL/gate/" >>"$LOCAL_LOG.driver" 2>&1 \

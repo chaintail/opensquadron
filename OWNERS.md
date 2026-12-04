@@ -158,7 +158,7 @@ A-08: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/home/** apps
 A-09: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/proposals/** apps/android/app/src/main/kotlin/com/opensquadron/app/panel/venue/**
 A-10: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign/**
 A-11: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/positions/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/risk/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/members/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/health/**
-A-12: apps/android/app/src/main/kotlin/com/opensquadron/app/push/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/links/**
+A-12: apps/android/app/src/main/kotlin/com/opensquadron/app/push/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/links/** apps/android/app/src/push-off/** apps/android/app/src/push-firebase/**
 A-13: .github/workflows/android-release.yml apps/android/release/**
 A-14: apps/android/integration/cut1/**
 A-15: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/seeker/**
@@ -179,7 +179,7 @@ I-06: apps/ios/App/Features/Proposals/** apps/ios/App/Features/Sign/**
 I-07: apps/ios/ci/release/**
 I-08: apps/ios/App/Push/**
 I-09: apps/ios/integration/**
-QA-01: apps/web/e2e/**
+QA-01: apps/web/e2e/** .github/workflows/web-e2e.yml
 QA-02: tools/proof/diff/** proof/diff/android.json
 QA-02b: tools/proof/diff-swift/** proof/diff/ios.json
 QA-03a: docs/security-review/core.md

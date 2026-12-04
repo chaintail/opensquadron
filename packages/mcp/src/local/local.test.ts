@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { TOOL_NAMES } from "@opensquadron/contracts/agentic";
+import { LOCAL_TOKEN_ENV, LocalUsageError, parseLocalArgs } from "./index.ts";
+import { checkBearer, createLocalHost, startLocalHttp } from "./host.ts";
+import { runLocal } from "./run.ts";
+import { createStoredHandlers, defaultMember, loadStoredSquadron } from "./source.ts";
+
+const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
+const data = await loadStoredSquadron();
+const multisig = data.snapshot.multisig;
+const token = "t".repeat(40);
+const other = data.snapshot.members[0]!.key;
+const host = () => createLocalHost({
+  handlers: createStoredHandlers(data), member: defaultMember(data),
+  members: async m => m === multisig ? data.snapshot.members.map(x => x.key) : [],
+});
+
+test("parses the three modes and refuses unknown, doubled and malformed options", () => {
+  assert.deepEqual(parseLocalArgs(["--list"]), { mode: "list", host: "127.0.0.1", port: 8787 });
+  assert.equal(parseLocalArgs(["--http", "--port", "0", "--host", "::1"]).port, 0);
+  assert.equal(parseLocalArgs(["--http", "--origin", "https://squad.example"]).origin, "https://squad.example");
+  for (const argv of [[], ["--stdio", "--http"], ["--list", "--nope"], ["--http", "--port"], ["--http", "--port", "70000"],
+    ["--http", "--origin", "https://squad.example/path"], ["--http", "--port", "--host"]]) {
+    assert.throws(() => parseLocalArgs(argv), LocalUsageError, argv.join(" "));
+  }
+});
+
+test("the bearer check accepts only the exact token", () => {
+  assert.equal(checkBearer(`Bearer ${token}`, token), true);
+  for (const header of [undefined, "", token, `bearer ${token}`, `Bearer ${token}x`, `Bearer ${token.slice(1)}`, "Bearer  "]) {
+    assert.equal(checkBearer(header, token), false, String(header));
+  }
+});
+
+test("--list prints all 13 tools and the stored squadron", async () => {
+  const lines: string[] = [];
+  const code = await runLocal(["--list"], {}, { out: t => lines.push(t), err: t => lines.push(`ERR ${t}`) });
+  assert.equal(code, 0);
+  const text = lines.join("\n");
+  assert.match(text, /13 tools/);
+  for (const name of TOOL_NAMES) assert.match(text, new RegExp(`^  ${name} `, "m"));
+  assert.match(text, new RegExp(multisig));
+  assert.doesNotMatch(text, /ERR/);
+});
+
+test("a usage mistake exits 2 and prints the usage", async () => {
+  const lines: string[] = [];
+  assert.equal(await runLocal(["--wat"], {}, { out: t => lines.push(t), err: t => lines.push(t) }), 2);
+  assert.match(lines.join("\n"), /Unknown option --wat/);
+  assert.match(lines.join("\n"), /Usage:/);
+});
+
+test("stdio: a client starts the process, lists 13 tools and reads the treasury", async () => {
+  const transport = new StdioClientTransport({ command: process.execPath, args: [cli, "--stdio"], stderr: "ignore" });
+  const client = new Client({ name: "local-stdio-test", version: "1" });
+  await client.connect(transport);
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(t => t.name), TOOL_NAMES);
+    const treasury = await client.callTool({ name: "get_treasury", arguments: { multisig } });
+    assert.notEqual(treasury.isError, true);
+    assert.deepEqual(treasury.structuredContent, data.treasury);
+    const draft = await client.callTool({ name: "draft_transfer", arguments: { multisig, mint: "SOL", to: other, amount: "1" } });
+    assert.equal(draft.isError, true, "local mode holds the read scope only");
+  } finally { await client.close(); }
+});
+
+test("http: bearer token, origin and host are checked on every POST and the tools answer", async () => {
+  const running = await startLocalHttp({ host: host(), token, bindHost: "127.0.0.1", port: 0 });
+  const post = (body: unknown, headers: Record<string, string> = {}) => fetch(running.url, {
+    method: "POST", body: JSON.stringify(body), headers: {
+      "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${token}`, "MCP-Protocol-Version": "2025-11-25", ...headers,
+    },
+  });
+  const list = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  try {
+    const none = await fetch(running.url, { method: "POST", body: JSON.stringify(list), headers: { "Content-Type": "application/json" } });
+    assert.equal(none.status, 401);
+    assert.equal(none.headers.get("www-authenticate"), 'Bearer realm="opensquadron-local"');
+    assert.equal((await post(list, { Authorization: "Bearer wrong" })).status, 401);
+    assert.equal((await post(list, { Origin: "https://attacker.example" })).status, 403);
+    assert.equal((await fetch(running.url, { method: "GET", headers: { Authorization: `Bearer ${token}` } })).status, 405);
+    assert.equal((await fetch(new URL("/other", running.url), { method: "POST" })).status, 404);
+    assert.equal((await post(list, { "Content-Type": "text/plain" })).status, 415);
+    assert.equal((await post([list, list])).status, 400);
+    const ok = await post(list);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("mcp-session-id"), null);
+    const tools = ((await ok.json()) as { result: { tools: { name: string }[] } }).result.tools;
+    assert.deepEqual(tools.map(t => t.name), TOOL_NAMES);
+    const call = (name: string, args: unknown) => post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } })
+      .then(r => r.json() as Promise<{ result: { isError?: boolean; structuredContent: unknown } }>);
+    assert.deepEqual((await call("get_treasury", { multisig })).result.structuredContent, data.treasury);
+    assert.equal((await call("get_treasury", { multisig: other })).result.isError, true);
+    const proposals = (await call("list_proposals", { multisig, status: "active" })).result.structuredContent as { proposals: { index: string }[] };
+    assert.deepEqual(proposals.proposals.map(p => p.index).toSorted(), ["6", "7"]);
+    assert.equal((await call("submit_proposal", { multisig, draftId: "d".repeat(16), confirmCode: "c".repeat(32) })).result.isError, true);
+  } finally { await running.close(); }
+});
+
+test("http refuses a short token and a wrong Host header", async () => {
+  await assert.rejects(startLocalHttp({ host: host(), token: "short", bindHost: "127.0.0.1", port: 0 }), /at least 32/);
+  const running = await startLocalHttp({ host: host(), token, bindHost: "127.0.0.1", port: 0 });
+  try {
+    const { request } = await import("node:http");
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(running.url, { method: "POST", headers: { Host: "rebind.example", Authorization: `Bearer ${token}`, "Content-Type": "application/json" } },
+        res => { res.resume(); resolve(res.statusCode!); });
+      req.on("error", reject); req.end("{}");
+    });
+    assert.equal(status, 403);
+  } finally { await running.close(); }
+});
+
+test("the http run uses the token from the environment and stops on abort", async () => {
+  const lines: string[] = [];
+  const stop = new AbortController();
+  const run = runLocal(["--http", "--port", "0"], { [LOCAL_TOKEN_ENV]: token }, { out: t => lines.push(t), err: t => lines.push(t) }, stop.signal);
+  for (let i = 0; i < 100 && !lines.some(l => l.startsWith("Serving")); i++) await new Promise(r => setTimeout(r, 20));
+  const url = lines.find(l => l.startsWith("Serving"))!.slice("Serving ".length);
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+  assert.equal(response.status, 200);
+  stop.abort();
+  assert.equal(await run, 0);
+  assert.doesNotMatch(lines.join("\n"), new RegExp(token), "a supplied token is never echoed");
+});
+
+test("the stored squadron data answers each read tool with contract-valid output", async () => {
+  const handlers = createStoredHandlers(data);
+  const context = { principal: host().principal, signal: new AbortController().signal };
+  for (const name of ["get_positions", "get_exposure", "get_policies", "check_compliance"] as const) {
+    await handlers[name]({ multisig }, context);
+  }
+  await assert.rejects(handlers.get_treasury({ multisig: other }, context), /Unknown squadron/);
+  await assert.rejects(handlers.simulate_hedge({ multisig, symbol: "SOL", targetHedgePct: "99" }, context), /no stored simulation/);
+  const hedge = await handlers.simulate_hedge({ multisig, symbol: "SOL", targetHedgePct: "36.40" }, context);
+  assert.equal(hedge.structuredContent.hedge?.after.inBand, true);
+});

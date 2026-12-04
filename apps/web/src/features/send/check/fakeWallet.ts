@@ -9,6 +9,8 @@ export interface FakeWalletOptions {
   name?: string;
   /** When set, signing rejects as a wallet the person closed. */
   refuse?: boolean;
+  /** When set, the fee payer's signature slot carries a fixed non-zero mark, as a real wallet's answer does. */
+  payerMark?: boolean;
 }
 
 /** Runs in the page. Self-contained: it is serialised by Playwright. */
@@ -56,7 +58,14 @@ export function walletInit(options: FakeWalletOptions): void {
         signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
           if (options.refuse) throw new Error("User rejected the request.");
           (window as unknown as { __walletSigned?: number }).__walletSigned = ((window as unknown as { __walletSigned?: number }).__walletSigned ?? 0) + 1;
-          return inputs.map((i) => ({ signedTransaction: i.transaction }));
+          if (!options.payerMark) return inputs.map((i) => ({ signedTransaction: i.transaction }));
+          return inputs.map((i) => {
+            const signed = i.transaction.slice();
+            let at = 0;
+            while ((signed[at] ?? 0) & 0x80) at++;
+            signed.fill(1, at + 1, at + 65);
+            return { signedTransaction: signed };
+          });
         },
       },
     },

@@ -1,0 +1,41 @@
+{
+  "observedAt": "2026-12-04T20:42:18.768Z",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "balances": {
+    "rigLamports": "338239040",
+    "rigUsdcRaw": "24979997",
+    "r2VaultLamports": "0",
+    "r2VaultUsdcRaw": "0",
+    "nonceLamports": "0",
+    "nonceExists": false,
+    "slots": [
+      477511902,
+      477511900
+    ]
+  },
+  "r2": {
+    "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+    "vault": "5RFD3sJ1DoYapZEq51p37U58ypRT5H9PZtmUaLq88mPm",
+    "transactionIndex": "0",
+    "staleTransactionIndex": "0",
+    "dataSha256": "ffa3630e12eb3e1690f56d7a0e5b9df317f7d5f42f7a83b7510769ebff8871ba",
+    "slots": [
+      477511902,
+      477511900
+    ]
+  },
+  "nonceAccount": {
+    "exists": false,
+    "slots": [
+      477511903,
+      477511902
+    ]
+  },
+  "rents": {
+    "0": "650240",
+    "80": "1056640"
+  }
+}

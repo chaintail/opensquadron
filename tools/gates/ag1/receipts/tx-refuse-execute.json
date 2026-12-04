@@ -1,0 +1,123 @@
+{
+  "blockTime": 1796417113,
+  "meta": {
+    "computeUnitsConsumed": 15940,
+    "costUnits": 17949,
+    "err": {
+      "InstructionError": [
+        2,
+        {
+          "Custom": 6004
+        }
+      ]
+    },
+    "fee": 7500,
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: VaultTransactionExecute",
+      "Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/vault_transaction_execute.rs:62. Error Code: Unauthorized. Error Number: 6004. Error Message: Attempted to perform an unauthorized action.",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 15640 of 99700 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x1774"
+    ],
+    "postBalances": [
+      6137760,
+      1981200,
+      0,
+      1,
+      12171440,
+      1656080,
+      1844040,
+      0,
+      523015236
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      6145260,
+      1981200,
+      0,
+      1,
+      12171440,
+      1656080,
+      1844040,
+      0,
+      523015236
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 6004
+          }
+        ]
+      }
+    }
+  },
+  "slot": 477512717,
+  "transaction": {
+    "message": {
+      "accountKeys": [
+        "33p7BX4Z4egCjQX3PLK6mgxbjP6wtPVkpTuNoK3ybvHS",
+        "AFH2e9Y9HxspCgZLGgdZNLCx5VxdmXWNWW9pJbT4w3wV",
+        "5RFD3sJ1DoYapZEq51p37U58ypRT5H9PZtmUaLq88mPm",
+        "ComputeBudget111111111111111111111111111111",
+        "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+        "HihHPnB6z3fyD85a764kKa1ZjbG8eC1T9FfcbsznUFqt",
+        "D7TCpqyn5vJVYCe6XnCa2YZNA97gCtUUQUDt8Zeha7Wp",
+        "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+      ],
+      "addressTableLookups": [],
+      "header": {
+        "numReadonlySignedAccounts": 0,
+        "numReadonlyUnsignedAccounts": 6,
+        "numRequiredSignatures": 1
+      },
+      "instructions": [
+        {
+          "accounts": [],
+          "data": "JC3gyu",
+          "programIdIndex": 3,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [],
+          "data": "3hd3odyyp3J7",
+          "programIdIndex": 3,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            5,
+            1,
+            6,
+            0,
+            2,
+            7,
+            8
+          ],
+          "data": "ZTNTtVtnvbC",
+          "programIdIndex": 4,
+          "stackHeight": 1
+        }
+      ],
+      "recentBlockhash": "5fTDB8N45UQx8qx3NaPXL17qL5WkPmtjeacDg7hSLkdX"
+    },
+    "signatures": [
+      "3YVD4aWMgsscxSAGbf9a9QJskJE7d8yyghyoPiuoHHoQJ3R6rfFNuH37dDthXfkASyTi5J9hVsdfFbjxFjK4KQvD"
+    ]
+  },
+  "transactionIndex": 194,
+  "version": 0
+}

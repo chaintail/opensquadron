@@ -1,0 +1,189 @@
+{
+  "blockTime": 1796417128,
+  "meta": {
+    "computeUnitsConsumed": 66823,
+    "costUnits": 70319,
+    "err": null,
+    "fee": 7000,
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: ProposalReject",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8825 of 199700 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: VaultTransactionAccountsClose",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 13358 of 190875 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: ProposalReject",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8825 of 177517 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: VaultTransactionAccountsClose",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 13345 of 168692 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: ProposalReject",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 8825 of 155347 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: VaultTransactionAccountsClose",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 13345 of 146522 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+    ],
+    "postBalances": [
+      330650900,
+      0,
+      0,
+      11465560,
+      0,
+      0,
+      0,
+      0,
+      1,
+      12171440,
+      1656080,
+      1
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      330657900,
+      1981200,
+      1844040,
+      0,
+      1981200,
+      1838960,
+      1981200,
+      1838960,
+      1,
+      12171440,
+      1656080,
+      1
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": 477512784,
+  "transaction": {
+    "message": {
+      "accountKeys": [
+        "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "AFH2e9Y9HxspCgZLGgdZNLCx5VxdmXWNWW9pJbT4w3wV",
+        "HihHPnB6z3fyD85a764kKa1ZjbG8eC1T9FfcbsznUFqt",
+        "5RFD3sJ1DoYapZEq51p37U58ypRT5H9PZtmUaLq88mPm",
+        "3d9ousgET9SiNemtL2qJMG783WdrwbiAu1k6SgGyfzS7",
+        "6YufBWW9pbuM4HEYrki2w7uBq78KpjFTU7V2ZrBZS54X",
+        "6FmEGPpzU12d3dcLwrZY5H4SSsmsuUvVsewDuBLHedo7",
+        "Fpkkybah89uWRR5hRgip2QEdHVBPwB6FMcoxdsz3XB4E",
+        "ComputeBudget111111111111111111111111111111",
+        "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+        "11111111111111111111111111111111"
+      ],
+      "addressTableLookups": [],
+      "header": {
+        "numReadonlySignedAccounts": 0,
+        "numReadonlyUnsignedAccounts": 4,
+        "numRequiredSignatures": 1
+      },
+      "instructions": [
+        {
+          "accounts": [],
+          "data": "Fj2Eoy",
+          "programIdIndex": 8,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [],
+          "data": "3GAG5eogvTjV",
+          "programIdIndex": 8,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            10,
+            0,
+            1
+          ],
+          "data": "46aZ72AwtptyV",
+          "programIdIndex": 9,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            10,
+            1,
+            2,
+            3,
+            11
+          ],
+          "data": "ZqAWJrnYGa8",
+          "programIdIndex": 9,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            10,
+            0,
+            4
+          ],
+          "data": "46aZ72AwtptyV",
+          "programIdIndex": 9,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            10,
+            4,
+            5,
+            3,
+            11
+          ],
+          "data": "ZqAWJrnYGa8",
+          "programIdIndex": 9,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            10,
+            0,
+            6
+          ],
+          "data": "46aZ72AwtptyV",
+          "programIdIndex": 9,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            10,
+            6,
+            7,
+            3,
+            11
+          ],
+          "data": "ZqAWJrnYGa8",
+          "programIdIndex": 9,
+          "stackHeight": 1
+        }
+      ],
+      "recentBlockhash": "FLtqF1C76n6UYjPwEvu9RkwGNQX6T7GZYT2ZUtaPArgJ"
+    },
+    "signatures": [
+      "2qWRkoPJEHw21qDBc8ngffkJ93kj9FyECKUExCn4PbtPexC9382vrWCQfKDrgsGrWXc371YLPYdGrFPbpEakRy2c"
+    ]
+  },
+  "transactionIndex": 259,
+  "version": 0
+}

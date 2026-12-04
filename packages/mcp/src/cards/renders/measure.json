@@ -1,0 +1,953 @@
+[
+ {
+  "name": "C1-c360-day-default",
+  "width": 360,
+  "height": 342.59375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "343 px",
+    "want": "at most 420 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "1",
+    "want": "1",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C1-c560-day-default",
+  "width": 560,
+  "height": 296.8125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "297 px",
+    "want": "at most 320 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "2",
+    "want": "2",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C1-c760-day-default",
+  "width": 760,
+  "height": 272.8125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "273 px",
+    "want": "at most 300 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "2",
+    "want": "2",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C1-c560-night-default",
+  "width": 560,
+  "height": 296.8125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "2",
+    "want": "2",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C1-c360-day-all-hold",
+  "width": 360,
+  "height": 342.59375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C1-c360-day-no-spend",
+  "width": 360,
+  "height": 342.59375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C1-c560-day-many-assets",
+  "width": 560,
+  "height": 294.40625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C1-c360-day-no-attribution",
+  "width": 360,
+  "height": 342.59375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c1-nav top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c360-day-stop",
+  "width": 360,
+  "height": 363.734375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "364 px",
+    "want": "at most 460 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "1",
+    "want": "1",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c560-day-stop",
+  "width": 560,
+  "height": 363.734375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "364 px",
+    "want": "at most 400 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "1",
+    "want": "1",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 2",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c760-day-stop",
+  "width": 760,
+  "height": 312.984375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "313 px",
+    "want": "at most 320 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "2",
+    "want": "2",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 2",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c560-night-stop",
+  "width": 560,
+  "height": 363.734375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "1",
+    "want": "1",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 2",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c360-day-pass",
+  "width": 360,
+  "height": 343.828125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c360-day-review",
+  "width": 360,
+  "height": 363.734375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "364 px",
+    "want": "at most 460 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c360-day-agent",
+  "width": 360,
+  "height": 347.578125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c2-title top",
+    "got": "64 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c360-day-locked",
+  "width": 360,
+  "height": 343.828125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c360-day-executed",
+  "width": 360,
+  "height": 343.828125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C2-c360-day-many-lines",
+  "width": 360,
+  "height": 441.953125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c2-title top",
+    "got": "60 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C3-c360-day-default",
+  "width": 360,
+  "height": 714.921875,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "715 px",
+    "want": "at most 560 px (tolerance 8)",
+    "pass": false
+   },
+   {
+    "what": "c3-summary top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "1",
+    "want": "1",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C3-c560-day-default",
+  "width": 560,
+  "height": 651.890625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "652 px",
+    "want": "at most 480 px (tolerance 8)",
+    "pass": false
+   },
+   {
+    "what": "c3-summary top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "1",
+    "want": "1",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C3-c760-day-default",
+  "width": 760,
+  "height": 460.265625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "460 px",
+    "want": "at most 360 px (tolerance 8)",
+    "pass": false
+   },
+   {
+    "what": "c3-summary top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "2",
+    "want": "2",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C3-c560-night-default",
+  "width": 560,
+  "height": 651.890625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c3-summary top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "columns",
+    "got": "1",
+    "want": "1",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C3-c360-day-all-hold",
+  "width": 360,
+  "height": 421.375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c3-summary top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C3-c360-day-outside-band",
+  "width": 360,
+  "height": 714.921875,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c3-summary top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C3-c360-day-rebalance",
+  "width": 360,
+  "height": 486.125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c3-summary top",
+    "got": "48 px",
+    "want": "at most 56 px (tolerance 2)",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-review",
+  "width": 360,
+  "height": 408.90625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "409 px",
+    "want": "at most 520 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "466 px",
+    "want": "full width 466 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c560-day-review",
+  "width": 560,
+  "height": 408.90625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "409 px",
+    "want": "at most 440 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 2",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "320 px",
+    "want": "320 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c760-day-review",
+  "width": 760,
+  "height": 358.15625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "358 px",
+    "want": "at most 380 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 2",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "320 px",
+    "want": "320 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c560-night-review",
+  "width": 560,
+  "height": 408.90625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 2",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "320 px",
+    "want": "320 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-holding",
+  "width": 360,
+  "height": 408.90625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "466 px",
+    "want": "full width 466 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-submitted",
+  "width": 360,
+  "height": 407.734375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "466 px",
+    "want": "full width 466 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-failed",
+  "width": 360,
+  "height": 407.734375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "466 px",
+    "want": "full width 466 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-stop",
+  "width": 360,
+  "height": 513.90625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "card height",
+    "got": "514 px",
+    "want": "at most 520 px (tolerance 8)",
+    "pass": true
+   },
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "466 px",
+    "want": "full width 466 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-stop-ack",
+  "width": 360,
+  "height": 513.90625,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   },
+   {
+    "what": "hold height",
+    "got": "52 px",
+    "want": "52 px (layout.controlHeight)",
+    "pass": true
+   },
+   {
+    "what": "hold width",
+    "got": "466 px",
+    "want": "full width 466 px",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-contradicted",
+  "width": 360,
+  "height": 352.578125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-wallet",
+  "width": 360,
+  "height": 347.734375,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ },
+ {
+  "name": "C4-c360-day-expired",
+  "width": 360,
+  "height": 374.578125,
+  "netErrors": 0,
+  "overflowX": false,
+  "checks": [
+   {
+    "what": "c4-title top",
+    "got": "56 px",
+    "want": "at most 64 px (tolerance 2)",
+    "pass": true
+   },
+   {
+    "what": "title lines",
+    "got": "1",
+    "want": "at most 3",
+    "pass": true
+   }
+  ]
+ }
+]

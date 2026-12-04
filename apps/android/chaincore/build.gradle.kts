@@ -1,5 +1,8 @@
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestOutputEvent
+import org.gradle.api.tasks.testing.TestOutputListener
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -27,6 +30,14 @@ val areas = listOf(
     "verify",
 )
 
+val repositoryRoot = layout.projectDirectory.dir("../../..")
+
+// QA-02: the differential decode suite (Kotlin against the TypeScript hashes of the committed
+// vectors and the 500-message corpus) lives with its harness under tools/proof/diff.
+val differentialDiff = repositoryRoot.dir("tools/proof/diff")
+val differentialTests = differentialDiff.dir("kotlin/src/test/kotlin")
+val differentialCorpus = differentialDiff.dir("corpus")
+
 // Bytecode 17 from whichever JDK (17 or newer) runs Gradle: CI uses 17, the run-box gate 21.
 // A toolchain request would need that exact JDK installed or a download resolver.
 java {
@@ -51,7 +62,7 @@ kotlin {
             kotlin.setSrcDirs(areas.map { "$it/src/test/kotlin" } + listOf(
                 "testsupport/src/main/kotlin",
                 "testsupport/src/test/kotlin",
-            ))
+            ) + listOfNotNull(differentialTests.asFile.takeIf { it.isDirectory }?.path))
         }
     }
 }
@@ -78,8 +89,6 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-val repositoryRoot = layout.projectDirectory.dir("../../..")
-
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("opensquadron.repoRoot", repositoryRoot.asFile.absolutePath)
@@ -88,6 +97,16 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(repositoryRoot.dir("packages/contracts/fixtures/core"))
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    if (differentialCorpus.asFile.isDirectory) {
+        inputs.dir(differentialCorpus).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+    // The differential suite prints one QA02-KOTLIN-DIFF digest line; it goes to the build log.
+    val log = logger
+    addTestOutputListener(object : TestOutputListener {
+        override fun onOutput(descriptor: TestDescriptor, event: TestOutputEvent) {
+            if (event.message.startsWith("QA02-KOTLIN-DIFF")) log.lifecycle(event.message.trimEnd())
+        }
+    })
     reports.junitXml.required.set(true)
     reports.html.required.set(true)
     testLogging {

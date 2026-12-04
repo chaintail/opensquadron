@@ -60,6 +60,9 @@ val versionNameValue: String = providers.gradleProperty("opensquadron.versionNam
 val versionCodeValue: Int = providers.gradleProperty("opensquadron.versionCode").getOrElse("1").toInt()
 // The push service is enabled only when Firebase config is present (task A-12).
 val pushEnabled = layout.projectDirectory.file("google-services.json").asFile.exists()
+// That file is gitignored and copied in only by the release pipeline; without it the build has no
+// Firebase dependency and PushService extends a plain Service (src/push-off).
+if (pushEnabled) apply(plugin = "com.google.gms.google-services")
 
 android {
     namespace = "com.opensquadron.app"
@@ -75,6 +78,7 @@ android {
         manifestPlaceholders["pushEnabled"] = pushEnabled.toString()
         buildConfigField("String", "WEB_HOST", "\"$webHost\"")
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+        buildConfigField("boolean", "PUSH_ENABLED", pushEnabled.toString())
     }
 
     buildTypes {
@@ -88,6 +92,8 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir(tokensOut)
+            // PushService's base class: FirebaseMessagingService with Firebase config, a plain Service without.
+            kotlin.srcDir(if (pushEnabled) "src/push-firebase/kotlin" else "src/push-off/kotlin")
             res.srcDir(brandRes)
         }
         getByName("debug") {
@@ -159,6 +165,8 @@ dependencies {
         exclude(group = "androidx.test.ext", module = "junit-ktx")
     }
 
+    if (pushEnabled) implementation(libs.firebase.messaging)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlin.reflect)
@@ -168,6 +176,8 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
+    // Live repositories (A-23b) are tested against local HTTP servers.
+    testImplementation(libs.okhttp.mockwebserver)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 

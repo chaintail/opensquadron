@@ -1,0 +1,584 @@
+{
+  "gate": "G-D1",
+  "status": "pass",
+  "task": "G-D1",
+  "network": "mainnet-beta",
+  "read_at_utc": "2026-12-04T21:04:55.048Z",
+  "wallet": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "expected": [
+    "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+    "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc"
+  ],
+  "runsPerMethod": 3,
+  "note": "Reads only. No key file loaded, nothing sent. Latency is wall time from this host to the endpoint.",
+  "measurements": {
+    "api.mainnet-beta.solana.com": {
+      "keyed": false,
+      "idleGetSlotMedianMs": 118,
+      "methods": {
+        "signature-history": {
+          "outcome": "error",
+          "runs": 3,
+          "complete": 0,
+          "medianMs": 8412,
+          "medianMsComplete": null,
+          "errors": [
+            "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } "
+          ],
+          "runDetail": [
+            {
+              "found": [],
+              "extra": [],
+              "error": "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } ",
+              "ms": 6114,
+              "requests": 12,
+              "okRequests": 11,
+              "statuses": {
+                "200": 11,
+                "429": 1
+              },
+              "causes": [
+                "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } "
+              ],
+              "headers": {
+                "x-ratelimit-conn-limit": "40",
+                "x-ratelimit-conn-remaining": "37",
+                "x-ratelimit-connrate-limit": "40",
+                "x-ratelimit-connrate-remaining": "37",
+                "x-ratelimit-endpoint-limit": "unlimited",
+                "x-ratelimit-endpoint-remaining": "-21164",
+                "x-ratelimit-method-limit": "10",
+                "x-ratelimit-method-remaining": "-1",
+                "x-ratelimit-pubsub-limit": "5",
+                "x-ratelimit-pubsub-remaining": "5",
+                "x-ratelimit-rps-limit": "250",
+                "x-ratelimit-rps-remaining": "227",
+                "x-ratelimit-tier": "free",
+                "retry-after": "10"
+              },
+              "slowestRequestMs": 4847,
+              "bytes": 72688,
+              "byMethod": {
+                "getSignaturesForAddress": 1,
+                "getTransaction": 11
+              }
+            },
+            {
+              "found": [],
+              "extra": [],
+              "error": "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } ",
+              "ms": 8412,
+              "requests": 10,
+              "okRequests": 9,
+              "statuses": {
+                "200": 9,
+                "429": 1
+              },
+              "causes": [
+                "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } "
+              ],
+              "headers": {
+                "x-ratelimit-conn-limit": "40",
+                "x-ratelimit-conn-remaining": "35",
+                "x-ratelimit-connrate-limit": "40",
+                "x-ratelimit-connrate-remaining": "35",
+                "x-ratelimit-endpoint-limit": "unlimited",
+                "x-ratelimit-endpoint-remaining": "-21550",
+                "x-ratelimit-method-limit": "10",
+                "x-ratelimit-method-remaining": "-1",
+                "x-ratelimit-pubsub-limit": "5",
+                "x-ratelimit-pubsub-remaining": "5",
+                "x-ratelimit-rps-limit": "250",
+                "x-ratelimit-rps-remaining": "234",
+                "x-ratelimit-tier": "free",
+                "retry-after": "10"
+              },
+              "slowestRequestMs": 7449,
+              "bytes": 61681,
+              "byMethod": {
+                "getSignaturesForAddress": 1,
+                "getTransaction": 9
+              }
+            },
+            {
+              "found": [],
+              "extra": [],
+              "error": "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } ",
+              "ms": 20378,
+              "requests": 12,
+              "okRequests": 11,
+              "statuses": {
+                "200": 11,
+                "429": 1
+              },
+              "causes": [
+                "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } "
+              ],
+              "headers": {
+                "x-ratelimit-conn-limit": "40",
+                "x-ratelimit-conn-remaining": "35",
+                "x-ratelimit-connrate-limit": "40",
+                "x-ratelimit-connrate-remaining": "35",
+                "x-ratelimit-endpoint-limit": "unlimited",
+                "x-ratelimit-endpoint-remaining": "-19696",
+                "x-ratelimit-method-limit": "10",
+                "x-ratelimit-method-remaining": "-1",
+                "x-ratelimit-pubsub-limit": "5",
+                "x-ratelimit-pubsub-remaining": "5",
+                "x-ratelimit-rps-limit": "250",
+                "x-ratelimit-rps-remaining": "235",
+                "x-ratelimit-tier": "free",
+                "retry-after": "10"
+              },
+              "slowestRequestMs": 19272,
+              "bytes": 72688,
+              "byMethod": {
+                "getSignaturesForAddress": 1,
+                "getTransaction": 11
+              }
+            }
+          ]
+        },
+        "member-offset": {
+          "outcome": "partial",
+          "runs": 3,
+          "complete": 0,
+          "medianMs": 2656,
+          "medianMsComplete": null,
+          "errors": [
+            "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 11 } ",
+            "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } "
+          ],
+          "runDetail": [
+            {
+              "found": [
+                "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+                "BEYZ1XfqVTJQSSqoRpTMCjc6qTZ8Gv8T3xtMu8SVNWFZ",
+                "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc"
+              ],
+              "extra": [
+                "BEYZ1XfqVTJQSSqoRpTMCjc6qTZ8Gv8T3xtMu8SVNWFZ"
+              ],
+              "error": "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 11 } ",
+              "ms": 2656,
+              "requests": 11,
+              "okRequests": 10,
+              "statuses": {
+                "200": 10,
+                "429": 1
+              },
+              "causes": [
+                "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 11 } "
+              ],
+              "headers": {
+                "x-ratelimit-conn-limit": "40",
+                "x-ratelimit-conn-remaining": "36",
+                "x-ratelimit-connrate-limit": "40",
+                "x-ratelimit-connrate-remaining": "36",
+                "x-ratelimit-endpoint-limit": "unlimited",
+                "x-ratelimit-endpoint-remaining": "-20209",
+                "x-ratelimit-method-limit": "10",
+                "x-ratelimit-method-remaining": "-1",
+                "x-ratelimit-pubsub-limit": "5",
+                "x-ratelimit-pubsub-remaining": "5",
+                "x-ratelimit-rps-limit": "250",
+                "x-ratelimit-rps-remaining": "230",
+                "x-ratelimit-tier": "free",
+                "retry-after": "10"
+              },
+              "slowestRequestMs": 503,
+              "bytes": 2525,
+              "byMethod": {
+                "getProgramAccounts": 11
+              }
+            },
+            {
+              "found": [],
+              "extra": [],
+              "error": "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } ",
+              "ms": 376,
+              "requests": 1,
+              "okRequests": 0,
+              "statuses": {
+                "429": 1
+              },
+              "causes": [
+                "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 1 } "
+              ],
+              "headers": {
+                "retry-after": "10",
+                "x-ratelimit-conn-limit": "40",
+                "x-ratelimit-conn-remaining": "37",
+                "x-ratelimit-connrate-limit": "40",
+                "x-ratelimit-connrate-remaining": "37",
+                "x-ratelimit-endpoint-limit": "unlimited",
+                "x-ratelimit-endpoint-remaining": "-21300",
+                "x-ratelimit-method-limit": "10",
+                "x-ratelimit-method-remaining": "-1",
+                "x-ratelimit-pubsub-limit": "5",
+                "x-ratelimit-pubsub-remaining": "5",
+                "x-ratelimit-rps-limit": "250",
+                "x-ratelimit-rps-remaining": "237",
+                "x-ratelimit-tier": "free"
+              },
+              "slowestRequestMs": 375,
+              "bytes": 107,
+              "byMethod": {
+                "getProgramAccounts": 1
+              }
+            },
+            {
+              "found": [
+                "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+                "BEYZ1XfqVTJQSSqoRpTMCjc6qTZ8Gv8T3xtMu8SVNWFZ",
+                "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc"
+              ],
+              "extra": [
+                "BEYZ1XfqVTJQSSqoRpTMCjc6qTZ8Gv8T3xtMu8SVNWFZ"
+              ],
+              "error": "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 11 } ",
+              "ms": 2762,
+              "requests": 11,
+              "okRequests": 10,
+              "statuses": {
+                "200": 10,
+                "429": 1
+              },
+              "causes": [
+                "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Too many requests for a specific RPC call\"}, \"id\": 11 } "
+              ],
+              "headers": {
+                "x-ratelimit-conn-limit": "40",
+                "x-ratelimit-conn-remaining": "35",
+                "x-ratelimit-connrate-limit": "40",
+                "x-ratelimit-connrate-remaining": "35",
+                "x-ratelimit-endpoint-limit": "unlimited",
+                "x-ratelimit-endpoint-remaining": "-21101",
+                "x-ratelimit-method-limit": "10",
+                "x-ratelimit-method-remaining": "-1",
+                "x-ratelimit-pubsub-limit": "5",
+                "x-ratelimit-pubsub-remaining": "5",
+                "x-ratelimit-rps-limit": "250",
+                "x-ratelimit-rps-remaining": "232",
+                "x-ratelimit-tier": "free",
+                "retry-after": "10"
+              },
+              "slowestRequestMs": 568,
+              "bytes": 2525,
+              "byMethod": {
+                "getProgramAccounts": 11
+              }
+            }
+          ]
+        }
+      },
+      "bursts": [
+        {
+          "size": 5,
+          "wallMs": 592,
+          "statuses": {
+            "200": 5
+          },
+          "headers": {
+            "x-ratelimit-conn-limit": "40",
+            "x-ratelimit-conn-remaining": "38",
+            "x-ratelimit-connrate-limit": "40",
+            "x-ratelimit-connrate-remaining": "38",
+            "x-ratelimit-endpoint-limit": "unlimited",
+            "x-ratelimit-endpoint-remaining": "-22068",
+            "x-ratelimit-method-limit": "150",
+            "x-ratelimit-method-remaining": "145",
+            "x-ratelimit-pubsub-limit": "5",
+            "x-ratelimit-pubsub-remaining": "5",
+            "x-ratelimit-rps-limit": "250",
+            "x-ratelimit-rps-remaining": "240",
+            "x-ratelimit-tier": "free"
+          },
+          "limited": 0,
+          "failed": 0,
+          "sample": null
+        },
+        {
+          "size": 20,
+          "wallMs": 1324,
+          "statuses": {
+            "200": 20
+          },
+          "headers": {
+            "x-ratelimit-conn-limit": "40",
+            "x-ratelimit-conn-remaining": "36",
+            "x-ratelimit-connrate-limit": "40",
+            "x-ratelimit-connrate-remaining": "36",
+            "x-ratelimit-endpoint-limit": "unlimited",
+            "x-ratelimit-endpoint-remaining": "-23284",
+            "x-ratelimit-method-limit": "150",
+            "x-ratelimit-method-remaining": "127",
+            "x-ratelimit-pubsub-limit": "5",
+            "x-ratelimit-pubsub-remaining": "5",
+            "x-ratelimit-rps-limit": "250",
+            "x-ratelimit-rps-remaining": "219",
+            "x-ratelimit-tier": "free"
+          },
+          "limited": 0,
+          "failed": 0,
+          "sample": null
+        },
+        {
+          "size": 60,
+          "wallMs": 3419,
+          "statuses": {
+            "200": 34,
+            "429": 26
+          },
+          "headers": {
+            "x-ratelimit-conn-limit": "40",
+            "x-ratelimit-conn-remaining": "37",
+            "x-ratelimit-connrate-limit": "40",
+            "x-ratelimit-connrate-remaining": "37",
+            "x-ratelimit-endpoint-limit": "unlimited",
+            "x-ratelimit-endpoint-remaining": "-23607",
+            "x-ratelimit-method-limit": "150",
+            "x-ratelimit-method-remaining": "89",
+            "x-ratelimit-pubsub-limit": "5",
+            "x-ratelimit-pubsub-remaining": "5",
+            "x-ratelimit-rps-limit": "250",
+            "x-ratelimit-rps-remaining": "187",
+            "x-ratelimit-tier": "free",
+            "retry-after": "10"
+          },
+          "limited": 26,
+          "failed": 0,
+          "sample": "HTTP 429  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429,\"message\":\"Connection rate limits exceeded\"}, \"id\": 34 } "
+        }
+      ],
+      "burstCeiling": 20,
+      "memberOffsetCallsBeforeRefusal": [
+        10,
+        0,
+        10
+      ],
+      "order": [
+        "member-offset",
+        "signature-history"
+      ]
+    },
+    "solana-rpc.publicnode.com": {
+      "keyed": false,
+      "idleGetSlotMedianMs": 25,
+      "methods": {
+        "signature-history": {
+          "outcome": "works",
+          "runs": 3,
+          "complete": 3,
+          "medianMs": 3612,
+          "medianMsComplete": 3612,
+          "errors": [],
+          "runDetail": [
+            {
+              "found": [
+                "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+                "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc"
+              ],
+              "extra": [],
+              "error": null,
+              "ms": 3111,
+              "requests": 65,
+              "okRequests": 65,
+              "statuses": {
+                "200": 65
+              },
+              "causes": [],
+              "headers": {},
+              "slowestRequestMs": 120,
+              "bytes": 4872930,
+              "byMethod": {
+                "getSignaturesForAddress": 1,
+                "getTransaction": 50,
+                "getMultipleAccounts": 14
+              }
+            },
+            {
+              "found": [
+                "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+                "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc"
+              ],
+              "extra": [],
+              "error": null,
+              "ms": 3612,
+              "requests": 65,
+              "okRequests": 65,
+              "statuses": {
+                "200": 65
+              },
+              "causes": [],
+              "headers": {},
+              "slowestRequestMs": 416,
+              "bytes": 4872578,
+              "byMethod": {
+                "getSignaturesForAddress": 1,
+                "getTransaction": 50,
+                "getMultipleAccounts": 14
+              }
+            },
+            {
+              "found": [
+                "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+                "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc"
+              ],
+              "extra": [],
+              "error": null,
+              "ms": 4056,
+              "requests": 65,
+              "okRequests": 65,
+              "statuses": {
+                "200": 65
+              },
+              "causes": [],
+              "headers": {},
+              "slowestRequestMs": 465,
+              "bytes": 4872930,
+              "byMethod": {
+                "getSignaturesForAddress": 1,
+                "getTransaction": 50,
+                "getMultipleAccounts": 14
+              }
+            }
+          ]
+        },
+        "member-offset": {
+          "outcome": "error",
+          "runs": 3,
+          "complete": 0,
+          "medianMs": 146,
+          "medianMsComplete": null,
+          "errors": [
+            "HTTP 403 {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1} "
+          ],
+          "runDetail": [
+            {
+              "found": [],
+              "extra": [],
+              "error": "HTTP 403 {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1} ",
+              "ms": 154,
+              "requests": 1,
+              "okRequests": 0,
+              "statuses": {
+                "403": 1
+              },
+              "causes": [
+                "HTTP 403 {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1} "
+              ],
+              "headers": {},
+              "slowestRequestMs": 153,
+              "bytes": 152,
+              "byMethod": {
+                "getProgramAccounts": 1
+              }
+            },
+            {
+              "found": [],
+              "extra": [],
+              "error": "HTTP 403 {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1} ",
+              "ms": 146,
+              "requests": 1,
+              "okRequests": 0,
+              "statuses": {
+                "403": 1
+              },
+              "causes": [
+                "HTTP 403 {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1} "
+              ],
+              "headers": {},
+              "slowestRequestMs": 145,
+              "bytes": 152,
+              "byMethod": {
+                "getProgramAccounts": 1
+              }
+            },
+            {
+              "found": [],
+              "extra": [],
+              "error": "HTTP 403 {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1} ",
+              "ms": 140,
+              "requests": 1,
+              "okRequests": 0,
+              "statuses": {
+                "403": 1
+              },
+              "causes": [
+                "HTTP 403 {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1} "
+              ],
+              "headers": {},
+              "slowestRequestMs": 138,
+              "bytes": 152,
+              "byMethod": {
+                "getProgramAccounts": 1
+              }
+            }
+          ]
+        }
+      },
+      "bursts": [
+        {
+          "size": 5,
+          "wallMs": 341,
+          "statuses": {
+            "200": 5
+          },
+          "headers": {},
+          "limited": 0,
+          "failed": 0,
+          "sample": null
+        },
+        {
+          "size": 20,
+          "wallMs": 1057,
+          "statuses": {
+            "200": 20
+          },
+          "headers": {},
+          "limited": 0,
+          "failed": 0,
+          "sample": null
+        },
+        {
+          "size": 60,
+          "wallMs": 3195,
+          "statuses": {
+            "200": 60
+          },
+          "headers": {},
+          "limited": 0,
+          "failed": 0,
+          "sample": null
+        }
+      ],
+      "burstCeiling": 60,
+      "memberOffsetCallsBeforeRefusal": [
+        0,
+        0,
+        0
+      ],
+      "order": [
+        "signature-history",
+        "member-offset"
+      ]
+    }
+  },
+  "order": [
+    "signature-history",
+    "member-offset"
+  ],
+  "endpoints": {
+    "api.mainnet-beta.solana.com": {
+      "order": [
+        "member-offset",
+        "signature-history"
+      ]
+    }
+  },
+  "keyed": {
+    "status": "left",
+    "reason": "No keyed endpoint exists yet. Run this probe with OPENSQUADRON_KEYED_RPC_URL set to measure it; its host is then added under measurements and any differing order under endpoints."
+  }
+}
