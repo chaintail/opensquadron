@@ -10,14 +10,14 @@ import { AgentKeyService } from "./index.ts";
 const keys = AgentKeyService.fromEnv();                 // AGENT_KEY_SECRET, AGENT_KEYS_DIR
 const { key, addMember } = keys.create(multisig);       // addMember: Initiate only, for the members to propose
 keys.pause(multisig); keys.resume(multisig);
-const signed = await keys.signProposal(multisig, prepared, { transactionIndex });
+const signed = await keys.signProposal(multisig, prepared, intent); // intent: the SignIntent of the proposal the agent chose
 // signed.txB64 is ready to send; signed.signature is the transaction id
 ```
 
 `signProposal` is the only signing path. In order:
 
-1. The record is read from disk. A paused agent is refused with `paused`.
-2. `signProposalOnly` from `@opensquadron/agent/server` runs `assertProposalOnly` with the agent address as the only signer and the squadron as the expected multisig. A vote, an execute, a config transaction, a foreign program or another squadron is refused here with the guard's `TxRefusedError`.
+1. The record is read from disk. A paused agent is refused with `paused`. An intent for another squadron is refused with `wrongMultisig`.
+2. `signProposalOnly` from `@opensquadron/agent/server` runs `assertProposalOnly` with the agent address as the only signer and the intent (action, multisig, vault index, transaction index, payload hash), which never comes from `prepared`. A vote, an execute, a config transaction, a foreign program, another squadron or a payload other than the one chosen is refused here with the guard's `TxRefusedError`.
 3. The record is read again; a pause that landed in the meantime still refuses.
 4. The key is decrypted, signs exactly the checked message bytes once and is dropped; the seed buffer is wiped.
 5. The signature is verified against the agent address before it is placed.

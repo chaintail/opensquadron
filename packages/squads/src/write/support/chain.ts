@@ -1,9 +1,10 @@
 /** Test-only local RPC and wallet; never imported by the package entry point. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { PublicKey, TransactionInstruction, VersionedTransaction } from '@solana/web3.js';
+import * as squads from '@sqds/multisig';
+import { AddressLookupTableAccount, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import type { Keypair } from '@solana/web3.js';
-import type { AccountInfo, InnerPlan, Ix, PreparedTx, Rpc } from '@opensquadron/contracts';
+import type { AccountInfo, InnerPlan, Ix, PreparedTx, Rpc, SignAction, SignIntent } from '@opensquadron/contracts';
 import { advance, systemTransferData } from '@opensquadron/testkit';
 import type { Svm } from '@opensquadron/testkit';
 
@@ -20,6 +21,38 @@ export function transfer(from: PublicKey, to: PublicKey, amount = 1_000_000n): T
 
 export function plan(...instructions: TransactionInstruction[]): InnerPlan {
   return { vaultIndex: 0, instructions: instructions.map(ix), lookupTables: [], ephemeralSigners: 0, actions: [] };
+}
+
+/** The compact vault message of `p` (what `vault_transaction_create` carries), encoded by the SDK. */
+export function vaultMessage(vault: PublicKey, p: InnerPlan, tables: AddressLookupTableAccount[] = []): Uint8Array {
+  const instructions = p.instructions.map(i => new TransactionInstruction({ programId: new PublicKey(i.programId),
+    data: Buffer.from(i.dataB64, 'base64'), keys: i.keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })) }));
+  const message = new TransactionMessage({ payerKey: vault, recentBlockhash: PublicKey.default.toBase58(), instructions });
+  return Uint8Array.from(squads.utils.transactionMessageToMultisigTransactionMessageBytes({ message, addressLookupTableAccounts: tables, vaultPda: vault }));
+}
+
+/** What the member was shown: `action` on vault 0 of `multisig` at `index`, over `payload`. */
+export function shown(action: SignAction, multisig: string, index: bigint | string, payload: Uint8Array): SignIntent {
+  return { action, multisig, vaultIndex: 0, transactionIndex: index.toString(),
+    payloadHash: createHash('sha256').update(payload).digest('hex') };
+}
+
+/** Account bytes as the local two-endpoint read returns them. */
+export function accountData(svm: Svm, address: PublicKey): Uint8Array {
+  const a = svm.getAccount(address);
+  assert.ok(a, `no account at ${address.toBase58()}`);
+  return Uint8Array.from(a.data);
+}
+
+/** A lookup table as the local read returns it. */
+export function lookupTable(svm: Svm, address: PublicKey): AddressLookupTableAccount {
+  return new AddressLookupTableAccount({ key: address, state: AddressLookupTableAccount.deserialize(accountData(svm, address)) });
+}
+
+/** The transaction buffer PDA of `creator` at `bufferIndex` (seeds pinned by the F-03 vectors). */
+export function bufferAddress(multisigPda: PublicKey, creator: PublicKey, bufferIndex = 0): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from('multisig'), multisigPda.toBuffer(), Buffer.from('transaction_buffer'),
+    creator.toBuffer(), Buffer.from([bufferIndex])], squads.PROGRAM_ID)[0];
 }
 
 export function localRpc(svm: Svm): Rpc & { beforeSimulation?: () => void; simulations: number } {

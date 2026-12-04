@@ -79,7 +79,7 @@ test("a created key signs a real proposal that lands on chain, and an Initiate-o
   assert.equal(issued.key.paused, false);
   assert.equal(issued.key.origin, "generated");
   const chain = agentChain(createKey, issued.key.address);
-  const signed = await svc.signProposal(multisig, await chain.proposal(), { transactionIndex: "1" });
+  const signed = await svc.signProposal(multisig, await chain.proposal(), chain.shown(1n));
   assert.equal(chain.send(signed.txB64), null);
   assert.equal(chain.proposalStatus(1n), "Active");
 });
@@ -92,10 +92,10 @@ test("a forged vote and a config create are refused before the key is decrypted"
   const right = service(newSecret().secret, dir); // wrong secret: decrypting would read keyUnreadable
   // the key file was sealed under another secret, so any refusal here came before decryption
   for (const purpose of ["proposal.vote", "proposal.create"] as const) {
-    assert.equal(await codeOf(right.signProposal(multisig, chain.forgedVote(1n, purpose))), "agentVoteForbidden");
+    assert.equal(await codeOf(right.signProposal(multisig, chain.forgedVote(1n, purpose), chain.shown())), "agentVoteForbidden");
   }
-  assert.equal(await codeOf(right.signProposal(multisig, chain.configCreate(1n))), "agentConfigForbidden");
-  assert.equal(await codeOf(right.signProposal(multisig, await chain.proposal())), "keyUnreadable");
+  assert.equal(await codeOf(right.signProposal(multisig, chain.configCreate(1n), chain.shown())), "agentConfigForbidden");
+  assert.equal(await codeOf(right.signProposal(multisig, await chain.proposal(), chain.shown())), "keyUnreadable");
   assert.equal(chain.proposalStatus(1n), null);
 });
 
@@ -113,9 +113,9 @@ test("the key file is unreadable without the server secret", async () => {
   assert.equal(Buffer.from(stored.sealed.ct, "base64").length, 32);
   const chain = agentChain(createKey, issued.key.address);
   // another secret, and the same secret bytes in another encoding
-  assert.equal(await codeOf(service(newSecret().secret, dir).signProposal(multisig, await chain.proposal())), "keyUnreadable");
+  assert.equal(await codeOf(service(newSecret().secret, dir).signProposal(multisig, await chain.proposal(), chain.shown())), "keyUnreadable");
   const hex = ServerSecret.fromText(Buffer.from(owner.text, "base64").toString("hex"));
-  const signed = await service(hex, dir).signProposal(multisig, await chain.proposal());
+  const signed = await service(hex, dir).signProposal(multisig, await chain.proposal(), chain.shown());
   assert.equal(chain.send(signed.txB64), null);
   // a sealed key opens only for its own squadron and address
   const other = futureSquadron().multisig;
@@ -126,7 +126,7 @@ test("the key file is unreadable without the server secret", async () => {
   const ct = Buffer.from(stored.sealed.ct, "base64");
   ct[0] = ct[0]! ^ 1;
   writeFileSync(file, JSON.stringify({ ...stored, sealed: { ...stored.sealed, ct: ct.toString("base64") } }), { mode: 0o600 });
-  assert.equal(await codeOf(svc.signProposal(multisig, await chain.proposal())), "keyUnreadable");
+  assert.equal(await codeOf(svc.signProposal(multisig, await chain.proposal(), chain.shown(2n))), "keyUnreadable");
 });
 
 test("a paused agent signs nothing, from any service instance, until resumed", async () => {
@@ -139,12 +139,12 @@ test("a paused agent signs nothing, from any service instance, until resumed", a
   const chain = agentChain(createKey, issued.key.address);
   assert.equal(b.pause(multisig).paused, true);
   assert.equal(a.get(multisig)?.paused, true);
-  assert.equal(await codeOf(a.signProposal(multisig, await chain.proposal())), "paused");
+  assert.equal(await codeOf(a.signProposal(multisig, await chain.proposal(), chain.shown())), "paused");
   // paused is checked before the guard and before decryption
-  assert.equal(await codeOf(service(newSecret().secret, dir).signProposal(multisig, chain.forgedVote(1n))), "paused");
+  assert.equal(await codeOf(service(newSecret().secret, dir).signProposal(multisig, chain.forgedVote(1n), chain.shown())), "paused");
   assert.equal(chain.proposalStatus(1n), null);
   assert.equal(a.resume(multisig).paused, false);
-  const signed = await a.signProposal(multisig, await chain.proposal());
+  const signed = await a.signProposal(multisig, await chain.proposal(), chain.shown());
   assert.equal(chain.send(signed.txB64), null);
   assert.equal(chain.proposalStatus(1n), "Active");
 });
@@ -157,8 +157,8 @@ test("a key signs only for its own squadron", async () => {
   svc.create(second.multisig);
   const chain = agentChain(first.createKey, k1.key.address);
   // squadron one's transaction is refused under squadron two's key, before signing
-  assert.equal(await codeOf(svc.signProposal(second.multisig, await chain.proposal())), "wrongMultisig");
-  assert.equal(await codeOf(svc.signProposal(futureSquadron().multisig, await chain.proposal())), "notFound");
+  assert.equal(await codeOf(svc.signProposal(second.multisig, await chain.proposal(), chain.shown())), "wrongMultisig");
+  assert.equal(await codeOf(svc.signProposal(futureSquadron().multisig, await chain.proposal(), chain.shown())), "notFound");
 });
 
 test("import from a path or from bytes; the expected address is enforced; bytes are wiped", async () => {
@@ -174,7 +174,7 @@ test("import from a path or from bytes; the expected address is enforced; bytes 
   assert.equal(await codeOf(() => svc.importKey(multisig, { path })), "exists");
   assert.equal(await codeOf(() => svc.create(multisig)), "exists");
   const chain = agentChain(createKey, kp.address);
-  assert.equal(chain.send((await svc.signProposal(multisig, await chain.proposal())).txB64), null);
+  assert.equal(chain.send((await svc.signProposal(multisig, await chain.proposal(), chain.shown())).txB64), null);
 
   const other = solanaKeypair();
   const bytes = Uint8Array.from(other.file);
@@ -227,7 +227,7 @@ test("no key or secret reaches a record, a view, an error, a log line or an insp
     inspect(owner.secret, { depth: 10, showHidden: true }),
     JSON.stringify(owner.secret),
   ];
-  for (const p of [svc.signProposal(multisig, chain.forgedVote(1n)), svc.signProposal(multisig, chain.configCreate(1n)), service(newSecret().secret, dir).signProposal(multisig, await chain.proposal())]) {
+  for (const p of [svc.signProposal(multisig, chain.forgedVote(1n), chain.shown()), svc.signProposal(multisig, chain.configCreate(1n), chain.shown()), service(newSecret().secret, dir).signProposal(multisig, await chain.proposal(), chain.shown())]) {
     const e = await caught(p);
     outputs.push(String(e), inspect(e, { depth: 10, showHidden: true }), JSON.stringify(e));
   }

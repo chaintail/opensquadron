@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { Keypair, TransactionMessage } from "@solana/web3.js";
 import { AuthorityType, TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, createSetAuthorityInstruction, createTransferCheckedInstruction } from "@solana/spl-token";
 import * as sdk from "@sqds/multisig";
-import { assertProposalOnly, TxRefusedError } from "@opensquadron/txcheck";
+import type { SignIntent } from "@opensquadron/contracts";
+import { assertProposalOnly, sha256Hex, TxRefusedError } from "@opensquadron/txcheck";
 import { decodeStoredMessage } from "@opensquadron/decode";
 import { advance, approve, createVaultTransaction, execute, propose, requireSuccess, sendV0 } from "@opensquadron/testkit";
 import { localSquad, prepared } from "./security-fixture.ts";
@@ -37,16 +38,19 @@ test("agent permission bit: Initiate-only cannot approve, reject, cancel or exec
 test("agent guard: independently built proposal allowed; vote, execute and config refused by name", () => {
   const { svm, squad, agent, inner } = localSquad();
   const index = 1n;
+  const message = new TransactionMessage({ payerKey: squad.vaultPda, recentBlockhash: svm.latestBlockhash(), instructions: inner });
   const vault = sdk.instructions.vaultTransactionCreate({ multisigPda: squad.multisigPda, transactionIndex: index,
-    creator: agent.publicKey, rentPayer: agent.publicKey, vaultIndex: 0, ephemeralSigners: 0,
-    transactionMessage: new TransactionMessage({ payerKey: squad.vaultPda, recentBlockhash: svm.latestBlockhash(), instructions: inner }) });
+    creator: agent.publicKey, rentPayer: agent.publicKey, vaultIndex: 0, ephemeralSigners: 0, transactionMessage: message });
+  // What the agent chose: this vault transaction at this index, never read from the prepared bytes.
+  const intent: SignIntent = { action: "vault.create", multisig: squad.multisigPda.toBase58(), vaultIndex: 0, transactionIndex: index.toString(),
+    payloadHash: sha256Hex(Uint8Array.from(sdk.utils.transactionMessageToMultisigTransactionMessageBytes({ message, addressLookupTableAccounts: [], vaultPda: squad.vaultPda }))) };
   const proposal = sdk.instructions.proposalCreate({ multisigPda: squad.multisigPda, transactionIndex: index,
     creator: agent.publicKey, rentPayer: agent.publicKey });
   const pack = (instructions: Parameters<typeof prepared>[3], names: string[], purpose: Parameters<typeof prepared>[5]) =>
     prepared(svm, squad, agent, instructions, names, purpose, index);
-  const accepted = assertProposalOnly(pack([vault, proposal], ["vault_transaction_create", "proposal_create"], "proposal.create"), agent.publicKey.toBase58());
+  const accepted = assertProposalOnly(pack([vault, proposal], ["vault_transaction_create", "proposal_create"], "proposal.create"), agent.publicKey.toBase58(), intent);
   assert.deepEqual(accepted.squads.map(row => row.name), ["vault_transaction_create", "proposal_create"]);
-  const refuse = (tx: ReturnType<typeof pack>, code: string) => assert.throws(() => assertProposalOnly(tx, agent.publicKey.toBase58()),
+  const refuse = (tx: ReturnType<typeof pack>, code: string) => assert.throws(() => assertProposalOnly(tx, agent.publicKey.toBase58(), intent),
     (error: unknown) => error instanceof TxRefusedError && error.refusal.code === code);
   for (const [name, instruction] of [
     ["proposal_approve", sdk.instructions.proposalApprove({ multisigPda: squad.multisigPda, transactionIndex: index, member: agent.publicKey })],

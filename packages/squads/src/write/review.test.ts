@@ -6,7 +6,7 @@ import * as squads from '@sqds/multisig';
 import { advance, createVaultTransaction, makeSvm, propose, setupMultisig, requireSuccess, sendV0 } from '@opensquadron/testkit';
 import { createSquadsWriteBuilders } from '@opensquadron/squads';
 import { verifyPrepared } from '@opensquadron/txcheck';
-import { ix, localRpc, plan, submit, transfer } from './support/chain.ts';
+import { accountData, bufferAddress, ix, localRpc, lookupTable, plan, shown, submit, transfer, vaultMessage } from './support/chain.ts';
 
 function fixture(timeLock = 0) {
   const svm = makeSvm();
@@ -17,7 +17,8 @@ function fixture(timeLock = 0) {
   const member = squad.member.publicKey.toBase58();
   const multisig = squad.multisigPda.toBase58();
   const args = { multisig, creator: member, alsoApprove: true, plan: plan(transfer(squad.vaultPda, Keypair.generate().publicKey)) };
-  return { svm, squad, rpc, builders, member, multisig, args, execution: { multisig, member, index: '1' } };
+  const [transaction] = squads.getTransactionPda({ multisigPda: squad.multisigPda, index: 1n });
+  return { svm, squad, rpc, builders, member, multisig, args, transaction, execution: { multisig, member, index: '1' } };
 }
 
 // Ported from the independent signing review F-W-1 through F-W-7; assertions
@@ -95,15 +96,17 @@ test('F-W-4: table containing System stays inside the stored message; every outp
   advance(f.svm);
   const inner = plan(...recipients.map(r => transfer(f.squad.vaultPda, r)));
   inner.lookupTables = [tableAddress.toBase58()];
+  const payload = vaultMessage(f.squad.vaultPda, inner, [lookupTable(f.svm, tableAddress)]);
   const txs = await f.builders.createProposal({ ...f.args, plan: inner });
   assert.equal(txs.length, 1);
   for (const tx of txs) {
     assert.equal(VersionedTransaction.deserialize(Buffer.from(tx.txB64, 'base64')).message.addressTableLookups.length, 0);
-    assert.equal(verifyPrepared(tx, f.member).ok, true);
+    assert.equal(verifyPrepared(tx, f.member, shown('vault.createAndApprove', f.multisig, 1n, payload)).ok, true);
     submit(f.svm, tx, [f.squad.member]);
   }
   const execution = await f.builders.execute(f.execution);
-  assert.equal(verifyPrepared(execution, f.member).ok, true);
+  assert.equal(verifyPrepared(execution, f.member, shown('execute', f.multisig, 1n, payload),
+    { transactionAccount: accountData(f.svm, f.transaction) }).ok, true);
   submit(f.svm, execution, [f.squad.member]);
   for (const recipient of recipients) assert.equal(f.svm.getAccount(recipient)?.lamports, 1_000_000n);
 });
@@ -132,7 +135,8 @@ test('F-W-6: time lock gives a typed countdown and refuses before simulation', a
   assert.equal(f.rpc.simulations, before);
   advance(f.svm, { secs: 3600n });
   const tx = await f.builders.execute(f.execution);
-  assert.equal(verifyPrepared(tx, f.member).ok, true);
+  assert.equal(verifyPrepared(tx, f.member, shown('execute', f.multisig, 1n, vaultMessage(f.squad.vaultPda, f.args.plan)),
+    { transactionAccount: accountData(f.svm, f.transaction) }).ok, true);
   submit(f.svm, tx, [f.squad.member]);
 });
 
@@ -152,9 +156,10 @@ test('F-W-7: a rebuild callback never replaces the reviewed plan on the first at
     calls++;
     return plan(transfer(new PublicKey(env.vault), Keypair.generate().publicKey, 900_000_000n));
   });
-  const [tx] = await builders.createProposal({ ...f.args, plan: plan(transfer(f.squad.vaultPda, reviewed, 1n)) });
+  const reviewedPlan = plan(transfer(f.squad.vaultPda, reviewed, 1n));
+  const [tx] = await builders.createProposal({ ...f.args, plan: reviewedPlan });
   assert.equal(calls, 0);
-  assert.equal(verifyPrepared(tx!, f.member).ok, true);
+  assert.equal(verifyPrepared(tx!, f.member, shown('vault.createAndApprove', f.multisig, 1n, vaultMessage(f.squad.vaultPda, reviewedPlan))).ok, true);
   submit(f.svm, tx!, [f.squad.member]);
   const [address] = squads.getTransactionPda({ multisigPda: f.squad.multisigPda, index: 1n });
   const stored = squads.accounts.VaultTransaction.deserialize(f.svm.getAccount(address)!.data)[0];
@@ -190,7 +195,8 @@ test('LOW-10: vote binds a supplied hash to the verified stored account bytes', 
   assert.equal(f.rpc.simulations, before);
   const args = { ...f.execution, vote: 'approve' as const, expectedTransactionHash: hash };
   const tx = await f.builders.vote(args);
-  assert.equal(verifyPrepared(tx, f.member).ok, true);
+  assert.equal(verifyPrepared(tx, f.member, shown('approve', f.multisig, 1n, vaultMessage(f.squad.vaultPda, f.args.plan)),
+    { transactionAccount: accountData(f.svm, address) }).ok, true);
   submit(f.svm, tx, [f.squad.member]);
 });
 
@@ -209,18 +215,24 @@ test('F-W-4 buffer: lookup tables remain inner-only when compact create still ex
     keys: [], data: Buffer.from('a'.repeat(1600)) });
   const inner = plan(memo, ...recipients.map(r => transfer(f.squad.vaultPda, r)));
   inner.lookupTables = [tableAddress.toBase58()];
+  const payload = vaultMessage(f.squad.vaultPda, inner, [lookupTable(f.svm, tableAddress)]);
+  const buffer = bufferAddress(f.squad.multisigPda, f.squad.member.publicKey);
   const txs = await f.builders.createProposal({ ...f.args, plan: inner });
   assert.ok(txs.length > 1);
-  for (const tx of txs) {
+  for (const [i, tx] of txs.entries()) {
     assert.equal(VersionedTransaction.deserialize(Buffer.from(tx.txB64, 'base64')).message.addressTableLookups.length, 0);
-    assert.equal(verifyPrepared(tx, f.member).ok, true);
+    // the buffer writes come first, then the create from the complete buffer
+    const checked = i < txs.length - 1
+      ? verifyPrepared(tx, f.member, shown('buffer.write', f.multisig, 1n, payload), { vaultMessage: payload })
+      : verifyPrepared(tx, f.member, shown('vault.createAndApprove', f.multisig, 1n, payload), { transactionBuffer: accountData(f.svm, buffer) });
+    assert.equal(checked.ok, true);
     submit(f.svm, tx, [f.squad.member]);
   }
   const [transaction] = squads.getTransactionPda({ multisigPda: f.squad.multisigPda, index: 1n });
   const stored = squads.accounts.VaultTransaction.deserialize(f.svm.getAccount(transaction)!.data)[0];
   assert.equal(stored.message.addressTableLookups.length, 1);
   const execute = await f.builders.execute(f.execution);
-  assert.equal(verifyPrepared(execute, f.member).ok, true);
+  assert.equal(verifyPrepared(execute, f.member, shown('execute', f.multisig, 1n, payload), { transactionAccount: accountData(f.svm, transaction) }).ok, true);
   submit(f.svm, execute, [f.squad.member]);
   for (const recipient of recipients) assert.equal(f.svm.getAccount(recipient)?.lamports, 1_000_000n);
 });

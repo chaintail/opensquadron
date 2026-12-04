@@ -7,8 +7,9 @@
  * read again from disk immediately before the signature, so a pause from any process takes effect.
  */
 import { readFileSync } from "node:fs";
-import type { Address, ConfigAction, PreparedTx, U64, UnixMs } from "@opensquadron/contracts";
+import type { Address, ConfigAction, PreparedTx, SignIntent, UnixMs } from "@opensquadron/contracts";
 import { signProposalOnly } from "@opensquadron/agent/server";
+import { TX_REFUSAL_MESSAGES, TxRefusedError } from "@opensquadron/txcheck";
 import type { AgentSigner, GuardedSignature } from "@opensquadron/agent/server";
 import { AgentKeyError } from "./errors.ts";
 import { AgentKeypair } from "./keypair.ts";
@@ -130,20 +131,22 @@ export class AgentKeyService {
   }
 
   /**
-   * Signs a transaction that only creates a proposal (or a buffer for one) in `multisig`, as that
-   * squadron's agent. Refuses a paused agent and anything the proposal-only guard refuses, before the
-   * key is decrypted. Returns the signed bytes; sending them is the caller's step.
+   * Signs a transaction that only creates the proposal `intent` names (or a buffer for it) in `multisig`,
+   * as that squadron's agent. Refuses a paused agent, an intent for another squadron and anything the
+   * proposal-only guard refuses, before the key is decrypted. Returns the signed bytes; sending them is
+   * the caller's step.
    */
-  async signProposal(multisig: Address, prepared: PreparedTx, options: { transactionIndex?: U64 } = {}): Promise<GuardedSignature> {
+  async signProposal(multisig: Address, prepared: PreparedTx, intent: SignIntent): Promise<GuardedSignature> {
     const r = this.#required(multisig);
     if (r.paused) throw new AgentKeyError("paused");
     const signer: AgentSigner = {
       address: r.address,
       sign: async (message) => this.#signNow(multisig, r.address, message),
     };
-    const expect: { multisig: Address; transactionIndex?: U64 } = { multisig };
-    if (options.transactionIndex !== undefined) expect.transactionIndex = options.transactionIndex;
-    return signProposalOnly(prepared, signer, { expect });
+    if (intent.multisig !== multisig) {
+      throw new TxRefusedError({ code: "wrongMultisig", message: TX_REFUSAL_MESSAGES.wrongMultisig, detail: `intent for ${intent.multisig}, key of ${multisig}` });
+    }
+    return signProposalOnly(prepared, signer, intent);
   }
 
   #signNow(multisig: Address, address: Address, message: Uint8Array): Uint8Array {

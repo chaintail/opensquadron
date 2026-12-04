@@ -7,7 +7,7 @@
  * placed. The signer is a capability: it signs a message and never hands out its secret.
  */
 import { createPublicKey, verify } from "node:crypto";
-import type { Address, PreparedTx, Sig } from "@opensquadron/contracts";
+import type { Address, PreparedTx, Sig, SignIntent } from "@opensquadron/contracts";
 import { assertProposalOnly } from "@opensquadron/txcheck";
 import type { CheckedTx, VerifyOptions } from "@opensquadron/txcheck";
 import { PublicKey } from "@solana/web3.js";
@@ -78,12 +78,13 @@ export function verifyAgentSignature(address: Address, message: Uint8Array, sign
 }
 
 /**
- * Checks `prepared` with `assertProposalOnly` for the signer's address, then signs exactly the checked
- * bytes. Throws the guard's `TxRefusedError` without calling the signer when the transaction does more
- * than create a proposal or a buffer for one.
+ * Checks `prepared` with `assertProposalOnly` for the signer's address and `intent` (the proposal the
+ * agent chose, never read from `prepared`), then signs exactly the checked bytes. Throws the guard's
+ * `TxRefusedError` without calling the signer when the transaction does more than create that proposal
+ * or a buffer for it.
  */
-export async function signProposalOnly(prepared: PreparedTx, signer: AgentSigner, options: VerifyOptions = {}): Promise<GuardedSignature> {
-  const checked = assertProposalOnly(prepared, signer.address, options);
+export async function signProposalOnly(prepared: PreparedTx, signer: AgentSigner, intent: SignIntent, options: VerifyOptions = {}): Promise<GuardedSignature> {
+  const checked = assertProposalOnly(prepared, signer.address, intent, options);
   const bytes = Uint8Array.from(checked.bytes);
   const { count, offset } = signatureHeader(bytes);
   // The guard admits the agent key as the only signer, so its slot is the only slot.

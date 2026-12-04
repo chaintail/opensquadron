@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
-import type { AccountInfo, Address, InnerPlan, PreparedTx, PreparedTxPurpose, Rpc } from "@opensquadron/contracts";
+import type { AccountInfo, Address, InnerPlan, PreparedTx, PreparedTxPurpose, Rpc, SignIntent } from "@opensquadron/contracts";
 import { createSquadsWriteBuilders } from "@opensquadron/squads";
 import { SQUADS_PROGRAM_ID, squadsInstructionName } from "@opensquadron/txcheck";
 import { advance, makeSvm, setupMultisig, systemTransferData } from "@opensquadron/testkit";
@@ -63,6 +63,8 @@ export interface AgentChain {
   agent: PublicKey;
   /** One proposal.create transaction by the agent: a vault transfer of 1,000,000 lamports. */
   proposal(): Promise<PreparedTx>;
+  /** What the agent chose for `proposal()`: a vault.create of that transfer at `index` (the first proposal is 1). */
+  shown(index?: bigint): SignIntent;
   /** A proposal_approve by the agent on `index`. */
   forgedVote(index: bigint, purpose?: PreparedTxPurpose): PreparedTx;
   /** A config_transaction_create plus proposal_create by the agent, adding a member with every permission. */
@@ -97,6 +99,14 @@ export function agentChain(createKey: Keypair, agentAddress: Address): AgentChai
   const multisigPda = squad.multisigPda;
   const builders = createSquadsWriteBuilders(localRpc(svm));
   const recipient = Keypair.generate().publicKey;
+  const transfer = new TransactionInstruction({
+    programId: PublicKey.default,
+    data: systemTransferData(1_000_000n),
+    keys: [
+      { pubkey: squad.vaultPda, isSigner: true, isWritable: true },
+      { pubkey: recipient, isSigner: false, isWritable: true },
+    ],
+  });
 
   const prepared = (purpose: PreparedTxPurpose, instructions: TransactionInstruction[], index: bigint): PreparedTx => {
     const message = new TransactionMessage({ payerKey: agent, recentBlockhash: svm.latestBlockhash(), instructions }).compileToV0Message();
@@ -120,14 +130,6 @@ export function agentChain(createKey: Keypair, agentAddress: Address): AgentChai
     multisig: multisigPda.toBase58(),
     agent,
     async proposal() {
-      const transfer = new TransactionInstruction({
-        programId: PublicKey.default,
-        data: systemTransferData(1_000_000n),
-        keys: [
-          { pubkey: squad.vaultPda, isSigner: true, isWritable: true },
-          { pubkey: recipient, isSigner: false, isWritable: true },
-        ],
-      });
       const plan: InnerPlan = {
         vaultIndex: 0,
         instructions: [{ programId: transfer.programId.toBase58(), dataB64: transfer.data.toString("base64"), keys: transfer.keys.map((k) => ({ ...k, pubkey: k.pubkey.toBase58() })) }],
@@ -138,6 +140,17 @@ export function agentChain(createKey: Keypair, agentAddress: Address): AgentChai
       const txs = await builders.createProposal({ multisig: multisigPda.toBase58(), creator: agent.toBase58(), alsoApprove: false, plan });
       assert.equal(txs.length, 1);
       return txs[0]!;
+    },
+    shown(index = 1n) {
+      const inner = new TransactionMessage({ payerKey: squad.vaultPda, recentBlockhash: svm.latestBlockhash(), instructions: [transfer] });
+      const payload = multisig.utils.transactionMessageToMultisigTransactionMessageBytes({ message: inner, addressLookupTableAccounts: [], vaultPda: squad.vaultPda });
+      return {
+        action: "vault.create",
+        multisig: multisigPda.toBase58(),
+        vaultIndex: 0,
+        transactionIndex: index.toString(),
+        payloadHash: createHash("sha256").update(payload).digest("hex"),
+      };
     },
     forgedVote(index, purpose = "proposal.vote") {
       return prepared(purpose, [multisig.instructions.proposalApprove({ multisigPda, transactionIndex: index, member: agent })], index);

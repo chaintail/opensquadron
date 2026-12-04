@@ -8,8 +8,8 @@ import { test } from "node:test";
 import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import type { TransactionInstruction } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
-import type { PreparedTx, PreparedTxPurpose } from "@opensquadron/contracts";
-import { isTxRefusedError, squadsInstructionName, SQUADS_PROGRAM_ID } from "@opensquadron/txcheck";
+import type { PreparedTx, PreparedTxPurpose, SignIntent } from "@opensquadron/contracts";
+import { isTxRefusedError, sha256Hex, squadsInstructionName, SQUADS_PROGRAM_ID } from "@opensquadron/txcheck";
 import { guardRefusal, runStatusForSigningError } from "../index.ts";
 import { AgentSignatureError, signProposalOnly, verifyAgentSignature } from "../server.ts";
 import type { AgentSigner } from "../server.ts";
@@ -53,12 +53,21 @@ function prepared(payer: PublicKey, purpose: PreparedTxPurpose, instructions: Tr
   };
 }
 
-function proposalTx(agent: PublicKey): PreparedTx {
-  const inner = new TransactionMessage({
+function transfer(): TransactionMessage {
+  return new TransactionMessage({
     payerKey: VAULT,
     recentBlockhash: BLOCKHASH,
     instructions: [SystemProgram.transfer({ fromPubkey: VAULT, toPubkey: Keypair.generate().publicKey, lamports: 1_000_000 })],
   });
+}
+
+/** The proposal the agent chose: a vault transaction at INDEX in MULTISIG, vault 0, carrying `inner`. */
+function shown(inner: TransactionMessage, multisigAddress = MULTISIG.toBase58()): SignIntent {
+  const payload = multisig.utils.transactionMessageToMultisigTransactionMessageBytes({ message: inner, addressLookupTableAccounts: [], vaultPda: VAULT });
+  return { action: "vault.create", multisig: multisigAddress, vaultIndex: 0, transactionIndex: INDEX.toString(), payloadHash: sha256Hex(Uint8Array.from(payload)) };
+}
+
+function proposalTx(agent: PublicKey, inner: TransactionMessage = transfer()): PreparedTx {
   return prepared(agent, "proposal.create", [
     multisig.instructions.vaultTransactionCreate({
       multisigPda: MULTISIG, transactionIndex: INDEX, creator: agent, rentPayer: agent,
@@ -95,8 +104,9 @@ async function refusalOf(p: Promise<unknown>): Promise<string> {
 test("a proposal create is signed over exactly the checked bytes", async () => {
   const signer = testSigner();
   const agent = new PublicKey(signer.address);
-  const p = proposalTx(agent);
-  const out = await signProposalOnly(p, signer, { expect: { multisig: MULTISIG.toBase58(), transactionIndex: INDEX.toString() } });
+  const inner = transfer();
+  const p = proposalTx(agent, inner);
+  const out = await signProposalOnly(p, signer, shown(inner));
   assert.equal(signer.calls, 1);
   const tx = VersionedTransaction.deserialize(Buffer.from(out.txB64, "base64"));
   const unsigned = VersionedTransaction.deserialize(Buffer.from(p.txB64, "base64"));
@@ -111,14 +121,14 @@ test("a forged vote is refused before the signer is called, whatever purpose it 
   const signer = testSigner();
   const agent = new PublicKey(signer.address);
   for (const purpose of ["proposal.create", "proposal.vote"] as const) {
-    assert.equal(await refusalOf(signProposalOnly(forgedVote(agent, purpose), signer)), "agentVoteForbidden");
+    assert.equal(await refusalOf(signProposalOnly(forgedVote(agent, purpose), signer, shown(transfer()))), "agentVoteForbidden");
   }
   assert.equal(signer.calls, 0);
 });
 
 test("a config create is refused before the signer is called", async () => {
   const signer = testSigner();
-  assert.equal(await refusalOf(signProposalOnly(configCreate(new PublicKey(signer.address)), signer)), "agentConfigForbidden");
+  assert.equal(await refusalOf(signProposalOnly(configCreate(new PublicKey(signer.address)), signer, shown(transfer()))), "agentConfigForbidden");
   assert.equal(signer.calls, 0);
 });
 
@@ -128,32 +138,34 @@ test("an execute and a foreign program are refused before the signer is called",
   const [transaction] = multisig.getTransactionPda({ multisigPda: MULTISIG, index: INDEX });
   const [proposal] = multisig.getProposalPda({ multisigPda: MULTISIG, transactionIndex: INDEX });
   const execute = multisig.generated.createVaultTransactionExecuteInstruction({ multisig: MULTISIG, proposal, transaction, member: agent });
-  assert.equal(await refusalOf(signProposalOnly(prepared(agent, "proposal.execute", [execute]), signer)), "agentExecuteForbidden");
+  assert.equal(await refusalOf(signProposalOnly(prepared(agent, "proposal.execute", [execute]), signer, shown(transfer()))), "agentExecuteForbidden");
   const drain = SystemProgram.transfer({ fromPubkey: agent, toPubkey: Keypair.generate().publicKey, lamports: 1 });
-  assert.equal(await refusalOf(signProposalOnly(prepared(agent, "proposal.create", [drain]), signer)), "agentInstructionForbidden");
+  assert.equal(await refusalOf(signProposalOnly(prepared(agent, "proposal.create", [drain]), signer, shown(transfer()))), "agentInstructionForbidden");
   assert.equal(signer.calls, 0);
 });
 
 test("a proposal for another fee payer or another squadron is refused before signing", async () => {
   const signer = testSigner();
   const someoneElse = Keypair.generate().publicKey;
-  assert.equal(await refusalOf(signProposalOnly(proposalTx(someoneElse), signer)), "wrongFeePayer");
+  const inner = transfer();
+  assert.equal(await refusalOf(signProposalOnly(proposalTx(someoneElse, inner), signer, shown(inner))), "wrongFeePayer");
   const other = Keypair.generate().publicKey.toBase58();
-  assert.equal(await refusalOf(signProposalOnly(proposalTx(new PublicKey(signer.address)), signer, { expect: { multisig: other } })), "wrongMultisig");
+  assert.equal(await refusalOf(signProposalOnly(proposalTx(new PublicKey(signer.address), inner), signer, shown(inner, other))), "wrongMultisig");
   assert.equal(signer.calls, 0);
 });
 
 test("a signature that does not verify for the agent address is not placed", async () => {
   const signer = testSigner();
   const liar: AgentSigner = { address: signer.address, sign: async () => new Uint8Array(64).fill(7) };
-  await assert.rejects(signProposalOnly(proposalTx(new PublicKey(signer.address)), liar), AgentSignatureError);
+  const inner = transfer();
+  await assert.rejects(signProposalOnly(proposalTx(new PublicKey(signer.address), inner), liar, shown(inner)), AgentSignatureError);
 });
 
 test("a guard refusal reads as refused-by-guard in a run", async () => {
   const signer = testSigner();
   let error: unknown;
   try {
-    await signProposalOnly(forgedVote(new PublicKey(signer.address), "proposal.create"), signer);
+    await signProposalOnly(forgedVote(new PublicKey(signer.address), "proposal.create"), signer, shown(transfer()));
   } catch (e) {
     error = e;
   }

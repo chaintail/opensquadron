@@ -11,7 +11,7 @@ import { PreparedTxSchema } from '@opensquadron/contracts';
 import { verifyPrepared } from '@opensquadron/txcheck';
 import { advance, makeSvm, setupMultisig, createVaultTransaction, requireSuccess, sendV0 } from '@opensquadron/testkit';
 import { createSquadsWriteBuilders } from '@opensquadron/squads';
-import { ix, localRpc, plan, submit, transfer } from './support/chain.ts';
+import { accountData, bufferAddress, ix, localRpc, plan, shown, submit, transfer, vaultMessage } from './support/chain.ts';
 import { compile, wireSize } from './wire.ts';
 
 function fixture(timeLock = 0) {
@@ -113,7 +113,9 @@ test('large instruction data uses a hashed, ordered buffer and closes it on fina
   const f = fixture();
   const memo = new TransactionInstruction({ programId: new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'),
     keys: [], data: Buffer.from('a'.repeat(3600)) });
-  const txs = await f.builders.createProposal({ ...f.args, alsoApprove: true, plan: plan(memo) });
+  const memoPlan = plan(memo);
+  const payload = vaultMessage(f.squad.vaultPda, memoPlan);
+  const txs = await f.builders.createProposal({ ...f.args, alsoApprove: true, plan: memoPlan });
   assert.ok(txs.length > 2);
   assert.equal(new Set(txs.map(tx => tx.txB64)).size, txs.length, 'equal chunks have distinct signing messages');
   assert.equal(txs[0]!.purpose, 'buffer.step');
@@ -121,7 +123,12 @@ test('large instruction data uses a hashed, ordered buffer and closes it on fina
   const buffer = first.instructions[2]!.keys[1]!.pubkey;
   for (const [i, tx] of txs.entries()) {
     assert.deepEqual(tx.sequence, { step: i + 1, of: txs.length });
-    assert.equal(verifyPrepared(tx, f.args.creator).ok, true);
+    // the buffer writes come first, then the create from the complete buffer
+    const checked = i < txs.length - 1
+      ? verifyPrepared(tx, f.args.creator, shown('buffer.write', f.args.multisig, 1n, payload), { vaultMessage: payload })
+      : verifyPrepared(tx, f.args.creator, shown('vault.createAndApprove', f.args.multisig, 1n, payload),
+        { transactionBuffer: accountData(f.svm, bufferAddress(f.squad.multisigPda, f.squad.member.publicKey)) });
+    assert.equal(checked.ok, true, checked.ok ? '' : checked.refusal.code);
     PreparedTxSchema.parse(tx); submit(f.svm, tx, [f.squad.member]);
   }
   assert.equal(f.svm.getAccount(buffer), null);
