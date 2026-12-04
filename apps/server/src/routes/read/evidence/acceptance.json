@@ -1,0 +1,24 @@
+{
+  "command": [
+    "node",
+    "apps/server/src/routes/read/live-check.ts"
+  ],
+  "exit": 0,
+  "log": "/tmp/SRV-03-acceptance.log",
+  "logSha256": "467dcedafb5621edf82758df13c4c7dc6ce6cc2981d9e8490171a8c2f717ba10",
+  "inputs": {
+    "NEXT-SESSION.md": "5e05de5fbe6d6a90b3cef05c378ead66153805624295be8072f39029a2e3b2a5",
+    "README.md": "c3abba0fff8c4376bc7753d18afd9bc18595261a6374ac6ce20a84554516d253",
+    "fixtures/mainnet.json": "36d79ff3b108dfa3dd5b89e0e9af669d8e77d266339110ed04c4a604822a6669",
+    "http-proof.ts": "e2c274edb5e77721c8b790d64664db23e67d91c659d9d8fff55ed9d2b90445de",
+    "index.ts": "090629ea8c4241847533710c77523d4317a3c1586eab9857ba10dacc2f93f937",
+    "live-check.ts": "1ae3fa4a39e744b0051e80ccd722655ab7af3cf7689eeb991ae4e4c95b9c230d",
+    "projections.ts": "bc74ca5bcf229b97de52aef42fd4499e789e395dfa050fb1a96a405aeb173960",
+    "read.test.ts": "e27e486c142ec0c125011f0f4defc4e9c01fe9cf66457b1049f4ef42f23f56e5",
+    "router.ts": "944dce2c408017ea5d0e13c85ac9413901fee45a3ca60e5bad44eef9490ac53c",
+    "source.test.ts": "efeb6f41d273f4c32ae11829da6986b6680a7cb81541b2ebf4a7faa9468429ff",
+    "source.ts": "bf4133841be7bcd80215ada52f6abd7fcf0225c647eb5662c0097e3ffc588950",
+    "verify.py": "6789335442cec408615826f24973dfbbbd942f979cf0ac9510f54d7ee873d42a"
+  },
+  "durationSeconds": 7.272
+}

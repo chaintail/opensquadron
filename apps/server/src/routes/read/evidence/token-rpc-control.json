@@ -1,0 +1,25 @@
+{
+  "command": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "import { vaultPda } from \"@opensquadron/squads\"; const vault=vaultPda(\"11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS\",0); const programs=[\"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA\",\"TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb\"]; for(const endpoint of [\"https://api.mainnet-beta.solana.com\",\"https://solana-rpc.publicnode.com\",\"https://solana.drpc.org\"]){for(const program of programs){try{const r=await fetch(endpoint,{method:\"POST\",headers:{\"content-type\":\"application/json\"},body:JSON.stringify({jsonrpc:\"2.0\",id:1,method:\"getTokenAccountsByOwner\",params:[vault,{programId:program},{encoding:\"base64\",commitment:\"confirmed\"}]}),signal:AbortSignal.timeout(10000)});const text=await r.text(); console.log((r.ok&&!text.includes(\"\\\"error\\\"\" )?\"PASS \":\"FAIL \")+new URL(endpoint).hostname+\" \"+program.slice(0,8)+\" status=\"+r.status+\" error=\"+text.slice(0,240));}catch(e){console.log(\"FAIL \"+new URL(endpoint).hostname+\" \"+String(e));}}}"
+  ],
+  "exit": 0,
+  "log": "/tmp/SRV-03-token-rpc-control.log",
+  "logSha256": "5be298e0cf34432f096f5671cccc2ca5cc8a84823aae2d04d18d27bbbfdb6fe7",
+  "inputs": {
+    "NEXT-SESSION.md": "5e05de5fbe6d6a90b3cef05c378ead66153805624295be8072f39029a2e3b2a5",
+    "README.md": "c3abba0fff8c4376bc7753d18afd9bc18595261a6374ac6ce20a84554516d253",
+    "http-proof.ts": "e2c274edb5e77721c8b790d64664db23e67d91c659d9d8fff55ed9d2b90445de",
+    "index.ts": "38bc9d99bedafbb6697ec5b346bb3d7bed50ab977b6bcee0b7eff7ba493f7bad",
+    "live-check.ts": "a544832b7e4bd1975f3deae1f6c2812965d7d1cf5d257f4b53b34b2dbafa56bb",
+    "projections.ts": "bc74ca5bcf229b97de52aef42fd4499e789e395dfa050fb1a96a405aeb173960",
+    "read.test.ts": "e27e486c142ec0c125011f0f4defc4e9c01fe9cf66457b1049f4ef42f23f56e5",
+    "router.ts": "944dce2c408017ea5d0e13c85ac9413901fee45a3ca60e5bad44eef9490ac53c",
+    "source.test.ts": "fb741d4f83bd59e84e83279beb2131c69f038e960109ef32d22cbe4e3f8a79cc",
+    "source.ts": "bf4133841be7bcd80215ada52f6abd7fcf0225c647eb5662c0097e3ffc588950",
+    "verify.py": "6789335442cec408615826f24973dfbbbd942f979cf0ac9510f54d7ee873d42a"
+  },
+  "durationSeconds": 4.667
+}

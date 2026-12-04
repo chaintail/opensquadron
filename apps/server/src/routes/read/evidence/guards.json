@@ -1,0 +1,30 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--task",
+    "SRV-03",
+    "--base",
+    "HEAD"
+  ],
+  "exit": 0,
+  "log": "/tmp/SRV-03-guards.log",
+  "logSha256": "fed4a6ceca0f13ef96e4ce588f5248d36c9f8a60dd682689beb97558750e5071",
+  "inputs": {
+    "NEXT-SESSION.md": "dfe22ca037432adc3f00b2ee5ef368865d0f3d9521f26d9eb2e16b52ca2f2d11",
+    "README.md": "828575ade90aa6a3d94d0a73072ba12379b9a8be7e5a0f26784ac048e464c5a2",
+    "fixtures/integrity.json": "596a76a044777b847b8894801ea65dac955226743ec5e2ad52030d786c7c03d6",
+    "fixtures/mainnet.json": "36d79ff3b108dfa3dd5b89e0e9af669d8e77d266339110ed04c4a604822a6669",
+    "http-proof.ts": "e2c274edb5e77721c8b790d64664db23e67d91c659d9d8fff55ed9d2b90445de",
+    "index.ts": "090629ea8c4241847533710c77523d4317a3c1586eab9857ba10dacc2f93f937",
+    "live-check.ts": "1ae3fa4a39e744b0051e80ccd722655ab7af3cf7689eeb991ae4e4c95b9c230d",
+    "projections.ts": "c9492c6919c88c55373aa69617f671bbc2def9b093f661306c8bdf6299279b34",
+    "read.test.ts": "e27e486c142ec0c125011f0f4defc4e9c01fe9cf66457b1049f4ef42f23f56e5",
+    "replay.test.ts": "e43b0b8c605d8bcf31ab4f9854e9dc88a3f0aaf6911ecf21d4dffabb30212d07",
+    "router.ts": "944dce2c408017ea5d0e13c85ac9413901fee45a3ca60e5bad44eef9490ac53c",
+    "source.test.ts": "f93983eea7d675f283b93c298eecd6e640f7ef012039996fcbe030a29aff21bd",
+    "source.ts": "bf4133841be7bcd80215ada52f6abd7fcf0225c647eb5662c0097e3ffc588950",
+    "verify.py": "74ae23117166bbfaccaed4838569cecaed43a1edfc768c685765135798ba7b27"
+  },
+  "counts": {},
+  "durationSeconds": 0.84
+}

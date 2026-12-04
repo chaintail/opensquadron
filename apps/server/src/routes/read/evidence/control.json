@@ -1,0 +1,20 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "apps/server/src/routes/market/market.test.ts"
+  ],
+  "exit": 0,
+  "log": "/tmp/SRV-03-control.log",
+  "logSha256": "f9b1519087cdadbb60eea61f1e45136097c5eaeb490b34622692abd2d1b00ad7",
+  "inputs": {
+    "http-proof.ts": "e2c274edb5e77721c8b790d64664db23e67d91c659d9d8fff55ed9d2b90445de",
+    "index.ts": "38bc9d99bedafbb6697ec5b346bb3d7bed50ab977b6bcee0b7eff7ba493f7bad",
+    "projections.ts": "bc74ca5bcf229b97de52aef42fd4499e789e395dfa050fb1a96a405aeb173960",
+    "read.test.ts": "61ba949e26f2323c5861551d7eb653bdb3a4066c02c648582c3b3598228f99b3",
+    "router.ts": "944dce2c408017ea5d0e13c85ac9413901fee45a3ca60e5bad44eef9490ac53c",
+    "source.ts": "bf4133841be7bcd80215ada52f6abd7fcf0225c647eb5662c0097e3ffc588950",
+    "verify.py": "6789335442cec408615826f24973dfbbbd942f979cf0ac9510f54d7ee873d42a"
+  },
+  "durationSeconds": 0.845
+}

@@ -1,0 +1,22 @@
+{
+  "command": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "import { SolanaRpc } from \"@opensquadron/solana\"; const rpc = new SolanaRpc([\"https://api.mainnet-beta.solana.com\"], {retries:0}); const value = await rpc.getAccount(\"11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS\"); if (!value) throw new Error(\"missing account\"); console.log(\"PASS known-good SolanaRpc account slot=\" + value.slot);"
+  ],
+  "exit": 0,
+  "log": "/tmp/SRV-03-rpc-control.log",
+  "logSha256": "586bfa00c180879020d9e6d48c748d381eccf011b90d0814ac46791c4f27e917",
+  "inputs": {
+    "http-proof.ts": "e2c274edb5e77721c8b790d64664db23e67d91c659d9d8fff55ed9d2b90445de",
+    "index.ts": "38bc9d99bedafbb6697ec5b346bb3d7bed50ab977b6bcee0b7eff7ba493f7bad",
+    "live-check.ts": "8322fedfabbbb5d82bbc0b2543b3c29cc8854d7eef3c1acad4194317f0740a70",
+    "projections.ts": "bc74ca5bcf229b97de52aef42fd4499e789e395dfa050fb1a96a405aeb173960",
+    "read.test.ts": "e27e486c142ec0c125011f0f4defc4e9c01fe9cf66457b1049f4ef42f23f56e5",
+    "router.ts": "944dce2c408017ea5d0e13c85ac9413901fee45a3ca60e5bad44eef9490ac53c",
+    "source.ts": "bf4133841be7bcd80215ada52f6abd7fcf0225c647eb5662c0097e3ffc588950",
+    "verify.py": "6789335442cec408615826f24973dfbbbd942f979cf0ac9510f54d7ee873d42a"
+  },
+  "durationSeconds": 0.729
+}
