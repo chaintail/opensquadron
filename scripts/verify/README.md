@@ -103,3 +103,9 @@ read-only transport. It verifies exit 0 for a finalized expected refusal and
 exit 1 for a deliberately wrong signature. It opens no port and needs no live
 transaction or network access. This proves verifier behavior, not a mainnet
 receipt. To recheck actual evidence, run live mode against the public RPC.
+
+The committed receipts in [`evidence/acceptance.json`](evidence/acceptance.json)
+record a clean-clone offline run and two public mainnet read-only checks: a
+finalized failed Squads transaction accepted with its exact error, and an absent
+signature rejected. The source hash inventory pins the implementation tested.
+The npm-script acceptance is explicitly FAIL until F-01 adds the root entry.

@@ -1,0 +1,56 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 16,
+      "detail": {
+        "files": [
+          {
+            "file": "refusal.json",
+            "sha256": "6f4018b47536ce1e9d7abda8be90700b9405d273cabd439bff5019b28b8ce7e9"
+          }
+        ],
+        "gates": 0,
+        "entries": [
+          {
+            "signature": "1111111111111111111111111111111111111111111111111111111111111111",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "6ihi9ccFpMoUvSiCENHBJTF9s1Uz6jewFMqxBZjq4WJB",
+            "expectedError": {
+              "InstructionError": [
+                3,
+                {
+                  "Custom": 0
+                }
+              ]
+            },
+            "location": "/tmp/qa-10-receipts/wrong-proof/refusal.json#/signature"
+          }
+        ]
+      }
+    },
+    {
+      "name": "live-signatures",
+      "status": "FAIL",
+      "durationMs": 1927,
+      "error": "1 of 1 signature assertions failed; see signatures in this receipt"
+    }
+  ],
+  "skipped": [],
+  "signatures": [
+    {
+      "location": "/tmp/qa-10-receipts/wrong-proof/refusal.json#/signature",
+      "signature": "1111111111111111111111111111111111111111111111111111111111111111",
+      "status": "FAIL",
+      "error": "signature is absent or not finalized"
+    }
+  ],
+  "mode": "live-only",
+  "head": "5058ffc3ea8016a688dd257f0a93ad1601bdbd3a",
+  "proofDirectory": "/tmp/qa-10-receipts/wrong-proof",
+  "rpcOrigin": "https://api.mainnet-beta.solana.com",
+  "durationMs": 1951,
+  "status": "FAIL"
+}

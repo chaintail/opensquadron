@@ -18,8 +18,11 @@ skipped; their checks will run automatically when scripts arrive. Gate result
 schemas are heterogeneous: their structural validation is not a release pass.
 No lease, shared resource or live process is held by QA-10.
 
-Next executable step: run the implementation commit in a fresh clone with
-`npm ci` and `node scripts/verify.mjs --offline`, record the results under
-`scripts/verify/evidence/`, and commit those receipts. After F-01 merges the
-manifest change, rerun `npm run verify -- --offline` in a fresh clone; no code
-change in this task is needed for that entry point.
+The implementation commit was installed and verified in a clean local clone;
+its receipts and a source-file hash inventory are under `scripts/verify/evidence/`.
+`acceptance.json` records the partial acceptance accurately: direct offline
+checks and both real public RPC cases pass, but the required npm command fails.
+
+Next executable step: after F-01 merges the manifest change, rerun
+`npm run verify -- --offline` in a fresh clone. No code change in this task is
+needed for that entry point. F-08 owns the separately pending guard scripts.

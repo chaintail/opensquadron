@@ -1,0 +1,68 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 10,
+      "detail": {
+        "files": [
+          {
+            "file": "refusal.json",
+            "sha256": "b67706bd2e0ab8f0ccdc47b12f59d6ff189ea4edf41c6f1167e04f81db1bbb72"
+          }
+        ],
+        "gates": 0,
+        "entries": [
+          {
+            "signature": "3JGC9uAoXF965YAVtMoivKA9tUYSqwPJndbv8X25NPhtKH7xpMW6yPWJW8puEPtrE3kU7kBCkURmqVDG5tksZTxn",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "6ihi9ccFpMoUvSiCENHBJTF9s1Uz6jewFMqxBZjq4WJB",
+            "expectedError": {
+              "InstructionError": [
+                3,
+                {
+                  "Custom": 0
+                }
+              ]
+            },
+            "location": "/tmp/qa-10-receipts/public-proof/refusal.json#/signature"
+          }
+        ]
+      }
+    },
+    {
+      "name": "live-signatures",
+      "status": "PASS",
+      "durationMs": 574,
+      "detail": {
+        "checked": 1
+      }
+    }
+  ],
+  "skipped": [],
+  "signatures": [
+    {
+      "location": "/tmp/qa-10-receipts/public-proof/refusal.json#/signature",
+      "signature": "3JGC9uAoXF965YAVtMoivKA9tUYSqwPJndbv8X25NPhtKH7xpMW6yPWJW8puEPtrE3kU7kBCkURmqVDG5tksZTxn",
+      "status": "PASS",
+      "slot": 477398795,
+      "error": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 0
+          }
+        ]
+      },
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "6ihi9ccFpMoUvSiCENHBJTF9s1Uz6jewFMqxBZjq4WJB"
+    }
+  ],
+  "mode": "live-only",
+  "head": "5058ffc3ea8016a688dd257f0a93ad1601bdbd3a",
+  "proofDirectory": "/tmp/qa-10-receipts/public-proof",
+  "rpcOrigin": "https://api.mainnet-beta.solana.com",
+  "durationMs": 592,
+  "status": "PASS"
+}
