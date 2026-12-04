@@ -1,0 +1,18 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/vectors",
+    "test"
+  ],
+  "passed": true,
+  "exit": 0,
+  "tests": {
+    "total": 27,
+    "passed": 27,
+    "failed": 0
+  },
+  "sha256": "872e98b92b7a71249690dc1dcca0a5afa30edb8f1ca58742e30783838b4bb899",
+  "hashMatch": true,
+  "durationSeconds": 1.537
+}

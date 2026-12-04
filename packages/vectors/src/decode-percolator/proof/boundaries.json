@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "scripts/guards/check-boundaries"
+  ],
+  "passed": true,
+  "exit": 0,
+  "tests": null,
+  "sha256": "f3dbdce6402144999d1217fa958260980121ac4a85bc4ece382f56a84198ec0b",
+  "hashMatch": true,
+  "durationSeconds": 0.501
+}

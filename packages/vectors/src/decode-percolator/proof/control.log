@@ -1,0 +1,3 @@
+PASS decode-jupiter files=2 cases=12 sha=31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e duration=0.05s receipt=/home/claude/code/opensquadron-wt/F-12/packages/vectors/out/decode-jupiter/manifest.json
+(node:3443977) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

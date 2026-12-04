@@ -1,0 +1,13 @@
+{
+  "command": [
+    "node",
+    "packages/vectors/src/decode-jupiter/generate.ts",
+    "--check"
+  ],
+  "passed": true,
+  "exit": 0,
+  "tests": null,
+  "sha256": "828733a294295f4a91cd78b8b89e98b245b934efbd158fd33fcae4b3ed7d8232",
+  "hashMatch": true,
+  "durationSeconds": 0.7
+}
