@@ -1,0 +1,421 @@
+/**
+ * S15 acceptance on the development build: the local chain, the fixture squadron and an injected
+ * wallet (the Controller). Covers the rows and their numbers, the filters, the CSV and JSON files
+ * against the executed proposals row for row, labels, rent reclaim through the hold with the same
+ * checks as S11, and every state: loading, empty, error with retry, stale, watch-only.
+ * Captures go to SHOTS (default /tmp/claude-1000/opensquadron-shots/WEB-21), 390 and 1280 px.
+ * The shell header wraps at 390 px until another task fixes it; nothing here asserts its height.
+ */
+import { mkdirSync, readFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
+import { installTestWallet } from "./wallet.ts";
+
+const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
+const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
+const SHOTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-21";
+mkdirSync(SHOTS, { recursive: true });
+
+/** The fixture data was observed at this time; the page's clock stands a few seconds later. */
+const NOW = 1_796_385_604_000;
+
+interface Steer {
+  delayMs?: number;
+  down?: boolean;
+  empty?: boolean;
+  noPrices?: boolean;
+  noCollector?: boolean;
+}
+type Chain = { mismatch?: boolean; down?: boolean };
+
+const phone = (info: TestInfo) => info.project.name === "phone";
+const width = (info: TestInfo) => (phone(info) ? 390 : 1280);
+
+async function boot(page: Page, o: { steer?: Steer; chain?: Chain; wallet?: "wallet" | "watch" | "none"; time?: boolean } = {}) {
+  await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "localhost" ? r.continue() : r.abort()));
+  if (o.time !== false) await page.clock.install({ time: NOW });
+  await page.addInitScript(
+    ([s, c]) => {
+      (globalThis as { __opensquadronActivity?: unknown }).__opensquadronActivity = s;
+      (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = c;
+    },
+    [o.steer ?? {}, o.chain ?? {}] as const,
+  );
+  const wallet = o.wallet ?? "wallet";
+  if (wallet === "wallet") await page.addInitScript(installTestWallet, { address: CONTROLLER, name: "Test wallet" });
+  if (wallet === "watch") await page.addInitScript((k) => window.localStorage.setItem("opensquadron.watch.v1", k), CONTROLLER);
+}
+
+async function open(page: Page, query = "") {
+  await page.goto(`/s/${RECORDED}/activity${query}`);
+}
+
+async function ready(page: Page) {
+  await expect(page.getByTestId("s15-list")).toBeVisible({ timeout: 30_000 });
+}
+
+async function shot(page: Page, info: TestInfo, name: string) {
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: `${SHOTS}/${width(info)}-${name}.png` });
+}
+
+const box = async (page: Page, id: string) => {
+  const b = await page.getByTestId(id).boundingBox();
+  if (!b) throw new Error(`${id} has no box`);
+  return b;
+};
+
+/** An independent RFC 4180 reader: the check does not use the code it checks. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\r" && text[i + 1] === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      i++;
+    } else cell += c;
+  }
+  return rows;
+}
+
+async function download(page: Page, id: string): Promise<{ name: string; text: string }> {
+  const [d] = await Promise.all([page.waitForEvent("download"), page.getByTestId(id).click()]);
+  const path = await d.path();
+  return { name: d.suggestedFilename(), text: readFileSync(path, "utf8") };
+}
+
+async function hold(page: Page, id = "s15-hold") {
+  const button = page.getByTestId(id);
+  await expect(button).toBeEnabled({ timeout: 15_000 });
+  const b = (await button.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await button.waitFor({ state: "detached", timeout: 6000 });
+  await page.mouse.up();
+}
+
+const signed = (page: Page) => page.evaluate(() => (window as unknown as { __testWallet?: { signed: number } }).__testWallet?.signed ?? 0);
+
+test.describe("rows", () => {
+  test("default: executed proposals, newest first, each with its numbers", async ({ page }, info) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await shot(page, info, "default");
+    const vh = page.viewportSize()!.height;
+    await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
+    await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
+    await expect(page.getByTestId("s15-day").first()).toHaveText("3 Dec");
+
+    const four = "s15-row-4";
+    await expect(page.getByTestId(`${four}-title`)).toHaveText("Open a short SOL-PERP position on Jupiter");
+    await expect(page.getByTestId(`${four}-amount`)).toHaveText("250.00 USDC");
+    await expect(page.getByTestId(`${four}-who`)).toHaveText("Jupiter Perps");
+    await expect(page.getByTestId(four)).toContainText("Operations");
+    await expect(page.getByTestId(`${four}-usd`)).toContainText("$250.00");
+    await expect(page.getByTestId(`${four}-time`)).toHaveText("16:00");
+    // A settings change moved no money: its figures are dashes, never a guess.
+    await expect(page.getByTestId("s15-row-1-amount")).toHaveText("—");
+    await expect(page.getByTestId("s15-row-1-usd")).toHaveCount(0);
+    await expect(page.getByTestId("s15-row-1-who")).toHaveText("This squadron");
+    // Newest first.
+    expect((await box(page, four)).y).toBeLessThan((await box(page, "s15-row-1")).y);
+
+    // Numeric targets.
+    const csv = await box(page, "s15-export-csv");
+    const chips = await box(page, "s15-kind");
+    const first = await box(page, four);
+    if (phone(info)) {
+      expect(csv.y / vh).toBeLessThanOrEqual(0.2 + 0.01);
+      expect(chips.y / vh).toBeLessThanOrEqual(0.34 + 0.01);
+      expect(first.y / vh).toBeLessThanOrEqual(0.52 + 0.01);
+      expect(first.height).toBeGreaterThanOrEqual(88);
+    } else {
+      expect(first.height).toBeGreaterThanOrEqual(52);
+    }
+    // Touch targets: 44 px on a phone. A pointer on desktop uses the small inline button of the kit.
+    for (const id of ["s15-row-4-label", ...(phone(info) ? ["s15-export-csv", "s15-export-json"] : [])]) {
+      const b = await box(page, id);
+      expect(b.height, id).toBeGreaterThanOrEqual(44);
+    }
+    // Amounts, dollars and the times never wrap or truncate.
+    for (const id of [`${four}-amount`, `${four}-usd`, `${four}-time`]) {
+      const m = await page.getByTestId(id).evaluate((el) => {
+        const line = parseFloat(getComputedStyle(el).lineHeight);
+        return { over: el.scrollWidth - el.clientWidth, height: el.getBoundingClientRect().height, line };
+      });
+      expect(m.over, id).toBeLessThanOrEqual(2);
+      expect(m.height, id).toBeLessThanOrEqual(m.line * 1.5 + 1);
+    }
+  });
+
+  test("desktop columns share their edges", async ({ page }, info) => {
+    test.skip(phone(info), "columns are the desktop layout");
+    await boot(page);
+    await open(page);
+    await ready(page);
+    const amounts = await Promise.all(["s15-row-4-amount", "s15-row-1-amount"].map((id) => box(page, id)));
+    expect(Math.abs(amounts[0]!.x + amounts[0]!.width - (amounts[1]!.x + amounts[1]!.width))).toBeLessThanOrEqual(1);
+    const times = await Promise.all(["s15-row-4-time", "s15-row-1-time"].map((id) => box(page, id)));
+    expect(Math.abs(times[0]!.x - times[1]!.x)).toBeLessThanOrEqual(1);
+    const titles = await Promise.all(["s15-row-4-title", "s15-row-1-title"].map((id) => box(page, id)));
+    expect(Math.abs(titles[0]!.x - titles[1]!.x)).toBeLessThanOrEqual(1);
+  });
+
+  test("320 px: nothing clips or overlaps", async ({ page }, info) => {
+    test.skip(!phone(info), "the narrow reflow is a phone check");
+    await page.setViewportSize({ width: 320, height: 700 });
+    await boot(page);
+    await open(page);
+    await ready(page);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    for (const id of ["s15-row-4-amount", "s15-row-4-usd", "s15-row-4-label"]) {
+      const m = await page.getByTestId(id).evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, right: el.getBoundingClientRect().right, win: window.innerWidth }));
+      expect(m.over, id).toBeLessThanOrEqual(2);
+      expect(m.right, id).toBeLessThanOrEqual(m.win);
+    }
+    await page.screenshot({ path: `${SHOTS}/320-default.png` });
+  });
+
+  test("a row opens its proposal", async ({ page }) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await page.getByTestId("s15-row-4-title").click();
+    await expect(page).toHaveURL(/\/proposals\/4$/);
+  });
+});
+
+test.describe("filters", () => {
+  test("by kind and by vault, and back to all", async ({ page }, info) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await page.getByTestId("s15-kind-hedge").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("1 of 2 executed");
+    await expect(page.getByTestId("s15-row-4")).toBeVisible();
+    await expect(page.getByTestId("s15-row-1")).toHaveCount(0);
+    await shot(page, info, "filtered");
+    await page.getByTestId("s15-kind-settings").click();
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    // A pressed chip pressed again clears its filter.
+    await page.getByTestId("s15-kind-settings").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
+    await page.getByTestId("s15-vault-1").click();
+    await expect(page.getByTestId("s15-empty-filtered")).toBeVisible();
+    await shot(page, info, "empty-filtered");
+    await page.getByTestId("s15-show-all").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
+    await page.getByTestId("s15-vault-0").click();
+    await expect(page.getByTestId("s15-row-4")).toBeVisible();
+    await expect(page.getByTestId("s15-row-1")).toHaveCount(0);
+    await page.getByTestId("s15-clear").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
+    await expect(page.getByTestId("s15-clear")).toHaveCount(0);
+  });
+});
+
+test.describe("exports", () => {
+  test("the CSV matches the executed proposals row for row; the JSON carries the same", async ({ page }) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    const file = await download(page, "s15-export-csv");
+    expect(file.name).toMatch(/^opensquadron-activity-[1-9A-Za-z]{4}-[1-9A-Za-z]{4}\.csv$/);
+    const [head, ...body] = parseCsv(file.text);
+    expect(head).toEqual(["proposal", "executed_at", "kind", "title", "counterparty", "label", "vault", "asset", "amount", "usd", "usd_price_at", "fill_signature"]);
+    // The fixture squadron executed proposals 1 (settings) and 4 (hedge), oldest first.
+    expect(body.map((r) => r[0])).toEqual(["1", "4"]);
+    expect(body[0]!.slice(0, 4)).toEqual(["1", "2026-12-01T12:00:00.000Z", "settings", "Add a member"]);
+    const four = body[1]!;
+    expect(four.slice(0, 10)).toEqual(["4", "2026-12-03T16:00:00.000Z", "hedge", "Open a short SOL-PERP position on Jupiter", "Jupiter Perps", "", "Operations", "USDC", "250", "250"]);
+    const json = JSON.parse((await download(page, "s15-export-json")).text) as { rows: Record<string, string | null>[] };
+    expect(json.rows.map((r) => r.proposal)).toEqual(["1", "4"]);
+    expect(json.rows[1]!.usd).toBe("250");
+    expect(json.rows[0]!.amount).toBeNull();
+  });
+
+  test("an export follows the filter", async ({ page }) => {
+    await boot(page);
+    await open(page, "?kind=hedge");
+    await ready(page);
+    const file = await download(page, "s15-export-csv");
+    expect(parseCsv(file.text).slice(1).map((r) => r[0])).toEqual(["4"]);
+  });
+});
+
+test.describe("labels", () => {
+  test("a label is kept, shows on the row, goes into the export and can be removed", async ({ page }, info) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await page.getByTestId("s15-row-4-label").click();
+    await expect(page.getByTestId("s15-label-sheet")).toBeVisible();
+    await page.getByTestId("s15-label-input").fill("November hedge");
+    await shot(page, info, "label-sheet");
+    await page.getByTestId("s15-label-save").click();
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("November hedge");
+    const file = await download(page, "s15-export-csv");
+    expect(parseCsv(file.text)[2]![5]).toBe("November hedge");
+    await page.reload();
+    await ready(page);
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("November hedge");
+    await page.getByTestId("s15-row-4-label").click();
+    await page.getByTestId("s15-label-remove").click();
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("Add label");
+  });
+});
+
+test.describe("rent reclaim", () => {
+  test("closed proposals list their rent; a hold, the checks, the wallet and the result", async ({ page }, info) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await expect(page.getByTestId("s15-rent-line")).toContainText("It goes to");
+    await expect(page.locator('[data-testid^="s15-rent-"][data-testid$="-done"]')).toHaveCount(0);
+    for (const i of ["4", "3", "2", "1"]) await expect(page.getByTestId(`s15-reclaim-${i}`)).toBeVisible();
+    await page.getByTestId("s15-rent").scrollIntoViewIfNeeded();
+    await shot(page, info, "rent");
+
+    await page.getByTestId("s15-reclaim-4").click();
+    await expect(page.getByTestId("s15-hold")).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByTestId("s15-rows")).toContainText("Rent goes to");
+    await expect(page.getByTestId("s15-sheet")).toContainText("Open a short SOL-PERP position on Jupiter");
+    expect(await signed(page)).toBe(0);
+    await shot(page, info, "reclaim-ready");
+    await hold(page);
+    await expect(page.getByTestId("s15-wallet")).toBeVisible();
+    await shot(page, info, "reclaim-wallet");
+    await expect(page.getByTestId("s15-result")).toContainText("Rent reclaimed", { timeout: 20_000 });
+    expect(await signed(page)).toBe(1);
+    await shot(page, info, "reclaim-done");
+    await page.getByTestId("s15-done").click();
+    await expect(page.getByTestId("s15-rent-4-done")).toBeVisible();
+    await expect(page.getByTestId("s15-reclaim-4")).toHaveCount(0);
+    await expect(page.getByTestId("s15-reclaim-3")).toBeVisible();
+  });
+
+  test("a wallet that closes before signing leaves the rent where it is", async ({ page }, info) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await page.evaluate(() => void ((window as unknown as { __testWallet: { reject: boolean } }).__testWallet.reject = true));
+    await page.getByTestId("s15-reclaim-3").click();
+    await hold(page);
+    await expect(page.getByTestId("s15-result")).toContainText("Not sent", { timeout: 20_000 });
+    await expect(page.getByTestId("s15-error-line")).toHaveText("The wallet closed before signing.");
+    await shot(page, info, "reclaim-closed-wallet");
+  });
+
+  test("endpoints that disagree: nothing to sign, no hold", async ({ page }, info) => {
+    await boot(page, { chain: { mismatch: true } });
+    await open(page);
+    await ready(page);
+    await page.getByTestId("s15-reclaim-4").click();
+    await expect(page.getByTestId("s15-blocked")).toContainText("Endpoints disagree. Nothing to sign.", { timeout: 15_000 });
+    await expect(page.getByTestId("s15-hold")).toHaveCount(0);
+    await shot(page, info, "reclaim-mismatch");
+    expect(await signed(page)).toBe(0);
+  });
+
+  test("a proposal the chain no longer holds is already closed", async ({ page }, info) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    // The local chain holds vault proposals only: the settings proposal is gone from it.
+    await page.getByTestId("s15-reclaim-1").click();
+    await expect(page.getByTestId("s15-blocked")).toContainText("Already closed. Nothing to reclaim.", { timeout: 15_000 });
+    await shot(page, info, "reclaim-gone");
+  });
+
+  test("watching: the list reads, nothing can be reclaimed", async ({ page }, info) => {
+    await boot(page, { wallet: "watch" });
+    await open(page);
+    await ready(page);
+    await expect(page.getByTestId("s15-rent-watch")).toBeVisible();
+    await expect(page.locator('[data-testid^="s15-reclaim-"]')).toHaveCount(0);
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    await shot(page, info, "watch");
+  });
+
+  test("no rent collector: the list says so and offers nothing", async ({ page }, info) => {
+    await boot(page, { steer: { noCollector: true } });
+    await open(page);
+    await ready(page);
+    await expect(page.getByTestId("s15-rent-none")).toBeVisible();
+    await expect(page.locator('[data-testid^="s15-reclaim-"]')).toHaveCount(0);
+    await shot(page, info, "no-collector");
+  });
+});
+
+test.describe("states", () => {
+  test("loading: the real layout with stand-ins, then the rows without a jump", async ({ page }, info) => {
+    await boot(page, { steer: { delayMs: 4000 } });
+    await open(page);
+    await expect(page.getByTestId("s15-loading")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("s15")).toHaveAttribute("aria-busy", "true");
+    const loadingRow = await page.locator("#root .s15-row").first().boundingBox();
+    await shot(page, info, "loading");
+    await ready(page);
+    const realRow = await page.getByTestId("s15-row-4").boundingBox();
+    // Same top edge: the stand-in is the real layout.
+    expect(Math.abs(loadingRow!.y - realRow!.y)).toBeLessThanOrEqual(2);
+  });
+
+  test("empty: nothing executed yet", async ({ page }, info) => {
+    await boot(page, { steer: { empty: true } });
+    await open(page);
+    await expect(page.getByTestId("s15-empty")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("s15-export-csv")).toBeDisabled();
+    await shot(page, info, "empty");
+  });
+
+  test("error: said once, with a retry that recovers", async ({ page }, info) => {
+    await boot(page, { steer: { down: true } });
+    await open(page);
+    await expect(page.getByTestId("s15-error")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("s15-error")).toContainText("Could not read activity from either endpoint.");
+    await shot(page, info, "error");
+    await page.evaluate(() => void ((globalThis as { __opensquadronActivity?: { down?: boolean } }).__opensquadronActivity!.down = false));
+    await page.getByTestId("s15-retry").click();
+    await ready(page);
+  });
+
+  test("stale: an old read shows its age and a refresh", async ({ page }, info) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await expect(page.getByTestId("s15-age")).toHaveCount(0);
+    await page.clock.fastForward(130_000);
+    await expect(page.getByTestId("s15-age")).toContainText("old", { timeout: 15_000 });
+    await shot(page, info, "stale");
+    await page.getByTestId("s15-refresh").click();
+    await expect(page.getByTestId("s15-age")).toHaveCount(0, { timeout: 15_000 });
+  });
+
+  test("no prices: dollars are dashes and the export leaves them empty", async ({ page }) => {
+    await boot(page, { steer: { noPrices: true } });
+    await open(page);
+    await ready(page);
+    await expect(page.getByTestId("s15-row-4-usd")).toContainText("—");
+    const file = await download(page, "s15-export-csv");
+    expect(parseCsv(file.text)[2]!.slice(8, 11)).toEqual(["250", "", ""]);
+  });
+});

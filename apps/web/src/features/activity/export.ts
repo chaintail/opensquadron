@@ -1,0 +1,77 @@
+/**
+ * The exports of S15: one CSV or JSON row per executed proposal, in the order the chain executed
+ * them (oldest first), so an accountant reads them top to bottom. Pure text in, pure text out.
+ *
+ * Columns, in this order: proposal, executed_at (UTC, ISO 8601), kind, title, counterparty, label,
+ * vault, asset, amount (exact decimal), usd (exact, two places), usd_price_at (UTC), fill_signature.
+ * A figure the data does not carry is an empty CSV cell and `null` in JSON.
+ *
+ * The execute signature is not in the data hooks (change request: `ProposalView` or an activity
+ * hook should carry it), so the only signature exported is the keeper's fill.
+ */
+import type { ActivityRow } from "./model.ts";
+
+export const COLUMNS = [
+  "proposal",
+  "executed_at",
+  "kind",
+  "title",
+  "counterparty",
+  "label",
+  "vault",
+  "asset",
+  "amount",
+  "usd",
+  "usd_price_at",
+  "fill_signature",
+] as const;
+
+export type Column = (typeof COLUMNS)[number];
+export type ExportRecord = { [K in Column]: string | null };
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** Oldest first. The screen lists newest first; the file reads like a ledger. */
+export function recordsOf(rows: readonly ActivityRow[]): ExportRecord[] {
+  return [...rows]
+    .sort((a, b) => (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0))
+    .map((r) => ({
+      proposal: r.index,
+      executed_at: iso(r.at),
+      kind: r.kind,
+      title: r.title,
+      counterparty: r.counterparty,
+      label: r.label === "" ? null : r.label,
+      vault: r.vaultLabel,
+      asset: r.asset,
+      amount: r.amount,
+      usd: r.usd,
+      usd_price_at: r.priceAt === null ? null : iso(r.priceAt),
+      fill_signature: r.fillSignature,
+    }));
+}
+
+/** Text a spreadsheet would run as a formula starts with one of these; a quote in front keeps it text. */
+const FORMULA = /^[=+\-@\t\r]/;
+const TEXT_COLUMNS: readonly Column[] = ["title", "counterparty", "label", "vault"];
+
+function cell(column: Column, value: string | null): string {
+  if (value === null) return "";
+  const safe = TEXT_COLUMNS.includes(column) && FORMULA.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** RFC 4180: a header row, CRLF between rows, quotes doubled inside quoted cells. */
+export function toCsv(rows: readonly ActivityRow[]): string {
+  const lines = [COLUMNS.join(",")];
+  for (const r of recordsOf(rows)) lines.push(COLUMNS.map((c) => cell(c, r[c])).join(","));
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+export function toJson(multisig: string, rows: readonly ActivityRow[]): string {
+  return `${JSON.stringify({ multisig, columns: COLUMNS, rows: recordsOf(rows) }, null, 2)}\n`;
+}
+
+export function fileName(multisig: string, ext: "csv" | "json"): string {
+  return `opensquadron-activity-${multisig.slice(0, 4)}-${multisig.slice(-4)}.${ext}`;
+}

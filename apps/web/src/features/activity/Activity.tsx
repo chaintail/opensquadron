@@ -1,0 +1,444 @@
+/**
+ * S15 Activity, export and rent reclaim.
+ *
+ * Design intent: a signer sees what moved, when, for how much and under which signature, takes it
+ * out as a file, and gets back the rent that closed proposals still hold. Targets (numeric, mine
+ * until an S15 spec exists): at 390 px the Export CSV button top at most 0.20 of the window height,
+ * the filter chips at most 0.34, the first row at most 0.52; a row at least 88 px (three lines);
+ * at 1280 px a row at least 52 px with the time, title, amount, dollars, signature and label in
+ * columns that share their edges; every control at least 44 px touch; amounts, dollars and
+ * signatures on one line down to 320 px. One filled action: Export CSV, and the hold in the sheet.
+ *
+ * Data comes only through the hooks of src/data/api. Every state is built here: loading (the real
+ * rows as stand-ins), empty, empty under filters, error with retry, stale, watch-only (no Reclaim).
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useWallet } from "@solana/wallet-adapter-react";
+import type { Address, PricePoint, ProposalView, Settlement } from "@opensquadron/contracts";
+import { Button, Chip, SourceChip, shortKey } from "@opensquadron/ui-web";
+import { explorerUrl, IdentityControl, Link, navigate, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
+import { DataProviderRoot, useProposals, useSquadron } from "../../data/api/index.ts";
+import { download } from "./download.ts";
+import { fileName, toCsv, toJson } from "./export.ts";
+import { LabelSheet } from "./LabelSheet.tsx";
+import {
+  activityRows, applyFilters, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, mintsOf, readLabels, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
+  vaultOptions, writeLabel,
+} from "./model.ts";
+import type { ActivityRow, Contact } from "./model.ts";
+import { PriceProbe, SettlementProbe } from "./Probes.tsx";
+import { ReclaimSheet } from "./ReclaimSheet.tsx";
+import type { ReclaimPort } from "./reclaim.ts";
+import { ActivityRowView, RentRowView } from "./Rows.tsx";
+import { ActivitySkeleton, Frame, Group } from "./Skeleton.tsx";
+import { loadReclaimStack } from "./stack.ts";
+import type { ReclaimStack } from "./stack.ts";
+import { useReclaim } from "./useReclaim.ts";
+import type { SignTransaction } from "./useReclaim.ts";
+import { W } from "./words.ts";
+import "./activity.css";
+
+/** Read-path data older than this shows its age in the review colour. */
+const FRESH_MS = 60_000;
+
+/** A clock that ticks every few seconds keeps "Chain 2 min old" honest without redrawing every second. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The address book another task keeps, read-only; its key and shape are unchecked (change request to WEB-22). */
+const ADDRESS_BOOK_KEY = "opensquadron.addressbook.v1";
+function readAddressBook(): Contact[] {
+  try {
+    const parsed: unknown = JSON.parse(storage()?.getItem(ADDRESS_BOOK_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    const out: Contact[] = [];
+    for (const row of parsed) {
+      const { label, address } = (typeof row === "object" && row !== null ? row : {}) as { label?: unknown; address?: unknown };
+      if (typeof label === "string" && label.trim() !== "" && typeof address === "string" && address.length >= 32) out.push({ label: label.trim(), address });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function useStack(): { stack: ReclaimStack | null; error: string | null; retry: () => void } {
+  const { pair } = useSettings();
+  const ends = pair.ok ? pair.pair : null;
+  const key = ends ? `${ends[0]}|${ends[1]}` : "";
+  const [state, setState] = useState<{ key: string; stack: ReclaimStack | null; error: string | null }>({ key: "", stack: null, error: null });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    loadReclaimStack(ends).then(
+      (stack) => alive && setState({ key, stack, error: null }),
+      (e: unknown) => alive && setState({ key, stack: null, error: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => {
+      alive = false;
+    };
+    // `ends` is read through `key`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, attempt]);
+  return { stack: state.key === key ? state.stack : null, error: state.key === key ? state.error : null, retry: () => setAttempt((n) => n + 1) };
+}
+
+export function ActivityScreen() {
+  const params = useParams();
+  const multisig = params.multisig ?? "";
+  const { search } = useLocation();
+  const { stack, error, retry } = useStack();
+  const relocated = stack?.relocate && stack.relocate.from === multisig ? stack.relocate.to : null;
+  useEffect(() => {
+    if (relocated) navigate(`/s/${relocated}/activity${search}`, { replace: true });
+  }, [relocated, search]);
+
+  if (!stack && !error) return <ActivitySkeleton />;
+  if (relocated) return <ActivitySkeleton />;
+  const body = <ActivityPage multisig={multisig} stack={stack} stackError={error} retryStack={retry} />;
+  return stack?.provider ? <DataProviderRoot provider={stack.provider}>{body}</DataProviderRoot> : body;
+}
+
+function ErrorBlock({ text, onRetry, inline }: { text: string; onRetry: () => void; inline?: boolean }) {
+  return (
+    <div className={inline ? "s15-state s15-state--error s15-state--inline" : "s15-state s15-state--error"} role="alert" data-testid="s15-error">
+      <p className="os-t-body">{text}</p>
+      <Button small onClick={onRetry} testId="s15-retry">
+        {W.tryAgain}
+      </Button>
+    </div>
+  );
+}
+
+function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: string; stack: ReclaimStack | null; stackError: string | null; retryStack: () => void }) {
+  const { identity } = useIdentity();
+  const { settings } = useSettings();
+  const { pathname, search } = useLocation();
+  const now = useNow();
+  const squadron = useSquadron({ multisig });
+  const proposals = useProposals({ multisig });
+  const canSign = identity.mode === "wallet";
+
+  // ---- what the rows need besides the proposals ----
+  const [prices, setPrices] = useState<Record<string, readonly PricePoint[] | undefined>>({});
+  const [settlements, setSettlements] = useState<Record<string, Settlement | null | undefined>>({});
+  const onPrices = useCallback((mint: string, points: readonly PricePoint[] | undefined) => setPrices((p) => (p[mint] === points ? p : { ...p, [mint]: points })), []);
+  const onSettlement = useCallback((index: string, s: Settlement | null | undefined) => setSettlements((p) => (p[index] === s ? p : { ...p, [index]: s })), []);
+  const [labels, setLabels] = useState<Record<string, string>>(() => readLabels(multisig, storage()));
+  useEffect(() => setLabels(readLabels(multisig, storage())), [multisig]);
+  const book = useMemo(readAddressBook, []);
+
+  const executed = useMemo(() => (proposals.data ? executedOf(proposals.data) : []), [proposals.data]);
+  const mints = useMemo(() => mintsOf(executed), [executed]);
+  const keepers = useMemo(() => executed.filter(isKeeper).map((p) => p.index), [executed]);
+
+  const rows = useMemo<ActivityRow[]>(
+    () =>
+      proposals.data && squadron.data
+        ? activityRows(proposals.data, { snapshot: squadron.data, contacts: contactsOf(book, squadron.data.members), prices, settlements, labels })
+        : [],
+    [proposals.data, squadron.data, book, prices, settlements, labels],
+  );
+
+  // ---- filters ----
+  const query = new URLSearchParams(search);
+  const kind = resolveKind(query.get("kind"));
+  const vaults = useMemo(() => (squadron.data ? vaultOptions(squadron.data) : []), [squadron.data]);
+  const vault = squadron.data ? resolveVault(query.get("vault"), squadron.data) : "all";
+  const setFilter = (name: "kind" | "vault", value: string) => {
+    const next = new URLSearchParams(search);
+    if (value === "all") next.delete(name);
+    else next.set(name, value);
+    const text = next.toString();
+    navigate(`${pathname}${text ? `?${text}` : ""}`, { replace: true });
+  };
+  const shown = useMemo(() => applyFilters(rows, { kind, vault }), [rows, kind, vault]);
+  const filtered = kind !== "all" || vault !== "all";
+  const days = useMemo(() => groupByDay(shown, now), [shown, now]);
+
+  // ---- exports ----
+  const exportAs = (ext: "csv" | "json") =>
+    download(fileName(multisig, ext), ext === "csv" ? "text/csv" : "application/json", ext === "csv" ? toCsv(shown) : toJson(multisig, shown));
+
+  // ---- labels ----
+  const [labeling, setLabeling] = useState<ActivityRow | null>(null);
+  const saveLabel = (text: string) => {
+    if (!labeling) return;
+    setLabels(writeLabel(multisig, labeling.index, text, storage()));
+    setLabeling(null);
+  };
+
+  // ---- rent ----
+  const [reclaiming, setReclaiming] = useState<string | null>(null);
+  const [reclaimed, setReclaimed] = useState<ReadonlySet<string>>(new Set());
+  const queries = useQueryClient();
+  const rent = useMemo(() => (proposals.data && squadron.data ? reclaimable(proposals.data, squadron.data) : []), [proposals.data, squadron.data]);
+
+  const nameOf = useCallback(
+    (key: Address): string => {
+      const vaultName = squadron.data?.vaults.find((v) => v.address === key);
+      if (vaultName) return vaultName.name ?? W.vault(vaultName.index);
+      return squadron.data?.members.find((m) => m.key === key)?.label ?? shortKey(key);
+    },
+    [squadron.data],
+  );
+  const explorer = useCallback((k: "tx" | "address", value: string) => explorerUrl(settings, k, value), [settings]);
+
+  // ---- states ----
+  const loading = squadron.isPending || proposals.isPending;
+  const failed = !loading && (squadron.isError || proposals.isError) && !(squadron.data && proposals.data);
+  const refetchFailed = !loading && !failed && (squadron.isError || proposals.isError);
+  const retry = () => {
+    void squadron.refetch();
+    void proposals.refetch();
+  };
+  const ready = !loading && !failed && squadron.data !== undefined && proposals.data !== undefined;
+  const updatedAt = Math.min(squadron.dataUpdatedAt || Infinity, proposals.dataUpdatedAt || Infinity);
+  const old = ready && Number.isFinite(updatedAt) && now - updatedAt > FRESH_MS;
+  const rentTarget = reclaiming ? (proposals.data?.find((p) => p.index === reclaiming) ?? null) : null;
+
+  if (loading && !failed) return <ActivitySkeleton />;
+
+  return (
+    <Frame>
+      <header className="s15-head">
+        <h1 className="s15-title os-t-title">{W.title}</h1>
+        <div className="s15-actions">
+          <Button tone="primary" glyph="down" onClick={() => exportAs("csv")} disabled={!ready || shown.length === 0} testId="s15-export-csv">
+            {W.exportCsv}
+          </Button>
+          <Button onClick={() => exportAs("json")} disabled={!ready || shown.length === 0} testId="s15-export-json">
+            {W.exportJson}
+          </Button>
+        </div>
+      </header>
+
+      {ready && rows.length > 0 ? (
+        <div className="s15-filters">
+          <div className="s15-chips" role="group" aria-label={W.filterKind} data-testid="s15-kind">
+            {KIND_FILTERS.filter((k) => k !== "all").map((k) => (
+              <Chip key={k} pressed={kind === k} onClick={() => setFilter("kind", kind === k ? "all" : k)} testId={`s15-kind-${k}`}>
+                {KIND_WORD[k]}
+              </Chip>
+            ))}
+          </div>
+          {vaults.length > 1 ? (
+            <div className="s15-chips" role="group" aria-label={W.filterVault} data-testid="s15-vault">
+              {vaults.map((v) => (
+                <Chip key={v.index} pressed={vault === v.index} onClick={() => setFilter("vault", vault === v.index ? "all" : String(v.index))} testId={`s15-vault-${v.index}`}>
+                  {v.label}
+                </Chip>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="s15-meta">
+        {ready && rows.length > 0 ? (
+          <>
+            <span className="s15-meta__count os-t-caption" data-testid="s15-count">{W.count(shown.length, rows.length)}</span>
+            {filtered ? (
+              <Button small onClick={() => navigate(pathname, { replace: true })} testId="s15-clear">
+                {W.showAll}
+              </Button>
+            ) : null}
+            {filtered && shown.length > 0 ? <span className="s15-meta__note os-t-caption os-faint">{W.exportNote}</span> : null}
+          </>
+        ) : null}
+      </div>
+      {old ? (
+        <div className="s15-age" data-testid="s15-stale">
+          <SourceChip reading={{ source: "chain", observedAt: updatedAt, stale: false }} now={now} freshMs={FRESH_MS} testId="s15-age" />
+          <Button small onClick={retry} testId="s15-refresh">
+            {W.refresh}
+          </Button>
+        </div>
+      ) : null}
+
+      {failed ? (
+        <ErrorBlock text={W.readError} onRetry={retry} />
+      ) : (
+        <>
+          {refetchFailed ? <ErrorBlock text={W.refreshFailed} onRetry={retry} inline /> : null}
+          {rows.length === 0 ? (
+            <div className="s15-state" data-testid="s15-empty">
+              <h2 className="os-t-heading">{W.emptyTitle}</h2>
+              <p className="os-t-body os-muted">{W.emptyLine}</p>
+              <Link to={`/s/${encodeURIComponent(multisig)}/proposals`} className="os-btn os-btn--secondary os-btn--small s15-link" data-testid="s15-empty-action">
+                {W.emptyAction}
+              </Link>
+            </div>
+          ) : shown.length === 0 ? (
+            <div className="s15-state" data-testid="s15-empty-filtered">
+              <h2 className="os-t-heading">{W.emptyFilteredTitle}</h2>
+              <p className="os-t-body os-muted">{W.emptyFilteredLine}</p>
+              <Button
+                small
+                onClick={() => {
+                  navigate(pathname, { replace: true });
+                }}
+                testId="s15-show-all"
+              >
+                {W.showAll}
+              </Button>
+            </div>
+          ) : (
+            <section className="s15-group" aria-label={W.title}>
+              <ul className="s15-list" data-testid="s15-list">
+                {days.flatMap((d) => [
+                  <li key={`h-${d.key}`} className="s15-dayhead os-t-placard" role="presentation" data-testid="s15-day">
+                    {d.header}
+                  </li>,
+                  ...d.rows.map((row) => (
+                    <ActivityRowView key={row.index} row={row} multisig={multisig} explorer={explorer} onLabel={setLabeling} />
+                  )),
+                ])}
+              </ul>
+            </section>
+          )}
+
+          {ready ? (
+            <Group title={W.rentTitle} id="s15-rent-head">
+              {squadron.data?.rentCollector === null ? (
+                <p className="s15-note os-t-body" data-testid="s15-rent-none">{W.rentNoCollector}</p>
+              ) : rent.length === 0 ? (
+                <p className="s15-note os-t-body" data-testid="s15-rent-empty">{W.rentNone}</p>
+              ) : (
+                <>
+                  <p className="s15-note os-t-body" data-testid="s15-rent-line">
+                    {W.rentLine(squadron.data?.rentCollector ? nameOf(squadron.data.rentCollector) : "")}
+                  </p>
+                  {canSign ? null : <p className="s15-note os-t-caption os-faint" data-testid="s15-rent-watch">{W.rentWatch}</p>}
+                  <ul className="s15-rent" data-testid="s15-rent">
+                    {rent.map((p) => (
+                      <RentRowView
+                        key={p.index}
+                        index={p.index}
+                        name={titleOf(p)}
+                        status={statusWord(p)}
+                        reclaimed={reclaimed.has(p.index)}
+                        canSign={canSign}
+                        onReclaim={() => setReclaiming(p.index)}
+                      />
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Group>
+          ) : null}
+        </>
+      )}
+
+      {mints.map((m) => (
+        <PriceProbe key={m} mint={m} onPrices={onPrices} />
+      ))}
+      {keepers.map((i) => (
+        <SettlementProbe key={i} multisig={multisig} index={i} onSettlement={onSettlement} />
+      ))}
+
+      <LabelSheet
+        open={labeling !== null}
+        index={labeling?.index ?? ""}
+        title={labeling?.title ?? ""}
+        initial={labeling?.label ?? ""}
+        onSave={saveLabel}
+        onClose={() => setLabeling(null)}
+      />
+      <SheetHost
+        key={reclaiming ?? "none"}
+        port={stack?.port ?? null}
+        stackError={stackError}
+        retryStack={retryStack}
+        multisig={multisig}
+        proposal={rentTarget}
+        nameOf={nameOf}
+        explorer={explorer}
+        onClose={() => setReclaiming(null)}
+        onSettled={(index) => {
+          setReclaimed((s) => new Set(s).add(index));
+          void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
+        }}
+      />
+    </Frame>
+  );
+}
+
+function SheetHost({ port, stackError, retryStack, multisig, proposal, nameOf, explorer, onClose, onSettled }: {
+  port: ReclaimPort | null; stackError: string | null; retryStack: () => void; multisig: string; proposal: ProposalView | null;
+  nameOf: (key: Address) => string; explorer: (kind: "tx" | "address", value: string) => string; onClose: () => void; onSettled: (index: string) => void;
+}) {
+  // Keep the last target while the sheet animates out.
+  const [last, setLast] = useState<ProposalView | null>(proposal);
+  useEffect(() => {
+    if (proposal) setLast(proposal);
+  }, [proposal]);
+  const shown = proposal ?? last;
+  if (!shown) return null;
+  return (
+    <SheetFlow
+      key={shown.index}
+      port={port}
+      stackError={stackError}
+      retryStack={retryStack}
+      multisig={multisig}
+      proposal={shown}
+      open={proposal !== null}
+      nameOf={nameOf}
+      explorer={explorer}
+      onClose={onClose}
+      onSettled={onSettled}
+    />
+  );
+}
+
+function SheetFlow({ port, stackError, retryStack, multisig, proposal, open, nameOf, explorer, onClose, onSettled }: {
+  port: ReclaimPort | null; stackError: string | null; retryStack: () => void; multisig: string; proposal: ProposalView; open: boolean;
+  nameOf: (key: Address) => string; explorer: (kind: "tx" | "address", value: string) => string; onClose: () => void; onSettled: (index: string) => void;
+}) {
+  const { identity } = useIdentity();
+  const { signTransaction } = useWallet();
+  const signer = identity.mode === "wallet" ? { key: identity.key, wallet: identity.walletName } : null;
+  const sign = useMemo<SignTransaction | undefined>(() => (signTransaction ? (tx) => signTransaction(tx) : undefined), [signTransaction]);
+  const { phase, confirm, retry } = useReclaim({
+    port: open ? port : null,
+    multisig,
+    index: proposal.index,
+    signer: signer?.key ?? null,
+    signTransaction: sign,
+    onSettled: () => onSettled(proposal.index),
+  });
+  // A stack that could not load (no second endpoint) is shown as the error of the read.
+  const shownPhase = stackError && signer ? ({ p: "error", message: stackError } as const) : phase;
+  return (
+    <ReclaimSheet
+      open={open}
+      index={proposal.index}
+      fallbackTitle={titleOf(proposal)}
+      phase={shownPhase}
+      signer={signer}
+      nameOf={nameOf}
+      explorer={explorer}
+      onConfirm={() => void confirm()}
+      onRetry={stackError ? retryStack : retry}
+      onClose={onClose}
+      connect={<IdentityControl />}
+    />
+  );
+}
+

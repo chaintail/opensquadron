@@ -1,0 +1,110 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { describe } from "@opensquadron/decode";
+import { createFixtureData } from "../../data/fixture/index.ts";
+import { COLUMNS, fileName, toCsv, toJson } from "./export.ts";
+import { activityRows, contactsOf, leadAction } from "./model.ts";
+import type { PriceBook } from "./model.ts";
+
+const data = createFixtureData();
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const prices: PriceBook = { SOL: data.history.SOL?.["1Y"], [USDC]: data.history[USDC]?.["1Y"] };
+const inputs = {
+  snapshot: data.snapshot,
+  contacts: contactsOf([], data.snapshot.members),
+  prices,
+  settlements: {},
+  labels: {},
+};
+
+/** An independent RFC 4180 reader, so the check does not use the code it checks. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\r" && text[i + 1] === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      i++;
+    } else cell += c;
+  }
+  assert.equal(cell, "", "the file ends with a line break");
+  assert.deepEqual(row, []);
+  return rows;
+}
+
+test("the CSV of the fixture squadron matches its executed proposals row for row", () => {
+  const executed = data.proposals.filter((p) => p.status === "executed");
+  assert.deepEqual(executed.map((p) => p.index), ["1", "4"], "the fixture executed proposals this check is about");
+  const [head, ...body] = parseCsv(toCsv(activityRows(data.proposals, inputs)));
+  assert.deepEqual(head, [...COLUMNS]);
+  assert.equal(body.length, executed.length);
+  executed.forEach((p, i) => {
+    const row = Object.fromEntries(COLUMNS.map((c, k) => [c, body[i]![k]!]));
+    const lead = leadAction(p)!;
+    assert.equal(row.proposal, p.index);
+    assert.equal(row.executed_at, new Date(p.statusAt).toISOString());
+    assert.equal(row.title, describe(lead).title);
+    assert.equal(row.vault, p.vaultIndex === undefined ? "" : data.snapshot.vaults.find((v) => v.index === p.vaultIndex)!.name);
+  });
+  // Proposal 1 is a settings change: no money moved, so no amount, asset or dollars.
+  const one = Object.fromEntries(COLUMNS.map((c, k) => [c, body[0]![k]!]));
+  assert.equal(one.kind, "settings");
+  assert.equal(one.counterparty, "This squadron");
+  assert.deepEqual([one.asset, one.amount, one.usd, one.usd_price_at], ["", "", "", ""]);
+  // Proposal 4 puts up 250 USDC of collateral on Jupiter Perps; the dollar price is the recorded one.
+  const four = Object.fromEntries(COLUMNS.map((c, k) => [c, body[1]![k]!]));
+  assert.equal(four.kind, "hedge");
+  assert.equal(four.counterparty, "Jupiter Perps");
+  assert.equal(four.asset, "USDC");
+  assert.equal(four.amount, "250");
+  assert.equal(four.usd, "250");
+  assert.match(four.usd_price_at!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+});
+
+test("a row with no price near its time has no dollars, never a guess", () => {
+  const rows = activityRows(data.proposals, { ...inputs, prices: {} });
+  const four = rows.find((r) => r.index === "4")!;
+  assert.equal(four.usd, null);
+  assert.equal(four.usdText, null);
+  const csv = parseCsv(toCsv(rows));
+  assert.equal(csv[2]![COLUMNS.indexOf("usd")], "");
+});
+
+test("cells with commas, quotes and line breaks are quoted; a formula stays text", () => {
+  const [row] = activityRows(data.proposals, { ...inputs, labels: { "4": '=HYPERLINK("x"),\nsecond "line"' } });
+  const csv = toCsv([row!]);
+  assert.match(csv, /"'=HYPERLINK\(""x""\),\nsecond ""line"""/);
+  const parsed = parseCsv(csv);
+  assert.equal(parsed[1]![COLUMNS.indexOf("label")], `'=HYPERLINK("x"),\nsecond "line"`);
+});
+
+test("rows read oldest first and the JSON carries the same records", () => {
+  const rows = activityRows(data.proposals, inputs);
+  assert.deepEqual(rows.map((r) => r.index), ["4", "1"], "the screen lists newest first");
+  const json = JSON.parse(toJson(data.snapshot.multisig, rows)) as { multisig: string; columns: string[]; rows: Record<string, string | null>[] };
+  assert.equal(json.multisig, data.snapshot.multisig);
+  assert.deepEqual(json.columns, [...COLUMNS]);
+  assert.deepEqual(json.rows.map((r) => r.proposal), ["1", "4"]);
+  assert.equal(json.rows[0]!.amount, null);
+  assert.equal(json.rows[1]!.amount, "250");
+});
+
+test("file names carry the start and end of the squadron address", () => {
+  assert.equal(fileName(data.snapshot.multisig, "csv"), "opensquadron-activity-HSVR-DN7a.csv");
+});
