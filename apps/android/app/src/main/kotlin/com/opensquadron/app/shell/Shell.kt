@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,8 +42,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
-import opensquadron.ui.tokens.OsColor
-import opensquadron.ui.tokens.OsSpace
+import com.opensquadron.app.shell.theme.OsSpacing
 
 /** Route of the surface shown when the build has no tab screen. */
 internal const val START_ROUTE = "shell/start"
@@ -62,7 +62,7 @@ fun Shell(features: List<Feature>, webHost: String) {
     val entry by navController.currentBackStackEntryAsState()
     val current = entry?.destination?.route?.let(layout.byRoute::get)
     val motion = rememberShellMotion()
-    val ruleAfterPx = with(LocalDensity.current) { OsSpace.step1.toPx() }
+    val ruleAfterPx = with(LocalDensity.current) { OsSpacing.xs.toPx() }
     val scroll = remember { ScrollEdge(ruleAfterPx) }
     LaunchedEffect(entry?.id) { scroll.reset() }
     LinksFromNewIntents(navController)
@@ -73,7 +73,7 @@ fun Shell(features: List<Feature>, webHost: String) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(OsColor.Surface.base)
+            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
         when {
@@ -193,7 +193,7 @@ private fun LinksFromNewIntents(nav: NavHostController) {
     }
 }
 
-/** Tracks how far the screen has scrolled, so the app bar rule shows only after 4 dp. */
+/** Tracks how far the screen has scrolled, so the app bar elevates only after 4 dp. */
 internal class ScrollEdge(private val thresholdPx: Float) : NestedScrollConnection {
     private var offset by mutableFloatStateOf(0f)
 

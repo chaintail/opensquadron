@@ -1,21 +1,17 @@
 package com.opensquadron.app.ui.kit
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,28 +21,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.opensquadron.app.shell.theme.OsSpacing
+import com.opensquadron.app.shell.theme.OsTheme
 import kotlinx.coroutines.delay
-import opensquadron.ui.tokens.OsColor
-import opensquadron.ui.tokens.OsFont
-import opensquadron.ui.tokens.OsLayout
-import opensquadron.ui.tokens.OsRadius
-import opensquadron.ui.tokens.OsSpace
-import opensquadron.ui.tokens.OsStroke
-import opensquadron.ui.tokens.OsType
-import opensquadron.ui.tokens.OsTypeRole
 
 enum class TagTone { Pass, Review, Stop, Machine, You, Ink, Muted }
 
-/** The fixed tags of docs/design/screens/cut1/README.md, "Tags and chips". Their text never changes. */
+/** Fixed product tags whose labels never change. */
 enum class TagId(val text: String, val tone: TagTone) {
     OnChain("On-chain", TagTone.Ink),
     Policy("Policy", TagTone.Machine),
@@ -70,59 +53,89 @@ fun toneGlyph(tone: TagTone): Glyph? = when (tone) {
     else -> null
 }
 
-/** A glyph sized to the em of a type role, so it grows with the font scale like the text beside it. */
-@Composable
-private fun emOf(role: OsTypeRole): Dp = with(LocalDensity.current) { roleStyle(role).fontSize.toDp() }
-
 /** A fixed tag by id. */
 @Composable
 fun Tag(id: TagId, modifier: Modifier = Modifier) = ToneTag(tone = id.tone, text = id.text, modifier = modifier)
 
 /**
- * A tag in a tone with its own word, for words a screen spec lists (settlement states, roles).
- * `OsLayout.tagHeight` tall, pill, upper case `OsType.tag`; wash of its hue behind the hue's text,
- * or an outline for ink and muted. [glyph] defaults to the tone's glyph; pass null for none.
+ * Non-interactive status tag styled with Material 3 chip geometry (`MaterialTheme.shapes.small`,
+ * `labelMedium`) and semantic container/onContainer colour roles.
  */
 @Composable
 fun ToneTag(tone: TagTone, text: String, modifier: Modifier = Modifier, glyph: Glyph? = toneGlyph(tone)) {
-    val shape = RoundedCornerShape(OsRadius.pill)
-    val (wash, ink) = when (tone) {
-        TagTone.Pass -> OsColor.Verdict.passWash to OsColor.Verdict.pass
-        TagTone.Review -> OsColor.Verdict.reviewWash to OsColor.Verdict.review
-        TagTone.Stop -> OsColor.Verdict.stopWash to OsColor.Verdict.stop
-        TagTone.Machine -> OsColor.Machine.wash to OsColor.Machine.base
-        TagTone.You -> OsColor.You.wash to OsColor.You.base
-        TagTone.Ink -> Color.Transparent to OsColor.Text.primary
-        TagTone.Muted -> Color.Transparent to OsColor.Text.muted
+    val scheme = MaterialTheme.colorScheme
+    val semantic = OsTheme.semantic
+    val (container, content) = when (tone) {
+        TagTone.Pass -> semantic.positiveContainer to semantic.onPositiveContainer
+        TagTone.Review -> semantic.warningContainer to semantic.onWarningContainer
+        TagTone.Stop -> scheme.errorContainer to scheme.onErrorContainer
+        TagTone.Machine -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        TagTone.You -> scheme.primaryContainer to scheme.onPrimaryContainer
+        TagTone.Ink -> Color.Transparent to scheme.onSurface
+        TagTone.Muted -> Color.Transparent to scheme.onSurfaceVariant
     }
-    val outline = when (tone) {
-        TagTone.Ink -> OsColor.Text.primary
-        TagTone.Muted -> OsColor.Line.strong
+    val border = when (tone) {
+        TagTone.Ink -> BorderStroke(1.dp, scheme.outline)
+        TagTone.Muted -> BorderStroke(1.dp, scheme.outlineVariant)
         else -> null
     }
-    Row(
-        modifier
-            .heightIn(min = OsLayout.tagHeight)
-            .clip(shape)
-            .background(wash)
-            .then(if (outline != null) Modifier.border(OsStroke.hairline, outline, shape) else Modifier)
-            .padding(horizontal = OsSpace.step2),
-        horizontalArrangement = Arrangement.spacedBy(OsSpace.step1),
-        verticalAlignment = Alignment.CenterVertically,
+    StatusBadgeSurface(
+        text = text,
+        container = container,
+        content = content,
+        border = border,
+        glyph = glyph,
+        tabular = false,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun StatusBadgeSurface(
+    text: String,
+    container: Color,
+    content: Color,
+    border: BorderStroke?,
+    glyph: Glyph?,
+    tabular: Boolean,
+    modifier: Modifier,
+) {
+    val baseStyle = MaterialTheme.typography.labelMedium
+    val style = if (tabular) baseStyle.tabular() else baseStyle
+    Surface(
+        modifier = modifier.heightIn(min = 28.dp),
+        shape = MaterialTheme.shapes.small,
+        color = container,
+        contentColor = content,
+        border = border,
     ) {
-        if (glyph != null) KitGlyph(glyph, Modifier.size(emOf(OsType.tag)), tint = ink)
-        Text(text = text.forRole(OsType.tag), style = roleStyle(OsType.tag), color = ink, maxLines = 1, softWrap = false)
+        Row(
+            modifier = Modifier.padding(horizontal = OsSpacing.sm, vertical = OsSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (glyph != null) {
+                KitGlyph(glyph, Modifier.size(16.dp), tint = content)
+            }
+            Text(
+                text = text,
+                style = style,
+                color = content,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
-/** Tags and chips in a row that wraps, `OsSpace.step2` apart. Never a separator dot. */
+/** Tags and chips in a row that wraps, spaced by `OsSpacing.sm`. Never a separator dot. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TagRow(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) {
     FlowRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(OsSpace.step2),
-        verticalArrangement = Arrangement.spacedBy(OsSpace.step2),
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
         content = content,
     )
 }
@@ -130,14 +143,18 @@ fun TagRow(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -
 /** The keeper pair, side by side: "Request simulated" then "Fill by keeper". */
 @Composable
 fun KeeperTags(modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(OsSpace.step2), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Tag(TagId.RequestSimulated)
         Tag(TagId.FillByKeeper)
     }
 }
 
 /**
- * Verdict chip (docs/design/screens/cut23/README.md): "Pass", "Review" or "Stop" with its glyph first.
+ * Verdict chip: "Pass", "Review" or "Stop" with its glyph first.
  * [verdict] is a contract `FindingVerdict` value: "pass", "review" or "stop".
  */
 @Composable
@@ -154,33 +171,35 @@ fun VerdictChip(verdict: String, modifier: Modifier = Modifier) {
 enum class CheckTone { Pass, Review, Stop, None }
 
 /**
- * A mark and a short word for the foot of a flight strip ("Known address", "Price −0.4%"):
- * pass a dot, review a square, stop a diamond, none a ring. `OsType.monoSmall`.
+ * Compact status indicator with an icon and short label ("Known address", "Price −0.4%").
  */
 @Composable
 fun CheckChip(text: String, modifier: Modifier = Modifier, tone: CheckTone = CheckTone.Pass) {
-    val ink = when (tone) {
-        CheckTone.Pass, CheckTone.None -> OsColor.Text.secondary
-        CheckTone.Review -> OsColor.Verdict.review
-        CheckTone.Stop -> OsColor.Verdict.stop
+    val scheme = MaterialTheme.colorScheme
+    val semantic = OsTheme.semantic
+    val (glyph, iconTint, textTint) = when (tone) {
+        CheckTone.Pass -> Triple(Glyph.Check, semantic.positive, scheme.onSurfaceVariant)
+        CheckTone.Review -> Triple(Glyph.Bang, semantic.warning, semantic.warning)
+        CheckTone.Stop -> Triple(Glyph.X, scheme.error, scheme.error)
+        CheckTone.None -> Triple(Glyph.Dash, scheme.onSurfaceVariant, scheme.onSurfaceVariant)
     }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(OsSpace.step1), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(OsSpace.step2)) {
-            when (tone) {
-                CheckTone.Pass -> drawCircle(OsColor.Verdict.pass)
-                CheckTone.Review -> drawRoundRect(OsColor.Verdict.review, cornerRadius = CornerRadius(OsStroke.hairline.toPx()))
-                CheckTone.Stop -> rotate(45f) { drawRoundRect(OsColor.Verdict.stop, cornerRadius = CornerRadius(OsStroke.hairline.toPx())) }
-                CheckTone.None -> {
-                    val w = OsStroke.gate.toPx()
-                    drawCircle(OsColor.Text.muted, radius = (size.minDimension - w) / 2f, style = Stroke(width = w))
-                }
-            }
-        }
-        Text(text = Fmt.keepUnits(text), style = roleStyle(OsType.monoSmall), color = ink, maxLines = 1, softWrap = false)
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        KitGlyph(glyph, Modifier.size(16.dp), tint = iconTint)
+        Text(
+            text = Fmt.keepUnits(text),
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = textTint,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
-/** Provider names on chips (docs/design/screens/cut23/README.md, "Reading chip"), by contract `Source` value. */
+/** Provider names on chips, by contract `Source` value. */
 fun sourceName(source: String): String = when (source) {
     "chain" -> "Chain"
     "coingecko" -> "Coingecko"
@@ -194,42 +213,30 @@ fun sourceName(source: String): String = when (source) {
 
 private enum class ChipTone { Plain, Old, You, Pass }
 
-/** The outlined mono chip behind source and countdown chips: `OsLayout.tagHeight`, pill, `OsType.monoSmall`. */
 @Composable
-private fun MonoChip(text: String, tone: ChipTone, glyph: Glyph?, modifier: Modifier) {
-    val shape = RoundedCornerShape(OsRadius.pill)
-    val ink = when (tone) {
-        ChipTone.Plain -> OsColor.Text.muted
-        ChipTone.Old -> OsColor.Verdict.review
-        ChipTone.You -> OsColor.You.base
-        ChipTone.Pass -> OsColor.Verdict.pass
+private fun ReadingBadge(text: String, tone: ChipTone, glyph: Glyph?, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val semantic = OsTheme.semantic
+    val (container, content, border) = when (tone) {
+        ChipTone.Plain -> Triple(Color.Transparent, scheme.onSurfaceVariant, BorderStroke(1.dp, scheme.outlineVariant))
+        ChipTone.Old -> Triple(semantic.warningContainer, semantic.onWarningContainer, null)
+        ChipTone.You -> Triple(scheme.primaryContainer, scheme.onPrimaryContainer, null)
+        ChipTone.Pass -> Triple(semantic.positiveContainer, semantic.onPositiveContainer, null)
     }
-    // The web kit mixes the hue into the hairline at 45%.
-    val edge = when (tone) {
-        ChipTone.Plain -> OsColor.Line.subtle
-        ChipTone.Old -> lerp(OsColor.Line.subtle, OsColor.Verdict.review, 0.45f)
-        ChipTone.You -> lerp(OsColor.Line.subtle, OsColor.You.base, 0.45f)
-        ChipTone.Pass -> Color.Transparent
-    }
-    Row(
-        modifier
-            .heightIn(min = OsLayout.tagHeight)
-            .clip(shape)
-            .background(if (tone == ChipTone.Pass) OsColor.Verdict.passWash else Color.Transparent)
-            .border(OsStroke.hairline, edge, shape)
-            .padding(horizontal = OsSpace.step2),
-        horizontalArrangement = Arrangement.spacedBy(OsSpace.step1),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (glyph != null) KitGlyph(glyph, Modifier.size(emOf(OsType.monoSmall)), tint = ink)
-        Text(text = text, style = roleStyle(OsType.monoSmall), color = ink, maxLines = 1, softWrap = false)
-    }
+    StatusBadgeSurface(
+        text = text,
+        container = container,
+        content = content,
+        border = border,
+        glyph = glyph,
+        tabular = true,
+        modifier = modifier,
+    )
 }
 
 /**
- * Provider and age, "Pyth 4 s". After [freshMs], or when the reading is marked stale, it turns the
- * review colour with the ! glyph and adds "old": "Pyth 2 min old". [source] is a contract `Source`
- * value; the times are a `Reading`'s `sourceAt` (when present) or `observedAt`, in Unix ms.
+ * Provider and age, "Pyth 4 s". After [freshMs], or when marked stale, shifts to the warning
+ * container with a warning icon and "old".
  */
 @Composable
 fun SourceChip(
@@ -245,7 +252,12 @@ fun SourceChip(
     val elapsed = (nowMs - at).coerceAtLeast(0)
     val old = stale || elapsed > freshMs
     val text = "${sourceName(source)}${Fmt.NBSP}${Fmt.age(elapsed)}${if (old) "${Fmt.NBSP}old" else ""}"
-    MonoChip(text = text, tone = if (old) ChipTone.Old else ChipTone.Plain, glyph = if (old) Glyph.Bang else null, modifier = modifier)
+    ReadingBadge(
+        text = text,
+        tone = if (old) ChipTone.Old else ChipTone.Plain,
+        glyph = if (old) Glyph.Bang else null,
+        modifier = modifier,
+    )
 }
 
 /** Milliseconds until the next whole second of a countdown, so every chip ticks on the same beat. */
@@ -255,9 +267,9 @@ private fun untilNextTick(remaining: Long): Long {
 }
 
 /**
- * "Unlocks in 0:42" in the you colour, then "Ready to execute" in the pass colour. Ticks once a
- * second on the second boundary of the remaining time; digits are tabular so the chip never
- * changes width. Pass [nowMs] for a still frame.
+ * "Unlocks in 0:42" in `primaryContainer`, then "Ready to execute" in `positiveContainer`.
+ * Uses tabular figures so digits never shift width as the countdown ticks. Pass [nowMs] for a
+ * still frame.
  */
 @Composable
 fun CountdownChip(executableAtMs: Long, modifier: Modifier = Modifier, nowMs: Long? = null) {
@@ -274,15 +286,20 @@ fun CountdownChip(executableAtMs: Long, modifier: Modifier = Modifier, nowMs: Lo
     }
     val left = executableAtMs - (nowMs ?: clock)
     if (left <= 0) {
-        MonoChip(text = "Ready to execute", tone = ChipTone.Pass, glyph = Glyph.Check, modifier = modifier)
+        ReadingBadge(text = "Ready to execute", tone = ChipTone.Pass, glyph = Glyph.Check, modifier = modifier)
     } else {
-        MonoChip(text = "Unlocks in${Fmt.NBSP}${Fmt.countdown(left)}", tone = ChipTone.You, glyph = Glyph.Clock, modifier = modifier)
+        ReadingBadge(
+            text = "Unlocks in${Fmt.NBSP}${Fmt.countdown(left)}",
+            tone = ChipTone.You,
+            glyph = Glyph.Clock,
+            modifier = modifier,
+        )
     }
 }
 
 /**
  * Settlement state of a keeper request, by contract `Settlement.state`: "Waiting for keeper",
- * "Filled", "Refund pending", "Refunded", "Failed". The pass colour is for "Filled" only.
+ * "Filled", "Refund pending", "Refunded", "Failed". Positive styling is for "Filled" only.
  */
 @Composable
 fun SettlementChip(state: String, modifier: Modifier = Modifier) {
@@ -296,8 +313,8 @@ fun SettlementChip(state: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * A filter chip: 36 dp visible inside a 48 dp hit area, pill, ink when [selected]. An optional
- * [count] follows the word in `OsType.monoSmall`.
+ * Stock Material 3 `FilterChip` with default shape, ripple, selected checkmark and 48 dp touch
+ * target. An optional [count] renders in tabular figures beside the label.
  */
 @Composable
 fun FilterChip(
@@ -307,30 +324,30 @@ fun FilterChip(
     modifier: Modifier = Modifier,
     count: Int? = null,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(OsRadius.pill)
-    val ink = if (selected) OsColor.Text.inverse else OsColor.Text.secondary
-    Box(
-        modifier
-            .heightIn(min = OsLayout.touchTarget)
-            .toggleable(value = selected, interactionSource = interaction, indication = null, role = Role.Checkbox, onValueChange = { onClick() }),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier
-                .height(OsLayout.chipHeight)
-                .pressScale(interaction)
-                .clip(shape)
-                .background(if (selected) OsColor.Text.primary else OsColor.Surface.raised)
-                .border(OsStroke.hairline, if (selected) OsColor.Text.primary else OsColor.Line.strong, shape)
-                .padding(horizontal = OsSpace.step3),
-            horizontalArrangement = Arrangement.spacedBy(OsSpace.step1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text = label, style = roleStyle(OsType.label).copy(fontSize = OsFont.Size.sm), color = ink, maxLines = 1, softWrap = false)
-            if (count != null) {
-                Text(text = count.toString(), style = roleStyle(OsType.monoSmall), color = ink.copy(alpha = 0.75f), maxLines = 1, softWrap = false)
+    androidx.compose.material3.FilterChip(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        leadingIcon = if (selected) {
+            { KitGlyph(Glyph.Check, Modifier.size(FilterChipDefaults.IconSize)) }
+        } else {
+            null
+        },
+        label = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = label, maxLines = 1, softWrap = false)
+                if (count != null) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
-        }
-    }
+        },
+    )
 }

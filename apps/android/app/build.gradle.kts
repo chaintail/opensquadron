@@ -13,8 +13,9 @@ plugins {
 // ---------------------------------------------------------------------------------------------
 
 val repoRoot: Directory = rootProject.layout.projectDirectory.dir("../..")
+// Kept only while auth/AppLockGate.kt and push/PushNotifier.kt (outside PLAIN-ANDROID paths)
+// still import opensquadron.ui.tokens.*; remove once those files migrate to MaterialTheme.
 val tokensOut: Directory = repoRoot.dir("packages/ui-tokens/out")
-val tokenFonts: Directory = repoRoot.dir("packages/ui-tokens/fonts")
 val brandRes: Directory = repoRoot.dir("packages/ui-tokens/brand/android")
 val contractFixtures: Directory = repoRoot.dir("packages/contracts/fixtures")
 val panelIdSchema: RegularFile = repoRoot.file("packages/contracts/schema/core/DetailPanelId.json")
@@ -270,41 +271,6 @@ abstract class GenerateShellRegistry : DefaultTask() {
     }
 }
 
-/**
- * Copies the two token fonts into `font/` under the resource names `OsFontFace` declares in
- * Tokens.kt, so `R.font.<name>` follows the token file.
- */
-abstract class TokenFonts : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val tokensKt: RegularFileProperty
-
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val sans: RegularFileProperty
-
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val mono: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun copy() {
-        val names = Regex("resource\\s*=\\s*\"([a-z0-9_]+)\"")
-            .findAll(tokensKt.get().asFile.readText())
-            .map { it.groupValues[1] }
-            .toList()
-        if (names.size != 2) throw GradleException("Tokens.kt: expected 2 font resource names in OsFontFace, found ${names.size}")
-        val fontDir = outputDir.get().asFile.resolve("font")
-        fontDir.deleteRecursively()
-        fontDir.mkdirs()
-        sans.get().asFile.copyTo(fontDir.resolve("${names[0]}.ttf"))
-        mono.get().asFile.copyTo(fontDir.resolve("${names[1]}.ttf"))
-    }
-}
-
 /** Copies the contract fixtures into `fixtures/` for the debug assets. */
 abstract class FixtureAssets : DefaultTask() {
     @get:InputDirectory
@@ -338,13 +304,6 @@ androidComponents {
         // Through the java source set: the Kotlin plugin compiles .kt files found there, while a
         // directory added through `sources.kotlin` is not passed to compile<Variant>Kotlin.
         variant.sources.java?.addGeneratedSourceDirectory(registry, GenerateShellRegistry::outputDir)
-
-        val fonts = tasks.register<TokenFonts>(variant.taskName("copy", "TokenFonts")) {
-            tokensKt.set(tokensOut.file("Tokens.kt"))
-            sans.set(tokenFonts.file("Archivo.ttf"))
-            mono.set(tokenFonts.file("MartianMono.ttf"))
-        }
-        variant.sources.res?.addGeneratedSourceDirectory(fonts, TokenFonts::outputDir)
 
         if (variant.buildType == "debug") {
             val fixtures = tasks.register<FixtureAssets>(variant.taskName("copy", "FixtureAssets")) {
