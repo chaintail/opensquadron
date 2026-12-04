@@ -1,0 +1,74 @@
+import type { AccountInfo, PerpsVenue } from '@opensquadron/contracts';
+import pinnedRound from './round.json' with { type: 'json' };
+import { ADAPTER, AMM_CTX, CORE, DEX, DEX_VAULT, LOADER, LP, MARKETS, MATCHER, PROGRAM_SLOTS, PYTH, TOKEN, USDC, addressAt } from './wire.ts';
+import { bytes, market, portfolio, programData } from './state.ts';
+
+const pins = { core: CORE, matcher: MATCHER, adapter: ADAPTER, dex: DEX, dexVault: DEX_VAULT, lp: LP, context: AMM_CTX, usdc: USDC,
+  btc: MARKETS.BTC.address, eth: MARKETS.ETH.address, btcFeed: MARKETS.BTC.feed, ethFeed: MARKETS.ETH.feed };
+function sameRound(value: unknown): boolean {
+  try {
+    const r = value as typeof pinnedRound;
+    return r.round === 4 && r.commit === pinnedRound.commit && r.percolator === CORE && r.oracleAdapter === ADAPTER && r.dex === DEX && r.usdc === USDC &&
+      r.ammVault.matcherProgram === MATCHER && r.ammVault.ctx === AMM_CTX && r.ammVault.lpPortfolio === LP &&
+      Object.entries(MARKETS).every(([symbol, m]) => r.ammVault.markets.some(x => x.symbol === symbol && x.market === m.address && x.feedAccount === m.feed));
+  } catch { return false; }
+}
+function feedOld(a: AccountInfo | null | undefined, now: number): boolean {
+  if (!a || a.owner !== PYTH || a.executable) throw new Error('Feed owner mismatch');
+  const b = Buffer.from(a.dataB64, 'base64');
+  if (b.length < 133 || b.subarray(0, 8).toString('hex') !== '22f123639d7ef4cd' || b[40] !== 1) throw new Error('Feed layout mismatch');
+  const age = BigInt(Math.floor(now / 1000)) - b.readBigInt64LE(93);
+  if (age < 0n) throw new Error('Feed time is in the future');
+  return age > 60n;
+}
+export function createStatus(round: unknown = pinnedRound): PerpsVenue['status'] {
+  const roundMatches = sameRound(round);
+  return async c => {
+    const reasons: string[] = [];
+    let closePath = false;
+    if (!roundMatches) reasons.push('Round file differs from the pinned Round 4 deployment');
+    try {
+      const programs = Object.keys(PROGRAM_SLOTS);
+      const addresses = [DEX, DEX_VAULT, LP, AMM_CTX, ...Object.values(MARKETS).map(m => m.address), ...programs, ...programs.map(programData)];
+      const accounts = await c.rpc.getAccounts(addresses);
+      if (accounts.length !== addresses.length || accounts.some((a, i) => a && a.address !== addresses[i])) throw new Error('Account order mismatch');
+      const [dex, vault, lp, ctx, btc, eth] = accounts;
+      const d = bytes(dex, CORE, 208, 0x58454450);
+      if (addressAt(d, 40) !== USDC || addressAt(d, 72) !== DEX_VAULT) throw new Error('DEX pins differ');
+      const token = bytes(vault, TOKEN, 165);
+      if (addressAt(token, 0) !== USDC || addressAt(token, 32) !== DEX_VAULT || token[108] !== 1) throw new Error('DEX vault pin differs');
+      if (portfolio(lp).matcher !== AMM_CTX) throw new Error('LP matcher context differs');
+      const amm = bytes(ctx, MATCHER, 1744, 0x5445524d);
+      if (addressAt(amm, 304) !== CORE || amm[201] !== 2) throw new Error('AMM program or market pins differ');
+      for (const [n, m] of Object.values(MARKETS).entries()) {
+        const offset = 336 + 176 * n;
+        if (amm[offset] !== 1 || addressAt(amm, offset + 40) !== m.feed || addressAt(amm, offset + 72) !== PYTH) throw new Error('AMM feed pins differ');
+      }
+      for (let n = 0; n < programs.length; n++) {
+        const p = accounts[6 + n], pd = accounts[6 + programs.length + n], program = programs[n]!;
+        if (!p || p.owner !== LOADER || !p.executable || !pd || pd.owner !== LOADER || pd.executable) throw new Error('Deployment metadata missing');
+        const pb = Buffer.from(p.dataB64, 'base64'), db = Buffer.from(pd.dataB64, 'base64');
+        if (pb.length !== 36 || pb.readUInt32LE(0) !== 2 || addressAt(pb, 4) !== programData(program) || db.length < 45 || db.readUInt32LE(0) !== 3 || db.readBigUInt64LE(4) !== PROGRAM_SLOTS[program]) throw new Error('Program deployment changed');
+      }
+      closePath = amm[200] === 0 && [btc, eth].every(a => {
+        const m = market(a), slot = BigInt(a!.slot);
+        return m.status === 0 && m.adlLong >= 1_000_000_000n && m.adlShort >= 1_000_000_000n &&
+          (m.ramp === 0n || slot < m.ramp || slot - m.ramp > 150n) && slot >= m.oracleSlot && slot - m.oracleSlot <= m.maxStaleness;
+      });
+      if (!closePath) reasons.push('AMM has no verified round-trip close path');
+      const feeds = Object.values(MARKETS).map(m => m.feed);
+      const first = await c.rpc.getAccounts(feeds);
+      if (first.some((a, i) => a && a.address !== feeds[i])) throw new Error('Feed account order mismatch');
+      const old = first.map(a => feedOld(a, c.now));
+      if (first.length !== 2) throw new Error('Feed accounts missing');
+      if (old.some(Boolean)) {
+        const second = await c.rpc.getAccounts(feeds);
+        if (second.length !== 2) throw new Error('Feed accounts missing');
+        if (second.some((a, i) => a && a.address !== feeds[i])) throw new Error('Feed account order mismatch');
+        if (second.some((a, i) => old[i] && feedOld(a, c.now))) reasons.push('Price feed older than 60 seconds on two reads');
+      }
+    } catch (error) { reasons.push(error instanceof Error ? error.message : 'Venue state unavailable'); closePath = false; }
+    return { ok: reasons.length === 0, tradable: reasons.length === 0 && closePath, closePath, reasons, pins: { ...pins } };
+  };
+}
+export const status = createStatus();

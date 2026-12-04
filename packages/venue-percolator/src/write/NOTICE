@@ -1,0 +1,14 @@
+Percolator write ABI provenance
+
+The instruction layouts, account offsets and close-capacity rule are implemented
+from the public percolator-cli/src/lean instruction and parser definitions and
+percolator-lean/Percolator engine definitions. These projects are Apache-2.0;
+the unmodified percolator-cli license is retained as LICENSE.percolator-cli.
+The pinned Round 4 record is a relevant-field extract of percolator-cli's
+lean-mainnet-r4.json (deployed core commit e3e534d). Source references were read
+from the local opensquadron-research clones named by the project plan.
+
+The local execution design is based on the measured perps-sim flow identified
+by the VEN-04 brief. No source from that ISC harness is included; tests call
+the public @opensquadron/testkit API, which retains its own harness notice.
+No private-project source is included.
