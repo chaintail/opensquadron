@@ -6,8 +6,8 @@ The core contracts of OpenSquadron: the TypeScript types of PLAN section 4.2 wit
 
 | Path | Content |
 |---|---|
-| `src/core/base.ts` | `Address`, `Sig`, `Exact`, `U64`, `UnixMs`, `Source`, `VenueId`, `Reading`, `Ix`, `VerifiedRead` |
-| `src/core/decode.ts` | `AssetRef`, `DecodedAction`, `RiskCode`, `RiskFlag`, `ACTION_KINDS` |
+| `src/core/base.ts` | `Address`, `Sig`, `Exact`, `U64`, `UnixMs`, `Source`, `VenueId`, `Reading`, `Ix`, `VerifiedRead`; `VerifiedDataHash` and its helpers (v1.3) |
+| `src/core/decode.ts` | `AssetRef`, `DecodedAction`, `RiskCode`, `RiskFlag`, `ACTION_KINDS`; `PerpTradeAction`, `DecodedActionV13`, `ACTION_KINDS_V13` (v1.3) |
 | `src/core/squads.ts` | `Member`, `SpendingLimitView`, `SquadronSnapshot`, `ProposalView`, `SimulationCheck`, `ConfigAction`, `PreparedTx` |
 | `src/core/rpc.ts` | `Rpc` and the data it returns; `RpcHelpers` and `RpcClient` (v1.1) |
 | `src/core/venues.ts` | `PerpsVenue` and every venue shape, `Settlement`, `InnerPlan`, `OuterPrelude` |
@@ -18,11 +18,14 @@ The core contracts of OpenSquadron: the TypeScript types of PLAN section 4.2 wit
 | `src/core/hooks.ts` | `DataHooks` and `DATA_HOOKS`: the data-hook names with parameters and result types |
 | `src/core/api.ts` | HTTP bodies not declared in section 4.2: health, JSON-RPC, overview, risk, session, devices, errors |
 | `src/core/txcheck.ts` | `TX_REFUSAL_CODES`, `TxRefusal`, `SignAction`, `SignIntent`, `VerifyOptions`, `TxCheckResult` and the verifier signatures (v1.1, changed in v1.2) |
+| `src/core/briefing.ts` | `Briefing` and its blocks, `BriefingLink` (v1.3, screen S25) |
+| `src/core/clients.ts` | `PairedClient`, `PairedClientList`, `PairedClientScope` (v1.3, screen S27) |
 | `src/core/registry.ts` | `CORE_SCHEMAS`: every named schema; the single source for JSON Schema and OpenAPI names |
 | `schema/core/<Name>.json` | One JSON Schema (draft 2020-12) per name, referencing siblings by file name |
 | `schema/core/core.schema.json` | The same schemas bundled under `$defs` |
 | `openapi.yaml` | OpenAPI 3.1 for the core routes; components are the same JSON Schemas |
 | `fixtures/core/index.json` | Manifest: fixture file to schema name (`[]` marks a list) |
+| `fixtures/core/v1-3/` | Fixtures of the v1.3 shapes, with their own `index.json` |
 
 Each schema in `schemas.typecheck.ts` is proved at compile time to parse to exactly its declared type.
 
@@ -51,7 +54,7 @@ node packages/contracts/src/core/generate.ts --check
 1. **`DetailPanelInput.run`.** Section 4.2 types it as `AgentRunRecord`, which belongs to the agentic contracts (F-11, `contracts-agentic-v1`). Core must not wait for that tag, so `DetailPanelInput<Run = unknown>` takes the run type as a parameter and its schema accepts any `run`. The agentic contracts export `DetailPanelInput<AgentRunRecord>` for the `why` panel and validate `run` there.
 2. **`VenueId`** is declared in `base.ts` rather than with the venues, because decoded actions and venues both use it. It is exported under the same name.
 3. **`Reading<T>` in JSON Schema** is generic in TypeScript only. JSON Schema and generated models get the two concrete forms in use: `ReadingExact` (prices, carry) and `ReadingString` (finding sources).
-4. **`VerifiedRead.accounts[].dataHash`** is SHA-256 of the account data in lowercase hex, so web, Android and iOS produce comparable hashes.
+4. **`VerifiedRead.accounts[].dataHash`** is a lowercase hex SHA-256, so web, Android and iOS produce comparable hashes. Since v1.3 the contract states what `packages/solana` hashes: the existence tag, then the data (see v1.3 item 1).
 5. **`ConfigAction`** mirrors the seven Squads v4 config actions with field names from the program (`newMember`, `oldMember`, `newThreshold`, `newTimeLock`, `spendingLimit`, `newRentCollector`, and the `AddSpendingLimit` fields). The discriminator is `op`, with the same seven names as `DecodedAction` of kind `config`. A new member's permissions are the three booleans of `Member` instead of the bit mask; the SOL mint is `'SOL'` as in `SpendingLimitView`.
 6. **Compile route.** `POST /v1/compile` takes `{ kind, args }` where `kind` is a `SquadsBuilders` method name (`createSquadron`, `createProposal`, `createConfigProposal`, `vote`, `execute`, `close`) and `args` is that method's argument. It answers `PreparedTx[]`.
 7. **`Rpc`** declares `getAccount`, `getAccounts`, `readVerified`, `getProgramAccounts`, `getLatestBlockhash`, `simulate`, `send` and `getSignatureStatuses`. Lamports are `U64` strings; RPC errors are carried as compact JSON strings so every app can store and compare them.
@@ -101,6 +104,20 @@ Breaking, in `txcheck.ts` only (requested by FIX-TXCHECK after the review `revie
 
 Broken by the signature change: `src/core/v1-1.test.ts` (the 2-argument `VerifyPrepared` assignment and call), which this task may not edit; its run-time assertions still pass. No app caller in web, squads or server called the verifier.
 
+## v1.3 additions
+
+Additive only: no existing name, field or fixture changed shape, every v1, v1.1 and v1.2 fixture and test passes unchanged, and every new field is optional. Generated files were regenerated: 14 new files in `schema/core/`; additions to `PerpPosition.json`, `WordingTable.json`, `core.schema.json`, `openapi.yaml` and, through the core schemas they embed, `schema/agentic/agentic.schema.json`, `schema/agentic/mcp-tools.json` and `openapi-agentic.yaml`; the `dataHash` description in `VerifiedRead.json`.
+
+1. **Verified-read hash** (requested by FIX-RPC, CR-RPC-1, LOW-4). `VerifiedRead.accounts[].dataHash` is the lowercase hex SHA-256 of a one-byte existence tag followed by the account data: SHA-256(`0x01` || data) for an account that exists and SHA-256(`0x00`) for one that does not, as `packages/solana` `readVerified` records it from the first endpoint's bytes. New names: the type `VerifiedDataHash` (the field's type, still a string), `VERIFIED_READ_TAG_ABSENT` (0), `VERIFIED_READ_TAG_PRESENT` (1), `VERIFIED_DATA_HASH_DESCRIPTION`, `VerifiedDataHashSchema` (not registered; the field stays inline in `VerifiedRead.json`), `verifiedReadPreimage(data | null)` (the hashed bytes) and `verifiedDataHash(data | null)` (the hash, through Web Crypto, in browsers and Node). Only the field's description changed in the JSON Schema.
+2. **Sign schemas registered** (requested by FIX-TXCHECK, batch 4b item 3). `SignAction` and `SignIntent` are in `CORE_SCHEMAS`, with generated `SignAction.json` and `SignIntent.json` and OpenAPI components. The v1.2 schemas are unchanged.
+3. **Briefing and paired clients** (requested by D-04 for screens S25 and S27). `Briefing`: `id`, `multisig`, `at`, `previousAt` (`null` on the first), optional `runId`, and the five blocks in screen order (`BRIEFING_BLOCKS`): `nav` (`BriefingNav`: `navUsd`, signed `changeUsd` or `null`, optional `runwayMonths`, `priceSources`), `changes` (`BriefingChange`: price, balance, position or proposal rows), `breaches` (`BriefingBreach`: rule, current, limit, onChain), `pending` (`BriefingPending`: active or approved proposals) and `agent` (`BriefingAgentRow`: an agent run status or `checked` with a verdict); then `summary` (`BriefingSummary`, written by `template` or `model`) or `null`. Every row carries a `BriefingLink` (asset, vault, proposal, position, policy rule or agent run), so no figure stands without its source. `PairedClient`: `clientId`, `name`, `mode` (`oauth` or `local`), the member `key`, `scopes` (`PairedClientScope`, the `McpScope` names), `pairedAt` and `lastCallAt` or `null`; `PairedClientList` is `PairedClient[]`. Core does not import the agentic contracts; `v1-3.test.ts` proves the scope and run-status names match theirs. No route or data hook is declared for them in v1.3.
+4. **Trade action** (requested by VEN-04, CHANGE-REQUEST item 2). `PerpTradeAction`, kind `perp.trade`: `venue`, `market`, the taker `account`, `direction` (`buy` or `sell`), `maxSizeBase`, the frozen `limitPrice`, `mode` (`netted`), `counterparty` and `settle`. It describes a trade whose effect depends on account state at execution, such as a Percolator NETTED trade (op 23, mode 4), without calling it an open or a close. It is not a member of `DecodedAction`: adding a kind there changes the shape that decode's wording renderer and the phone action models handle exhaustively. `DecodedActionV13` (`DecodedAction | PerpTradeAction`, JSON Schema `anyOf` of the two), `ACTION_KINDS_V13`, `TRADE_DIRECTIONS` and `TRADE_MODES` carry it; `ACTION_KINDS` keeps its fourteen kinds. Wording: the key list lives in contracts, so `perp.trade` is a key: `ACTION_WORDING_KEYS_V13` and `WORDING_KEYS_V13` list it, and `WordingTableSchema` accepts it as an optional entry (still strict for any other extra key). It becomes required when `DecodedAction` gains the kind.
+5. **Position equity, fees and collateral mint** (requested by SRV-03). Optional on `PerpPosition`: `collateralMint` (`Address`), `accruedFeesUsd` (charges accrued and not yet paid), `closeFeeUsd` (fee to close the whole position at `markPrice` now) and `equityUsd` (`collateralUsd + unrealizedPnlUsd - accruedFeesUsd`, signed; the close fee is not subtracted). A NAV after fees reads `equityUsd`.
+
+Not in v1.3, still open for the contracts owner: both endpoint slots and the commitment on `VerifiedRead` (rest of CR-RPC-1), `PreparedTx.innerMessageHash` and `VoteArgs.expectedTransactionHash` (FIX-SQUADS CR-1, CR-2), the prelude allow-list (CR-3), the block-height declaration of CR-RPC-3, and MKT-02's market-reading metadata.
+
 ## Fixtures
 
 `fixtures/core/` holds one squadron snapshot, eight proposals covering every `ProposalStatus` and every `DecodedAction` kind, three perp positions (a filled Jupiter short, a Jupiter short awaiting its keeper, a Percolator short) and six findings across the three verdicts. Addresses other than well-known program and mint ids are SHA-256 hashes of a label, so no key is known for them. Fixture strings never reach a release build.
+
+`fixtures/core/v1-3/` holds the v1.3 shapes: one briefing, two paired clients, two `perp.trade` actions and a collateral deposit as `DecodedActionV13`, two positions with equity, fees and collateral mint (equity checked against its formula in `v1-3.test.ts`), and two sign intents. The top-level manifest and its four files are unchanged.

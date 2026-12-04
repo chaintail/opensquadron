@@ -1,0 +1,7 @@
+{
+  "briefing.json": "Briefing",
+  "paired-clients.json": "PairedClient[]",
+  "trade-actions.json": "DecodedActionV13[]",
+  "positions.json": "PerpPosition[]",
+  "sign-intents.json": "SignIntent[]"
+}

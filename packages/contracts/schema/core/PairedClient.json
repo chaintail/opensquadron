@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PairedClient.json",
+  "title": "PairedClient",
+  "type": "object",
+  "properties": {
+    "clientId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "oauth",
+        "local"
+      ]
+    },
+    "key": {
+      "$ref": "Address.json"
+    },
+    "scopes": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "PairedClientScope.json"
+      }
+    },
+    "pairedAt": {
+      "$ref": "UnixMs.json"
+    },
+    "lastCallAt": {
+      "anyOf": [
+        {
+          "$ref": "UnixMs.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "clientId",
+    "name",
+    "mode",
+    "key",
+    "scopes",
+    "pairedAt",
+    "lastCallAt"
+  ],
+  "additionalProperties": false
+}

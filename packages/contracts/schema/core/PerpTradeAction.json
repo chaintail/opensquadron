@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PerpTradeAction.json",
+  "title": "PerpTradeAction",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "perp.trade"
+    },
+    "venue": {
+      "$ref": "VenueId.json"
+    },
+    "market": {
+      "type": "string"
+    },
+    "account": {
+      "$ref": "Address.json"
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "buy",
+        "sell"
+      ]
+    },
+    "maxSizeBase": {
+      "$ref": "Exact.json"
+    },
+    "limitPrice": {
+      "$ref": "Exact.json"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "netted"
+      ]
+    },
+    "counterparty": {
+      "$ref": "Address.json"
+    },
+    "settle": {
+      "$ref": "SettleMode.json"
+    }
+  },
+  "required": [
+    "kind",
+    "venue",
+    "market",
+    "account",
+    "direction",
+    "maxSizeBase",
+    "limitPrice",
+    "mode",
+    "counterparty",
+    "settle"
+  ],
+  "additionalProperties": false
+}

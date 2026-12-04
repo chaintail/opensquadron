@@ -39,6 +39,30 @@ export type DecodedAction =
   | { kind: "account.create" | "token.account.create" | "compute.budget" | "memo"; detail: string }
   | { kind: "unknown"; programId: Address; accounts: Ix["keys"]; dataHex: string };
 export type ActionKind = DecodedAction["kind"];
+/**
+ * v1.3. A venue trade whose effect depends on the account state when it executes, such as a Percolator
+ * NETTED trade (op 23, mode 4): the same bytes can open, close, hand off or flip exposure. It names the
+ * direction and the most it may fill, never an open or a close. `account` is the taker portfolio,
+ * `counterparty` the account it trades against (the matcher LP for a Percolator matcher trade),
+ * `maxSizeBase` the most it may fill in the base asset and `limitPrice` the limit frozen in the instruction,
+ * both exact decimals in the units of `sizeBase` and `limitPrice` of `perp.open`.
+ * Not a member of `DecodedAction` in v1.3: readers that can show it parse with `DecodedActionV13Schema`.
+ */
+export interface PerpTradeAction {
+  kind: "perp.trade";
+  venue: VenueId;
+  market: string;
+  account: Address;
+  direction: "buy" | "sell";
+  maxSizeBase: Exact;
+  limitPrice: Exact;
+  mode: "netted";
+  counterparty: Address;
+  settle: "sync" | "keeper";
+}
+/** v1.3. `DecodedAction` plus the kinds added in v1.3. */
+export type DecodedActionV13 = DecodedAction | PerpTradeAction;
+export type ActionKindV13 = DecodedActionV13["kind"];
 export type RiskCode =
   | "VAULT_TAKEOVER"
   | "AUTHORITY_CHANGE"
@@ -98,6 +122,11 @@ export const ACTION_KINDS = [
   "memo",
   "unknown",
 ] as const satisfies readonly ActionKind[];
+
+/** v1.3. Every `DecodedActionV13["kind"]`: `ACTION_KINDS`, then the kinds added in v1.3. */
+export const ACTION_KINDS_V13 = [...ACTION_KINDS, "perp.trade"] as const satisfies readonly ActionKindV13[];
+export const TRADE_DIRECTIONS = ["buy", "sell"] as const satisfies readonly PerpTradeAction["direction"][];
+export const TRADE_MODES = ["netted"] as const satisfies readonly PerpTradeAction["mode"][];
 
 export const RISK_CODES = [
   "VAULT_TAKEOVER",
@@ -179,6 +208,22 @@ export const DecodedActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["account.create", "token.account.create", "compute.budget", "memo"]), detail: z.string() }),
   z.object({ kind: z.literal("unknown"), programId: AddressSchema, accounts: z.array(IxKeySchema), dataHex: HexSchema }),
 ]);
+
+/** v1.3. See `PerpTradeAction`. */
+export const PerpTradeActionSchema = z.object({
+  kind: z.literal("perp.trade"),
+  venue: VenueIdSchema,
+  market: z.string(),
+  account: AddressSchema,
+  direction: z.enum(TRADE_DIRECTIONS),
+  maxSizeBase: ExactSchema,
+  limitPrice: ExactSchema,
+  mode: z.enum(TRADE_MODES),
+  counterparty: AddressSchema,
+  settle: SettleModeSchema,
+});
+/** v1.3. A `DecodedAction` or a `PerpTradeAction`. */
+export const DecodedActionV13Schema = z.union([DecodedActionSchema, PerpTradeActionSchema]);
 
 export const RiskCodeSchema = z.enum(RISK_CODES);
 export const SeveritySchema = z.enum(SEVERITIES);

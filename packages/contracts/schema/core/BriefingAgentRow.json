@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "BriefingAgentRow.json",
+  "title": "BriefingAgentRow",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "at": {
+      "$ref": "UnixMs.json"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "advised",
+        "proposed",
+        "refused-by-guard",
+        "error",
+        "checked"
+      ]
+    },
+    "transactionIndex": {
+      "$ref": "U64.json"
+    },
+    "verdict": {
+      "$ref": "FindingVerdict.json"
+    },
+    "link": {
+      "$ref": "BriefingLink.json"
+    }
+  },
+  "required": [
+    "runId",
+    "at",
+    "status",
+    "link"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "BriefingChange.json",
+  "title": "BriefingChange",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "price"
+        },
+        "asset": {
+          "$ref": "AssetRef.json"
+        },
+        "changePct": {
+          "$ref": "Exact.json"
+        },
+        "link": {
+          "$ref": "BriefingLink.json"
+        }
+      },
+      "required": [
+        "kind",
+        "asset",
+        "changePct",
+        "link"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "balance"
+        },
+        "vaultIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "asset": {
+          "$ref": "AssetRef.json"
+        },
+        "amount": {
+          "$ref": "Exact.json"
+        },
+        "link": {
+          "$ref": "BriefingLink.json"
+        }
+      },
+      "required": [
+        "kind",
+        "vaultIndex",
+        "asset",
+        "amount",
+        "link"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "position"
+        },
+        "venue": {
+          "$ref": "VenueId.json"
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "side": {
+          "$ref": "Side.json"
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "opened",
+            "increased",
+            "reduced",
+            "closed",
+            "liquidated"
+          ]
+        },
+        "link": {
+          "$ref": "BriefingLink.json"
+        }
+      },
+      "required": [
+        "kind",
+        "venue",
+        "symbol",
+        "side",
+        "event",
+        "link"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "proposal"
+        },
+        "transactionIndex": {
+          "$ref": "U64.json"
+        },
+        "status": {
+          "$ref": "ProposalStatus.json"
+        },
+        "link": {
+          "$ref": "BriefingLink.json"
+        }
+      },
+      "required": [
+        "kind",
+        "transactionIndex",
+        "status",
+        "link"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

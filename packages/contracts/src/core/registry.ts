@@ -6,6 +6,8 @@
 import type { z } from "zod";
 import * as api from "./api.ts";
 import * as base from "./base.ts";
+import * as briefing from "./briefing.ts";
+import * as clients from "./clients.ts";
 import * as builders from "./builders.ts";
 import * as decode from "./decode.ts";
 import * as market from "./market.ts";
@@ -84,6 +86,23 @@ export const CORE_SCHEMAS = {
   // transaction check (v1.1)
   TxRefusalCode: txcheck.TxRefusalCodeSchema,
   TxRefusal: txcheck.TxRefusalSchema,
+  // transaction check (v1.2 names, registered in v1.3)
+  SignAction: txcheck.SignActionSchema,
+  SignIntent: txcheck.SignIntentSchema,
+  // decode (v1.3)
+  PerpTradeAction: decode.PerpTradeActionSchema,
+  DecodedActionV13: decode.DecodedActionV13Schema,
+  // briefing and paired clients (v1.3)
+  BriefingLink: briefing.BriefingLinkSchema,
+  BriefingNav: briefing.BriefingNavSchema,
+  BriefingChange: briefing.BriefingChangeSchema,
+  BriefingBreach: briefing.BriefingBreachSchema,
+  BriefingPending: briefing.BriefingPendingSchema,
+  BriefingAgentRow: briefing.BriefingAgentRowSchema,
+  BriefingSummary: briefing.BriefingSummarySchema,
+  Briefing: briefing.BriefingSchema,
+  PairedClientScope: clients.PairedClientScopeSchema,
+  PairedClient: clients.PairedClientSchema,
   // builders and compile
   CreateSquadronArgs: builders.CreateSquadronArgsSchema,
   CreateProposalArgs: builders.CreateProposalArgsSchema,

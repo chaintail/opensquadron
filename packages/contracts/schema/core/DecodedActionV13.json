@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DecodedActionV13.json",
+  "title": "DecodedActionV13",
+  "anyOf": [
+    {
+      "$ref": "DecodedAction.json"
+    },
+    {
+      "$ref": "PerpTradeAction.json"
+    }
+  ]
+}
