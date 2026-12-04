@@ -1,0 +1,170 @@
+# Web browser E2E suite and scheduled rehearsal approve.
+#
+# Runs exclusively on self-hosted CI runners ([self-hosted, linux, x64, opensquadron-ci]) for this
+# private repository. Never uses GitHub-hosted runners.
+#
+# Change request: install this file at `.github/workflows/web-e2e.yml` once QA-01 is integrated
+# (QA-01 owns `apps/web/e2e/**` only).
+#
+# Repository settings used by `scheduled-rehearsal-approve`:
+#   secrets.REHEARSAL_VOTER_KEY      Ed25519 keypair of one rehearsal voter from proof/rig.json
+#   vars.OPENSQUADRON_RPC_PRIMARY    optional override for primary mainnet RPC endpoint
+#   vars.OPENSQUADRON_RPC_SECONDARY  optional override for secondary independent mainnet RPC endpoint
+#   vars.REHEARSAL_PROPOSAL_INDEX    optional pinned proposal index on the rehearsal squadron
+name: web-e2e
+
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/web/**"
+      - "packages/**"
+      - "proof/rig.json"
+      - "package-lock.json"
+      - ".github/workflows/web-e2e.yml"
+  pull_request:
+    paths:
+      - "apps/web/**"
+      - "packages/**"
+      - "proof/rig.json"
+      - "package-lock.json"
+      - ".github/workflows/web-e2e.yml"
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      run_mainnet_rehearsal:
+        description: "Run the mainnet rehearsal approve job with secrets.REHEARSAL_VOTER_KEY"
+        type: boolean
+        default: false
+      proposal_index:
+        description: "Optional proposal index on the rehearsal squadron"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-e2e-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+jobs:
+  e2e-fixtures:
+    if: github.event_name != 'schedule'
+    runs-on: [self-hosted, linux, x64, opensquadron-ci]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install chromium
+      - name: Typecheck and offline web tests
+        run: |
+          npm run typecheck
+          npm -w @opensquadron/web test
+      - name: Run fixture browser suite (desktop 1280 and phone 390)
+        run: npm -w @opensquadron/web run e2e
+        env:
+          CI: "true"
+          E2E_OUTPUT_DIR: apps/web/e2e-out/fixtures
+      - name: Upload fixture browser report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-fixtures-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/web/e2e-out/fixtures
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e-rehearsal-testkit:
+    if: github.event_name != 'schedule'
+    runs-on: [self-hosted, linux, x64, opensquadron-ci]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install chromium
+      - name: Build production web bundle
+        run: npm -w @opensquadron/web run build
+      - name: Run offline testkit rehearsal approve against production build
+        run: npx --workspace @opensquadron/web playwright test -c e2e/playwright.rehearsal.config.ts
+        env:
+          CI: "true"
+          OSQ_REHEARSAL_MODE: testkit
+          OSQ_REHEARSAL_RECEIPT: apps/web/e2e-out/rehearsal/testkit-receipt.json
+          E2E_REHEARSAL_OUTPUT_DIR: apps/web/e2e-out/rehearsal
+      - name: Upload testkit rehearsal receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-rehearsal-testkit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/web/e2e-out/rehearsal
+          if-no-files-found: error
+          retention-days: 14
+
+  scheduled-rehearsal-approve:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_mainnet_rehearsal == true)
+    runs-on: [self-hosted, linux, x64, opensquadron-ci]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install chromium
+      - name: Build production web bundle
+        run: npm -w @opensquadron/web run build
+      - name: Run scheduled rehearsal approve with injected wallet
+        run: npx --workspace @opensquadron/web playwright test -c e2e/playwright.rehearsal.config.ts
+        env:
+          CI: "true"
+          OSQ_REHEARSAL_MODE: mainnet
+          OSQ_REHEARSAL_VOTER_KEY: ${{ secrets.REHEARSAL_VOTER_KEY }}
+          OSQ_RPC_PRIMARY: ${{ vars.OPENSQUADRON_RPC_PRIMARY }}
+          OSQ_RPC_SECONDARY: ${{ vars.OPENSQUADRON_RPC_SECONDARY }}
+          OSQ_REHEARSAL_PROPOSAL_INDEX: ${{ inputs.proposal_index || vars.REHEARSAL_PROPOSAL_INDEX }}
+          OSQ_REHEARSAL_RECEIPT: apps/web/e2e-out/scheduled/rehearsal-approve-mainnet.json
+          E2E_REHEARSAL_OUTPUT_DIR: apps/web/e2e-out/scheduled
+      - name: Record approve signature in job summary
+        if: success()
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const r = JSON.parse(fs.readFileSync("apps/web/e2e-out/scheduled/rehearsal-approve-mainnet.json", "utf8"));
+            const lines = [
+              "### Scheduled rehearsal approve",
+              "- Multisig: `" + r.multisig + "`",
+              "- Proposal: `#" + r.proposalIndex + "`",
+              "- Signer: `" + r.signer + "`",
+              "- Signature: `" + r.signature + "`",
+              "- Slot: `" + r.slot + "`",
+              "- Status after: `" + r.proposalStatusAfter + "`",
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+      - name: Upload scheduled rehearsal receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-approve-signature-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/web/e2e-out/scheduled
+          if-no-files-found: error
+          retention-days: 30
