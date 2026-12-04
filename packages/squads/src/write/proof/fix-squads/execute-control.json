@@ -1,0 +1,13 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-name-pattern",
+    "zero time lock combined",
+    "packages/squads/src/write/write.test.ts"
+  ],
+  "exitCode": 0,
+  "durationSeconds": 0.81,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/execute-control.log",
+  "sha256": "2c9023f8526d939d16f0be0f797f3c643a8c6b53ef79038d49d990f68d6024f8"
+}

@@ -1,10 +1,11 @@
-import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionMessage } from '@solana/web3.js';
+import { ComputeBudgetProgram, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, TransactionMessage } from '@solana/web3.js';
 import type { AddressLookupTableAccount, TransactionInstruction } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import { CreateProposalArgsSchema, ExecuteArgsSchema, InnerPlanSchema, VoteArgsSchema } from '@opensquadron/contracts';
+import { CreateProposalArgsSchema, ExecuteArgsSchema, HexSchema, InnerPlanSchema, VoteArgsSchema } from '@opensquadron/contracts';
 import type { BuildEnv, CreateProposalArgs, ExecuteArgs, InnerPlan, PreparedTx, Rpc, VoteArgs } from '@opensquadron/contracts';
 import { PACKET_BYTES, SimulationFailure, accountBytes, compile, instruction, lookupTables, prepare, squadsBytes, verified, wireSize } from './wire.ts';
 import { Buffer } from './bytes.ts';
+import { PlanChanged, TimeLockNotReleased, planAtIndex, requireInnerSigners } from './safety.ts';
 
 const MAX_INDEX = (1n << 64n) - 1n;
 const MAX_BUFFER = 10_128;
@@ -25,6 +26,8 @@ export class WriteBuilders {
     const multisigPda = new PublicKey(a.multisig);
     const creator = new PublicKey(a.creator);
     const rentPayer = new PublicKey(a.rentPayer ?? a.creator);
+    if (!rentPayer.equals(creator)) throw new Error('Rent payer must equal the creator');
+    const reviewedPlan = a.plan;
     const initial = BigInt((await this.state(a.multisig)).transactionIndex.toString());
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const state = await this.state(a.multisig);
@@ -37,16 +40,19 @@ export class WriteBuilders {
       }
       const [transaction] = squads.getTransactionPda({ multisigPda, index });
       const [vault] = squads.getVaultPda({ multisigPda, index: a.plan.vaultIndex });
-      if (this.rebuildPlan) {
+      if (current !== initial && this.rebuildPlan) {
         const next = InnerPlanSchema.parse(await this.rebuildPlan({ multisig: a.multisig, vault: vault.toBase58(),
           vaultIndex: a.plan.vaultIndex, transactionIndex: index.toString(), transactionPda: transaction.toBase58(),
           ephemeralSigners: Array.from({ length: a.plan.ephemeralSigners }, (_, ephemeralSignerIndex) =>
             squads.getEphemeralSignerPda({ transactionPda: transaction, ephemeralSignerIndex })[0].toBase58()), timeLockSec: state.timeLock }));
-        if (next.vaultIndex !== a.plan.vaultIndex || next.ephemeralSigners !== a.plan.ephemeralSigners) {
-          throw new Error('Rebuilt plan must preserve vault index and ephemeral signer count');
+        const expected = planAtIndex(reviewedPlan, multisigPda, initial + 1n, index);
+        if (JSON.stringify(next) !== JSON.stringify(expected)) {
+          a.alsoApprove = false;
+          throw new PlanChanged(next, index.toString());
         }
         a.plan = next;
       }
+      requireInnerSigners(a.plan, vault, transaction);
       if (a.plan.instructions.length === 0) throw new Error('A proposal must contain instructions');
       if (a.plan.instructions.some(ix => ix.programId === ComputeBudgetProgram.programId.toBase58())) {
         throw new Error('Compute budget instructions belong in the outer transaction');
@@ -69,11 +75,11 @@ export class WriteBuilders {
       }), ...tail];
       let alts: AddressLookupTableAccount[] = [];
       let instructions = buildInline(alts);
-      const fits = () => wireSize(compile(a.creator, PublicKey.default.toBase58(), instructions, alts)) <= PACKET_BYTES;
+      const fits = () => wireSize(compile(a.creator, PublicKey.default.toBase58(), instructions, [])) <= PACKET_BYTES;
       if (!fits() && tables.length) { alts = tables; instructions = buildInline(alts); }
       try {
         const result = fits()
-          ? [await prepare(this.rpc, metadata, instructions, alts)]
+          ? [await prepare(this.rpc, metadata, instructions, [])]
           : await this.buffered(a, index, transaction, message, tables, tail, names);
         if (BigInt((await this.state(a.multisig)).transactionIndex.toString()) !== current) continue;
         return result;
@@ -134,7 +140,7 @@ export class WriteBuilders {
     return result.map((tx, i) => ({ ...tx, sequence: { step: i + 1, of: result.length } }));
   }
 
-  private async executeInstruction(multisig: string, index: string, member: string) {
+  private async executeInstruction(multisig: string, index: string, member: string, approving = false) {
     const multisigPda = new PublicKey(multisig);
     const transactionIndex = BigInt(index);
     const [transactionPda] = squads.getTransactionPda({ multisigPda, index: transactionIndex });
@@ -145,6 +151,18 @@ export class WriteBuilders {
     const transaction = squads.accounts.VaultTransaction.deserialize(squadsBytes(t, squads.generated.vaultTransactionDiscriminator))[0];
     if (!transaction.multisig.equals(multisigPda) || !proposal.multisig.equals(multisigPda)
       || transaction.index.toString() !== index || proposal.transactionIndex.toString() !== index) throw new Error('Proposal identity mismatch');
+    const status = proposal.status;
+    const approved = new Set(proposal.approved.map(key => key.toBase58()));
+    if (approving && state.timeLock === 0 && status.__kind === 'Active') approved.add(member);
+    if ((status.__kind !== 'Approved' && !(approving && state.timeLock === 0 && status.__kind === 'Active'))
+      || approved.size < state.threshold) throw new Error('Execute requires an Approved proposal and its approval threshold');
+    if (status.__kind === 'Approved' && state.timeLock > 0) {
+      const release = BigInt(status.timestamp.toString()) + BigInt(state.timeLock);
+      const [clock] = await verified(this.rpc, [SYSVAR_CLOCK_PUBKEY.toBase58()]);
+      const clockBytes = accountBytes(clock, new PublicKey('Sysvar1111111111111111111111111111111111111'));
+      if (clockBytes.length !== 40) throw new Error('Invalid verified Clock sysvar');
+      if (clockBytes.readBigInt64LE(32) < release) throw new TimeLockNotReleased(release);
+    }
     const [vaultPda] = squads.getVaultPda({ multisigPda, index: transaction.vaultIndex });
     const tables = await lookupTables(this.rpc, transaction.message.addressTableLookups.map(t => t.accountKey.toBase58()));
     const connection = { getAddressLookupTable: async (key: PublicKey) => ({ value: tables.find(t => t.key.equals(key)) ?? null }) };
@@ -152,12 +170,22 @@ export class WriteBuilders {
       connection: connection as Parameters<typeof squads.utils.accountsForTransactionExecute>[0]['connection'],
       message: transaction.message, ephemeralSignerBumps: [...transaction.ephemeralSignerBumps], vaultPda, transactionPda,
     });
+    // The fee payer is promoted to signer by outer-message compilation even
+    // when an inner instruction requested it as a nonsigner.
+    if (resolved.accountMetas.some(key => key.isSigner || key.pubkey.toBase58() === member)) {
+      throw new Error('Remaining accounts cannot contain an outer signer');
+    }
     return { state, tables, ix: squads.generated.createVaultTransactionExecuteInstruction({ multisig: multisigPda,
       proposal: proposalPda, transaction: transactionPda, member: new PublicKey(member), anchorRemainingAccounts: resolved.accountMetas }) };
   }
 
   async vote(input: VoteArgs): Promise<PreparedTx> {
     const a = VoteArgsSchema.parse(input);
+    // Snapshot the optional binding before awaiting reads. The frozen schema
+    // drops unknown fields; the contract change request makes it public end to end.
+    const expectedHash = 'expectedTransactionHash' in input && input.expectedTransactionHash !== undefined
+      ? HexSchema.parse(input.expectedTransactionHash) : undefined;
+    if (expectedHash !== undefined && expectedHash.length !== 64) throw new Error('Expected transaction hash must be SHA-256');
     const multisigPda = new PublicKey(a.multisig);
     const transactionIndex = BigInt(a.index);
     const [proposal] = squads.getProposalPda({ multisigPda, transactionIndex });
@@ -165,7 +193,14 @@ export class WriteBuilders {
     const [m, p, t] = await verified(this.rpc, [a.multisig, proposal.toBase58(), transaction.toBase58()]);
     const state = squads.accounts.Multisig.deserialize(squadsBytes(m, squads.generated.multisigDiscriminator))[0];
     const storedProposal = squads.accounts.Proposal.deserialize(squadsBytes(p, squads.generated.proposalDiscriminator))[0];
-    accountBytes(t);
+    const storedTransaction = squads.accounts.VaultTransaction.deserialize(squadsBytes(t, squads.generated.vaultTransactionDiscriminator))[0];
+    if (!storedTransaction.multisig.equals(multisigPda) || storedTransaction.index.toString() !== a.index) {
+      throw new Error('Transaction identity mismatch');
+    }
+    if (expectedHash !== undefined) {
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(accountBytes(t))));
+      if (Buffer.from(digest).toString('hex') !== expectedHash) throw new Error('Reviewed transaction hash mismatch');
+    }
     if (!storedProposal.multisig.equals(multisigPda) || storedProposal.transactionIndex.toString() !== a.index) {
       throw new Error('Proposal identity mismatch');
     }
@@ -178,7 +213,7 @@ export class WriteBuilders {
     const names = [a.vote === 'cancel' ? 'proposal_cancel_v2' : `proposal_${a.vote}`];
     let tables: AddressLookupTableAccount[] = [];
     if (a.andExecute) {
-      const execution = await this.executeInstruction(a.multisig, a.index, a.member);
+      const execution = await this.executeInstruction(a.multisig, a.index, a.member, true);
       if (execution.state.timeLock !== 0) throw new Error('Approve-and-execute requires time lock 0');
       instructions.push(execution.ix); tables = execution.tables; names.push('vault_transaction_execute');
     }
@@ -190,14 +225,21 @@ export class WriteBuilders {
     const a = ExecuteArgsSchema.parse(input);
     const execution = await this.executeInstruction(a.multisig, a.index, a.member);
     const prelude = a.prelude?.instructions.map(instruction) ?? [];
-    if (prelude.some(ix => ix.programId.equals(squads.PROGRAM_ID) || ix.programId.equals(ComputeBudgetProgram.programId))) {
-      throw new Error('Outer prelude cannot contain Squads or compute budget instructions');
+    if (prelude.some(ix => ix.keys.some(key => key.isSigner || key.pubkey.toBase58() === a.member))) {
+      throw new Error('Outer prelude cannot touch the member or any signer');
     }
+    if (prelude.some(ix => ix.programId.equals(SystemProgram.programId)
+      || ix.programId.equals(squads.PROGRAM_ID) || ix.programId.equals(ComputeBudgetProgram.programId))) {
+      throw new Error('Outer prelude cannot contain System, Squads or compute budget instructions');
+    }
+    // No registry-owned permissionless program allow-list exists in the frozen API.
+    // Fail closed until the registry change request is merged.
+    if (prelude.length) throw new Error('Outer prelude program is not authorized by the venue registry');
     const extraTables = await lookupTables(this.rpc, a.prelude?.lookupTables ?? []);
     const tables = [...new Map([...execution.tables, ...extraTables].map(t => [t.key.toBase58(), t])).values()];
     return prepare(this.rpc, { purpose: 'proposal.execute', multisig: a.multisig, transactionIndex: a.index,
       feePayer: a.member, squadsInstructions: ['vault_transaction_execute'],
-      preludePrograms: [...new Set(prelude.map(ix => ix.programId.toBase58()))] }, [...prelude, execution.ix], tables,
+      preludePrograms: [] }, [...prelude, execution.ix], tables,
     { heap: a.prelude?.heapBytes, minimumUnits: a.prelude?.computeUnitLimit });
   }
 }

@@ -1,0 +1,1 @@
+PASS checks=10/10 skipped=0 signatures=0 sha=0a146fd49f6e0ef49ce40cb8a75317ee842b4b4e9c11f960bc73ac9f9949d651 duration=54434ms receipt=/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/offline-verifier.json

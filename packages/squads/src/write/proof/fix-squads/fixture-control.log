@@ -1,0 +1,12 @@
+(node:3235227) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ forced real index collision re-derives both PDAs and retries simulation (233.557275ms)
+✔ zero time lock combined approval executes atomically; reject cannot combine (114.763387ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 991.045782

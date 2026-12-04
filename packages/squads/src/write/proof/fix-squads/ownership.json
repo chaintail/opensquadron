@@ -1,0 +1,13 @@
+{
+  "command": [
+    "node",
+    "scripts/guards/check-ownership",
+    "--task",
+    "SQ-02"
+  ],
+  "exitCode": 0,
+  "durationSeconds": 0.62,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/ownership.log",
+  "sha256": "ec588e9d8e374f83f1590cf7d72cd5fde108c217c8e0c9000babc430781ecfaa",
+  "counts": {}
+}

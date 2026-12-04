@@ -1,0 +1,27 @@
+(node:3139933) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✖ F-W-1 execute: legacy stored wallet signer is refused before simulation (164.058047ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 643.924258
+
+✖ failing tests:
+
+test at packages/squads/src/write/review.test.ts:32:1
+✖ F-W-1 execute: legacy stored wallet signer is refused before simulation (164.058047ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/review.test.ts:38:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /Remaining accounts.*signer/,
+    operator: 'rejects',
+    diff: 'simple'
+  }

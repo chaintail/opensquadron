@@ -1,0 +1,13 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-name-pattern",
+    "F-W-1 execute",
+    "packages/squads/src/write/review.test.ts"
+  ],
+  "exitCode": 1,
+  "durationSeconds": 0.69,
+  "log": "/home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/proof/fix-squads/execute-red.log",
+  "sha256": "d66c07ee2a4635b83ff9ee8798d7f20d6b0a56dfdacab38a86ef6eb1905ef377"
+}

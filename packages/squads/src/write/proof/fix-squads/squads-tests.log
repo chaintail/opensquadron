@@ -1,0 +1,183 @@
+
+> @opensquadron/squads@0.1.0 test
+> node --test
+
+(node:3221187) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ H1 time lock: zero is a review, zero over a high value is a stop, a lock passes (5.259437ms)
+✔ H2 threshold: counts voters, not members (1.378469ms)
+✔ H3 controlled multisig: any config authority is a stop (0.518728ms)
+✔ H4 spending limits: outside members and any-recipient limits raise severity (1.320037ms)
+✔ H5 approved but unexecuted: stale approvals stop, lingering approvals review (1.085242ms)
+✔ H6 durable nonce: signature scan, member nonce accounts and inner messages (4.037783ms)
+✔ H6 helpers: inner message ops, nonce account decoding, wire transactions, signature scan (21.402688ms)
+✔ H7 rent collector: none is the lowest-severity flag (0.601268ms)
+✔ compareExact is exact (0.592504ms)
+✔ healthFindings returns H1 to H7 in order and every finding validates (1.086724ms)
+✔ recorded mainnet snapshots produce findings for all seven checks (1.178607ms)
+(node:3221188) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ accounts.json: multisig_rent_none (5.406265ms)
+✔ accounts.json: multisig_rent_some (1.401574ms)
+✔ accounts.json: proposal_draft (1.042695ms)
+✔ accounts.json: proposal_active (0.386693ms)
+✔ accounts.json: proposal_rejected (0.402347ms)
+✔ accounts.json: proposal_approved (0.459105ms)
+✔ accounts.json: proposal_executing (0.284214ms)
+✔ accounts.json: proposal_executed (0.224971ms)
+✔ accounts.json: proposal_cancelled (0.556778ms)
+✔ accounts.json: vault_transaction_transfer_no_lookup (0.990664ms)
+✔ accounts.json: vault_transaction_one_lookup_program_loaded (0.509493ms)
+✔ accounts.json: vault_transaction_two_lookups_mixed (0.554314ms)
+✔ accounts.json: vault_transaction_ephemeral_signer (0.376297ms)
+✔ accounts.json: vault_transaction_empty_message (0.231221ms)
+✔ accounts.json: config_AddMember_0 (0.403259ms)
+✔ accounts.json: config_RemoveMember_1 (0.278234ms)
+✔ accounts.json: config_ChangeThreshold_2 (0.202886ms)
+✔ accounts.json: config_SetTimeLock_3 (0.203446ms)
+✔ accounts.json: config_AddSpendingLimit_4 (0.413175ms)
+✔ accounts.json: config_RemoveSpendingLimit_5 (0.177096ms)
+✔ accounts.json: config_SetRentCollector_6 (0.366682ms)
+✔ accounts.json: config_SetRentCollector_7 (0.215665ms)
+✔ accounts.json: spending_limit_0 (0.377107ms)
+✔ accounts.json: spending_limit_1 (0.242838ms)
+✔ accounts.json: spending_limit_2 (0.324957ms)
+✔ accounts.json: spending_limit_3 (0.248108ms)
+✔ accounts.json: batch (0.251703ms)
+✔ accounts.json: vault_batch_transaction (0.302742ms)
+✔ accounts.json: transaction_buffer_partial (0.254536ms)
+✔ accounts.json: program_config (0.345107ms)
+✔ pda.json: program_config (9.173728ms)
+✔ pda.json: multisig (1.164955ms)
+✔ pda.json: vault_0 (0.986267ms)
+✔ pda.json: ephemeral_0 (1.921083ms)
+✔ pda.json: vault_1 (0.838337ms)
+✔ pda.json: ephemeral_1 (0.461258ms)
+✔ pda.json: vault_255 (0.451404ms)
+✔ pda.json: ephemeral_255 (0.707053ms)
+✔ pda.json: transaction_0 (0.957733ms)
+✔ pda.json: proposal_0 (0.682504ms)
+✔ pda.json: transaction_1 (0.825487ms)
+✔ pda.json: proposal_1 (1.189905ms)
+✔ pda.json: transaction_9007199254740993 (0.481982ms)
+✔ pda.json: proposal_9007199254740993 (0.496462ms)
+✔ pda.json: transaction_18446744073709551615 (0.490245ms)
+✔ pda.json: proposal_18446744073709551615 (1.54563ms)
+✔ pda.json: batch_transaction_1 (1.259112ms)
+✔ pda.json: batch_transaction_4294967295 (1.12906ms)
+✔ pda.json: buffer_255 (0.438624ms)
+✔ pda.json: spending_limit (0.729126ms)
+✔ pda.json: multisig_custom_program (0.682284ms)
+✔ decoders reject wrong owner, executable accounts, wrong discriminator and truncated data; accept padding (2.996239ms)
+✔ PDA boundaries reject noncanonical u64s, overflow and invalid u8/u32 indices (0.454939ms)
+✔ loadSquadron: rent none, period 0, exact u64s and independent spending-limit membership (11.181899ms)
+✔ loadSquadron: rent none, period 1, exact u64s and independent spending-limit membership (4.410083ms)
+✔ loadSquadron: rent none, period 2, exact u64s and independent spending-limit membership (3.298501ms)
+✔ loadSquadron: rent none, period 3, exact u64s and independent spending-limit membership (4.462636ms)
+✔ loadSquadron: rent some, period 0, exact u64s and independent spending-limit membership (4.108123ms)
+✔ loadSquadron: rent some, period 1, exact u64s and independent spending-limit membership (19.779749ms)
+✔ loadSquadron: rent some, period 2, exact u64s and independent spending-limit membership (5.437123ms)
+✔ loadSquadron: rent some, period 3, exact u64s and independent spending-limit membership (3.680176ms)
+✔ SOL spending limits use SOL and removed members retain their allowance (4.337942ms)
+✔ spending-limit discovery errors and invalid context fail without hiding allowances (2.756345ms)
+✔ status uses voters for reject cutoff, preserves chain status and applies stale boundary inclusively (4.671723ms)
+✔ deprecated transient status and out-of-range timestamps fail explicitly at the contract boundary (2.432572ms)
+✔ loadProposals program query: descending pages, closed holes, all transaction kinds and verified receipts (55.043469ms)
+✔ loadProposals index walk: descending pages, closed holes, all transaction kinds and verified receipts (20.930823ms)
+✔ large indexes remain exact in query ordering and fallback PDA walks (5.719494ms)
+✔ fallback does not stop at stale indexes and reports scan exhaustion (43.128629ms)
+✔ empty query and zero transaction index are empty pages (2.677312ms)
+✔ loadProposals stops on mismatch (1.559541ms)
+✔ loadProposals stops on sameEndpoints (1.344976ms)
+✔ loadProposals stops on missingReceipt (4.361358ms)
+✔ loadProposals stops on wrongHash (2.0207ms)
+✔ query data is discovery only; verified proposal data wins (5.459319ms)
+✔ new proposals created after the initial read are deferred to the next page refresh (5.504839ms)
+✔ verified governance changes control threshold, staleness and execution eligibility (5.031672ms)
+✔ verified pages stay within RPC limits across more than forty proposals (104.254759ms)
+✔ proposal closed after discovery is skipped and the page is filled from older proposals (5.876439ms)
+✔ malformed discovery data never triggers a fallback (2.254234ms)
+✔ missing or unrelated transactions fail rather than creating incomplete signing views (5.068469ms)
+✔ page bounds fail before making any RPC request (0.628479ms)
+✔ recorded mainnet replay: 11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s (1.885679ms)
+✔ recorded mainnet replay: 11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS (1.998785ms)
+✔ recorded mainnet replay: 12dEW8L9GqAXTkFKkz1wWRzFZCMmiPeYkX7Vg7FqFp2 (2.002141ms)
+(node:3221189) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ F-W-1: create refuses an inner transfer from the executing member (214.129667ms)
+✔ F-W-1 execute: legacy stored wallet signer is refused before simulation (106.207441ms)
+✔ F-W-1 execute: a nonsigner member account is refused before outer promotion (96.118047ms)
+✔ F-W-2: stale ephemeral signer for another index is refused (72.946443ms)
+✔ F-W-3: execute refuses a prelude that spends the member wallet (107.308938ms)
+✔ F-W-3: unregistered permissionless programs and readonly member references are refused (86.856493ms)
+✔ F-W-4: table containing System stays inside the stored message; every output passes txcheck (115.550365ms)
+✔ F-W-5: a separate rent payer is refused before simulation (71.887903ms)
+✔ F-W-6: time lock gives a typed countdown and refuses before simulation (110.403902ms)
+✔ F-W-6 status: execute of an Active proposal is refused before simulation (82.893925ms)
+✔ F-W-7: a rebuild callback never replaces the reviewed plan on the first attempt (78.489622ms)
+✔ F-W-7 collision: changed content returns PlanChanged with the new plan and no prepared approval (85.632085ms)
+✔ LOW-10: vote binds a supplied hash to the verified stored account bytes (119.350095ms)
+✔ F-W-4 buffer: lookup tables remain inner-only when compact create still exceeds the packet (116.036572ms)
+(node:3221195) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ testkit lifecycle: inline create, approve, measured execute, exact balances (299.817508ms)
+✔ forced real index collision re-derives both PDAs and retries simulation (94.287233ms)
+✔ time lock refuses combined vote before simulation; later separate execute honors countdown (85.505878ms)
+✔ zero time lock combined approval executes atomically; reject cannot combine (80.430217ms)
+✔ reject and cancel-v2 votes persist real statuses (143.287554ms)
+✔ large instruction data uses a hashed, ordered buffer and closes it on finalization (101.653534ms)
+✔ lookup table is selected when inline does not fit, then used by real execute (105.765473ms)
+✖ ephemeral signer is required only through Squads CPI, never as an outer signer (79.854539ms)
+✔ signing reads stop on mismatch, reused endpoint, missing account, or wrong owner (427.581168ms)
+✔ non-collision simulation failures are returned without retries (87.786632ms)
+✖ collision with an ephemeral plan re-invokes its adapter using newly derived addresses (119.255829ms)
+✔ ephemeral collision without an adapter stops; repeated collisions stop after three attempts (153.924262ms)
+✔ a signing mismatch is never swallowed when a creator advances the index (92.887372ms)
+✔ invalid heap, nested compute budgets, oversized buffers and forbidden preludes are refused (138.118599ms)
+✔ rent payer must be the connected creator (110.778546ms)
+✔ packet measurement matches wire bytes across short-vector and signature boundaries (4.622044ms)
+✔ vote instruction data matches independent F-03 golden vectors (273.341623ms)
+ℹ tests 127
+ℹ suites 0
+ℹ pass 125
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3191.574582
+
+✖ failing tests:
+
+test at src/write/write.test.ts:158:1
+✖ ephemeral signer is required only through Squads CPI, never as an outer signer (79.854539ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 1000000n
+  - 999999n
+  
+      at TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/write.test.ts:173:10)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1000000n,
+    expected: 999999n,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/write/write.test.ts:203:1
+✖ collision with an ephemeral plan re-invokes its adapter using newly derived addresses (119.255829ms)
+  Error: Simulation failed: FailedTransactionMetadata(FailedTransactionMetadata { err: InsufficientFundsForRent { account_index: 4 }, meta: TransactionMetadata { signature: 1111111111111111111111111111111111111111111111111111111111111111, logs: ["Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]", "Program log: Instruction: VaultTransactionExecute", "Program 11111111111111111111111111111111 invoke [2]", "Program 11111111111111111111111111111111 success", "Program 11111111111111111111111111111111 invoke [2]", "Program 11111111111111111111111111111111 success", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 26594 of 1399700 compute units", "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"], inner_instructions: [[], [], [InnerInstruction { instruction: CompiledInstruction { program_id_index: 9, accounts: [2, 3], data: [2, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0] }, stack_height: 2 }, InnerInstruction { instruction: CompiledInstruction { program_id_index: 9, accounts: [3, 4], data: [2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] }, stack_height: 2 }]], compute_units_consumed: 26950, return_data: TransactionReturnData { program_id: 11111111111111111111111111111111, data: [] }, fee: 5000, loaded_accounts_data_size: 1471724 } })
+      at prepare (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/wire.ts:92:40)
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads/src/write/write.test.ts:223:17)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7)
+npm error Lifecycle script `test` failed with error:
+npm error code 1
+npm error path /home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads
+npm error workspace @opensquadron/squads@0.1.0
+npm error location /home/claude/code/opensquadron-wt/FIX-SQUADS/packages/squads
+npm error command failed
+npm error command sh -c node --test

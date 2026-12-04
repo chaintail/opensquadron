@@ -1,0 +1,41 @@
+(node:3175036) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ F-W-1: create refuses an inner transfer from the executing member (243.847393ms)
+✔ F-W-1 execute: legacy stored wallet signer is refused before simulation (112.339052ms)
+✔ F-W-2: stale ephemeral signer for another index is refused (142.796223ms)
+✔ F-W-3: execute refuses a prelude that spends the member wallet (113.366924ms)
+✔ F-W-3: unregistered permissionless programs and readonly member references are refused (89.782226ms)
+✔ F-W-4: table containing System stays inside the stored message; every output passes txcheck (100.73161ms)
+✔ F-W-5: a separate rent payer is refused before simulation (83.014838ms)
+✔ F-W-6: time lock gives a typed countdown and refuses before simulation (132.658382ms)
+✔ F-W-6 status: execute of an Active proposal is refused before simulation (110.151753ms)
+✔ F-W-7: a rebuild callback never replaces the reviewed plan on the first attempt (84.224733ms)
+✔ F-W-7 collision: changed content returns PlanChanged with the new plan and no prepared approval (82.386218ms)
+✔ LOW-10: vote binds a supplied hash to the verified stored account bytes (142.157447ms)
+(node:3175049) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ testkit lifecycle: inline create, approve, measured execute, exact balances (254.519847ms)
+✔ forced real index collision re-derives both PDAs and retries simulation (131.034793ms)
+✔ time lock refuses combined vote before simulation; later separate execute honors countdown (131.833837ms)
+✔ zero time lock combined approval executes atomically; reject cannot combine (158.971724ms)
+✔ reject and cancel-v2 votes persist real statuses (170.65894ms)
+✔ large instruction data uses a hashed, ordered buffer and closes it on finalization (130.120026ms)
+✔ lookup table is selected when inline does not fit, then used by real execute (131.846347ms)
+✔ ephemeral signer is required only through Squads CPI, never as an outer signer (97.660234ms)
+✔ signing reads stop on mismatch, reused endpoint, missing account, or wrong owner (411.686988ms)
+✔ non-collision simulation failures are returned without retries (90.850911ms)
+✔ collision with an ephemeral plan re-invokes its adapter using newly derived addresses (112.321586ms)
+✔ ephemeral collision without an adapter stops; repeated collisions stop after three attempts (116.115007ms)
+✔ a signing mismatch is never swallowed when a creator advances the index (66.979885ms)
+✔ invalid heap, nested compute budgets, oversized buffers and forbidden preludes are refused (99.938816ms)
+✔ rent payer must be the connected creator (77.593959ms)
+✔ packet measurement matches wire bytes across short-vector and signature boundaries (8.412943ms)
+✔ vote instruction data matches independent F-03 golden vectors (251.734825ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3410.488579
