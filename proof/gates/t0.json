@@ -1,0 +1,10 @@
+{
+  "gate": "G-T0",
+  "result": "pass",
+  "read_at_utc": "2026-12-04T19:23:38Z",
+  "hostname": "sq-api.claude.do",
+  "tunnel": {
+    "id": "00000000-0000-0000-0000-000000000000",
+    "config_file": "/etc/cloudflared/config.yml"
+  }
+}
