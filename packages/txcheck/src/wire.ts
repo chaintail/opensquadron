@@ -75,6 +75,18 @@ export function isWritableIndex(m: ParsedMessage, index: number): boolean {
   return index - nStatic < w;
 }
 
+/** Account indexes no instruction uses, as program or account; the fee payer (index 0) is exempt. */
+export function unusedAccountIndexes(m: ParsedMessage): number[] {
+  const used = new Set<number>([0]);
+  for (const ix of m.instructions) {
+    used.add(ix.programIdIndex);
+    for (const a of ix.accountIndexes) used.add(a);
+  }
+  const out: number[] = [];
+  for (let i = 0; i < accountCount(m); i++) if (!used.has(i)) out.push(i);
+  return out;
+}
+
 export function signerKeys(m: ParsedMessage): Address[] {
   return m.staticKeys.slice(0, m.header.numRequiredSignatures);
 }
@@ -137,6 +149,9 @@ function sanitize(m: ParsedMessage): void {
     if (tables.has(l.accountKey)) refuse("malformed", "a lookup table is named twice");
     tables.add(l.accountKey);
     if (l.writableIndexes.length + l.readonlyIndexes.length === 0) refuse("malformed", "a lookup table loads no account");
+    // The runtime loads both entries and fails the transaction with AccountLoadedTwice.
+    const entries = [...l.writableIndexes, ...l.readonlyIndexes];
+    if (new Set(entries).size !== entries.length) refuse("malformed", `lookup table ${l.accountKey} loads one entry twice`);
   }
   const total = accountCount(m);
   if (total > 256) refuse("malformed", "the message references more than 256 accounts");

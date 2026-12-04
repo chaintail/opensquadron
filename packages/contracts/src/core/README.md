@@ -17,7 +17,7 @@ The core contracts of OpenSquadron: the TypeScript types of PLAN section 4.2 wit
 | `src/core/wording.ts` | `WORDING_KEYS` and `WordingTableSchema` for `packages/decode/src/words/wording.json` |
 | `src/core/hooks.ts` | `DataHooks` and `DATA_HOOKS`: the data-hook names with parameters and result types |
 | `src/core/api.ts` | HTTP bodies not declared in section 4.2: health, JSON-RPC, overview, risk, session, devices, errors |
-| `src/core/txcheck.ts` | `TX_REFUSAL_CODES`, `TxRefusal`, `VerifyOptions`, `TxCheckResult` and the verifier signatures (v1.1) |
+| `src/core/txcheck.ts` | `TX_REFUSAL_CODES`, `TxRefusal`, `SignAction`, `SignIntent`, `VerifyOptions`, `TxCheckResult` and the verifier signatures (v1.1, changed in v1.2) |
 | `src/core/registry.ts` | `CORE_SCHEMAS`: every named schema; the single source for JSON Schema and OpenAPI names |
 | `schema/core/<Name>.json` | One JSON Schema (draft 2020-12) per name, referencing siblings by file name |
 | `schema/core/core.schema.json` | The same schemas bundled under `$defs` |
@@ -75,6 +75,31 @@ Additive only: no existing name, field or fixture changed shape, and every v1 fi
 6. **`U64Schema`** fails on a malformed string instead of throwing from `BigInt` (for example `"1.5"`). Its JSON Schema is unchanged.
 
 Generated files: nine new files in `schema/core/`, additions to `PerpMarket.json`, `core.schema.json` and the `openapi.yaml` components.
+
+## v1.2 changes
+
+Breaking, in `txcheck.ts` only (requested by FIX-TXCHECK after the review `review-txcheck-gemini.md`). A verifier must be told what the person was shown, so a transaction cannot verify as a different action than the one chosen. No other file and no fixture changed; `npm run generate` writes the same files as in v1.1.
+
+1. **Signatures.** Each of the four takes a required `intent: SignIntent` as its third argument; `options` moves to fourth:
+   - `VerifyPrepared`: `(prepared, connectedKey, intent, options?) => TxCheckResult`
+   - `AssertPrepared`: `(prepared, connectedKey, intent, options?) => Checked`
+   - `CheckProposalOnly`: `(prepared, agentKey, intent, options?) => TxCheckResult`
+   - `AssertProposalOnly`: `(prepared, agentKey, intent, options?) => Checked`
+   The v1.1 call shape `(prepared, key, options)` no longer compiles, and at run time it is refused with `declarationMismatch` (the options object is not an intent).
+2. **New names.** `SIGN_ACTIONS` (13 actions: `squadron.create`, `vault.create`, `vault.createAndApprove`, `config.create`, `config.createAndApprove`, `buffer.write`, `approve`, `reject`, `cancel`, `approveAndExecute`, `execute`, `close`, `buffer.close`) and `SignAction`; `SIGN_ACTION_PURPOSES` (the `PreparedTxPurpose` of each action); `AGENT_SIGN_ACTIONS` (`vault.create`, `buffer.write`); `SignIntent` `{ action, multisig, vaultIndex: number | null, transactionIndex: U64 | null, payloadHash }`, where `payloadHash` is the lowercase hex SHA-256 of the payload rendered (the compact vault message, the Borsh `Vec<ConfigAction>`, or the `multisig_create_v2` arguments without the memo; see the comment on `SignIntent`). Every intent field comes from the device's route, its own read or the payload it rendered, never from the `PreparedTx`.
+3. **`VerifyOptions`.** `expect` is removed (its facts are now in the intent). Added, all evidence the device read or built itself: `vaultMessage` (the complete compact message; required by `buffer.write`), `transactionAccount` (the VaultTransaction or ConfigTransaction account; required by votes, executes and `close`), `transactionBuffer` (the TransactionBuffer account; required by a create from a buffer and `buffer.close`), `lookupTables` (table contents by address; required by the agent guard when a vault message loads from tables). `maxPriorityFeeLamports` is unchanged.
+4. **Schemas.** `SignActionSchema` and `SignIntentSchema` are exported but not registered in `CORE_SCHEMAS`, so no JSON Schema is generated for them yet.
+5. **Refusal codes: none added, removed or renamed.** `TX_REFUSAL_CODES` keeps its 34 codes in order (`v1-1.test.ts` pins the count). The new refusals reuse existing codes, whose sentences in `packages/txcheck` were widened to cover them:
+   - `declarationMismatch`: an intent that is malformed or does not match the purpose, the payload hash, the transaction account or the buffer's final hash; a missing transaction account; declared prelude programs that differ from those present.
+   - `squadsInstructionNotAllowed`: an instruction outside the intent's action; a draft proposal. `squadsInstructionOrder`: the action's instructions missing or out of order (for example a `proposal_create` without the create it proposes).
+   - `wrongPda`: a vault index other than the one shown; a buffer of another creator or index.
+   - `wrongAccount`: an account the program writes that is not writable; an account no instruction uses.
+   - `innerMessageMalformed`: a buffer step or create from a buffer without its evidence; an incomplete buffer; a vault message with a repeated key, table or table entry, an empty table, or trailing bytes.
+   - `lookupTableNotAllowed`: an agent vault message that loads from a table the device did not read.
+   - `preludeNotAllowed`: a prelude anywhere but before a vault execute. `instructionNotAllowed`: a prelude program off the verifier's fixed list.
+   - `malformed`: an outer lookup table entry loaded twice. `computeBudgetMismatch`: an invalid declared or encoded compute budget value. `priorityFeeTooHigh` now counts the default limit as Solana does (compute budget instructions included).
+
+Broken by the signature change: `src/core/v1-1.test.ts` (the 2-argument `VerifyPrepared` assignment and call), which this task may not edit; its run-time assertions still pass. No app caller in web, squads or server called the verifier.
 
 ## Fixtures
 

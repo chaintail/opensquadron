@@ -11,6 +11,13 @@ export const SQUADS_PROGRAM_ID: Address = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkv
 export const SYSTEM_PROGRAM_ID: Address = "11111111111111111111111111111111";
 export const COMPUTE_BUDGET_PROGRAM_ID: Address = "ComputeBudget111111111111111111111111111111";
 
+/**
+ * The only programs whose instructions may run before a vault execute, fixed in the verifier and never
+ * taken from a transaction. Percolator core (`packages/venue-percolator/src/pins.ts`): its outer prelude
+ * refreshes portfolios with permissionless instructions. Jupiter returns no prelude; Phoenix has none.
+ */
+export const PRELUDE_PROGRAMS: readonly Address[] = ["EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB"];
+
 /** sha256("global:<name>")[0..8] for every instruction of the Squads v4 program, in hex. */
 export const SQUADS_DISCRIMINATORS = {
   program_config_init: "b8bcc6c3cd7c75d8",
@@ -157,6 +164,29 @@ export const SQUADS_ACCOUNTS: Partial<Record<SquadsInstructionName, readonly str
 /** Instructions whose trailing accounts are passed on (execute) rather than fixed. */
 export const HAS_REMAINING_ACCOUNTS: readonly SquadsInstructionName[] = ["vault_transaction_execute", "config_transaction_execute"];
 
+/**
+ * Accounts the program writes, from the IDL (`mut`). A transaction that passes one of them read-only
+ * fails on chain after the fee is paid. `config_transaction_execute`'s optional `rentPayer` is checked
+ * only when present.
+ */
+export const WRITABLE_ACCOUNTS: Partial<Record<SquadsInstructionName, readonly string[]>> = {
+  multisig_create_v2: ["treasury", "multisig", "creator"],
+  vault_transaction_create: ["multisig", "transaction", "rentPayer"],
+  vault_transaction_create_from_buffer: ["multisig", "transaction", "rentPayer", "transactionBuffer", "bufferCreator"],
+  config_transaction_create: ["multisig", "transaction", "rentPayer"],
+  proposal_create: ["proposal", "rentPayer"],
+  proposal_approve: ["member", "proposal"],
+  proposal_reject: ["member", "proposal"],
+  proposal_cancel_v2: ["member", "proposal"],
+  vault_transaction_execute: ["proposal"],
+  config_transaction_execute: ["multisig", "proposal"],
+  transaction_buffer_create: ["transactionBuffer", "rentPayer"],
+  transaction_buffer_extend: ["transactionBuffer"],
+  transaction_buffer_close: ["transactionBuffer"],
+  vault_transaction_accounts_close: ["proposal", "transaction", "rentCollector"],
+  config_transaction_accounts_close: ["proposal", "transaction", "rentCollector"],
+};
+
 // ---- argument layouts ----
 
 export const MAX_BUFFER_SIZE = 10128;
@@ -168,6 +198,8 @@ export interface MultisigCreateV2Args {
   timeLock: number;
   rentCollector: Address | null;
   memo: string | null;
+  /** The argument bytes without the memo: the payload a `squadron.create` intent hashes. */
+  payload: Uint8Array;
 }
 export interface VaultTransactionCreateArgs {
   vaultIndex: number;
@@ -189,9 +221,31 @@ export interface TransactionBufferCreateArgs {
   finalBufferSize: number;
   buffer: Uint8Array;
 }
+/** A config action with every field the program stores (`state/config_transaction.rs:43-82`). */
+export type ConfigActionArgs =
+  | { kind: 0; op: "AddMember"; newMember: { key: Address; mask: number } }
+  | { kind: 1; op: "RemoveMember"; oldMember: Address }
+  | { kind: 2; op: "ChangeThreshold"; newThreshold: number }
+  | { kind: 3; op: "SetTimeLock"; newTimeLock: number }
+  | {
+      kind: 4;
+      op: "AddSpendingLimit";
+      createKey: Address;
+      vaultIndex: number;
+      mint: Address;
+      amount: bigint;
+      period: number;
+      members: Address[];
+      destinations: Address[];
+    }
+  | { kind: 5; op: "RemoveSpendingLimit"; spendingLimit: Address }
+  | { kind: 6; op: "SetRentCollector"; newRentCollector: Address | null };
+
 export interface ConfigTransactionCreateArgs {
-  actions: { kind: number }[];
+  actions: ConfigActionArgs[];
   memo: string | null;
+  /** The Borsh `Vec<ConfigAction>` bytes: the payload a config intent hashes. */
+  payload: Uint8Array;
 }
 
 export type SquadsArgs =
@@ -211,43 +265,40 @@ function memo(r: Reader): string | null {
   return r.option("memo", () => r.string("memo"));
 }
 
-function configAction(r: Reader, i: number): { kind: number } {
+/** Reads one Borsh `ConfigAction`, keeping every field. */
+export function configAction(r: Reader, i: number): ConfigActionArgs {
   const kind = r.u8(`config action ${i}`);
   switch (kind) {
-    case 0: // AddMember { key, permissions.mask }
-      r.pubkey("new member");
-      if (r.u8("permissions") > 7) r.fail("permission mask above 7");
-      break;
-    case 1: // RemoveMember
-      r.pubkey("old member");
-      break;
-    case 2: // ChangeThreshold
-      r.u16("new threshold");
-      break;
-    case 3: // SetTimeLock
-      r.u32("new time lock");
-      break;
-    case 4: {
-      // AddSpendingLimit
-      r.pubkey("create key");
-      r.u8("vault index");
-      r.pubkey("mint");
-      r.u64("amount");
-      if (r.u8("period") > 3) r.fail("unknown spending limit period");
-      r.vec("members", () => r.pubkey("member"));
-      r.vec("destinations", () => r.pubkey("destination"));
-      break;
+    case 0: {
+      const key = r.pubkey("new member");
+      const mask = r.u8("permissions");
+      if (mask > 7) r.fail("permission mask above 7");
+      return { kind, op: "AddMember", newMember: { key, mask } };
     }
-    case 5: // RemoveSpendingLimit
-      r.pubkey("spending limit");
-      break;
-    case 6: // SetRentCollector
-      r.option("rent collector", () => r.pubkey("rent collector"));
-      break;
+    case 1:
+      return { kind, op: "RemoveMember", oldMember: r.pubkey("old member") };
+    case 2:
+      return { kind, op: "ChangeThreshold", newThreshold: r.u16("new threshold") };
+    case 3:
+      return { kind, op: "SetTimeLock", newTimeLock: r.u32("new time lock") };
+    case 4: {
+      const createKey = r.pubkey("create key");
+      const vaultIndex = r.u8("vault index");
+      const mint = r.pubkey("mint");
+      const amount = r.u64("amount");
+      const period = r.u8("period");
+      if (period > 3) r.fail("unknown spending limit period");
+      const members = r.vec("members", () => r.pubkey("member"));
+      const destinations = r.vec("destinations", () => r.pubkey("destination"));
+      return { kind, op: "AddSpendingLimit", createKey, vaultIndex, mint, amount, period, members, destinations };
+    }
+    case 5:
+      return { kind, op: "RemoveSpendingLimit", spendingLimit: r.pubkey("spending limit") };
+    case 6:
+      return { kind, op: "SetRentCollector", newRentCollector: r.option("rent collector", () => r.pubkey("rent collector")) };
     default:
-      r.fail(`unknown config action ${kind}`);
+      return r.fail(`unknown config action ${kind}`);
   }
-  return { kind };
 }
 
 /** Decodes the arguments of an accepted Squads instruction; every data byte must be consumed. */
@@ -262,7 +313,8 @@ export function decodeSquadsArgs(name: SquadsInstructionName, data: Uint8Array, 
       const members = r.vec("members", () => ({ key: r.pubkey("member"), mask: r.u8("permissions") }));
       const timeLock = r.u32("time lock");
       const rentCollector = r.option("rent collector", () => r.pubkey("rent collector"));
-      out = { name, args: { configAuthority, threshold, members, timeLock, rentCollector, memo: memo(r) } };
+      const payload = data.slice(8, r.pos);
+      out = { name, args: { configAuthority, threshold, members, timeLock, rentCollector, memo: memo(r), payload } };
       break;
     }
     case "vault_transaction_create":
@@ -295,7 +347,8 @@ export function decodeSquadsArgs(name: SquadsInstructionName, data: Uint8Array, 
       break;
     case "config_transaction_create": {
       const actions = r.vec("actions", (i) => configAction(r, i));
-      out = { name, args: { actions, memo: memo(r) } };
+      const payload = data.slice(8, r.pos);
+      out = { name, args: { actions, memo: memo(r), payload } };
       break;
     }
     case "vault_transaction_execute":
@@ -357,6 +410,16 @@ export function decodeVaultMessage(bytes: Uint8Array, instruction: number): Vaul
   if (numSigners > nKeys) r.fail("more signers than keys");
   if (numWritableSigners > numSigners) r.fail("more writable signers than signers");
   if (numWritableNonSigners > nKeys - numSigners) r.fail("more writable non-signers than non-signers");
+  // Stricter than the program, which stores these and then fails or misbuilds the execute.
+  if (new Set(accountKeys).size !== nKeys) r.fail("an account key appears twice");
+  const tables = new Set<Address>();
+  for (const l of addressTableLookups) {
+    if (tables.has(l.accountKey)) r.fail(`lookup table ${l.accountKey} is named twice`);
+    tables.add(l.accountKey);
+    const entries = [...l.writableIndexes, ...l.readonlyIndexes];
+    if (entries.length === 0) r.fail(`lookup table ${l.accountKey} loads no account`);
+    if (new Set(entries).size !== entries.length) r.fail(`lookup table ${l.accountKey} loads one entry twice`);
+  }
   let loaded = 0;
   for (const l of addressTableLookups) loaded += l.writableIndexes.length + l.readonlyIndexes.length;
   const total = nKeys + loaded;
@@ -365,4 +428,39 @@ export function decodeVaultMessage(bytes: Uint8Array, instruction: number): Vaul
     for (const a of ix.accountIndexes) if (a >= total) r.fail(`instruction ${i} account index out of range`);
   });
   return { numSigners, numWritableSigners, numWritableNonSigners, accountKeys, instructions, addressTableLookups };
+}
+
+/** The compact encoding of a vault message: the inverse of `decodeVaultMessage`. */
+export function encodeVaultMessage(m: VaultMessage): Uint8Array {
+  const out: number[] = [];
+  const u8 = (n: number, what: string) => {
+    if (!Number.isInteger(n) || n < 0 || n > 0xff) throw new Error(`${what} does not fit the compact encoding`);
+    out.push(n);
+  };
+  const bytes = (b: Uint8Array) => {
+    for (const x of b) out.push(x);
+  };
+  u8(m.numSigners, "signer count");
+  u8(m.numWritableSigners, "writable signer count");
+  u8(m.numWritableNonSigners, "writable non-signer count");
+  u8(m.accountKeys.length, "account key count");
+  for (const k of m.accountKeys) bytes(addressBytes(k));
+  u8(m.instructions.length, "instruction count");
+  for (const ix of m.instructions) {
+    u8(ix.programIdIndex, "program index");
+    u8(ix.accountIndexes.length, "account count");
+    for (const a of ix.accountIndexes) u8(a, "account index");
+    if (ix.data.length > 0xffff) throw new Error("instruction data does not fit the compact encoding");
+    out.push(ix.data.length & 0xff, ix.data.length >> 8);
+    bytes(ix.data);
+  }
+  u8(m.addressTableLookups.length, "lookup count");
+  for (const l of m.addressTableLookups) {
+    bytes(addressBytes(l.accountKey));
+    u8(l.writableIndexes.length, "writable count");
+    for (const a of l.writableIndexes) u8(a, "writable index");
+    u8(l.readonlyIndexes.length, "readonly count");
+    for (const a of l.readonlyIndexes) u8(a, "readonly index");
+  }
+  return Uint8Array.from(out);
 }
