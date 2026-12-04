@@ -1,0 +1,665 @@
+{
+  "gate": "G-M2",
+  "read_at_utc": "2026-12-04T20:53:15.264Z",
+  "plans": {
+    "demo": {
+      "host": "https://api.coingecko.com/api/v3",
+      "header": "x-cg-demo-api-key",
+      "checks": [
+        {
+          "id": "ping",
+          "path": "/ping",
+          "status": 400,
+          "latency_ms": 311,
+          "error_code": 10010,
+          "error": "If you are using Pro API key, please change your root URL from api.coingecko.com to pro-api.coingecko.com  Please refer here for more details: https://docs.coingecko.com/reference/authentication"
+        },
+        {
+          "id": "key",
+          "path": "/key",
+          "status": 400,
+          "latency_ms": 80,
+          "error_code": 10010,
+          "error": "If you are using Pro API key, please change your root URL from api.coingecko.com to pro-api.coingecko.com  Please refer here for more details: https://docs.coingecko.com/reference/authentication"
+        },
+        {
+          "id": "price-native",
+          "path": "/simple/price",
+          "status": 200,
+          "latency_ms": 20
+        },
+        {
+          "id": "pools-by-token",
+          "path": "/onchain/networks/solana/tokens/{mint}/pools",
+          "status": 400,
+          "latency_ms": 97,
+          "error_code": 10010,
+          "error": "If you are using Pro API key, please change your root URL from api.coingecko.com to pro-api.coingecko.com  Please refer here for more details: https://docs.coingecko.com/reference/authentication"
+        }
+      ],
+      "key_accepted": false,
+      "note": "key_accepted is false when any call answers error 10010 (a Pro key on the demo host). /simple/price may still answer 200 there without checking the key (public cached path, about 20 ms), so a 200 on it alone does not show the key is accepted."
+    },
+    "pro": {
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "header": "x-cg-pro-api-key",
+      "key_path": "/key",
+      "key_status": 200,
+      "reported": {
+        "plan": "Other",
+        "rate_limit_request_per_minute": 500,
+        "monthly_call_credit": 500000,
+        "current_total_monthly_calls": 1,
+        "current_remaining_monthly_calls": 499999
+      },
+      "serves_key": true
+    }
+  },
+  "credits": {
+    "before": 1,
+    "after": 16,
+    "used_by_this_run": 15,
+    "note": "counter delta across the pro-host calls of this run, including the two /key reads"
+  },
+  "endpoints": [
+    {
+      "path": "/simple/price",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": "prices",
+      "samples": [
+        {
+          "id": "price-native",
+          "status": 200,
+          "latency_ms": 104,
+          "query": {
+            "ids": "solana",
+            "vs_currencies": "usd",
+            "include_last_updated_at": "true",
+            "precision": "full"
+          },
+          "shape": {
+            "keys": [
+              "solana"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/simple/token_price/solana",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": "prices",
+      "samples": [
+        {
+          "id": "price-by-mint",
+          "status": 200,
+          "latency_ms": 131,
+          "query": {
+            "contract_addresses": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v,DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+            "vs_currencies": "usd",
+            "include_last_updated_at": "true",
+            "precision": "full"
+          },
+          "shape": {
+            "keys": [
+              "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+              "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/coins/solana/market_chart",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": "history",
+      "samples": [
+        {
+          "id": "chart-native",
+          "status": 200,
+          "latency_ms": 192,
+          "query": {
+            "vs_currency": "usd",
+            "days": "1",
+            "precision": "full"
+          },
+          "shape": {
+            "keys": [
+              "prices",
+              "market_caps",
+              "total_volumes"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/coins/solana/contract/{mint}/market_chart",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": "history",
+      "samples": [
+        {
+          "id": "chart-by-mint",
+          "status": 200,
+          "latency_ms": 103,
+          "query": {
+            "vs_currency": "usd",
+            "days": "1",
+            "precision": "full"
+          },
+          "shape": {
+            "keys": [
+              "prices",
+              "market_caps",
+              "total_volumes"
+            ]
+          }
+        },
+        {
+          "id": "chart-by-mint-year",
+          "status": 200,
+          "latency_ms": 102,
+          "query": {
+            "vs_currency": "usd",
+            "days": "365",
+            "precision": "full"
+          },
+          "shape": {
+            "keys": [
+              "prices",
+              "market_caps",
+              "total_volumes"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/onchain/networks/solana/tokens/{mint}/pools",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": "pools",
+      "samples": [
+        {
+          "id": "pools-by-token",
+          "status": 200,
+          "latency_ms": 287,
+          "query": {
+            "page": "1"
+          },
+          "shape": {
+            "keys": [
+              "data"
+            ],
+            "attributes": [
+              "base_token_price_usd",
+              "base_token_price_native_currency",
+              "quote_token_price_usd",
+              "quote_token_price_native_currency",
+              "base_token_price_quote_token",
+              "quote_token_price_base_token",
+              "address",
+              "name",
+              "pool_created_at",
+              "token_price_usd",
+              "fdv_usd",
+              "market_cap_usd",
+              "price_change_percentage",
+              "transactions",
+              "volume_usd",
+              "reserve_in_usd"
+            ],
+            "rows": 20
+          }
+        },
+        {
+          "id": "pools-by-token-longtail",
+          "status": 200,
+          "latency_ms": 260,
+          "query": {
+            "page": "1"
+          },
+          "shape": {
+            "keys": [
+              "data"
+            ],
+            "attributes": [
+              "base_token_price_usd",
+              "base_token_price_native_currency",
+              "quote_token_price_usd",
+              "quote_token_price_native_currency",
+              "base_token_price_quote_token",
+              "quote_token_price_base_token",
+              "address",
+              "name",
+              "pool_created_at",
+              "token_price_usd",
+              "fdv_usd",
+              "market_cap_usd",
+              "price_change_percentage",
+              "transactions",
+              "volume_usd",
+              "reserve_in_usd"
+            ],
+            "rows": 20
+          }
+        }
+      ]
+    },
+    {
+      "path": "/onchain/networks/solana/pools/{pool}",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": null,
+      "samples": [
+        {
+          "id": "pool-detail",
+          "status": 200,
+          "latency_ms": 129,
+          "query": {},
+          "pool_address": "EmcrVz9WW3pWc6Zty1QMQ76RCjHnSdNpj54Muv6NMvNp",
+          "shape": {
+            "keys": [
+              "data"
+            ],
+            "attributes": [
+              "base_token_price_usd",
+              "base_token_price_native_currency",
+              "quote_token_price_usd",
+              "quote_token_price_native_currency",
+              "base_token_price_quote_token",
+              "quote_token_price_base_token",
+              "address",
+              "name",
+              "pool_name",
+              "pool_fee_percentage",
+              "pool_created_at",
+              "fdv_usd",
+              "market_cap_usd",
+              "price_change_percentage",
+              "transactions",
+              "volume_usd",
+              "reserve_in_usd",
+              "locked_liquidity_percentage"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/onchain/networks/solana/pools/{pool}/trades",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": null,
+      "samples": [
+        {
+          "id": "pool-trades",
+          "status": 200,
+          "latency_ms": 1626,
+          "query": {},
+          "pool_address": "EmcrVz9WW3pWc6Zty1QMQ76RCjHnSdNpj54Muv6NMvNp",
+          "shape": {
+            "keys": [
+              "data",
+              "meta"
+            ],
+            "attributes": [
+              "block_number",
+              "block_timestamp",
+              "tx_hash",
+              "tx_from_address",
+              "kind",
+              "from_token_address",
+              "to_token_address",
+              "from_token_amount",
+              "to_token_amount",
+              "price_from_in_usd",
+              "price_to_in_usd",
+              "price_from_in_currency_token",
+              "price_to_in_currency_token",
+              "volume_in_usd",
+              "is_anomalous"
+            ],
+            "rows": 134
+          }
+        }
+      ]
+    },
+    {
+      "path": "/onchain/networks/solana/pools/{pool}/ohlcv/day",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": null,
+      "samples": [
+        {
+          "id": "pool-ohlcv-day",
+          "status": 200,
+          "latency_ms": 291,
+          "query": {
+            "limit": "7"
+          },
+          "pool_address": "EmcrVz9WW3pWc6Zty1QMQ76RCjHnSdNpj54Muv6NMvNp",
+          "shape": {
+            "keys": [
+              "data",
+              "meta"
+            ],
+            "attributes": [
+              "ohlcv_list"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/onchain/networks/solana/tokens/{mint}",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": null,
+      "samples": [
+        {
+          "id": "onchain-token",
+          "status": 200,
+          "latency_ms": 135,
+          "query": {},
+          "shape": {
+            "keys": [
+              "data"
+            ],
+            "attributes": [
+              "address",
+              "name",
+              "symbol",
+              "decimals",
+              "image_url",
+              "coingecko_coin_id",
+              "total_supply",
+              "normalized_total_supply",
+              "price_usd",
+              "fdv_usd",
+              "total_reserve_in_usd",
+              "volume_usd",
+              "market_cap_usd"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/onchain/networks/solana/tokens/{mint}/info",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": null,
+      "samples": [
+        {
+          "id": "onchain-token-info",
+          "status": 200,
+          "latency_ms": 178,
+          "query": {},
+          "shape": {
+            "keys": [
+              "data"
+            ],
+            "attributes": [
+              "address",
+              "name",
+              "symbol",
+              "decimals",
+              "image_url",
+              "image",
+              "banner_image_url",
+              "coingecko_coin_id",
+              "websites",
+              "discord_url",
+              "farcaster_url",
+              "zora_url",
+              "telegram_handle",
+              "twitter_handle",
+              "description",
+              "gt_score",
+              "gt_score_details",
+              "gt_verified",
+              "categories",
+              "gt_category_ids",
+              "holders",
+              "mint_authority",
+              "freeze_authority",
+              "is_honeypot",
+              "is_nsfw",
+              "developer_address",
+              "developer_holding_percentage"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/onchain/simple/networks/solana/token_price/{mints}",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": null,
+      "samples": [
+        {
+          "id": "onchain-token-price",
+          "status": 200,
+          "latency_ms": 151,
+          "query": {},
+          "shape": {
+            "keys": [
+              "data"
+            ],
+            "attributes": [
+              "token_prices"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/coins/solana/contract/{mint}",
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "plan": "pro",
+      "status": 200,
+      "adapter": "tokenInfo",
+      "samples": [
+        {
+          "id": "coin-by-mint",
+          "status": 200,
+          "latency_ms": 227,
+          "query": {},
+          "shape": {
+            "keys": [
+              "id",
+              "symbol",
+              "name",
+              "web_slug",
+              "asset_platform_id",
+              "platforms",
+              "detail_platforms",
+              "block_time_in_minutes",
+              "hashing_algorithm",
+              "categories",
+              "preview_listing",
+              "public_notice"
+            ]
+          }
+        },
+        {
+          "id": "coin-by-mint-longtail",
+          "status": 200,
+          "latency_ms": 269,
+          "query": {},
+          "shape": {
+            "keys": [
+              "id",
+              "symbol",
+              "name",
+              "web_slug",
+              "asset_platform_id",
+              "platforms",
+              "detail_platforms",
+              "block_time_in_minutes",
+              "hashing_algorithm",
+              "categories",
+              "preview_listing",
+              "public_notice"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "requests": {
+    "total": 22,
+    "calls": [
+      {
+        "plan": "demo",
+        "path": "/simple/price",
+        "status": 200,
+        "latency_ms": 422
+      },
+      {
+        "plan": "pro",
+        "path": "/key",
+        "status": 200,
+        "latency_ms": 378
+      },
+      {
+        "plan": "pro",
+        "path": "/simple/price",
+        "status": 200,
+        "latency_ms": 104
+      },
+      {
+        "plan": "pro",
+        "path": "/simple/token_price/solana",
+        "status": 200,
+        "latency_ms": 131
+      },
+      {
+        "plan": "pro",
+        "path": "/coins/solana/market_chart",
+        "status": 200,
+        "latency_ms": 192
+      },
+      {
+        "plan": "pro",
+        "path": "/coins/solana/contract/{addr}/market_chart",
+        "status": 200,
+        "latency_ms": 103
+      },
+      {
+        "plan": "pro",
+        "path": "/coins/solana/contract/{addr}/market_chart",
+        "status": 200,
+        "latency_ms": 102
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/networks/solana/tokens/{addr}/pools",
+        "status": 200,
+        "latency_ms": 287
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/networks/solana/tokens/{addr}/pools",
+        "status": 200,
+        "latency_ms": 260
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/networks/solana/pools/{addr}",
+        "status": 200,
+        "latency_ms": 129
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/networks/solana/pools/{addr}/trades",
+        "status": 200,
+        "latency_ms": 1626
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/networks/solana/pools/{addr}/ohlcv/day",
+        "status": 200,
+        "latency_ms": 291
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/networks/solana/tokens/{addr}",
+        "status": 200,
+        "latency_ms": 135
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/networks/solana/tokens/{addr}/info",
+        "status": 200,
+        "latency_ms": 178
+      },
+      {
+        "plan": "pro",
+        "path": "/onchain/simple/networks/solana/token_price/{addr},DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        "status": 200,
+        "latency_ms": 151
+      },
+      {
+        "plan": "pro",
+        "path": "/coins/solana/contract/{addr}",
+        "status": 200,
+        "latency_ms": 227
+      },
+      {
+        "plan": "pro",
+        "path": "/coins/solana/contract/{addr}",
+        "status": 200,
+        "latency_ms": 269
+      },
+      {
+        "plan": "pro",
+        "path": "/key",
+        "status": 200,
+        "latency_ms": 206
+      },
+      {
+        "plan": "demo",
+        "path": "/ping",
+        "status": 400,
+        "latency_ms": 311
+      },
+      {
+        "plan": "demo",
+        "path": "/key",
+        "status": 400,
+        "latency_ms": 80
+      },
+      {
+        "plan": "demo",
+        "path": "/simple/price",
+        "status": 200,
+        "latency_ms": 20
+      },
+      {
+        "plan": "demo",
+        "path": "/onchain/networks/solana/tokens/{addr}/pools",
+        "status": 400,
+        "latency_ms": 97
+      }
+    ]
+  },
+  "demo_remeasured_at_utc": "2026-12-04T20:54:09.623Z"
+}
