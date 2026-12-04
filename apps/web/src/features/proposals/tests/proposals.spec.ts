@@ -1,0 +1,254 @@
+/**
+ * S09 and S10 on the eight fixture proposals, at 390 and 1280 px (one project each), with the
+ * numeric targets of the screen specs and the panel-by-folder acceptance.
+ */
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { KEYS, PINNED_NOW, WALLET_NAME, detailPath, injectWallet, injectWatch, listPath, urlFor } from "./support.ts";
+import type { Scenario } from "./support.ts";
+
+type Who = keyof typeof KEYS | "watch";
+
+async function open(page: Page, at: string, opts: { scenario?: Scenario; who?: Who } = {}): Promise<void> {
+  await page.clock.setFixedTime(PINNED_NOW);
+  if (opts.who === "watch") await page.addInitScript(injectWatch, KEYS.director);
+  else await page.addInitScript(injectWallet, { key: KEYS[opts.who ?? "controller"], name: WALLET_NAME });
+  await page.goto(urlFor(opts.scenario ?? "default", at));
+}
+
+const isDesk = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+const height = (page: Page) => page.viewportSize()?.height ?? 1;
+
+async function top(page: Page, testId: string): Promise<number> {
+  const box = await page.getByTestId(testId).first().boundingBox();
+  if (!box) throw new Error(`${testId} has no box`);
+  return box.y;
+}
+
+/** Where each fixture proposal belongs for the Controller key, and what its dock offers. */
+const EXPECTED: Record<string, { tabs: ("needs" | "active" | "history")[]; dock: string | null; status: string | null }> = {
+  "1": { tabs: ["history"], dock: null, status: "Executed" },
+  "2": { tabs: ["history"], dock: "rejected", status: "Cancelled" },
+  "3": { tabs: ["history"], dock: "rejected", status: "Rejected" },
+  "4": { tabs: ["history"], dock: "settlement", status: "Executed" },
+  "5": { tabs: ["active"], dock: "locked", status: "Approved" },
+  "6": { tabs: ["needs", "active"], dock: "vote", status: "Voting" },
+  "7": { tabs: ["needs", "active"], dock: "vote", status: "Voting" },
+  "8": { tabs: [], dock: null, status: null },
+};
+
+test.describe("S09 proposals", () => {
+  test("every fixture proposal sits in its tabs, newest first", async ({ page }) => {
+    await open(page, listPath());
+    await expect(page.getByTestId("s09-row-7")).toBeVisible();
+    for (const tab of ["needs", "active", "history"] as const) {
+      await page.getByTestId(`s09-tab-${tab}`).click();
+      const want = Object.entries(EXPECTED).filter(([, e]) => e.tabs.includes(tab)).map(([i]) => i);
+      const rows = page.locator('[data-testid^="s09-row-"][data-state]');
+      await expect(rows).toHaveCount(want.length);
+      const got = await rows.evaluateAll((els) => els.map((e) => (e.getAttribute("data-testid") ?? "").replace("s09-row-", "")));
+      expect([...got].sort()).toEqual([...want].sort());
+      await expect(page.getByTestId(`s09-tab-${tab}`)).toContainText(String(want.length));
+    }
+  });
+
+  test("strip edges, chips and counts follow the proposal account", async ({ page }) => {
+    await open(page, listPath("active"));
+    await expect(page.getByTestId("s09-row-7")).toHaveAttribute("data-state", "flagged");
+    await expect(page.getByTestId("s09-row-6")).toHaveAttribute("data-state", "you");
+    await expect(page.getByTestId("s09-row-5")).toHaveAttribute("data-state", "waiting");
+    await expect(page.getByTestId("s09-row-7-warning")).toBeVisible();
+    await expect(page.getByTestId("s09-row-6-agent")).toHaveText("Agent");
+    await expect(page.getByTestId("s09-row-6-approvals")).toHaveAttribute("aria-label", /1 of 2/);
+    await expect(page.getByTestId("s09-row-5-countdown")).toHaveText(/Unlocks in\s5:56/);
+    await page.getByTestId("s09-tab-history").click();
+    await expect(page.getByTestId("s09-row-4")).toHaveAttribute("data-state", "executed");
+    await expect(page.getByTestId("s09-row-3")).toHaveAttribute("data-state", "rejected");
+    await expect(page.getByTestId("s09-row-2")).toHaveAttribute("data-state", "rejected");
+  });
+
+  test("numeric targets", async ({ page }) => {
+    await open(page, listPath());
+    await expect(page.getByTestId("s09-row-6")).toBeVisible();
+    const h = height(page);
+    const desk = isDesk(page);
+    expect((await top(page, "s09-tab-needs")) / h).toBeLessThanOrEqual((desk ? 0.24 : 0.18) + 0.01);
+    expect((await top(page, "s09-row-7")) / h).toBeLessThanOrEqual((desk ? 0.32 : 0.24) + 0.01);
+    const a = (await page.getByTestId("s09-row-7").boundingBox())!;
+    const b = (await page.getByTestId("s09-row-6").boundingBox())!;
+    expect(a.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(b.y - (a.y + a.height))).toBe(8);
+    if (desk) {
+      expect(a.width).toBeGreaterThanOrEqual(358);
+      expect(a.width).toBeLessThanOrEqual(442);
+      const detail = (await page.getByTestId("s10").boundingBox())!;
+      expect(detail.width).toBeLessThanOrEqual(522);
+      expect(detail.x - (a.x + a.width)).toBeGreaterThanOrEqual(30);
+      await expect(page.getByTestId("s10-title")).toContainText("Hand an account");
+    } else {
+      expect(Math.abs(a.width - (390 - 32))).toBeLessThanOrEqual(2);
+      await expect(page.getByTestId("s10")).toHaveCount(0);
+    }
+  });
+
+  test("320 px reflow has no sideways scroll", async ({ page }) => {
+    test.skip(isDesk(page), "phone width only");
+    await page.setViewportSize({ width: 320, height: 700 });
+    await open(page, listPath());
+    await expect(page.getByTestId("s09-row-6")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.goto(urlFor("default", detailPath("6")));
+    await expect(page.getByTestId("s10-dock")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test("watch-only hides Needs you and every you edge", async ({ page }) => {
+    await open(page, listPath(), { who: "watch" });
+    await expect(page.getByTestId("s09-row-6")).toBeVisible();
+    await expect(page.getByTestId("s09-tab-needs")).toHaveCount(0);
+    await expect(page.getByRole("tab").first()).toHaveText(/Active/);
+    await expect(page.locator('[data-state="you"]')).toHaveCount(0);
+  });
+
+  test("empty, loading, error and kept strips", async ({ page }) => {
+    await open(page, listPath(), { scenario: "needsEmpty" });
+    await expect(page.getByTestId("s09-empty")).toContainText("Nothing needs you");
+    await page.getByRole("button", { name: "Active proposals" }).click();
+    await expect(page.getByTestId("s09-tab-active")).toHaveAttribute("aria-selected", "true");
+
+    await page.goto(urlFor("loading", listPath()));
+    await expect(page.locator(".pp-skel .os-strip")).toHaveCount(3);
+
+    await page.goto(urlFor("error", listPath()));
+    await expect(page.getByTestId("s09-error")).toContainText("Could not read proposals from either endpoint.", { timeout: 15_000 });
+    await expect(page.getByTestId("s09-error").getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  test("stale strip and filters", async ({ page }) => {
+    await open(page, listPath("active"), { scenario: "staleStrip" });
+    await expect(page.getByTestId("s09-row-6-stale")).toBeVisible();
+    await page.getByTestId("s09-filter-kind").selectOption("Swap");
+    await expect(page.locator('[data-testid^="s09-row-"][data-state]')).toHaveCount(1);
+    await expect(page.getByTestId("s09-row-5")).toBeVisible();
+  });
+});
+
+test.describe("S10 proposal detail", () => {
+  for (const [index, want] of Object.entries(EXPECTED)) {
+    test(`proposal ${index}`, async ({ page }) => {
+      await open(page, detailPath(index));
+      const s10 = page.getByTestId("s10");
+      await expect(s10).toHaveAttribute("data-status", /\w+/);
+      await expect(page.getByTestId("s10-title")).toHaveText(/[A-Za-z]{3,}/);
+      await expect(page.getByTestId("s10-sim-tag")).toBeVisible();
+      await expect(page.getByTestId("s10-approvals")).toBeVisible();
+      await expect(page.getByTestId("s10-endpoints")).toContainText("Accounts match");
+      await expect(page.getByTestId("s10-endpoints").locator(".pd-ep")).toHaveCount(2);
+      if (want.status) await expect(page.getByTestId("s10-status")).toHaveText(new RegExp(want.status, "i"));
+      if (want.dock) await expect(page.getByTestId("s10-dock")).toHaveAttribute("data-dock", want.dock);
+      else await expect(page.getByTestId("s10-dock")).toHaveCount(0);
+      const perp = ["4", "6", "8"].includes(index);
+      await expect(page.getByTestId("s10-panel-venue")).toHaveCount(perp ? 1 : 0);
+      if (index === "6") {
+        await expect(page.getByTestId("s10-exposure-before")).toHaveAttribute("data-value", "3.43");
+        await expect(page.getByTestId("s10-exposure-after")).toHaveAttribute("data-value", "5.18");
+      }
+      const dock = page.getByTestId("s10-dock");
+      if (await dock.count()) {
+        const filled = dock.locator(".os-btn--primary, .os-btn--danger, .os-btn--pass");
+        expect(await filled.count()).toBeLessThanOrEqual(1);
+        for (const b of await dock.locator(".os-btn").all()) expect(Math.round((await b.boundingBox())!.height)).toBe(52);
+      }
+    });
+  }
+
+  test("numeric targets", async ({ page }) => {
+    await open(page, detailPath("6"));
+    await expect(page.getByTestId("s10-dock")).toBeVisible();
+    const h = height(page);
+    const desk = isDesk(page);
+    expect((await top(page, "s10-title")) / h).toBeLessThanOrEqual((desk ? 0.38 : 0.16) + 0.01);
+    expect((await top(page, "s10-sim-tag")) / h).toBeLessThanOrEqual((desk ? 0.62 : 0.48) + 0.01);
+    const reject = (await page.getByTestId("s10-reject").boundingBox())!;
+    const approve = (await page.getByTestId("s10-approve").boundingBox())!;
+    expect(Math.round(approve.x - (reject.x + reject.width))).toBe(8);
+    expect(approve.y + approve.height).toBeLessThanOrEqual(h);
+    await expect(page.getByTestId("s10-dock")).toContainText(`Signs with ${WALLET_NAME}, key 4KDr…4HHf`);
+  });
+
+  test("a flag keeps approve locked until acknowledged", async ({ page }) => {
+    await open(page, detailPath("7"));
+    await expect(page.getByTestId("s10-flags")).toBeVisible();
+    await expect(page.getByTestId("s10-flag-VAULT_TAKEOVER")).toBeVisible();
+    await expect(page.getByTestId("s10-sim-tag")).toHaveAttribute("data-verdict", "stop");
+    const approve = page.getByTestId("s10-approve");
+    await expect(approve).toHaveText("Approve anyway");
+    await expect(approve).toBeDisabled();
+    await page.getByTestId("s10-ack").check();
+    await expect(approve).toBeEnabled();
+    const flags = (await page.getByTestId("s10-flags").boundingBox())!;
+    const dock = (await page.getByTestId("s10-dock").boundingBox())!;
+    expect(flags.y).toBeLessThan(dock.y);
+  });
+
+  test("raw view shows the unknown program's accounts and data", async ({ page }) => {
+    await open(page, detailPath("7"));
+    await page.getByTestId("s10-raw-toggle").getByRole("button", { name: "Raw" }).click();
+    const raw = page.getByTestId("s10-raw");
+    await expect(raw).toContainText("e445a52e51cb9a1d40420f0000000000");
+    await expect(raw).toContainText("writable");
+  });
+
+  test("dock states", async ({ page }) => {
+    const cases: [Scenario, string, Who, string, string][] = [
+      ["mismatch", "6", "controller", "mismatch", "Endpoints disagree. Nothing to sign."],
+      ["default", "6", "treasurer", "waiting", "You approved. Waiting on 1 more."],
+      ["default", "5", "controller", "locked", "Unlocks in"],
+      ["ready", "5", "controller", "ready", "Execute check passed"],
+      ["execFailed", "5", "controller", "execFailed", "Execute check failed. Nothing to sign."],
+      ["repropose", "5", "controller", "repropose", "Propose again"],
+      ["keeperWait", "4", "controller", "settlement", "Waiting for keeper"],
+      ["default", "4", "controller", "settlement", "Filled"],
+      ["default", "3", "controller", "rejected", "Rejected. Nothing moved."],
+      ["approveExecute", "6", "controller", "vote", "Approve and execute"],
+      ["default", "6", "watch", "watch", "Connect a wallet to vote"],
+    ];
+    for (const [scenario, index, who, dock, words] of cases) {
+      const p = await page.context().newPage();
+      await open(p, detailPath(index), { scenario, who });
+      await expect(p.getByTestId("s10-dock"), `${scenario} #${index}`).toHaveAttribute("data-dock", dock);
+      await expect(p.getByTestId("s10-dock")).toContainText(words);
+      if (dock === "mismatch" || dock === "execFailed") await expect(p.getByTestId("s10-approve")).toHaveCount(0);
+      await p.close();
+    }
+  });
+
+  test("loading keeps the final layout", async ({ page }) => {
+    await open(page, detailPath("6"), { scenario: "loading" });
+    await expect(page.getByTestId("s10-loading")).toBeVisible();
+  });
+});
+
+test.describe("panel host", () => {
+  const PANEL = fileURLToPath(new URL("../../../panels/why/panel.tsx", import.meta.url));
+  const FOLDER = fileURLToPath(new URL("../../../panels/why/", import.meta.url));
+
+  test("a panel folder dropped into src/panels renders in S10", async ({ page }, info) => {
+    test.skip(info.project.name !== "1280", "writes a file; one project is enough");
+    test.skip(existsSync(FOLDER), "the why panel exists; its own spec covers it");
+    mkdirSync(FOLDER);
+    try {
+      writeFileSync(PANEL, 'export default function Panel({ proposal }: { proposal: { index: string } }) {\n  return <p data-testid="dropped-panel">Panel for {proposal.index}</p>;\n}\n');
+      await open(page, detailPath("6"));
+      await expect(page.locator('[data-panel="why"]')).toContainText("Panel for 6", { timeout: 20_000 });
+      const venue = (await page.locator('[data-panel="venue"]').boundingBox())!;
+      const why = (await page.locator('[data-panel="why"]').boundingBox())!;
+      expect(why.y).toBeGreaterThan(venue.y);
+    } finally {
+      rmSync(PANEL, { force: true });
+      rmSync(FOLDER, { recursive: true, force: true });
+    }
+  });
+});

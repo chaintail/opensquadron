@@ -1,0 +1,151 @@
+/**
+ * The S10 dock: the one verb this signer has on this proposal, or the reason there is none.
+ * Verbs hand off to the sign sheet (S11), which holds to confirm and talks to the wallet; the dock
+ * itself never signs. Endpoint mismatch and a failed execute check cannot be acknowledged.
+ */
+import { useState } from "react";
+import type { CSSProperties } from "react";
+import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import { Button, CountdownChip, Glyph, KeyText, NothingToSign, SettlementChip, Tag, shortKey } from "@opensquadron/ui-web";
+import { navigate } from "../../app/index.ts";
+import { useSettlement } from "../../data/api/index.ts";
+import { useTabbarLift } from "./hooks.ts";
+import { dockState, isKeeper, signHref } from "./model.ts";
+import type { SignAction, Viewer } from "./model.ts";
+import { W } from "./words.ts";
+
+/** Opens the shell's identity dialog, the one place a wallet connects. */
+function openIdentity(): void {
+  document.querySelector<HTMLButtonElement>('[data-testid="identity-button"]')?.click();
+}
+
+function Settlement({ p }: { p: ProposalView }) {
+  const s = useSettlement({ multisig: p.multisig, index: p.index }, { enabled: isKeeper(p) });
+  if (!s.data) return null;
+  const sig = s.data.state === "filled" ? s.data.fillSig : s.data.state === "refunded" ? s.data.refundSig : s.data.state === "pending" || s.data.state === "refundPending" ? s.data.request : undefined;
+  return (
+    <div className="pd-settle" data-testid="s10-settlement">
+      <SettlementChip settlement={s.data} />
+      {sig ? <KeyText value={sig} /> : null}
+    </div>
+  );
+}
+
+export function Dock({ p, snapshot, viewer, walletName, now }: { p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; walletName: string | null; now: UnixMs }) {
+  const [ack, setAck] = useState(false);
+  const lift = useTabbarLift();
+  const state = dockState(p, snapshot, viewer, now);
+  if (state.kind === "none") return null;
+  const go = (action: SignAction) => navigate(signHref(p.multisig, p.index, action));
+  const keyLine = walletName && viewer.key ? <p className="pd-key os-t-mono-small">{W.signsWith(walletName, shortKey(viewer.key))}</p> : null;
+  const style = { "--pd-dock-lift": `${lift}px` } as CSSProperties;
+
+  let body;
+  let signs = false;
+  switch (state.kind) {
+    case "vote":
+      signs = true;
+      body = (
+        <>
+          {state.flagged ? (
+            <label className="os-ack">
+              <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="s10-ack" />
+              <span>{W.ack}</span>
+            </label>
+          ) : null}
+          <div className="os-row">
+            <Button tone="secondary" testId="s10-reject" onClick={() => go("reject")}>{W.reject}</Button>
+            {state.flagged ? (
+              <Button tone="danger" glyph="dart" disabled={!ack} testId="s10-approve" onClick={() => go("approve-anyway")}>{W.approveAnyway}</Button>
+            ) : state.approveExecute ? (
+              <Button tone="primary" glyph="dart" testId="s10-approve" onClick={() => go("approve-execute")}>{W.approveAndExecute}</Button>
+            ) : (
+              <Button tone="primary" glyph="dart" testId="s10-approve" onClick={() => go("approve")}>{W.approve}</Button>
+            )}
+          </div>
+        </>
+      );
+      break;
+    case "mismatch":
+      body = <NothingToSign reason="endpoints" testId="s10-nothing" />;
+      break;
+    case "execFailed":
+      body = (
+        <>
+          <NothingToSign reason="executeCheck" testId="s10-nothing" />
+          {state.reason ? <p className="pd-reason os-t-mono-small">{state.reason}</p> : null}
+        </>
+      );
+      break;
+    case "waiting":
+      body = (
+        <div className="os-block os-block--plain" role="status" data-testid="s10-waiting">
+          <Glyph name="clock" />
+          <span>{W.youApproved(state.more)}</span>
+        </div>
+      );
+      break;
+    case "locked":
+      signs = state.canCancel;
+      body = (
+        <div className="os-row">
+          {state.canCancel ? <Button tone="secondary" testId="s10-cancel" onClick={() => go("cancel")}>{W.cancel}</Button> : null}
+          <div className="os-block os-block--plain" role="status">
+            <CountdownChip executableAt={state.executableAt} />
+          </div>
+        </div>
+      );
+      break;
+    case "ready":
+      signs = true;
+      body = (
+        <>
+          {state.canExecute ? (
+            <div className="pd-dock__tag">
+              <Tag id="executeCheckPassed" />
+            </div>
+          ) : null}
+          <div className="os-row">
+            {state.canCancel ? <Button tone="secondary" testId="s10-cancel" onClick={() => go("cancel")}>{W.cancel}</Button> : null}
+            <Button tone="pass" glyph="play" disabled={!state.canExecute} testId="s10-execute" onClick={() => go("execute")}>{W.execute}</Button>
+          </div>
+        </>
+      );
+      break;
+    case "repropose":
+      signs = true;
+      body = (
+        <div className="os-row">
+          <Button tone="primary" testId="s10-repropose" onClick={() => go("repropose")}>{W.proposeAgain}</Button>
+        </div>
+      );
+      break;
+    case "settlement":
+      body = <Settlement p={p} />;
+      break;
+    case "rejected":
+      body = (
+        <div className="os-block os-block--plain" role="status" data-testid="s10-finished">
+          <Glyph name="dash" />
+          <span>{W.rejectedNothingMoved}</span>
+        </div>
+      );
+      break;
+    case "watch":
+      body = (
+        <div className="os-row">
+          <div className="os-block os-block--plain" role="status" data-testid="s10-watch">
+            <span>{W.connectToVote}</span>
+          </div>
+          <Button tone="primary" className="pd-fit" testId="s10-connect" onClick={openIdentity}>{W.connect}</Button>
+        </div>
+      );
+      break;
+  }
+  return (
+    <div className="pd-dock" style={style} data-testid="s10-dock" data-dock={state.kind}>
+      {body}
+      {signs ? keyLine : null}
+    </div>
+  );
+}

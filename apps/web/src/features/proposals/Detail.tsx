@@ -1,0 +1,375 @@
+/**
+ * S10 proposal detail: a flight strip unfolded. Header, preflight verdict, flags, what changes,
+ * the detail panels found by folder, the instructions, the signers, where it was read, the dock.
+ */
+import { useMemo, useState } from "react";
+import type { DecodedAction, Ix, ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import { DETAIL_PANEL_ORDER } from "@opensquadron/contracts";
+import { describe, decompileStoredMessage } from "@opensquadron/decode";
+import { CountdownChip, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
+import { DetailPanels, explorerUrl, navigate, useSettings } from "../../app/index.ts";
+import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
+import { Dock } from "./Dock.tsx";
+import { useNow } from "./hooks.ts";
+import {
+  amountLine, approvalRows, changeRows, createdAt, evidenceLabel, formationInput, initials, kindWord, memberOf, needsYou,
+  perpActions, proposalsHref, simView, statusView, timeLockLine,
+} from "./model.ts";
+import type { Tab, Viewer } from "./model.ts";
+import { keepNames, proposalTitle } from "./Strip.tsx";
+import { FLAG_TITLES, W } from "./words.ts";
+
+const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Raw instructions from the stored message when the read carries it. */
+function rawInstructions(p: ProposalView): Ix[] | null {
+  if (!p.innerMessageB64) return null;
+  try {
+    return decompileStoredMessage(base64ToBytes(p.innerMessageB64));
+  } catch {
+    return null;
+  }
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; now: UnixMs; needs: boolean; mark: string | undefined }) {
+  const creator = memberOf(snapshot, p.creator);
+  const isAgent = creator?.kind === "agent";
+  const isYou = viewer.key !== null && viewer.key === p.creator;
+  const name = isYou ? W.you : (creator?.label ?? shortKey(p.creator));
+  const status = statusView(p, needs);
+  const amount = amountLine(p, mark);
+  const perms = creator ? ([creator.initiate && W.permPropose, creator.vote && W.permVote, creator.execute && W.permExecute].filter(Boolean) as string[]) : [];
+  return (
+    <header>
+      <div className="pd-meta">
+        <span className="pd-idx"><ToneTag tone="ink" glyph={null}>#{p.index}</ToneTag></span>
+        <span className="os-t-placard">{kindWord(p)}</span>
+        {p.vaultIndex === undefined ? null : <span className="os-t-placard">{W.vault(p.vaultIndex)}</span>}
+        <time className="os-t-mono-small">{createdAt(p, now)}</time>
+      </div>
+      <h1 className="os-t-title" data-testid="s10-title">{proposalTitle(p)}</h1>
+      {amount ? <p className="pd-amount os-t-body" data-testid="s10-amount">{keepNames(amount)}</p> : null}
+      <div className="pd-who">
+        <span className="pd-by os-t-caption" data-testid="s10-proposer">
+          <span className={`pd-avatar os-t-mono-small${isAgent ? " pd-avatar--agent" : isYou ? " pd-avatar--you" : ""}`} aria-hidden="true">
+            {isAgent ? <Glyph name="dartOpen" /> : initials(creator?.label ?? p.creator)}
+          </span>
+          <span>
+            {W.proposedBy} <b className="os-t-label">{name}</b>
+          </span>
+        </span>
+        <span className="os-tags">
+          {isAgent ? <Tag id="agent" /> : null}
+          {perms.map((w) => (
+            <ToneTag key={w} tone={isAgent ? "machine" : "ink"} glyph={null}>{w}</ToneTag>
+          ))}
+        </span>
+      </div>
+      {status ? (
+        <div className="pd-tagrow">
+          <ToneTag tone={status.tone} glyph={null} testId="s10-status">{status.word}</ToneTag>
+          {p.status === "approved" && !p.stale ? <CountdownChip executableAt={p.executableAt ?? 0} testId="s10-countdown" /> : null}
+        </div>
+      ) : null}
+    </header>
+  );
+}
+
+function VerdictBar({ p }: { p: ProposalView }) {
+  const sim = simView(p);
+  const glyph = sim.verdict === "pass" ? "check" : sim.verdict === "stop" ? "x" : "bang";
+  return (
+    <>
+      <div className={`pd-verdict pd-verdict--${sim.verdict}`} data-testid="s10-sim-tag" data-verdict={sim.verdict}>
+        <Glyph name={glyph} />
+        <p>
+          <b className="os-t-label">{sim.title}</b>
+          <span className="os-t-caption">{sim.lines.join(" ")}</span>
+        </p>
+      </div>
+      <div className="pd-tagrow">
+        {sim.tags.map((id) => (
+          <Tag key={id} id={id} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Flags({ p }: { p: ProposalView }) {
+  if (p.flags.length === 0) return null;
+  return (
+    <div className="pd-sec os-card pd-rows" data-testid="s10-flags">
+      {p.flags.map((f, i) => (
+        <div key={`${f.code}-${i}`} className={`pd-row pd-flag pd-flag--${f.severity}`} data-testid={`s10-flag-${f.code}`}>
+          <Glyph name={f.severity === "danger" ? "x" : f.severity === "warn" ? "bang" : "dash"} />
+          <b className="os-t-label">{FLAG_TITLES[f.code]}</b>
+          <Tag id={f.enforcement === "onChain" ? "onChain" : "policy"} />
+          {Object.keys(f.evidence).length > 0 ? (
+            <dl className="os-t-caption">
+              {Object.entries(f.evidence).map(([k, v]) => (
+                <div key={k} style={{ display: "contents" }}>
+                  <dt>{evidenceLabel(k)}</dt>
+                  <dd className={ADDRESS.test(v) ? "os-t-mono-small" : undefined}>{ADDRESS.test(v) ? shortKey(v) : v}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Changes({ p, snapshot, mark }: { p: ProposalView; snapshot: SquadronSnapshot; mark: string | undefined }) {
+  const rows = useMemo(() => changeRows(p, snapshot, mark), [p, snapshot, mark]);
+  if (rows.length === 0) return null;
+  return (
+    <section className="pd-sec" aria-labelledby="pd-changes">
+      <SectionHead title={W.secChanges} id="pd-changes" />
+      <div className="os-card pd-rows" data-testid="s10-changes">
+        {rows.map((r) => (
+          <div key={r.key} className="pd-row pd-chg">
+            <span className="pd-chg__l">
+              <span className="pd-chg__a os-t-caption">{r.account}</span>
+              <span className="os-t-label">{keepNames(r.asset)}</span>
+            </span>
+            <span className={`pd-chg__d os-t-label${r.up ? " is-up" : ""}`}>{r.change}</span>
+            {r.before && r.after ? (
+              <span className="pd-chg__ba os-t-mono">
+                <span>{r.before}</span>
+                <Glyph name="right" />
+                <b>{r.after}</b>
+              </span>
+            ) : null}
+            {r.gauge ? <Gauge value={r.gauge.after} before={r.gauge.before} label={`${r.before} to ${r.after}`} /> : null}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ActionLines({ a }: { a: DecodedAction }) {
+  const d = describe(a);
+  return (
+    <ul className="pd-ix__lines os-t-body">
+      {d.lines.map((l, i) => (
+        <li key={i}>{l}</li>
+      ))}
+    </ul>
+  );
+}
+
+function RawIx({ ix }: { ix: { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; dataHex: string } }) {
+  return (
+    <dl className="pd-raw os-t-mono-small">
+      <dt>{W.program}</dt>
+      <dd>
+        <KeyText value={ix.programId} full />
+      </dd>
+      <dt>{W.accounts}</dt>
+      <dd>
+        <ol>
+          {ix.keys.map((k, i) => (
+            <li key={`${k.pubkey}-${i}`}>
+              <span>{i}</span>
+              <KeyText value={k.pubkey} />
+              {k.isSigner ? <span>{W.signer}</span> : null}
+              {k.isWritable ? <span>{W.writable}</span> : null}
+            </li>
+          ))}
+        </ol>
+      </dd>
+      <dt>{W.data}</dt>
+      <dd>
+        <p className="pd-well os-t-mono">{ix.dataHex}</p>
+      </dd>
+    </dl>
+  );
+}
+
+function Instructions({ p }: { p: ProposalView }) {
+  const [raw, setRaw] = useState(false);
+  const message = useMemo(() => rawInstructions(p), [p]);
+  const toggle = (
+    <span className="pp-seg" role="group" aria-label={W.secInstructions} data-testid="s10-raw-toggle">
+      <button type="button" className="os-t-label" aria-pressed={!raw} onClick={() => setRaw(false)}>{W.decoded}</button>
+      <button type="button" className="os-t-label" aria-pressed={raw} onClick={() => setRaw(true)}>{W.raw}</button>
+    </span>
+  );
+  return (
+    <section className="pd-sec" aria-labelledby="pd-ix">
+      <SectionHead title={W.secInstructions} id="pd-ix" action={toggle} />
+      <div data-testid={raw ? "s10-raw" : "s10-actions"}>
+        {raw && message
+          ? message.map((ix, i) => (
+              <div key={i} className="pd-ix os-card">
+                <div className="pd-ix__top">
+                  <span className="pd-ix__n os-t-mono-small">{i + 1}</span>
+                  <span>
+                    <b className="os-t-label">{shortKey(ix.programId)}</b>
+                  </span>
+                </div>
+                <RawIx ix={{ programId: ix.programId, keys: ix.keys, dataHex: bytesToHex(base64ToBytes(ix.dataB64)) }} />
+              </div>
+            ))
+          : p.actions.map((a, i) => (
+              <div key={i} className={`pd-ix os-card${a.kind === "unknown" ? " pd-ix--unknown" : ""}`}>
+                <div className="pd-ix__top">
+                  <span className="pd-ix__n os-t-mono-small">{i + 1}</span>
+                  <span>
+                    <b className="os-t-label">{keepNames(describe(a).title)}</b>
+                  </span>
+                </div>
+                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: a.programId, keys: a.accounts, dataHex: a.dataHex }} /> : null) : <ActionLines a={a} />}
+              </div>
+            ))}
+      </div>
+    </section>
+  );
+}
+
+function Approvals({ p, snapshot, viewer, needs }: { p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; needs: boolean }) {
+  const rows = approvalRows(p, snapshot, viewer);
+  const lock = timeLockLine(snapshot);
+  const word = { approved: W.approved, rejected: W.rejected, you: W.waitingOnYou, notYet: W.notYet } as const;
+  return (
+    <section className="pd-sec" aria-labelledby="pd-ap">
+      <SectionHead title={W.secApprovals} id="pd-ap" action={<Formation {...formationInput(p, snapshot, needs)} />} />
+      <div className="os-card pd-rows" data-testid="s10-approvals">
+        {rows.map((r) => (
+          <div key={r.key} className="pd-row pd-signer" data-vote={r.state}>
+            <span className={`pd-dart--${r.state}`} style={{ display: "contents" }}>
+              <Glyph name={r.state === "approved" || r.state === "rejected" ? "dart" : "dartOpen"} />
+            </span>
+            <span>
+              <b className="os-t-label">{r.isYou ? `${r.label}, ${W.you}` : r.label}</b>
+              <small className="os-t-mono-small">{shortKey(r.key)}</small>
+            </span>
+            <span className={`pd-st pd-st--${r.state} os-t-mono-small`}>{word[r.state]}</span>
+          </div>
+        ))}
+      </div>
+      {lock ? <p className="pd-lock os-t-caption">{lock}</p> : null}
+    </section>
+  );
+}
+
+function ReadFrom({ p }: { p: ProposalView }) {
+  const { settings } = useSettings();
+  const slot = p.read.accounts.reduce((m, a) => Math.max(m, a.slot), 0);
+  const slotText = slot > 0 ? W.slot(new Intl.NumberFormat("en-US").format(slot)) : null;
+  return (
+    <section className="pd-sec" aria-labelledby="pd-read">
+      <SectionHead title={W.secReadFrom} id="pd-read" />
+      <div className="os-card pd-pad" data-testid="s10-endpoints">
+        {p.read.endpoints.map((e, i) => (
+          <div key={`${e}-${i}`} className="pd-ep os-t-mono-small">
+            <span>{hostOf(e)}</span>
+            {slotText ? <span>{slotText}</span> : null}
+          </div>
+        ))}
+        <p className={`pd-match os-t-label ${p.read.match ? "pd-match--ok" : "pd-match--bad"}`} data-match={p.read.match}>
+          <Glyph name={p.read.match ? "check" : "x"} />
+          {p.read.match ? W.accountsMatch : W.accountsDiffer}
+        </p>
+        <p className="pd-links os-t-label" style={{ margin: 0 }}>
+          <a href={explorerUrl(settings, "address", p.pdas.proposal)} target="_blank" rel="noopener noreferrer" data-testid="s10-explorer-proposal">{W.proposalOnExplorer}</a>
+          <a href={explorerUrl(settings, "address", p.pdas.transaction)} target="_blank" rel="noopener noreferrer">{W.transactionOnExplorer}</a>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+export function DetailSkeleton() {
+  return (
+    <div className="pd pd-skel" aria-hidden="true" data-testid="s10-loading">
+      <div className="pd-meta">
+        <span className="pp-bone os-t-placard">#00 Hedge Vault 0</span>
+      </div>
+      <span className="pp-bone pd-skel__title" />
+      <span className="pp-bone pd-skel__line" />
+      {[0, 1, 2].map((i) => (
+        <span key={i} className="pp-bone pd-skel__card" />
+      ))}
+    </div>
+  );
+}
+
+export function ProposalDetail({ multisig, index, viewer, walletName, tab, showBack }: { multisig: string; index: string; viewer: Viewer; walletName: string | null; tab: Tab; showBack: boolean }) {
+  const squad = useSquadron({ multisig });
+  const prop = useProposal({ multisig, index });
+  const p = prop.data;
+  const perp = p ? perpActions(p)[0] : undefined;
+  const markets = useVenueMarkets({ venue: perp?.venue ?? "jupiter" }, { enabled: perp !== undefined });
+  const now = useNow(30_000, p?.executableAt);
+  const back = showBack ? (
+    <div className="pd-back">
+      <IconButton glyph="back" label={W.back} onClick={() => navigate(proposalsHref(multisig, tab))} />
+      <span className="pd-back__idx os-t-mono">#{index}</span>
+      <span className="pd-sp" />
+      {p && squad.data ? <Formation {...formationInput(p, squad.data, needsYou(p, squad.data, viewer, now))} /> : null}
+    </div>
+  ) : null;
+
+  if (!p || !squad.data) {
+    if (prop.isError || squad.isError) {
+      return (
+        <article className="pd" data-testid="s10">
+          {back}
+          <div className="pp-note" role="alert" data-testid="s10-error">
+            <Glyph name="bang" />
+            <p className="os-t-body">{W.readError}</p>
+            <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={() => void Promise.all([prop.refetch(), squad.refetch()])}>{W.tryAgain}</button>
+          </div>
+        </article>
+      );
+    }
+    return (
+      <article className="pd" data-testid="s10" aria-busy="true">
+        {back}
+        <DetailSkeleton />
+      </article>
+    );
+  }
+
+  const snapshot = squad.data;
+  const needs = needsYou(p, snapshot, viewer, now);
+  const symbol = perp ? perp.market.split("-")[0] : undefined;
+  const mark = markets.data?.find((m) => m.symbol === symbol)?.mark.value;
+  return (
+    <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status}>
+      {back}
+      <Head p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} mark={mark} />
+      <VerdictBar p={p} />
+      <Flags p={p} />
+      <Changes p={p} snapshot={snapshot} mark={mark} />
+      <DetailPanels order={DETAIL_PANEL_ORDER} input={{ proposal: p }} />
+      <Instructions p={p} />
+      <Approvals p={p} snapshot={snapshot} viewer={viewer} needs={needs} />
+      <ReadFrom p={p} />
+      <Dock p={p} snapshot={snapshot} viewer={viewer} walletName={walletName} now={now} />
+    </article>
+  );
+}
