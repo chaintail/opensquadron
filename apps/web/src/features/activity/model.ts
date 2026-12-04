@@ -1,0 +1,384 @@
+/**
+ * What S15 shows and exports, decided from the contract types alone. No React and no DOM, so every
+ * rule here runs under `node --test` (model.test.ts, export.test.ts).
+ *
+ * One row is one executed proposal. Money and token amounts stay exact strings; arithmetic goes
+ * through @opensquadron/risk and every rounding is named where it happens. A figure the data does
+ * not carry stays null: nothing here guesses a price, an amount or a signature.
+ */
+import type { Address, AssetRef, DecodedAction, Exact, Member, PricePoint, ProposalStatus, ProposalView, Settlement, Sig, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import { describe } from "@opensquadron/decode";
+import { multiply, quantize } from "@opensquadron/risk";
+import { shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
+import { KIND_FILTERS, KIND_WORD, VENUE_WORDS, W } from "./words.ts";
+
+// ---- kinds ----
+
+export type Kind = "send" | "swap" | "hedge" | "settings" | "other";
+export type KindFilter = (typeof KIND_FILTERS)[number];
+export { KIND_FILTERS, KIND_WORD };
+
+const SETUP = new Set<DecodedAction["kind"]>(["compute.budget", "memo", "account.create", "token.account.create", "perp.account"]);
+
+/** The action that names the proposal: the first one that is not budget, memo or account setup. */
+export function leadAction(p: Pick<ProposalView, "actions">): DecodedAction | undefined {
+  return p.actions.find((a) => !SETUP.has(a.kind)) ?? p.actions[0];
+}
+
+export function kindOf(p: ProposalView): Kind {
+  if (p.kind === "config") return "settings";
+  switch (leadAction(p)?.kind) {
+    case "transfer":
+      return "send";
+    case "swap":
+      return "swap";
+    case "perp.open":
+    case "perp.close":
+    case "perp.collateral":
+    case "perp.account":
+      return "hedge";
+    case "config":
+      return "settings";
+    default:
+      return "other";
+  }
+}
+
+// ---- money moved ----
+
+export interface Moved {
+  asset: AssetRef;
+  amount: Exact;
+}
+
+/**
+ * The money the lead action moved: the amount sent, the amount sold, or the collateral put up. A
+ * perpetual with no collateral moves none; its size is a notional, which is not money moved.
+ */
+export function movedBy(a: DecodedAction | undefined): Moved | null {
+  if (!a) return null;
+  switch (a.kind) {
+    case "transfer":
+      return { asset: a.asset, amount: a.amount };
+    case "swap":
+      return { asset: a.sell, amount: a.sellAmount };
+    case "perp.open":
+    case "perp.close":
+      return a.collateral ? { asset: a.collateral.asset, amount: a.collateral.amount } : null;
+    case "perp.collateral":
+      return { asset: a.asset, amount: a.amount };
+    default:
+      return null;
+  }
+}
+
+// ---- who ----
+
+export interface Contact {
+  label: string;
+  address: Address;
+}
+
+/** The squadron's own members, as contacts. The address book comes first where a key repeats. */
+export function contactsOf(book: readonly Contact[], members: readonly Member[]): Contact[] {
+  const out = [...book];
+  for (const m of members) {
+    if (m.label === undefined || out.some((c) => c.address === m.key)) continue;
+    out.push({ label: m.label, address: m.key });
+  }
+  return out;
+}
+
+export function counterpartyOf(a: DecodedAction | undefined, contacts: readonly Contact[], snapshot: SquadronSnapshot): { text: string; address?: Address } {
+  const named = (address: Address): string => {
+    const vault = snapshot.vaults.find((v) => v.address === address);
+    if (vault) return vault.name ?? W.vault(vault.index);
+    return contacts.find((c) => c.address === address)?.label ?? shortKey(address);
+  };
+  if (!a) return { text: W.noCounterparty };
+  switch (a.kind) {
+    case "transfer":
+      return { text: named(a.to), address: a.to };
+    case "swap":
+      return { text: a.route };
+    case "perp.open":
+    case "perp.close":
+    case "perp.collateral":
+    case "perp.account":
+      return { text: VENUE_WORDS[a.venue] };
+    case "config":
+      return { text: W.thisSquadron };
+    default:
+      return { text: W.noCounterparty };
+  }
+}
+
+// ---- price at the time ----
+
+/** A price counts as "at the time" within this distance of the execution. Series are daily at the longest range. */
+export const PRICE_WINDOW_MS = 36 * 3_600_000;
+
+/** The recorded point nearest to `at` and within the window; the earlier point wins a tie. */
+export function priceAt(points: readonly PricePoint[], at: UnixMs): PricePoint | null {
+  let best: PricePoint | null = null;
+  let gap = Infinity;
+  for (const p of points) {
+    const d = Math.abs(p.t - at);
+    if (d > PRICE_WINDOW_MS) continue;
+    if (d < gap || (d === gap && best !== null && p.t < best.t)) {
+      best = p;
+      gap = d;
+    }
+  }
+  return best;
+}
+
+export type PriceBook = Readonly<Record<string, readonly PricePoint[] | undefined>>;
+
+/** Dollars at the time, two places, half to even. Null when the data holds no price near the time. */
+export function usdAt(moved: Moved | null, at: UnixMs, book: PriceBook): { usd: Exact; priceAt: UnixMs } | null {
+  if (!moved) return null;
+  const point = priceAt(book[moved.asset.mint] ?? [], at);
+  if (!point) return null;
+  return { usd: quantize(multiply(moved.amount, point.price), { places: 2, rounding: "halfEven" }), priceAt: point.t };
+}
+
+// ---- rows ----
+
+export interface ActivityRow {
+  index: string;
+  /** When the proposal executed, from the chain's own status time. */
+  at: UnixMs;
+  kind: Kind;
+  title: string;
+  vaultIndex: number | null;
+  vaultLabel: string | null;
+  counterparty: string;
+  counterpartyAddress?: Address;
+  asset: string | null;
+  mint: string | null;
+  amount: Exact | null;
+  amountText: string | null;
+  usd: Exact | null;
+  usdText: string | null;
+  priceAt: UnixMs | null;
+  fillSignature: Sig | null;
+  /** True when a keeper fills the request after execute, so a fill signature may still arrive. */
+  keeper: boolean;
+  label: string;
+}
+
+export interface RowInputs {
+  snapshot: SquadronSnapshot;
+  contacts: readonly Contact[];
+  prices: PriceBook;
+  settlements: Readonly<Record<string, Settlement | null | undefined>>;
+  /** The person's own labels by proposal index. */
+  labels: Readonly<Record<string, string | undefined>>;
+}
+
+export function isKeeper(p: ProposalView): boolean {
+  return p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
+}
+
+export function titleOf(p: ProposalView): string {
+  const a = leadAction(p);
+  return a ? describe(a).title : `#${p.index}`;
+}
+
+export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
+  const lead = leadAction(p);
+  const moved = movedBy(lead);
+  const worth = usdAt(moved, p.statusAt, input.prices);
+  const who = counterpartyOf(lead, input.contacts, input.snapshot);
+  const settlement = input.settlements[p.index];
+  const symbol = moved ? (moved.asset.symbol ?? (moved.asset.mint === "SOL" ? "SOL" : shortKey(moved.asset.mint))) : null;
+  const vault = p.vaultIndex === undefined ? undefined : input.snapshot.vaults.find((v) => v.index === p.vaultIndex);
+  return {
+    index: p.index,
+    at: p.statusAt,
+    kind: kindOf(p),
+    title: titleOf(p),
+    vaultIndex: p.vaultIndex ?? null,
+    vaultLabel: p.vaultIndex === undefined ? null : (vault?.name ?? W.vault(p.vaultIndex)),
+    counterparty: who.text,
+    ...(who.address === undefined ? {} : { counterpartyAddress: who.address }),
+    asset: symbol,
+    mint: moved ? moved.asset.mint : null,
+    amount: moved ? moved.amount : null,
+    amountText: moved && symbol ? tokenAmount(moved.amount, symbol, moved.asset.decimals, "halfEven") : null,
+    usd: worth ? worth.usd : null,
+    usdText: worth ? usd(worth.usd, "halfEven") : null,
+    priceAt: worth ? worth.priceAt : null,
+    fillSignature: settlement?.state === "filled" && settlement.fillSig ? settlement.fillSig : null,
+    keeper: isKeeper(p),
+    label: input.labels[p.index] ?? "",
+  };
+}
+
+/** The distinct mints whose price history the rows need, in first-seen order. */
+export function mintsOf(proposals: readonly ProposalView[]): string[] {
+  const out: string[] = [];
+  for (const p of proposals) {
+    const moved = movedBy(leadAction(p));
+    if (moved && !out.includes(moved.asset.mint)) out.push(moved.asset.mint);
+  }
+  return out;
+}
+
+/** Executed proposals, newest first by proposal index. */
+export function executedOf(proposals: readonly ProposalView[]): ProposalView[] {
+  return proposals.filter((p) => p.status === "executed").sort((a, b) => (BigInt(b.index) < BigInt(a.index) ? -1 : BigInt(b.index) > BigInt(a.index) ? 1 : 0));
+}
+
+export function activityRows(proposals: readonly ProposalView[], input: RowInputs): ActivityRow[] {
+  return executedOf(proposals).map((p) => rowOf(p, input));
+}
+
+// ---- filters ----
+
+export type VaultFilter = "all" | number;
+
+export interface Filters {
+  kind: KindFilter;
+  vault: VaultFilter;
+}
+
+export function applyFilters(rows: readonly ActivityRow[], f: Filters): ActivityRow[] {
+  return rows.filter((r) => (f.kind === "all" || r.kind === f.kind) && (f.vault === "all" || r.vaultIndex === f.vault));
+}
+
+export function resolveKind(value: string | null): KindFilter {
+  return (KIND_FILTERS as readonly string[]).includes(value ?? "") ? (value as KindFilter) : "all";
+}
+
+export function resolveVault(value: string | null, snapshot: Pick<SquadronSnapshot, "vaults">): VaultFilter {
+  if (value === null || value === "all") return "all";
+  const n = Number(value);
+  return Number.isInteger(n) && snapshot.vaults.some((v) => v.index === n) ? n : "all";
+}
+
+export function vaultOptions(snapshot: Pick<SquadronSnapshot, "vaults">): { index: number; label: string }[] {
+  return [...snapshot.vaults].sort((a, b) => a.index - b.index).map((v) => ({ index: v.index, label: v.name ?? W.vault(v.index) }));
+}
+
+// ---- days ----
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Today" or "3 Dec" (and the year when it is not this one). */
+export function dayHeader(at: UnixMs, now: UnixMs): string {
+  const a = new Date(at);
+  const n = new Date(now);
+  if (a.getFullYear() === n.getFullYear() && a.getMonth() === n.getMonth() && a.getDate() === n.getDate()) return W.today;
+  const day = `${a.getDate()} ${MONTHS[a.getMonth()] ?? ""}`;
+  return a.getFullYear() === n.getFullYear() ? day : `${day} ${a.getFullYear()}`;
+}
+
+export function groupByDay(rows: readonly ActivityRow[], now: UnixMs): { key: string; header: string; rows: ActivityRow[] }[] {
+  const out: { key: string; header: string; rows: ActivityRow[] }[] = [];
+  for (const r of rows) {
+    const d = new Date(r.at);
+    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const last = out[out.length - 1];
+    if (last && last.key === key) last.rows.push(r);
+    else out.push({ key, header: dayHeader(r.at, now), rows: [r] });
+  }
+  return out;
+}
+
+// ---- rent reclaim ----
+
+export type BlockedReason = "noCollector" | "open" | "approved" | "batch";
+export type ReclaimState = { state: "closable" } | { state: "blocked"; reason: BlockedReason };
+
+/** What the close rule needs to know about one proposal. */
+export interface CloseFacts {
+  kind: "vault" | "config" | "batch";
+  status: ProposalStatus | "none";
+  stale: boolean;
+  collector: Address | null;
+}
+
+/**
+ * Which proposals the program lets a member close, from the table in packages/squads/src/close:
+ * executed, rejected and cancelled close; draft, active and no proposal at all close once stale;
+ * approved closes once stale only when it is a settings proposal (an approved vault proposal can
+ * still execute). Rent goes to the multisig's rent collector, so none without one.
+ */
+export function closeRule(f: CloseFacts): ReclaimState {
+  if (f.kind === "batch") return { state: "blocked", reason: "batch" };
+  if (f.collector === null) return { state: "blocked", reason: "noCollector" };
+  if (f.status === "executed" || f.status === "rejected" || f.status === "cancelled") return { state: "closable" };
+  if (f.status === "approved") return f.kind === "config" && f.stale ? { state: "closable" } : { state: "blocked", reason: "approved" };
+  return f.stale ? { state: "closable" } : { state: "blocked", reason: "open" };
+}
+
+type CloseSnapshot = Pick<SquadronSnapshot, "rentCollector" | "staleTransactionIndex">;
+
+export function reclaimState(p: ProposalView, snapshot: CloseSnapshot): ReclaimState {
+  return closeRule({
+    kind: p.kind,
+    status: p.status,
+    stale: p.stale || BigInt(p.index) <= BigInt(snapshot.staleTransactionIndex),
+    collector: snapshot.rentCollector,
+  });
+}
+
+export function reclaimable(proposals: readonly ProposalView[], snapshot: CloseSnapshot): ProposalView[] {
+  return [...proposals]
+    .filter((p) => reclaimState(p, snapshot).state === "closable")
+    .sort((a, b) => (BigInt(b.index) < BigInt(a.index) ? -1 : BigInt(b.index) > BigInt(a.index) ? 1 : 0));
+}
+
+export function statusWord(p: ProposalView): string {
+  switch (p.status) {
+    case "executed":
+      return W.statusExecuted;
+    case "rejected":
+      return W.statusRejected;
+    case "cancelled":
+      return W.statusCancelled;
+    default:
+      return W.statusStale;
+  }
+}
+
+// ---- labels ----
+
+export const LABELS_KEY = "opensquadron.activity.labels.v1";
+export const LABEL_MAX = 80;
+
+type LabelStore = Record<string, Record<string, string>>;
+
+export function readLabels(multisig: Address, storage: Pick<Storage, "getItem"> | null): Record<string, string> {
+  if (!storage) return {};
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(LABELS_KEY) ?? "{}");
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const mine = (parsed as LabelStore)[multisig];
+    if (typeof mine !== "object" || mine === null) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(mine)) if (typeof v === "string" && v.trim() !== "") out[k] = v.slice(0, LABEL_MAX);
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Writes one label (an empty text removes it) and returns the labels now kept. */
+export function writeLabel(multisig: Address, index: string, text: string, storage: Pick<Storage, "getItem" | "setItem"> | null): Record<string, string> {
+  const next = { ...readLabels(multisig, storage) };
+  const clean = text.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
+  if (clean === "") delete next[index];
+  else next[index] = clean;
+  if (storage) {
+    try {
+      const all = JSON.parse(storage.getItem(LABELS_KEY) ?? "{}") as LabelStore;
+      storage.setItem(LABELS_KEY, JSON.stringify({ ...(typeof all === "object" && all !== null ? all : {}), [multisig]: next }));
+    } catch {
+      // Storage refused (private mode or full): the label lasts for this page only.
+    }
+  }
+  return next;
+}
