@@ -5,7 +5,7 @@
  * milliseconds, easing `CubicBezierEasing`. Type roles become `OsTypeRole` values; the Android kit
  * turns a role into a `TextStyle` with the variable font's weight and width axes.
  */
-import { HEADER_NOTE, argbLiteral, at, camel, isTree, leaves, num, parseColour, parseShadow, pascal, typeRoles, type TokenTree } from "../model.ts";
+import { DAY, HEADER_NOTE, argbLiteral, at, camel, dayLeaves, faces, isTree, leaves, num, parseColour, parseShadow, pascal, typeRoles, type TokenTree } from "../model.ts";
 import { SPECIAL, androidResourceName, classify, nest, webOnly, type NativeKind, type Node } from "./native.ts";
 
 const KEYWORDS = new Set([
@@ -75,22 +75,20 @@ function emit(node: Node, depth: number, top: boolean): string[] {
 }
 
 function fonts(tokens: TokenTree): string[] {
-  const face = at(tokens, ["font", "face"]);
-  if (!isTree(face)) return [];
+  const list = faces(tokens);
+  if (list.length === 0) return [];
   const out = ["object OsFontFace {"];
-  for (const [key, f] of Object.entries(face)) {
-    if (!isTree(f)) continue;
-    const [wMin = 0, wMax = 0] = String(f["weightRange"]).split(/\s+/).map(Number);
-    const [dMin = 0, dMax = 0] = String(f["widthRange"]).split(/\s+/).map((s) => Number(s.replace("%", "")));
+  for (const f of list) {
     out.push(
-      `    object ${pascal(key)} {`,
-      `        const val name = ${quote(String(f["name"]))}`,
-      `        /** res/font resource name of ${String(f["ttf"])}. */`,
-      `        const val resource = ${quote(androidResourceName(String(f["ttf"])))}`,
-      `        const val weightMin = ${Math.round(wMin)}`,
-      `        const val weightMax = ${Math.round(wMax)}`,
-      `        const val widthMin = ${float(dMin)}`,
-      `        const val widthMax = ${float(dMax)}`,
+      `    object ${pascal(f.family)} {`,
+      `        const val name = ${quote(f.name)}`,
+      "        /** One res/font resource per file, with the weights and widths it covers. */",
+      "        val files: List<OsFontFile> = listOf(",
+      ...f.files.map(
+        (x) =>
+          `            OsFontFile(resource = ${quote(androidResourceName(`${x.base}.ttf`))}, weightMin = ${Math.round(x.weightMin)}, weightMax = ${Math.round(x.weightMax)}, widthMin = ${float(f.widthMin)}, widthMax = ${float(f.widthMax)}),`,
+      ),
+      "        )",
       "    }",
     );
   }
@@ -103,7 +101,7 @@ function types(tokens: TokenTree): string[] {
   for (const [name, r] of typeRoles(tokens)) {
     out.push(
       `    val ${ident(camel(name))} = OsTypeRole(`,
-      `        family = OsFontFamily.${r.family === "sans" ? "Sans" : "Mono"},`,
+      `        family = OsFontFamily.${pascal(r.family)},`,
       `        size = ${unit(r.size, "sp")},`,
       `        sizeDesktop = ${unit(r.sizeDesktop ?? r.size, "sp")},`,
       `        sizeNarrow = ${unit(r.sizeNarrow ?? r.size, "sp")},`,
@@ -119,18 +117,30 @@ function types(tokens: TokenTree): string[] {
   return out;
 }
 
-function elevation(tokens: TokenTree): string[] {
-  const group = tokens["elevation"];
+function elevation(group: TokenTree | undefined, name: string): string[] {
   if (!isTree(group)) return [];
-  const out = ["object OsElevation {"];
-  for (const [name, v] of Object.entries(group)) {
+  const out = [`object ${name} {`];
+  for (const [role, v] of Object.entries(group)) {
     const layers = parseShadow(String(v)).map(
       (l) => `        OsShadowLayer(${unit(l.x, "dp")}, ${unit(l.y, "dp")}, ${unit(l.blur, "dp")}, ${unit(l.spread, "dp")}, ${colour(l.colour)}),`,
     );
-    out.push(`    val ${ident(camel(name))}: List<OsShadowLayer> = listOf(`, ...layers, "    )");
+    out.push(`    val ${ident(camel(role))}: List<OsShadowLayer> = listOf(`, ...layers, "    )");
   }
   out.push("}");
   return out;
+}
+
+/** The day palette, under the same names as `OsColor` (night). */
+function dayColour(tokens: TokenTree): string[] {
+  const list = dayLeaves(tokens)
+    .filter((l) => l.path[0] === "color")
+    .map((l) => ({ ...l, path: ["colorDay", ...l.path.slice(1)] }));
+  return list.length === 0 ? [] : [...emit(nest("colorDay", list), 0, true), ""];
+}
+
+function group(tokens: TokenTree, path: string[]): TokenTree | undefined {
+  const node = at(tokens, path);
+  return isTree(node) ? node : undefined;
 }
 
 export function toKotlin(tokens: TokenTree): string {
@@ -161,7 +171,7 @@ export function toKotlin(tokens: TokenTree): string {
     `    const val version = ${Math.round(Number(tokens["version"]))}`,
     "}",
     "",
-    "enum class OsFontFamily { Sans, Mono }",
+    "enum class OsFontFamily { Sans, Mono, Brand }",
     "",
     "/** One type role: size, weight, width axis (percent), line height (multiple of size), tracking, case. */",
     "data class OsTypeRole(",
@@ -178,12 +188,23 @@ export function toKotlin(tokens: TokenTree): string {
     "",
     "data class OsShadowLayer(val x: Dp, val y: Dp, val blur: Dp, val spread: Dp, val color: Color)",
     "",
+    "/** One font file: its res/font resource and the weight and width axis values it covers. */",
+    "data class OsFontFile(val resource: String, val weightMin: Int, val weightMax: Int, val widthMin: Float, val widthMax: Float)",
+    "",
+    "/*",
+    " * Two palettes with the same names: OsColor and OsElevation are night (also the palette when the",
+    " * system states no preference); OsColorDay and OsElevationDay are day. Follow the system setting.",
+    " */",
+    "",
     ...groups,
+    ...dayColour(tokens),
     ...fonts(tokens),
     "",
     ...types(tokens),
     "",
-    ...elevation(tokens),
+    ...elevation(group(tokens, ["elevation"]), "OsElevation"),
+    "",
+    ...elevation(group(tokens, [DAY, "elevation"]), "OsElevationDay"),
     "",
   ].join("\n");
 }
