@@ -1,0 +1,98 @@
+/*
+ * Shared by S12 Members and S13 Health. Token roles only (packages/ui-tokens); the kit
+ * (packages/ui-web) draws tags, buttons, keys and strips. Media queries cannot read custom
+ * properties, so the one breakpoint is written as the value of `layout.desktopMin` (900).
+ */
+
+.sx-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+/* ---------- head ---------- */
+.sx-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.sx-title {
+  margin: 0;
+  white-space: nowrap;
+}
+.sx-line {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-variant-numeric: var(--font-numeric);
+}
+.sx-sk {
+  align-self: flex-start;
+}
+
+/* ---------- card ---------- */
+.sx-card {
+  box-sizing: border-box;
+  min-width: 0;
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-card);
+}
+
+/* ---------- error and stale ---------- */
+.sx-error {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--layout-card-padding);
+  background: var(--color-verdict-stop-wash);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+}
+.sx-error__icon {
+  flex: none;
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+  color: var(--color-verdict-stop);
+}
+.sx-error__text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.sx-error__text b {
+  font-family: var(--type-body-small-family);
+  font-size: var(--type-body-small-size);
+  line-height: var(--type-body-small-line-height);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+.sx-error .os-btn {
+  flex: none;
+}
+
+/* ---------- skeleton: the real parts with their words hidden ---------- */
+.sx-sk,
+.is-skel :is(.sx-sk, .s12-sk, .s13-sk) {
+  color: transparent !important;
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-sm);
+  border-color: transparent;
+  box-shadow: none;
+}
+.is-skel svg {
+  visibility: hidden;
+}
+
+/* ---------- desktop: the rail layout, one content column from 900 px ---------- */
+@media (min-width: 900px) {
+  .sx-page {
+    /* the shell pads by space.6; the page side padding is layout.gutterWide */
+    padding-inline: calc(var(--layout-gutter-wide) - var(--spacing-6));
+    max-width: var(--layout-content-max);
+    gap: var(--layout-section-gap-desktop);
+  }
+}

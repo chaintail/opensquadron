@@ -1,0 +1,86 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createFixtureData } from "../../data/fixture/index.ts";
+import { amountText, initialsOf, limitRows, memberRows, settings, timeLockText } from "./model.ts";
+
+const NBSP = "\u00a0";
+const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
+const AGENT = "33oevG4WYMgLNRwQ6HqdiNV4oztmkfXnF2hPYNqGMapw";
+const DIRECTOR = "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58";
+
+const snapshot = () => createFixtureData().snapshot;
+
+test("member rows carry exactly the permissions the chain stores, in the spec's words", () => {
+  const rows = memberRows(snapshot(), CONTROLLER);
+  const director = rows.find((r) => r.key === DIRECTOR)!;
+  assert.deepEqual(director.chips.map((c) => [c.word, c.on]), [["Propose", false], ["Vote", true], ["Execute", true]]);
+  const controller = rows.find((r) => r.key === CONTROLLER)!;
+  assert.equal(controller.you, true);
+  assert.equal(rows.filter((r) => r.you).length, 1);
+});
+
+test("the agent row reads Propose on, Vote and Execute off, with the agent line", () => {
+  const agent = memberRows(snapshot(), null).find((r) => r.key === AGENT)!;
+  assert.equal(agent.kind, "agent");
+  assert.deepEqual(agent.chips.map((c) => [c.id, c.on]), [["propose", true], ["vote", false], ["execute", false]]);
+  assert.equal(agent.agentLine, true);
+});
+
+test("the agent line is only said when it is true", () => {
+  const s = snapshot();
+  const agent = s.members.find((m) => m.key === AGENT)!;
+  agent.vote = true;
+  const row = memberRows(s, null).find((r) => r.key === AGENT)!;
+  assert.equal(row.chips.find((c) => c.id === "vote")!.on, true, "the chain's permission is shown, not hidden");
+  assert.equal(row.agentLine, false);
+});
+
+test("a member with no label reads Unlabelled and takes initials from its key", () => {
+  const s = snapshot();
+  delete s.members[0]!.label;
+  const row = memberRows(s, null)[0]!;
+  assert.equal(row.label, "Unlabelled");
+  assert.equal(row.labelled, false);
+  assert.equal(row.initials, s.members[0]!.key.slice(0, 2).toUpperCase());
+  assert.equal(initialsOf("Treasury agent", "x"), "TA");
+  assert.equal(initialsOf("Controller", "x"), "CO");
+});
+
+test("settings: threshold of voters, time lock, authority and rent collector", () => {
+  const s = snapshot();
+  const rows = settings(s);
+  assert.deepEqual(rows.map((r) => r.id), ["threshold", "timelock", "config-authority", "rent-collector"]);
+  assert.equal(rows[0]!.value, `2${NBSP}of${NBSP}3`, "the agent does not vote, so three voters");
+  assert.equal(rows[1]!.value, `10${NBSP}min`);
+  assert.equal(rows[2]!.value, "None, changes need a vote");
+  assert.equal(rows[2]!.review, undefined);
+  assert.equal(rows[3]!.value, "Vault 0", "the rent collector is vault 0's address");
+});
+
+test("settings: a config authority shows its key with the review line; no collector reads None", () => {
+  const s = snapshot();
+  s.configAuthority = DIRECTOR;
+  s.rentCollector = null;
+  const rows = settings(s);
+  assert.equal(rows[2]!.key, DIRECTOR);
+  assert.equal(rows[2]!.review, "One key can change the members alone");
+  assert.equal(rows[3]!.value, "None");
+});
+
+test("time lock text uses the units of an age", () => {
+  assert.equal(timeLockText(60), `60${NBSP}s`);
+  assert.equal(timeLockText(0), `0${NBSP}s`);
+  assert.equal(timeLockText(90), `90${NBSP}s`);
+  assert.equal(timeLockText(600), `10${NBSP}min`);
+  assert.equal(timeLockText(7200), `2${NBSP}h`);
+});
+
+test("spending limits: exact amount with its unit, period words, who and where", () => {
+  const [l] = limitRows(snapshot());
+  assert.equal(l!.amount, `5,000.00${NBSP}USDC`);
+  assert.equal(l!.period, "per month");
+  assert.deepEqual(l!.members.map((m) => m.label), ["Treasurer"]);
+  assert.equal(l!.destinations.length, 1);
+  assert.equal(amountText("SOL", "2500000000"), `2.5000${NBSP}SOL`);
+  assert.equal(amountText("So1111111111111111111111111111111111111111", "5"), `5${NBSP}So11…1111`, "an unknown mint keeps its raw amount");
+});
