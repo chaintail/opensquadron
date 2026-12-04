@@ -1,14 +1,14 @@
 {
   "format": "opensquadron-diff-report-v1",
-  "task": "QA-02",
+  "task": "FIX-DIV",
   "status": "PASS",
-  "baseHead": "2f924812c346246aec83f54d503bd2f58636e5cd",
+  "baseHead": "0b61c4d3b8c7e19855d42dd66ed53be26d879ca1",
   "nodeVersion": "v24.13.1",
-  "summary": "Zero differences between TypeScript and Kotlin across all 107 decode vectors, 10 Squads stored-message cases and 500 generated messages.",
+  "summary": "Zero differences between TypeScript and Kotlin across all 107 decode vectors, 10 Squads stored-message cases and 550 generated messages (667 total cases, including DIV-01..DIV-07 closure cases).",
   "typescript": {
     "status": "PASS",
-    "totalCases": 617,
-    "overallSha256": "e8357a970cc806d071177e6764f2cc518c358d8472da3a17d5f0ac2a604aff3e",
+    "totalCases": 667,
+    "overallSha256": "46cf45110329b2129949470443a917f37faf4e15748e33014e40c0c56a653e08",
     "sections": {
       "decodeCore": {
         "count": 95,
@@ -23,8 +23,8 @@
         "sha256": "52ffe9fb90d468c7f332c4bf44d0bf74a7c51f7095bf098a5d33b1cf00ba20a4"
       },
       "generatedMessages": {
-        "count": 500,
-        "sha256": "1f1bd32c2975f98c49a56ce8c1b61d4305e3f39ffe51dae8d3a0f7106ac0d6e5"
+        "count": 550,
+        "sha256": "816701126e4818bbf81002c29d0bfa03dbb9e10b5a3ab8e437ac27b7d2345d9a"
       }
     },
     "vectorExpectationChecks": {
@@ -33,11 +33,11 @@
       "squadsMessagesMatched": 10
     },
     "stats": {
-      "totalInstructions": 832,
-      "totalActions": 832,
-      "totalFlags": 331,
+      "totalInstructions": 885,
+      "totalActions": 885,
+      "totalFlags": 401,
       "actionKindCounts": {
-        "account.create": 26,
+        "account.create": 27,
         "compute.budget": 84,
         "memo": 89,
         "perp.close": 45,
@@ -45,20 +45,21 @@
         "system.takeover": 52,
         "token.account.create": 73,
         "token.authority": 106,
-        "transfer": 129,
-        "unknown": 185
+        "transfer": 131,
+        "unknown": 235
       },
       "flagCodeCounts": {
-        "AUTHORITY_CHANGE": 36,
+        "AUTHORITY_CHANGE": 50,
+        "NONCE_USE": 6,
         "TOKEN_DELEGATE_OR_CLOSE": 70,
-        "UNKNOWN_PROGRAM": 185,
+        "UNKNOWN_PROGRAM": 235,
         "VAULT_TAKEOVER": 40
       },
-      "unknownActions": 185
+      "unknownActions": 235
     }
   },
   "kotlin": {
-    "androidGateLine": "ANDROID-GATE PASS chaincore=617/617 app=OK apptests=53/53 duration=120 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-main-b9-20261204-171300.log",
+    "androidGateLine": "ANDROID-GATE PASS chaincore=619/619 app=OK apptests=55/55 duration=443 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-FIX-DIV-20261204-181726.log",
     "androidGatePassed": true,
     "verifiedViaExistingChaincoreSuites": {
       "decodeVectorsActions": {
@@ -85,111 +86,70 @@
     },
     "generatedMessages500AndFullHashParity": {
       "status": "PASS",
-      "cases": 617,
+      "cases": 667,
       "differences": 0,
       "comparison": {
         "mode": "gate-log-hash",
         "equal": true,
         "parsed": {
-          "cases": 617,
-          "overallSha256": "e8357a970cc806d071177e6764f2cc518c358d8472da3a17d5f0ac2a604aff3e",
+          "cases": 667,
+          "overallSha256": "46cf45110329b2129949470443a917f37faf4e15748e33014e40c0c56a653e08",
           "decodeCore": "787f1bf8c15c85a524d2e4729f879097313a7f0c064f2404ad3f78dad4f87213",
           "decodeJupiter": "bcadb288d52aed258e2e0d93c8fb736e27bd44602e044e84807bda1d4d57c5c2",
           "squadsMessages": "52ffe9fb90d468c7f332c4bf44d0bf74a7c51f7095bf098a5d33b1cf00ba20a4",
-          "generatedMessages": "1f1bd32c2975f98c49a56ce8c1b61d4305e3f39ffe51dae8d3a0f7106ac0d6e5",
+          "generatedMessages": "816701126e4818bbf81002c29d0bfa03dbb9e10b5a3ab8e437ac27b7d2345d9a",
           "mismatches": 0
         }
       },
       "suite": "opensquadron.proof.diff.DifferentialDecodeTest"
     }
   },
-  "staticAuditDivergences": [
+  "staticAuditDivergences": [],
+  "closedDivergences": [
     {
       "id": "DIV-01",
-      "owner": "DEC-01",
+      "wrongSide": "typescript",
       "area": "System and ComputeBudget trailing bytes",
-      "typescript": "packages/decode/src/core/describe/system.ts and misc.ts do not verify ByteReader.remaining === 0; trailing bytes are ignored.",
-      "kotlin": "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/Builtins.kt calls Cursor.end() and returns unknown + UNKNOWN_PROGRAM."
+      "resolution": "packages/decode/src/core/describe/system.ts and misc.ts now verify ByteReader.remaining === 0, failing closed to unknown + UNKNOWN_PROGRAM matching Kotlin."
     },
     {
       "id": "DIV-02",
-      "owner": "DEC-01",
+      "wrongSide": "typescript",
       "area": "SPL Token / Token-2022 SetAuthority authorityType > 3",
-      "typescript": "packages/decode/src/core/builtins.ts accepts any u8 authorityType (0..255) and emits token.authority + AUTHORITY_CHANGE.",
-      "kotlin": "Builtins.kt restricts base authorityType to 0..3 and fails closed to unknown on Token-2022 extension authority types."
+      "resolution": "packages/decode/src/core/builtins.ts now rejects authorityType > 3 so invalid SPL types and Token-2022 extension authorities fail closed to unknown + UNKNOWN_PROGRAM matching Kotlin."
     },
     {
       "id": "DIV-03",
-      "owner": "VEN-02",
+      "wrongSide": "typescript",
       "area": "Jupiter Perps long collateral mint verification",
-      "typescript": "packages/venue-jupiter/src/write/decode.ts line 27 validates mint === USDC for shorts but does not check mint === MINTS[symbol] for longs.",
-      "kotlin": "JupiterRequests.kt line 53 requires mint == (if (side == 2) USDC else mints[market]) and fails closed to unknown on substituted long mints."
+      "resolution": "Previously closed on main in packages/venue-jupiter/src/write/decode.ts; locked with differential corpus cases."
     },
     {
       "id": "DIV-04",
-      "owner": "DEC-01",
+      "wrongSide": "typescript",
       "area": "System seeded instructions seed validation and AllocateWithSeed/AssignWithSeed account count",
-      "typescript": "ByteReader.string() uses non-fatal UTF-8 decoding with no 32-byte seed cap; builtins.ts does not require ix.keys[1] for tags 9 and 10.",
-      "kotlin": "Cursor.seed() enforces max 32 bytes and fatal UTF-8; Builtins.kt requires ix.key(1) for tags 9 and 10."
+      "resolution": "ByteReader.seed() enforces Solana MAX_SEED_LEN (32 bytes) and fatal UTF-8; builtins.ts requires ix.keys[1] for tags 9 and 10 matching Kotlin."
     },
     {
       "id": "DIV-05",
-      "owner": "DEC-01",
+      "wrongSide": "typescript",
       "area": "StoredMessage duplicate static keys and duplicate stored addressTableLookups",
-      "typescript": "packages/decode/src/core/message.ts checks duplicate supplied lookupTables but not duplicate message.accountKeys or duplicate message.addressTableLookups[].accountKey.",
-      "kotlin": "StoredMessages.kt rejects duplicate static accountKeys and duplicate stored addressTableLookups[].accountKey."
+      "resolution": "packages/decode/src/core/message.ts now rejects duplicate static accountKeys and duplicate stored addressTableLookups[].accountKey matching Kotlin."
     },
     {
       "id": "DIV-06",
-      "owner": "A-05",
+      "wrongSide": "both (kotlin missing NONCE_USE; typescript reason unregisteredProgram)",
       "area": "System Nonce instructions (tags 4, 5, 6, 7, 12)",
-      "typescript": "packages/decode/src/core/builtins.ts emits unknown (reason unregisteredProgram) plus NONCE_USE danger flag.",
-      "kotlin": "Builtins.kt returns null, yielding unknown (reason unsupportedOrMalformedInstruction) without NONCE_USE."
+      "resolution": "Kotlin Builtins.kt now emits NONCE_USE danger flags for System tags 4, 5, 6, 7, 12; TypeScript builtins.ts unknown() emits reason unsupportedOrMalformedInstruction."
     },
     {
       "id": "DIV-07",
-      "owner": "A-05",
+      "wrongSide": "both (kotlin missing Loader/Stake/Vote adapters; typescript trailing bytes, seed cap and reason)",
       "area": "Default registry program-set parity (BPF Upgradeable Loader, Stake, Vote)",
-      "typescript": "createDecoderRegistry() registers Loader, Stake and Vote authority adapters (unknown + AUTHORITY_CHANGE danger flags) and Percolator (covered separately by A-05p).",
-      "kotlin": "A-05 createDecoderRegistry() registers System, Token, Token-2022, ATA, ComputeBudget, Memo (3 IDs) and Jupiter Perps; Loader, Stake and Vote yield unregisteredProgram without AUTHORITY_CHANGE."
+      "resolution": "Kotlin DecoderRegistry/Builtins now register Loader, Stake and Vote authority-change danger flags; TypeScript enforces remaining === 0, 32-byte fatal UTF-8 seeds and reason unsupportedOrMalformedInstruction."
     }
   ],
-  "changeRequests": [
-    {
-      "owner": "A-00",
-      "files": [
-        "ops/run-box/android-gate.sh",
-        "apps/android/chaincore/build.gradle.kts"
-      ],
-      "request": "Include /tools/proof/diff/*** in android-gate.sh rsync filters; add tools/proof/diff/kotlin/src/test/kotlin to chaincore test sourceSets and tools/proof/diff/corpus to Test task inputs when present; emit QA02-KOTLIN-DIFF stdout lines in chaincore check logs."
-    },
-    {
-      "owner": "DEC-01",
-      "files": [
-        "packages/decode/src/core/describe/system.ts",
-        "packages/decode/src/core/describe/misc.ts",
-        "packages/decode/src/core/describe/reader.ts",
-        "packages/decode/src/core/builtins.ts",
-        "packages/decode/src/core/message.ts"
-      ],
-      "request": "Close DIV-01, DIV-02, DIV-04 and DIV-05: reject trailing bytes on System/ComputeBudget, reject SetAuthority authorityType > 3, enforce 32-byte fatal UTF-8 seeds and keys[1] on tags 9/10, and reject duplicate static keys or stored lookup table entries."
-    },
-    {
-      "owner": "VEN-02",
-      "files": [
-        "packages/venue-jupiter/src/write/decode.ts"
-      ],
-      "request": "Close DIV-03: verify long collateral mint matches the pinned custody mint (SOL/BTC/ETH), matching Kotlin JupiterRequests.kt."
-    },
-    {
-      "owner": "A-05",
-      "files": [
-        "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/Builtins.kt",
-        "apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/DecoderRegistry.kt"
-      ],
-      "request": "Close DIV-06 and DIV-07: add NONCE_USE flag parity for System nonce tags and Loader/Stake/Vote authority-change danger flags."
-    }
-  ],
+  "changeRequests": [],
   "pinnedInputs": {
     "packages/vectors/out/decode-core/ata.json": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
     "packages/vectors/out/decode-core/compute-budget.json": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9",
@@ -202,9 +162,9 @@
     "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
     "packages/vectors/out/squads/manifest.json": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492",
     "packages/vectors/out/squads/message.json": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
-    "tools/proof/diff/corpus/generated-500.json": "a3990b06802a1f7e6e8a68967ccf16d4ac030158ec20a2862b1c2e5f45f6527c",
-    "tools/proof/diff/corpus/ts-hashes.json": "2883a8f9b776f83433dc7b7fb56dd01143a7cd3f6eadd1c6b5994c5e6df49490",
-    "tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt": "2bc51a3a0f7378dc3f7f5ceb12ebb0b8c000841468024014ac17f4461c61ca29",
+    "tools/proof/diff/corpus/generated-500.json": "88e32935489b54c73bfa3f04ae28919fa608a390c16ac3435ce1d24f0ebaf8d9",
+    "tools/proof/diff/corpus/ts-hashes.json": "06eec87fbe4a1fedfb605d8a8550421cbd4ff012ae0dd622000f95f2fef51ce3",
+    "tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt": "f71afdd07dc02dbbe463dea7775051073a27a9cd881101f4126ba3a2c62b42e7",
     "ops/run-box/android-gate.sh": "823554181710ee8bcbf7ad3b62315ceb6d05a5055f9c9b304afc7a1d35cdab9c",
     "apps/android/chaincore/build.gradle.kts": "882085dbf84279a31e9864d6d16d310ae96d0adce2a23afb9115cb6db73671ae"
   }

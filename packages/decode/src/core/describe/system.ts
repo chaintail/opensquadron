@@ -65,7 +65,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   },
   3: (ix, r) => {
     const base = r.pubkey();
-    const seed = r.string();
+    const seed = r.seed();
     const [amount, space, owner] = [r.u64(), r.u64(), r.pubkey()];
     return call(
       ix,
@@ -114,7 +114,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   },
   9: (ix, r) => {
     const base = r.pubkey();
-    const seed = r.string();
+    const seed = r.seed();
     const [space, owner] = [r.u64(), r.pubkey().toBase58()];
     return call(
       ix,
@@ -131,7 +131,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   },
   10: (ix, r) => {
     const base = r.pubkey();
-    const seed = r.string();
+    const seed = r.seed();
     const owner = r.pubkey().toBase58();
     return call(
       ix,
@@ -143,7 +143,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   },
   11: (ix, r) => {
     const amount = r.u64();
-    const seed = r.string();
+    const seed = r.seed();
     return call(
       ix,
       'Transfer With Seed',
@@ -158,7 +158,9 @@ export const decodeSystemInstruction: ProgramDecoder = (ix) => {
   try {
     const r = new ByteReader(decodeBase64(ix.dataB64));
     const decode = decoders[r.u32()];
-    return decode ? decode(ix, r) : null;
+    if (!decode) return null;
+    const decoded = decode(ix, r);
+    return r.remaining === 0 ? decoded : null;
   } catch {
     return null;
   }

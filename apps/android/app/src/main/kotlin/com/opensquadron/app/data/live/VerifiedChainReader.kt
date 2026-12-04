@@ -28,6 +28,10 @@ import opensquadron.chaincore.decode.core.DecoderRegistry
 import opensquadron.chaincore.decode.core.Programs
 import opensquadron.chaincore.decode.core.StoredMessages
 import opensquadron.chaincore.decode.core.createDecoderRegistry
+import opensquadron.chaincore.decode.extra.JupiterSwap
+import opensquadron.chaincore.decode.extra.registerExtraDecoders
+import opensquadron.chaincore.decode.percolator.PercolatorDecoder
+import opensquadron.chaincore.decode.percolator.registerPercolator
 import opensquadron.chaincore.model.AccountInfo
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.AssetMint
@@ -66,6 +70,12 @@ import opensquadron.chaincore.tx.create.MessageCodec
 import opensquadron.chaincore.tx.wire.AddressLookupTable
 import opensquadron.chaincore.tx.wire.SquadsPda
 import com.opensquadron.app.data.api.RepositoryResult
+
+/** Default decoder registry for the phone: core + Jupiter Perps + Jupiter Swap (A-05b) + Percolator (A-05p). */
+internal fun createAppDecoderRegistry(): DecoderRegistry =
+    createDecoderRegistry()
+        .registerExtraDecoders()
+        .registerPercolator()
 
 /** Optional hook for Squads config-transaction action decoding (supplied by chaincore extra decoders). */
 fun interface ConfigTransactionDecoder {
@@ -132,7 +142,7 @@ private object AccountFilters {
 internal class VerifiedChainReader(
     private val rpc: SolanaRpc,
     private val commitment: String = "confirmed",
-    private val decoderRegistry: DecoderRegistry = createDecoderRegistry(),
+    private val decoderRegistry: DecoderRegistry = createAppDecoderRegistry(),
     private val configDecoder: ConfigTransactionDecoder? = null,
     private val maxProposals: Int = 50,
     private val maxScan: Int = 1000,
@@ -538,12 +548,23 @@ internal class VerifiedChainReader(
             Programs.TOKEN_2022,
             Programs.ATA,
             Programs.COMPUTE,
+            Programs.BPF_UPGRADEABLE_LOADER,
+            Programs.STAKE,
+            Programs.VOTE,
+            JupiterSwap.PROGRAM,
+            JupiterSwap.EVENT_AUTHORITY,
+            PercolatorDecoder.PROGRAM,
             SquadsAccounts.PROGRAM_ID,
         ) + Programs.MEMOS
 
         val candidateAddresses = instructions
-            .filter { it.programId.value in tokenProgramSet || it.programId.value == Programs.ATA }
-            .flatMap { it.keys.map { k -> k.pubkey.value } }
+            .flatMap { ix ->
+                when (ix.programId.value) {
+                    in tokenProgramSet, Programs.ATA -> ix.keys
+                    JupiterSwap.PROGRAM -> ix.keys.take(13)
+                    else -> emptyList()
+                }.map { k -> k.pubkey.value }
+            }
             .filter { it !in ignoredPrograms }
             .distinct()
         if (candidateAddresses.isEmpty()) return DecodeContext()

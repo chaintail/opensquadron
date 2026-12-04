@@ -44,13 +44,21 @@ import opensquadron.chaincore.accounts.StoredInstruction
 import opensquadron.chaincore.accounts.StoredMessage
 import opensquadron.chaincore.decode.core.Programs
 import opensquadron.chaincore.decode.core.StoredMessages
+import opensquadron.chaincore.decode.extra.JupiterSwap
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.AssetMint
 import opensquadron.chaincore.model.ContractJson
+import opensquadron.chaincore.model.DecodedActionComputeBudget
+import opensquadron.chaincore.model.DecodedActionMemo
+import opensquadron.chaincore.model.DecodedActionPerpOpen
+import opensquadron.chaincore.model.DecodedActionSwap
+import opensquadron.chaincore.model.DecodedActionTokenAccountCreate
 import opensquadron.chaincore.model.DecodedActionTransfer
 import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.Exact
 import opensquadron.chaincore.model.Finding
+import opensquadron.chaincore.model.Ix
+import opensquadron.chaincore.model.IxKey
 import opensquadron.chaincore.model.MemberKind
 import opensquadron.chaincore.model.PerpPosition
 import opensquadron.chaincore.model.ProposalStatus
@@ -58,14 +66,17 @@ import opensquadron.chaincore.model.ProposalViewKind
 import opensquadron.chaincore.model.ReadingExact
 import opensquadron.chaincore.model.RiskCode
 import opensquadron.chaincore.model.RiskReport
+import opensquadron.chaincore.model.Side
 import opensquadron.chaincore.model.Source
 import opensquadron.chaincore.model.SpendingLimitPeriod
 import opensquadron.chaincore.model.SquadronListItem
 import opensquadron.chaincore.model.SquadronOverview
 import opensquadron.chaincore.model.U64
+import opensquadron.chaincore.model.VenueId
 import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.rpc.HttpRpcTransport
 import opensquadron.chaincore.rpc.LookupTables
+import opensquadron.chaincore.rpc.Pda
 import opensquadron.chaincore.rpc.RpcTransport
 import opensquadron.chaincore.tx.create.MessageCodec
 import com.opensquadron.app.data.api.RepositoryResult
@@ -569,6 +580,157 @@ class LiveRepositoriesTest {
         assertFailsWith<CancellationException> { job.await() }
     }
 
+    @Test
+    fun proposalGetDecodesJupiterPerpsAndPercolatorThroughDefaultAppRegistry() = runTest {
+        val live = liveRepositories()
+
+        // 1. Jupiter Perps market request decoded through default app reader.
+        val jupiterIx = decodeVectorIx("packages/vectors/out/decode-jupiter/ix.json", "sol_short_open")
+        val jupiterVaultTx = encodeVaultTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember1.value,
+            index = vectorIndex.value,
+            vaultIndex = 0,
+            message = storedMessageFor(listOf(jupiterIx)),
+        )
+        val jupiterAccounts = mapOf(
+            vectorMultisig.value to rpcAccount(vectorBytes("multisig_rent_some"), SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda.value to rpcAccount(vectorBytes("proposal_active"), SquadsAccounts.PROGRAM_ID),
+            vectorTxPda.value to rpcAccount(jupiterVaultTx, SquadsAccounts.PROGRAM_ID),
+        )
+        configureChainState(primary = jupiterAccounts, secondary = jupiterAccounts)
+        val jupiterView = live.proposals.get(vectorMultisig, vectorIndex).requireSuccess()
+        assertTrue(jupiterView.flags.isEmpty())
+        val jupOpen = assertIs<DecodedActionPerpOpen>(jupiterView.actions.single())
+        assertEquals(VenueId.V_jupiter, jupOpen.venue)
+        assertEquals("SOL", jupOpen.market)
+        assertEquals(Side.V_short, jupOpen.side)
+        assertEquals(Exact("11"), jupOpen.sizeUsd)
+        assertEquals(Exact("126.1"), jupOpen.limitPrice)
+
+        // 2. Percolator Perps instruction (A-05p) decoded through default app reader.
+        val percolatorIx = decodeVectorIx("packages/vectors/out/decode-percolator/ix.json", "matcher_open_short")
+        val percolatorVaultTx = encodeVaultTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember1.value,
+            index = vectorIndex.value,
+            vaultIndex = 0,
+            message = storedMessageFor(listOf(percolatorIx)),
+        )
+        val percolatorAccounts = mapOf(
+            vectorMultisig.value to rpcAccount(vectorBytes("multisig_rent_some"), SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda.value to rpcAccount(vectorBytes("proposal_active"), SquadsAccounts.PROGRAM_ID),
+            vectorTxPda.value to rpcAccount(percolatorVaultTx, SquadsAccounts.PROGRAM_ID),
+        )
+        configureChainState(primary = percolatorAccounts, secondary = percolatorAccounts)
+        val percolatorView = live.proposals.get(vectorMultisig, vectorIndex).requireSuccess()
+        assertTrue(percolatorView.flags.isEmpty())
+        val percOpen = assertIs<DecodedActionPerpOpen>(percolatorView.actions.single())
+        assertEquals(VenueId.V_percolator, percOpen.venue)
+        assertEquals("BTC", percOpen.market)
+        assertEquals(Side.V_short, percOpen.side)
+        assertEquals(Exact("0.0001"), percOpen.sizeBase)
+        assertEquals(Exact("49670.418"), percOpen.limitPrice)
+    }
+
+    @Test
+    fun proposalGetDecodesMultiInstructionBundleWithSwapAndPercolatorThroughDefaultAppRegistry() = runTest {
+        val usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        val wsol = "So11111111111111111111111111111111111111112"
+        val dexProgram = "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+        val srcAta = associatedTokenAddress(vectorVault0.value, usdc, Programs.TOKEN)
+        val dstAta = associatedTokenAddress(vectorVault0.value, wsol, Programs.TOKEN)
+
+        val computeIx = Ix(
+            programId = Address(Programs.COMPUTE),
+            keys = emptyList(),
+            dataB64 = Base64.getEncoder().encodeToString(byteArrayOf(2) + leU32(400_000L)),
+        )
+        val ataIx = Ix(
+            programId = Address(Programs.ATA),
+            keys = listOf(
+                IxKey(vectorVault0, isSigner = true, isWritable = true),
+                IxKey(Address(dstAta), isSigner = false, isWritable = true),
+                IxKey(vectorVault0, isSigner = false, isWritable = false),
+                IxKey(Address(wsol), isSigner = false, isWritable = false),
+                IxKey(Address(Programs.SYSTEM), isSigner = false, isWritable = false),
+                IxKey(Address(Programs.TOKEN), isSigner = false, isWritable = false),
+            ),
+            dataB64 = Base64.getEncoder().encodeToString(byteArrayOf(1)),
+        )
+        val swapStep = byteArrayOf(47, 1, 1) + leU32(1L) + byteArrayOf(0, 2) + leU16(10_000) + byteArrayOf(0, 1)
+        val swapData = hexBytes("bb64facc31c4af14") +
+            leU64(500_000_000L) +
+            leU64(2_500_000_000L) +
+            leU16(50) +
+            leU16(0) +
+            leU16(0) +
+            leU32(1L) + swapStep
+        val swapIx = Ix(
+            programId = Address(JupiterSwap.PROGRAM),
+            keys = listOf(
+                IxKey(vectorVault0, isSigner = true, isWritable = true),
+                IxKey(Address(srcAta), isSigner = false, isWritable = true),
+                IxKey(Address(dstAta), isSigner = false, isWritable = true),
+                IxKey(Address(usdc), isSigner = false, isWritable = false),
+                IxKey(Address(wsol), isSigner = false, isWritable = false),
+                IxKey(Address(Programs.TOKEN), isSigner = false, isWritable = false),
+                IxKey(Address(Programs.TOKEN), isSigner = false, isWritable = false),
+                IxKey(Address(JupiterSwap.PROGRAM), isSigner = false, isWritable = false),
+                IxKey(Address(JupiterSwap.EVENT_AUTHORITY), isSigner = false, isWritable = false),
+                IxKey(Address(JupiterSwap.PROGRAM), isSigner = false, isWritable = false),
+                IxKey(Address(dexProgram), isSigner = false, isWritable = false),
+            ),
+            dataB64 = Base64.getEncoder().encodeToString(swapData),
+        )
+        val percolatorIx = decodeVectorIx("packages/vectors/out/decode-percolator/ix.json", "matcher_open_short")
+        val memoIx = Ix(
+            programId = Address(Programs.MEMOS[1]),
+            keys = emptyList(),
+            dataB64 = Base64.getEncoder().encodeToString("Rebalance and hedge".toByteArray(Charsets.UTF_8)),
+        )
+
+        val bundleVaultTx = encodeVaultTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember1.value,
+            index = vectorIndex.value,
+            vaultIndex = 0,
+            message = storedMessageFor(listOf(computeIx, ataIx, swapIx, percolatorIx, memoIx)),
+        )
+        val accounts = mapOf(
+            vectorMultisig.value to rpcAccount(vectorBytes("multisig_rent_some"), SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda.value to rpcAccount(vectorBytes("proposal_active"), SquadsAccounts.PROGRAM_ID),
+            vectorTxPda.value to rpcAccount(bundleVaultTx, SquadsAccounts.PROGRAM_ID),
+            usdc to rpcAccount(encodeSplMint(decimals = 6), Programs.TOKEN),
+            wsol to rpcAccount(encodeSplMint(decimals = 9), Programs.TOKEN),
+        )
+        configureChainState(primary = accounts, secondary = accounts)
+
+        val live = liveRepositories()
+        val view = live.proposals.get(vectorMultisig, vectorIndex).requireSuccess()
+        assertTrue(view.flags.isEmpty(), "Expected no warning flags on decoded bundle, got ${view.flags}")
+        assertEquals(5, view.actions.size)
+        val budget = assertIs<DecodedActionComputeBudget>(view.actions[0])
+        assertEquals("Compute unit limit 400000", budget.detail)
+        assertIs<DecodedActionTokenAccountCreate>(view.actions[1])
+        val swap = assertIs<DecodedActionSwap>(view.actions[2])
+        assertEquals(AssetMint(usdc), swap.sell.mint)
+        assertEquals(AssetMint(wsol), swap.buy.mint)
+        assertEquals(Exact("500"), swap.sellAmount)
+        assertEquals(Exact("2.4875"), swap.minBuyAmount)
+        assertTrue(swap.route.contains("Whirlpool"))
+        val perp = assertIs<DecodedActionPerpOpen>(view.actions[3])
+        assertEquals(VenueId.V_percolator, perp.venue)
+        assertEquals("BTC", perp.market)
+        assertEquals(Side.V_short, perp.side)
+        val memo = assertIs<DecodedActionMemo>(view.actions[4])
+        assertEquals("Rebalance and hedge", memo.detail)
+        assertEquals("Rebalance and hedge", view.memo)
+        assertTrue(view.read.match)
+        assertTrue(view.read.accounts.any { it.address.value == usdc })
+        assertTrue(view.read.accounts.any { it.address.value == wsol })
+    }
+
     private fun liveRepositories(
         serverBaseUrl: String? = apiServer.url("/").toString(),
         squadrons: List<Address> = emptyList(),
@@ -785,6 +947,64 @@ class LiveRepositoriesTest {
             out[i] = if (idx >= 0) raw[idx] else 0
         }
         return out
+    }
+
+    private fun decodeVectorIx(relativePath: String, name: String): Ix {
+        val doc = Json.parseToJsonElement(readUtf8(repoRoot.resolve(relativePath))).jsonObject
+        val case = doc.getValue("cases").jsonArray
+            .map { it.jsonObject }
+            .single { it.getValue("name").jsonPrimitive.content == name }
+        return ContractJson.codec.decodeFromJsonElement(Ix.serializer(), case.getValue("input"))
+    }
+
+    private fun associatedTokenAddress(owner: String, mint: String, tokenProgram: String): String =
+        Pda.findProgramAddress(
+            listOf(Base58.address(owner), Base58.address(tokenProgram), Base58.address(mint)),
+            Programs.ATA,
+        ).first
+
+    private fun hexBytes(hex: String): ByteArray =
+        hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private fun storedMessageFor(instructions: List<Ix>): StoredMessage {
+        val signerWritable = linkedSetOf<String>()
+        val signerReadonly = linkedSetOf<String>()
+        val nonSignerWritable = linkedSetOf<String>()
+        val nonSignerReadonly = linkedSetOf<String>()
+        for (ix in instructions) {
+            for (key in ix.keys) {
+                val addr = key.pubkey.value
+                when {
+                    key.isSigner && key.isWritable -> signerWritable.add(addr)
+                    key.isSigner -> signerReadonly.add(addr)
+                    key.isWritable -> nonSignerWritable.add(addr)
+                    else -> nonSignerReadonly.add(addr)
+                }
+            }
+            nonSignerReadonly.add(ix.programId.value)
+        }
+        signerReadonly.removeAll(signerWritable)
+        nonSignerWritable.removeAll(signerWritable)
+        nonSignerWritable.removeAll(signerReadonly)
+        nonSignerReadonly.removeAll(signerWritable)
+        nonSignerReadonly.removeAll(signerReadonly)
+        nonSignerReadonly.removeAll(nonSignerWritable)
+        val allKeys = signerWritable.toList() + signerReadonly.toList() + nonSignerWritable.toList() + nonSignerReadonly.toList()
+        val keyIndex = allKeys.withIndex().associate { it.value to it.index }
+        return StoredMessage(
+            numSigners = signerWritable.size + signerReadonly.size,
+            numWritableSigners = signerWritable.size,
+            numWritableNonSigners = nonSignerWritable.size,
+            accountKeys = allKeys,
+            instructions = instructions.map { ix ->
+                StoredInstruction(
+                    programIdIndex = keyIndex.getValue(ix.programId.value),
+                    accountIndexes = ix.keys.map { keyIndex.getValue(it.pubkey.value) },
+                    data = Base64.getDecoder().decode(ix.dataB64).map { it.toInt() and 0xff },
+                )
+            },
+            addressTableLookups = emptyList(),
+        )
     }
 
     private fun readUtf8(path: Path): String = Files.readAllBytes(path).toString(Charsets.UTF_8)
