@@ -1,0 +1,26 @@
+{
+  "data": {
+    "id": "c4c4e0c6-17b0-4a3a-965f-eaafa013a0a8",
+    "type": "ohlcv_request_response",
+    "attributes": {
+      "ohlcv_list": [
+        [1796342400, 129.500000000000000001, 132.75, 128.125, 130.1234567890123456789, 3154551.9480824233],
+        [1796256000, 125.0, 131.0, 124.5, 129.5, 2.5e6]
+      ]
+    }
+  },
+  "meta": {
+    "base": {
+      "name": "Wrapped SOL",
+      "symbol": "SOL",
+      "coingecko_coin_id": "wrapped-solana",
+      "address": "So11111111111111111111111111111111111111112"
+    },
+    "quote": {
+      "name": "USD Coin",
+      "symbol": "USDC",
+      "coingecko_coin_id": "usd-coin",
+      "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    }
+  }
+}

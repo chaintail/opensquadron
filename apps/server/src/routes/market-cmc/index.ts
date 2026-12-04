@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
+import { createCallLog, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
 import type { MarketSource } from "@opensquadron/market";
 import type { CoreServices } from "../../core/index.ts";
+import { createConfiguredCoinGecko } from "../market/index.ts";
 import { createMarketCmcRouter } from "./router.ts";
 
 export { createMarketCmcRouter, lastCalls } from "./router.ts";
@@ -24,8 +25,9 @@ function readGate(env: NodeJS.ProcessEnv): unknown {
 /**
  * Providers come from the server environment. CMC_API_KEY enables CoinMarketCap for the endpoints the
  * G-M1 result (CMC_GATE_FILE, default proof/gates/m1.json) proved; COINGECKO_API_KEY and
- * COINGECKO_PLAN enable CoinGecko as in the market routes. The keyless readers always take part.
- * Every CoinMarketCap and CoinGecko call is recorded in the call log behind `/v1/market/calls`.
+ * COINGECKO_PLAN enable CoinGecko through the single plan configuration in routes/market.
+ * The keyless readers always take part. Every CoinMarketCap and CoinGecko call is recorded in the
+ * call log behind `/v1/market/calls`.
  */
 export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = process.env) {
   const log = createCallLog();
@@ -42,10 +44,8 @@ export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = proces
     providers.push(cmc);
   }
 
-  const key = env.COINGECKO_API_KEY?.trim();
-  const plan = env.COINGECKO_PLAN?.trim() || "demo";
-  if (key && plan !== "demo" && plan !== "pro") throw new Error("Invalid COINGECKO_PLAN: use demo or pro.");
-  if (key) providers.push(createCoinGecko({ plan: plan as "demo" | "pro", apiKey: key, fetch: log.fetch("coingecko") }));
+  const coingecko = createConfiguredCoinGecko(core, env, { fetch: log.fetch("coingecko") });
+  if (coingecko) providers.push(coingecko);
 
   const composite = createCompositeMarket({ providers, log });
   return createMarketCmcRouter({ composite, log, globalEnabled });

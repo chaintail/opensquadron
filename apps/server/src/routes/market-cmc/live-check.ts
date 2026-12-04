@@ -28,8 +28,12 @@ const server = createServer(app);
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/market`;
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const results: string[] = [];
+let first = true;
 async function check(name: string, path: string, verify: (body: unknown) => void) {
+  if (!first) await sleep(1600);
+  first = false;
   try {
     const res = await fetch(base + path);
     if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
@@ -42,7 +46,7 @@ async function check(name: string, path: string, verify: (body: unknown) => void
 
 await check("composite SOL", "/composite?mints=SOL", (body) => {
   const sol = (body as Record<string, { value?: string; source?: string }>).SOL;
-  if (!sol?.value || !sol.source) throw new Error("no SOL reading");
+  if (!sol?.value || sol.source !== "cmc") throw new Error(`expected cmc SOL reading, got ${sol?.source ?? "none"}`);
 });
 await check("global", "/global", (body) => { GlobalMetricsSchema.parse(body); });
 await check("calls", "/calls", (body) => {

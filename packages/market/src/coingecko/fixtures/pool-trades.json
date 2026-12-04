@@ -1,0 +1,39 @@
+{
+  "data": [
+    {
+      "id": "solana_477509306_5yf2yEjZVxjFyNWqm7gjomaSGXGFtjAwuoKK3F2uHTfCg7FhYNRnrLYeGCLddCiyunC5VwNrhCiaW6Ym6wqCaF21_5",
+      "type": "trade",
+      "attributes": {
+        "block_number": 477509306,
+        "block_timestamp": "2026-12-04T11:59:50Z",
+        "tx_hash": "5yf2yEjZVxjFyNWqm7gjomaSGXGFtjAwuoKK3F2uHTfCg7FhYNRnrLYeGCLddCiyunC5VwNrhCiaW6Ym6wqCaF21",
+        "tx_from_address": "Jn9fkJcmAja8Sas3osYYTSR7ciwxDQYytJ3MYoYsRwx",
+        "kind": "sell",
+        "from_token_address": "So11111111111111111111111111111111111111112",
+        "to_token_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "from_token_amount": "1.250000000000000001",
+        "to_token_amount": "162.654321",
+        "price_from_in_usd": "130.1234567890123456789",
+        "price_to_in_usd": "1.000000000000000001",
+        "price_from_in_currency_token": "1.0",
+        "price_to_in_currency_token": "0.007685009",
+        "volume_in_usd": "162.6543210987654321",
+        "is_anomalous": false
+      }
+    }
+  ],
+  "meta": {
+    "base": {
+      "name": "Wrapped SOL",
+      "symbol": "SOL",
+      "coingecko_coin_id": "wrapped-solana",
+      "address": "So11111111111111111111111111111111111111112"
+    },
+    "quote": {
+      "name": "USD Coin",
+      "symbol": "USDC",
+      "coingecko_coin_id": "usd-coin",
+      "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    }
+  }
+}

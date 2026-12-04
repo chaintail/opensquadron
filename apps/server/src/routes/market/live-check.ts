@@ -1,10 +1,11 @@
 /**
  * Live check of the market routes against the real providers. Not part of the test run.
  *
- *   COINGECKO_API_KEY=... COINGECKO_PLAN=demo node apps/server/src/routes/market/live-check.ts
+ *   COINGECKO_API_KEY=... [COINGECKO_PLAN=pro|demo] node apps/server/src/routes/market/live-check.ts
  *
- * The key is read from the environment and never printed. Without a key only the keyless price
- * route is checked and pools and history are reported as SKIP. Each route is called once.
+ * The key is read from the environment and never printed. When COINGECKO_PLAN is unset the plan is
+ * detected once via /key on the paid host. Without a key only the keyless price route is checked and
+ * pools and history are reported as SKIP. Each route is called once, spaced at least 1.5 s apart.
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -26,9 +27,13 @@ const server = createServer(app);
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/market`;
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const results: string[] = [];
+let first = true;
 async function check(name: string, path: string, verify: (body: unknown) => void, needsKey = false) {
   if (needsKey && !keyed) { results.push(`SKIP ${name} (no COINGECKO_API_KEY)`); return; }
+  if (!first) await sleep(1600);
+  first = false;
   try {
     const res = await fetch(base + path);
     if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
