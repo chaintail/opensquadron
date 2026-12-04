@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import kotlinx.serialization.json.*
 import opensquadron.chaincore.model.*
+import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.testsupport.VectorLoader
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
@@ -202,5 +203,128 @@ class DecoderVectorsTest {
         val decoded = registry.decodeAll(cases.map(::instruction))
         assertEquals(listOf("system.takeover", "transfer"), decoded.actions.map { it.kind })
         assertEquals(listOf(RiskCode.V_VAULT_TAKEOVER), decoded.flags.map { it.code })
+    }
+
+    private fun u32Le(v: Long): ByteArray = byteArrayOf(
+        (v and 0xff).toByte(),
+        ((v ushr 8) and 0xff).toByte(),
+        ((v ushr 16) and 0xff).toByte(),
+        ((v ushr 24) and 0xff).toByte(),
+    )
+
+    private fun u64Le(v: Long): ByteArray = ByteArray(8) { i -> ((v ushr (i * 8)) and 0xff).toByte() }
+
+    private fun bincodeSeed(text: String): ByteArray {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        return u64Le(bytes.size.toLong()) + bytes
+    }
+
+    @Test
+    fun `system nonce instructions keep raw bytes and raise NONCE_USE`() {
+        val nonceAccount = Address(Base58.encode(ByteArray(32) { 11 }))
+        val authority = Address(Base58.encode(ByteArray(32) { 12 }))
+        val newAuth = Address(Base58.encode(ByteArray(32) { 13 }))
+        val keys = listOf(
+            IxKey(nonceAccount, isSigner = false, isWritable = true),
+            IxKey(authority, isSigner = true, isWritable = false),
+        )
+        val cases = listOf(
+            "Advance Nonce" to u32Le(4),
+            "Withdraw From Nonce" to (u32Le(5) + u64Le(500)),
+            "Initialize Nonce" to (u32Le(6) + Base58.address(authority.value)),
+            "Authorize Nonce" to (u32Le(7) + Base58.address(newAuth.value)),
+            "Upgrade Nonce" to u32Le(12),
+        )
+        for ((op, data) in cases) {
+            val ix = Ix(Address(Programs.SYSTEM), keys, Base64.getEncoder().encodeToString(data))
+            val res = registry.decode(ix)
+            assertIs<DecodedActionUnknown>(res.actions.single(), op)
+            assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM, RiskCode.V_NONCE_USE), res.flags.map { it.code }, op)
+            assertEquals("unsupportedOrMalformedInstruction", res.flags[0].evidence["reason"], op)
+            assertEquals(nonceAccount.value, res.flags[1].evidence["account"], op)
+            assertEquals(op, res.flags[1].evidence["op"], op)
+            // Trailing byte fails closed to UNKNOWN_PROGRAM only.
+            val trailing = registry.decode(ix.copy(dataB64 = Base64.getEncoder().encodeToString(data + byteArrayOf(0))))
+            assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), trailing.flags.map { it.code }, "$op trailing")
+        }
+        // Empty account list yields UNKNOWN_PROGRAM only.
+        val emptyKeys = Ix(Address(Programs.SYSTEM), emptyList(), Base64.getEncoder().encodeToString(u32Le(4)))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), registry.decode(emptyKeys).flags.map { it.code })
+    }
+
+    @Test
+    fun `loader stake and vote authority instructions carry AUTHORITY_CHANGE`() {
+        val target = Address(Base58.encode(ByteArray(32) { 21 }))
+        val current = Address(Base58.encode(ByteArray(32) { 22 }))
+        val next = Address(Base58.encode(ByteArray(32) { 23 }))
+        val program = Address(Base58.encode(ByteArray(32) { 24 }))
+        val keys4 = listOf(
+            IxKey(target, isSigner = false, isWritable = true),
+            IxKey(current, isSigner = false, isWritable = false),
+            IxKey(next, isSigner = true, isWritable = false),
+            IxKey(program, isSigner = false, isWritable = true),
+        )
+
+        // BPF Upgradeable Loader: SetAuthority, SetAuthorityChecked, immutable removal, and Close program.
+        val loaderSet = registry.decode(Ix(Address(Programs.BPF_UPGRADEABLE_LOADER), keys4.take(3), Base64.getEncoder().encodeToString(u32Le(4))))
+        assertIs<DecodedActionUnknown>(loaderSet.actions.single())
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM, RiskCode.V_AUTHORITY_CHANGE), loaderSet.flags.map { it.code })
+        assertEquals("program-upgrade-authority", loaderSet.flags[1].evidence["role"])
+        assertEquals(next.value, loaderSet.flags[1].evidence["to"])
+
+        val loaderImmutable = registry.decode(Ix(Address(Programs.BPF_UPGRADEABLE_LOADER), keys4.take(2), Base64.getEncoder().encodeToString(u32Le(4))))
+        assertEquals("none", loaderImmutable.flags[1].evidence["to"])
+
+        val loaderCloseProgram = registry.decode(Ix(Address(Programs.BPF_UPGRADEABLE_LOADER), keys4, Base64.getEncoder().encodeToString(u32Le(5))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM, RiskCode.V_AUTHORITY_CHANGE), loaderCloseProgram.flags.map { it.code })
+        assertEquals(Programs.BPF_UPGRADEABLE_LOADER, loaderCloseProgram.flags[1].evidence["programId"])
+        assertTrue(loaderCloseProgram.flags[1].evidence["detail"]!!.contains(program.value))
+
+        val loaderCloseBuffer = registry.decode(Ix(Address(Programs.BPF_UPGRADEABLE_LOADER), keys4.take(3), Base64.getEncoder().encodeToString(u32Le(5))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), loaderCloseBuffer.flags.map { it.code })
+
+        // Stake: Authorize, AuthorizeWithSeed, AuthorizeChecked, AuthorizeCheckedWithSeed.
+        val stakeAuth = registry.decode(Ix(Address(Programs.STAKE), keys4.take(3),
+            Base64.getEncoder().encodeToString(u32Le(1) + Base58.address(next.value) + u32Le(1))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM, RiskCode.V_AUTHORITY_CHANGE), stakeAuth.flags.map { it.code })
+        assertEquals("stake-withdrawer", stakeAuth.flags[1].evidence["role"])
+        assertEquals(next.value, stakeAuth.flags[1].evidence["to"])
+
+        val stakeSeed = registry.decode(Ix(Address(Programs.STAKE), keys4.take(3),
+            Base64.getEncoder().encodeToString(u32Le(8) + Base58.address(next.value) + u32Le(0) + bincodeSeed("stake-0") + Base58.address(program.value))))
+        assertEquals("stake-staker", stakeSeed.flags[1].evidence["role"])
+
+        val stakeChecked = registry.decode(Ix(Address(Programs.STAKE), keys4,
+            Base64.getEncoder().encodeToString(u32Le(10) + u32Le(1))))
+        assertEquals(program.value, stakeChecked.flags[1].evidence["to"])
+
+        val stakeSeedTooLong = registry.decode(Ix(Address(Programs.STAKE), keys4,
+            Base64.getEncoder().encodeToString(u32Le(11) + u32Le(1) + bincodeSeed("a".repeat(33)) + Base58.address(program.value))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), stakeSeedTooLong.flags.map { it.code })
+
+        // Vote: Withdrawer authorize variants, non-withdrawer voter/BLS, and CommissionCollector redirect vs self.
+        val voteWithdrawer = registry.decode(Ix(Address(Programs.VOTE), keys4.take(3),
+            Base64.getEncoder().encodeToString(u32Le(1) + Base58.address(next.value) + u32Le(1))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM, RiskCode.V_AUTHORITY_CHANGE), voteWithdrawer.flags.map { it.code })
+        assertEquals("vote-withdrawer", voteWithdrawer.flags[1].evidence["role"])
+
+        val voteVoter = registry.decode(Ix(Address(Programs.VOTE), keys4.take(3),
+            Base64.getEncoder().encodeToString(u32Le(1) + Base58.address(next.value) + u32Le(0))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), voteVoter.flags.map { it.code })
+
+        val voteBls = registry.decode(Ix(Address(Programs.VOTE), keys4.take(3),
+            Base64.getEncoder().encodeToString(u32Le(1) + Base58.address(next.value) + u32Le(2) + ByteArray(144))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), voteBls.flags.map { it.code })
+
+        val voteRedirect = registry.decode(Ix(Address(Programs.VOTE), keys4.take(3),
+            Base64.getEncoder().encodeToString(u32Le(17) + u32Le(0))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM, RiskCode.V_AUTHORITY_CHANGE), voteRedirect.flags.map { it.code })
+        assertEquals("vote-commission-collector", voteRedirect.flags[1].evidence["role"])
+        assertEquals(current.value, voteRedirect.flags[1].evidence["to"])
+
+        val voteSelfKeys = listOf(keys4[0], keys4[0].copy(isWritable = false), keys4[2])
+        val voteSelf = registry.decode(Ix(Address(Programs.VOTE), voteSelfKeys,
+            Base64.getEncoder().encodeToString(u32Le(17) + u32Le(1))))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), voteSelf.flags.map { it.code })
     }
 }

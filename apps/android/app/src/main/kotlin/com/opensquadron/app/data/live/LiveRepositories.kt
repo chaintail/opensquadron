@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import opensquadron.chaincore.decode.core.DecoderRegistry
-import opensquadron.chaincore.decode.core.createDecoderRegistry
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.AssetMint
 import opensquadron.chaincore.model.ContractJson
@@ -82,7 +81,7 @@ class LiveRepositories(
     config: LiveDataConfig,
     rpcTransport: RpcTransport = HttpRpcTransport(),
     serverTransport: ServerApiTransport = HttpServerApiTransport(),
-    decoderRegistry: DecoderRegistry = createDecoderRegistry(),
+    decoderRegistry: DecoderRegistry = createAppDecoderRegistry(),
     configDecoder: ConfigTransactionDecoder? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val squadronsProvider: () -> List<Address> = { config.squadrons },

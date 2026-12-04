@@ -107,13 +107,13 @@ if (writeReport) {
 
   const report = {
     format: 'opensquadron-diff-report-v1',
-    task: 'QA-02',
+    task: 'FIX-DIV',
     status: fullKotlinVerified ? 'PASS' : 'BLOCKED',
     baseHead: head,
     nodeVersion: process.version,
     summary: fullKotlinVerified
-      ? 'Zero differences between TypeScript and Kotlin across all 107 decode vectors, 10 Squads stored-message cases and 500 generated messages.'
-      : 'TypeScript decoded and pinned all 617 cases; existing Kotlin chaincore gate verified 107/107 decode vector actions, 10/10 stored-message decompiles and 22/22 wording snapshots. Kotlin execution of the 500 generated messages and full flag/wording hash comparison is blocked on A-00 wiring tools/proof/diff/** into ops/run-box/android-gate.sh and apps/android/chaincore/build.gradle.kts.',
+      ? `Zero differences between TypeScript and Kotlin across all 107 decode vectors, 10 Squads stored-message cases and ${tsRun.manifest.sections.generatedMessages.count} generated messages (${tsRun.manifest.totalCases} total cases, including DIV-01..DIV-07 closure cases).`
+      : `TypeScript decoded and pinned all ${tsRun.manifest.totalCases} cases; run the Android gate and supply --kotlin-log and --gate-line to verify Kotlin parity.`,
     typescript: {
       status: 'PASS',
       totalCases: tsRun.manifest.totalCases,
@@ -171,90 +171,52 @@ if (writeReport) {
               'ops/run-box/android-gate.sh excludes /tools/proof/diff/** from rsync, and apps/android/chaincore/build.gradle.kts does not add tools/proof/diff/kotlin/src/test/kotlin to test sources or print QA02-KOTLIN-DIFF stdout lines.',
           },
     },
-    staticAuditDivergences: [
+    staticAuditDivergences: [],
+    closedDivergences: [
       {
         id: 'DIV-01',
-        owner: 'DEC-01',
+        wrongSide: 'typescript',
         area: 'System and ComputeBudget trailing bytes',
-        typescript: 'packages/decode/src/core/describe/system.ts and misc.ts do not verify ByteReader.remaining === 0; trailing bytes are ignored.',
-        kotlin: 'apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/Builtins.kt calls Cursor.end() and returns unknown + UNKNOWN_PROGRAM.',
+        resolution: 'packages/decode/src/core/describe/system.ts and misc.ts now verify ByteReader.remaining === 0, failing closed to unknown + UNKNOWN_PROGRAM matching Kotlin.',
       },
       {
         id: 'DIV-02',
-        owner: 'DEC-01',
+        wrongSide: 'typescript',
         area: 'SPL Token / Token-2022 SetAuthority authorityType > 3',
-        typescript: 'packages/decode/src/core/builtins.ts accepts any u8 authorityType (0..255) and emits token.authority + AUTHORITY_CHANGE.',
-        kotlin: 'Builtins.kt restricts base authorityType to 0..3 and fails closed to unknown on Token-2022 extension authority types.',
+        resolution: 'packages/decode/src/core/builtins.ts now rejects authorityType > 3 so invalid SPL types and Token-2022 extension authorities fail closed to unknown + UNKNOWN_PROGRAM matching Kotlin.',
       },
       {
         id: 'DIV-03',
-        owner: 'VEN-02',
+        wrongSide: 'typescript',
         area: 'Jupiter Perps long collateral mint verification',
-        typescript: 'packages/venue-jupiter/src/write/decode.ts line 27 validates mint === USDC for shorts but does not check mint === MINTS[symbol] for longs.',
-        kotlin: 'JupiterRequests.kt line 53 requires mint == (if (side == 2) USDC else mints[market]) and fails closed to unknown on substituted long mints.',
+        resolution: 'Previously closed on main in packages/venue-jupiter/src/write/decode.ts; locked with differential corpus cases.',
       },
       {
         id: 'DIV-04',
-        owner: 'DEC-01',
+        wrongSide: 'typescript',
         area: 'System seeded instructions seed validation and AllocateWithSeed/AssignWithSeed account count',
-        typescript: 'ByteReader.string() uses non-fatal UTF-8 decoding with no 32-byte seed cap; builtins.ts does not require ix.keys[1] for tags 9 and 10.',
-        kotlin: 'Cursor.seed() enforces max 32 bytes and fatal UTF-8; Builtins.kt requires ix.key(1) for tags 9 and 10.',
+        resolution: 'ByteReader.seed() enforces Solana MAX_SEED_LEN (32 bytes) and fatal UTF-8; builtins.ts requires ix.keys[1] for tags 9 and 10 matching Kotlin.',
       },
       {
         id: 'DIV-05',
-        owner: 'DEC-01',
+        wrongSide: 'typescript',
         area: 'StoredMessage duplicate static keys and duplicate stored addressTableLookups',
-        typescript: 'packages/decode/src/core/message.ts checks duplicate supplied lookupTables but not duplicate message.accountKeys or duplicate message.addressTableLookups[].accountKey.',
-        kotlin: 'StoredMessages.kt rejects duplicate static accountKeys and duplicate stored addressTableLookups[].accountKey.',
+        resolution: 'packages/decode/src/core/message.ts now rejects duplicate static accountKeys and duplicate stored addressTableLookups[].accountKey matching Kotlin.',
       },
       {
         id: 'DIV-06',
-        owner: 'A-05',
+        wrongSide: 'both (kotlin missing NONCE_USE; typescript reason unregisteredProgram)',
         area: 'System Nonce instructions (tags 4, 5, 6, 7, 12)',
-        typescript: 'packages/decode/src/core/builtins.ts emits unknown (reason unregisteredProgram) plus NONCE_USE danger flag.',
-        kotlin: 'Builtins.kt returns null, yielding unknown (reason unsupportedOrMalformedInstruction) without NONCE_USE.',
+        resolution: 'Kotlin Builtins.kt now emits NONCE_USE danger flags for System tags 4, 5, 6, 7, 12; TypeScript builtins.ts unknown() emits reason unsupportedOrMalformedInstruction.',
       },
       {
         id: 'DIV-07',
-        owner: 'A-05',
+        wrongSide: 'both (kotlin missing Loader/Stake/Vote adapters; typescript trailing bytes, seed cap and reason)',
         area: 'Default registry program-set parity (BPF Upgradeable Loader, Stake, Vote)',
-        typescript: 'createDecoderRegistry() registers Loader, Stake and Vote authority adapters (unknown + AUTHORITY_CHANGE danger flags) and Percolator (covered separately by A-05p).',
-        kotlin: 'A-05 createDecoderRegistry() registers System, Token, Token-2022, ATA, ComputeBudget, Memo (3 IDs) and Jupiter Perps; Loader, Stake and Vote yield unregisteredProgram without AUTHORITY_CHANGE.',
+        resolution: 'Kotlin DecoderRegistry/Builtins now register Loader, Stake and Vote authority-change danger flags; TypeScript enforces remaining === 0, 32-byte fatal UTF-8 seeds and reason unsupportedOrMalformedInstruction.',
       },
     ],
-    changeRequests: [
-      {
-        owner: 'A-00',
-        files: ['ops/run-box/android-gate.sh', 'apps/android/chaincore/build.gradle.kts'],
-        request:
-          'Include /tools/proof/diff/*** in android-gate.sh rsync filters; add tools/proof/diff/kotlin/src/test/kotlin to chaincore test sourceSets and tools/proof/diff/corpus to Test task inputs when present; emit QA02-KOTLIN-DIFF stdout lines in chaincore check logs.',
-      },
-      {
-        owner: 'DEC-01',
-        files: [
-          'packages/decode/src/core/describe/system.ts',
-          'packages/decode/src/core/describe/misc.ts',
-          'packages/decode/src/core/describe/reader.ts',
-          'packages/decode/src/core/builtins.ts',
-          'packages/decode/src/core/message.ts',
-        ],
-        request:
-          'Close DIV-01, DIV-02, DIV-04 and DIV-05: reject trailing bytes on System/ComputeBudget, reject SetAuthority authorityType > 3, enforce 32-byte fatal UTF-8 seeds and keys[1] on tags 9/10, and reject duplicate static keys or stored lookup table entries.',
-      },
-      {
-        owner: 'VEN-02',
-        files: ['packages/venue-jupiter/src/write/decode.ts'],
-        request: 'Close DIV-03: verify long collateral mint matches the pinned custody mint (SOL/BTC/ETH), matching Kotlin JupiterRequests.kt.',
-      },
-      {
-        owner: 'A-05',
-        files: [
-          'apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/Builtins.kt',
-          'apps/android/chaincore/decode/core/src/main/kotlin/opensquadron/chaincore/decode/core/DecoderRegistry.kt',
-        ],
-        request: 'Close DIV-06 and DIV-07: add NONCE_USE flag parity for System nonce tags and Loader/Stake/Vote authority-change danger flags.',
-      },
-    ],
+    changeRequests: [],
     pinnedInputs: {
       ...tsRun.manifest.inputs,
       'tools/proof/diff/corpus/ts-hashes.json': sha256Hex(tsHashesText),

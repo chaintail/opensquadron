@@ -23,6 +23,7 @@ export interface DiffCaseRecord {
   id: string;
   section: 'decodeCore' | 'decodeJupiter' | 'squadsMessages' | 'generatedMessages';
   resolvedInstructions?: Ix[];
+  decompileRejected?: boolean;
   actions: DecodedAction[];
   flags: RiskFlag[];
   descriptions: Description[];
@@ -251,14 +252,34 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
     }
   }
 
-  // 4. 500 generated Squads stored messages
+  // 4. Generated Squads stored messages (500 baseline + 50 FIX-DIV divergence-closure cases = 550)
   const corpus = await readVerifiedJson(repoRoot, corpusRelPath, inputs) as GeneratedCorpus;
-  if (corpus.format !== 'opensquadron-diff-corpus-v1' || corpus.cases.length !== 500) {
-    throw new Error(`Invalid generated corpus at ${corpusRelPath}: expected 500 cases`);
+  if (corpus.format !== 'opensquadron-diff-corpus-v1' || corpus.cases.length !== 550 || corpus.count !== 550) {
+    throw new Error(`Invalid generated corpus at ${corpusRelPath}: expected 550 cases`);
   }
   for (const c of corpus.cases) {
     const bytes = new Uint8Array(Buffer.from(c.messageHex, 'hex'));
     const tables = toLookupTables(c.lookupTables);
+    if (c.expectDecompileError) {
+      let rejected = false;
+      try {
+        decompileStoredMessage(bytes, { encoding: c.encoding, lookupTables: tables });
+      } catch {
+        rejected = true;
+      }
+      if (!rejected) {
+        throw new Error(`Expected decompileStoredMessage to reject ${c.id}`);
+      }
+      records.push({
+        id: c.id,
+        section: 'generatedMessages',
+        decompileRejected: true,
+        actions: [],
+        flags: [],
+        descriptions: [],
+      });
+      continue;
+    }
     const resolved = decompileStoredMessage(bytes, { encoding: c.encoding, lookupTables: tables });
     const decoded = decodeInstructions(resolved, toDecodeContext(c.context), registry);
     const descriptions = validateAndDescribe(decoded.actions, decoded.flags);
@@ -288,7 +309,7 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
 
   for (const rec of records) {
     sectionBuckets[rec.section].push(rec);
-    totalInstructions += rec.resolvedInstructions ? rec.resolvedInstructions.length : 1;
+    totalInstructions += rec.decompileRejected ? 0 : (rec.resolvedInstructions ? rec.resolvedInstructions.length : 1);
     totalActions += rec.actions.length;
     totalFlags += rec.flags.length;
     for (const a of rec.actions) {

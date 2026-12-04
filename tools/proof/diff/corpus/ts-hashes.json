@@ -1,8 +1,8 @@
 {
   "format": "opensquadron-diff-hashes-v1",
   "runtime": "typescript",
-  "totalCases": 617,
-  "overallSha256": "e8357a970cc806d071177e6764f2cc518c358d8472da3a17d5f0ac2a604aff3e",
+  "totalCases": 667,
+  "overallSha256": "46cf45110329b2129949470443a917f37faf4e15748e33014e40c0c56a653e08",
   "inputs": {
     "packages/vectors/out/decode-core/ata.json": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
     "packages/vectors/out/decode-core/compute-budget.json": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9",
@@ -15,7 +15,7 @@
     "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
     "packages/vectors/out/squads/manifest.json": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492",
     "packages/vectors/out/squads/message.json": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
-    "tools/proof/diff/corpus/generated-500.json": "a3990b06802a1f7e6e8a68967ccf16d4ac030158ec20a2862b1c2e5f45f6527c"
+    "tools/proof/diff/corpus/generated-500.json": "88e32935489b54c73bfa3f04ae28919fa608a390c16ac3435ce1d24f0ebaf8d9"
   },
   "sections": {
     "decodeCore": {
@@ -154,8 +154,8 @@
       }
     },
     "generatedMessages": {
-      "count": 500,
-      "sha256": "1f1bd32c2975f98c49a56ce8c1b61d4305e3f39ffe51dae8d3a0f7106ac0d6e5",
+      "count": 550,
+      "sha256": "816701126e4818bbf81002c29d0bfa03dbb9e10b5a3ab8e437ac27b7d2345d9a",
       "caseHashes": {
         "msg-001": "9412137aab4ce0c8fb0e74bf91843664f0309fde2c63b34b37f389fcb6b87af8",
         "msg-002": "4d1249621f59610c7f18d035b6cd526607cac24a5a5b29b0a7170aa010ae320d",
@@ -656,16 +656,66 @@
         "msg-497": "8962fc94eebab4060855017d8eec7a3784e0e94d94f010510704e141fa8980df",
         "msg-498": "a86809f683f8732ecf6807e6823a3320d93d682dd505a008dfdb2d632f5b4319",
         "msg-499": "03e0d69596dbaf3d7a166132e0dd257fa64bb5c3fe66640cd172e3217fd38448",
-        "msg-500": "0efca41cecbda89c340b0d6f05c9ab347df35dc01f6a1c9c0e4ab9177b5476b1"
+        "msg-500": "0efca41cecbda89c340b0d6f05c9ab347df35dc01f6a1c9c0e4ab9177b5476b1",
+        "div-01-system-transfer-trailing": "8a335acfba5338718809ee9668ba704ce889b9061f539d78630c063f5fb89e2a",
+        "div-01-system-assign-trailing": "187316f31417fb7f4a7ae82eab03f03d653bf83a94682ccc13973b6b73e31d4a",
+        "div-01-system-create-trailing": "53eb0916e261db5675d47c0083a008830c46afd36b9b4bc50fc7382643beb989",
+        "div-01-compute-limit-trailing": "35aecb10474cc4a0a0cd5e6736e98fc3db20909d94d9958d301b4f630aff9ecd",
+        "div-01-compute-price-trailing": "029380a96cb46baef9c4059629ee58f64ae6f4f95e1de035ee09564e5022a57d",
+        "div-01-compute-heap-trailing": "17e83aa4605d70e2c3f3ce3f52d09e70474837bf3d932d3c38b0593a6db071fc",
+        "div-02-token-set-auth-type-4": "2c2b98f115f95ad732e0ae5745685de83836167639efc3b519656ab8290c1905",
+        "div-02-token-set-auth-type-255": "f27439c41a033bc6bda590b8707195534d702e006c00f5f25174ef4584096902",
+        "div-02-token2022-set-auth-perm-delegate": "e756b55c60005be39858d2637adb2017122d238f1205fe19470107ae4aaab4b8",
+        "div-02-token2022-set-auth-type-255-none": "e66eca37b68a60cdf3d0d76b6cf5bda073eaeb5b49ec1a79604fd300178be612",
+        "div-03-jupiter-long-usdc-mint": "4768007623967825d79b8ceaa7a22ce85ac5cecd7335557b3e0aa11587464eeb",
+        "div-03-jupiter-long-wrong-custody-mint": "dedaff4960f62729100e98be92d574ac8e0413f48fd43d17a81a887fe43fba4a",
+        "div-04-create-seed-33-bytes": "ac9fe31f5bdf4c549eef17ba58a94143f205e5dade9683abc3f3c8e19a1e2a24",
+        "div-04-transfer-seed-invalid-utf8": "a7efc25f74d079e2eb53b05c1900c87ae553bd8553293fec7a485d771c0d578b",
+        "div-04-allocate-seed-33-bytes": "e6705ea6330ee4c43c1ec1c138de428f5079564ee453d4845727118679521e62",
+        "div-04-assign-seed-invalid-utf8": "c3a872758398094154141a9898d56fa300f04509a93bcf501225d5a3136b6a21",
+        "div-04-allocate-seed-missing-base-key": "fe4219843f31e5a1c0dd234301a4e2bb3c46ef449375fab13a97df21746e9d4a",
+        "div-04-assign-seed-missing-base-key": "1de92adcae855e23c1ffe39fb594e0246cb8cb04fc9b71358f845965bb05054c",
+        "div-04-transfer-seed-empty-valid": "bd86b8c360c808ac3027a28de9fa337c013c60bcc14329b0fb40a9bc05d57402",
+        "div-04-create-seed-bom-valid": "2a3fd7717bd8711cec80d9b2006000b8cc75580a5845ff87c9cf6747c6abe2f4",
+        "div-05-dup-static-keys-borsh": "6a284ab6dfd591f0ea823560dc798dbfc6d4688cf45ea97cda921ac4c9d22daf",
+        "div-05-dup-static-keys-compact": "dcdb8ccac7726091deaa0a888f07b89e3ff6eea0bf056ce4ede7374ce1baf353",
+        "div-05-dup-stored-lut-borsh": "98bb906c52efe4cd1d03145373feb77266121225f01996c44bab34478aecdcf0",
+        "div-05-dup-stored-lut-compact": "40b38ac93cbf04c3ed964f54ed789787f2581979dc1605c4f898f2720fae4840",
+        "div-06-nonce-advance": "4930de6e4a8448130f5dc4584c1b1d3d85fa25146a67ddeabac6d6865d976d06",
+        "div-06-nonce-withdraw": "693524f4a253051b469c8202ea27db27c24a27109db3ce02dc866db8f8209a10",
+        "div-06-nonce-initialize": "0bd1b4cfa22bebefc58e6a4f473d87e70483c09cd636a22498e3607c128b2748",
+        "div-06-nonce-authorize": "474a8d4d17985f1b7147fc71186e6e13ae95a50f03532b749f622860eb946853",
+        "div-06-nonce-upgrade": "40496b82661165cf7457432b67032e6e77271a0a1b588fd8cb6d82b12ce8b628",
+        "div-06-nonce-advance-trailing": "3c8320c614df14e8cc2ed1be243e265e1bd6976c36fdc9d354d463417fa3305e",
+        "div-06-nonce-withdraw-truncated": "bc37e85a99596606c99d5d121dd137329319fd5f3c2e7450dab22ee195cf3f99",
+        "div-06-nonce-bundle-with-transfer": "e039f1687d87bce41d46deddd63636d89c8e57c4c52d2947f877b6ababddc1be",
+        "div-07-loader-set-authority": "98a8472c14f16d799347b281f155d141af3fcc7bdfa92bcb81db1d55d68f96d2",
+        "div-07-loader-set-authority-none": "e638c22c1f0bf17c775f80252ca8ff21a2e22a494576475f668eda8b31686280",
+        "div-07-loader-set-authority-checked": "c36ca4ce0ae913b8e297b7d41ee992a45aa73f28ae73ef9b5e4516fe94e834cc",
+        "div-07-loader-close-program": "ed37b8f8debf3eedc6d45869240aeb1c8cb101028ecbb2115b9bf1ff626eb47d",
+        "div-07-loader-close-buffer-and-trailing": "daee1c828982ba78ec8fb848d4ab4d16fafb22a33450cff29196d482c243ae17",
+        "div-07-stake-authorize-staker": "a16e0823391366b883b20142ecf4002cf0184ee6944665f1847ffbe8aa04ed42",
+        "div-07-stake-authorize-withdrawer": "51ca7ec7a76d91ea49b164d6f35be9b405ff946b3e100c79e7d6020b007e90e3",
+        "div-07-stake-authorize-with-seed": "870f9706d6e5116e2eca4d94f5a10d7263996ecd41df49aefcb7d7487c92a892",
+        "div-07-stake-authorize-checked": "4ae6ecfaf5096d203358966289b27c62acff46fdb795756330846f491d064dff",
+        "div-07-stake-authorize-checked-with-seed": "7dd140114be2d158d9faaac27aa0a495a9ee966ee3e36faa2ebb530e58d97fc4",
+        "div-07-stake-delegate-and-malformed": "8729ae708a2cad8e8b379ec06962e67180868f9b5adb299f6e3a520fbe9c0fbd",
+        "div-07-vote-authorize-withdrawer": "f910d28c324f9575153317c709eebd56c75a196987b8338c72720272f263f379",
+        "div-07-vote-authorize-voter-and-bls": "e957b1bd9aa6bc2c9cdb37b31e85d71052bcc9c8242e2d13a02a08a7d5565a99",
+        "div-07-vote-authorize-checked-withdrawer": "f38f2399571ec9636f68e213ec9a4c458899283187bb312e7b2c132120b94384",
+        "div-07-vote-authorize-with-seed-withdrawer": "03e647826e2efac82eb1dfae5c9102979e0f56a786914a2679d0dac6aad22ed8",
+        "div-07-vote-authorize-checked-with-seed": "87fc989a8fe5b44e64949c1ba8e1d984c1c6d1ab978f8c5d6e4d80859ef4e5c1",
+        "div-07-vote-commission-collector-redirect": "900442a94219787c1896da2f2a732f886edc11af3aa60dfe780868a9909272f5",
+        "div-07-vote-commission-collector-self-and-trailing": "5fba7f14cfd5b4a467dd6f51d7550a63d16e6e3e0ec9909ba443d95ea9417081"
       }
     }
   },
   "stats": {
-    "totalInstructions": 832,
-    "totalActions": 832,
-    "totalFlags": 331,
+    "totalInstructions": 885,
+    "totalActions": 885,
+    "totalFlags": 401,
     "actionKindCounts": {
-      "account.create": 26,
+      "account.create": 27,
       "compute.budget": 84,
       "memo": 89,
       "perp.close": 45,
@@ -673,15 +723,16 @@
       "system.takeover": 52,
       "token.account.create": 73,
       "token.authority": 106,
-      "transfer": 129,
-      "unknown": 185
+      "transfer": 131,
+      "unknown": 235
     },
     "flagCodeCounts": {
-      "AUTHORITY_CHANGE": 36,
+      "AUTHORITY_CHANGE": 50,
+      "NONCE_USE": 6,
       "TOKEN_DELEGATE_OR_CLOSE": 70,
-      "UNKNOWN_PROGRAM": 185,
+      "UNKNOWN_PROGRAM": 235,
       "VAULT_TAKEOVER": 40
     },
-    "unknownActions": 185
+    "unknownActions": 235
   }
 }
