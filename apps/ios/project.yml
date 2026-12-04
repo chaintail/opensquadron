@@ -1,0 +1,141 @@
+# OpenSquadron for iOS. Generate the Xcode project with `xcodegen generate` in apps/ios.
+# Before it reads the folders, xcodegen runs App/Shell/Scripts/registry.py, which writes the
+# screen and panel registry from App/Features and App/Panels and syncs the icon and launch colour.
+name: OpenSquadron
+
+options:
+  bundleIdPrefix: com.chaintail
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  preGenCommand: /usr/bin/env python3 App/Shell/Scripts/registry.py generate
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    DEAD_CODE_STRIPPING: YES
+
+packages:
+  ChainCore:
+    path: ChainCore
+
+targets:
+  OpenSquadron:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: App
+        excludes:
+          - "**/Tests"
+          - "**/Tests/**"
+          - "Shell/Scripts"
+          - "Shell/Scripts/**"
+          - "**/*.md"
+          - "**/.gitignore"
+      - path: ../../packages/ui-tokens/out/Tokens.swift
+        group: Tokens
+      - path: ../../packages/ui-tokens/fonts/Archivo.ttf
+        group: Tokens
+        buildPhase: resources
+      - path: ../../packages/ui-tokens/fonts/MartianMono.ttf
+        group: Tokens
+        buildPhase: resources
+    dependencies:
+      - package: ChainCore
+    preBuildScripts:
+      - name: Check shell registry
+        script: /usr/bin/env python3 "$SRCROOT/App/Shell/Scripts/registry.py" check
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Contract fixtures (Debug only)
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          bundle="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          if [ "$CONFIGURATION" = "Debug" ]; then
+            /usr/bin/ditto "$SRCROOT/../../packages/contracts/fixtures" "$bundle/fixtures"
+          elif [ -e "$bundle/fixtures" ]; then
+            echo "error: a $CONFIGURATION bundle carries contract fixtures"
+            exit 1
+          fi
+    info:
+      path: App/Shell/Info.plist
+      properties:
+        CFBundleDisplayName: OpenSquadron
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchPaper
+        UIAppFonts:
+          - Archivo.ttf
+          - MartianMono.ttf
+        UIUserInterfaceStyle: Light
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.chaintail.opensquadron
+            CFBundleURLSchemes:
+              - opensquadron
+        LSApplicationQueriesSchemes:
+          - phantom
+          - solflare
+        NSCameraUsageDescription: Scan a squadron QR code.
+        NSFaceIDUsageDescription: Unlock OpenSquadron with Face ID.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_NAME: OpenSquadron
+        PRODUCT_BUNDLE_IDENTIFIER: com.chaintail.opensquadron
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+
+  OpenSquadronTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: App
+        includes:
+          - "**/Tests/*.swift"
+          - "**/Tests/**/*.swift"
+    dependencies:
+      - target: OpenSquadron
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chaintail.opensquadron.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenSquadron.app/OpenSquadron
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  OpenSquadron:
+    build:
+      targets:
+        OpenSquadron: all
+        OpenSquadronTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - OpenSquadronTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
