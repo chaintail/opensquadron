@@ -1,10 +1,10 @@
 {
   "format": "opensquadron-diff-report-v1",
   "task": "QA-02",
-  "status": "BLOCKED",
-  "baseHead": "a6f10dd1c7deefb3a0231398915f5fcc50d7fba9",
+  "status": "PASS",
+  "baseHead": "2f924812c346246aec83f54d503bd2f58636e5cd",
   "nodeVersion": "v24.13.1",
-  "summary": "TypeScript decoded and pinned all 617 cases; existing Kotlin chaincore gate verified 107/107 decode vector actions, 10/10 stored-message decompiles and 22/22 wording snapshots. Kotlin execution of the 500 generated messages and full flag/wording hash comparison is blocked on A-00 wiring tools/proof/diff/** into ops/run-box/android-gate.sh and apps/android/chaincore/build.gradle.kts.",
+  "summary": "Zero differences between TypeScript and Kotlin across all 107 decode vectors, 10 Squads stored-message cases and 500 generated messages.",
   "typescript": {
     "status": "PASS",
     "totalCases": 617,
@@ -58,7 +58,7 @@
     }
   },
   "kotlin": {
-    "androidGateLine": "ANDROID-GATE PASS chaincore=507/507 app=OK duration=356 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-QA-02-20261204-154558.log",
+    "androidGateLine": "ANDROID-GATE PASS chaincore=617/617 app=OK apptests=53/53 duration=120 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-main-b9-20261204-171300.log",
     "androidGatePassed": true,
     "verifiedViaExistingChaincoreSuites": {
       "decodeVectorsActions": {
@@ -84,12 +84,23 @@
       }
     },
     "generatedMessages500AndFullHashParity": {
-      "status": "UNCHECKED_BLOCKED",
-      "cases": 500,
-      "differences": null,
-      "blockingOwner": "A-00",
-      "settlingTest": "tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt",
-      "reason": "ops/run-box/android-gate.sh excludes /tools/proof/diff/** from rsync, and apps/android/chaincore/build.gradle.kts does not add tools/proof/diff/kotlin/src/test/kotlin to test sources or print QA02-KOTLIN-DIFF stdout lines."
+      "status": "PASS",
+      "cases": 617,
+      "differences": 0,
+      "comparison": {
+        "mode": "gate-log-hash",
+        "equal": true,
+        "parsed": {
+          "cases": 617,
+          "overallSha256": "e8357a970cc806d071177e6764f2cc518c358d8472da3a17d5f0ac2a604aff3e",
+          "decodeCore": "787f1bf8c15c85a524d2e4729f879097313a7f0c064f2404ad3f78dad4f87213",
+          "decodeJupiter": "bcadb288d52aed258e2e0d93c8fb736e27bd44602e044e84807bda1d4d57c5c2",
+          "squadsMessages": "52ffe9fb90d468c7f332c4bf44d0bf74a7c51f7095bf098a5d33b1cf00ba20a4",
+          "generatedMessages": "1f1bd32c2975f98c49a56ce8c1b61d4305e3f39ffe51dae8d3a0f7106ac0d6e5",
+          "mismatches": 0
+        }
+      },
+      "suite": "opensquadron.proof.diff.DifferentialDecodeTest"
     }
   },
   "staticAuditDivergences": [
@@ -194,7 +205,7 @@
     "tools/proof/diff/corpus/generated-500.json": "a3990b06802a1f7e6e8a68967ccf16d4ac030158ec20a2862b1c2e5f45f6527c",
     "tools/proof/diff/corpus/ts-hashes.json": "2883a8f9b776f83433dc7b7fb56dd01143a7cd3f6eadd1c6b5994c5e6df49490",
     "tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt": "2bc51a3a0f7378dc3f7f5ceb12ebb0b8c000841468024014ac17f4461c61ca29",
-    "ops/run-box/android-gate.sh": "39e6b9d59b4bf61416518619b1c29d3996aeb6525e25da42a36d1e52756bb974",
-    "apps/android/chaincore/build.gradle.kts": "4755bc252dee7cd36ddb24144ae35e378a3b710701081b07153ce89485c70219"
+    "ops/run-box/android-gate.sh": "823554181710ee8bcbf7ad3b62315ceb6d05a5055f9c9b304afc7a1d35cdab9c",
+    "apps/android/chaincore/build.gradle.kts": "882085dbf84279a31e9864d6d16d310ae96d0adce2a23afb9115cb6db73671ae"
   }
 }
