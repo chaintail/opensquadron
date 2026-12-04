@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SimulationWithDiffs.json",
+  "title": "SimulationWithDiffs",
+  "type": "object",
+  "properties": {
+    "simulation": {
+      "$ref": "SimulationResult.json"
+    },
+    "diffs": {
+      "type": "array",
+      "items": {
+        "$ref": "BalanceDiff.json"
+      }
+    }
+  },
+  "required": [
+    "simulation",
+    "diffs"
+  ],
+  "additionalProperties": false
+}

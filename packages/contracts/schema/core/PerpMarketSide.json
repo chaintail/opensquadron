@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PerpMarketSide.json",
+  "title": "PerpMarketSide",
+  "type": "object",
+  "properties": {
+    "side": {
+      "$ref": "Side.json"
+    },
+    "collateral": {
+      "$ref": "AssetRef.json"
+    },
+    "feeBps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "carryAprPct": {
+      "$ref": "ReadingExact.json"
+    },
+    "maxSizeUsd": {
+      "$ref": "Exact.json"
+    },
+    "maxSizeBasis": {
+      "type": "string",
+      "enum": [
+        "remaining",
+        "configured"
+      ]
+    },
+    "minCollateral": {
+      "$ref": "PerpMinimum.json"
+    },
+    "active": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "side",
+    "collateral",
+    "feeBps",
+    "carryAprPct",
+    "maxSizeUsd",
+    "maxSizeBasis",
+    "active"
+  ],
+  "additionalProperties": false
+}

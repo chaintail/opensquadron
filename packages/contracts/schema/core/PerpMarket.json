@@ -32,6 +32,15 @@
     },
     "active": {
       "type": "boolean"
+    },
+    "minCollateral": {
+      "$ref": "PerpMinimum.json"
+    },
+    "sides": {
+      "type": "array",
+      "items": {
+        "$ref": "PerpMarketSide.json"
+      }
     }
   },
   "required": [

@@ -4,8 +4,10 @@
  * Lamports are U64 strings; slots and block heights fit a JavaScript number.
  */
 import { z } from "zod";
-import { AddressSchema, Base64Schema, SigSchema, SlotSchema, U64Schema, VerifiedReadSchema } from "./base.ts";
-import type { Address, Sig, U64, VerifiedRead } from "./base.ts";
+import { AddressSchema, Base64Schema, SigSchema, SlotSchema, U64Schema, VerifiedReadSchema, readingOf } from "./base.ts";
+import type { Address, Reading, Sig, U64, VerifiedRead } from "./base.ts";
+import { AssetRefSchema } from "./decode.ts";
+import type { SimulationCheck } from "./squads.ts";
 
 // ---- types ----
 
@@ -100,4 +102,94 @@ export const SignatureStatusSchema = z.object({
 export const ReadVerifiedResultSchema = z.object({
   accounts: z.array(AccountInfoSchema.nullable()),
   read: VerifiedReadSchema,
+});
+
+// ---- v1.1: helpers beyond the minimal `Rpc` (balances, ATA, lookup tables, diffs, confirmation, priority fee) ----
+
+/** SPL Token and Token-2022 program ids; an associated token address is derived for one of them. */
+export const TOKEN_PROGRAM_ID: Address = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+export const TOKEN_2022_PROGRAM_ID: Address = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+export const TOKEN_PROGRAM_IDS = [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID] as const;
+
+/** One token account read from chain. `amount` is the raw amount as a decimal integer string. */
+export interface TokenBalance {
+  account: Address;
+  mint: Address;
+  owner: Address;
+  tokenProgram: Address;
+  amount: Reading<U64>;
+}
+
+/** An address lookup table, decoded. Decode it only after a verified read when it is used for signing. */
+export interface LookupTable {
+  address: Address;
+  /** Null once the authority is removed (the table is frozen). */
+  authority: Address | null;
+  /** u64 max while the table is active. */
+  deactivationSlot: U64;
+  lastExtendedSlot: number;
+  lastExtendedSlotStartIndex: number;
+  addresses: Address[];
+}
+
+/** One balance change between the observed pre-state and the simulated post-state (`SimulationCheck.diffs` item). */
+export type BalanceDiff = SimulationCheck["diffs"][number];
+
+export interface SimulationWithDiffs {
+  simulation: SimulationResult;
+  /** Empty when the simulation failed. */
+  diffs: BalanceDiff[];
+}
+
+export interface ConfirmOptions {
+  commitment?: Commitment;
+  /** Stop with an expiry once the block height passes this and the signature is still unknown. */
+  lastValidBlockHeight?: number;
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+}
+
+/** `associatedTokenAddress(owner, mint, tokenProgram)`; the token program defaults to `TOKEN_PROGRAM_ID`. */
+export type AssociatedTokenAddress = (owner: Address, mint: Address, tokenProgram?: Address) => Address;
+
+/**
+ * Helpers an RPC client offers beyond `Rpc`. Readings carry the endpoint they came from. Confirmation
+ * only polls: it never rebroadcasts or re-signs.
+ */
+export interface RpcHelpers {
+  getSolBalance(owner: Address, o?: ReadOptions): Promise<Reading<U64>>;
+  /** Every Token and Token-2022 account the owner holds. */
+  getTokenBalances(owner: Address, o?: ReadOptions): Promise<TokenBalance[]>;
+  getLookupTable(address: Address, o?: ReadOptions): Promise<LookupTable | null>;
+  /** Simulates and returns lamport and token balance changes of `o.accounts`, in that order. */
+  simulateWithDiffs(txB64: string, o: SimulateOptions & { accounts: Address[] }): Promise<SimulationWithDiffs>;
+  /** Nearest-rank percentile of recent priority fees, in micro-lamports per compute unit. */
+  getPriorityFee(writableAccounts?: Address[], percentile?: number): Promise<Reading<U64>>;
+  confirm(signature: Sig, o?: ConfirmOptions): Promise<SignatureStatus>;
+  sendAndConfirm(txB64: string, o: SendOptions & ConfirmOptions & { lastValidBlockHeight: number }): Promise<SignatureStatus>;
+}
+
+/** An RPC client with the helpers. */
+export interface RpcClient extends Rpc, RpcHelpers {}
+
+export const ReadingU64Schema = readingOf(U64Schema);
+export const TokenBalanceSchema = z.object({
+  account: AddressSchema,
+  mint: AddressSchema,
+  owner: AddressSchema,
+  tokenProgram: AddressSchema,
+  amount: ReadingU64Schema,
+});
+export const LookupTableSchema = z.object({
+  address: AddressSchema,
+  authority: AddressSchema.nullable(),
+  deactivationSlot: U64Schema,
+  lastExtendedSlot: SlotSchema,
+  lastExtendedSlotStartIndex: z.int().min(0).max(255),
+  addresses: z.array(AddressSchema).max(256),
+});
+export const BalanceDiffSchema = z.object({ account: AddressSchema, asset: AssetRefSchema, before: U64Schema, after: U64Schema });
+export const SimulationWithDiffsSchema = z.object({
+  simulation: SimulationResultSchema,
+  diffs: z.array(BalanceDiffSchema),
 });

@@ -4,8 +4,8 @@
 import { z } from "zod";
 import { AddressSchema, ExactSchema, IxSchema, ReadingExactSchema, SigSchema, U64Schema, UnixMsSchema, VenueIdSchema } from "./base.ts";
 import type { Address, Exact, Ix, Reading, Sig, U64, UnixMs, VenueId } from "./base.ts";
-import { DecodedActionSchema, SideSchema, SettleModeSchema } from "./decode.ts";
-import type { DecodedAction } from "./decode.ts";
+import { AssetRefSchema, DecodedActionSchema, SideSchema, SettleModeSchema } from "./decode.ts";
+import type { AssetRef, DecodedAction } from "./decode.ts";
 import type { Rpc } from "./rpc.ts";
 import type { SimReason } from "./squads.ts";
 
@@ -62,6 +62,32 @@ export interface PerpMarket {
   maxSizeUsd: Exact;
   minCollateralUsd: Exact;
   maxLeverage: Exact;
+  active: boolean;
+  /** v1.1. The minimum collateral, or `{ state: "unknown" }` when it is not known; then `minCollateralUsd` is not a minimum. */
+  minCollateral?: PerpMinimum;
+  /** v1.1. Terms per side and collateral, when they differ from the single figures above. */
+  sides?: PerpMarketSide[];
+}
+/** v1.1. A venue minimum that is either known or explicitly unknown. */
+export type PerpMinimum = { state: "known"; usd: Exact } | { state: "unknown" };
+/**
+ * v1.1. Terms of one side of a market with one collateral asset. The top-level `feeBps`, `carryAprPct`
+ * and `maxSizeUsd` of `PerpMarket` stay as they are; this list adds the side and collateral dimension.
+ */
+export interface PerpMarketSide {
+  side: "long" | "short";
+  collateral: AssetRef;
+  /** Opening fee in basis points for this side. */
+  feeBps: number;
+  /** Signed: positive means this side earns. */
+  carryAprPct: Reading<Exact>;
+  maxSizeUsd: Exact;
+  /**
+   * What bounds `maxSizeUsd`: `remaining` counts the venue's current aggregate headroom; `configured` uses
+   * the configured aggregate cap because current headroom is not available.
+   */
+  maxSizeBasis: "remaining" | "configured";
+  minCollateral?: PerpMinimum;
   active: boolean;
 }
 export interface HedgeRequest {
@@ -185,6 +211,20 @@ export const VenueCapabilitiesSchema = z.object({
   carryModel: z.enum(["funding", "borrow"]),
   collateralCapUsd: ExactSchema.optional(),
 });
+export const PerpMinimumSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("known"), usd: ExactSchema }),
+  z.object({ state: z.literal("unknown") }),
+]);
+export const PerpMarketSideSchema = z.object({
+  side: SideSchema,
+  collateral: AssetRefSchema,
+  feeBps: Bps,
+  carryAprPct: ReadingExactSchema,
+  maxSizeUsd: ExactSchema,
+  maxSizeBasis: z.enum(["remaining", "configured"]),
+  minCollateral: PerpMinimumSchema.optional(),
+  active: z.boolean(),
+});
 export const PerpMarketSchema = z.object({
   venue: VenueIdSchema,
   symbol: PerpSymbolSchema,
@@ -195,6 +235,8 @@ export const PerpMarketSchema = z.object({
   minCollateralUsd: ExactSchema,
   maxLeverage: ExactSchema,
   active: z.boolean(),
+  minCollateral: PerpMinimumSchema.optional(),
+  sides: z.array(PerpMarketSideSchema).optional(),
 });
 export const HedgeRequestSchema = z.object({
   symbol: PerpSymbolSchema,

@@ -5,3 +5,6 @@
  * Other packages import this package by name, never by deep path.
  */
 export * from "./core/index.ts";
+// The detail-panel registry, named explicitly so it is visible from the package root to every bundler.
+export { DETAIL_PANEL_FOLDERS, DETAIL_PANEL_ORDER, DetailPanelIdSchema, DetailPanelInputSchema, orderPanels } from "./core/panels.ts";
+export type { DetailPanelId, DetailPanelInput } from "./core/panels.ts";

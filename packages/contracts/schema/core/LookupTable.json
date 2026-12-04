@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "LookupTable.json",
+  "title": "LookupTable",
+  "type": "object",
+  "properties": {
+    "address": {
+      "$ref": "Address.json"
+    },
+    "authority": {
+      "anyOf": [
+        {
+          "$ref": "Address.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deactivationSlot": {
+      "$ref": "U64.json"
+    },
+    "lastExtendedSlot": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "lastExtendedSlotStartIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "addresses": {
+      "maxItems": 256,
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    }
+  },
+  "required": [
+    "address",
+    "authority",
+    "deactivationSlot",
+    "lastExtendedSlot",
+    "lastExtendedSlotStartIndex",
+    "addresses"
+  ],
+  "additionalProperties": false
+}
