@@ -1,0 +1,103 @@
+/**
+ * Close: writes a `perp.close` proposal for one position.
+ *
+ * 1. The venue adapter builds the vault's inner plan from accounts the device read from two
+ *    endpoints and compared (the adapter calls `readVerified`).
+ * 2. The plan's instructions are decoded again here, by the decode registry with the venue's
+ *    decoder, independently of what the builder says its plan does. Anything other than exactly one
+ *    `perp.close` on this position stops the close.
+ * 3. Submitting hands the plan to the Squads proposal builder and the connected wallet.
+ *
+ * No server is in this path; the RPC is the device's own pair.
+ */
+import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, PerpPosition, PerpsVenue, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
+import { createDecoderRegistry, decodeInstructions, describe } from "@opensquadron/decode";
+import { transactionPda } from "@opensquadron/squads";
+import type { VersionedTransaction } from "@solana/web3.js";
+import { checkCloseActions } from "./model.ts";
+
+/** Upper bound on the close price move the request accepts: 1%. */
+export const CLOSE_SLIPPAGE_BPS = 100;
+/** A whole close; partial closes are P1. */
+export const CLOSE_FRACTION = "1";
+
+export interface CloseVenue {
+  id: VenueId;
+  programId: Address;
+  buildClose: PerpsVenue["buildClose"];
+  decode: PerpsVenue["decode"];
+}
+
+export interface CloseDraft {
+  position: PerpPosition;
+  env: BuildEnv;
+  plan: InnerPlan;
+  /** Decoded here from the plan's instructions, not copied from the plan. */
+  actions: DecodedAction[];
+  close: DecodedAction & { kind: "perp.close" };
+  /** The close in the wording table's words: title and lines. */
+  words: { title: string; lines: string[] };
+}
+
+export function closeEnv(snapshot: Pick<SquadronSnapshot, "multisig" | "vaults" | "transactionIndex" | "timeLockSec">, p: PerpPosition): BuildEnv {
+  const vault = snapshot.vaults.find((v) => v.address === p.owner);
+  if (!vault) throw new Error("The position's owner is not a vault of this squadron");
+  const transactionIndex = (BigInt(snapshot.transactionIndex) + 1n).toString();
+  return {
+    multisig: snapshot.multisig,
+    vault: vault.address,
+    vaultIndex: vault.index,
+    transactionIndex,
+    transactionPda: transactionPda(snapshot.multisig, transactionIndex),
+    ephemeralSigners: [],
+    timeLockSec: snapshot.timeLockSec,
+  };
+}
+
+/** Decodes a plan's instructions with the base registry plus the venue's decoder. */
+export function decodePlan(plan: Pick<InnerPlan, "instructions">, venue: Pick<CloseVenue, "programId" | "decode">): DecodedAction[] {
+  const registry = createDecoderRegistry().register(venue.programId, (ix) => {
+    const action = venue.decode(ix);
+    return action ? { actions: [action], flags: [] } : null;
+  });
+  return decodeInstructions(plan.instructions, {}, registry).actions;
+}
+
+export async function buildCloseDraft(input: { position: PerpPosition; snapshot: SquadronSnapshot; venue: CloseVenue; ctx: Ctx; env?: BuildEnv }): Promise<CloseDraft> {
+  const { position, venue, ctx } = input;
+  if (position.venue !== venue.id) throw new Error("No close builder for this venue");
+  const env = input.env ?? closeEnv(input.snapshot, position);
+  const plan = await venue.buildClose(ctx, position, CLOSE_FRACTION, CLOSE_SLIPPAGE_BPS, env);
+  if (plan.vaultIndex !== env.vaultIndex) throw new Error("Close runs as another vault");
+  const actions = decodePlan(plan, venue);
+  const close = checkCloseActions(actions, position);
+  const d = describe(close);
+  return { position, env, plan, actions, close, words: { title: d.title, lines: [...d.lines] } };
+}
+
+/**
+ * A plan rebuilt after an index collision may differ only where the index enters (the request
+ * address and counter); it must still decode to the same close of the same position at the same limit.
+ */
+export function checkDraftUnchanged(plan: InnerPlan, draft: CloseDraft, venue: Pick<CloseVenue, "programId" | "decode">): void {
+  const close = checkCloseActions(decodePlan(plan, venue), draft.position);
+  const a = draft.close;
+  if (close.limitPrice !== a.limitPrice || close.sizeUsd !== a.sizeUsd || close.sizeBase !== a.sizeBase || plan.vaultIndex !== draft.plan.vaultIndex) {
+    throw new Error("The rebuilt close differs from the one shown");
+  }
+}
+
+/** What the screen needs from a close source: the venues it can build at, build, and submit. */
+export interface ClosePort {
+  venues: readonly VenueId[];
+  build(position: PerpPosition, snapshot: SquadronSnapshot): Promise<CloseDraft>;
+  /** Creates and approves the proposal with the connected wallet; resolves with its index. */
+  submit(draft: CloseDraft, creator: Address): Promise<{ index: string }>;
+}
+
+export interface ClosePortDeps {
+  /** The two endpoints the signing path compares, from settings. */
+  pair: { ok: true; pair: readonly [string, string] } | { ok: false };
+  /** The connected wallet's signer; absent when nothing can sign. */
+  signTransaction?: ((tx: VersionedTransaction) => Promise<VersionedTransaction>) | undefined;
+}
