@@ -1,0 +1,21 @@
+{
+  "gate": "G-M2",
+  "read_at_utc": "2026-12-04T20:53:15.264Z",
+  "plans": {
+    "demo": {
+      "host": "https://api.coingecko.com/api/v3",
+      "header": "x-cg-demo-api-key",
+      "key_accepted": false
+    },
+    "pro": {
+      "host": "https://pro-api.coingecko.com/api/v3",
+      "header": "x-cg-pro-api-key",
+      "serves_key": true
+    }
+  },
+  "endpoints": [
+    { "path": "/onchain/networks/solana/tokens/{mint}/info", "plan": "pro", "status": 200 },
+    { "path": "/onchain/networks/solana/tokens/{mint}/pools", "plan": "pro", "status": 200 },
+    { "path": "/onchain/networks/solana/pools/{pool}", "plan": "pro", "status": 200 }
+  ]
+}

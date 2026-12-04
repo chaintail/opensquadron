@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "id": "solana_EmcrVz9WW3pWc6Zty1QMQ76RCjHnSdNpj54Muv6NMvNp",
+      "type": "pool",
+      "attributes": {
+        "address": "EmcrVz9WW3pWc6Zty1QMQ76RCjHnSdNpj54Muv6NMvNp",
+        "name": "Bonk / SOL",
+        "reserve_in_usd": "4250000.50",
+        "volume_usd": { "h24": "1820000.25" }
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "orca", "type": "dex" } }
+      }
+    }
+  ]
+}
