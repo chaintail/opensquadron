@@ -1,0 +1,29 @@
+Test harness provenance
+
+The native bytes adapter, Squads lifecycle, invocation parser and Jupiter request
+test encoding are adapted from opensquadron-spikes/perps-sim, explicitly named as
+the seed for task F-07. That package declares the ISC license. No Folio,
+tx-guard, partner connector or public-v4-client source is included here.
+
+ISC license text for the adapted harness code:
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+Program artifacts
+
+fixtures/programs contains deployed Solana executable bytes originally read
+from mainnet-beta ProgramData accounts by perps-sim. Each file omits the
+45-byte ProgramData metadata header. The manifest identifies each deployment
+and pins the artifact bytes. These are test inputs; the repository's Apache-2.0
+license does not relicense third-party program binaries. The Jupiter deployed
+program is closed source; no claim about its source license is made here.

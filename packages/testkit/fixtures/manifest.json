@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "runtime": "litesvm@1.6.3",
+  "source": "opensquadron-spikes/perps-sim/cache",
+  "network": "mainnet-beta",
+  "programDataHeaderBytesRemoved": 45,
+  "files": {
+    "programs/SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf.so": {
+      "sha256": "dec8d3e0fae58c7c8f2416e5f67c25e673f047afd6dd2bba4a47e0b29a01d34c",
+      "bytes": 1470416,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "deploySlot": 302582236
+    },
+    "programs/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu.so": {
+      "sha256": "b1d35ccd58b3e8a113612be100fbfe99cd50773ed6e098088498ae0c2f938b9d",
+      "bytes": 10485715,
+      "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+      "deploySlot": 465131236
+    },
+    "programs/EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB.so": {
+      "sha256": "02ec25aa994ffe962fceae93500a897fa251586c2102dd7417cbf1b01936284a",
+      "bytes": 160000,
+      "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "deploySlot": 476408265
+    },
+    "programs/D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7.so": {
+      "sha256": "8d590e6ec7d720855d0413a67832d8b1cda1aae968518141d9965d0326384f1e",
+      "bytes": 45520,
+      "programId": "D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7",
+      "deploySlot": 476695324
+    },
+    "snapshots/jupiter.json": {
+      "sha256": "036c4536040c9128c53d8f3555291b5c6a027cdd4d840a651a5c860256dc4644",
+      "bytes": 20253,
+      "slot": 477340479,
+      "blockTime": 1796380149,
+      "accounts": 7
+    },
+    "snapshots/percolator.json": {
+      "sha256": "9f4bea2525bb9140b5dc7b774e1245dfa7804f2826663e61e558f53269131f0b",
+      "bytes": 7948,
+      "slot": 477370937,
+      "blockTime": 1796386669,
+      "accounts": 10
+    },
+    "features.json": {
+      "sha256": "543e48af9faa24a6fe986b7ced181cf9a0a849d86bb590ee53f097fb695b85a8",
+      "bytes": 16977
+    }
+  }
+}
