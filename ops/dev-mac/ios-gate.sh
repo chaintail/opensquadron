@@ -78,6 +78,8 @@ rsync -a --delete --prune-empty-dirs \
   --include='/packages/decode/src/words/***' \
   --include='/docs/' --include='/docs/decisions/' --include='/docs/decisions/owner.json' \
   --include='/proof/' --include='/proof/gates/' --include='/proof/gates/js0.json' \
+  --include='/tools/' --include='/tools/proof/' \
+  --include='/tools/proof/diff/***' --include='/tools/proof/diff-swift/***' \
   --exclude='*' \
   -e "ssh ${SSH_OPTS[*]}" "$WT/" "$HOST:$RUN/src/" >>"$DRIVER_LOG" 2>&1 \
   || { note "STOP: rsync of the sources to $HOST failed"; finish FAIL 0/0 "$APP_IF_NOT_RUN"; }
