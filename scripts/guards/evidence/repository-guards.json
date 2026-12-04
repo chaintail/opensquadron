@@ -1,0 +1,16 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--task",
+    "F-08"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "820e15ae4dca689599aefecce887f010c86905aabb2677d010ef911ebb4e4cad",
+  "duration_seconds": 0.558,
+  "log": "scripts/guards/evidence/repository-guards.log",
+  "recorded_at": "2026-12-04T14:20:22.471530+00:00",
+  "original_receipt_sha256": "a34e88d72dc589239f48879fca896a4d460c856cf014d32240e35324720294a7"
+}

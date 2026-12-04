@@ -1,0 +1,17 @@
+{
+  "command": [
+    "npm",
+    "test"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 44,
+    "pass": 44,
+    "fail": 0
+  },
+  "sha256": "d74ca59d1fbf85041c5cb29909286cf98d198e1652d5d4b0e8cfa02932cea1b6",
+  "duration_seconds": 3.743,
+  "log": "scripts/guards/evidence/workspace-tests.log",
+  "recorded_at": "2026-12-04T14:11:13.696256+00:00",
+  "original_receipt_sha256": "e07374da3f4417e1576bf1647f567fe983cebe7a400f4b419833e6399f90d961"
+}

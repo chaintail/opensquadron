@@ -1,0 +1,11 @@
+{
+  "command": "npm ci",
+  "exit_code": 0,
+  "sha256": "3aacc5e2f24356e826339d83e7503ed9abd9728dff2b464b89348b5e6c395fbe",
+  "duration_seconds": 9.55,
+  "log": "scripts/guards/evidence/install.log",
+  "counts": {
+    "jobs": 1
+  },
+  "original_receipt_sha256": "16acca4e6147a98d63d6c7859c714651d42d651d6935c9531a5cace52bde5e36"
+}

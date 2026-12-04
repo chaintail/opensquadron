@@ -1,0 +1,317 @@
+
+> opensquadron@0.1.0 test
+> npm test --workspaces --if-present
+
+
+> @opensquadron/agent@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19.411668
+
+> @opensquadron/contracts@0.1.0 test
+> node --test
+
+✔ every core fixture validates against its schema (22.757123ms)
+✔ snapshot fixture is a 2-of-3 with an Initiate-only agent (0.757421ms)
+✔ proposal fixtures cover every status and every action kind (2.985514ms)
+✔ position and finding fixtures have the planned counts (1.030176ms)
+✔ generated JSON Schema and OpenAPI are current and byte-stable (67.004543ms)
+✔ every JSON Schema reference resolves (11.594081ms)
+✔ OpenAPI lists the core routes of section 4.3 and every reference resolves (4.310881ms)
+✔ exact decimals, u64 and addresses reject what they must (0.714934ms)
+✔ detail panels keep the fixed order (0.202726ms)
+✔ wording keys cover every action kind and push type, and the table is strict (2.647146ms)
+✔ compile kinds mirror the builders and data hooks name known schemas (0.612855ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 354.455748
+
+> @opensquadron/decode@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 20.543321
+
+> @opensquadron/intel@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13.802205
+
+> @opensquadron/market@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17.880591
+
+> @opensquadron/mcp@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13.84502
+
+> @opensquadron/policy@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16.96847
+
+> @opensquadron/risk@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18.712537
+
+> @opensquadron/solana@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12.801214
+
+> @opensquadron/squads@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15.271144
+
+> @opensquadron/swap@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13.376372
+
+> @opensquadron/testkit@0.1.0 test
+> node --test
+
+(node:1927548) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ all seven artifacts match the pinned bytes and feature set (87.627149ms)
+✔ Percolator SBPF v3 core and matcher load with the recorded mainnet state (91.716482ms)
+✔ create, propose, approve and execute persist the real Squads lifecycle (90.021621ms)
+✔ Jupiter increase executes through Squads at invoke depth 4 and escrows exact USDC (92.262846ms)
+ℹ F07_PROOF {"instrument":"LiteSVM runtime invocation logs and post-execution account bytes","maxInvokeDepth":4,"jupiterInvokeDepth":2,"jupiterSubtreeDepth":4,"executeBytes":814,"unitsConsumed":"125890","vaultUsdc":"1000000","escrowUsdc":"10000000","positionOwnerMatchesVault":true,"positionSizeUsd":"0","stages":["create","propose","approve","execute"]}
+✔ execute respects the real Squads time lock and succeeds after advancing the local clock (96.614807ms)
+✔ a failed approval stops the lifecycle before execution (87.344248ms)
+✔ SVM accounts and token balances preserve u64 amounts above the safe numeric range (59.037465ms)
+✔ packet guard refuses an oversized transaction without executing it (68.351103ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1102.553544
+
+> @opensquadron/txcheck@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12.743153
+
+> @opensquadron/ui-tokens@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15.474221
+
+> @opensquadron/ui-web@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15.224221
+
+> @opensquadron/vectors@0.1.0 test
+> node --test
+
+(node:1927819) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ all committed files reproduce byte for byte without RPC (93.500192ms)
+✔ manifest pins SDK capabilities, counts and every vector hash (4.378966ms)
+✔ every PDA matches its explicit seeds, bump and off-curve result (11.285602ms)
+✔ account bytes decode to the supplied parameters, consuming the entire account (7.907055ms)
+✔ instruction builders reproduce data and ordered metas, including buffer and cancel v2 (6.136175ms)
+✔ SmallVec and stored Borsh agree, including programs loaded from two lookup tables (4.674876ms)
+✔ full unsigned transactions retain exact legacy/v0 bytes and signer slots (9.960265ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 582.634952
+
+> @opensquadron/venue-jupiter@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13.606169
+
+> @opensquadron/venue-percolator@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14.350167
+
+> @opensquadron/venue-phoenix@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19.869441
+
+> @opensquadron/venues@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15.950543
+
+> @opensquadron/web@0.1.0 test
+> node --test
+
+✔ a feature folder with a route.tsx becomes a route and a navigation entry (1.962108ms)
+✔ extra routes from one folder are routable but never in navigation (0.463312ms)
+✔ a module that breaks the convention is reported and the rest still load (0.349394ms)
+✔ routes that differ only in parameter names collide (0.163455ms)
+✔ static segments win over parameters (0.251111ms)
+✔ paths are checked (0.119817ms)
+✔ fillPath needs every parameter (0.169454ms)
+✔ panels register by folder and render in the given order (1.598842ms)
+✔ the hosted default pair is the public endpoint and the server proxy (1.522593ms)
+✔ a user-set RPC replaces the public endpoint and becomes the read endpoint (0.318858ms)
+✔ with no server the pair needs a second endpoint (3.160457ms)
+✔ both endpoints on one host are refused (0.343916ms)
+✔ endpoints must be https, or http on this machine, with no credentials (0.537849ms)
+✔ stored settings round-trip; bad fields fall back to defaults (0.595036ms)
+✔ explorer links follow the network (0.386683ms)
+✔ addresses (0.439415ms)
+✔ every token leaf becomes exactly one variable (2.737247ms)
+✔ colours, spacing, radius and type feed Tailwind namespaces (0.79507ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 142.195627
+
+> @opensquadron/server@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13.143046

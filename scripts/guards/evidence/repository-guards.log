@@ -1,0 +1,2 @@
+OWNERSHIP_OVERLAP A-19 apps/android/dappstore/** overlaps L-05 apps/android/dappstore/submission/**
+FAIL all checks=5 changed=18 errors=1 duration=0.502s
