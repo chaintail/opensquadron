@@ -70,3 +70,16 @@ capped prices using `getPriorityFee` when the supplied RPC has that existing
 helper, and omits heap requests except for execute. Public fee overrides still
 need contracts. See `packages/squads/src/write/FOLLOWUPS-CORE.md` for precise limits and
 instruments. No Solana RPC implementation or frozen contract was changed here.
+
+## CR-RPC-5 — declare the Clock read (QA-03a BLOCKER-3)
+
+Owner: contracts. `SolanaRpc.readClock(o?: ReadOptions): Promise<ClockRead>` is
+implemented in this package (rule in `src/clock.ts`, documented in the README)
+and `@opensquadron/squads` uses it by feature detection, falling back to the
+stricter byte-for-byte `readVerified` for an `Rpc` without it. Declare it in
+`packages/contracts/src/core/rpc.ts` as an `RpcHelpers` member, with `ClockRead`
+(`clock: { slot; epoch; unixTimestamp } | null`, `read: { match; endpoints:
+[string, string]; slots: [number, number] }`) and its schema, so callers can
+type it without importing `@opensquadron/solana`. Acceptance: the squads time
+lock check types `readClock` through the contract and the feature detection
+is removed.

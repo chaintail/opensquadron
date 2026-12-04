@@ -25,8 +25,11 @@ the builder. Projections of prices are explicitly recorded in `priceBand`.
 The decoder checks the complete instruction, all account addresses and flags,
 the position and request PDAs, option tags, lengths, supported markets, and
 numeric invariants. Unsupported instructions return null, including malformed
-inputs. Short collateral is shown as USDC; native long collateral is shown in
-its mint's token units. All prices and USD sizes have six decimals on chain.
+inputs. The request mint must be the collateral custody's mint: USDC for shorts,
+and for longs the pinned market mint (`CUSTODY_MINTS`: wrapped SOL, the BTC and
+ETH custody mints recorded in the F-07 snapshot). Builders refuse a verified
+custody account whose mint differs from that pin. Short collateral is shown as
+USDC; native long collateral is shown in its mint's token units. All prices and USD sizes have six decimals on chain.
 
 `explainError(6015)` returns `notFilledYet` for the measured close-before-fill
 path. The pinned IDL calls 6015 `InvalidArgument`; it is not a diagnosis for

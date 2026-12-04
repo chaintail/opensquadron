@@ -1,10 +1,10 @@
-import { ComputeBudgetProgram, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, TransactionMessage } from '@solana/web3.js';
+import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionMessage } from '@solana/web3.js';
 import type { AddressLookupTableAccount, TransactionInstruction } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
 import { PRELUDE_PROGRAMS } from '@opensquadron/txcheck';
 import { CreateProposalArgsSchema, ExecuteArgsSchema, InnerPlanSchema, VoteArgsSchema } from '@opensquadron/contracts';
 import type { BuildEnv, CreateProposalArgs, ExecuteArgs, InnerPlan, PreparedTx, Rpc, VoteArgs } from '@opensquadron/contracts';
-import { PACKET_BYTES, SimulationFailure, accountBytes, compile, instruction, lookupTables, prepare, squadsBytes, verified, wireSize } from './wire.ts';
+import { PACKET_BYTES, SimulationFailure, chainTime, compile, instruction, lookupTables, prepare, squadsBytes, verified, wireSize } from './wire.ts';
 import { Buffer } from './bytes.ts';
 import { PlanChanged, TimeLockNotReleased, assertTransactionHash, planAtIndex, requireInnerSigners, reviewedTransactionHash } from './safety.ts';
 
@@ -160,10 +160,7 @@ export class WriteBuilders {
       || approved.size < state.threshold) throw new Error('Execute requires an Approved proposal and its approval threshold');
     if (status.__kind === 'Approved' && state.timeLock > 0) {
       const release = BigInt(status.timestamp.toString()) + BigInt(state.timeLock);
-      const [clock] = await verified(this.rpc, [SYSVAR_CLOCK_PUBKEY.toBase58()]);
-      const clockBytes = accountBytes(clock, new PublicKey('Sysvar1111111111111111111111111111111111111'));
-      if (clockBytes.length !== 40) throw new Error('Invalid verified Clock sysvar');
-      if (clockBytes.readBigInt64LE(32) < release) throw new TimeLockNotReleased(release);
+      if (await chainTime(this.rpc) < release) throw new TimeLockNotReleased(release);
     }
     const [vaultPda] = squads.getVaultPda({ multisigPda, index: transaction.vaultIndex });
     const tables = await lookupTables(this.rpc, transaction.message.addressTableLookups.map(t => t.accountKey.toBase58()));

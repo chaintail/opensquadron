@@ -7,7 +7,10 @@ import type { Ix, VaultTxRef } from '@opensquadron/contracts';
 import { InnerPlanSchema, SettlementSchema } from '@opensquadron/contracts';
 import { approve, createVaultTransaction, execute, fundVaultUsdc, makeSvm, propose, requireSuccess, runVaultTx, setupMultisig, tokenAmount } from '@opensquadron/testkit';
 import { buildClose, buildOpen, buildOuterPrelude, decode, explainError, settlement } from './index.ts';
-import { CUSTODIES, POOL, PROGRAM, USDC, USDC_CUSTODY, counter, positionAddress, requestAddress } from './wire.ts';
+import { CUSTODIES, CUSTODY_MINTS, DECREASE, INCREASE, POOL, PROGRAM, USDC, USDC_CUSTODY, counter, positionAddress, requestAddress, requestIx, u64 } from './wire.ts';
+import { custodyMetadata } from './accounts.ts';
+import { createJupiterReader } from '../read/index.ts';
+import { context as mainnetContext, recording } from '../read/acceptance-inputs.ts';
 import { accountCoder, chainAccount, context, environment, instructionCoder, NOW, SLOT, position, positionBytes, quote } from './test-support.ts';
 
 const asInstruction = (ix: Ix) => new TransactionInstruction({ programId: new PublicKey(ix.programId), data: Buffer.from(ix.dataB64, 'base64'),
@@ -180,4 +183,56 @@ test('settlement never treats absence, malformed accounts, stale reads, or faile
   assert.equal((await settlement(c, ref, 'bad')).state, 'failed');
   const malformed = await tracking(true); malformed.c.store.get(malformed.request)!.owner = USDC;
   assert.deepEqual(await settlement(malformed.c, malformed.ref, 'execute'), {state:'failed',code:'INVALID_SETTLEMENT_ACCOUNT',retryable:false});
+});
+
+// Signing-path review QA-03a, HIGH-6: the reader's quote is exactly what the builder accepts on pinned mainnet prices.
+test('HIGH-6: every quote from the reader on the pinned mainnet snapshot builds, with the limit inside the band', async () => {
+  const reader = createJupiterReader(), market = mainnetContext(), c = context(custodies()), e = environment();
+  for (const symbol of ['SOL', 'BTC', 'ETH'] as const) for (const side of ['long', 'short'] as const) {
+    for (const maxSlippageBps of [0, 1, 37, 50, 300]) for (const notionalUsd of ['100', '13.37', '250.000001']) {
+      const q = await reader.quote(market, { symbol, side, notionalUsd, collateralUsd: '50', maxSlippageBps });
+      const plan = await buildOpen(c, q, e), action = plan.actions[0]!;
+      assert.ok(action.kind === 'perp.open' && action.limitPrice === q.limitPrice, `${symbol} ${side} ${maxSlippageBps}`);
+      const reference = BigInt(atomsOf(q.expectedPrice)), limit = BigInt(atomsOf(q.limitPrice)), band = BigInt(maxSlippageBps);
+      // Inward: never past the band the person chose, and at most one micro-dollar inside it.
+      if (side === 'long') assert.ok(limit * 10000n <= reference * (10000n + band) && (limit + 1n) * 10000n > reference * (10000n + band));
+      else assert.ok(limit * 10000n >= reference * (10000n - band) && (limit - 1n) * 10000n < reference * (10000n - band));
+    }
+  }
+});
+/** The market custody accounts of the pinned mainnet recording, as the builder's verified read returns them. */
+function custodies() {
+  return Object.values(CUSTODIES).map(address => ({ ...recording.accounts[address]!, slot: SLOT }));
+}
+function atomsOf(value: string): string {
+  const [whole, fraction = ''] = value.split('.');
+  return `${whole}${fraction.padEnd(6, '0')}`;
+}
+
+// Signing-path review QA-03a, LOW-1: the request mint must be the collateral custody's mint for longs as well as shorts.
+test('LOW-1: a long request whose mint is not the market custody mint does not decode', async () => {
+  const vault = PublicKey.unique().toBase58();
+  for (const symbol of ['SOL', 'BTC', 'ETH'] as const) {
+    const custody = CUSTODIES[symbol], pos = positionAddress(vault, custody, custody, 'long');
+    const data = Buffer.concat([INCREASE, u64(100_000_000n), u64(1_000_000_000n), Buffer.from([1]), u64(200_000_000n), Buffer.from([0]), u64(1n)]);
+    for (const mint of [USDC, CUSTODY_MINTS[symbol === 'SOL' ? 'BTC' : 'SOL'], PublicKey.unique().toBase58()]) {
+      assert.equal(decode(requestIx(vault, pos, custody, custody, mint, 1n, true, data)), null, `${symbol} with ${mint}`);
+    }
+    const action = decode(requestIx(vault, pos, custody, custody, CUSTODY_MINTS[symbol], 1n, true, data));
+    assert.ok(action?.kind === 'perp.open' && action.collateral?.asset.mint === CUSTODY_MINTS[symbol]);
+    const close = Buffer.concat([DECREASE, u64(0n), u64(0n), u64(90_000_000n), Buffer.from([0, 1, 1]), u64(2n)]);
+    assert.equal(decode(requestIx(vault, pos, custody, custody, USDC, 2n, false, close)), null);
+    assert.equal(decode(requestIx(vault, pos, custody, custody, CUSTODY_MINTS[symbol], 2n, false, close))?.kind, 'perp.close');
+  }
+  // The pins equal the mints the pinned mainnet custody accounts state.
+  for (const symbol of ['SOL', 'BTC', 'ETH'] as const) assert.equal(custodyMetadata(recording.accounts[CUSTODIES[symbol]]!).mint, CUSTODY_MINTS[symbol]);
+});
+
+test('LOW-1: a long open or close refuses a custody whose mint differs from the pin', async () => {
+  const c = context(), e = environment();
+  const custody = c.store.get(CUSTODIES.SOL)!, data = Buffer.from(custody.dataB64, 'base64');
+  new PublicKey(USDC).toBuffer().copy(data, 40);
+  c.store.set(CUSTODIES.SOL, { ...custody, dataB64: data.toString('base64') });
+  const long = quote({ expectedPrice: '130', limitPrice: '133' }); long.request.side = 'long';
+  await assert.rejects(buildOpen(c, long, e), /pinned mint/);
 });

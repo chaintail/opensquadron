@@ -15,6 +15,12 @@ export const CUSTODIES = {
   BTC: '5Pv3gM9JrFFH883SWAhvJC9RPYmo8UNxuFtv5bMMALkm',
   ETH: 'AQCGyheWPLeo6Qp9WpYS9m3Qj479t7R636N9ey1rEjEn',
 } as const;
+/** Each market custody's token mint, read from the custody accounts of the F-07 snapshot. */
+export const CUSTODY_MINTS: Readonly<Record<keyof typeof CUSTODIES, string>> = {
+  SOL: 'So11111111111111111111111111111111111111112',
+  BTC: '3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh',
+  ETH: '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs',
+};
 export const INCREASE = Buffer.from([184, 85, 199, 24, 105, 171, 156, 56]);
 export const DECREASE = Buffer.from([74, 198, 195, 86, 193, 99, 1, 79]);
 export const POSITION_DISC = Buffer.from([170, 188, 143, 228, 122, 64, 247, 208]);

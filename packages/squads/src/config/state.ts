@@ -1,6 +1,6 @@
 import { PublicKey } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import type { AccountInfo, Rpc } from '@opensquadron/contracts';
+import type { AccountInfo, Rpc, SpendingLimitView } from '@opensquadron/contracts';
 import { Buffer } from '../write/bytes.ts';
 import { accountFilters, requireAddress, spendingLimitView } from '../read/accounts.ts';
 
@@ -32,8 +32,12 @@ export async function read(rpc: Rpc, addresses: string[], minContextSlot = 0, ex
   return accounts;
 }
 
-/** Both pinned endpoints must agree on enumeration as well as on individual account bytes. */
-export async function limits(rpc: Rpc, readers: readonly [Rpc, Rpc] | undefined, multisig: string, minSlot: number): Promise<Map<string, string[]>> {
+/**
+ * The spending limits of `multisig` for a signing decision. Both pinned readers must enumerate the same accounts,
+ * the readers must be the two endpoints `rpc` verifies with, and each limit is then read from both endpoints and
+ * decoded. Sorted by address. Use it wherever a signing device decodes or builds a config proposal.
+ */
+export async function loadSpendingLimitsVerified(rpc: Rpc, readers: readonly [Rpc, Rpc] | undefined, multisig: string, minSlot: number): Promise<SpendingLimitView[]> {
   if (!readers) throw new Error('Member removal requires two pinned spending limit discovery readers');
   await read(rpc, [multisig], minSlot, readers.map(reader => reader.endpoint));
   const lists = await Promise.all(readers.map(reader => reader.getProgramAccounts(squads.PROGRAM_ID.toBase58(),
@@ -50,14 +54,16 @@ export async function limits(rpc: Rpc, readers: readonly [Rpc, Rpc] | undefined,
   });
   if (JSON.stringify(canonical[0]) !== JSON.stringify(canonical[1])) throw new Error('Stop: spending limit discovery endpoints did not match');
   const addresses = canonical[0]!.map(a => a.address);
-  const result = new Map<string, string[]>();
+  const result: SpendingLimitView[] = [];
   for (let offset = 0; offset < addresses.length; offset += 100) {
     const page = addresses.slice(offset, offset + 100);
     const accounts = await read(rpc, page, minSlot);
-    accounts.forEach((a, i) => {
-      const limit = spendingLimitView(requireAddress(a, page[i]!, minSlot), multisig);
-      result.set(page[i]!, limit.members);
-    });
+    accounts.forEach((a, i) => result.push(spendingLimitView(requireAddress(a, page[i]!, minSlot), multisig)));
   }
   return result;
+}
+
+/** Both pinned endpoints must agree on enumeration as well as on individual account bytes. */
+export async function limits(rpc: Rpc, readers: readonly [Rpc, Rpc] | undefined, multisig: string, minSlot: number): Promise<Map<string, string[]>> {
+  return new Map((await loadSpendingLimitsVerified(rpc, readers, multisig, minSlot)).map(limit => [limit.address, limit.members]));
 }

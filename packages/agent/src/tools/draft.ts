@@ -12,7 +12,7 @@ import type {
 } from "@opensquadron/contracts";
 import type { AgentRunOption } from "@opensquadron/contracts/agentic";
 import { agentMemo } from "@opensquadron/contracts/agentic";
-import { decodeLookupTable } from "@opensquadron/solana";
+import { signingLookupTable } from "@opensquadron/solana";
 import { createSquadsWriteBuilders } from "@opensquadron/squads";
 import { SQUADS_PROGRAM_ID, assertProposalOnly, checkProposalOnly, vaultPda } from "@opensquadron/txcheck";
 import type { VerifyOptions } from "@opensquadron/txcheck";
@@ -66,12 +66,14 @@ export async function readLookupTables(rpc: Rpc, addresses: readonly Address[]):
   const unique = [...new Set(addresses)];
   if (unique.length === 0) return {};
   const { accounts, read } = await rpc.readVerified(unique);
-  if (!read.match) throw new Error("The two endpoints disagree on the lookup tables");
+  const [first, second] = read.endpoints;
+  if (!read.match || !first || !second || first === second) throw new Error("The two endpoints disagree on the lookup tables");
   const out: Record<Address, Address[]> = {};
   unique.forEach((address, i) => {
     const info = accounts[i];
     if (!info || info.address !== address) throw new Error(`Lookup table ${address} was not found`);
-    out[address] = decodeLookupTable(info).state.addresses.map((k) => k.toBase58());
+    // Owner, layout and activation are checked as the signing path checks them.
+    out[address] = signingLookupTable(info, address).state.addresses.map((k) => k.toBase58());
   });
   return out;
 }

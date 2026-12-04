@@ -72,9 +72,14 @@ Only the vault and this transaction's ephemeral PDAs may sign inner instructions
 Execute refuses any SDK-resolved remaining account requiring an outer signature.
 The creator must also be the rent payer. Execute requires Approved status and the
 approval threshold; combined approval accounts for that member's pending vote
-only with time lock zero. For a positive time lock, a verified Clock sysvar is
-compared against the verified approval timestamp. `TimeLockNotReleased.releaseTime`
-is an exact Unix-second string suitable for a countdown.
+only with time lock zero. For a positive time lock, chain time comes from both
+signing endpoints: with `readClock` (the Clock rule of `@opensquadron/solana`,
+earlier of two clocks that agree within bounds), otherwise from a byte-for-byte
+verified Clock read. It is compared against the verified approval timestamp; a
+reading outside the rule is a `SigningReadError`. `TimeLockNotReleased.releaseTime`
+is an exact Unix-second string suitable for a countdown. A plan without lookup
+tables makes no lookup-table read; tables that are named must pass
+`signingLookupTable` (owner, layout, address and active).
 
 Execute preludes use the fixed `PRELUDE_PROGRAMS` exported by txcheck. Programs
 outside it and references to any signer or the connected member are refused.

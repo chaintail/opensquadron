@@ -99,8 +99,9 @@ async function quote(c: Ctx, request: HedgeRequest): Promise<PerpQuote> {
   const fee = fees(market, size, true, time).feeUsd;
   if (market.pricing.maxLeverage === 0n || margin <= fee || margin - fee < ceilDiv(size * BPS, market.pricing.maxLeverage))
     throw new Error('Collateral is below the leverage requirement after fees');
-  const limit = r.side === 'long' ? ceilDiv(entry * (BPS + BigInt(r.maxSlippageBps)), BPS)
-    : entry * (BPS - BigInt(r.maxSlippageBps)) / BPS;
+  // The limit rounds inward, inside the slippage band, which is the bound the write builders check exactly.
+  const limit = r.side === 'long' ? entry * (BPS + BigInt(r.maxSlippageBps)) / BPS
+    : ceilDiv(entry * (BPS - BigInt(r.maxSlippageBps)), BPS);
   if (limit <= 0n) throw new Error('Price band must be positive');
   const projected = { side: r.side, price: entry, sizeUsd: size, collateralUsd: margin - fee,
     cumulativeInterestSnapshot: collateral.fundingRateState.cumulativeInterestRate };

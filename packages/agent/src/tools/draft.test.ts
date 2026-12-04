@@ -16,7 +16,7 @@ import { isTxRefusedError, squadsInstructionName, SQUADS_PROGRAM_ID, transaction
 import { verifyAgentSignature } from "../guard/server.ts";
 import type { AgentSigner } from "../guard/server.ts";
 import { vaultMessageBytes } from "./index.ts";
-import { draftProposal, signDraftStep } from "./server.ts";
+import { draftProposal, readLookupTables, signDraftStep } from "./server.ts";
 
 const BLOCKHASH = "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA";
 const MULTISIG = multisig.getMultisigPda({ createKey: Keypair.generate().publicKey })[0];
@@ -200,4 +200,20 @@ test("draft through a buffer: the write is a buffer.write of the complete messag
   assert.equal(create.intent.action, "vault.create");
   assert.equal(create.buffer, transactionBufferPda(MULTISIG.toBase58(), agent.address, 0));
   await assert.rejects(signDraftStep(create, agent), /Read the transaction buffer/);
+});
+
+// Signing-path review QA-03a, HIGH-2: lookup tables are accepted only as the signing path accepts them.
+test("lookup tables must be active tables owned by the lookup table program, from two distinct endpoints", async () => {
+  const ALT = "AddressLookupTab1e1111111111111111111111111", address = TABLE.toBase58();
+  const good = { address, owner: ALT, lamports: "1", executable: false, dataB64: tableBytes(tableAccount()), slot: 1 };
+  const deactivated = Buffer.from(good.dataB64, "base64");
+  deactivated.writeBigUInt64LE(9n, 4);
+  assert.deepEqual((await readLookupTables(rpc({ [address]: good }), [address]))[address],
+    tableAccount().state.addresses.map((k) => k.toBase58()));
+  await assert.rejects(readLookupTables(rpc({ [address]: { ...good, owner: Keypair.generate().publicKey.toBase58() } }), [address]), /owner/);
+  await assert.rejects(readLookupTables(rpc({ [address]: { ...good, dataB64: deactivated.toString("base64") } }), [address]), /deactivated/);
+  const oneEndpoint = { ...rpc({ [address]: good }), async readVerified(addresses: string[]) {
+    return { accounts: addresses.map(() => good), read: { accounts: [], endpoints: ["a", "a"], match: true } };
+  } } as unknown as Rpc;
+  await assert.rejects(readLookupTables(oneEndpoint, [address]), /disagree/);
 });

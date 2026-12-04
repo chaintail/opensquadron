@@ -62,10 +62,27 @@ export function tokenBalance(info: AccountInfo) {
     amount: new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(64, true).toString() };
 }
 
-/** Decode only after a verified read when the lookup table is used for signing. */
+/** Decode only after a verified read when the lookup table is used for signing; see `signingLookupTable`. */
 export function decodeLookupTable(info: AccountInfo): AddressLookupTableAccount {
   if (info.owner !== ALT_PROGRAM || info.executable) throw new ProtocolError('Invalid lookup-table owner');
-  return new AddressLookupTableAccount({ key: new PublicKey(info.address), state: AddressLookupTableAccount.deserialize(bytes(info.dataB64)) });
+  const data = bytes(info.dataB64);
+  // ProgramState::LookupTable (u32 1), then the 56-byte metadata whose authority option tag is 0 or 1.
+  if (data.length < 56 || (data.length - 56) % 32 !== 0 || (data[21] !== 0 && data[21] !== 1)) throw new ProtocolError('Invalid lookup-table layout');
+  return new AddressLookupTableAccount({ key: new PublicKey(info.address), state: AddressLookupTableAccount.deserialize(data) });
+}
+
+/**
+ * A lookup table a signing device may resolve a message with: the account read for `expected` (after the
+ * caller has checked that both endpoints matched), owned by the Address Lookup Table program, not executable,
+ * well formed and active. A deactivated table is refused even while the runtime could still resolve it.
+ */
+export function signingLookupTable(info: AccountInfo | null | undefined, expected: Address): AddressLookupTableAccount {
+  address(expected);
+  if (!info) throw new ProtocolError(`Lookup table ${expected} does not exist`);
+  if (info.address !== expected) throw new ProtocolError(`Lookup table account ${info.address} was read for ${expected}`);
+  const table = decodeLookupTable(info);
+  if (!table.isActive()) throw new ProtocolError(`Lookup table ${expected} is deactivated`);
+  return table;
 }
 
 /** Observed pre-state vs simulated post-state; these observations are not an atomic bank snapshot. */
