@@ -1,0 +1,7 @@
+# VEN-04 contract change requests
+
+1. The contracts/manifest owner must add `@opensquadron/risk: "*"` to the runtime dependencies of `packages/venue-percolator/package.json` and update the frozen lockfile. The write adapter imports the public exact helpers for money conversion and named rounding. The workspace already installs this package, and offline tests and root typechecking resolve it. No manifest or lockfile was edited by VEN-04.
+
+2. Add a decoded action for a state-dependent Percolator trade, with the taker portfolio, buy/sell direction, maximum quantity, frozen limit, netting mode and counterparty. `DecodedAction` currently only offers `perp.open` and `perp.close`. Identical op-23 NETTED bytes can open, close, transfer or flip exposure depending on account state at execution; `decode(ix)` receives no verified state. Labelling them as an unconditional open or close is unsafe. Until an additive action and its wording are approved, the decoder preserves these operations as `unknown`, and `InnerPlan.actions` reproduces that decoded result. Extend the phone action models and wording together. This is distinct from decoding explicit bilateral OPEN/CLOSE modes, which is supported now.
+
+G-P0b/G-P1 owners must supply their gate files before a live bilateral venue is offered. The factory deliberately leaves bilateral status read-only; it does not accept a caller boolean as a gate result. VEN-04b owns real execution evidence. The current task does not alter gate files or send network transactions.

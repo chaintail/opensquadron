@@ -1,0 +1,33 @@
+
+> @opensquadron/venue-percolator@0.1.0 test
+> node --test
+
+(node:2835166) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ status reports the snapshot close refusal and only enables a healthy pinned deployment (119.398423ms)
+✔ two stale feed reads disable trading; a refreshed second read recovers (55.568269ms)
+✔ missing deployment and RPC failures fail closed; bilateral proof has no implied live gate (47.578037ms)
+(node:2835168) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/write/test-support.ts (480.317139ms)
+(node:2835169) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ VEN-04 acceptance: snapshot open, close 600, local ADL control close, settled exit and collateral cap (203.147411ms)
+ℹ VEN04_PROOF {"instrument":"LiteSVM mainnet program bytes, invocation logs and account readback","open":true,"closeSnapshotCode":600,"closePatched":true,"exit":true,"ownerMatchesVault":true,"portfolioClosed":true,"vaultUsdc":"4980873","capitalWithdrawn":"2980873","openDepth":3,"executeBytes":[822,657,583]}
+✔ all signing reads stop on endpoint mismatch, and malformed ephemeral identities stop before build (35.38146ms)
+✔ exact amounts preserve u64 boundaries and refuse precision loss (0.463622ms)
+✔ decode never throws, rejects damaged account metas and preserves NETTED semantics as unknown (43.453529ms)
+✔ frozen bilateral control: signed 100-atom close from the measured driver (84.298885ms)
+ℹ VEN04_BILATERAL {"instrument":"LiteSVM Squads execute and portfolio readback","independentCounterpartySigner":true,"open":true,"close":true,"vaultPortfolioClosed":true,"matcherInvoked":false,"executeBytes":[819,662],"cpUsdc":"0"}
+✔ bilateral proof opens, closes and exits through Squads with an independent counterparty signer (71.439453ms)
+ℹ VEN04_BILATERAL {"instrument":"LiteSVM Squads execute and portfolio readback","independentCounterpartySigner":true,"open":true,"close":true,"vaultPortfolioClosed":true,"matcherInvoked":false,"executeBytes":[819,662],"cpUsdc":"0"}
+✔ later open deposits and trades without another signer; the prelude refreshes other open legs (48.054229ms)
+✔ exit refuses unsettled flat state and closes zero capital without a withdrawal (67.050072ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1184.976351

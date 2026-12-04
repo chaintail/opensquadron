@@ -1,0 +1,18 @@
+{
+  "file": "lean-mainnet-r4.json",
+  "round": 4,
+  "commit": "e3e534d",
+  "percolator": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+  "oracleAdapter": "BTJX41YamU8Y74FCcUGMGbjxwamrc2artBUvViF9Tyoz",
+  "dex": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+  "usdc": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "ammVault": {
+    "matcherProgram": "D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7",
+    "ctx": "WhYr5qxzNofkjywttnqFUTD7cbFSHXWqaEDHC2SWCcD",
+    "lpPortfolio": "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ",
+    "markets": [
+      { "symbol": "BTC", "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp", "feedAccount": "GJ2bfPSgXcEBWMfuFXicboWqWf75Xy4dESX36ojBciNV" },
+      { "symbol": "ETH", "market": "74R9JRiAPgt1J7Aq9UVS2uhzY8hNds6J5tEjGwqAbB16", "feedAccount": "6YhCw6hZwkQQ22MtYeXn7zLwGRKqM1AUCTLkSiMpuuA9" }
+    ]
+  }
+}
