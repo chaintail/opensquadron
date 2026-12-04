@@ -16,6 +16,7 @@
   "dependencies": {
     "@coral-xyz/anchor": "^0.32.1",
     "@opensquadron/contracts": "*",
+    "@opensquadron/risk": "*",
     "@opensquadron/solana": "*",
     "@solana/web3.js": "^1.99.0"
   },

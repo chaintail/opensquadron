@@ -16,7 +16,8 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
-    "owners": "node scripts/owners.mjs"
+    "owners": "node scripts/owners.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

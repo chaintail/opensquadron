@@ -17,7 +17,8 @@
     "@opensquadron/contracts": "*",
     "@opensquadron/solana": "*",
     "@solana/web3.js": "^1.99.0",
-    "@sqds/multisig": "2.1.4"
+    "@sqds/multisig": "2.1.4",
+    "buffer": "6.0.3"
   },
   "devDependencies": {
     "@opensquadron/testkit": "*",
