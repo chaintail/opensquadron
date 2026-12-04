@@ -1,0 +1,48 @@
+{
+  "navUsd": "16587.429",
+  "liquidReservesUsd": "15230",
+  "exposure": [
+    {
+      "asset": "SOL",
+      "spotUsd": "967.40",
+      "perpUsd": "-493.374",
+      "netUsd": "474.026",
+      "grossUsd": "1460.774",
+      "navSharePct": "2.86"
+    }
+  ],
+  "concentration": [
+    {
+      "asset": "SOL",
+      "sharePct": "5.83"
+    },
+    {
+      "asset": "USDC",
+      "sharePct": "94.17"
+    }
+  ],
+  "leverage": "0.03",
+  "marginUsePct": "26",
+  "heldAtVenuesUsd": "390.029",
+  "stress": [
+    {
+      "scenario": "SOL falls 10%",
+      "moves": {
+        "SOL": "-10"
+      },
+      "navUsd": "16540.0264",
+      "changeUsd": "-47.4026",
+      "changePct": "-0.29"
+    },
+    {
+      "scenario": "SOL rises 10%",
+      "moves": {
+        "SOL": "10"
+      },
+      "navUsd": "16634.8316",
+      "changeUsd": "47.4026",
+      "changePct": "0.29"
+    }
+  ],
+  "observedAt": 1796385600000
+}

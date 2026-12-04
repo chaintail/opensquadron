@@ -1,0 +1,20 @@
+{
+  "SOL": {
+    "value": "138.20",
+    "source": "pyth",
+    "observedAt": 1796385600000,
+    "sourceAt": 1796385600000,
+    "slot": 381245117,
+    "stale": false,
+    "endpoint": "https://api.mainnet-beta.solana.com"
+  },
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": {
+    "value": "1",
+    "source": "pyth",
+    "observedAt": 1796385600000,
+    "sourceAt": 1796385600000,
+    "slot": 381245117,
+    "stale": false,
+    "endpoint": "https://api.mainnet-beta.solana.com"
+  }
+}
