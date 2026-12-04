@@ -15,28 +15,48 @@ if (!read.match) throw new Error('The RPC endpoints disagree. Signing stopped.')
 // with decodeLookupTable(verifiedTableAccount), rather than getLookupTable().
 ```
 
-Signing reads are pinned to the first endpoint and the first endpoint with a
-different hostname. Neither side can fail over. Configure genuinely independent
-providers; distinct hostnames alone cannot establish who operates the upstream.
-Alternate paths, keys and ports on one hostname do not form a verifying pair.
-Both sides fetch every requested address, using base64 account data. Comparison
-covers existence, data bytes, owner, lamports and executable state; different
-slots do not imply different bytes. A mismatch returns `match: false`, hashes of
-the first endpoint's account data, and an empty account payload array. A request
-failure or malformed response rejects. Neither outcome may unlock signing.
-Missing accounts hash the empty byte string; the comparison distinguishes missing
-accounts from existing accounts with empty data. Hashes and slots describe the
-first endpoint; the pair's endpoints and match result accompany them.
+Signing reads accept 1 to 100 addresses in a single `getMultipleAccounts` snapshot
+per endpoint. They require `confirmed` or `finalized` commitment and HTTPS,
+except for loopback development endpoints. Provider independence is checked by
+registrable domain (ICANN eTLD+1), rather than hostname. IP literals are compared
+as normalized addresses. Different paths, credentials, ports, subdomains or
+private hosting tenants under one registrable domain cannot form a pair.
+`src/public-suffixes.json` bundles only the ICANN section of the
+[Public Suffix List](https://publicsuffix.org/list/), with its original MPL-2.0
+notice, version and source hash. The lookup algorithm is implemented here.
+No runtime download or dependency change is needed.
+
+The client tries pinned primary reads in configured order until one responds,
+then selects the next independent endpoint. Once that pair is selected, neither
+leg can switch endpoint, including on timeout, malformed response or a mismatch.
+A failed second leg rejects; it does not try a third endpoint. Unavailable
+primary candidates never count as verification evidence. The returned endpoint
+pair identifies the two providers that actually supplied the compared accounts.
+Domain separation cannot prove upstream independence behind unrelated proxies;
+configure providers whose upstream operators are independently known.
+
+Both endpoints fetch every requested address. Comparison covers existence, data
+bytes, owner, lamports and executable state. A mismatch triggers exactly one
+reread of the same pair with `minContextSlot` equal to the larger observed slot,
+at the original commitment. Persistent mismatch returns `match: false` and no
+account payloads. A final slot gap above 150 rejects even when bytes match.
+Evidence hashes use SHA-256 of `0x00` for absence and of `0x01 || data` for an
+existing account, so missing and zero-length accounts have distinct hashes.
+The frozen `VerifiedRead` records only the first endpoint's slot; both slots are
+checked internally. Recording the second slot requires the contract change
+listed in [CHANGE-REQUESTS.md](./CHANGE-REQUESTS.md).
 
 Ordinary reads retry network errors, HTTP 408/429/5xx and transient node errors,
-then try the next provider. Invalid requests, authorization errors, malformed
-responses and transaction errors do not trigger failover. Simultaneous read
-requests batch in one microtask, capped at 20 requests per envelope by default.
-Multiple-account reads chunk at 100 addresses; signature status queries at 256.
-Order and null entries are retained. Different chunks may come from different
-slots. The client retains no account cache. Timeouts cover each HTTP request and
-response body. RPC redirects are rejected. URLs can contain credentials and should
-not be displayed or logged; `Reading.endpoint` and verification evidence retain
+then try the next provider. Malformed JSON or invalid batch IDs move directly to
+the next provider without retrying the malformed provider. Pinned calls reject
+protocol errors immediately. Invalid requests, authorization errors and
+transaction errors do not trigger failover. Simultaneous reads batch in one
+microtask, capped at 20 requests per envelope by default. Ordinary multiple-account
+reads chunk at 100 addresses; signature status queries at 256. Order and null
+entries are retained, but ordinary chunks may come from different slots.
+The client retains no account cache. Timeouts cover each HTTP request and
+response body. RPC redirects are rejected. URLs can contain credentials and
+should not be displayed or logged; readings and verification evidence retain
 the configured URLs as required by the contracts.
 
 All RPC numeric tokens enter as strings before JSON decoding. Slots, heights and
@@ -68,7 +88,9 @@ The additional helpers implement the task's operations:
 - `confirm` polls status history to the requested commitment, rejecting execution
   errors, unlanded expired blockhashes and polling timeout. In-flight RPC attempts
   use the transport timeout; the polling deadline does not cancel those attempts.
-  Landed transactions can finalize after blockhash expiry. `sendAndConfirm`
+  Before reporting expiry it rereads signature history on the endpoint that
+  supplied the expired height. A known landing remains landed across subsequent
+  null polls and can finalize after blockhash expiry. `sendAndConfirm`
   sends once through `send`, then uses this read-only polling loop.
 - `getPriorityFee` returns an exact micro-lamport-per-compute-unit reading using
   an explicit nearest-rank percentile (default 75). Empty fee observations reject.
@@ -96,15 +118,13 @@ and prints a single outcome line with counts, receipt SHA-256 and duration.
 `node packages/solana/scripts/verify-receipts.mjs` checks recorded logs, input
 hashes and declared smoke output without printing their contents.
 
-## Contract change requests
+## Review follow-up
 
-The workspace manifests and shared contracts are frozen and remain unchanged.
-The contracts owner needs to add the root script
-`"smoke:rpc": "node packages/solana/scripts/smoke-rpc.ts"` so the plan's exact
-`npm run smoke:rpc` spelling works. The direct command above already runs.
-The task requires helpers beyond the minimal `Rpc` contract. Their methods and
-inferred return types are implemented here without redefining shared types;
-the contracts owner should declare the balance, ATA, lookup-table, diff,
-confirmation and priority-fee helper interfaces before consumers share them
-across app boundaries. Signing-path review by another model family remains a
-merge-stage requirement in PLAN section 8.3; local tests do not substitute for it.
+[CHANGE-REQUESTS.md](./CHANGE-REQUESTS.md) maps the signing review findings to
+implemented behavior and the precise changes required outside this task's scope.
+The FIX-RPC acceptance receipts under `proof/fix-rpc-*.json` pin the affected
+source files, bundled suffix data and command logs. Earlier SOL-01 receipts are
+historical evidence for the earlier inputs, not validation of the FIX-RPC changes.
+Run `node packages/solana/proof/fix-rpc-verify.mjs` to compare those hashes.
+The FIX-RPC checks are offline fixtures; no real transaction, paid API, live RPC
+smoke, server or shared lease is used.

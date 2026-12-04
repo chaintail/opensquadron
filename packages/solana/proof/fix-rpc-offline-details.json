@@ -1,0 +1,215 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "verifier-tests",
+      "command": [
+        "/home/claude/.local/share/fnm/node-versions/v24.13.1/installation/bin/node",
+        "--test",
+        "scripts/verify/files.test.mjs",
+        "scripts/verify/live.test.mjs",
+        "scripts/verify/cli.test.mjs",
+        "scripts/verify/runner.test.mjs"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 2147,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/verifier-tests.log",
+      "sha256": "1d34f5588ebb7add30d67e65edf7968fa3cdd1bf828c744e81962a839bd03ba1"
+    },
+    {
+      "name": "workspace-tests",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 32389,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/workspace-tests.log",
+      "sha256": "bae7198a99ca1f740e3edc9e5a2343dbd23b3a90a5314469a0471af864898835"
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 22084,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    },
+    {
+      "name": "check-boundaries",
+      "command": [
+        "/home/claude/code/opensquadron-wt/FIX-RPC/scripts/guards/check-boundaries"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 306,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/check-boundaries.log",
+      "sha256": "878e620d4e6020171523ab10ebf4df50e801c149ed36a4756036ac08acc7371f"
+    },
+    {
+      "name": "check-frozen",
+      "command": [
+        "/home/claude/code/opensquadron-wt/FIX-RPC/scripts/guards/check-frozen"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 120,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/check-frozen.log",
+      "sha256": "4ae491ae924ac99e3bd02469b0eead162904b371549f2df175871ade9a933e20"
+    },
+    {
+      "name": "check-ownership",
+      "command": [
+        "/home/claude/code/opensquadron-wt/FIX-RPC/scripts/guards/check-ownership",
+        "--whole-tree"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 1272,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/check-ownership.log",
+      "sha256": "255e2229aa70d92ba7c4c0b834a50e99298d5e04488190b7186473b121237ecc"
+    },
+    {
+      "name": "secret-scan",
+      "command": [
+        "/home/claude/code/opensquadron-wt/FIX-RPC/scripts/guards/secret-scan"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 232,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/secret-scan.log",
+      "sha256": "6e1d10e835329ae4afc4539f2c517e0226303840ac657d1e50a70d0cc5799c6d"
+    },
+    {
+      "name": "text-gate",
+      "command": [
+        "/home/claude/code/opensquadron-wt/FIX-RPC/scripts/guards/text-gate"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 476,
+      "log": "/tmp/fix-rpc-evidence/offline-detail.json.logs/text-gate.log",
+      "sha256": "21215f5f31279ff4e066c89bdce75236b4049909adf09659b40b94ef36bed8e1"
+    },
+    {
+      "name": "vectors",
+      "status": "PASS",
+      "durationMs": 43,
+      "detail": {
+        "manifests": 3,
+        "cases": 222,
+        "files": [
+          {
+            "file": "decode-core/ata.json",
+            "sha256": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6"
+          },
+          {
+            "file": "decode-core/compute-budget.json",
+            "sha256": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9"
+          },
+          {
+            "file": "decode-core/manifest.json",
+            "sha256": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5"
+          },
+          {
+            "file": "decode-core/memo.json",
+            "sha256": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b"
+          },
+          {
+            "file": "decode-core/system.json",
+            "sha256": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc"
+          },
+          {
+            "file": "decode-core/token-2022.json",
+            "sha256": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa"
+          },
+          {
+            "file": "decode-core/token.json",
+            "sha256": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25"
+          },
+          {
+            "file": "decode-jupiter/ix.json",
+            "sha256": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8"
+          },
+          {
+            "file": "decode-jupiter/manifest.json",
+            "sha256": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e"
+          },
+          {
+            "file": "squads/accounts.json",
+            "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c"
+          },
+          {
+            "file": "squads/ix.json",
+            "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d"
+          },
+          {
+            "file": "squads/manifest.json",
+            "sha256": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+          },
+          {
+            "file": "squads/message.json",
+            "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7"
+          },
+          {
+            "file": "squads/pda.json",
+            "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5"
+          },
+          {
+            "file": "squads/tx.json",
+            "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 29,
+      "detail": {
+        "files": [
+          {
+            "file": "gates/j0.json",
+            "sha256": "cc99f6e0d746ed7b62b68e0ba9ef0f494d5dd03fc000ee313626c1cff979a7c0"
+          },
+          {
+            "file": "gates/p0.json",
+            "sha256": "7877fca0b34b81a11bb74a9b70a9b806eaec5dc3b8b3771afc29245db82f5c2e"
+          },
+          {
+            "file": "gates/s0.json",
+            "sha256": "c35661c576ce4976c59c6eea3aadc766e363ba05ce96861760b72b25cf6a7928"
+          },
+          {
+            "file": "rig-keys.json",
+            "sha256": "4c75ee00d00a4d1188382e07cefb6a1c3b69bc6f19ec2ae381c151000ccd12f3"
+          }
+        ],
+        "gates": 3,
+        "entries": []
+      }
+    }
+  ],
+  "skipped": [],
+  "signatures": [],
+  "mode": "offline",
+  "head": "293d35dda1046f7351796985932822ed8e3d7aa6",
+  "proofDirectory": "/home/claude/code/opensquadron-wt/FIX-RPC/proof",
+  "durationMs": 59147,
+  "status": "PASS"
+}

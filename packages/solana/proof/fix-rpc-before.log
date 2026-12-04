@@ -1,0 +1,404 @@
+(node:3222186) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✖ F-RPC-1: reject shared provider domain https://a.one-operator.example/ (42.092746ms)
+✖ F-RPC-1: reject shared provider domain https://rpc.vendor.co.uk/ (6.192081ms)
+✖ F-RPC-1: reject shared provider domain https://a.one-operator.example./ (2.239439ms)
+✔ F-RPC-1: reject shared provider domain https://127.0.0.1/ (1.061554ms)
+✖ F-RPC-1b: signing reads reject remote plaintext endpoints before fetching (3.049724ms)
+✔ loopback plaintext remains usable for offline signing fixtures (2.015641ms)
+✖ F-RPC-2: refuse processed signing commitment (default=false) (1.658765ms)
+✖ F-RPC-2: refuse processed signing commitment (default=true) (1.782738ms)
+✖ F-RPC-2: refuse matching bytes when verified slots differ by more than 150 (1.64902ms)
+✖ LOW-1: mismatch rereads the same pair once at the greater slot and preserves commitment (2.551436ms)
+✖ LOW-1: persistent mismatch returns no payload after exactly one reread (3.604237ms)
+✖ LOW-1: failed mismatch reread never changes the selected pair (2.184164ms)
+✖ F-RPC-5: signing reads refuse more than 100 accounts without fetching (17.437928ms)
+✖ F-RPC-4: select the first healthy independent pair when the primary is unavailable (1.529484ms)
+✔ LOW-3: unavailable candidates cannot collapse verification to one provider (1.153587ms)
+✖ LOW-4: evidence distinguishes missing, empty and zero-byte account data (4.071435ms)
+✖ LOW-5: malformed read response fails over without retrying provider ({) (0.980137ms)
+✖ LOW-5: malformed read response fails over without retrying provider ({"jsonrpc":"2.0","id":999,"result":null}) (0.342854ms)
+✖ LOW-5: malformed read response fails over without retrying provider ([]) (0.818876ms)
+✖ LOW-5: malformed batch id coverage fails over with request order intact (3.016903ms)
+✔ LOW-5: pinned malformed responses never retry or use the other leg (1.108768ms)
+✖ F-RPC-3: recheck history after height passes expiry and return a last-block landing (1.81605ms)
+✖ MEDIUM-5: expiry history recheck pins to the endpoint that supplied the height (1.117131ms)
+✖ MEDIUM-5: execution failure from the expiry recheck is not reported as expiry (0.851236ms)
+✖ MEDIUM-5: an observed landing remains landed when a later poll omits it (4.48495ms)
+✖ MEDIUM-5: only a null history recheck permits expiry (1.034301ms)
+✖ MEDIUM-5: a failed expiry recheck cannot become an expiry or fail over (0.774907ms)
+✔ MEDIUM-4: distinct registrable domains work across public suffixes (https://rpc.first.co.uk/) (1.910227ms)
+✔ MEDIUM-4: distinct registrable domains work across public suffixes (https://rpc.first.www.ck/) (0.954327ms)
+✔ MEDIUM-4: distinct registrable domains work across public suffixes (https://rpc.first.k12.ak.us/) (0.931622ms)
+✖ MEDIUM-4: private hosting, wildcard and IDN aliases share a provider (https://a.vendor.github.io/) (1.737589ms)
+✖ MEDIUM-4: private hosting, wildcard and IDN aliases share a provider (https://a.vendor.foo.ck/) (1.305063ms)
+✖ MEDIUM-4: private hosting, wildcard and IDN aliases share a provider (https://a.bücher.example/) (1.144274ms)
+✖ MEDIUM-4: a public suffix itself cannot be an independent registrant (1.914984ms)
+ℹ tests 34
+ℹ suites 0
+ℹ pass 7
+ℹ fail 27
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 436.211759
+
+✖ failing tests:
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:12:4
+✖ F-RPC-1: reject shared provider domain https://a.one-operator.example/ (42.092746ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:14:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /independent/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:12:4
+✖ F-RPC-1: reject shared provider domain https://rpc.vendor.co.uk/ (6.192081ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:14:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /independent/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:12:4
+✖ F-RPC-1: reject shared provider domain https://a.one-operator.example./ (2.239439ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:14:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /independent/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:18:1
+✖ F-RPC-1b: signing reads reject remote plaintext endpoints before fetching (3.049724ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:26:5)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /HTTPS/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:36:41
+✖ F-RPC-2: refuse processed signing commitment (default=false) (1.658765ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:38:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /commitment/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:36:41
+✖ F-RPC-2: refuse processed signing commitment (default=true) (1.782738ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:38:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /commitment/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:42:1
+✖ F-RPC-2: refuse matching bytes when verified slots differ by more than 150 (1.64902ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:44:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /slot gap/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:47:1
+✖ LOW-1: mismatch rereads the same pair once at the greater slot and preserves commitment (2.551436ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  false !== true
+
+      at TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:53:10)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:61:1
+✖ LOW-1: persistent mismatch returns no payload after exactly one reread (3.604237ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  2 !== 4
+
+      at TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:66:10)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 4,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:69:1
+✖ LOW-1: failed mismatch reread never changes the selected pair (2.184164ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:74:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /unavailable/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:78:1
+✖ F-RPC-5: signing reads refuse more than 100 accounts without fetching (17.437928ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:80:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /100/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:85:1
+✖ F-RPC-4: select the first healthy independent pair when the primary is unavailable (1.529484ms)
+  Error: RPC endpoints unavailable
+      at Transport.call (file:///tmp/fix-rpc-baseline/src/transport.ts:61:11)
+      at async Promise.all (index 0)
+      at async #accounts (file:///tmp/fix-rpc-baseline/src/client.ts:54:21)
+      at async Promise.all (index 0)
+      at async SolanaRpc.readVerified (file:///tmp/fix-rpc-baseline/src/client.ts:68:20)
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:89:18)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    [cause]: Error: RPC HTTP 503
+        at #flush (file:///tmp/fix-rpc-baseline/src/transport.ts:89:31) {
+      retryable: true
+    }
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:103:1
+✖ LOW-4: evidence distinguishes missing, empty and zero-byte account data (4.071435ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  2 !== 3
+
+      at TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:109:10)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:113:3
+✖ LOW-5: malformed read response fails over without retrying provider ({) (0.980137ms)
+  Error: Invalid RPC JSON
+      at #flush (file:///tmp/fix-rpc-baseline/src/transport.ts:109:53)
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:113:3
+✖ LOW-5: malformed read response fails over without retrying provider ({"jsonrpc":"2.0","id":999,"result":null}) (0.342854ms)
+  Error: Invalid RPC response id
+      at #flush (file:///tmp/fix-rpc-baseline/src/transport.ts:96:101)
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:113:3
+✖ LOW-5: malformed read response fails over without retrying provider ([]) (0.818876ms)
+  Error: Expected object
+      at object (file:///tmp/fix-rpc-baseline/src/wire.ts:18:74)
+      at #flush (file:///tmp/fix-rpc-baseline/src/transport.ts:94:21)
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:121:1
+✖ LOW-5: malformed batch id coverage fails over with request order intact (3.016903ms)
+  Error: Incomplete RPC batch
+      at #flush (file:///tmp/fix-rpc-baseline/src/transport.ts:100:47)
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:137:1
+✖ F-RPC-3: recheck history after height passes expiry and return a last-block landing (1.81605ms)
+  Error: Transaction blockhash expired
+      at SolanaRpc.confirm (file:///tmp/fix-rpc-baseline/src/client.ts:232:30)
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:141:17)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7)
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:146:1
+✖ MEDIUM-5: expiry history recheck pins to the endpoint that supplied the height (1.117131ms)
+  Error: Transaction blockhash expired
+      at SolanaRpc.confirm (file:///tmp/fix-rpc-baseline/src/client.ts:232:30)
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:151:17)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7)
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:156:1
+✖ MEDIUM-5: execution failure from the expiry recheck is not reported as expiry (0.851236ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /Transaction failed/. Input:
+
+  'Error: Transaction blockhash expired'
+
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:160:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: Transaction blockhash expired
+        at SolanaRpc.confirm (file:///tmp/fix-rpc-baseline/src/client.ts:232:30)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:160:3)
+        at async Test.run (node:internal/test_runner/test:1110:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:785:7),
+    expected: /Transaction failed/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:164:1
+✖ MEDIUM-5: an observed landing remains landed when a later poll omits it (4.48495ms)
+  Error: Transaction blockhash expired
+      at SolanaRpc.confirm (file:///tmp/fix-rpc-baseline/src/client.ts:232:30)
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:168:17)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7)
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:171:1
+✖ MEDIUM-5: only a null history recheck permits expiry (1.034301ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 2
+
+      at TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:174:10)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:177:1
+✖ MEDIUM-5: a failed expiry recheck cannot become an expiry or fail over (0.774907ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /unavailable/. Input:
+
+  'Error: Transaction blockhash expired'
+
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:181:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: Transaction blockhash expired
+        at SolanaRpc.confirm (file:///tmp/fix-rpc-baseline/src/client.ts:232:30)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:181:3)
+        at async Test.run (node:internal/test_runner/test:1110:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:785:7),
+    expected: /unavailable/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:198:4
+✖ MEDIUM-4: private hosting, wildcard and IDN aliases share a provider (https://a.vendor.github.io/) (1.737589ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:200:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /independent/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:198:4
+✖ MEDIUM-4: private hosting, wildcard and IDN aliases share a provider (https://a.vendor.foo.ck/) (1.305063ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:200:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /independent/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:198:4
+✖ MEDIUM-4: private hosting, wildcard and IDN aliases share a provider (https://a.bücher.example/) (1.144274ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:200:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /independent/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at ../../../../../tmp/fix-rpc-baseline/test/review-rpc.test.ts:204:1
+✖ MEDIUM-4: a public suffix itself cannot be an independent registrant (1.914984ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///tmp/fix-rpc-baseline/test/review-rpc.test.ts:206:3)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /independent/,
+    operator: 'rejects',
+    diff: 'simple'
+  }

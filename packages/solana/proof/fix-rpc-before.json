@@ -1,0 +1,15 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "/tmp/fix-rpc-baseline/test/review-rpc.test.ts"
+  ],
+  "exitCode": 1,
+  "sha256": "6a350dacc0061d8b7f8258128d6c6359b458f01558cfa046c419b0a9e12622a1",
+  "log": "/home/claude/code/opensquadron-wt/FIX-RPC/packages/solana/proof/fix-rpc-before.log",
+  "durationSeconds": 0.5,
+  "counts": "\u2139 tests 34;\u2139 pass 7;\u2139 fail 27;\u2139 cancelled 0;\u2139 skipped 0",
+  "rawLogSha256": "de90923a036bfaad4d14e977fa9b0e54b8f4a2cd7524e1bdb2659f973617a12d",
+  "rawLog": "/tmp/fix-rpc-evidence/regression-final-before.log",
+  "normalization": "Trailing spaces removed from archived log; original raw log retained."
+}

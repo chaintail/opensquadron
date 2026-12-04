@@ -19,7 +19,7 @@ const output = contents.toString();
 const count = expression => [...output.matchAll(expression)].map(m => Number(m[1])).reduce((a, b) => a + b, 0);
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 const packageRoot = resolve(import.meta.dirname, '..');
-const inputs = ['src', 'test', 'scripts'].flatMap(part => readdirSync(resolve(packageRoot, part), { recursive: true }).map(file => `${part}/${file}`).filter(file => /\.(?:ts|mjs)$/.test(file))).sort();
+const inputs = ['src', 'test', 'scripts'].flatMap(part => readdirSync(resolve(packageRoot, part), { recursive: true }).map(file => `${part}/${file}`).filter(file => /\.(?:ts|mjs|json)$/.test(file))).sort();
 const sourceSha256 = Object.fromEntries(inputs.map(file => [file, digest(resolve(packageRoot, file))]));
 const outputFiles = name === 'smoke-rpc' ? [resolve(dir, 'program-config.json')] : name === 'browser-bundle' ? ['/tmp/sol-01-receipts/solana-browser.js'] : [];
 const outputSha256 = result.status === 0 ? Object.fromEntries(outputFiles.map(file => [file, digest(file)])) : {};

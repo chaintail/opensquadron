@@ -1,0 +1,11 @@
+{
+  "/tmp/fix-rpc-baseline/src/accounts.ts": "d89a00913d14dc6d46d73727b3bae68b4804b29faefd88298fc48dc9092485f6",
+  "/tmp/fix-rpc-baseline/src/client.ts": "4a23249600e57a7571711b8452f5af7bc9bea68157e782a050d318195812472c",
+  "/tmp/fix-rpc-baseline/src/domains.ts": "06044a1cb52d0c04afa28f67132b384d7f75c73c9c34abc70b6a6c7b874ecf72",
+  "/tmp/fix-rpc-baseline/src/index.ts": "b3f8402aec508eb1fa56fa5d693472d5c71307262d5041e52a023c9a778a4119",
+  "/tmp/fix-rpc-baseline/src/public-suffixes.json": "6c430f0ad7122a4bacebb6ac5e31c8b7eb550499daf8bf26042f26973014d863",
+  "/tmp/fix-rpc-baseline/src/transport.ts": "d6a11c748f632a14b3295e3505328f2f8ed95d2f2caeb98d7ac86647bcbcaac3",
+  "/tmp/fix-rpc-baseline/src/wire.ts": "956edc13240cfdddb6668922070713e7e930acf0b066d80a74210c97e0c0df5a",
+  "/tmp/fix-rpc-baseline/test/review-rpc.test.ts": "b467c45261d72f4a1ae09354751e873e1c9a6bf8710704d89cc0baef947a149c",
+  "/tmp/fix-rpc-baseline/test/support.ts": "50ff630349703e77940f4fb94957acf9d9ee4684b05a9f5c007bcd426d510c33"
+}

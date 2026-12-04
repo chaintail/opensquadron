@@ -17,6 +17,8 @@ class HttpError extends Error {
   }
 }
 
+export class EndpointUnavailableError extends Error {}
+
 export class Transport {
   readonly endpoints: string[];
   readonly #fetch: typeof fetch;
@@ -51,14 +53,20 @@ export class Transport {
           const value = await this.#enqueue(endpoint, method, params);
           return { value, endpoint };
         } catch (error) {
-          if (error instanceof ProtocolError || ((error instanceof RpcError || error instanceof HttpError) && !error.retryable)) throw error;
+          if (error instanceof ProtocolError) {
+            if (pinned !== undefined) throw error;
+            failure = error;
+            break; // Malformed read-path replies move directly to the next provider.
+          }
+          if ((error instanceof RpcError || error instanceof HttpError) && !error.retryable) throw error;
           failure = error;
           if (attempt < this.#retries) await new Promise(resolve => setTimeout(resolve, this.#delay * 2 ** attempt));
         }
       }
     }
     // Do not include endpoint URLs: they may contain credentials.
-    throw new Error('RPC endpoints unavailable', { cause: failure });
+    if (failure instanceof ProtocolError) throw failure;
+    throw new EndpointUnavailableError('RPC endpoints unavailable', { cause: failure });
   }
   #enqueue(endpoint: string, method: string, params: unknown[]): Promise<unknown> {
     return new Promise((resolve, reject) => {

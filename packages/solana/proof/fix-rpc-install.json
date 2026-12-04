@@ -1,0 +1,11 @@
+{
+  "command": [
+    "npm",
+    "ci"
+  ],
+  "exitCode": 0,
+  "sha256": "f64b81e78b4659fa4725058d3ddc78931fa5477f976c298966307f92dd429397",
+  "log": "/tmp/fix-rpc-evidence/npm-ci.log",
+  "durationSeconds": 10.91,
+  "counts": "23 lines"
+}
