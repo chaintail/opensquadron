@@ -1,0 +1,10 @@
+{
+  "command": [
+    "npm",
+    "ci"
+  ],
+  "passed": true,
+  "exit": 0,
+  "sha256": "cf98f84b5f527d65fa0c35c695c37b193ffc15b236d930e19e7323cc6ed76845",
+  "hashMatch": true
+}

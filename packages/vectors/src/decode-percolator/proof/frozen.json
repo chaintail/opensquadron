@@ -1,0 +1,14 @@
+{
+  "command": [
+    "node",
+    "scripts/guards/check-frozen",
+    "--label",
+    "contract-cr"
+  ],
+  "passed": true,
+  "exit": 0,
+  "tests": null,
+  "sha256": "b205526a38e7d6a3844721ed6d8dc7e42c894f1232963d90da24d7cca65642f8",
+  "hashMatch": true,
+  "durationSeconds": 0.18
+}

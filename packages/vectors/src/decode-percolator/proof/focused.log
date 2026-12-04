@@ -1,0 +1,15 @@
+(node:3449405) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Percolator pinned CLI corpus regenerates byte for byte without network access (31.258396ms)
+✔ Percolator manifest pins oracle source, license, canonical outputs and seven operations (7.290412ms)
+✔ Percolator independent wire layout and ordered signer/writable metas agree with every CLI instruction (6.912203ms)
+✔ Percolator contract expectations preserve exact amounts, trade sides and raw unsupported semantics (9.71457ms)
+✔ Percolator coverage includes precision boundaries, optional authorities, limits and basket tails (6.542287ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 509.283332

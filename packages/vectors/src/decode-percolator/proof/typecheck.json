@@ -1,0 +1,13 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "passed": true,
+  "exit": 0,
+  "tests": null,
+  "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a",
+  "hashMatch": true,
+  "durationSeconds": 15.65
+}

@@ -1,0 +1,11 @@
+Percolator CLI instruction oracle
+
+Source: https://github.com/aeyakovenko/percolator-cli
+Commit: dc6bdde6e36c1ac68134527104a52446e7625eac
+License: Apache-2.0, retained verbatim in LICENSE.
+
+Selected instruction builders and dependencies from src/lean/instructions.ts
+and src/lean/constants.ts. Bodies are unchanged; imports use local .ts paths
+and a type-only AccountMeta import. upstream.json records source and excerpt
+hashes, source line locations, and vendored file hashes.
+No OpenSquadron production builder or decoder supplies this oracle.

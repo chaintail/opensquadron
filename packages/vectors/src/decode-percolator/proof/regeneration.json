@@ -1,0 +1,13 @@
+{
+  "command": [
+    "node",
+    "packages/vectors/src/decode-percolator/generate.ts",
+    "--check"
+  ],
+  "passed": true,
+  "exit": 0,
+  "tests": null,
+  "sha256": "32f17b21462fec856b60078647fb8e71df0dcfeb5d76a6317b66534f2a34a28d",
+  "hashMatch": true,
+  "durationSeconds": 0.74
+}

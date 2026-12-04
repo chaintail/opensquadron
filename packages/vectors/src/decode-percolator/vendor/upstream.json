@@ -1,0 +1,102 @@
+{
+  "repository": "https://github.com/aeyakovenko/percolator-cli",
+  "commit": "dc6bdde6e36c1ac68134527104a52446e7625eac",
+  "license": "Apache-2.0",
+  "adaptations": [
+    "Only selected operations and dependencies are retained.",
+    "Imports use .ts paths and a type-only AccountMeta import. Extracted bodies are unchanged."
+  ],
+  "sources": {
+    "src/lean/instructions.ts": {
+      "sha256": "b571cdca2ca2bd9ea8425ec7356b020899a54c1e578dfe9b49767889877a0f55",
+      "excerpts": [
+        {
+          "firstLine": 21,
+          "sha256": "9e501ef1388b5b18c32a177b5db9056b6e591a5a389e2197b2cfcbddd45e54b5"
+        },
+        {
+          "firstLine": 24,
+          "sha256": "e8c8f1ebe93ea95ef0f57acb4deabcaad1b0152e9554a5bc5e9a84cd32371537"
+        },
+        {
+          "firstLine": 32,
+          "sha256": "da40ba7afae7636546d049ba2700ed474d5c93a46c90efc7f207755c5d84c242"
+        },
+        {
+          "firstLine": 47,
+          "sha256": "1f4b156f9c10b5803a2009c3dd303af3c631ae5b051d85d5f0ad6821a49829a4"
+        },
+        {
+          "firstLine": 170,
+          "sha256": "5990d49fbcebd51e75be8f7f731229aa8d838568d8e975acdbdb479b9da0f249"
+        },
+        {
+          "firstLine": 175,
+          "sha256": "c738ce3274e6b7ccd329e5f0382061e1bf6441fbd089580acb7a366355bb8635"
+        },
+        {
+          "firstLine": 182,
+          "sha256": "af8703a547cc60e72fd3b1b0b7e045675b45bffe85959308e255f15310b42f44"
+        },
+        {
+          "firstLine": 204,
+          "sha256": "2f2489a8b7ed273bea7ae9f8304708689fd26579e7ee94991b230f5dfbd88306"
+        },
+        {
+          "firstLine": 218,
+          "sha256": "4c33990097cc5d480761cedf3b5c11a0c4c7876874395dcfe6a61d9755e34326"
+        },
+        {
+          "firstLine": 225,
+          "sha256": "a44466ef7959fde3ec15fb02634195857f9a6f222c63b3e926204481057a1256"
+        },
+        {
+          "firstLine": 298,
+          "sha256": "1f89d3116de63c650f541c640846b827c1718c8e59e41d96f38abc6c5ce18abc"
+        },
+        {
+          "firstLine": 304,
+          "sha256": "d35bacac5a045d43321a2fbde025e392f4b9905cc0aaa22ccaf91634b16d6dbf"
+        },
+        {
+          "firstLine": 373,
+          "sha256": "d27156c4e2751280805c0be4511bd1ca9ad7a8bd6e74659dde98b08ffae4972d"
+        },
+        {
+          "firstLine": 390,
+          "sha256": "38b482c63f4df5bfc61dade691652df8b223db7876805b39728d1def6b64219d"
+        }
+      ]
+    },
+    "src/lean/constants.ts": {
+      "sha256": "a710d5b77451b42096a6d049900839118238b29a431e98cfd4af9a3ed6eb1236",
+      "excerpts": [
+        {
+          "firstLine": 51,
+          "sha256": "cd3b607872f7b22decf0949e52a725014ec09203325bc850d7d50c9cb73e9f5e"
+        },
+        {
+          "firstLine": 65,
+          "sha256": "42a9ccb9f4814bbfb9c1e5ad2276369537a3dfb974b4f8d0dd7e8f1532ec63cc"
+        },
+        {
+          "firstLine": 82,
+          "sha256": "aa4d16c7e50104fdb5ae6958c2f1781afab96f192ce564accff516ff16116b7d"
+        },
+        {
+          "firstLine": 215,
+          "sha256": "33a8dd895590139f68182e5cfd4b895f3d5d0571112838293283a8e26c001bc8"
+        },
+        {
+          "firstLine": 248,
+          "sha256": "a74eac555817371b62064f1a6153673fbb9ec39c79e8cd39c74b3607b9c0feeb"
+        }
+      ]
+    }
+  },
+  "vendored": {
+    "instructions.ts": "48eeb3e4ff12c384156c5bc9d10a3b4a38fe22bda2a91c863dcec49157c6bc00",
+    "constants.ts": "8133999f75b3735eb528ec23aff438c9275d424efc4da059251154cc09696d86",
+    "LICENSE": "fe550b298a4c52462376b4383e182606a7fcc2ce9f071f59367024831d13612d"
+  }
+}

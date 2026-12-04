@@ -1,0 +1,14 @@
+{
+  "command": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "\n    import { context, options } from './scripts/guards/context.mjs';\n    import { textGate } from './scripts/guards/content.mjs';\n    const ctx = context(options(['--task', 'F-12']));\n    ctx.files = ctx.files.filter(p => p.startsWith('packages/vectors/src/decode-percolator/') || p.startsWith('packages/vectors/out/decode-percolator/'));\n    const errors = textGate(ctx);\n    for (const error of errors) console.error(error);\n    console.log(errors.length ? 'FAIL scoped text' : 'PASS scoped text');\n    process.exitCode = errors.length ? 1 : 0;\n  "
+  ],
+  "passed": true,
+  "exit": 0,
+  "tests": null,
+  "sha256": "91dcd99253de134edb784958b43936f429eca14aab8b621bfe0bc0ba39e00554",
+  "hashMatch": true,
+  "durationSeconds": 0.194
+}

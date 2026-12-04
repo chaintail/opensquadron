@@ -1,0 +1,3 @@
+PASS decode-percolator files=2 cases=28 sha=84c613832725a090f395c7e66b9ac747d29b28c8a680729d045842aea4a2256e duration=0.03s receipt=/home/claude/code/opensquadron-wt/F-12/packages/vectors/out/decode-percolator/manifest.json
+(node:3521750) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

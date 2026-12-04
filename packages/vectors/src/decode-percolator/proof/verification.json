@@ -1,0 +1,124 @@
+{
+  "task": "F-12",
+  "acceptance": "PASS",
+  "cases": 28,
+  "operations": [
+    5,
+    6,
+    7,
+    10,
+    11,
+    19,
+    23
+  ],
+  "checks": {
+    "install": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/install.json",
+      "sha256": "92727f4e2231db05dfb2b4418d30bbf3d3946e63979a4f2ba1a4d7c6bdd97f4d",
+      "logHashMatch": true
+    },
+    "control": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/control.json",
+      "sha256": "16f84ba346c39c2d5d8eb6341b03a9f08a1e78dd9ddc0fbdc9a536bb5d81f699",
+      "logHashMatch": true
+    },
+    "generate": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/generate.json",
+      "sha256": "39c6d9f951e4af05d1205aff9c480874a8484ffd7436557510bbe4cccd5cee92",
+      "logHashMatch": true
+    },
+    "regeneration": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/regeneration.json",
+      "sha256": "1564d96f5f8072dbda6f8f7d9d9327c46de045df92af4d1ed9534b64358c0429",
+      "logHashMatch": true
+    },
+    "focused": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/focused.json",
+      "sha256": "48a45f6e58007fb19073d22f956c5b2cfcb81d1d2d56023147e35d4a7fe24cf4",
+      "logHashMatch": true,
+      "counts": {
+        "tests": 5,
+        "pass": 5,
+        "fail": 0
+      }
+    },
+    "acceptance": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/acceptance.json",
+      "sha256": "727122eebafb5990d893f1d1aa93665033282c4c36a673726bba4d15206e18b3",
+      "logHashMatch": true,
+      "counts": {
+        "tests": 27,
+        "pass": 27,
+        "fail": 0
+      }
+    },
+    "typecheck": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/typecheck.json",
+      "sha256": "bdbf875f3a411729cb62b1c669350fcba9d3db45805f692a4d5b83df7381232e",
+      "logHashMatch": true
+    },
+    "consumer": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/consumer.json",
+      "sha256": "330eed8630af760da917968d007ee040f6f1cdc6c21f0ce6e2502726ee17f3bd",
+      "logHashMatch": true
+    },
+    "ownership": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/ownership.json",
+      "sha256": "2ec243a4f9e0b07eb439d82a4f0a41029b74d8e86ed532aa9ed6d18a004cab69",
+      "logHashMatch": true
+    },
+    "frozen": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/frozen.json",
+      "sha256": "48f92ee47bd3db78844782837dea009ef56e87b9e419dcafcf2a8915f8e6c38f",
+      "logHashMatch": true
+    },
+    "boundaries": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/boundaries.json",
+      "sha256": "ad8052fd81aa4231bd8932c98d420db633b4029b7348d8e1e0fec375055160d7",
+      "logHashMatch": true
+    },
+    "secrets": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/secrets.json",
+      "sha256": "c60d29add7d40e38d9a42e118ba7bf55c10b9ab3e65559a5869236ff5191524f",
+      "logHashMatch": true
+    },
+    "text": {
+      "receipt": "packages/vectors/src/decode-percolator/proof/text.json",
+      "sha256": "7f3fd9f2a3e542271aceff75575ced9e6559dad6be0370e19da0f0bc02df972d",
+      "logHashMatch": true
+    }
+  },
+  "consumer": {
+    "instrument": "@opensquadron/venue-percolator.decode",
+    "matched": 22,
+    "total": 28,
+    "failingCases": [
+      "close_to_other_recipient",
+      "matcher_open_short",
+      "matcher_open_long",
+      "matcher_close_short",
+      "matcher_close_long",
+      "matcher_eth_precision"
+    ]
+  },
+  "requiredIntegrationLabel": "contract-cr",
+  "artifacts": {
+    "packages/vectors/src/decode-percolator/CHANGE-REQUEST.md": "ef5e779b7dbff5b00d7a6f2e0e32edcb3f6d155ba4c4140b6be042a8ac7fc95f",
+    "packages/vectors/src/decode-percolator/NEXT-SESSION.md": "33e1169d7ba7d66984e41db29d7abf244400c3bcf4c3c81385aba42759a64bcf",
+    "packages/vectors/src/decode-percolator/README.md": "e01e8b2d031e2311a2c8cef866ebb2951a483eae9f5edf77aabb2c3c4b363f22",
+    "packages/vectors/src/decode-percolator/consumer-check.mjs": "b304fd779f4e07e9bd34958aaefef7207db1c1b7edecd0985ce32df73548c4ab",
+    "packages/vectors/src/decode-percolator/corpus.ts": "55cfa2286ea6eca7b93765a708dd5a4abc64ec187765ea5598cd21a72fe00e5e",
+    "packages/vectors/src/decode-percolator/generate.ts": "5a6d78e86e9687b6e9042e4611e4ee2d07a7fdcf32407c5b28bb9e66998a1665",
+    "packages/vectors/src/decode-percolator/oracle.ts": "142fedf57802bca092f8fb811616fe42775a5f32f90bc7b586dc61823c9ef1c7",
+    "packages/vectors/src/decode-percolator/vectors.test.ts": "85c8a7a53e72ed188e93d8b267e0ee8a26d948c8c79c1733d86f72c4d04cb7b4",
+    "packages/vectors/src/decode-percolator/vendor/LICENSE": "fe550b298a4c52462376b4383e182606a7fcc2ce9f071f59367024831d13612d",
+    "packages/vectors/src/decode-percolator/vendor/NOTICE": "4e4e586b0339c2f9816568befdf4919bae56b42b2d69d94f79360ff5876845cd",
+    "packages/vectors/src/decode-percolator/vendor/constants.ts": "8133999f75b3735eb528ec23aff438c9275d424efc4da059251154cc09696d86",
+    "packages/vectors/src/decode-percolator/vendor/instructions.ts": "48eeb3e4ff12c384156c5bc9d10a3b4a38fe22bda2a91c863dcec49157c6bc00",
+    "packages/vectors/src/decode-percolator/vendor/upstream.json": "ec54287e259014fc4050a504ef2643154c818eb9b7ac808d6dc19c175f0c5016",
+    "packages/vectors/src/decode-percolator/verify.mjs": "0b684f9f25bda978762c77451262e1b97c289a124496015aa779221f9c7c546d",
+    "packages/vectors/out/decode-percolator/ix.json": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6",
+    "packages/vectors/out/decode-percolator/manifest.json": "84c613832725a090f395c7e66b9ac747d29b28c8a680729d045842aea4a2256e",
+    "packages/vectors/src/decode-percolator/proof/consumer-compatibility.json": "d98c4f175c2f550f99ece2ff4f66069ea2a362e0efe43f64ff21287dffc1f5f2"
+  }
+}
