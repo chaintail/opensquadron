@@ -1,0 +1,103 @@
+{
+ "method": "LiteSVM 1.6.3 in-process, mainnet binaries + accounts cloned",
+ "snapshotSlot": 477340479,
+ "vts": [
+  {
+   "label": "VT-open",
+   "msgBytes": 548,
+   "createProposeApproveBytes": 948,
+   "createInline": true,
+   "createSize": 876,
+   "createCu": 34500,
+   "executeSize": 814,
+   "executeKeys": 21,
+   "executeCu": 125890,
+   "executeOk": true,
+   "maxDepth": 4,
+   "outerAlt": false,
+   "rows": [
+    {
+     "name": "createIncreasePositionMarketRequest",
+     "program": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+     "accounts": 15,
+     "dataBytes": 42,
+     "ok": true,
+     "cu": 89332,
+     "depth": 4,
+     "err": null,
+     "errLogs": []
+    }
+   ],
+   "executeErr": null
+  },
+  {
+   "label": "VT-close (no keeper fill)",
+   "msgBytes": 549,
+   "createProposeApproveBytes": 949,
+   "createInline": true,
+   "createSize": 877,
+   "createCu": 34526,
+   "executeSize": 814,
+   "executeKeys": 21,
+   "executeCu": 112490,
+   "executeOk": false,
+   "maxDepth": 4,
+   "outerAlt": false,
+   "rows": [
+    {
+     "name": "createDecreasePositionMarketRequest",
+     "program": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+     "accounts": 15,
+     "dataBytes": 43,
+     "ok": false,
+     "cu": 77551,
+     "depth": 4,
+     "err": "custom program error: 0x177f",
+     "errLogs": [
+      "Program log: Instruction: CreateDecreasePositionMarketRequest",
+      "Program log: Check permissions",
+      "Program log: Validate inputs",
+      "Program log: AnchorError thrown in programs/perpetuals/src/instructions/create_decrease_position_market_request.rs:161. Error Code: InvalidArgument. Error Number: 6015. Error Message: Invalid argument."
+     ]
+    }
+   ],
+   "executeErr": "FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(1, Custom(6015)), meta: TransactionMetadata { signature: 5kSkXoeFWa3gzLxZSrm3Vp3Fa6M7tHzrLdVnfxvvbsqUeWM2fZLPYGLZ89rHYaEhfDVhAh5Lz758B643FxCK9wsZ, logs: [\"Program ComputeBudget111111111111111111111111111111 invoke [1]\", \"Program ComputeBudget111111111111111111111111111111 success\", \"Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8p"
+  },
+  {
+   "label": "VT-close (after emulated keeper fill)",
+   "msgBytes": 549,
+   "createProposeApproveBytes": 949,
+   "createInline": true,
+   "createSize": 877,
+   "createCu": 33026,
+   "executeSize": 814,
+   "executeKeys": 21,
+   "executeCu": 139188,
+   "executeOk": true,
+   "maxDepth": 4,
+   "outerAlt": false,
+   "rows": [
+    {
+     "name": "createDecreasePositionMarketRequest",
+     "program": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+     "accounts": 15,
+     "dataBytes": 43,
+     "ok": true,
+     "cu": 102622,
+     "depth": 4,
+     "err": null,
+     "errLogs": []
+    }
+   ],
+   "executeErr": null
+  }
+ ],
+ "openState": {
+  "position": "3PgjJ6rakdCtQdUkzsbJqGUjAkVnvKChRgCJfjyDtRif",
+  "positionOwnerField": "HbpboQPaWKo1TVJb6dQgwssstiD9Gs6qfQSbNmr7CEeS",
+  "request": "84Duijvyp1HoDSCmPAEebanpDPt52KqrHqUGNfE1krMY",
+  "escrow": "10000000",
+  "vaultUsdc": "1000000"
+ },
+ "emulatedFill": true
+}

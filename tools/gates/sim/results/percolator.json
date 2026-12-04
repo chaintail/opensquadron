@@ -1,0 +1,149 @@
+{
+ "method": "LiteSVM 1.6.3 in-process, mainnet binaries + accounts cloned",
+ "snapshotSlot": 477340475,
+ "blockTime": 1796380148,
+ "vts": [
+  {
+   "label": "VT-open",
+   "msgBytes": 605,
+   "createProposeApproveBytes": 1005,
+   "createInline": true,
+   "bufferUsed": false,
+   "createSize": 933,
+   "createCu": 39089,
+   "proposeCu": 12698,
+   "approveCu": 8419,
+   "executeSize": 822,
+   "executeKeys": 21,
+   "executeCu": 59130,
+   "executeOk": true,
+   "maxDepth": 3,
+   "outerAlt": false,
+   "rows": [
+    {
+     "name": "createAccount",
+     "program": "11111111111111111111111111111111",
+     "accounts": 2,
+     "dataBytes": 52,
+     "ok": true,
+     "cu": null,
+     "depth": 2,
+     "err": null,
+     "errLogs": []
+    },
+    {
+     "name": "InitPortfolio",
+     "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+     "accounts": 3,
+     "dataBytes": 1,
+     "ok": true,
+     "cu": 1127,
+     "depth": 2,
+     "err": null,
+     "errLogs": []
+    },
+    {
+     "name": "DepositCollateral",
+     "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+     "accounts": 7,
+     "dataBytes": 9,
+     "ok": true,
+     "cu": 1834,
+     "depth": 3,
+     "err": null,
+     "errLogs": []
+    },
+    {
+     "name": "TradeWithMatcher",
+     "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+     "accounts": 9,
+     "dataBytes": 20,
+     "ok": true,
+     "cu": 7841,
+     "depth": 3,
+     "err": null,
+     "errLogs": []
+    }
+   ],
+   "executeErr": null
+  },
+  {
+   "label": "VT-close",
+   "msgBytes": 359,
+   "createProposeApproveBytes": 759,
+   "createInline": true,
+   "bufferUsed": false,
+   "createSize": 687,
+   "createCu": 28945,
+   "proposeCu": 12698,
+   "approveCu": 8419,
+   "executeSize": 657,
+   "executeKeys": 16,
+   "executeCu": 31956,
+   "executeOk": false,
+   "maxDepth": 3,
+   "outerAlt": false,
+   "rows": [
+    {
+     "name": "TradeWithMatcher",
+     "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+     "accounts": 9,
+     "dataBytes": 20,
+     "ok": false,
+     "cu": 3468,
+     "depth": 3,
+     "err": "custom program error: 0x258",
+     "errLogs": []
+    }
+   ],
+   "executeErr": "FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(2, Custom(600)), meta: TransactionMetadata { signature: 4Fy5e5MrVJ6grCmADExTNCfCFEWFnc77H8ktkHWBeffJdYnFstPAU4czfN4rkmELCquN4rGWqLDef3X8oQV4igth, logs: [\"Program ComputeBudget111111111111111111111111111111 invoke [1]\", \"Program ComputeBudget111111111111111111111111111111 success\", \"Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUh"
+  },
+  {
+   "label": "VT-exit",
+   "msgBytes": 323,
+   "createProposeApproveBytes": 723,
+   "createInline": true,
+   "bufferUsed": false,
+   "createSize": 651,
+   "createCu": 30865,
+   "proposeCu": 15698,
+   "approveCu": 8419,
+   "executeSize": 624,
+   "executeKeys": 15,
+   "executeCu": 30192,
+   "executeOk": false,
+   "maxDepth": 2,
+   "outerAlt": false,
+   "rows": [
+    {
+     "name": "WithdrawCollateral",
+     "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+     "accounts": 8,
+     "dataBytes": 9,
+     "ok": false,
+     "cu": 1154,
+     "depth": 2,
+     "err": "custom program error: 0x6b",
+     "errLogs": []
+    },
+    {
+     "name": "CloseAccount",
+     "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+     "accounts": 2,
+     "dataBytes": 1,
+     "ok": false,
+     "cu": null,
+     "depth": null,
+     "err": "not reached",
+     "errLogs": []
+    }
+   ],
+   "executeErr": "FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(2, Custom(107)), meta: TransactionMetadata { signature: 29Pef2iviqTHnnjefxDKSKAUb3TVEPYM25J6iX3ZaAczeCGusvYRpcnExCeF2SBnZL2RJepbTQnfUK6i2TdD5kh8, logs: [\"Program ComputeBudget111111111111111111111111111111 invoke [1]\", \"Program ComputeBudget111111111111111111111111111111 success\", \"Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUh"
+  }
+ ],
+ "patchAdl": false,
+ "final": {
+  "vaultUsdc": "2000000",
+  "e0Closed": false
+ }
+}

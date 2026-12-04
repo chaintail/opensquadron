@@ -1,0 +1,50 @@
+LiteSVM: snapshot slot 477340475 (2026-12-04T10:29:08.000Z), 31 non-mainnet features deactivated
+multisig HfrJXx7d4vqdpiLz44LmvUAqrEHN9x1MxGYs77Sn31Ur vault 4gJxA2aHcn83MsGz6xhraqkF6xSLZVKR6Fz9NprHqNrW (creation fee 0) create CU 15204 size 487
+
+== VT-open: msg 605 B (buffer max 10128); create tx 933 B inline=true; execute tx 822 B keys=21 CU=59130 depth=3 ok=true outerALT=false
+  OK   createAccount      accts=2 data=52B cu=null depth=2
+  OK   InitPortfolio      accts=3 data=1B cu=1127 depth=2
+  OK   DepositCollateral  accts=7 data=9B cu=1834 depth=3
+  OK   TradeWithMatcher   accts=9 data=20B cu=7841 depth=3
+  E0 At95fiykPhTx9N2D4erou1br86mcjvdyNNwTchXi5Xwk owner@56=4gJxA2aHcn83MsGz6xhraqkF6xSLZVKR6Fz9NprHqNrW (vault match true) capital=2681519 legs=[{"side":2,"rawBasis":"101"}]
+  core/matcher log lines: Program log: Instruction: VaultTransactionExecute || Program log: 0x4, 0x2a, 0x2dc6c0, 0x2dc6c0, 0x0 || Program log: 0x2, 0x103, 0x64, 0xbfd8f270e, 0xc0250753f
+
+== VT-close: msg 359 B (buffer max 10128); create tx 687 B inline=true; execute tx 657 B keys=16 CU=31956 depth=3 ok=false outerALT=false
+FAIL VT-close: vault_transaction_execute: FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(2, Custom(600)), meta: TransactionMetadata { signature: 4Fy5e5MrVJ6grCmADExTNCfCFEWFnc77H8ktkHWBeffJdYnFstPAU4czfN4rkmELCquN4rGWqLDef3X8oQV4igth, logs: ["Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUh
+   | Program ComputeBudget111111111111111111111111111111 invoke [1]
+   | Program ComputeBudget111111111111111111111111111111 success
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1165 of 399850 compute units
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success
+   | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]
+   | Program log: Instruction: VaultTransactionExecute
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [2]
+   | Program D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7 invoke [3]
+   | Program D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7 consumed 1216 of 369260 compute units
+   | Program D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7 failed: custom program error: 0x258
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 3468 of 371512 compute units
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB failed: custom program error: 0x258
+   | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 30641 of 398685 compute units
+  FAIL TradeWithMatcher   accts=9 data=20B cu=3468 depth=3 err=custom program error: 0x258 | 
+  E0 after close: capital=2681519 legCount=1 legs=[{"side":2,"rawBasis":"101","posPnl":"0"}]
+  E0 after RefreshLeg: capital=2681519 legCount=1 legs=1
+
+== VT-exit: msg 323 B (buffer max 10128); create tx 651 B inline=true; execute tx 624 B keys=15 CU=30192 depth=2 ok=false outerALT=false
+FAIL VT-exit: vault_transaction_execute: FailedTransactionMetadata(FailedTransactionMetadata { err: InstructionError(2, Custom(107)), meta: TransactionMetadata { signature: 29Pef2iviqTHnnjefxDKSKAUb3TVEPYM25J6iX3ZaAczeCGusvYRpcnExCeF2SBnZL2RJepbTQnfUK6i2TdD5kh8, logs: ["Program ComputeBudget111111111111111111111111111111 invoke [1]", "Program ComputeBudget111111111111111111111111111111 success", "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUh
+   | Program ComputeBudget111111111111111111111111111111 invoke [1]
+   | Program ComputeBudget111111111111111111111111111111 success
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1165 of 399850 compute units
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success
+   | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]
+   | Program log: Instruction: VaultTransactionExecute
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [2]
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1154 of 370962 compute units
+   | Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB failed: custom program error: 0x6b
+   | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 28877 of 398685 compute units
+   | Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x6b
+  FAIL WithdrawCollateral accts=8 data=9B cu=1154 depth=2 err=custom program error: 0x6b | 
+  FAIL CloseAccount       accts=2 data=1B cu=null depth=null err=not reached | 
+  E0 exists after exit: true; vault USDC 2000000 (start 5000000)
+(node:2767714) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

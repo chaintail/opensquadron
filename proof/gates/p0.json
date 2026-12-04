@@ -1,0 +1,63 @@
+{
+  "gate": "G-P0",
+  "kind": "simulation",
+  "engine": "LiteSVM 1.6.3, mainnet program binaries and one-slot account clones, mainnet feature set",
+  "path": [
+    "multisig_create_v2",
+    "vault_transaction_create",
+    "proposal_create",
+    "proposal_approve",
+    "vault_transaction_execute"
+  ],
+  "harness": "tools/gates/sim",
+  "network_transactions": 0,
+  "signatures": [],
+  "snapshot": {
+    "slot": 477340475,
+    "block_time": 1796380148
+  },
+  "programs": {
+    "percolator_core": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+    "oracle_amm_matcher": "D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7",
+    "squads": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"
+  },
+  "open": {
+    "result": "ok",
+    "owner_field_is_vault": true,
+    "side": "short",
+    "ok": true,
+    "compute_units": 59130,
+    "execute_tx_bytes": 822,
+    "execute_account_keys": 21,
+    "max_cpi_depth": 3,
+    "inner_message_bytes": 605,
+    "lookup_table": false
+  },
+  "close": {
+    "result": "refused",
+    "error_code": 600,
+    "error_name": "oracleAmm.paused",
+    "ok": false,
+    "compute_units": 31956,
+    "execute_tx_bytes": 657,
+    "execute_account_keys": 16,
+    "max_cpi_depth": 3,
+    "inner_message_bytes": 359,
+    "lookup_table": false
+  },
+  "cause": {
+    "rule": "The core sets isRamping when adlLong or adlShort is below 1e9; the matcher then refuses every inventory-increasing AMM fill.",
+    "btc_adl_short": "994037760",
+    "eth_adl_short": "999990000",
+    "threshold": "1000000000",
+    "live_reread_slot": 477361693,
+    "live_reread_unchanged": true
+  },
+  "with_local_adl_patch": {
+    "note": "BTC adlShort set to 1e9 in local state only; not a mainnet result.",
+    "all_instructions_pass": true,
+    "vault_usdc_raw_after": "4980941",
+    "round_trip_cost_usdc": "0.019"
+  },
+  "venue_status": "closePath is false: Percolator is not a live venue until a real close exists (G-P0b, G-P1)."
+}

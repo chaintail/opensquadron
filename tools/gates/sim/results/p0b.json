@@ -1,0 +1,909 @@
+{
+ "task": "G-P0b",
+ "method": "LiteSVM 1.6.3 in-process; mainnet Squads v4, Percolator core and matcher binaries; mainnet accounts from one getMultipleAccounts",
+ "snapshotSlot": 477370937,
+ "snapshotBlockTime": 1796386669,
+ "snapshotUtc": "2026-12-04T12:17:49.000Z",
+ "limits": {
+  "packetBytes": 1232,
+  "bufferMaxBytes": 10128
+ },
+ "summary": {
+  "open": "pass",
+  "close": "pass",
+  "withdraw": "pass",
+  "closeAccount": "pass"
+ },
+ "signatures": {
+  "tradeRequires": "both portfolio owners sign: requireSigner ownerL; requireSigner ownerS (percolator-lean/Percolator/Program.lean:1743)",
+  "squadsRule": "a vault-message signer that is neither the vault nor an ephemeral PDA must sign the outer execute transaction (v4 programs/squads_multisig_program/src/utils/executable_transaction_message.rs:84-91)",
+  "executeSignerSets": {
+   "VT-open": [
+    "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH",
+    "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx"
+   ],
+   "VT-close-without-counterparty-signature": [
+    "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH"
+   ],
+   "VT-close": [
+    "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH",
+    "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx"
+   ],
+   "VT-exit": [
+    "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH"
+   ]
+  },
+  "executeSignerSetsCounterpartyIsMember": {
+   "VT-open": [
+    "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+   ],
+   "VT-close-without-counterparty-signature": [
+    "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+   ],
+   "VT-close": [
+    "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+   ],
+   "VT-exit": [
+    "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+   ]
+  }
+ },
+ "run": {
+  "counterpartyIsMember": false,
+  "qty": "100",
+  "steps": {
+   "open": "pass",
+   "close": "pass",
+   "withdraw": "pass",
+   "closeAccount": "pass"
+  },
+  "vts": [
+   {
+    "label": "VT-open",
+    "txIndex": 1,
+    "innerMsgBytes": 504,
+    "createTxBytes": 832,
+    "createCu": 39726,
+    "createProposeApproveBytes": 904,
+    "proposeCu": 12698,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": true,
+    "executeTxBytes": 779,
+    "executeKeys": 18,
+    "executeCu": 50525,
+    "executeMaxDepth": 3,
+    "executeSigners": [
+     "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH",
+     "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": null,
+    "rows": [
+     {
+      "name": "createAccount",
+      "program": "11111111111111111111111111111111",
+      "accounts": 2,
+      "dataBytes": 52,
+      "signerMetas": [
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre",
+       "EuzWJBAMmL9SBUNfXhXvA768NDqgxMj1oxoCNiEmMpT9"
+      ],
+      "ok": true,
+      "cu": null,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": []
+     },
+     {
+      "name": "InitPortfolio",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 3,
+      "dataBytes": 1,
+      "signerMetas": [
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre"
+      ],
+      "ok": true,
+      "cu": 1127,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": []
+     },
+     {
+      "name": "DepositCollateral",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 7,
+      "dataBytes": 9,
+      "signerMetas": [
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre"
+      ],
+      "ok": true,
+      "cu": 1834,
+      "depth": 3,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x4, 0x2b, 0x2dc6c0, 0x2dc6c0, 0x0"
+      ]
+     },
+     {
+      "name": "Trade OPEN (op 11 mode 0)",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 6,
+      "dataBytes": 18,
+      "signerMetas": [
+       "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx",
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre"
+      ],
+      "ok": true,
+      "cu": 4255,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x2, 0x100, 0x64, 0x0, 0xbf08aa6e5"
+      ]
+     }
+    ],
+    "createError": null
+   },
+   {
+    "label": "VT-close-without-counterparty-signature",
+    "txIndex": 2,
+    "innerMsgBytes": 258,
+    "createTxBytes": 586,
+    "createCu": 29582,
+    "createProposeApproveBytes": 658,
+    "proposeCu": 17198,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": false,
+    "executeTxBytes": 550,
+    "executeKeys": 13,
+    "executeCu": 23878,
+    "executeMaxDepth": 2,
+    "executeSigners": [
+     "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": {
+     "program": "percolator-core",
+     "code": null,
+     "name": "missing required signature for instruction",
+     "ref": "percolator-lean/Percolator/Program.lean:29-30 (requireSigner -> Err.missingRequiredSignature)"
+    },
+    "rows": [
+     {
+      "name": "Trade CLOSE, ownerL not signer",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 6,
+      "dataBytes": 18,
+      "signerMetas": [
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre"
+      ],
+      "ok": false,
+      "cu": 261,
+      "depth": 2,
+      "err": "missing required signature for instruction",
+      "errLogs": [],
+      "programLogs": []
+     }
+    ],
+    "createError": null
+   },
+   {
+    "label": "VT-close",
+    "txIndex": 3,
+    "innerMsgBytes": 258,
+    "createTxBytes": 586,
+    "createCu": 29582,
+    "createProposeApproveBytes": 658,
+    "proposeCu": 12698,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": true,
+    "executeTxBytes": 614,
+    "executeKeys": 13,
+    "executeCu": 27994,
+    "executeMaxDepth": 2,
+    "executeSigners": [
+     "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH",
+     "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": null,
+    "rows": [
+     {
+      "name": "Trade CLOSE (op 11 mode 1)",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 6,
+      "dataBytes": 18,
+      "signerMetas": [
+       "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx",
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre"
+      ],
+      "ok": true,
+      "cu": 3038,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x2, 0x101, 0x64, 0x0, 0xbf08aa6e5"
+      ]
+     }
+    ],
+    "createError": null
+   },
+   {
+    "label": "VT-exit",
+    "txIndex": 4,
+    "innerMsgBytes": 290,
+    "createTxBytes": 618,
+    "createCu": 36206,
+    "createProposeApproveBytes": 690,
+    "proposeCu": 15698,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": true,
+    "executeTxBytes": 583,
+    "executeKeys": 14,
+    "executeCu": 32827,
+    "executeMaxDepth": 3,
+    "executeSigners": [
+     "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": null,
+    "rows": [
+     {
+      "name": "WithdrawCollateral",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 7,
+      "dataBytes": 9,
+      "signerMetas": [
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre"
+      ],
+      "ok": true,
+      "cu": 2214,
+      "depth": 3,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x5, 0x2b, 0x2dc2be, 0x0, 0x0"
+      ]
+     },
+     {
+      "name": "CloseAccount",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 2,
+      "dataBytes": 1,
+      "signerMetas": [
+       "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre"
+      ],
+      "ok": true,
+      "cu": 1124,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": []
+     }
+    ],
+    "createError": null
+   }
+  ],
+  "btcMarketAtStart": {
+   "status": 0,
+   "deficitMode": 0,
+   "marketId": "1",
+   "markPrice": "51280258789",
+   "lastOracleSlot": "477370915",
+   "maxStaleness": "9000",
+   "imBps": "1000",
+   "mmBps": "600",
+   "tradeFeeBps": "2",
+   "maxMoveBps": "100",
+   "oiLong": "3001",
+   "oiShort": "3001",
+   "rawBasisLong": "3001",
+   "rawBasisShort": "3019",
+   "adlLong": "1000000000",
+   "adlShort": "994037760"
+  },
+  "oracleAgeSlotsAtStart": "23",
+  "multisig": "98SMXxpixPNW2pQoJhf34bGzN4BfLvoT74isZGi5rssm",
+  "vault": "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre",
+  "member": "6ecrXaQfrox3v7sua6sof1jgGKS3FA3fDtyqPRSiFkfH",
+  "counterpartySetup": {
+   "ok": true,
+   "cu": 3111,
+   "txBytes": 539,
+   "signers": [
+    "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx",
+    "6jz3t6uaDYSmsgeJds6GicFWmF8x95Sf9DG3qjXBfcXH"
+   ],
+   "error": null
+  },
+  "counterparty": "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx",
+  "counterpartyPortfolio": "6jz3t6uaDYSmsgeJds6GicFWmF8x95Sf9DG3qjXBfcXH",
+  "vaultPortfolio": "EuzWJBAMmL9SBUNfXhXvA768NDqgxMj1oxoCNiEmMpT9",
+  "afterOpen": {
+   "vault": {
+    "owner": "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre",
+    "capital": "2691292",
+    "legCount": 1,
+    "totalLockedMm": "307682",
+    "legs": [
+     {
+      "side": 2,
+      "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+      "rawBasis": "101",
+      "posPnl": "0",
+      "lockedMm": "307682"
+     }
+    ]
+   },
+   "counterparty": {
+    "owner": "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx",
+    "capital": "2691292",
+    "legCount": 1,
+    "totalLockedMm": "307682",
+    "legs": [
+     {
+      "side": 1,
+      "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+      "rawBasis": "100",
+      "posPnl": "0",
+      "lockedMm": "307682"
+     }
+    ]
+   },
+   "btcMarket": {
+    "status": 0,
+    "deficitMode": 0,
+    "marketId": "1",
+    "markPrice": "51280258789",
+    "lastOracleSlot": "477370915",
+    "maxStaleness": "9000",
+    "imBps": "1000",
+    "mmBps": "600",
+    "tradeFeeBps": "2",
+    "maxMoveBps": "100",
+    "oiLong": "3101",
+    "oiShort": "3101",
+    "rawBasisLong": "3101",
+    "rawBasisShort": "3120",
+    "adlLong": "1000000000",
+    "adlShort": "993910256"
+   },
+   "tradeLogs": [
+    "Program log: 0x2, 0x100, 0x64, 0x0, 0xbf08aa6e5"
+   ],
+   "ammMatcherInvoked": false
+  },
+  "closeSizing": {
+   "vaultShortCloseCap": "101",
+   "counterpartyLongCloseCap": "100",
+   "closeQty": "100",
+   "ref": "Program.lean:1667-1680 legCloseCapU64"
+  },
+  "negativeCounterpartyNotSigner": {
+   "executeOk": false,
+   "error": {
+    "program": "percolator-core",
+    "code": null,
+    "name": "missing required signature for instruction",
+    "ref": "percolator-lean/Percolator/Program.lean:29-30 (requireSigner -> Err.missingRequiredSignature)"
+   }
+  },
+  "closeLogs": [
+   "Program log: 0x2, 0x101, 0x64, 0x0, 0xbf08aa6e5"
+  ],
+  "closeAmmMatcherInvoked": false,
+  "afterClose": {
+   "vault": {
+    "owner": "38SLbEskmLpxA2K7zgyeWgXtZxmRg6aFnhmg3aTRFnre",
+    "capital": "2998974",
+    "legCount": 0,
+    "totalLockedMm": "0",
+    "legs": []
+   },
+   "counterparty": {
+    "owner": "2dRLddZ9PR8ib7hSoEFr6bwzXjkJAHubtvH5xrejHhhx",
+    "capital": "2998974",
+    "legCount": 0,
+    "totalLockedMm": "0",
+    "legs": []
+   },
+   "btcMarket": {
+    "status": 0,
+    "deficitMode": 0,
+    "marketId": "1",
+    "markPrice": "51280258789",
+    "lastOracleSlot": "477370915",
+    "maxStaleness": "9000",
+    "imBps": "1000",
+    "mmBps": "600",
+    "tradeFeeBps": "2",
+    "maxMoveBps": "100",
+    "oiLong": "3001",
+    "oiShort": "3001",
+    "rawBasisLong": "3001",
+    "rawBasisShort": "3019",
+    "adlLong": "1000000000",
+    "adlShort": "994037760"
+   }
+  },
+  "withdrawAmount": "2998974",
+  "counterpartyExit": {
+   "ok": true,
+   "cu": 3338,
+   "txBytes": 386,
+   "withdrawAmount": "2998974",
+   "error": null
+  },
+  "final": {
+   "vaultUsdc": "4998974",
+   "vaultUsdcStart": "5000000",
+   "vaultPortfolioClosed": true,
+   "counterpartyUsdc": "4998974",
+   "counterpartyUsdcStart": "5000000",
+   "counterpartyPortfolioClosed": true,
+   "btcMarket": {
+    "status": 0,
+    "deficitMode": 0,
+    "marketId": "1",
+    "markPrice": "51280258789",
+    "lastOracleSlot": "477370915",
+    "maxStaleness": "9000",
+    "imBps": "1000",
+    "mmBps": "600",
+    "tradeFeeBps": "2",
+    "maxMoveBps": "100",
+    "oiLong": "3001",
+    "oiShort": "3001",
+    "rawBasisLong": "3001",
+    "rawBasisShort": "3019",
+    "adlLong": "1000000000",
+    "adlShort": "994037760"
+   }
+  }
+ },
+ "variantCounterpartyIsMember": {
+  "counterpartyIsMember": true,
+  "qty": "100",
+  "steps": {
+   "open": "pass",
+   "close": "pass",
+   "withdraw": "pass",
+   "closeAccount": "pass"
+  },
+  "vts": [
+   {
+    "label": "VT-open",
+    "txIndex": 1,
+    "innerMsgBytes": 504,
+    "createTxBytes": 832,
+    "createCu": 36726,
+    "createProposeApproveBytes": 904,
+    "proposeCu": 14198,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": true,
+    "executeTxBytes": 683,
+    "executeKeys": 17,
+    "executeCu": 50342,
+    "executeMaxDepth": 3,
+    "executeSigners": [
+     "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": null,
+    "rows": [
+     {
+      "name": "createAccount",
+      "program": "11111111111111111111111111111111",
+      "accounts": 2,
+      "dataBytes": 52,
+      "signerMetas": [
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF",
+       "BnA5Aewvg1uqzGGSiE3oPnAqRZtcirpdx3fyMzHdfLAT"
+      ],
+      "ok": true,
+      "cu": null,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": []
+     },
+     {
+      "name": "InitPortfolio",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 3,
+      "dataBytes": 1,
+      "signerMetas": [
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF"
+      ],
+      "ok": true,
+      "cu": 1127,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": []
+     },
+     {
+      "name": "DepositCollateral",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 7,
+      "dataBytes": 9,
+      "signerMetas": [
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF"
+      ],
+      "ok": true,
+      "cu": 1834,
+      "depth": 3,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x4, 0x2b, 0x2dc6c0, 0x2dc6c0, 0x0"
+      ]
+     },
+     {
+      "name": "Trade OPEN (op 11 mode 0)",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 6,
+      "dataBytes": 18,
+      "signerMetas": [
+       "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d",
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF"
+      ],
+      "ok": true,
+      "cu": 4255,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x2, 0x100, 0x64, 0x0, 0xbf08aa6e5"
+      ]
+     }
+    ],
+    "createError": null
+   },
+   {
+    "label": "VT-close-without-counterparty-signature",
+    "txIndex": 2,
+    "innerMsgBytes": 258,
+    "createTxBytes": 586,
+    "createCu": 25082,
+    "createProposeApproveBytes": 658,
+    "proposeCu": 12698,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": false,
+    "executeTxBytes": 518,
+    "executeKeys": 12,
+    "executeCu": 23701,
+    "executeMaxDepth": 2,
+    "executeSigners": [
+     "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": {
+     "program": "percolator-core",
+     "code": null,
+     "name": "missing required signature for instruction",
+     "ref": "percolator-lean/Percolator/Program.lean:29-30 (requireSigner -> Err.missingRequiredSignature)"
+    },
+    "rows": [
+     {
+      "name": "Trade CLOSE, ownerL not signer",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 6,
+      "dataBytes": 18,
+      "signerMetas": [
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF"
+      ],
+      "ok": false,
+      "cu": 261,
+      "depth": 2,
+      "err": "missing required signature for instruction",
+      "errLogs": [],
+      "programLogs": []
+     }
+    ],
+    "createError": null
+   },
+   {
+    "label": "VT-close",
+    "txIndex": 3,
+    "innerMsgBytes": 258,
+    "createTxBytes": 586,
+    "createCu": 26582,
+    "createProposeApproveBytes": 658,
+    "proposeCu": 18698,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": true,
+    "executeTxBytes": 518,
+    "executeKeys": 12,
+    "executeCu": 27811,
+    "executeMaxDepth": 2,
+    "executeSigners": [
+     "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": null,
+    "rows": [
+     {
+      "name": "Trade CLOSE (op 11 mode 1)",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 6,
+      "dataBytes": 18,
+      "signerMetas": [
+       "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d",
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF"
+      ],
+      "ok": true,
+      "cu": 3038,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x2, 0x101, 0x64, 0x0, 0xbf08aa6e5"
+      ]
+     }
+    ],
+    "createError": null
+   },
+   {
+    "label": "VT-exit",
+    "txIndex": 4,
+    "innerMsgBytes": 290,
+    "createTxBytes": 618,
+    "createCu": 27206,
+    "createProposeApproveBytes": 690,
+    "proposeCu": 17198,
+    "approveCu": 8419,
+    "createOk": true,
+    "proposeOk": true,
+    "approveOk": true,
+    "executeOk": true,
+    "executeTxBytes": 583,
+    "executeKeys": 14,
+    "executeCu": 32827,
+    "executeMaxDepth": 3,
+    "executeSigners": [
+     "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d"
+    ],
+    "outerPreludeIxs": 0,
+    "executeError": null,
+    "rows": [
+     {
+      "name": "WithdrawCollateral",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 7,
+      "dataBytes": 9,
+      "signerMetas": [
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF"
+      ],
+      "ok": true,
+      "cu": 2214,
+      "depth": 3,
+      "err": null,
+      "errLogs": [],
+      "programLogs": [
+       "Program log: 0x5, 0x2b, 0x2dc2be, 0x0, 0x0"
+      ]
+     },
+     {
+      "name": "CloseAccount",
+      "program": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "accounts": 2,
+      "dataBytes": 1,
+      "signerMetas": [
+       "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF"
+      ],
+      "ok": true,
+      "cu": 1124,
+      "depth": 2,
+      "err": null,
+      "errLogs": [],
+      "programLogs": []
+     }
+    ],
+    "createError": null
+   }
+  ],
+  "btcMarketAtStart": {
+   "status": 0,
+   "deficitMode": 0,
+   "marketId": "1",
+   "markPrice": "51280258789",
+   "lastOracleSlot": "477370915",
+   "maxStaleness": "9000",
+   "imBps": "1000",
+   "mmBps": "600",
+   "tradeFeeBps": "2",
+   "maxMoveBps": "100",
+   "oiLong": "3001",
+   "oiShort": "3001",
+   "rawBasisLong": "3001",
+   "rawBasisShort": "3019",
+   "adlLong": "1000000000",
+   "adlShort": "994037760"
+  },
+  "oracleAgeSlotsAtStart": "23",
+  "multisig": "4NeMtnBy7wEc6YSZLRy86EGVLjF4CYntPb1Lty3Wte9c",
+  "vault": "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF",
+  "member": "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d",
+  "counterpartySetup": {
+   "ok": true,
+   "cu": 3111,
+   "txBytes": 539,
+   "signers": [
+    "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d",
+    "9VaY6DWDTv6ghbG5NTtvXf5mrbe6uYj4MTWm9XX5Ezbv"
+   ],
+   "error": null
+  },
+  "counterparty": "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d",
+  "counterpartyPortfolio": "9VaY6DWDTv6ghbG5NTtvXf5mrbe6uYj4MTWm9XX5Ezbv",
+  "vaultPortfolio": "BnA5Aewvg1uqzGGSiE3oPnAqRZtcirpdx3fyMzHdfLAT",
+  "afterOpen": {
+   "vault": {
+    "owner": "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF",
+    "capital": "2691292",
+    "legCount": 1,
+    "totalLockedMm": "307682",
+    "legs": [
+     {
+      "side": 2,
+      "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+      "rawBasis": "101",
+      "posPnl": "0",
+      "lockedMm": "307682"
+     }
+    ]
+   },
+   "counterparty": {
+    "owner": "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d",
+    "capital": "2691292",
+    "legCount": 1,
+    "totalLockedMm": "307682",
+    "legs": [
+     {
+      "side": 1,
+      "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+      "rawBasis": "100",
+      "posPnl": "0",
+      "lockedMm": "307682"
+     }
+    ]
+   },
+   "btcMarket": {
+    "status": 0,
+    "deficitMode": 0,
+    "marketId": "1",
+    "markPrice": "51280258789",
+    "lastOracleSlot": "477370915",
+    "maxStaleness": "9000",
+    "imBps": "1000",
+    "mmBps": "600",
+    "tradeFeeBps": "2",
+    "maxMoveBps": "100",
+    "oiLong": "3101",
+    "oiShort": "3101",
+    "rawBasisLong": "3101",
+    "rawBasisShort": "3120",
+    "adlLong": "1000000000",
+    "adlShort": "993910256"
+   },
+   "tradeLogs": [
+    "Program log: 0x2, 0x100, 0x64, 0x0, 0xbf08aa6e5"
+   ],
+   "ammMatcherInvoked": false
+  },
+  "closeSizing": {
+   "vaultShortCloseCap": "101",
+   "counterpartyLongCloseCap": "100",
+   "closeQty": "100",
+   "ref": "Program.lean:1667-1680 legCloseCapU64"
+  },
+  "negativeCounterpartyNotSigner": {
+   "executeOk": false,
+   "error": {
+    "program": "percolator-core",
+    "code": null,
+    "name": "missing required signature for instruction",
+    "ref": "percolator-lean/Percolator/Program.lean:29-30 (requireSigner -> Err.missingRequiredSignature)"
+   }
+  },
+  "closeLogs": [
+   "Program log: 0x2, 0x101, 0x64, 0x0, 0xbf08aa6e5"
+  ],
+  "closeAmmMatcherInvoked": false,
+  "afterClose": {
+   "vault": {
+    "owner": "6t8Vn5tGKBSLMHXhXNXjF67HRbHqsbFg4VuWSVHC47kF",
+    "capital": "2998974",
+    "legCount": 0,
+    "totalLockedMm": "0",
+    "legs": []
+   },
+   "counterparty": {
+    "owner": "HFV11ke5xVo8avGyVMGiuiFEi5fhkZj84RNXNsXinG7d",
+    "capital": "2998974",
+    "legCount": 0,
+    "totalLockedMm": "0",
+    "legs": []
+   },
+   "btcMarket": {
+    "status": 0,
+    "deficitMode": 0,
+    "marketId": "1",
+    "markPrice": "51280258789",
+    "lastOracleSlot": "477370915",
+    "maxStaleness": "9000",
+    "imBps": "1000",
+    "mmBps": "600",
+    "tradeFeeBps": "2",
+    "maxMoveBps": "100",
+    "oiLong": "3001",
+    "oiShort": "3001",
+    "rawBasisLong": "3001",
+    "rawBasisShort": "3019",
+    "adlLong": "1000000000",
+    "adlShort": "994037760"
+   }
+  },
+  "withdrawAmount": "2998974",
+  "counterpartyExit": {
+   "ok": true,
+   "cu": 3338,
+   "txBytes": 386,
+   "withdrawAmount": "2998974",
+   "error": null
+  },
+  "final": {
+   "vaultUsdc": "4998974",
+   "vaultUsdcStart": "5000000",
+   "vaultPortfolioClosed": true,
+   "counterpartyUsdc": "4998974",
+   "counterpartyUsdcStart": "5000000",
+   "counterpartyPortfolioClosed": true,
+   "btcMarket": {
+    "status": 0,
+    "deficitMode": 0,
+    "marketId": "1",
+    "markPrice": "51280258789",
+    "lastOracleSlot": "477370915",
+    "maxStaleness": "9000",
+    "imBps": "1000",
+    "mmBps": "600",
+    "tradeFeeBps": "2",
+    "maxMoveBps": "100",
+    "oiLong": "3001",
+    "oiShort": "3001",
+    "rawBasisLong": "3001",
+    "rawBasisShort": "3019",
+    "adlLong": "1000000000",
+    "adlShort": "994037760"
+   }
+  }
+ }
+}
