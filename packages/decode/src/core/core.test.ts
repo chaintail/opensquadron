@@ -216,10 +216,78 @@ test("account creation carries rent and owner without floating point", () => {
 });
 
 test("nonce instructions retain raw bytes and NONCE_USE", () => {
-  const instruction = ix(SystemProgram.nonceAdvance({ noncePubkey: recipient, authorizedPubkey: vault }));
-  const result = schemaCheck(decodeInstruction(instruction));
-  assert.equal(result.actions[0]!.kind, "unknown");
-  assert.ok(result.flags.some(f => f.code === "NONCE_USE"));
+  const advance = ix(SystemProgram.nonceAdvance({ noncePubkey: recipient, authorizedPubkey: vault }));
+  const withdraw = ix(SystemProgram.nonceWithdraw({ noncePubkey: recipient, authorizedPubkey: vault, toPubkey: mint, lamports: 5 }));
+  const init = ix(SystemProgram.nonceInitialize({ noncePubkey: recipient, authorizedPubkey: vault }));
+  const authorize = ix(SystemProgram.nonceAuthorize({ noncePubkey: recipient, authorizedPubkey: vault, newAuthorizedPubkey: mint }));
+  const upgrade = ix(new TransactionInstruction({
+    programId: SystemProgram.programId,
+    keys: [{ pubkey: recipient, isSigner: false, isWritable: true }],
+    data: Buffer.from([12, 0, 0, 0]),
+  }));
+  for (const [instruction, op] of [
+    [advance, "Advance Nonce"],
+    [withdraw, "Withdraw From Nonce"],
+    [init, "Initialize Nonce"],
+    [authorize, "Authorize Nonce"],
+    [upgrade, "Upgrade Nonce"],
+  ] as const) {
+    const result = schemaCheck(decodeInstruction(instruction));
+    assert.equal(result.actions[0]!.kind, "unknown");
+    assert.deepEqual(result.flags.map(f => f.code), ["UNKNOWN_PROGRAM", "NONCE_USE"]);
+    assert.equal(result.flags[0]!.evidence.reason, "unsupportedOrMalformedInstruction");
+    assert.equal(result.flags[1]!.evidence.op, op);
+  }
+  const trailingAdvance = { ...advance, dataB64: Buffer.concat([Buffer.from(advance.dataB64, "base64"), Buffer.from([0])]).toString("base64") };
+  assert.deepEqual(decodeInstruction(trailingAdvance).flags.map(f => f.code), ["UNKNOWN_PROGRAM"]);
+});
+
+test("trailing bytes, SetAuthority > 3, invalid seeds, missing seed keys and duplicate stored keys fail closed", () => {
+  const transfer = ix(SystemProgram.transfer({ fromPubkey: vault, toPubkey: recipient, lamports: 1n }));
+  const trailingSys = { ...transfer, dataB64: Buffer.concat([Buffer.from(transfer.dataB64, "base64"), Buffer.from([0xaa])]).toString("base64") };
+  assert.equal(decodeInstruction(trailingSys).actions[0]!.kind, "unknown");
+
+  const cb = ix(ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }));
+  const trailingCb = { ...cb, dataB64: Buffer.concat([Buffer.from(cb.dataB64, "base64"), Buffer.from([0xbb])]).toString("base64") };
+  assert.equal(decodeInstruction(trailingCb).actions[0]!.kind, "unknown");
+
+  for (const program of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
+    const setAuth = ix(createSetAuthorityInstruction(vault, vault, AuthorityType.AccountOwner, recipient, [], program));
+    for (const badType of [4, 8, 255]) {
+      const patched = Buffer.from(setAuth.dataB64, "base64");
+      patched[1] = badType;
+      const res = decodeInstruction({ ...setAuth, dataB64: patched.toString("base64") });
+      assert.equal(res.actions[0]!.kind, "unknown");
+      assert.deepEqual(res.flags.map(f => f.code), ["UNKNOWN_PROGRAM"]);
+    }
+  }
+
+  const longSeed = Buffer.alloc(33, 0x61);
+  const badUtf8 = Buffer.from([0xff, 0xfe]);
+  const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n, 0); return b; };
+  const u64 = (n: bigint) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(n, 0); return b; };
+  for (const seedBytes of [longSeed, badUtf8]) {
+    const data = Buffer.concat([u32(10), recipient.toBuffer(), u64(BigInt(seedBytes.length)), seedBytes, mint.toBuffer()]);
+    const badSeedIx = ix(new TransactionInstruction({
+      programId: SystemProgram.programId,
+      keys: [{ pubkey: vault, isSigner: false, isWritable: true }, { pubkey: recipient, isSigner: true, isWritable: false }],
+      data,
+    }));
+    assert.equal(decodeInstruction(badSeedIx).actions[0]!.kind, "unknown");
+  }
+  const allocWithSeed = ix(SystemProgram.allocate({ accountPubkey: vault, basePubkey: recipient, seed: "ok", space: 10, programId: mint }));
+  assert.equal(decodeInstruction({ ...allocWithSeed, keys: allocWithSeed.keys.slice(0, 1) }).actions[0]!.kind, "unknown");
+  const assignWithSeed = ix(SystemProgram.assign({ accountPubkey: vault, basePubkey: recipient, seed: "ok", programId: mint }));
+  assert.equal(decodeInstruction({ ...assignWithSeed, keys: assignWithSeed.keys.slice(0, 1) }).actions[0]!.kind, "unknown");
+
+  assert.throws(() => decompileStoredMessage({
+    numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 0,
+    accountKeys: [vault, vault], instructions: [], addressTableLookups: [],
+  }), /Duplicate static account key/);
+  const lutVector = messages.cases.find(v => v.name === "one_lookup_program_loaded")!;
+  const lutMsg = parseStoredMessage(Buffer.from(lutVector.expected.storedBorshHex, "hex"));
+  lutMsg.addressTableLookups.push(lutMsg.addressTableLookups[0]!);
+  assert.throws(() => decompileStoredMessage(lutMsg, { lookupTables: tablesFor(lutVector) }), /Duplicate stored lookup table/);
 });
 
 test("ported stake, vote and loader authority warnings survive the contract adapter", () => {

@@ -197,12 +197,12 @@ class DifferentialDecodeTest {
             }
         }
 
-        // 4. 500 generated Squads stored messages
+        // 4. Generated Squads stored messages (500 baseline + 50 FIX-DIV divergence-closure cases = 550)
         val corpusPath = root.resolve("tools/proof/diff/corpus/generated-500.json")
         assertTrue(Files.isRegularFile(corpusPath), "Missing generated corpus at $corpusPath")
         val corpus = ContractJson.codec.parseToJsonElement(Files.readString(corpusPath)).jsonObject
         val corpusCases = corpus.getValue("cases").jsonArray
-        assertEquals(500, corpusCases.size, "Expected 500 generated messages")
+        assertEquals(550, corpusCases.size, "Expected 550 generated messages")
 
         for (item in corpusCases) {
             val c = item.jsonObject
@@ -215,6 +215,26 @@ class DifferentialDecodeTest {
             }
             val wire = hexBytes(c.getValue("messageHex").jsonPrimitive.content)
             val tables = parseTables(c.getValue("lookupTables").jsonArray)
+            if (c["expectDecompileError"]?.jsonPrimitive?.content == "true") {
+                var rejected = false
+                try {
+                    StoredMessages.decompile(wire, tables, encoding)
+                } catch (_: IllegalArgumentException) {
+                    rejected = true
+                }
+                assertTrue(rejected, "Expected StoredMessages.decompile to reject $id")
+                val record = buildJsonObject {
+                    put("id", id)
+                    put("section", "generatedMessages")
+                    put("decompileRejected", true)
+                    put("actions", JsonArray(emptyList()))
+                    put("flags", JsonArray(emptyList()))
+                    put("descriptions", JsonArray(emptyList()))
+                }
+                generatedRecords.add(record)
+                allRecords.add(record)
+                continue
+            }
             val ctx = parseContext(c["context"]?.jsonObject)
             val resolved = StoredMessages.decompile(wire, tables, encoding)
             val decoded = registry.decodeAll(resolved, ctx)
