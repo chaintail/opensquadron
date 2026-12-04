@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SimulationCheck } from "@opensquadron/contracts";
-import { EndpointMismatchError, planTransfer, SendStop, simulatePlanned } from "./engine.ts";
+import { isEndpointMismatch, planTransfer, SendStop, simulatePlanned } from "./engine.ts";
 import type { DeviceRpc, PlannedTransfer, TransferInput } from "./engine.ts";
 
 export type Simulation =
@@ -19,11 +19,16 @@ export type Simulation =
 
 const PAUSE_MS = 350;
 
+const IDLE: Simulation = { state: "idle" };
+
 export function useSimulation(rpc: DeviceRpc | null, input: TransferInput | null): { simulation: Simulation; again: () => void } {
-  const [simulation, setSimulation] = useState<Simulation>({ state: "idle" });
+  const key = input === null ? null : JSON.stringify(input);
+  // Each result carries the input it was made for. The render that follows a change of input sees
+  // "idle" at once, before the effect below runs, so nothing can pair new input with an old plan.
+  const [tagged, setTagged] = useState<{ key: string | null; simulation: Simulation }>({ key, simulation: IDLE });
   const [round, setRound] = useState(0);
   const serial = useRef(0);
-  const key = input === null ? null : JSON.stringify(input);
+  const setSimulation = useCallback((s: Simulation) => setTagged({ key, simulation: s }), [key]);
 
   useEffect(() => {
     const mine = ++serial.current;
@@ -40,7 +45,7 @@ export function useSimulation(rpc: DeviceRpc | null, input: TransferInput | null
           if (serial.current === mine) setSimulation({ state: "done", check, planned });
         } catch (error) {
           if (serial.current !== mine) return;
-          if (error instanceof EndpointMismatchError) setSimulation({ state: "stopped", reason: "endpoints", message: error.message });
+          if (isEndpointMismatch(error)) setSimulation({ state: "stopped", reason: "endpoints", message: (error as Error).message });
           else if (error instanceof SendStop && error.code !== "missing") setSimulation({ state: "stopped", reason: "reads", message: error.message });
           else setSimulation({ state: "unavailable" });
         }
@@ -52,5 +57,5 @@ export function useSimulation(rpc: DeviceRpc | null, input: TransferInput | null
   }, [rpc, key, round]);
 
   const again = useCallback(() => setRound((r) => r + 1), []);
-  return { simulation, again };
+  return { simulation: tagged.key === key ? tagged.simulation : IDLE, again };
 }

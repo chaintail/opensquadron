@@ -194,15 +194,30 @@ function SignSheet({ state, onClose, onConfirm, onRetry }: { state: SignState; o
       title={W.createProposal} meta={prepared ? `#${prepared.index}` : undefined} testId="s20-sign"
     >
       <div className="s20-sign">
-        <h3 className="os-t-heading" style={{ margin: 0 }}><Fig sk={!d}>{d?.title ?? "Open a short SOL position on Jupiter"}</Fig></h3>
-        <ul className="os-t-caption">
-          {(d?.lines ?? ["Size 000 USD", "Collateral 00.0 USDC", "Limit price 000.00 USD"]).map((line, i) => <li key={i}><Fig sk={!d}>{line}</Fig></li>)}
-        </ul>
+        {state.phase === "failed" ? null : (
+          // While it builds, the shape of what comes; once it stops, only why.
+          <>
+            <h3 className="os-t-heading" style={{ margin: 0 }}><Fig sk={!d}>{d?.title ?? "Open a short SOL position on Jupiter"}</Fig></h3>
+            <ul className="os-t-caption">
+              {(d?.lines ?? ["Size 000 USD", "Collateral 00.0 USDC", "Limit price 000.00 USD"]).map((line, i) => <li key={i}><Fig sk={!d}>{line}</Fig></li>)}
+            </ul>
+          </>
+        )}
         {prepared ? <span className="s20-checked os-t-caption"><Glyph name="check" />{W.signChecked}</span> : null}
         {state.phase === "failed" ? (
-          state.failure.kind === "endpoints" ? <NothingToSign reason="endpoints" testId="s20-sign-stop" /> : (
+          state.failure.kind === "endpoints" ? <NothingToSign reason="endpoints" testId="s20-sign-stop" /> :
+          state.failure.kind === "refused" ? (
+            // The device's check refused the built bytes: say why, and offer nothing to sign.
+            <div className="os-block" role="alert" data-testid="s20-sign-refused">
+              <Glyph name="x" /><span>{state.failure.refusal.message} Nothing to sign.</span>
+            </div>
+          ) : (
             <div className="s20-err os-t-body" role="alert" data-testid="s20-sign-error">
-              <Glyph name="x" /><span>{W.createError}</span>
+              <Glyph name="x" />
+              <span className="s20-err__text">
+                <span>{W.createError}</span>
+                <span className="os-t-caption" data-testid="s20-sign-error-reason">{state.failure.message}</span>
+              </span>
               <Button small onClick={onRetry}>{W.tryAgain}</Button>
             </div>
           )
@@ -311,15 +326,23 @@ export function HedgePlanner() {
   // sign step
   const [sign, setSign] = useState<SignState>({ phase: "closed" });
   const [toast, setToast] = useState<string | null>(null);
+  // Each prepare and each close takes a new number; only the latest prepare may fill the sheet, so a
+  // slow build for an earlier quote never lands under the hold after the person changed the plan.
+  const generation = useRef(0);
+  const closeSign = useCallback(() => {
+    generation.current += 1;
+    setSign({ phase: "closed" });
+  }, []);
   const prepare = useCallback(async () => {
     if (!engine || !loaded || !me || !quote.data) return;
+    const mine = ++generation.current;
     setSign({ phase: "preparing" });
     const { prepareHedgeProposal, PrepareError } = await signing();
     try {
       const prepared = await prepareHedgeProposal({ rpc: engine.rpc(), now: engine.now(), snapshot: loaded.snapshot, quote: quote.data, creator: me });
-      setSign({ phase: "ready", prepared });
+      if (mine === generation.current) setSign({ phase: "ready", prepared });
     } catch (e) {
-      setSign({ phase: "failed", failure: e instanceof PrepareError ? e.failure : { kind: "error", message: String(e) } });
+      if (mine === generation.current) setSign({ phase: "failed", failure: e instanceof PrepareError ? e.failure : { kind: "error", message: String(e) } });
     }
   }, [engine, loaded, me, quote.data]);
   const confirm = useCallback(async () => {
@@ -582,7 +605,7 @@ export function HedgePlanner() {
         </div>
       ) : null}
 
-      <SignSheet state={sign} onClose={() => setSign({ phase: "closed" })} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+      <SignSheet state={sign} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
       {toast ? <div className="s20-toast os-t-label" role="status" data-testid="s20-toast"><Glyph name="check" />{toast}</div> : null}
     </div>
   );

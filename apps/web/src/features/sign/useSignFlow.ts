@@ -13,14 +13,15 @@ import { PrepareError } from "./engine.ts";
 import type { SheetAction, SignEngine, SigningRead } from "./engine.ts";
 import { checkBeforeWallet, payerSigned, sameMessage } from "./intent.ts";
 import type { Shown } from "./intent.ts";
-import { blockFor } from "./model.ts";
+import { blockFor, sameShown } from "./model.ts";
 import type { Block } from "./model.ts";
 
 export type Phase =
   | { p: "checking"; read?: SigningRead }
   | { p: "error"; message: string }
   | { p: "blocked"; read?: SigningRead; block: Block }
-  | { p: "ready"; read: SigningRead }
+  /** `changed`: a fresh read before the wallet differed from what was shown; it is shown now instead. */
+  | { p: "ready"; read: SigningRead; changed?: boolean }
   | { p: "wallet"; read: SigningRead }
   | { p: "sending"; read: SigningRead; signature: Sig }
   | { p: "done"; read: SigningRead; signature: Sig; at: number; after?: SigningRead }
@@ -147,9 +148,16 @@ export function useSignFlow({ engine, multisig, index, action, signer, signTrans
     let r = ready.current;
     if (!r || !engine || !signTransaction) return;
     if (Date.now() - r.at > FRESH_MS) {
+      const shown = r.read;
       r = await check(gen);
       if (!r || gen !== generation.current) return;
       ready.current = r;
+      // The person confirmed what the sheet showed. If the fresh read shows anything else, the
+      // sheet shows it now, any acknowledgement starts over, and the wallet stays closed.
+      if (!sameShown(shown, r.read)) {
+        setPhase({ p: "ready", read: r.read, changed: true });
+        return;
+      }
     }
     const { read, prepared, bytes } = r;
     setPhase({ p: "wallet", read });

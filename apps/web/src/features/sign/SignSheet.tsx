@@ -4,10 +4,13 @@
  * the only filled control while it is offered.
  */
 import { useEffect, useId, useRef, useState } from "react";
-import type { ProposalView, Settlement, Sig } from "@opensquadron/contracts";
+import type { DecodedAction, ProposalView, RiskFlag, Settlement, Sig } from "@opensquadron/contracts";
+import { describe } from "@opensquadron/decode";
 import {
-  Button, CountdownChip, Formation, HoldToConfirm, KeeperTags, NothingToSign, SettlementChip, Sheet, shortKey, Tag, countdown,
+  Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, NothingToSign, SettlementChip, Sheet, shortKey, Tag, countdown,
 } from "@opensquadron/ui-web";
+import { evidenceLabel } from "../proposals/model.ts";
+import { FLAG_TITLES } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { amountOf, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, summaryOf, VERB_PLACARD } from "./model.ts";
 import { KeyLine, KvRows, ResultHead, SendingDots, SigRow, Skeleton, StatusBlock, Step, Steps } from "./parts.tsx";
@@ -70,6 +73,76 @@ function Hold({ action, index, acknowledged, needs, onConfirm, disabled }: { act
         testId="s11-hold"
       />
     </div>
+  );
+}
+
+const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+let holdSerial = 0;
+const nextHold = () => ++holdSerial;
+
+/** Every action the payload decodes to, in order, each with every line of its wording. */
+function ActionList({ actions }: { actions: readonly DecodedAction[] }) {
+  if (actions.length === 0) return null;
+  const words = actions.map((a) => describe(a));
+  const many = actions.length > 1;
+  return (
+    <section className="sg-acts" aria-label="What this proposal does" data-testid="s11-actions">
+      {many ? <h3 className="os-t-placard sg-acts__head">{`All ${actions.length} actions`}</h3> : null}
+      <ol className="sg-acts__list">
+        {words.map((d, i) => (
+          <li key={i} className="sg-act" data-testid={`s11-action-${i}`} data-kind={actions[i]!.kind}>
+            {many ? <span className="os-t-label sg-act__title">{d.title}</span> : null}
+            {d.lines.filter((l) => l.trim() !== "").length > 0 ? (
+              <ul className="sg-act__lines os-t-body">
+                {d.lines.filter((l) => l.trim() !== "").map((l, k) => (
+                  <li key={k}>{l}</li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** The warnings behind "I read the warning above": every flag with its evidence, and why else it asks. */
+function Warnings({ flags, config, contradicted }: { flags: readonly RiskFlag[]; config: boolean; contradicted: boolean }) {
+  if (flags.length === 0 && !config && !contradicted) return null;
+  return (
+    <section className="sg-warns" aria-label="Warnings" data-testid="s11-warnings">
+      {flags.map((f, i) => (
+        <div key={`${f.code}-${i}`} className={`sg-warn sg-warn--${f.severity}`} data-testid={`s11-flag-${f.code}`}>
+          <Glyph name={f.severity === "danger" ? "x" : f.severity === "warn" ? "bang" : "dash"} className="sg-glyph" />
+          <div className="sg-warn__text">
+            <b className="os-t-label">{FLAG_TITLES[f.code]}</b>
+            {Object.keys(f.evidence).length > 0 ? (
+              <dl className="sg-warn__ev os-t-caption">
+                {Object.entries(f.evidence).map(([k, v]) => (
+                  <div key={k} style={{ display: "contents" }}>
+                    <dt>{evidenceLabel(k)}</dt>
+                    <dd className={ADDRESS.test(v) ? "os-t-mono-small" : undefined}>{ADDRESS.test(v) ? shortKey(v) : v}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+          </div>
+        </div>
+      ))}
+      {contradicted ? (
+        <div className="sg-warn sg-warn--danger" data-testid="s11-flag-contradicted">
+          <Glyph name="x" className="sg-glyph" />
+          <div className="sg-warn__text"><b className="os-t-label">Simulation contradicts the proposal</b></div>
+        </div>
+      ) : null}
+      {config ? (
+        <div className="sg-warn sg-warn--warn" data-testid="s11-flag-config">
+          <Glyph name="bang" className="sg-glyph" />
+          <div className="sg-warn__text"><b className="os-t-label">This changes the squadron's settings</b></div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -164,11 +237,27 @@ export function SignSheet(props: SignSheetProps) {
   const needs = read ? needsAck(action, read, projection) : false;
   const busy = phase.p === "wallet" || phase.p === "sending";
   const isResult = phase.p === "done" || phase.p === "failed";
+  const changed = phase.p === "ready" && phase.changed === true;
   const lastAck = useRef(needs);
   useEffect(() => {
     if (lastAck.current !== needs) setAcknowledged(false);
     lastAck.current = needs;
   }, [needs]);
+  // An acknowledgement covers the read it was given for: any new read starts it over.
+  const shownRead = phase.p === "ready" ? phase.read : null;
+  useEffect(() => {
+    setAcknowledged(false);
+  }, [shownRead]);
+  // The hold starts over for each read it is offered on.
+  const holdIds = useRef(new WeakMap<SigningRead, number>());
+  let holdKey = 0;
+  if (read) {
+    const known = holdIds.current.get(read);
+    holdKey = known ?? nextHold();
+    if (known === undefined) holdIds.current.set(read, holdKey);
+  }
+  const flags: RiskFlag[] = read ? [...read.flags, ...(projection?.flags ?? []).filter((f) => !read.flags.some((g) => g.code === f.code))] : [];
+  const contradicted = projection?.simulation?.verdict === "contradicted";
 
   const keyLine = signer ? <KeyLine wallet={signer.wallet} keyText={signer.key} coarse={coarse} /> : null;
   const rows: [string, React.ReactNode][] = [];
@@ -187,8 +276,15 @@ export function SignSheet(props: SignSheetProps) {
   } else if (phase.p === "checking" || phase.p === "ready" || phase.p === "blocked" || phase.p === "error") {
     body = (
       <div className="sg-stack">
+        {changed ? (
+          <StatusBlock glyph="bang" wrap testId="s11-changed">
+            This proposal changed. Read it again before you hold.
+          </StatusBlock>
+        ) : null}
         {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
+        {read ? <ActionList actions={read.actions} /> : null}
         <SimulationTags projection={projection} action={action} executeChecked={phase.p === "ready"} />
+        {read ? <Warnings flags={flags} config={needs && read.txKind === "config"} contradicted={needs && contradicted} /> : null}
         {phase.p === "ready" && needs ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
         {phase.p === "blocked" ? (
           <BlockView phase={phase} />
@@ -202,7 +298,7 @@ export function SignSheet(props: SignSheetProps) {
             </Button>
           </div>
         ) : (
-          <Hold action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={onConfirm} disabled={phase.p !== "ready"} />
+          <Hold key={holdKey} action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={onConfirm} disabled={phase.p !== "ready"} />
         )}
         {keyLine}
       </div>

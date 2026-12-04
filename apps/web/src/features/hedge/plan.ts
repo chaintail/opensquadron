@@ -5,7 +5,9 @@
  * Sizing, step for step (limits from docs/video/demo-ledger.md, "Basis"):
  * 1. exposure = SOL held x SOL price;
  * 2. `calculateHedgeNotional(exposure, ratio)` gives the theoretical short;
- * 3. the short is sized in steps of 0.01 SOL at the venue mark (half-even), notional = size x mark;
+ * 3. the short is sized in steps of 0.01 SOL at the venue mark (half-even), notional = size x mark,
+ *    rounded half-even to the venue's USD unit (6 places): marks carry up to 8 places and the
+ *    venue's quote and builder refuse a USD amount finer than its unit;
  * 4. `planHedge` builds the contract `HedgeRequest` at the chosen target leverage (cap 3.0x);
  * 5. collateral is rounded up to the next 0.50 USDC, so leverage only falls;
  * 6. carry, stress and leverage come from `calculateCarry`, `calculateStress` and `calculateLeverage`.
@@ -20,6 +22,8 @@ import {
 export const LIMITS = {
   /** Short size step: 0.01 SOL. */
   sizePlaces: 2,
+  /** USD places the venue accepts for a notional (its USD unit is 10^-6). */
+  notionalPlaces: 6,
   /** Collateral is notional over leverage, rounded up to this many USD. */
   collateralStepUsd: "0.5",
   /** USD places of the planned collateral before the step. */
@@ -124,7 +128,7 @@ export function computePlan(input: PlanInput): Plan {
   const ratio = String(input.ratioPct);
   const theoreticalUsd = calculateHedgeNotional(exposureUsd, ratio);
   const sizeSol = divide(theoreticalUsd, mark, { places: LIMITS.sizePlaces, rounding: "halfEven" });
-  const notionalUsd = multiply(sizeSol, mark);
+  const notionalUsd = divide(multiply(sizeSol, mark), "1", { places: LIMITS.notionalPlaces, rounding: "halfEven" });
   let request: HedgeRequest | null = null;
   let collateralUsd = ZERO;
   let leverage: Exact | null = null;

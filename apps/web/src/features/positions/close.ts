@@ -6,12 +6,16 @@
  * 2. The plan's instructions are decoded again here, by the decode registry with the venue's
  *    decoder, independently of what the builder says its plan does. Anything other than exactly one
  *    `perp.close` on this position stops the close.
- * 3. Submitting hands the plan to the Squads proposal builder and the connected wallet.
+ * 3. Submitting hands the plan to the Squads proposal builder, checks the built bytes with
+ *    `verifyPrepared` against an intent made from the draft on screen (multisig, vault, the index
+ *    read from both endpoints when the draft was built, the hash of the vault message compiled here
+ *    from the draft's plan), decodes the checked bytes again, and only then asks the wallet. What the
+ *    wallet returns must carry the same message and the fee payer's signature.
  *
- * No server is in this path; the RPC is the device's own pair.
+ * No server is in this path; the RPC is the device's own pair. A refusal is always shown.
  */
-import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, PerpPosition, PerpsVenue, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
-import { createDecoderRegistry, decodeInstructions, describe } from "@opensquadron/decode";
+import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, PerpPosition, PerpsVenue, Rpc, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
+import { createDecoderRegistry, decodeInstructions, decodeStoredMessage, describe } from "@opensquadron/decode";
 import { transactionPda } from "@opensquadron/squads";
 import type { VersionedTransaction } from "@solana/web3.js";
 import { checkCloseActions } from "./model.ts";
@@ -54,13 +58,55 @@ export function closeEnv(snapshot: Pick<SquadronSnapshot, "multisig" | "vaults" 
   };
 }
 
-/** Decodes a plan's instructions with the base registry plus the venue's decoder. */
-export function decodePlan(plan: Pick<InnerPlan, "instructions">, venue: Pick<CloseVenue, "programId" | "decode">): DecodedAction[] {
-  const registry = createDecoderRegistry().register(venue.programId, (ix) => {
+function registryFor(venue: Pick<CloseVenue, "programId" | "decode">) {
+  return createDecoderRegistry().register(venue.programId, (ix) => {
     const action = venue.decode(ix);
     return action ? { actions: [action], flags: [] } : null;
   });
-  return decodeInstructions(plan.instructions, {}, registry).actions;
+}
+
+/** Decodes a plan's instructions with the base registry plus the venue's decoder. */
+export function decodePlan(plan: Pick<InnerPlan, "instructions">, venue: Pick<CloseVenue, "programId" | "decode">): DecodedAction[] {
+  return decodeInstructions(plan.instructions, {}, registryFor(venue)).actions;
+}
+
+/** Why a close stopped, as the sheet shows it. Endpoints and refusals are Stops; nothing is signed. */
+export type CloseFailure =
+  | { kind: "endpoints" }
+  | { kind: "refused"; message: string }
+  | { kind: "error"; message: string };
+
+export class CloseError extends Error {
+  readonly failure: CloseFailure;
+  constructor(failure: CloseFailure) {
+    super(failure.kind === "endpoints" ? "Endpoints disagree. Nothing to sign." : failure.message);
+    this.name = "CloseError";
+    this.failure = failure;
+  }
+}
+
+/** Any failure as a `CloseFailure`. A two-endpoint disagreement anywhere on the way is a Stop. */
+export function closeFailure(e: unknown): CloseFailure {
+  if (e instanceof CloseError) return e.failure;
+  const text = e instanceof Error ? e.message : String(e);
+  if ((e instanceof Error && e.name === "SigningReadError") || /two independent endpoints must agree|endpoints did not match|endpoints disagree/i.test(text)) {
+    return { kind: "endpoints" };
+  }
+  return { kind: "error", message: text };
+}
+
+/** The close the checked bytes carry: their stored vault message decoded again, which must be the draft's close. */
+export function checkCarriedClose(message: Uint8Array, draft: CloseDraft, venue: Pick<CloseVenue, "programId" | "decode">): void {
+  let close: DecodedAction & { kind: "perp.close" };
+  try {
+    close = checkCloseActions(decodeStoredMessage(message, { encoding: "compact", registry: registryFor(venue) }).actions, draft.position);
+  } catch (e) {
+    throw new CloseError({ kind: "refused", message: e instanceof Error ? e.message : String(e) });
+  }
+  const a = draft.close;
+  if (close.limitPrice !== a.limitPrice || close.sizeUsd !== a.sizeUsd || close.sizeBase !== a.sizeBase) {
+    throw new CloseError({ kind: "refused", message: "The built close differs from the one shown." });
+  }
 }
 
 export async function buildCloseDraft(input: { position: PerpPosition; snapshot: SquadronSnapshot; venue: CloseVenue; ctx: Ctx; env?: BuildEnv }): Promise<CloseDraft> {
@@ -98,6 +144,8 @@ export interface ClosePort {
 export interface ClosePortDeps {
   /** The two endpoints the signing path compares, from settings. */
   pair: { ok: true; pair: readonly [string, string] } | { ok: false };
+  /** The device's two-endpoint client; built from `pair` when absent. */
+  rpc?: Rpc;
   /** The connected wallet's signer; absent when nothing can sign. */
   signTransaction?: ((tx: VersionedTransaction) => Promise<VersionedTransaction>) | undefined;
 }

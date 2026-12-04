@@ -8,9 +8,9 @@ import type {
   SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
 import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
-import { healthFindings, loadProposals, loadSquadron, proposalPda } from "@opensquadron/squads";
+import { healthFindings, loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
-import { decodeInstructions, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
+import { decodeConfigTransaction, decodeInstructions, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
 import { abortable, LiveDataError, unavailable } from "./errors.ts";
 import { bytes, verifiedRpc } from "./verified.ts";
@@ -84,8 +84,19 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       return once(`snapshot:${multisig}`, () => loadSquadron(rpc, multisig, { vaultIndexes, agentKeys }));
     }
     async function decode(proposal: ProposalView): Promise<ProposalView> {
+      if (proposal.kind === "config") {
+        // The ConfigTransaction itself, read from both endpoints, worded against the squadron as it
+        // stands now (members, threshold and spending limits); the proposer's rights raise their flags.
+        const minContextSlot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
+        const address = transactionPda(proposal.multisig, proposal.index);
+        const [squadron, info] = await Promise.all([snapshot(proposal.multisig), rpc.getAccount(address, { minContextSlot })]);
+        if (!info) throw new LiveDataError("NOT_FOUND", `Config transaction not found: ${address}`);
+        const decoded = decodeConfigTransaction(info, squadron);
+        if (decoded.index !== proposal.index) throw new LiveDataError("INVALID_DATA", `Config transaction index mismatch: ${address}`);
+        return { ...proposal, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
+      }
       if (!proposal.innerMessageB64) {
-        // Config and batch decoders are separate tasks. Preserve evidence and visibly flag the gap.
+        // The batch decoder is a separate task. Preserve evidence and visibly flag the gap.
         return { ...proposal, flags: [...proposal.flags, { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory",
           evidence: { kind: proposal.kind, reason: "Transaction actions have not been decoded" } }] };
       }

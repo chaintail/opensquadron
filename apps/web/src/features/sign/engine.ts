@@ -3,17 +3,27 @@
  * on this device, over the `Rpc` contract. The live chain and the local chain of development
  * builds run this same code; only the `Rpc` behind it differs.
  *
- * Order (PLAN 3.3): read the Multisig, Proposal, transaction account and Clock from both
- * endpoints and compare; decode the payload the transaction account stores and show it; build the
- * transaction on the device; check it with `verifyPrepared` against what was shown; for an execute,
- * the builder simulates the real execute and fails closed. Only then does the hold unlock.
+ * Order (PLAN 3.3): read the Multisig, Proposal and transaction account from both endpoints and
+ * compare; read every lookup table the message names from the same pair and check each is a live
+ * table of the lookup-table program at its own address; for a config transaction, read the
+ * squadron's spending limits through both endpoints; read the Clock from both endpoints under the
+ * Clock rule of `@opensquadron/solana`; decode the payload the transaction account stores and show
+ * it; build the transaction on the device; check it with `verifyPrepared` against what was shown;
+ * for an execute, the builder simulates the real execute and fails closed. Only then does the hold
+ * unlock.
  */
-import { AddressLookupTableAccount, PublicKey } from "@solana/web3.js";
-import type { AccountInfo, Address, DecodedAction, PreparedTx, ProposalStatus, Rpc, RiskFlag, Sig, SignatureStatus, SquadronSnapshot, U64 } from "@opensquadron/contracts";
+import type { AddressLookupTableAccount } from "@solana/web3.js";
+import type {
+  AccountInfo, Address, DecodedAction, OuterPrelude, PreparedTx, ProposalStatus, ReadOptions, Rpc, RiskFlag, Sig, SignatureStatus,
+  SpendingLimitView, SquadronSnapshot, U64,
+} from "@opensquadron/contracts";
+import { signingLookupTable } from "@opensquadron/solana";
+import type { ClockRead } from "@opensquadron/solana";
 import {
   createSquadsConfigBuilders,
   createSquadsWriteBuilders,
   decodeSquadsAccount,
+  loadSpendingLimitsVerified,
   proposalStatus,
   squadronSnapshot,
   TimeLockNotReleased,
@@ -28,12 +38,21 @@ export type SheetAction = "approve" | "reject" | "cancel" | "execute" | "approve
 
 export const SHEET_ACTIONS: readonly SheetAction[] = ["approve", "reject", "cancel", "execute", "approveAndExecute"];
 
-/** The decoder the sheet renders with. It receives exactly the bytes the intent hashes. */
+/**
+ * The decoder the sheet renders with. It receives exactly the bytes the intent hashes. `rpc` and
+ * `minContextSlot` let it read token mints and accounts from both endpoints for exact amounts.
+ */
 export type PayloadDecoder = (
   tx: TransactionAccount,
   tables: readonly AddressLookupTableAccount[],
-  context: { transaction: AccountInfo; snapshot: SquadronSnapshot },
-) => { actions: DecodedAction[]; flags: RiskFlag[] };
+  context: { transaction: AccountInfo; snapshot: SquadronSnapshot; rpc: Rpc; minContextSlot: number },
+) => { actions: DecodedAction[]; flags: RiskFlag[] } | Promise<{ actions: DecodedAction[]; flags: RiskFlag[] }>;
+
+/** The Clock from both endpoints under the Clock rule (`SolanaRpc.readClock`). */
+export type ClockReader = { readClock(o?: ReadOptions): Promise<ClockRead> };
+
+/** The signing client: the two-endpoint `Rpc` and its Clock read. */
+export type SigningRpc = Rpc & ClockReader;
 
 /** The proposal as this device read it from both endpoints, and the payload it decoded. */
 export interface SigningRead {
@@ -104,24 +123,48 @@ function bytes(info: AccountInfo): Uint8Array {
   return Uint8Array.from(atob(info.dataB64), (c) => c.charCodeAt(0));
 }
 
-function i64At(data: Uint8Array, offset: number): bigint {
-  return new DataView(data.buffer, data.byteOffset, data.byteLength).getBigInt64(offset, true);
-}
-
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
 export interface EngineOptions {
-  rpc: Rpc;
+  rpc: SigningRpc;
   decode: PayloadDecoder;
+  /**
+   * One reader per endpoint of `rpc`'s pair, for spending-limit discovery. A config proposal is
+   * decoded and built only with them: its words depend on the limits that name its members.
+   */
+  readers?: readonly [Rpc, Rpc];
+  /** The permissionless outer prelude a venue needs before `vault_transaction_execute`, if any. */
+  prelude?: (read: SigningRead) => Promise<OuterPrelude | undefined>;
   /** Confirmation; defaults to polling signature statuses. */
   confirm?: (signature: Sig, lastValidBlockHeight: number) => Promise<SignatureStatus>;
   now?: () => number;
 }
 
-export function createSignEngine({ rpc, decode, confirm, now = Date.now }: EngineOptions): SignEngine {
+function sameEndpoints(a: readonly string[], b: readonly string[]): boolean {
+  const norm = (list: readonly string[]) => list.map((e) => e.replace(/\/+$/, "")).sort().join("\n");
+  return norm(a) === norm(b);
+}
+
+/** True for a two-endpoint disagreement raised by a read after the first one. */
+export function isEndpointDisagreement(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  if (e.name === "SigningReadError" || (e as { code?: unknown }).code === "ENDPOINT_MISMATCH") return true;
+  return /two independent endpoints must agree|endpoints did not match/i.test(e.message);
+}
+
+export function createSignEngine({ rpc, decode, readers, prelude, confirm, now = Date.now }: EngineOptions): SignEngine {
   async function read(multisig: Address, index: U64): Promise<SigningRead | EndpointMismatch> {
+    try {
+      return await readOnce(multisig, index);
+    } catch (e) {
+      if (!isEndpointDisagreement(e)) throw e;
+      return { kind: "mismatch", endpoints: ["", ""] };
+    }
+  }
+
+  async function readOnce(multisig: Address, index: U64): Promise<SigningRead | EndpointMismatch> {
     const i = BigInt(index);
     const proposal = proposalPda(multisig, i);
     const transaction = transactionPda(multisig, i);
@@ -134,29 +177,35 @@ export function createSignEngine({ rpc, decode, confirm, now = Date.now }: Engin
     if (mInfo.address !== multisig || pInfo.address !== proposal || tInfo.address !== transaction) {
       throw new Error("The endpoints answered for other accounts");
     }
-    const snapshot = squadronSnapshot(mInfo, []);
+    const minContextSlot = Math.min(...result.read.accounts.map((a) => a.slot));
     const tx = decodeTransactionAccount(bytes(tInfo));
     if (tx.multisig !== multisig || tx.index !== i) throw new Error("The transaction account belongs to another proposal");
+    // A config proposal reads in the squadron's spending limits: removing a member or a limit is
+    // worded from them. Both endpoints enumerate and read them; without the readers nothing is shown.
+    let limits: SpendingLimitView[] = [];
+    if (tx.kind === "config") {
+      if (!readers) throw new Error("This build cannot read spending limits from both endpoints.");
+      limits = await loadSpendingLimitsVerified(rpc, readers, multisig, Math.max(...result.read.accounts.map((a) => a.slot)));
+    }
+    const snapshot = squadronSnapshot(mInfo, limits);
     const p = decodeSquadsAccount(pInfo, "Proposal");
     if (p.multisig.toBase58() !== multisig || p.transactionIndex.toString() !== index) throw new Error("The proposal account belongs to another proposal");
     const status = proposalStatus(p, snapshot, tx.kind);
     const lookups = tx.kind === "vault" ? tx.message.addressTableLookups.map((l) => l.accountKey) : [];
     let tables: AddressLookupTableAccount[] = [];
     if (lookups.length > 0) {
-      const t = await rpc.readVerified(lookups, { minContextSlot: Math.min(...result.read.accounts.map((a) => a.slot)) });
+      const t = await rpc.readVerified(lookups, { minContextSlot });
       if (!t.read.match) return { kind: "mismatch", endpoints };
-      tables = t.accounts.map((info, k) => {
-        if (!info) throw new Error("A lookup table of this proposal was not found");
-        return new AddressLookupTableAccount({ key: new PublicKey(lookups[k]!), state: AddressLookupTableAccount.deserialize(bytes(info)) });
-      });
+      if (!sameEndpoints(t.read.endpoints, endpoints)) throw new Error("The lookup tables were read from another pair of endpoints");
+      // Each table: the account read for its own address, owned by the lookup-table program, active.
+      tables = lookups.map((address, k) => signingLookupTable(t.accounts[k], address));
     }
-    const shown = decode(tx, tables, { transaction: tInfo, snapshot });
-    // The Clock changes every slot, so two endpoints rarely hold the same bytes: it is read from
-    // one endpoint and only drives the countdown. The builder and the program enforce the time lock.
-    const cInfo = await rpc.getAccount(CLOCK_SYSVAR);
-    if (!cInfo) throw new Error("The Clock account was not found");
-    const clock = bytes(cInfo);
-    if (clock.length < 40) throw new Error("The Clock account is malformed");
+    const shown = await decode(tx, tables, { transaction: tInfo, snapshot, rpc, minContextSlot });
+    // The Clock changes every slot, so it is read from both endpoints under the Clock rule rather
+    // than byte for byte; the earlier of the two times is used, so a countdown never ends early.
+    const clockRead = await rpc.readClock({ minContextSlot });
+    if (!sameEndpoints(clockRead.read.endpoints, endpoints)) throw new Error("The Clock was read from another pair of endpoints");
+    if (!clockRead.clock) return { kind: "mismatch", endpoints };
     const vaultIndex = tx.kind === "vault" ? tx.vaultIndex : null;
     return {
       kind: "read",
@@ -178,16 +227,24 @@ export function createSignEngine({ rpc, decode, confirm, now = Date.now }: Engin
       flags: shown.flags,
       payload: tx.payload,
       transactionAccount: bytes(tInfo),
-      chainNow: Number(i64At(clock, 32)) * 1000,
+      chainNow: clockRead.clock.unixTimestamp * 1000,
       readAt: now(),
     };
   }
 
   async function prepare(action: SheetAction, r: SigningRead, member: Address): Promise<PreparedTx> {
-    const builders = r.txKind === "vault" ? createSquadsWriteBuilders(rpc) : createSquadsConfigBuilders(rpc);
+    const builders = r.txKind === "vault" ? createSquadsWriteBuilders(rpc) : createSquadsConfigBuilders(rpc, readers);
     try {
-      if (action === "execute") return await builders.execute({ multisig: r.multisig, index: r.index, member });
-      if (action === "approveAndExecute") return await builders.vote({ multisig: r.multisig, index: r.index, member, vote: "approve", andExecute: true });
+      if (action === "execute") {
+        const outer = r.txKind === "vault" ? await prelude?.(r) : undefined;
+        return await builders.execute({ multisig: r.multisig, index: r.index, member, ...(outer ? { prelude: outer } : {}) });
+      }
+      if (action === "approveAndExecute") {
+        // An approve-and-execute transaction carries no venue prelude; such a proposal runs by Execute.
+        const outer = r.txKind === "vault" ? await prelude?.(r) : undefined;
+        if (outer && outer.instructions.length > 0) throw new Error("This proposal needs its venue's step before it runs. Approve, then execute.");
+        return await builders.vote({ multisig: r.multisig, index: r.index, member, vote: "approve", andExecute: true });
+      }
       return await builders.vote({ multisig: r.multisig, index: r.index, member, vote: action });
     } catch (e) {
       throw new PrepareError(classify(e));

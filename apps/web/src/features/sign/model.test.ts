@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedAction, RiskFlag } from "@opensquadron/contracts";
 import type { SigningRead } from "./engine.ts";
-import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, CLOSED, needsAck } from "./model.ts";
+import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, CLOSED, mainAction, needsAck, sameShown, summaryOf } from "./model.ts";
 import { SHEET_ACTIONS as SHEET_ACTIONS_FOR_TEST } from "./engine.ts";
 
 const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
@@ -104,4 +104,34 @@ test("each action has a route slug that reads back", () => {
   for (const [action, slug] of Object.entries(ACTION_SLUG)) assert.equal(actionFromSlug(slug), action);
   assert.equal(actionFromSlug("approve-and-execute"), "approveAndExecute");
   assert.equal(actionFromSlug("sweep"), null);
+});
+
+test("the summary counts every action after the main one; a System account create is never set-up (QA-03a BLOCKER-4a)", () => {
+  const sol = { mint: "SOL", symbol: "SOL", decimals: 9 } as const;
+  const small = { kind: "transfer", asset: sol, from: "V", to: TREASURER, amount: "0.001" } as DecodedAction;
+  const drain = { kind: "transfer", asset: sol, from: "V", to: AGENT, amount: "500" } as DecodedAction;
+  const create = { kind: "account.create", detail: "Create account, 500 SOL rent" } as unknown as DecodedAction;
+  assert.match(summaryOf([small, drain]), /, and 1 more action$/);
+  assert.equal(mainAction([create, small]), create);
+  assert.match(summaryOf([create, small]), /, and 1 more action$/);
+  assert.doesNotMatch(summaryOf([small]), /more/);
+});
+
+test("amounts are exact and always name the token (QA-03a HIGH-4b)", () => {
+  const usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const spl = { kind: "transfer", asset: { mint: usdc, decimals: 6 }, from: "V", to: TREASURER, amount: "100.009999" } as DecodedAction;
+  assert.equal(amountOf([spl]), "100.009999 EPjF…Dt1v");
+  const sol = { kind: "transfer", asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, from: "V", to: TREASURER, amount: "1.00009" } as DecodedAction;
+  assert.equal(amountOf([sol]), "1.00009 SOL");
+  assert.equal(amountOf([{ ...sol, amount: "2" } as DecodedAction]), "2.0000 SOL");
+});
+
+test("a fresh read shows the same thing only with the same bytes, actions, flags and state (QA-03a HIGH-3)", () => {
+  const shown = (over: Partial<SigningRead>) => readOf({ transactionAccount: new Uint8Array([9, 9]), ...over });
+  const a = shown({ actions: [{ kind: "config", op: "setTimeLock", before: "no wait", after: "1 minute" } as DecodedAction] });
+  assert.equal(sameShown(a, shown({ actions: a.actions })), true);
+  assert.equal(sameShown(a, shown({ actions: [{ kind: "config", op: "setTimeLock", before: "1 hour", after: "1 minute" } as DecodedAction] })), false);
+  assert.equal(sameShown(a, shown({ actions: a.actions, flags: [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }] })), false);
+  assert.equal(sameShown(a, shown({ actions: a.actions, payload: new Uint8Array([1, 2, 4]) })), false);
+  assert.equal(sameShown(a, shown({ actions: a.actions, status: "approved" })), false);
 });

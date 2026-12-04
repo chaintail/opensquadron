@@ -1,0 +1,296 @@
+/**
+ * The signing engine over a two-endpoint pair held in memory: real Squads account bytes (the SDK's
+ * own serialisers and the fixture writers), the lookup-table layout, the Clock, and SPL token
+ * accounts. Regressions for QA-03a BLOCKER-3, BLOCKER-4c, HIGH-2, HIGH-4a and MEDIUM-4.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHash } from "node:crypto";
+import { Keypair, PublicKey, TransactionMessage } from "@solana/web3.js";
+import * as squads from "@sqds/multisig";
+import type { AccountInfo, Address, ProgramAccountFilter, ReadOptions, Rpc, SimulationResult, VerifiedRead } from "@opensquadron/contracts";
+import type { ClockRead } from "@opensquadron/solana";
+import { multisigPda, proposalPda, spendingLimitPda, transactionPda, vaultPda } from "@opensquadron/squads";
+import { encodeVaultMessage } from "@opensquadron/txcheck";
+import { decodeBase58 } from "../../app/address.ts";
+import { createSignEngine } from "./engine.ts";
+import type { SigningRead, SigningRpc } from "./engine.ts";
+import { writeClock, writeMultisig, writeProposal, writeVaultTransaction } from "./fixture/accounts.ts";
+import { livePayloadDecoder } from "./live.ts";
+
+const A = "https://rpc.first-provider.example";
+const B = "https://rpc.second-provider.example";
+const SQUADS = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf";
+const ALT_PROGRAM = "AddressLookupTab1e1111111111111111111111111";
+const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+const CLOCK = "SysvarC1ock11111111111111111111111111111111";
+const SYSVAR = "Sysvar1111111111111111111111111111111111111";
+const SLOT = 400_000_000;
+const NOW_S = 1_796_385_600n;
+
+const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+const key = () => Keypair.generate().publicKey.toBase58();
+
+interface Raw { owner: Address; data: Uint8Array }
+
+/** Two endpoints over one store; `second` may change what the second endpoint answers. */
+class Pair implements SigningRpc {
+  readonly endpoint = A;
+  readonly store = new Map<Address, Raw>();
+  second?: (address: Address, raw: Raw | null) => Raw | null;
+  secondClockAhead = 0;
+
+  #info(address: Address, raw: Raw | null): AccountInfo | null {
+    return raw ? { address, owner: raw.owner, lamports: "1000000", executable: false, dataB64: b64(raw.data), slot: SLOT } : null;
+  }
+  #at(endpoint: string, address: Address): AccountInfo | null {
+    const raw = this.store.get(address) ?? null;
+    return this.#info(address, endpoint === B && this.second ? this.second(address, raw) : raw);
+  }
+  async getAccount(address: Address) { return this.#at(A, address); }
+  async getAccounts(addresses: Address[]) { return addresses.map((a) => this.#at(A, a)); }
+  async readVerified(addresses: Address[], _o?: ReadOptions): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
+    if (addresses.length === 0) throw new Error("Verification requires accounts");
+    const first = addresses.map((a) => this.#at(A, a));
+    const second = addresses.map((a) => this.#at(B, a));
+    const match = first.every((x, i) => JSON.stringify(x) === JSON.stringify(second[i]));
+    const accounts = first.map((info, i) => {
+      const data = info ? Buffer.from(info.dataB64, "base64") : Buffer.alloc(0);
+      const tagged = Buffer.concat([Buffer.from([info ? 1 : 0]), data]);
+      return { address: addresses[i]!, dataHash: createHash("sha256").update(tagged).digest("hex"), slot: SLOT };
+    });
+    return { accounts: match ? first : [], read: { match, endpoints: [A, B], accounts } };
+  }
+  async readClock(): Promise<ClockRead> {
+    const first = { slot: SLOT, epoch: 900, unixTimestamp: Number(NOW_S) };
+    const second = { slot: SLOT + 1, epoch: 900, unixTimestamp: Number(NOW_S) + this.secondClockAhead };
+    const ok = Math.abs(second.unixTimestamp - first.unixTimestamp) <= 150;
+    return { clock: ok ? first : null, read: { match: ok, endpoints: [A, B], slots: [SLOT, SLOT + 1] } };
+  }
+  async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[]): Promise<AccountInfo[]> {
+    const out: AccountInfo[] = [];
+    for (const [address, raw] of this.store) {
+      if (raw.owner !== programId) continue;
+      const fits = filters.every((f) => {
+        if (!("memcmp" in f)) return raw.data.length === f.dataSize;
+        const want = decodeBase58(f.memcmp.bytesB58)!;
+        return want.every((b, i) => raw.data[f.memcmp.offset + i] === b);
+      });
+      if (fits) out.push(this.#info(address, raw)!);
+    }
+    return out;
+  }
+  async getLatestBlockhash() { return { blockhash: PublicKey.default.toBase58(), lastValidBlockHeight: 1_000, slot: SLOT }; }
+  async simulate(): Promise<SimulationResult> { return { err: null, logs: [], unitsConsumed: 60_000, slot: SLOT }; }
+  async send(): Promise<string> { throw new Error("not sent in tests"); }
+  async getSignatureStatuses() { return []; }
+  /** One reader per endpoint, for spending-limit discovery. */
+  readers(): readonly [Rpc, Rpc] {
+    const reader = (endpoint: string): Rpc => ({
+      endpoint,
+      getAccount: (a) => this.getAccount(a), getAccounts: (a) => this.getAccounts(a), readVerified: (a, o) => this.readVerified(a, o),
+      getProgramAccounts: (p, f) => this.getProgramAccounts(p, f), getLatestBlockhash: () => this.getLatestBlockhash(),
+      simulate: () => this.simulate(), send: () => this.send(), getSignatureStatuses: () => this.getSignatureStatuses(),
+    });
+    return [reader(A), reader(B)];
+  }
+}
+
+interface World { pair: Pair; multisig: Address; human: Keypair; other: Keypair }
+
+function world(): World {
+  const pair = new Pair();
+  const createKey = key();
+  const multisig = multisigPda(createKey);
+  const human = Keypair.generate();
+  const other = Keypair.generate();
+  pair.store.set(multisig, { owner: SQUADS, data: writeMultisig({
+    createKey, configAuthority: null, threshold: 1, timeLockSec: 0, transactionIndex: 3n, staleTransactionIndex: 0n, rentCollector: null, bump: 255,
+    members: [{ key: human.publicKey.toBase58(), mask: 7 }, { key: other.publicKey.toBase58(), mask: 7 }],
+  }) });
+  pair.store.set(CLOCK, { owner: SYSVAR, data: writeClock(BigInt(SLOT), NOW_S) });
+  return { pair, multisig, human, other };
+}
+
+function proposal(w: World, index: bigint, status: "active" | "approved" = "active") {
+  w.pair.store.set(proposalPda(w.multisig, index.toString()), { owner: SQUADS, data: writeProposal({
+    multisig: w.multisig, transactionIndex: index, status, timestamp: NOW_S - 60n, bump: 255,
+    approved: status === "approved" ? [w.human.publicKey.toBase58()] : [], rejected: [], cancelled: [],
+  }) });
+}
+
+function configTransaction(w: World, index: bigint, actions: squads.generated.ConfigAction[]) {
+  const [data] = squads.accounts.ConfigTransaction.fromArgs({
+    multisig: new PublicKey(w.multisig), creator: w.human.publicKey, index: index as never, bump: 255, actions,
+  }).serialize();
+  w.pair.store.set(transactionPda(w.multisig, index.toString()), { owner: SQUADS, data: Uint8Array.from(data) });
+  proposal(w, index, "approved");
+}
+
+function spendingLimit(w: World, members: PublicKey[]): Address {
+  const createKey = Keypair.generate().publicKey;
+  const address = spendingLimitPda(w.multisig, createKey.toBase58());
+  const [data] = squads.accounts.SpendingLimit.fromArgs({
+    multisig: new PublicKey(w.multisig), createKey, vaultIndex: 0, mint: PublicKey.default, amount: 1_000_000_000n as never,
+    period: squads.types.Period.Day, remainingAmount: 1_000_000_000n as never, lastReset: 0n as never, bump: 255, members, destinations: [],
+  }).serialize();
+  w.pair.store.set(address, { owner: SQUADS, data: Uint8Array.from(data) });
+  return address;
+}
+
+function lookupTable(addresses: Address[], owner = ALT_PROGRAM, deactivationSlot = 0xffff_ffff_ffff_ffffn): Raw {
+  const data = Buffer.alloc(56 + addresses.length * 32);
+  data.writeUInt32LE(1, 0);
+  data.writeBigUInt64LE(deactivationSlot, 4);
+  addresses.forEach((a, i) => new PublicKey(a).toBuffer().copy(data, 56 + i * 32));
+  return { owner, data: Uint8Array.from(data) };
+}
+
+/** A vault transaction whose one instruction is a System transfer; its recipient sits in `table`. */
+function vaultTransferThroughTable(w: World, index: bigint, table: Address) {
+  const vault = vaultPda(w.multisig, 0);
+  const message = {
+    numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 0,
+    accountKeys: [vault, "11111111111111111111111111111111"],
+    instructions: [{ programIdIndex: 1, accountIndexes: [0, 2], data: Uint8Array.from([2, 0, 0, 0, 232, 3, 0, 0, 0, 0, 0, 0]) }],
+    addressTableLookups: [{ accountKey: table, writableIndexes: [0], readonlyIndexes: [] as number[] }],
+  };
+  w.pair.store.set(transactionPda(w.multisig, index.toString()), { owner: SQUADS, data: writeVaultTransaction({
+    multisig: w.multisig, creator: w.human.publicKey.toBase58(), index, bump: 255, vaultIndex: 0, vaultBump: 255, ephemeralSignerBumps: [], message,
+  }) });
+  proposal(w, index);
+}
+
+function engineFor(w: World, withReaders = true) {
+  return createSignEngine({ rpc: w.pair, decode: livePayloadDecoder, ...(withReaders ? { readers: w.pair.readers() } : {}) });
+}
+
+async function readOk(w: World, index: string, withReaders = true): Promise<SigningRead> {
+  const r = await engineFor(w, withReaders).read(w.multisig, index);
+  assert.equal(r.kind, "read");
+  return r as SigningRead;
+}
+
+test("a lookup table that is not owned by the lookup-table program is refused (HIGH-2)", async () => {
+  const w = world();
+  const table = key();
+  const recipient = key();
+  w.pair.store.set(table, lookupTable([recipient], key()));
+  vaultTransferThroughTable(w, 1n, table);
+  await assert.rejects(engineFor(w).read(w.multisig, "1"), /owner/i);
+});
+
+test("a deactivated lookup table is refused, a live one resolves (HIGH-2)", async () => {
+  const w = world();
+  const dead = key();
+  const live = key();
+  const recipient = key();
+  w.pair.store.set(dead, lookupTable([recipient], ALT_PROGRAM, 5n));
+  w.pair.store.set(live, lookupTable([recipient]));
+  vaultTransferThroughTable(w, 1n, dead);
+  vaultTransferThroughTable(w, 2n, live);
+  await assert.rejects(engineFor(w).read(w.multisig, "1"), /deactivated/i);
+  const r = await readOk(w, "2");
+  assert.equal(r.actions[0]?.kind, "transfer");
+  assert.equal(r.actions[0]?.kind === "transfer" && r.actions[0].to, recipient);
+});
+
+test("chain time comes from both endpoints' Clocks; a Clock gap past the rule is a mismatch (BLOCKER-3)", async () => {
+  const w = world();
+  configTransaction(w, 1n, [{ __kind: "SetTimeLock", newTimeLock: 60 }]);
+  w.pair.secondClockAhead = 2;
+  const r = await readOk(w, "1");
+  assert.equal(r.chainNow, Number(NOW_S) * 1000);
+  w.pair.secondClockAhead = 400;
+  assert.equal((await engineFor(w).read(w.multisig, "1")).kind, "mismatch");
+});
+
+test("a config proposal is worded with the spending limits both endpoints hold (BLOCKER-4c)", async () => {
+  const w = world();
+  const limit = spendingLimit(w, [w.other.publicKey]);
+  configTransaction(w, 1n, [{ __kind: "RemoveMember", oldMember: w.other.publicKey }]);
+  configTransaction(w, 2n, [{ __kind: "RemoveSpendingLimit", spendingLimit: new PublicKey(limit) }]);
+  const remove = await readOk(w, "1");
+  const a = remove.actions[0]!;
+  assert.equal(a.kind, "config");
+  assert.match(a.kind === "config" ? a.after : "", /spending limit/i);
+  const drop = await readOk(w, "2");
+  const b = drop.actions[0]!;
+  assert.equal(b.kind, "config");
+  assert.doesNotMatch(b.kind === "config" ? b.after : "", /is not a spending limit/i);
+  // Without readers for both endpoints a config proposal is not shown at all.
+  await assert.rejects(engineFor(w, false).read(w.multisig, "1"), /spending limits/);
+});
+
+test("spending-limit discovery that differs between the endpoints is a mismatch (BLOCKER-4c)", async () => {
+  const w = world();
+  const limit = spendingLimit(w, [w.other.publicKey]);
+  configTransaction(w, 1n, [{ __kind: "RemoveMember", oldMember: w.other.publicKey }]);
+  const [first, second] = w.pair.readers();
+  const engine = createSignEngine({
+    rpc: w.pair, decode: livePayloadDecoder,
+    readers: [first, { ...second, getProgramAccounts: async (p, f) => (await second.getProgramAccounts(p, f)).filter((x) => x.address !== limit) }],
+  });
+  assert.equal((await engine.read(w.multisig, "1")).kind, "mismatch");
+});
+
+test("an approved RemoveMember builds its execute with both endpoints' readers (MEDIUM-4)", async () => {
+  const w = world();
+  configTransaction(w, 1n, [{ __kind: "RemoveMember", oldMember: w.other.publicKey }]);
+  const engine = engineFor(w);
+  const r = await engine.read(w.multisig, "1");
+  assert.equal(r.kind, "read");
+  const prepared = await engine.prepare("execute", r as SigningRead, w.human.publicKey.toBase58());
+  assert.equal(prepared.purpose, "proposal.execute");
+});
+
+test("an unchecked SPL transfer decodes with the mint read from both endpoints (HIGH-4a)", async () => {
+  const w = world();
+  const vault = vaultPda(w.multisig, 0);
+  const mint = key();
+  const source = key();
+  const dest = key();
+  const mintData = Buffer.alloc(82);
+  mintData[44] = 6;
+  mintData[45] = 1;
+  w.pair.store.set(mint, { owner: TOKEN, data: Uint8Array.from(mintData) });
+  for (const [account, owner] of [[source, vault], [dest, key()]] as const) {
+    const data = Buffer.alloc(165);
+    new PublicKey(mint).toBuffer().copy(data, 0);
+    new PublicKey(owner).toBuffer().copy(data, 32);
+    data[108] = 1;
+    w.pair.store.set(account, { owner: TOKEN, data: Uint8Array.from(data) });
+  }
+  const amount = Buffer.alloc(9);
+  amount[0] = 3;
+  amount.writeBigUInt64LE(50_000_000n, 1);
+  const compiled = new TransactionMessage({
+    payerKey: new PublicKey(vault), recentBlockhash: PublicKey.default.toBase58(),
+    instructions: [{ programId: new PublicKey(TOKEN), data: amount, keys: [
+      { pubkey: new PublicKey(source), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(dest), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(vault), isSigner: true, isWritable: false },
+    ] }],
+  }).compileToV0Message();
+  const message = {
+    numSigners: compiled.header.numRequiredSignatures,
+    numWritableSigners: compiled.header.numRequiredSignatures - compiled.header.numReadonlySignedAccounts,
+    numWritableNonSigners: compiled.staticAccountKeys.length - compiled.header.numRequiredSignatures - compiled.header.numReadonlyUnsignedAccounts,
+    accountKeys: compiled.staticAccountKeys.map((k) => k.toBase58()),
+    instructions: compiled.compiledInstructions.map((c) => ({ programIdIndex: c.programIdIndex, accountIndexes: [...c.accountKeyIndexes], data: Uint8Array.from(c.data) })),
+    addressTableLookups: [] as { accountKey: Address; writableIndexes: number[]; readonlyIndexes: number[] }[],
+  };
+  assert.ok(encodeVaultMessage(message).length > 0);
+  w.pair.store.set(transactionPda(w.multisig, "1"), { owner: SQUADS, data: writeVaultTransaction({
+    multisig: w.multisig, creator: w.human.publicKey.toBase58(), index: 1n, bump: 255, vaultIndex: 0, vaultBump: 255, ephemeralSignerBumps: [], message,
+  }) });
+  proposal(w, 1n);
+  const r = await readOk(w, "1");
+  const t = r.actions[0]!;
+  assert.equal(t.kind, "transfer");
+  assert.deepEqual(t.kind === "transfer" ? [t.amount, t.asset.mint, t.asset.decimals] : [], ["50", mint, 6]);
+  assert.deepEqual(r.flags, []);
+  // A mint that the second endpoint reads differently stops the read as a mismatch.
+  w.pair.second = (address, raw) => (address === mint && raw ? { ...raw, data: Uint8Array.from([...raw.data.slice(0, 44), 9, ...raw.data.slice(45)]) } : raw);
+  assert.equal((await engineFor(w).read(w.multisig, "1")).kind, "mismatch");
+});

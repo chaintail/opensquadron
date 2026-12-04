@@ -9,6 +9,8 @@ import type { DecodedAction, Exact, Member, ProposalView, RiskFlag, SquadronSnap
 import { compare, divide, fromRaw, multiply, subtract } from "@opensquadron/risk";
 import { age, clock, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
+import { parseStoredMessage } from "@opensquadron/decode";
+import { assetLabel } from "../../app/address.ts";
 import { ORDINALS, VENUE_WORDS, W } from "./words.ts";
 import type { KindWord } from "./words.ts";
 
@@ -166,15 +168,15 @@ export function stripAmount(p: ProposalView): string | undefined {
   if (!a) return undefined;
   switch (a.kind) {
     case "transfer":
-      return tokenAmount(a.amount, a.asset.symbol ?? "", a.asset.decimals, "halfEven");
+      return tokenAmount(a.amount, assetLabel(a.asset), a.asset.decimals, "halfEven");
     case "swap":
-      return tokenAmount(a.sellAmount, a.sell.symbol ?? "", a.sell.decimals, "halfEven");
+      return tokenAmount(a.sellAmount, assetLabel(a.sell), a.sell.decimals, "halfEven");
     case "perp.open":
     case "perp.close":
       if (a.sizeBase !== undefined) return tokenAmount(a.sizeBase, baseSymbol(a.market), SOL_DECIMALS, "halfEven");
       return a.sizeUsd === undefined ? undefined : usd(a.sizeUsd, "halfEven");
     case "perp.collateral":
-      return tokenAmount(a.amount, a.asset.symbol ?? "", a.asset.decimals, "halfEven");
+      return tokenAmount(a.amount, assetLabel(a.asset), a.asset.decimals, "halfEven");
     default:
       return undefined;
   }
@@ -442,4 +444,58 @@ export function initials(label: string): string {
 export function evidenceLabel(key: string): string {
   const spaced = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+// ---- raw instructions ----
+
+/** One account of a raw instruction: a key in the message, or an entry of an address lookup table. */
+export type RawKey =
+  | { pubkey: string; isSigner: boolean; isWritable: boolean }
+  | { table: string; entry: number; isSigner: false; isWritable: boolean };
+
+export interface RawInstruction {
+  programId: RawKey;
+  keys: RawKey[];
+  dataHex: string;
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The stored message as instructions, exactly as the proposal account holds it. The read path stores
+ * the message in the compact encoding (SmallVec lengths). Accounts loaded through a lookup table are
+ * named by table and entry: the raw view shows what is stored, the decoded view what it resolves to.
+ * Null when the bytes are not a stored message.
+ */
+export function rawInstructions(innerMessageB64: string | undefined): RawInstruction[] | null {
+  if (!innerMessageB64) return null;
+  try {
+    const bin = atob(innerMessageB64);
+    const msg = parseStoredMessage(Uint8Array.from(bin, (c) => c.charCodeAt(0)), "compact");
+    const statics = msg.accountKeys.map((k) => k.toBase58());
+    const n = statics.length;
+    const loadedWritable = msg.addressTableLookups.flatMap((t) => Array.from(t.writableIndexes, (entry) => ({ table: t.accountKey.toBase58(), entry })));
+    const loadedReadonly = msg.addressTableLookups.flatMap((t) => Array.from(t.readonlyIndexes, (entry) => ({ table: t.accountKey.toBase58(), entry })));
+    const key = (i: number): RawKey => {
+      if (i < n) {
+        const isSigner = i < msg.numSigners;
+        const isWritable = isSigner ? i < msg.numWritableSigners : i < msg.numSigners + msg.numWritableNonSigners;
+        return { pubkey: statics[i]!, isSigner, isWritable };
+      }
+      const w = loadedWritable[i - n];
+      if (w) return { ...w, isSigner: false, isWritable: true };
+      const r = loadedReadonly[i - n - loadedWritable.length];
+      if (r) return { ...r, isSigner: false, isWritable: false };
+      throw new Error("Account index outside the message");
+    };
+    return msg.instructions.map((ix) => ({
+      programId: key(ix.programIdIndex),
+      keys: Array.from(ix.accountIndexes, key),
+      dataHex: hex(Uint8Array.from(ix.data)),
+    }));
+  } catch {
+    return null;
+  }
 }

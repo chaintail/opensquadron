@@ -3,8 +3,10 @@
  * space the shell's phone tab bar takes at the bottom edge.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { UnixMs } from "@opensquadron/contracts";
-import { useIdentity } from "../../app/index.ts";
+import type { Address, ProposalView, SimulationCheck, UnixMs } from "@opensquadron/contracts";
+import { useIdentity, useSettings } from "../../app/index.ts";
+import { loadSignStack } from "../sign/stack.ts";
+import { checkExecute } from "./executeCheck.ts";
 import type { Viewer } from "./model.ts";
 
 export function useViewer(): Viewer & { walletName: string | null } {
@@ -62,4 +64,35 @@ export function useTabbarLift(): number {
     return () => ro.disconnect();
   }, []);
   return lift;
+}
+
+/**
+ * The execute check for an approved, unlocked proposal the read path left unchecked, run for the
+ * connected wallet. Undefined while it runs and whenever the dock has no execute to offer.
+ */
+export function useExecuteCheck(p: ProposalView, executor: Address | null, wanted: boolean): SimulationCheck | undefined {
+  const { pair } = useSettings();
+  const ends = pair.ok ? pair.pair : null;
+  const run = wanted && !p.executeCheck && executor !== null;
+  const key = run ? `${p.multisig}|${p.index}|${p.status}|${p.statusAt}|${executor}|${ends?.join("|") ?? ""}` : "";
+  const [state, setState] = useState<{ key: string; check: SimulationCheck } | null>(null);
+  useEffect(() => {
+    if (!key || executor === null) return;
+    let alive = true;
+    loadSignStack(ends)
+      .then((stack) => {
+        const multisig = stack.relocate?.from === p.multisig ? stack.relocate.to : p.multisig;
+        return checkExecute(stack.engine, multisig, p.index, executor);
+      })
+      .then(
+        (check) => alive && setState({ key, check }),
+        (e: unknown) => alive && setState({ key, check: { scope: "execute", verdict: "unconfirmed", error: e instanceof Error ? e.message : String(e), diffs: [] } }),
+      );
+    return () => {
+      alive = false;
+    };
+    // Everything the check depends on is in `key`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return state && state.key === key ? state.check : undefined;
 }

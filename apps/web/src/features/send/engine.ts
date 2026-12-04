@@ -12,7 +12,7 @@ import type {
 import { decodeInstructions, decodeStoredMessage, simulateInnerAsVault, EndpointMismatchError } from "@opensquadron/decode";
 import { compare, toRaw } from "@opensquadron/risk";
 import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
-import { createSquadsWriteBuilders, squadronSnapshot } from "@opensquadron/squads";
+import { createSquadsWriteBuilders, SigningReadError, squadronSnapshot } from "@opensquadron/squads";
 import { encodeVaultMessage, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
 
@@ -38,6 +38,8 @@ export interface TransferInput {
 }
 
 export interface PlannedTransfer {
+  /** The input this plan was built from. A plan serves only this input. */
+  input: TransferInput;
   plan: InnerPlan;
   vault: Address;
   /** The compact vault message the proposal will store. */
@@ -131,12 +133,28 @@ function rawAmount(input: TransferInput): bigint {
 }
 
 export class SendStop extends Error {
-  readonly code: "vaultMismatch" | "assetMismatch" | "noSource" | "notMember" | "tooLarge" | "missing";
+  readonly code: "vaultMismatch" | "assetMismatch" | "noSource" | "notMember" | "tooLarge" | "missing" | "planChanged";
   constructor(code: SendStop["code"], message: string) {
     super(message);
     this.name = "SendStop";
     this.code = code;
   }
+}
+
+/**
+ * True for any two-endpoint disagreement on the way to a signature: this screen's own reads
+ * (`EndpointMismatchError`) and the Squads builder's (`SigningReadError`). Both are a Stop.
+ */
+export function isEndpointMismatch(error: unknown): boolean {
+  return error instanceof EndpointMismatchError || error instanceof SigningReadError;
+}
+
+/** True when `planned` was built for exactly this input. */
+export function plannedFor(planned: PlannedTransfer, input: TransferInput): boolean {
+  const a = planned.input;
+  return a.multisig === input.multisig && a.vaultIndex === input.vaultIndex && a.creator === input.creator &&
+    a.asset.mint === input.asset.mint && a.asset.decimals === input.asset.decimals && a.amount === input.amount &&
+    a.recipient === input.recipient && a.memo === input.memo;
 }
 
 /** A two-endpoint read that stops when the endpoints are the same host or disagree. */
@@ -203,7 +221,7 @@ export async function planTransfer(rpc: Rpc, input: TransferInput): Promise<Plan
     actions: decoded.actions,
     ...(input.memo.trim() === "" ? {} : { memo: input.memo.trim() }),
   };
-  return { plan, vault, message, payloadHash: sha256Hex(message), actions: decoded.actions, source, destination, createsAccount, read, squadron };
+  return { input: { ...input }, plan, vault, message, payloadHash: sha256Hex(message), actions: decoded.actions, source, destination, createsAccount, read, squadron };
 }
 
 /** The pre-approval simulation as the vault. Never throws except on an endpoint mismatch, which is a Stop. */
@@ -233,9 +251,18 @@ export type PrepareResult = { ok: true; value: Prepared } | { ok: false; refusal
  * showed: the multisig, vault, next index (read again here) and the hash of the message shown.
  */
 export async function prepareCreate(rpc: Rpc, input: TransferInput, planned: PlannedTransfer, alsoApprove: boolean): Promise<PrepareResult> {
+  // The hash in the intent is the plan's; a plan made for other input would sign what was not shown.
+  if (!plannedFor(planned, input)) return { ok: false, stop: new SendStop("planChanged", "The form changed after the simulation. Simulate again.") };
   const fresh = await readSquadronVerified(rpc, input.multisig);
   const index = (BigInt(fresh.transactionIndex) + 1n).toString();
-  const built = await createSquadsWriteBuilders(rpc).createProposal({ multisig: input.multisig, creator: input.creator, plan: planned.plan, alsoApprove });
+  let built: PreparedTx[];
+  try {
+    built = await createSquadsWriteBuilders(rpc).createProposal({ multisig: input.multisig, creator: input.creator, plan: planned.plan, alsoApprove });
+  } catch (error) {
+    // The builder reads the multisig again from both endpoints; a disagreement there is the same Stop.
+    if (error instanceof SigningReadError) throw new EndpointMismatchError();
+    throw error;
+  }
   const prepared = built[0];
   if (built.length !== 1 || !prepared) return { ok: false, stop: new SendStop("tooLarge", "The transfer does not fit one transaction.") };
   const intent: SignIntent = {
@@ -267,10 +294,26 @@ export function toBase64(tx: VersionedTransaction): string {
 }
 
 /**
+ * Where the entered transfer must leave and land, derived from the input alone: the vault and the
+ * recipient for SOL; for a token, their associated token accounts under one token program.
+ */
+function expectedEnds(input: TransferInput): { from: Address; to: Address }[] {
+  const vault = vaultPda(input.multisig, input.vaultIndex);
+  if (input.asset.mint === "SOL") return [{ from: vault, to: input.recipient }];
+  const mint = input.asset.mint;
+  return [TOKEN_PROGRAM, TOKEN_2022_PROGRAM].map((program) => ({
+    from: associatedTokenAddress(vault, mint, program),
+    to: associatedTokenAddress(input.recipient, mint, program),
+  }));
+}
+
+/**
  * What the built proposal carries, decoded from the checked bytes (not from the plan the screen made).
  * Returns the one transfer when it is exactly the entered one, otherwise null: the screen then stops.
+ * The expected source and destination come from the input the screen shows, never from the plan.
  */
 export function carriedTransfer(checked: CheckedTx, input: TransferInput, planned: PlannedTransfer): Extract<DecodedAction, { kind: "transfer" }> | null {
+  if (!plannedFor(planned, input)) return null;
   const inner = checked.squads.find((s) => s.name === "vault_transaction_create")?.innerMessage;
   if (!inner) return null;
   const { actions, flags } = decodeStoredMessage(encodeVaultMessage(inner), { encoding: "compact" });
@@ -283,7 +326,6 @@ export function carriedTransfer(checked: CheckedTx, input: TransferInput, planne
     only.asset.mint === input.asset.mint &&
     only.asset.decimals === input.asset.decimals &&
     compare(only.amount, input.amount) === 0 &&
-    only.from === planned.source &&
-    only.to === planned.destination;
+    expectedEnds(input).some((end) => end.from === only.from && end.to === only.to);
   return same ? only : null;
 }

@@ -19,7 +19,7 @@ function ConnectionForm({ onSaved }: { onSaved(): void }) {
     event.preventDefault();
     const result = update({ network, rpcPrimary: primary, rpcSecondary: secondary, serverUrl: server });
     if (result.ok) onSaved();
-    else setError(result.error.problem === "sameHost" ? "Use two independent RPC hosts." : `Check ${result.error.field}. Use an HTTPS URL.`);
+    else setError(result.error.problem === "sameHost" ? "Use RPC endpoints from two different providers." : `Check ${result.error.field}. Use an HTTPS URL.`);
   }
   return <form onSubmit={save} className="flex min-w-0 flex-col gap-3">
     <label className="flex flex-col gap-1 text-sm text-text-secondary">Network

@@ -10,9 +10,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
-import { navigate } from "../../app/index.ts";
+import { assetLabel, navigate } from "../../app/index.ts";
 import {
-  carriedTransfer, EndpointMismatchError, prepareCreate, sameMessage, SendStop, toBase64, toTransaction,
+  carriedTransfer, isEndpointMismatch, prepareCreate, sameMessage, SendStop, toBase64, toTransaction,
 } from "./engine.ts";
 import type { DeviceRpc, PlannedTransfer, Prepared, TransferInput } from "./engine.ts";
 import { shownAmount } from "./model.ts";
@@ -64,7 +64,7 @@ export function CreateSheet(props: {
       setPhase({ at: "ready", value: made.value });
     } catch (error) {
       if (run.current !== mine) return;
-      setPhase({ at: "stopped", message: error instanceof EndpointMismatchError ? ADDED.endpointsDisagree : error instanceof SendStop ? error.message : ADDED.loadFailed });
+      setPhase({ at: "stopped", message: isEndpointMismatch(error) ? ADDED.endpointsDisagree : error instanceof SendStop ? error.message : ADDED.loadFailed });
     }
   }, [rpc, input, planned, alsoApprove]);
 
@@ -106,7 +106,10 @@ export function CreateSheet(props: {
   const value = phase.at === "ready" || phase.at === "wallet" || phase.at === "sending" || phase.at === "failed" ? phase.value : null;
   const transfer = value ? carriedTransfer(value.checked, input, planned) : null;
   const asset = input.asset;
-  const title = transfer ? describe({ ...transfer, asset, to: input.recipient, amount: shownAmount(transfer.amount, asset.symbol ?? "", asset.decimals).split(NBSP)[0] ?? transfer.amount }).title : "";
+  const symbol = assetLabel(asset);
+  // `carriedTransfer` derived the destination from `input.recipient` (the address itself for SOL, its
+  // associated token account for a token), so the recipient shown is the one the bytes pay.
+  const title = transfer ? describe({ ...transfer, asset, to: input.recipient, amount: shownAmount(transfer.amount, symbol, asset.decimals).split(NBSP)[0] ?? transfer.amount }).title : "";
   const index = value?.intent.transactionIndex ?? null;
   const holdLabel = alsoApprove ? ADDED.holdCreateApprove : ADDED.holdCreate;
 
@@ -120,14 +123,14 @@ export function CreateSheet(props: {
         <>
           <dl className="s07-kv">
             <dt>{ADDED.summaryAmount}</dt>
-            <dd data-numeric="">{shownAmount(input.amount, asset.symbol ?? "", asset.decimals)}</dd>
+            <dd data-numeric="">{shownAmount(input.amount, symbol, asset.decimals)}</dd>
             <dt>{ADDED.summaryFrom}</dt>
             <dd>{WORDS.vault0}</dd>
           </dl>
           <p className="s07-tags"><Tag id="simulatedAsVault" /></p>
         </>
       ) : null}
-      {phase.at === "ready" ? <HoldCreate label={holdLabel} accessible={`${holdLabel} ${input.asset.symbol ?? ""}`.trim()} onConfirm={() => void sign(phase.value)} testId="s07-hold" /> : null}
+      {phase.at === "ready" ? <HoldCreate label={holdLabel} accessible={`${holdLabel} ${symbol}`.trim()} onConfirm={() => void sign(phase.value)} testId="s07-hold" /> : null}
       {phase.at === "wallet" ? <div className="os-block" role="status" data-testid="s07-sign-wallet">{ADDED.confirmInWallet(walletName)}</div> : null}
       {phase.at === "sending" ? <div className="os-block" role="status" data-testid="s07-sign-sending">{ADDED.sending}</div> : null}
       {phase.at === "failed" ? (

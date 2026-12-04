@@ -20,6 +20,9 @@ const state = (q.get("state") ?? "default") as StateName;
 if (!STATES.includes(state)) throw new Error(`Unknown state ${state}`);
 
 const data = editData(createFixtureData(), state);
+// `?close=refused|endpoints|error`: how the local close source stops after the hold.
+const closeStop = q.get("close");
+if (closeStop) (globalThis as { __s19Close?: string }).__s19Close = closeStop;
 const base = createFixtureProvider(data);
 const provider: DataProvider = {
   read(name, params, context) {

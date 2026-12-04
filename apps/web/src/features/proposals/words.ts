@@ -72,6 +72,8 @@ export const W = {
   data: "Data",
   signer: "signer",
   writable: "writable",
+  checkingExecute: "Checking the execute on both endpoints",
+  tableEntry: (table: string, entry: number) => `Lookup table ${table}, entry ${entry}`,
 
   waitingOnYou: "Waiting on you",
   notYet: "Not yet",

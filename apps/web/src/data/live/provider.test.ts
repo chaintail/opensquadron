@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { CORE_SCHEMAS, DATA_HOOKS, DATA_HOOK_NAMES } from "@opensquadron/contracts";
 import type { DataHookName, DataHookParams } from "@opensquadron/contracts";
 import { QueryClient } from "@tanstack/react-query";
+import { PublicKey } from "@solana/web3.js";
+import * as squads from "@sqds/multisig";
+import { transactionPda } from "@opensquadron/squads";
 import { createFixtureProvider } from "../fixture/provider.ts";
 import { fixtureParams } from "../fixture/cases.ts";
 import { FIXTURE_USDC } from "../fixture/data.ts";
@@ -127,4 +130,27 @@ test("fresh on-chain token bytes validate the vault owner and mint program", asy
   const source = testSource();
   source.store.get(FIXTURE_USDC)!.owner = "11111111111111111111111111111111";
   await assert.rejects(source.provider.read("useBalances", liveParams.useBalances, context()), { code: "INVALID_DATA" });
+});
+
+test("a live config proposal is decoded from its ConfigTransaction and an Initiate-only proposer is flagged (QA-03a BLOCKER-4b)", async () => {
+  const source = testSource();
+  const multisig = source.store.get(LIVE_MULTISIG)!;
+  const [m] = squads.accounts.Multisig.fromAccountInfo({ data: Buffer.from(multisig.dataB64, "base64") } as never);
+  const agent = m.members[1]!.key;
+  // The second member keeps Initiate only; the first alone votes.
+  const [data] = squads.accounts.Multisig.fromArgs({ ...m, threshold: 1, members: [m.members[0]!, { key: agent, permissions: { mask: 1 } }] }).serialize();
+  multisig.dataB64 = data.toString("base64");
+  const added = new PublicKey(Uint8Array.from({ length: 32 }, () => 21));
+  const address = transactionPda(LIVE_MULTISIG, LIVE_INDEX);
+  const [config] = squads.accounts.ConfigTransaction.fromArgs({ multisig: new PublicKey(LIVE_MULTISIG), creator: agent, index: BigInt(LIVE_INDEX) as never,
+    bump: 255, actions: [{ __kind: "AddMember", newMember: { key: added, permissions: { mask: 7 } } }] }).serialize();
+  source.store.set(address, { ...source.store.get(address)!, dataB64: config.toString("base64") });
+  const view = await source.provider.read("useProposal", liveParams.useProposal, context());
+  assert.equal(view.kind, "config");
+  assert.equal(view.actions.length, 1);
+  const action = view.actions[0]!;
+  assert.equal(action.kind, "config");
+  assert.match(action.kind === "config" ? action.after : "", /2 members|3 members/);
+  assert.ok(view.flags.some(f => f.code === "AGENT_CONFIG_PROPOSAL" && f.evidence.creator === agent.toBase58()));
+  assert.ok(!view.flags.some(f => f.code === "UNKNOWN_PROGRAM"));
 });

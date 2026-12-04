@@ -16,6 +16,6 @@ export { explorerUrl, EXPLORERS, NETWORKS, PUBLIC_RPC } from "./settings.ts";
 export type { Explorer, Network, PairResult, Settings, SettingsError, SettingsPatch } from "./settings.ts";
 export { useIdentity } from "./identity.tsx";
 export type { Identity, IdentityApi } from "./identity.tsx";
-export { isAddress, shortAddress } from "./address.ts";
+export { assetLabel, isAddress, shortAddress } from "./address.ts";
 export { Dialog } from "./Dialog.tsx";
 export { IdentityControl } from "./IdentityControl.tsx";
