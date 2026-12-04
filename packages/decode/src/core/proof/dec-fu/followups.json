@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "/tmp/dec-fu/followups.mjs"
+  ],
+  "exitCode": 0,
+  "sha256": "137bd0734110b633d8c078f397bf77a4fc6328fffa69596cd8b600dea7cbc5e8",
+  "log": "/tmp/dec-fu/followups.log",
+  "counts": [],
+  "duration": 4.05
+}

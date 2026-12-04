@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const root=process.cwd();
+const {decodeInstruction}=await import(root+'/packages/decode/src/index.ts');
+for(const [family, decode, expected] of [
+ ['core',decodeInstruction,92],
+ ['percolator',(await import(root+'/packages/venue-percolator/src/index.ts')).decode,22],
+ ['jupiter',(await import(root+'/packages/venue-jupiter/src/index.ts')).decode,12],
+]) {
+ const files=family==='core'?['system','token','token-2022','ata','memo','compute-budget']:['ix'];
+ let total=0, matched=0; const failures=[];
+ for(const file of files)for(const c of JSON.parse(readFileSync(`${root}/packages/vectors/out/decode-${family}/${file}.json`)).cases){
+  total++;
+  const context=c.input.context;
+  const result=decode(c.input.instruction??c.input,context?{assets:new Map(Object.entries(context.assets)),tokenAccounts:new Map(Object.entries(context.tokenAccounts))}:undefined);
+  try{assert.deepEqual(family==='core'?result.actions:result,c.expected);matched++;}catch{failures.push(c.name);}
+ }
+ console.log(JSON.stringify({family,total,matched,failures})); assert.equal(matched,expected);
+}

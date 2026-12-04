@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/decode/src/words/words.test.ts"
+  ],
+  "exitCode": 0,
+  "sha256": "1dde39999c6c965d073641eccf2b1d00b7005423f620dc7c7aa28e3450168722",
+  "log": "/tmp/dec-fu/words-control.log",
+  "counts": [],
+  "duration": 1.45
+}

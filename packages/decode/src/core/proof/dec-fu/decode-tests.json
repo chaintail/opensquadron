@@ -1,0 +1,17 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/decode",
+    "test"
+  ],
+  "exitCode": 0,
+  "sha256": "1e6ce626021d6efee690f6dd8294ab7320ef9c13767a37eb08ed7823a3917ada",
+  "log": "/tmp/dec-fu/decode-tests.log",
+  "counts": [
+    "\u2139 tests 186",
+    "\u2139 pass 186",
+    "\u2139 fail 0"
+  ],
+  "duration": 11.88
+}

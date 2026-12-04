@@ -1,5 +1,24 @@
 # DEC-01 handoff
 
+## DEC-FU follow-up
+
+Primary deliverable: current Memo deployment and default-registry Percolator
+decoding. Focused regression coverage passes all 95 core vectors and all 28
+Percolator vectors, plus malformed wire/account checks. Secondary deliverable:
+offline evidence and the venue-owner change request in `FOLLOWUPS.md` and
+`CHANGE-REQUEST.md`. Jupiter's unchanged venue decoder matches all 12 vectors.
+
+Dependencies are the merged F-05/F-10/F-12 vector corpora and existing frozen
+contracts. No VM, lease or network service is needed. Root typecheck, all 186
+decode workspace tests and the repository-wide offline verifier pass. Pinned
+results are in `proof/dec-fu/evidence.json`; its sidecar records its SHA-256.
+Both lane deliverables are complete, with no live process or blocked local
+dependency. The next executable step outside this lane is the separate
+venue-percolator owner change described above; this lane must not modify that
+package. No push or remote is authorized.
+
+## Original DEC-01 handoff
+
 Primary deliverable: core instruction registry and stored-message decoding.
 Dependencies F-02 contracts and F-03 Squads vectors are present. No shared VM,
 lease, network service, paid API or funded account is required or in use.

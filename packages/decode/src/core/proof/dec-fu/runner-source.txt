@@ -1,0 +1,14 @@
+import hashlib,json,pathlib,subprocess,sys,time
+name,*command=sys.argv[1:]
+root=pathlib.Path('/tmp/dec-fu')
+log=root/(name+'.log')
+start=time.monotonic()
+with log.open('wb') as output:
+    result=subprocess.run(command,stdout=output,stderr=subprocess.STDOUT)
+data=log.read_bytes()
+sha=hashlib.sha256(data).hexdigest()
+counts=[line for line in data.decode(errors='replace').splitlines() if line.startswith(('# tests ', '# pass ', '# fail ', 'ℹ tests ', 'ℹ pass ', 'ℹ fail '))]
+receipt=root/(name+'.json')
+receipt.write_text(json.dumps(dict(command=command,exitCode=result.returncode,sha256=sha,log=str(log),counts=counts,duration=round(time.monotonic()-start,2)),indent=2)+'\n')
+print(f'{"PASS" if result.returncode==0 else "FAIL"} {name} counts={";".join(counts) or "exit="+str(result.returncode)} sha={sha} duration={time.monotonic()-start:.2f}s receipt={receipt}')
+sys.exit(result.returncode)

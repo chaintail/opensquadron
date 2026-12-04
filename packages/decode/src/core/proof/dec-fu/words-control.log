@@ -1,0 +1,15 @@
+✔ the wording table validates against the key list in contracts (9.990349ms)
+✔ every template names only fields its kind supplies (6.904401ms)
+✔ titles and lines are short, plain and free of jargon (0.805184ms)
+✔ the fixtures cover every action kind (0.250731ms)
+✔ each fixture action renders one title and its lines (9.702381ms)
+✔ a line with a missing field is left out and the title stays (0.991535ms)
+✔ every push type renders a title, with and without an index (2.787915ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1386.572982
