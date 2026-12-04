@@ -1,0 +1,1 @@
+PASS baseline browser control: unchanged write/wire.ts top-level Buffer.from prevents public-root loading without a Buffer global

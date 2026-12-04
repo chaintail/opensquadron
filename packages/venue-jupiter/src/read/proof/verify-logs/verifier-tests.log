@@ -1,0 +1,24 @@
+✔ live CLI accepts an expected failure and rejects a deliberately wrong signature without network (611.054815ms)
+✔ CLI rejects missing proof, empty live evidence, conflicting modes and unknown arguments (1251.591071ms)
+✔ nested records preserve independent success and exact failure expectations (4.143128ms)
+✔ bare, malformed and unannotated signatures cannot disappear from verification (12.954631ms)
+✔ proof traversal validates all JSON and inventories gate files without claiming their result passed (33.935722ms)
+✔ proof symlinks are rejected rather than silently excluding or following evidence (2.460215ms)
+✔ vector manifests detect corrupted bytes, count drift and path traversal (8.888883ms)
+✔ finalized success and expected on-chain Unauthorized failure are both valid (3.250346ms)
+✔ missing, confirmed-only, pruned, mismatched and unexpected errors fail (3.253721ms)
+✔ an account or log mention is insufficient: program must be invoked and signer must sign (0.37936ms)
+✔ v0 compiled CPI instructions resolve writable then readonly loaded addresses (0.2956ms)
+✔ expected error name is bound to the expected invocation, not a memo or another program (0.354583ms)
+✔ all records are checked even when one fails, and repeated signatures share RPC reads (0.688674ms)
+✔ read-only RPC transport rejects HTTP, protocol and JSON-RPC errors (65.104881ms)
+✔ guard discovery finds runnable guard types without executing tests or documents (36.113237ms)
+✔ a failing subprocess propagates failure and preserves stdout/stderr with a verified log hash (80.236685ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2268.033772

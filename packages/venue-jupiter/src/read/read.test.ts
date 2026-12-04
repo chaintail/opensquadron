@@ -84,6 +84,44 @@ test('reader returns contract-valid markets, negative borrow carry, and a short 
 test('historical zero positions are filtered without using unbounded program-account scans', async () => {
   assert.deepEqual(await reader.positions(context(), recording.vault), []);
 });
+test('every market exposes unknown minima and distinct long, USDC short and USDT short terms', async () => {
+  for (const m of await reader.markets(context())) {
+    const market = decodeCustody(recording.accounts[JUPITER_CUSTODIES[m.symbol]]!);
+    assert.deepEqual(m.minCollateral, { state: 'unknown' });
+    assert.equal(m.minCollateralUsd, '0');
+    assert.equal(m.sides?.length, 3);
+    const [long, usdc, usdt] = m.sides!;
+    for (const [terms, address] of [[long!, market.address], [usdc!, JUPITER_CUSTODIES.USDC], [usdt!, JUPITER_CUSTODIES.USDT]] as const) {
+      const backing = decodeCustody(recording.accounts[address]!);
+      assert.deepEqual(terms.collateral, { mint: backing.mint, decimals: backing.decimals });
+      assert.deepEqual(terms.minCollateral, { state: 'unknown' });
+      assert.equal(terms.feeBps, m.feeBps);
+      assert.equal(terms.carryAprPct.endpoint, recording.endpoint);
+      assert.equal(terms.carryAprPct.sourceAt, Number(decodePrice(recording.accounts[backing.dovesAgOracle]!).timestamp) * 1000);
+    }
+    assert.equal(long!.side, 'long'); assert.equal(long!.maxSizeBasis, 'configured'); assert.equal(long!.active, true);
+    assert.equal(usdc!.side, 'short'); assert.equal(usdc!.maxSizeBasis, 'remaining');
+    assert.equal(usdc!.maxSizeUsd, m.maxSizeUsd); assert.equal(usdc!.active, m.active);
+    assert.equal(usdc!.carryAprPct.value, m.carryAprPct.value);
+    assert.equal(usdt!.side, 'short'); assert.equal(usdt!.maxSizeBasis, 'remaining');
+    assert.equal(usdt!.carryAprPct.stale, true); assert.equal(usdt!.active, false);
+  }
+});
+test('side capacity uses configured long caps and remaining short caps, with collateral-specific permissions', async () => {
+  const sol = recording.accounts[JUPITER_CUSTODIES.SOL]!, usdc = recording.accounts[JUPITER_CUSTODIES.USDC]!;
+  // Borsh pricing caps at 183/191, increase permission at 202, and aggregate shorts at 246.
+  const capped = edit(sol, b => {
+    b.writeBigUInt64LE(1_000_000n, 183); b.writeBigUInt64LE(2_000_000n, 191); b.writeBigUInt64LE(1_500_000n, 246);
+  });
+  const disabled = edit(usdc, b => { b[202] = 0; });
+  const m = (await reader.markets(context({ ...recording.accounts, [sol.address]: capped, [usdc.address]: disabled })))[0]!;
+  PerpMarketSchema.parse(m);
+  assert.equal(m.sides![0]!.maxSizeUsd, '1'); assert.equal(m.sides![0]!.active, true);
+  assert.equal(m.sides![1]!.maxSizeUsd, '0.5'); assert.equal(m.sides![1]!.active, false);
+  assert.equal(m.active, false);
+  // Recorded USDT liquidity is one raw token unit, worth less than one USD6 unit.
+  assert.equal(m.sides![2]!.maxSizeUsd, '0');
+});
 test('projects an open vault-owned short in the contract shape', async () => {
   const address = recording.positionAddresses[1]!, collateral = decodeCustody(recording.accounts[JUPITER_CUSTODIES.USDC]!);
   const account = edit(recording.accounts[address]!, b => {
@@ -98,6 +136,7 @@ test('projects an open vault-owned short in the contract shape', async () => {
 test('stale and future oracle readings disable markets and reject quotes', async () => {
   const c = context(); c.now += 3600_000;
   assert.equal((await reader.markets(c)).every(m => !m.active && m.mark.stale), true);
+  assert.equal((await reader.markets(c)).every(m => m.sides!.every(side => !side.active && side.carryAprPct.stale)), true);
   await assert.rejects(reader.quote(c, { symbol: 'SOL', side: 'short', notionalUsd: '11', collateralUsd: '10', maxSlippageBps: 100 }), /stale/);
   assert.equal((await reader.status(c)).tradable, false);
   c.now = 0; assert.equal((await reader.markets(c)).every(m => m.mark.stale), true);

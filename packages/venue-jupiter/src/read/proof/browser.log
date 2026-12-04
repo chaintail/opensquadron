@@ -1,1 +1,1 @@
-PASS browser methods=4 Buffer=absent process=absent sha=04d347f610cbc83d528f228fbcb0450e6167e0866667b993753e602fe064b607
+PASS browser scope=read-entry methods=4 Buffer=absent process=absent sha=b3288442aa1dc88816b67d09ccdec28446e0a410303723626ef88e77cd090abe
