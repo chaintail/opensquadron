@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/squads/src/create/create.test.ts"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 47,
+    "pass": 47,
+    "fail": 0
+  },
+  "sha256": "f054e86308b721ad959456a395253a06b618e019d6e6504f1aaf1b8058fc7471",
+  "duration_seconds": 0.938,
+  "log": "packages/squads/src/create/proof/browser-native-control.log",
+  "recorded_at": "2026-12-04T17:39:56.650604+00:00"
+}

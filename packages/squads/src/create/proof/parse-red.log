@@ -1,0 +1,39 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+file:///home/claude/code/opensquadron-wt/SQ-06/packages/squads/src/create/prepare.ts:10
+export const SQUADRON_CREATE_DEFAULTS = Object.freeze({ timeLockSec: 900, rentCollector: 'vault0' } as const
+  satisfies Pick<CreateSquadronArgs, 'timeLockSec' | 'rentCollector'>);
+  ^^^^^^^^^
+
+SyntaxError [ERR_INVALID_TYPESCRIPT_SYNTAX]: Expected ',', got 'satisfies'
+    at parseTypeScript (node:internal/modules/typescript:72:36)
+    at processTypeScriptCode (node:internal/modules/typescript:146:42)
+    at stripTypeScriptModuleTypes (node:internal/modules/typescript:209:22)
+    at ModuleLoader.<anonymous> (node:internal/modules/esm/translators:663:29)
+    at #translate (node:internal/modules/esm/loader:473:20)
+    at afterLoad (node:internal/modules/esm/loader:529:29)
+    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:534:12)
+    at #getOrCreateModuleJobAfterResolve (node:internal/modules/esm/loader:577:36)
+    at afterResolve (node:internal/modules/esm/loader:625:52)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:631:12) {
+  code: 'ERR_INVALID_TYPESCRIPT_SYNTAX'
+}
+
+Node.js v24.13.1
+✖ packages/squads/src/create/create.test.ts (907.271341ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 922.45246
+
+✖ failing tests:
+
+test at packages/squads/src/create/create.test.ts:1:1
+✖ packages/squads/src/create/create.test.ts (907.271341ms)
+  'test failed'

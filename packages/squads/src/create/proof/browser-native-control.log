@@ -1,0 +1,62 @@
+(node:1682925) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ unsigned creation stage equals the complete tx.json create vector byte for byte (78.055636ms)
+▶ wallet completes creation with the existing create signature; local chain stores safe defaults and exact fees
+  ✔ fee 0 lamports (42.514367ms)
+  ✔ fee 12345 lamports (43.103955ms)
+  ✔ fee 9007199254740993 lamports (36.300331ms)
+✔ wallet completes creation with the existing create signature; local chain stores safe defaults and exact fees (122.867752ms)
+▶ fresh create key for every build; explicit zero, null and custom collector are preserved
+  ✔ null (5.545262ms)
+  ✔ 3DfzMpUajYvqFRfhq2LViBnMW53rndeQWMpS7MQoWSPN (4.804708ms)
+✔ fresh create key for every build; explicit zero, null and custom collector are preserved (32.449612ms)
+✔ runtime omissions use the published defaults; extra config authority cannot create a controlled squadron (25.676575ms)
+✔ reads the current fee and treasury on every build and compares balances above 2^53 exactly (34.162371ms)
+▶ rejects invalid membership, time locks, signing keys and packets before returning a signature
+  ✔ duplicate member (1.07153ms)
+  ✔ no initiator (0.657655ms)
+  ✔ no executor (0.580996ms)
+  ✔ no voter (0.592172ms)
+  ✔ no members (1.274687ms)
+  ✔ zero threshold (0.540722ms)
+  ✔ threshold exceeds voters (0.517387ms)
+  ✔ negative lock (0.524277ms)
+  ✔ fractional lock (0.624233ms)
+  ✔ null lock (0.67371ms)
+  ✔ excessive lock (0.44967ms)
+  ✔ invalid member address (0.625494ms)
+  ✔ invalid collector (0.598482ms)
+  ✔ off-curve creator (0.542435ms)
+  ✔ oversized creation (3.372315ms)
+✔ rejects invalid membership, time locks, signing keys and packets before returning a signature (42.777306ms)
+▶ refuses mismatched, missing, misbound and invalid verified creation accounts
+  ✔ endpoint mismatch (1.299514ms)
+  ✔ same endpoint twice (0.87926ms)
+  ✔ empty endpoint (0.904439ms)
+  ✔ missing config (0.782048ms)
+  ✔ missing creator (0.704237ms)
+  ✔ wrong account order (0.693301ms)
+  ✔ wrong account count (0.626716ms)
+  ✔ foreign config owner (0.904178ms)
+  ✔ executable config (0.736216ms)
+  ✔ wrong discriminator (0.989382ms)
+  ✔ truncated config (2.335059ms)
+  ✔ malformed base64 (0.877828ms)
+  ✔ invalid slot (0.914405ms)
+  ✔ foreign creator owner (0.920675ms)
+  ✔ executable creator (0.8594ms)
+  ✔ invalid lamports (0.826407ms)
+✔ refuses mismatched, missing, misbound and invalid verified creation accounts (39.13506ms)
+▶ rejects stale blockhash context and invalid expiry
+  ✔ {"slot":477340479} (2.053059ms)
+  ✔ {"lastValidBlockHeight":-1} (1.591711ms)
+  ✔ {"blockhash":"invalid"} (2.923957ms)
+✔ rejects stale blockhash context and invalid expiry (27.8231ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 894.483882

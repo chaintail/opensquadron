@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/squads/src/create/create.test.ts"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "tests": 1,
+    "pass": 0,
+    "fail": 1
+  },
+  "sha256": "bf8e81d272797e5cf8f25c384cf6bbe34140283034525637bef93a734fc568c5",
+  "duration_seconds": 0.995,
+  "log": "packages/squads/src/create/proof/parse-red.log",
+  "recorded_at": "2026-12-04T17:35:12.135321+00:00"
+}

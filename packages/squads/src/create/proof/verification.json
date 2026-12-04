@@ -1,0 +1,268 @@
+{
+  "task": "SQ-06",
+  "base": "7b140185e0b3f81c617a1bb19f484bacb732fdc2",
+  "inputs": [
+    {
+      "path": "packages/squads/src/create/CHANGE-REQUESTS.md",
+      "sha256": "df3422cca19bd7e2e249b10bddab26733969e8445c7fd6b197b02962868dd483"
+    },
+    {
+      "path": "packages/squads/src/create/NEXT-SESSION.md",
+      "sha256": "34fe694552a6e744e4adcf89bf2df2de790ab30bad32c1d72cd0d75672e02afb"
+    },
+    {
+      "path": "packages/squads/src/create/README.md",
+      "sha256": "7f8abf9b5254e63b4b04c2b394561176115d8e6a37744539455f8946f73ebfa3"
+    },
+    {
+      "path": "packages/squads/src/create/browser.test.ts",
+      "sha256": "1614f7ce3738858ba8a517cb3d165482764fd71668613bc2c71923fbdd0228f5"
+    },
+    {
+      "path": "packages/squads/src/create/create.test.ts",
+      "sha256": "244ea5e08c6370f07f86c6fd292090765fbc24b21a92fef335676b410ad4b201"
+    },
+    {
+      "path": "packages/squads/src/create/index.ts",
+      "sha256": "333ef64f7b0b632da81ee923295b7eca9d6233f5927e1ff8f7e71115c3c5d34b"
+    },
+    {
+      "path": "packages/squads/src/create/prepare.ts",
+      "sha256": "7714285ff6853712a2dfc05b4a2b251834ab595180aabcfdc836afabb726d9c2"
+    },
+    {
+      "path": "packages/squads/src/create/support/browser-polyfills.ts",
+      "sha256": "1a17e88cf0cd727f8a4257ffe4158324a437bf3336ed53cae5720edb28b08fe8"
+    },
+    {
+      "path": "packages/squads/src/create/support/chain.ts",
+      "sha256": "c4a447250df2fa287190fb5fe7949ffaa9cb3744b645ed2eb8f345ad313a1bd1"
+    },
+    {
+      "path": "package-lock.json",
+      "sha256": "90cb11c47b3787e1443bc8df95c3fe993cf1549543cdd5703ebd28cfac05c837"
+    },
+    {
+      "path": "packages/squads/package.json",
+      "sha256": "714ac65dfd3fa3eb2621c930d82dcfa8ec755eb622588217399ceacd70c75e08"
+    },
+    {
+      "path": "packages/vectors/out/squads/tx.json",
+      "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+    },
+    {
+      "path": "packages/testkit/fixtures/programs/SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf.so",
+      "sha256": "dec8d3e0fae58c7c8f2416e5f67c25e673f047afd6dd2bba4a47e0b29a01d34c"
+    },
+    {
+      "path": "packages/testkit/fixtures/features.json",
+      "sha256": "543e48af9faa24a6fe986b7ced181cf9a0a849d86bb590ee53f097fb695b85a8"
+    },
+    {
+      "path": "packages/testkit/fixtures/snapshots/jupiter.json",
+      "sha256": "036c4536040c9128c53d8f3555291b5c6a027cdd4d840a651a5c860256dc4644"
+    },
+    {
+      "path": "node_modules/@sqds/multisig/package.json",
+      "sha256": "78723f9c7bcef53c9d460546b8dd79ace2b2b8fe96c1ca7042bc7f4180ce7172"
+    }
+  ],
+  "evidence": [
+    {
+      "receipt": "packages/squads/src/create/proof/acceptance.json",
+      "sha256": "d4bc3da62395acaac75d951c07877c5ce25e63992a3744ba8393c3c2a23397c2",
+      "log": "packages/squads/src/create/proof/acceptance.log",
+      "log_sha256": "9a42a8b4d91596e30bcdae76400cac4ccc298409fc00bd0977452159c7dbffa8",
+      "exit_code": 0,
+      "counts": {
+        "tests": 47,
+        "pass": 47,
+        "fail": 0
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/browser-bundle.json",
+      "sha256": "67d1cd1f5b671e9abced700d99be5276b2c38438040a77dcce8f9617c8825aac",
+      "log": "packages/squads/src/create/proof/browser-bundle.log",
+      "log_sha256": "cdb8549d84a433c224966ad5c6abb320890e3e51825046589a6245a78ce1aba3",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/browser-command-red.json",
+      "sha256": "59e24fd02d8f0e94b69953852cbb9050b44c46b39e3672e74e6835ebf9dc655e",
+      "log": "packages/squads/src/create/proof/browser-command-red.log",
+      "log_sha256": "152609525e3530acf3b669508cc1f8a21fb0f6e3aac5140236ec2b01363d096f",
+      "exit_code": 1,
+      "counts": {
+        "jobs": 1
+      },
+      "current": false
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/browser-native-control.json",
+      "sha256": "3ba8be5e7f36281b35711940fae7698506fb24bf4a676ad2e4435d2882bda336",
+      "log": "packages/squads/src/create/proof/browser-native-control.log",
+      "log_sha256": "f054e86308b721ad959456a395253a06b618e019d6e6504f1aaf1b8058fc7471",
+      "exit_code": 0,
+      "counts": {
+        "tests": 47,
+        "pass": 47,
+        "fail": 0
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/browser-runtime.json",
+      "sha256": "ab101508166c488b88422da2e1890ba07acb7d1691c57ac1f5ad6c059d1f0d68",
+      "log": "packages/squads/src/create/proof/browser-runtime.log",
+      "log_sha256": "ffb774dd696a4b9e0f770a9ed0c0776e83205a6a279473b90f4b7be5af0d5290",
+      "exit_code": 0,
+      "counts": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/browser-sdk-red.json",
+      "sha256": "c89b52ab6aeb37d044e43a311bd9891b21c9e259d9f511245da889ee7ad1f9af",
+      "log": "packages/squads/src/create/proof/browser-sdk-red.log",
+      "log_sha256": "d569a8aacc0cf78b9984532797aeab7048d8165223b0e9499fdf4c79ed69d1c2",
+      "exit_code": 1,
+      "counts": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1
+      },
+      "current": false
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/browser-vm-control.json",
+      "sha256": "2e5ec4be770c0d11838a0c45197ecadffdc193237bef39a9a22ce324075726b7",
+      "log": "packages/squads/src/create/proof/browser-vm-control.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/browser-vm-red.json",
+      "sha256": "cb9f45465d817221f07d465965f82d4dddd9b85ebb27bf3051174d5999e3b60d",
+      "log": "packages/squads/src/create/proof/browser-vm-red.log",
+      "log_sha256": "69e92e9a063fda9d9cdecf86de7d7a3b5b35586977a47070605701da8a6d6d28",
+      "exit_code": 1,
+      "counts": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1
+      },
+      "current": false
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/control.json",
+      "sha256": "a2a7515bfe48c5eeded868d30561818b18fd6412cf196997c1f37222b24286a6",
+      "log": "packages/squads/src/create/proof/control.log",
+      "log_sha256": "ab3455a155c527c3cb36cca544b7640ade0b6365e4291a07144161fe4285ba29",
+      "exit_code": 0,
+      "counts": {
+        "tests": 8,
+        "pass": 8,
+        "fail": 0
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/guards.json",
+      "sha256": "147b62c73e060cfa20a214f90b1805afe88df7b433b586f66a3fbd19212c444a",
+      "log": "packages/squads/src/create/proof/guards.log",
+      "log_sha256": "e44e002b484796be111f8ed19f2c5ed5fc6630a12a6a35308055b42a5f88d46d",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/install.json",
+      "sha256": "2ddf858d00b0f3ebec26bbdc6595178f0d22037db3786b0e3c6cc2d697147384",
+      "log": "packages/squads/src/create/proof/install.log",
+      "log_sha256": "717152aebe0f421f13af2632fc5d4e4db5f4e772fe9611b2dc41d7f96dcc522d",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/parse-red.json",
+      "sha256": "61735d928b726c557073acfbe5f60fde3e63e54ed455f524f203b5077b95f0b1",
+      "log": "packages/squads/src/create/proof/parse-red.log",
+      "log_sha256": "bf8e81d272797e5cf8f25c384cf6bbe34140283034525637bef93a734fc568c5",
+      "exit_code": 1,
+      "counts": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1
+      },
+      "current": false
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/typecheck-red.json",
+      "sha256": "bc6bd53a1e3dfc94fed9a2e475b4a3fffed0b201cdacac724560bd4a9b2e27d5",
+      "log": "packages/squads/src/create/proof/typecheck-red.log",
+      "log_sha256": "077ae32b7f7494dc2133fa415193ec016e208a519e98d39bd56b9b2f8c1740ac",
+      "exit_code": 1,
+      "counts": {
+        "jobs": 1
+      },
+      "current": false
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/typecheck-test-cast-red.json",
+      "sha256": "ae9ace0b1c588e6d3a8335ee0804b483a6d41982c9fed98f8c5103e6c304b02c",
+      "log": "packages/squads/src/create/proof/typecheck-test-cast-red.log",
+      "log_sha256": "a3a10850279636146fb0ad4d9d0a1b08eaf3b655a24a482c8f8c7c5d0c095056",
+      "exit_code": 1,
+      "counts": {
+        "jobs": 1
+      },
+      "current": false
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/typecheck.json",
+      "sha256": "ac94c3887992577c14222785824d1a2d895cb8e1d369798dd037a6902d49017e",
+      "log": "packages/squads/src/create/proof/typecheck.log",
+      "log_sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "current": true
+    },
+    {
+      "receipt": "packages/squads/src/create/proof/workspace-tests.json",
+      "sha256": "c90abef8161a732cb5435a3432f81cad770ec5ed1346a237f0c5dd1af1cc17f4",
+      "log": "packages/squads/src/create/proof/workspace-tests.log",
+      "log_sha256": "dc1be5ba0d60580e41c7aa1a580194d74e5ee0a82e53e1883f37b4b75402ec98",
+      "exit_code": 0,
+      "counts": {
+        "tests": 224,
+        "pass": 224,
+        "fail": 0
+      },
+      "current": true
+    }
+  ],
+  "open_change_request": "packages/squads/src/create/CHANGE-REQUESTS.md",
+  "limits": [
+    "Offline LiteSVM and browser-target VM execution; no network transaction, wallet device pass or live RPC provider independence claim."
+  ]
+}

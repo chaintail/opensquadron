@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/squads/src/create/browser.test.ts"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "tests": 1,
+    "pass": 0,
+    "fail": 1
+  },
+  "sha256": "69e92e9a063fda9d9cdecf86de7d7a3b5b35586977a47070605701da8a6d6d28",
+  "duration_seconds": 1.089,
+  "log": "packages/squads/src/create/proof/browser-vm-red.log",
+  "recorded_at": "2026-12-04T17:40:40.820648+00:00"
+}

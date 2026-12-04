@@ -1,0 +1,13 @@
+{
+  "command": [
+    "npm",
+    "ci"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "717152aebe0f421f13af2632fc5d4e4db5f4e772fe9611b2dc41d7f96dcc522d",
+  "duration_seconds": 21.6,
+  "log": "packages/squads/src/create/proof/install.log"
+}

@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/squads/src/create/create.test.ts"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 47,
+    "pass": 47,
+    "fail": 0
+  },
+  "sha256": "9a42a8b4d91596e30bcdae76400cac4ccc298409fc00bd0977452159c7dbffa8",
+  "duration_seconds": 1.93,
+  "log": "packages/squads/src/create/proof/acceptance.log",
+  "recorded_at": "2026-12-04T17:37:37.674672+00:00"
+}
