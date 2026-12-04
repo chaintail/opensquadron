@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { compileToolContract, TOOL_NAMES } from '@opensquadron/contracts/agentic';
+import type { DraftCard, DraftMeta, McpPrincipal, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
+import type { ToolHandlers } from './index.ts';
+import { createMcpToolRegistry } from './server.ts';
+
+const fixture = async (name: string) => JSON.parse(await readFile(new URL(`../../../contracts/fixtures/agentic/${name}.json`, import.meta.url), 'utf8'));
+const treasury = await fixture('card-treasury');
+const draft: DraftCard = await fixture('card-draft');
+const risk = await fixture('card-risk');
+const proposal = await fixture('card-proposal');
+const multisig: string = treasury.multisig;
+const code = 'c'.repeat(32);
+const meta: DraftMeta = { 'opensquadron/confirmCode': code, 'opensquadron/draftId': draft.draftId, 'opensquadron/expiresAt': draft.expiresAt };
+const principal: McpPrincipal = { key: multisig, mode: 'local', scopes: ['read', 'write'] };
+const outputs: Record<ToolName, unknown> = {
+  list_squadrons: { squadrons: [] }, get_treasury: treasury,
+  get_positions: { multisig, positions: [], observedAt: treasury.observedAt },
+  get_exposure: { multisig, navUsd: '0', exposure: [], observedAt: treasury.observedAt },
+  list_proposals: { multisig, proposals: [] }, analyze_proposal: proposal,
+  get_policies: { multisig, evaluations: [], observedAt: treasury.observedAt },
+  check_compliance: risk, simulate_hedge: risk,
+  draft_transfer: draft, draft_swap: draft, draft_perp_order: draft,
+  submit_proposal: { multisig, outcome: 'openInApp', link: treasury.link },
+};
+const inputs: Record<ToolName, ToolIO[ToolName]['input']> = {
+  list_squadrons: {}, get_treasury: { multisig }, get_positions: { multisig }, get_exposure: { multisig },
+  list_proposals: { multisig }, analyze_proposal: { multisig, index: '1' }, get_policies: { multisig },
+  check_compliance: { multisig }, simulate_hedge: { multisig, symbol: 'SOL', targetHedgePct: '25' },
+  draft_transfer: draft.request.args,
+  draft_swap: { multisig, sellMint: 'SOL', buyMint: multisig, sellAmount: '1' },
+  draft_perp_order: { multisig, symbol: 'SOL', side: 'short', op: 'open', notionalUsd: '20' },
+  submit_proposal: { multisig, draftId: draft.draftId, confirmCode: code },
+};
+function handlers(): ToolHandlers {
+  return Object.fromEntries(TOOL_NAMES.map(name => [name, async () => ({
+    structuredContent: structuredClone(outputs[name]), ...(name.startsWith('draft_') ? { _meta: meta } : {}),
+  })])) as unknown as ToolHandlers;
+}
+async function connected(run: (client: Client) => Promise<void>, options: {
+  handlers?: ToolHandlers; principal?: McpPrincipal; authorize?: () => Promise<void>;
+} = {}) {
+  const registry = createMcpToolRegistry({ handlers: options.handlers ?? handlers(), assertAccess: options.authorize ?? (async () => {}) });
+  const server = registry.createServer(options.principal ?? principal);
+  const client = new Client({ name: 'mcp-01-contract-test', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  try { await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]); await run(client); }
+  finally { await Promise.all([client.close(), server.close()]); }
+}
+
+test('lists exactly the 13 compiled tools with schemas, annotations and private visibility', async () => {
+  await connected(async client => {
+    const { tools } = await client.listTools();
+    const expected = compileToolContract().map(({ resultMetaSchema: _privateSchema, ...tool }) => tool);
+    assert.deepEqual(tools, expected);
+    assert.deepEqual(tools.map(t => t.name), TOOL_NAMES);
+    assert.equal(tools.filter(t => t._meta?.['openai/visibility'] === 'public').length, 12);
+    assert.equal(tools.at(-1)?._meta?.['openai/visibility'], 'private');
+    assert.equal(tools.at(-1)?._meta?.['openai/widgetAccessible'], true);
+    assert(tools.every(t => !('resultMetaSchema' in t)));
+  });
+});
+
+test('dispatches all 13 names, validates outputs and keeps confirmation metadata out of model content', async () => {
+  await connected(async client => {
+    for (const name of TOOL_NAMES) {
+      const result = await client.callTool({ name, arguments: { ...inputs[name] } });
+      assert.notEqual(result.isError, true, name);
+      assert.deepEqual(result.structuredContent, outputs[name]);
+      assert.doesNotMatch(JSON.stringify([result.content, result.structuredContent]), new RegExp(code));
+      assert.deepEqual(result._meta, name.startsWith('draft_') ? meta : undefined);
+    }
+  });
+});
+
+test('rejects unknown tools, extra properties, numeric decimals and out-of-range u64 before handlers', async () => {
+  let calls = 0;
+  const service = handlers();
+  service.draft_transfer = async () => { calls++; return { structuredContent: draft, _meta: meta }; };
+  await connected(async client => {
+    for (const args of [{ ...draft.request.args, amount: 5 }, { ...draft.request.args, surprise: true }, { ...draft.request.args, amount: '1e2' }]) {
+      await assert.rejects(client.callTool({ name: 'draft_transfer', arguments: args }), /Arguments do not match/);
+    }
+    await assert.rejects(client.callTool({ name: 'analyze_proposal', arguments: { multisig, index: '18446744073709551616' } }), /Arguments do not match/);
+    await assert.rejects(client.callTool({ name: 'send_transaction', arguments: {} }), /Unknown tool/);
+  }, { handlers: service });
+  assert.equal(calls, 0);
+});
+
+test('checks current membership on every multisig call and fails closed without disclosing provider errors', async () => {
+  let membership = true;
+  let calls = 0;
+  const service = handlers();
+  service.get_treasury = async () => { calls++; return { structuredContent: treasury }; };
+  await connected(async client => {
+    assert.notEqual((await client.callTool({ name: 'get_treasury', arguments: { multisig } })).isError, true);
+    membership = false;
+    const result = await client.callTool({ name: 'get_treasury', arguments: { multisig } });
+    assert.equal(result.isError, true);
+    assert.doesNotMatch(JSON.stringify(result), /secret-rpc-key/);
+  }, { handlers: service, authorize: async () => { if (!membership) throw new Error('secret-rpc-key'); } });
+  assert.equal(calls, 1);
+});
+
+test('read-only connections cannot submit even if the private tool is called directly', async () => {
+  let submits = 0;
+  const service = handlers();
+  service.submit_proposal = async () => { submits++; throw new Error('must not run'); };
+  await connected(async client => {
+    assert.equal((await client.callTool({ name: 'submit_proposal', arguments: { ...inputs.submit_proposal } })).isError, true);
+    assert.notEqual((await client.callTool({ name: 'draft_transfer', arguments: { ...inputs.draft_transfer } })).isError, true);
+  }, { handlers: service, principal: { ...principal, scopes: ['read'] } });
+  assert.equal(submits, 0);
+});
+
+test('rejects malformed results, undeclared properties and missing draft metadata', async () => {
+  for (const invalid of [
+    { structuredContent: { ...treasury, navUsd: 12 } },
+    { structuredContent: { ...treasury, secret: code } },
+    { structuredContent: treasury, _meta: meta },
+  ]) {
+    const service = handlers();
+    service.get_treasury = async () => invalid as never;
+    await connected(async client => {
+      const result = await client.callTool({ name: 'get_treasury', arguments: { multisig } });
+      assert.equal(result.isError, true); assert.doesNotMatch(JSON.stringify(result), new RegExp(code));
+    }, { handlers: service });
+  }
+  const service = handlers();
+  service.draft_transfer = async () => ({ structuredContent: draft }) as never;
+  await connected(async client => {
+    assert.equal((await client.callTool({ name: 'draft_transfer', arguments: { ...inputs.draft_transfer } })).isError, true);
+  }, { handlers: service });
+});
+
+test('requires every contract implementation at startup', () => {
+  const incomplete = handlers();
+  delete (incomplete as Partial<ToolHandlers>).get_treasury;
+  assert.throws(() => createMcpToolRegistry({ handlers: incomplete, assertAccess: async () => {} }), /Missing MCP handler/);
+});

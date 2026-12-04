@@ -1,0 +1,35 @@
+{
+  "command": [
+    "node",
+    "--import",
+    "/tmp/MCP-01-fetch-diagnosis.mjs",
+    "apps/server/src/mcp-host/endpoint/live-check.ts"
+  ],
+  "exit": 0,
+  "baseCommit": "cdc5c8f4bc4f6ddc9addc9496b2eaf75d55be7e3",
+  "outputs": {},
+  "log": "/tmp/MCP-01-live-diagnosis.log",
+  "logSha256": "1443fbbfb33cdc23dfcb8c98fd7336565780fa5216a7acd8a59843e88d45c829",
+  "inputs": {
+    "apps/server/src/mcp-host/endpoint/acceptance.ts": "56efd78f8c6a0ae4b6fabc5d1f24a513b18544a3ed5bb740afd800bc993da85a",
+    "apps/server/src/mcp-host/endpoint/confirmation.test.ts": "12efb7f514b06917c4ec95d4180d6683e4d63dcba4ad35f5eb696686831ad3d9",
+    "apps/server/src/mcp-host/endpoint/endpoint.test.ts": "6792b21504b1ea882614b006ab9718aa2f194c1e9b180e5f9111809eccc8ac14",
+    "apps/server/src/mcp-host/endpoint/handlers.ts": "7c7838d0144f2112208978a1c6f02b09e889b462d479177b58b2112108c94b26",
+    "apps/server/src/mcp-host/endpoint/index.ts": "395d26c4fe64d94d8f661c192ce3a501b2653a6dce3ba0820ba4705662d4d955",
+    "apps/server/src/mcp-host/endpoint/live-check.ts": "8d0a6c4726aa7a8866a9386d45b59d9732f5adc6afd57cf9d910d1a4a8ffc2b5",
+    "apps/server/src/mcp-host/endpoint/read.test.ts": "b73f1517115ce33ffe7a53efae11f987dd46321f142483edc1093d42e3968ded",
+    "apps/server/src/mcp-host/endpoint/read.ts": "eebef26ef7a2899d40db4c501a0129f2c08317f7e1b584ae6e558ae9b959fc12",
+    "apps/server/src/mcp-host/endpoint/test-support.ts": "463471b97fae820ee8d8d8ea0a4440e4bbbf4e115518b6134f9706ed14bfc355",
+    "apps/server/src/mcp-host/endpoint/verify.py": "d15e536bf9dcfdb84dbde2d22657c139015e92e56d401c357d514503445a1171",
+    "packages/mcp/src/tools/index.ts": "03882a51304cfa6152414fc35fec8eb836392c6dfb4fa898dbaf054925eaa650",
+    "packages/mcp/src/tools/server.ts": "16afcb90f3a904ee0e34c0a1ccbb7013ecec618843c352a8560c9b9bec1be7ad",
+    "packages/mcp/src/tools/tools.test.ts": "e2944725aa0c058df77b7c05108b5de4e4743e1b094fb7a567444a5b805eb393",
+    "package-lock.json": "091217d4e0ecc937aa774b09fd793c14c8631179db092b760d58f635385aed87"
+  },
+  "counts": {
+    "tools": 13,
+    "instruments": 2,
+    "rpc": 33
+  },
+  "durationSeconds": 6.097
+}

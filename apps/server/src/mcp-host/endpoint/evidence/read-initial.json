@@ -1,0 +1,29 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "apps/server/src/mcp-host/endpoint/read.test.ts"
+  ],
+  "exit": 1,
+  "log": "/tmp/MCP-01-read-initial.log",
+  "logSha256": "8856e87b748730149602e9ade62fcfdf0aed96b1ea37f50798da73b9fddc7b5f",
+  "inputs": {
+    "apps/server/src/mcp-host/endpoint/acceptance.ts": "56efd78f8c6a0ae4b6fabc5d1f24a513b18544a3ed5bb740afd800bc993da85a",
+    "apps/server/src/mcp-host/endpoint/endpoint.test.ts": "6792b21504b1ea882614b006ab9718aa2f194c1e9b180e5f9111809eccc8ac14",
+    "apps/server/src/mcp-host/endpoint/index.ts": "a6c1a14b185bae1dcbf2e5ba821aff965f93916e18a42a1c686b90f0b0e03f87",
+    "apps/server/src/mcp-host/endpoint/read.test.ts": "45fe168ffbb273399b07f16a65ac354f4fc5fc1993c0f3d7726f0da5855dd868",
+    "apps/server/src/mcp-host/endpoint/read.ts": "eebef26ef7a2899d40db4c501a0129f2c08317f7e1b584ae6e558ae9b959fc12",
+    "apps/server/src/mcp-host/endpoint/test-support.ts": "463471b97fae820ee8d8d8ea0a4440e4bbbf4e115518b6134f9706ed14bfc355",
+    "apps/server/src/mcp-host/endpoint/verify.py": "6103cd68e33800bb101144b422c2707e73d89409b43d432f223f352fc2981a92",
+    "packages/mcp/src/tools/index.ts": "03882a51304cfa6152414fc35fec8eb836392c6dfb4fa898dbaf054925eaa650",
+    "packages/mcp/src/tools/server.ts": "16afcb90f3a904ee0e34c0a1ccbb7013ecec618843c352a8560c9b9bec1be7ad",
+    "packages/mcp/src/tools/tools.test.ts": "281bc26ac6eee77255636c27e4b9e8db7b0b19334dbe941be8ecc7448020d87d"
+  },
+  "counts": {
+    "tests": 3,
+    "pass": 2,
+    "fail": 1,
+    "skipped": 0
+  },
+  "durationSeconds": 2.622
+}
