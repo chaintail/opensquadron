@@ -1,0 +1,11 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exit": 0,
+  "duration": 20.298,
+  "log": "tools/rig/squadrons/evidence/typecheck.log",
+  "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+}

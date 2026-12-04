@@ -1,0 +1,466 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "verifier-tests",
+      "command": [
+        "/home/claude/.local/share/fnm/node-versions/v24.13.1/installation/bin/node",
+        "--test",
+        "scripts/verify/files.test.mjs",
+        "scripts/verify/live.test.mjs",
+        "scripts/verify/cli.test.mjs",
+        "scripts/verify/runner.test.mjs"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 2867,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/verifier-tests.log",
+      "sha256": "b46619f52e06640ce5bab03bc55723a565368692725b2a51e4ff40d764d61bfc"
+    },
+    {
+      "name": "workspace-tests",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 52595,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/workspace-tests.log",
+      "sha256": "534b437e7cbfc3acfecd20bd7806c8b1fcc36376602643bc6d53e2bf3ccfd574"
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 25272,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    },
+    {
+      "name": "check-boundaries",
+      "command": [
+        "/home/claude/code/opensquadron-wt/F-06b/scripts/guards/check-boundaries"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 514,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/check-boundaries.log",
+      "sha256": "cbb716e7bf4608cad4a08489e2c4050223847dfa08dbcdc1af05e4710c56dc83"
+    },
+    {
+      "name": "check-frozen",
+      "command": [
+        "/home/claude/code/opensquadron-wt/F-06b/scripts/guards/check-frozen"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 154,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/check-frozen.log",
+      "sha256": "8aa80e374761891d23b5b4edaf3af061fda97a8c5c4a83d913a7341bdbe74366"
+    },
+    {
+      "name": "check-ownership",
+      "command": [
+        "/home/claude/code/opensquadron-wt/F-06b/scripts/guards/check-ownership",
+        "--whole-tree"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 2066,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/check-ownership.log",
+      "sha256": "8675e675cfcf3d60138d786bdd75bf173c3f4e60afab04a9d0db7bac32ba7539"
+    },
+    {
+      "name": "secret-scan",
+      "command": [
+        "/home/claude/code/opensquadron-wt/F-06b/scripts/guards/secret-scan"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 171,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/secret-scan.log",
+      "sha256": "88b171d9e4bf7737cb580b6737ca8e531081818c0cbb441bf25c0d0389fe4b3c"
+    },
+    {
+      "name": "text-gate",
+      "command": [
+        "/home/claude/code/opensquadron-wt/F-06b/scripts/guards/text-gate"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 501,
+      "log": "/home/claude/code/opensquadron-wt/F-06b/tools/rig/squadrons/evidence/verification.json.logs/text-gate.log",
+      "sha256": "1eb2d814c25f168787457d594d38dcec0958bc6139d917d2097c7150307fbca6"
+    },
+    {
+      "name": "vectors",
+      "status": "PASS",
+      "durationMs": 11,
+      "detail": {
+        "manifests": 4,
+        "cases": 250,
+        "files": [
+          {
+            "file": "decode-core/ata.json",
+            "sha256": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6"
+          },
+          {
+            "file": "decode-core/compute-budget.json",
+            "sha256": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9"
+          },
+          {
+            "file": "decode-core/manifest.json",
+            "sha256": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5"
+          },
+          {
+            "file": "decode-core/memo.json",
+            "sha256": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b"
+          },
+          {
+            "file": "decode-core/system.json",
+            "sha256": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc"
+          },
+          {
+            "file": "decode-core/token-2022.json",
+            "sha256": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa"
+          },
+          {
+            "file": "decode-core/token.json",
+            "sha256": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25"
+          },
+          {
+            "file": "decode-jupiter/ix.json",
+            "sha256": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8"
+          },
+          {
+            "file": "decode-jupiter/manifest.json",
+            "sha256": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e"
+          },
+          {
+            "file": "decode-percolator/ix.json",
+            "sha256": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6"
+          },
+          {
+            "file": "decode-percolator/manifest.json",
+            "sha256": "84c613832725a090f395c7e66b9ac747d29b28c8a680729d045842aea4a2256e"
+          },
+          {
+            "file": "squads/accounts.json",
+            "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c"
+          },
+          {
+            "file": "squads/ix.json",
+            "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d"
+          },
+          {
+            "file": "squads/manifest.json",
+            "sha256": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+          },
+          {
+            "file": "squads/message.json",
+            "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7"
+          },
+          {
+            "file": "squads/pda.json",
+            "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5"
+          },
+          {
+            "file": "squads/tx.json",
+            "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 12,
+      "detail": {
+        "files": [
+          {
+            "file": "gates/j0.json",
+            "sha256": "cc99f6e0d746ed7b62b68e0ba9ef0f494d5dd03fc000ee313626c1cff979a7c0"
+          },
+          {
+            "file": "gates/js0.json",
+            "sha256": "4a68142a9809b17ee4da2b832433e5f0f7a84b0e17f6cccf8b42c46150b8ab00"
+          },
+          {
+            "file": "gates/p0.json",
+            "sha256": "7877fca0b34b81a11bb74a9b70a9b806eaec5dc3b8b3771afc29245db82f5c2e"
+          },
+          {
+            "file": "gates/s0.json",
+            "sha256": "c35661c576ce4976c59c6eea3aadc766e363ba05ce96861760b72b25cf6a7928"
+          },
+          {
+            "file": "rig-keys.json",
+            "sha256": "4c75ee00d00a4d1188382e07cefb6a1c3b69bc6f19ec2ae381c151000ccd12f3"
+          },
+          {
+            "file": "rig.json",
+            "sha256": "2256012c75614ff01b4fb1a00b80888fde657bbc0aa71b28a0e0655c909c98f8"
+          }
+        ],
+        "gates": 4,
+        "entries": [
+          {
+            "signature": "24FhfeYD5j6o2oJ7LbXYHtNAbU6Vj9ZW2aB6FoqSDaVvdUaCp4axHXNkfs68EmnunxhQXERwecDaicCCrc7ziMrZ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/squadrons/0/creation/signature"
+          },
+          {
+            "signature": "4FzKwkqNgPSFoN4TEEn4cby1bQppketqnp73SVf9S4XdvLcSF4Soo9MZYMabBpExacAVUgNoUubSgrPCQyJEKRJA",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/squadrons/1/creation/signature"
+          },
+          {
+            "signature": "3XxKf1AAwUWyKftk5bnkMeqqkVEuuTtto7mrJLawJcJXSfRHqoyvVjqLqjrqwcVSAhb7SVHGV9bkFLR48iWS4wRJ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/squadrons/2/creation/signature"
+          },
+          {
+            "signature": "24FhfeYD5j6o2oJ7LbXYHtNAbU6Vj9ZW2aB6FoqSDaVvdUaCp4axHXNkfs68EmnunxhQXERwecDaicCCrc7ziMrZ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/0/signature"
+          },
+          {
+            "signature": "4FzKwkqNgPSFoN4TEEn4cby1bQppketqnp73SVf9S4XdvLcSF4Soo9MZYMabBpExacAVUgNoUubSgrPCQyJEKRJA",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/1/signature"
+          },
+          {
+            "signature": "3XxKf1AAwUWyKftk5bnkMeqqkVEuuTtto7mrJLawJcJXSfRHqoyvVjqLqjrqwcVSAhb7SVHGV9bkFLR48iWS4wRJ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/2/signature"
+          },
+          {
+            "signature": "5iihoBq2ycJ8hjvNpCHMrWB8VfDMVmudVQxC9dqVqyQVxK5iRmrnPz66hz6xzzRYrgEah883ZMZWi7tgy4FaqzXc",
+            "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/3/signature"
+          },
+          {
+            "signature": "4minWvmXbnAsidt2i7qEXZ9Gmk1w7ryJZvQJPGEZho19kyGwAcmVZj2as6VJgScGiRpdTSme1H9sVu7hyg14BYKR",
+            "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/4/signature"
+          },
+          {
+            "signature": "2rUAHaLVEGW7SafRa3ZvA2rmpNtrvRu7Eg9vJ3Szub7jgEFYouFAxPj4CWCLshv8muScHGBvJAWdYpd4r6htdSTK",
+            "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/5/signature"
+          },
+          {
+            "signature": "M3C7yjqfu4jVr4dhm6bAvMXPXLxR7DoegdqXTyzLugFg1BczzYGxJrwX7jyee81US7u6HCBx1toe8mrvboaLVZK",
+            "programId": "11111111111111111111111111111111",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/6/signature"
+          },
+          {
+            "signature": "5WH7dkcdUXRYCAgou3nGDSkmj3j4UAB2uookwZo9ETcFX864AGpcjJvGFFKmcBZxXFKPK7hTwhfezh38RPk6CGaA",
+            "programId": "11111111111111111111111111111111",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/7/signature"
+          },
+          {
+            "signature": "3xDxfdDixP79JniR5dU1ankQrKxXd3TS42g4kpDDWvfKKgdEMtbqMGp7epUGTBhWWMXChpHXa8h8ghi4w62iRaUN",
+            "programId": "11111111111111111111111111111111",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/8/signature"
+          },
+          {
+            "signature": "3JY3KFhwhuzbEAcdGqv5eiArKAcdLvyZSmY7PQHtwGixBYTArHRomY1K65gZHmVvWN4bAkwbF7bgDcRyqQwdUvac",
+            "programId": "11111111111111111111111111111111",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/9/signature"
+          },
+          {
+            "signature": "3egssn4nWQM5vRmDxTTFVnXprPpgHmdyf8j9HNdybA4CK1GJJRFEwMKuA4HFsMsLmGkN1bRezcpwbg4fZpQDxgzc",
+            "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/10/signature"
+          }
+        ]
+      }
+    },
+    {
+      "name": "live-signatures",
+      "status": "PASS",
+      "durationMs": 797,
+      "detail": {
+        "checked": 14
+      }
+    }
+  ],
+  "skipped": [],
+  "signatures": [
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/squadrons/0/creation/signature",
+      "signature": "24FhfeYD5j6o2oJ7LbXYHtNAbU6Vj9ZW2aB6FoqSDaVvdUaCp4axHXNkfs68EmnunxhQXERwecDaicCCrc7ziMrZ",
+      "status": "PASS",
+      "slot": 477488436,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/squadrons/1/creation/signature",
+      "signature": "4FzKwkqNgPSFoN4TEEn4cby1bQppketqnp73SVf9S4XdvLcSF4Soo9MZYMabBpExacAVUgNoUubSgrPCQyJEKRJA",
+      "status": "PASS",
+      "slot": 477488453,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/squadrons/2/creation/signature",
+      "signature": "3XxKf1AAwUWyKftk5bnkMeqqkVEuuTtto7mrJLawJcJXSfRHqoyvVjqLqjrqwcVSAhb7SVHGV9bkFLR48iWS4wRJ",
+      "status": "PASS",
+      "slot": 477488471,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/0/signature",
+      "signature": "24FhfeYD5j6o2oJ7LbXYHtNAbU6Vj9ZW2aB6FoqSDaVvdUaCp4axHXNkfs68EmnunxhQXERwecDaicCCrc7ziMrZ",
+      "status": "PASS",
+      "slot": 477488436,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/1/signature",
+      "signature": "4FzKwkqNgPSFoN4TEEn4cby1bQppketqnp73SVf9S4XdvLcSF4Soo9MZYMabBpExacAVUgNoUubSgrPCQyJEKRJA",
+      "status": "PASS",
+      "slot": 477488453,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/2/signature",
+      "signature": "3XxKf1AAwUWyKftk5bnkMeqqkVEuuTtto7mrJLawJcJXSfRHqoyvVjqLqjrqwcVSAhb7SVHGV9bkFLR48iWS4wRJ",
+      "status": "PASS",
+      "slot": 477488471,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/3/signature",
+      "signature": "5iihoBq2ycJ8hjvNpCHMrWB8VfDMVmudVQxC9dqVqyQVxK5iRmrnPz66hz6xzzRYrgEah883ZMZWi7tgy4FaqzXc",
+      "status": "PASS",
+      "slot": 477488491,
+      "error": null,
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/4/signature",
+      "signature": "4minWvmXbnAsidt2i7qEXZ9Gmk1w7ryJZvQJPGEZho19kyGwAcmVZj2as6VJgScGiRpdTSme1H9sVu7hyg14BYKR",
+      "status": "PASS",
+      "slot": 477488507,
+      "error": null,
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/5/signature",
+      "signature": "2rUAHaLVEGW7SafRa3ZvA2rmpNtrvRu7Eg9vJ3Szub7jgEFYouFAxPj4CWCLshv8muScHGBvJAWdYpd4r6htdSTK",
+      "status": "PASS",
+      "slot": 477488520,
+      "error": null,
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/6/signature",
+      "signature": "M3C7yjqfu4jVr4dhm6bAvMXPXLxR7DoegdqXTyzLugFg1BczzYGxJrwX7jyee81US7u6HCBx1toe8mrvboaLVZK",
+      "status": "PASS",
+      "slot": 477488545,
+      "error": null,
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/7/signature",
+      "signature": "5WH7dkcdUXRYCAgou3nGDSkmj3j4UAB2uookwZo9ETcFX864AGpcjJvGFFKmcBZxXFKPK7hTwhfezh38RPk6CGaA",
+      "status": "PASS",
+      "slot": 477488559,
+      "error": null,
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/8/signature",
+      "signature": "3xDxfdDixP79JniR5dU1ankQrKxXd3TS42g4kpDDWvfKKgdEMtbqMGp7epUGTBhWWMXChpHXa8h8ghi4w62iRaUN",
+      "status": "PASS",
+      "slot": 477488577,
+      "error": null,
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/9/signature",
+      "signature": "3JY3KFhwhuzbEAcdGqv5eiArKAcdLvyZSmY7PQHtwGixBYTArHRomY1K65gZHmVvWN4bAkwbF7bgDcRyqQwdUvac",
+      "status": "PASS",
+      "slot": 477488595,
+      "error": null,
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/home/claude/code/opensquadron-wt/F-06b/proof/rig.json#/transactions/10/signature",
+      "signature": "3egssn4nWQM5vRmDxTTFVnXprPpgHmdyf8j9HNdybA4CK1GJJRFEwMKuA4HFsMsLmGkN1bRezcpwbg4fZpQDxgzc",
+      "status": "PASS",
+      "slot": 477488609,
+      "error": null,
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    }
+  ],
+  "mode": "offline-and-live",
+  "head": "9af2f8c7fb6a957d8eec9dc91099c30ff5636c53",
+  "proofDirectory": "/home/claude/code/opensquadron-wt/F-06b/proof",
+  "rpcOrigin": "https://solana-rpc.publicnode.com",
+  "durationMs": 85006,
+  "status": "PASS"
+}

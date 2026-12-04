@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "tools/rig/squadrons/main.mjs",
+    "--verify"
+  ],
+  "exit": 0,
+  "duration": 12.385,
+  "log": "tools/rig/squadrons/evidence/readback.log",
+  "sha256": "5f809cea2d81d076b280f06fde966b26c5b6b5514cd67616d3e59bcaa610bcc8"
+}

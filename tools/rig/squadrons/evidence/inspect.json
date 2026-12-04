@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "tools/rig/squadrons/main.mjs",
+    "--inspect"
+  ],
+  "exit": 0,
+  "duration": 1.349,
+  "log": "tools/rig/squadrons/evidence/inspect.log",
+  "sha256": "c4fdb0303cc7a57b8897fd7200960a3a9ede6f3e51df72e5670b4b24a5070ee8"
+}

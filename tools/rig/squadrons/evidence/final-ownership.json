@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "scripts/guards/check-ownership",
+    "--task",
+    "F-06b"
+  ],
+  "exit": 0,
+  "duration": 1.5,
+  "log": "tools/rig/squadrons/evidence/final-ownership.log",
+  "sha256": "01e7bf85868c2ba83c6018fb7f077e31180db9142e85f1de0eb2cc98fd393d05"
+}
