@@ -1,0 +1,4 @@
+CONTROL failed capacity assertion: recorded USDT liquidity is one raw token unit, whose USD6 value floors to zero; expected maxSizeUsd=0
+PASS control comparisons=167 legacy markets, signed dust, liquidation, positions/leverage and quotes identical
+(node:3157020) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

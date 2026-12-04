@@ -2,40 +2,57 @@
 > @opensquadron/venue-jupiter@0.1.0 test
 > node --test
 
-(node:1871223) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(node:3174657) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
-✔ IDL equations: position long collateral=1000000000 (1.347481ms)
-✔ IDL equations: position long collateral=1000000 (0.190968ms)
-✔ IDL equations: position short collateral=1000000000 (0.10879ms)
-✔ IDL equations: position short collateral=1000000 (0.075828ms)
-✔ IDL equations: borrow linear (0.311946ms)
-✔ IDL equations: borrow jump-low (0.099896ms)
-✔ IDL equations: borrow jump-high (0.133007ms)
-✔ IDL equations: borrow debt (0.108841ms)
-✔ IDL equations: borrow zero-owned (0.098714ms)
-✔ base + linear impact fee rounds up at the micro-dollar boundary (1.113446ms)
-✔ fractional f32 impact powers use integer amounts and conservative rounding (0.79525ms)
-✔ rolling impact expires buckets across a minute boundary and caps additive fees (0.344617ms)
-✔ protocol amount conversions preserve values above Number.MAX_SAFE_INTEGER (0.623221ms)
-✔ zero positions and time at/before interest update accrue nothing (0.177186ms)
-(node:1871224) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+✔ IDL equations: position long collateral=1000000000 (1.825694ms)
+✔ IDL equations: position long collateral=1000000 (0.263981ms)
+✔ IDL equations: position short collateral=1000000000 (0.165158ms)
+✔ IDL equations: position short collateral=1000000 (0.144434ms)
+✔ IDL equations: borrow linear (0.582087ms)
+✔ IDL equations: borrow jump-low (0.097522ms)
+✔ IDL equations: borrow jump-high (0.098875ms)
+✔ IDL equations: borrow debt (0.095188ms)
+✔ IDL equations: borrow zero-owned (0.097621ms)
+✔ base + linear impact fee rounds up at the micro-dollar boundary (1.090399ms)
+✔ fractional f32 impact powers use integer amounts and conservative rounding (0.66687ms)
+✔ rolling impact expires buckets across a minute boundary and caps additive fees (1.230089ms)
+✔ protocol amount conversions preserve values above Number.MAX_SAFE_INTEGER (0.691278ms)
+✔ zero positions and time at/before interest update accrue nothing (0.1601ms)
+✔ signed PnL truncates dust toward zero on either side, including above 2^53 (0.297785ms)
+✔ liquidation preserves individual floors, equality and zero clamping (0.677346ms)
+(node:3174660) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
-✔ pinned recording hashes match (1.844495ms)
-✔ decodes all six current custodies and the three 2024 vault-owned Position accounts (11.299736ms)
-✔ current decoder values agree with an independent on-chain IDL walker (11.118793ms)
-✔ reader returns contract-valid markets, negative borrow carry, and a short quote (22.448003ms)
-✔ historical zero positions are filtered without using unbounded program-account scans (7.58888ms)
-✔ projects an open vault-owned short in the contract shape (8.432316ms)
-✔ stale and future oracle readings disable markets and reject quotes (11.818945ms)
-✔ refuses exceeded caps, excess leverage, invalid amounts, and a zero price band (10.871248ms)
-✔ fails closed on missing custody, substituted account, invalid owner, corrupt discriminator, and truncation (1.844655ms)
-✔ validates Position PDA, owner, bump, pool and side before projecting (1.759223ms)
-✔ aggregate oracle mint mismatch is a hard read failure (2.792172ms)
-ℹ tests 25
+✔ pinned recording hashes match (7.47444ms)
+✔ decodes all six current custodies and the three 2024 vault-owned Position accounts (19.987874ms)
+✔ current decoder values agree with an independent on-chain IDL walker (31.177624ms)
+✔ reader returns contract-valid markets, negative borrow carry, and a short quote (45.738839ms)
+✔ historical zero positions are filtered without using unbounded program-account scans (9.782256ms)
+✔ every market exposes unknown minima and distinct long, USDC short and USDT short terms (24.365066ms)
+✔ side capacity uses configured long caps and remaining short caps, with collateral-specific permissions (4.994915ms)
+✔ projects an open vault-owned short in the contract shape (11.236873ms)
+✔ stale and future oracle readings disable markets and reject quotes (12.403823ms)
+✔ refuses exceeded caps, excess leverage, invalid amounts, and a zero price band (11.214499ms)
+✔ fails closed on missing custody, substituted account, invalid owner, corrupt discriminator, and truncation (1.988789ms)
+✔ validates Position PDA, owner, bump, pool and side before projecting (1.336353ms)
+✔ aggregate oracle mint mismatch is a hard read failure (3.365925ms)
+(node:3174674) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/write/test-support.ts (1028.162271ms)
+(node:3174681) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ open bytes and account flags equal the independent pinned Anchor IDL; decode round trips (87.157315ms)
+✔ full and partial closes match Anchor bytes and expose only values frozen in the instruction (31.349662ms)
+✔ native long collateral conversion stays exact and closes use the opposite price bound (11.3753ms)
+✔ decoder fails closed on malformed data, alternate accounts, hidden fields, and invalid flags (150.196026ms)
+✔ builders reject lossy precision, invalid bounds, and endpoint mismatches without a fallback read (35.975162ms)
+✔ production open runs through Squads; unfilled close returns real 6015 and preserves escrow (501.228538ms)
+✔ settlement tracks waiting, expiry, filled open, full/partial closes and refunded requests (42.834293ms)
+✔ settlement never treats absence, malformed accounts, stale reads, or failed execution as a fill (48.630596ms)
+ℹ tests 38
 ℹ suites 0
-ℹ pass 25
+ℹ pass 38
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 551.536149
+ℹ duration_ms 2019.318765

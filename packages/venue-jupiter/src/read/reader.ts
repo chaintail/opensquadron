@@ -1,5 +1,6 @@
 import { HedgeRequestSchema } from '@opensquadron/contracts';
-import type { AccountInfo, Address, Ctx, HedgeRequest, PerpMarket, PerpPosition, PerpQuote, PerpsVenue, PerpSymbol, Reading, VenueStatus } from '@opensquadron/contracts';
+import type { AccountInfo, Address, Ctx, HedgeRequest, PerpMarket, PerpMarketSide, PerpPosition, PerpQuote, PerpsVenue, PerpSymbol, Reading, VenueStatus } from '@opensquadron/contracts';
+import { add, calculateLeverage, subtract } from '@opensquadron/risk';
 import { JUPITER_CUSTODIES, JUPITER_POOL_CUSTODY_PINS, JUPITER_POOL, JUPITER_PROGRAM_ID } from '../pins.ts';
 import { decodeCustody, decodePool, decodePosition, decodePrice, positionPda } from './accounts.ts';
 import type { Custody } from './accounts.ts';
@@ -67,9 +68,21 @@ async function markets(c: Ctx): Promise<PerpMarket[]> {
   const s = await snapshot(c), collateral = custody(s, JUPITER_CUSTODIES.USDC);
   return symbols.map(symbol => {
     const a = custody(s, JUPITER_CUSTODIES[symbol]), reading = mark(s, a.address);
+    const sides = ([
+      { side: 'long', collateral: a },
+      { side: 'short', collateral },
+      { side: 'short', collateral: custody(s, JUPITER_CUSTODIES.USDT) },
+    ] satisfies { side: 'long' | 'short'; collateral: Custody }[]).map(({ side, collateral: backing }): PerpMarketSide => {
+      const collateralMark = mark(s, backing.address);
+      return { side, collateral: { mint: backing.mint, decimals: backing.decimals },
+        feeBps: Number(a.increasePositionBps), carryAprPct: { ...collateralMark, value: carry(backing) },
+        maxSizeUsd: exact(capacity(s, a, backing, side)), maxSizeBasis: side === 'short' ? 'remaining' : 'configured',
+        minCollateral: { state: 'unknown' },
+        active: a.permissions.increase && backing.permissions.increase && !reading.stale && !collateralMark.stale };
+    });
     return { venue: 'jupiter', symbol, mark: reading, feeBps: Number(a.increasePositionBps),
       carryAprPct: { ...reading, value: carry(collateral) }, maxSizeUsd: exact(capacity(s, a, collateral, 'short')),
-      minCollateralUsd: '0', maxLeverage: exact(a.pricing.maxLeverage, 4),
+      minCollateralUsd: '0', minCollateral: { state: 'unknown' }, sides, maxLeverage: exact(a.pricing.maxLeverage, 4),
       active: a.permissions.increase && collateral.permissions.increase && !reading.stale && !mark(s, collateral.address).stale };
   });
 }
@@ -125,7 +138,7 @@ async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
     const reading = mark(s, market.address), collateralReading = mark(s, collateral.address);
     if (reading.stale || collateralReading.stale) throw new Error('Oracle price is stale');
     const current = markRaw(reading), unrealized = pnl(p, current), interest = borrowFee(p, collateral, nowSec(c));
-    const equity = p.collateralUsd + unrealized - interest;
+    const equity = BigInt(subtract(add(p.collateralUsd.toString(), unrealized.toString()), interest.toString()));
     const closeFee = fees(market, p.sizeUsd, false, nowSec(c)).feeUsd;
     if (market.pricing.maxLeverage === 0n || p.price === 0n) throw new Error('Invalid position leverage or price');
     const maintenance = ceilDiv(p.sizeUsd * BPS, market.pricing.maxLeverage) + closeFee;
@@ -133,7 +146,7 @@ async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
       sizeBase: exact(p.sizeUsd * 10n ** 18n / p.price, 18), notionalUsd: exact(p.sizeUsd), entryPrice: exact(p.price),
       markPrice: exact(current), collateralUsd: exact(p.collateralUsd), unrealizedPnlUsd: exact(unrealized),
       liquidationPrice: exact(liquidationPrice(p, market, collateral)),
-      leverage: equity > 0n ? exact(ceilDiv(p.sizeUsd * USD, equity)) : '0',
+      leverage: equity > 0n ? calculateLeverage(exact(p.sizeUsd), exact(equity), { places: 6, rounding: 'ceil' }) : '0',
       health: maintenance > 0n ? exact(max(0n, equity) * USD / maintenance) : '0' });
   }
   return output;

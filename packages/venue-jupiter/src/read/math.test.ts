@@ -71,3 +71,23 @@ test('zero positions and time at/before interest update accrue nothing', () => {
   assert.equal(cumulativeInterest(base, base.fundingRateState.lastUpdate - 1n), base.fundingRateState.cumulativeInterestRate);
   assert.throws(() => borrowFee({ ...position, sizeUsd: 1n, cumulativeInterestSnapshot: 2n ** 127n }, base, 0n), /snapshot/);
 });
+test('signed PnL truncates dust toward zero on either side, including above 2^53', () => {
+  for (const side of ['long', 'short'] as const) {
+    const p = { ...position, side, sizeUsd: 5n, price: 3n };
+    assert.equal(pnl(p, 4n), side === 'long' ? 1n : -1n);
+    assert.equal(pnl(p, 2n), side === 'long' ? -1n : 1n);
+    assert.equal(pnl({ ...p, sizeUsd: 1n }, 4n), 0n);
+  }
+  assert.throws(() => pnl({ ...position, sizeUsd: 1n, price: 0n }, 1n), /price/);
+});
+test('liquidation preserves individual floors, equality and zero clamping', () => {
+  const c = { ...base, decreasePositionBps: 0n,
+    pricing: { ...base.pricing, maxLeverage: 30_000n, tradeImpactFeeScalar: 0n },
+    fundingRateState: { ...base.fundingRateState, cumulativeInterestRate: 0n } };
+  for (const side of ['long', 'short'] as const) {
+    const p = { ...position, side, price: 7n, sizeUsd: 10n, cumulativeInterestSnapshot: 0n };
+    assert.equal(liquidationPrice({ ...p, collateralUsd: 3n }, c, c), 7n);
+    assert.equal(liquidationPrice({ ...p, collateralUsd: 0n }, c, c), side === 'long' ? 9n : 5n);
+    assert.equal(liquidationPrice({ ...p, collateralUsd: 100n }, c, c), side === 'long' ? 0n : 74n);
+  }
+});

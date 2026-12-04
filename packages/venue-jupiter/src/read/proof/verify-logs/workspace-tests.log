@@ -1,0 +1,1094 @@
+
+> opensquadron@0.1.0 test
+> npm test --workspaces --if-present
+
+
+> @opensquadron/agent@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 28.967708
+
+> @opensquadron/contracts@0.1.0 test
+> node --test
+
+✔ fixtures: one policy, one agent run and four card payloads, each valid against its schema (12.290656ms)
+✔ policy fixture: hash covers the body, signer is a voting member, message names the squadron (1.10449ms)
+✔ agent run fixture: hashes, choice and proposal tie to the policy and the core proposal fixture (4.483058ms)
+✔ card fixtures agree with each other and with the core fixtures (2.54093ms)
+✔ the tool contract compiles to the 13 tools in contract order (0.501232ms)
+✔ compiled tool schemas use decimal strings only and accept no extra properties (2.996282ms)
+✔ scopes, visibility and cards follow section 3.8 (0.547634ms)
+✔ the confirm code appears in no model-visible output (2.390456ms)
+✔ the compiler refuses a contract that breaks the rules (60.591819ms)
+✔ generated JSON Schema, compiled tools and OpenAPI are current and byte-stable (139.257735ms)
+✔ every JSON Schema reference resolves, to an agentic sibling or a core file (38.549462ms)
+✔ agentic names never repeat a core name (0.44332ms)
+✔ OpenAPI lists the policy, agent and MCP routes of section 4.3 and every reference resolves (9.069787ms)
+✔ canonical JSON sorts keys, drops undefined and refuses fractions (0.286277ms)
+✔ rules parse by id and subject, and unknown rules are refused (0.129062ms)
+✔ a model reply naming an option that was not offered is ignored (0.723138ms)
+✔ every core fixture validates against its schema (24.078208ms)
+✔ snapshot fixture is a 2-of-3 with an Initiate-only agent (0.898059ms)
+✔ proposal fixtures cover every status and every action kind (4.844611ms)
+✔ position and finding fixtures have the planned counts (1.43741ms)
+✔ generated JSON Schema and OpenAPI are current and byte-stable (78.715435ms)
+✔ every JSON Schema reference resolves (17.238809ms)
+✔ OpenAPI lists the core routes of section 4.3 and every reference resolves (5.208908ms)
+✔ exact decimals, u64 and addresses reject what they must (0.64688ms)
+✔ detail panels keep the fixed order (0.216627ms)
+✔ wording keys cover every action kind and push type, and the table is strict (2.873609ms)
+✔ compile kinds mirror the builders and data hooks name known schemas (0.527953ms)
+✔ v1.1: the detail-panel registry is exported from the package root (3.565957ms)
+✔ v1.1: refusal codes are unique, closed and carried by TxRefusal (6.408599ms)
+✔ v1.1: verifier signatures accept an implementation with a richer checked transaction (0.701193ms)
+✔ v1.1: a v1 PerpMarket still parses unchanged; the minimum may be explicitly unknown (13.571473ms)
+✔ v1.1: PerpMarket carries terms per side and collateral (3.642217ms)
+✔ v1.1: RPC helper data shapes (7.114379ms)
+✔ v1.1: new names are registered and every v1 fixture is untouched by them (0.887783ms)
+ℹ tests 34
+ℹ suites 0
+ℹ pass 34
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 642.726269
+
+> @opensquadron/decode@0.1.0 test
+> node --test
+
+(node:3196053) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ message.json transfer_no_lookup: Borsh and compact bytes resolve every key, program and privilege (5.695797ms)
+✔ message.json one_lookup_program_loaded: Borsh and compact bytes resolve every key, program and privilege (2.362391ms)
+✔ message.json two_lookups_mixed: Borsh and compact bytes resolve every key, program and privilege (2.235744ms)
+✔ message.json ephemeral_signer: Borsh and compact bytes resolve every key, program and privilege (1.064218ms)
+✔ message.json empty_message: Borsh and compact bytes resolve every key, program and privilege (0.428878ms)
+✔ message.json lookup-loaded program ID resolves through the registry (0.858247ms)
+✔ lookup resolution refuses missing tables, duplicate tables and out-of-range lookup indices (0.977132ms)
+✔ invalid headers and account/program indices never yield a partial decode (0.683296ms)
+✔ every truncated message, hostile vector count and trailing data fails before decoding (4.31827ms)
+✔ contract fixtures: SOL transfer, memo, delegate, budget, takeover and raw unknown (5.897231ms)
+✔ contract fixture ATA description uses verified symbol metadata (11.360106ms)
+✔ TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: checked and unchecked transfers preserve u64 precision (1.782879ms)
+✔ TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: delegates, authority changes, removal and close always carry danger flags (2.202943ms)
+✔ TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: token account initialization and ATA create/idempotent (3.946451ms)
+✔ TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: checked and unchecked transfers preserve u64 precision (1.943389ms)
+✔ TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: delegates, authority changes, removal and close always carry danger flags (1.325607ms)
+✔ TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: token account initialization and ATA create/idempotent (6.372051ms)
+✔ SOL u64 amounts and transfers with seed remain exact (1.197477ms)
+✔ assign and allocate detect takeovers, including seeded variants, and leave no-ops unflagged (1.637393ms)
+✔ account creation carries rent and owner without floating point (0.881124ms)
+✔ nonce instructions retain raw bytes and NONCE_USE (0.570458ms)
+✔ ported stake, vote and loader authority warnings survive the contract adapter (1.516123ms)
+✔ compute budget units, heap, loaded data and large priority prices (0.4627ms)
+✔ both memo programs decode UTF-8; invalid UTF-8 is unknown (0.635831ms)
+✔ unsupported tags, malformed lengths, missing keys and Token-2022 extensions stay unknown (0.826016ms)
+✔ registry registration is isolated, rejects duplicates, and preserves instruction and flag order (0.639116ms)
+✔ core decoding runs without a Node Buffer global (1.697946ms)
+(node:3196054) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ decoded transfer agrees with the actual simulated balances; a disagreeing fixture is contradicted (186.203627ms)
+✔ a lookup-loaded program id is hoisted and the envelope actually runs; venue prelude executes first (85.107998ms)
+✔ the real Squads execute simulation maps the time lock to locked, then passes at the boundary (92.623563ms)
+✔ Jupiter open reports exact collateral in request escrow, never a filled position (132.496487ms)
+✔ numeric venue errors stay scoped to the originating program and keeper state (0.8795ms)
+✔ endpoint mismatches stop before simulation and remain fatal during baseline checks (84.597854ms)
+✔ missing, stale, malformed or changing simulation data cannot confirm and RPC failure has no diffs (73.929375ms)
+✔ exact raw units aggregate repeated transfers above 2^53 without rounding (0.566012ms)
+✔ unsupported actions stay unconfirmed and execute cannot be an inner simulation or another purpose (85.434627ms)
+✔ SPL and Token-2022 raw balances are exact; a different mint or malformed token state is rejected (1.131725ms)
+(node:3196072) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/simulate/test-support.ts (431.663748ms)
+✔ the wording table validates against the key list in contracts (3.026587ms)
+✔ every template names only fields its kind supplies (1.020631ms)
+✔ titles and lines are short, plain and free of jargon (0.703666ms)
+✔ the fixtures cover every action kind (2.270669ms)
+✔ each fixture action renders one title and its lines (20.192992ms)
+✔ a line with a missing field is left out and the title stays (0.309252ms)
+✔ every push type renders a title, with and without an index (1.269489ms)
+ℹ tests 45
+ℹ suites 0
+ℹ pass 45
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1509.335919
+
+> @opensquadron/intel@0.1.0 test
+> node --test
+
+✔ recipient.novelty fixtures: pass for prior executed payment, review for unseen recipient (8.105142ms)
+✔ recipient.novelty never treats pending, self or another squadron's payments as history (1.033009ms)
+✔ program.unknown fixtures: pass for known actions, stop for any undecoded instruction (0.432254ms)
+✔ authority.change fixtures: pass without changes, review governance, stop account control changes (0.399613ms)
+✔ treasury.share fixtures: pass at or below threshold, review above it (0.941648ms)
+✔ treasury.share missing or stale valuation cannot pass; invalid numeric input fails validation (0.760705ms)
+✔ payment.duplicate fixtures: pass for different payment, review for same exact payment (0.634578ms)
+✔ payment.duplicate respects lifecycle, squadron, source account, mint, decimals and exact precision (1.023235ms)
+✔ data.stale fixtures: pass on freshness boundary, review just outside it (0.454859ms)
+✔ data.stale checks provider age, observation age, stale bit, missing and invalid timestamps (0.771483ms)
+✔ simulation.verdict fixtures: confirmed pass, unconfirmed review, contradicted stop (0.462331ms)
+✔ simulation.verdict execute needs confirmed execute scope; no top-level success implies fill (0.33318ms)
+✔ agent.configProposal fixtures: human pass, unidentified review, agent stop (0.332248ms)
+✔ endpoint.mismatch fixtures: compared matching reads pass; mismatch is an unacknowledgeable stop (0.612375ms)
+✔ endpoint.mismatch rejects absent evidence and equivalent endpoint hosts (0.86593ms)
+✔ all nine checks are exported, schema-compatible, deterministic and leave inputs untouched (1.744159ms)
+✔ aggregate ages auxiliary history and valuation, and never falls back to approval simulation at execute (0.531769ms)
+✔ acceptance fixture: recipient.novelty / pass (0.170256ms)
+✔ acceptance fixture: recipient.novelty / review (0.152848ms)
+✔ acceptance fixture: program.unknown / pass (0.061186ms)
+✔ acceptance fixture: program.unknown / stop (0.045841ms)
+✔ acceptance fixture: authority.change / pass (0.047334ms)
+✔ acceptance fixture: authority.change / review (0.071972ms)
+✔ acceptance fixture: authority.change / stop (0.058751ms)
+✔ acceptance fixture: treasury.share / pass (0.061006ms)
+✔ acceptance fixture: treasury.share / review (0.047254ms)
+✔ acceptance fixture: payment.duplicate / pass (0.061135ms)
+✔ acceptance fixture: payment.duplicate / review (0.102861ms)
+✔ acceptance fixture: data.stale / pass (0.061044ms)
+✔ acceptance fixture: data.stale / review (0.056167ms)
+✔ acceptance fixture: simulation.verdict / pass (0.043457ms)
+✔ acceptance fixture: simulation.verdict / review (0.077661ms)
+✔ acceptance fixture: simulation.verdict / stop (0.065232ms)
+✔ acceptance fixture: agent.configProposal / pass (0.065763ms)
+✔ acceptance fixture: agent.configProposal / review (0.05736ms)
+✔ acceptance fixture: agent.configProposal / stop (0.074546ms)
+✔ acceptance fixture: endpoint.mismatch / pass (0.08977ms)
+✔ acceptance fixture: endpoint.mismatch / stop (0.060384ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 296.083724
+
+> @opensquadron/market@0.1.0 test
+> node --test
+
+✔ event tier: exact prices, mint identities, global metrics and optional endpoints (74.498722ms)
+✔ reduced tier: exact prices, mint identities, global metrics and optional endpoints (2.837413ms)
+✔ 403 retains last successful quote with original observation and stale mark, then recovers (5.267801ms)
+✔ each endpoint retains its own good response on 403, exposing stale through Reading (3.016712ms)
+✔ stale mapping propagates even when quote refresh succeeds (1.325125ms)
+✔ cold permission failure is explicit and errors never echo credentials or bodies (7.539952ms)
+✔ cache is isolated by query; failure for another mint never reuses a SOL response (1.566632ms)
+✔ last good response survives 429 (1.125485ms)
+✔ last good response survives 500 (1.61649ms)
+✔ last good response survives timeout (6.789101ms)
+✔ invalid JSON, malformed money, API-level errors and missing data cannot overwrite cache (3.886257ms)
+✔ unavailable sentiment does not remove global metrics (0.655181ms)
+✔ missing, reduced and expired gates never enable an unmeasured request (0.517187ms)
+✔ gate expiry reuses previous response marked stale, without making a call (0.803792ms)
+✔ aged, missing and future source quote times are stale (1.219682ms)
+✔ unknown and ambiguous mints never resolve by symbol (2.570337ms)
+✔ known pairs work without discovery; unrelated pools never appear (1.351446ms)
+✔ unsupported history and invalid addresses make no calls (0.390519ms)
+✔ returned values and observer callbacks cannot mutate cache (1.070458ms)
+✔ wire parsing preserves digits, expands notation, and rejects malformed numeric input (0.670233ms)
+✔ keyed check driver replays all enabled methods offline (9.441516ms)
+✔ V1 and V3 ID quote wire forms remain gated independently (10.527938ms)
+✔ mint map traverses pages before declaring an address absent (15.732569ms)
+✔ alternate-chain contract metadata resolves only with an exact Solana match (1.290612ms)
+✔ global, sentiment and pool metadata use provider observation age (2.035392ms)
+✔ invalid gate duplication, status, timing and key fail before any calls (0.441818ms)
+✔ demo: exact mint prices, native SOL alias, metadata, deduplication and batching (29.00628ms)
+✔ demo: every history range uses the right path, days and exact values (4.977799ms)
+✔ demo: onchain pools keep relationship mints, DEX and exact liquidity (2.133776ms)
+✔ demo: token info preserves large numbers and reports no invented safety data (1.128369ms)
+✔ demo: smoke driver exercises SOL, USDC, one pool, history and token info offline (1.345505ms)
+✔ demo: price batches split at the documented contract limit (3.66978ms)
+✔ demo: HTTP 401 is explicit, has no credentials and is not retried (0.979427ms)
+✔ demo: HTTP 403 is explicit, has no credentials and is not retried (0.313669ms)
+✔ demo: HTTP 404 is explicit, has no credentials and is not retried (0.734064ms)
+✔ demo: HTTP 429 is explicit, has no credentials and is not retried (0.409788ms)
+✔ demo: HTTP 500 is explicit, has no credentials and is not retried (0.315973ms)
+✔ pro: exact mint prices, native SOL alias, metadata, deduplication and batching (1.067043ms)
+✔ pro: every history range uses the right path, days and exact values (2.537325ms)
+✔ pro: onchain pools keep relationship mints, DEX and exact liquidity (1.168181ms)
+✔ pro: token info preserves large numbers and reports no invented safety data (0.595899ms)
+✔ pro: smoke driver exercises SOL, USDC, one pool, history and token info offline (2.186829ms)
+✔ pro: price batches split at the documented contract limit (14.781278ms)
+✔ pro: HTTP 401 is explicit, has no credentials and is not retried (0.446115ms)
+✔ pro: HTTP 403 is explicit, has no credentials and is not retried (0.355013ms)
+✔ pro: HTTP 404 is explicit, has no credentials and is not retried (0.207073ms)
+✔ pro: HTTP 429 is explicit, has no credentials and is not retried (1.349994ms)
+✔ pro: HTTP 500 is explicit, has no credentials and is not retried (1.461659ms)
+✔ attribution matches the G-CG1 file word for word (0.434297ms)
+✔ staleness: age boundary (0.809211ms)
+✔ staleness: past age limit (0.389066ms)
+✔ staleness: unknown timestamp (0.274998ms)
+✔ staleness: future timestamp (0.221054ms)
+✔ staleness: zero timestamp (0.191398ms)
+✔ unlisted and null prices are absent, never zero (3.690542ms)
+✔ empty pools/history and unavailable optional token metrics remain empty (1.181921ms)
+✔ invalid responses fail: not JSON (0.664597ms)
+✔ invalid responses fail: {} (0.250359ms)
+✔ invalid responses fail: [] (0.321011ms)
+✔ invalid responses fail: {"error":"test-credential"} (0.295972ms)
+✔ invalid responses fail: {"status":{"error_code":10010}} (0.233765ms)
+✔ invalid responses fail: {"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZw (0.272314ms)
+✔ invalid responses fail: {"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZw (0.259796ms)
+✔ transport failure and timeout do not reveal credentials (0.551399ms)
+✔ invalid inputs never issue a request (0.53178ms)
+✔ lossless JSON and exponent conversion preserve numeric lexemes and string escapes (0.929849ms)
+✔ malformed history, pool identities and token metrics fail explicitly (4.076864ms)
+✔ smoke driver rejects missing prices, stale prices and absent pools (3.929013ms)
+✔ smoke CLI skips without explicit live mode or a key, issuing zero calls (412.246875ms)
+✔ decimals are exact (4.124839ms)
+✔ decodes a Pyth price account, full and partial verification (1.926433ms)
+✔ reads SOL, USDC, BTC and ETH from the oracle as Readings, flagging old ones (1.031076ms)
+✔ an account holding a different feed is refused (0.357106ms)
+✔ Jupiter prices keep every digit and carry slot and endpoint (2.496982ms)
+✔ keylessPrices returns SOL, USDC, BTC and ETH as Readings with no key (1.067673ms)
+✔ falls back to the oracle when Jupiter is down, and for mints Jupiter omits (1.058961ms)
+✔ throws when no source answers (1.025548ms)
+✔ an unknown mint is simply absent (0.826498ms)
+ℹ tests 78
+ℹ suites 0
+ℹ pass 78
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 934.167226
+
+> @opensquadron/mcp@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17.942705
+
+> @opensquadron/policy@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14.261977
+
+> @opensquadron/risk@0.1.0 test
+> node --test
+
+✔ exact arithmetic table: fractions, signs, cancellation and values above 2^53 (13.840071ms)
+✔ division table: named rounding in both directions and half-even ties (0.575517ms)
+✔ raw amount table: u64 boundaries, token decimals and explicit dust rounding (0.782661ms)
+✔ invalid exact values, raw amounts, precision and rounding fail closed (0.715827ms)
+✔ bounded exact identities and raw round trips (4.969666ms)
+✔ package-wide no-float rule: all production areas including future hedge and treasury (471.791729ms)
+✔ no-float rule rejects conversions, number arithmetic, noninteger literals and runtime dependencies (2517.031473ms)
+✔ no-float rule permits exact bigint arithmetic, type imports and integer metadata checks (103.787051ms)
+✔ hedge sizing: 0% of 6000 (1.740853ms)
+✔ hedge sizing: 50% of 6000 (0.432043ms)
+✔ hedge sizing: 100% of 6000 (0.214143ms)
+✔ hedge sizing: 100% of 0 (4.124468ms)
+✔ hedge sizing: 12.5% of 123.456789 (0.438564ms)
+✔ hedge sizing: 100% of 9007199254740993.123456789 (0.170866ms)
+✔ collateral rounds upward, including sub-unit requirements; leverage uses current equity (0.96284ms)
+✔ planner produces the frozen request shape and enforces size, leverage and minimum collateral (4.843579ms)
+✔ liquidation distance: short, mark 100, boundary 125 (0.393122ms)
+✔ liquidation distance: long, mark 100, boundary 75 (0.285105ms)
+✔ liquidation distance: short, mark 100, boundary 100 (0.169374ms)
+✔ liquidation distance: long, mark 100, boundary 100 (0.065643ms)
+✔ liquidation distance: short, mark 125, boundary 100 (0.156864ms)
+✔ liquidation distance: long, mark 75, boundary 100 (0.063278ms)
+✔ liquidation distance: long, mark 100, boundary 0 (0.091222ms)
+✔ signed carry: funding, short, 8% for 365 days (0.227855ms)
+✔ signed carry: funding, long, 8% for 365 days (0.09004ms)
+✔ signed carry: funding, short, -8% for 365 days (0.048826ms)
+✔ signed carry: funding, long, -8% for 365 days (0.088658ms)
+✔ signed carry: borrow, short, -8% for 365 days (0.078091ms)
+✔ signed carry: borrow, long, -8% for 365 days (0.048447ms)
+✔ signed carry: borrow, short, -3.65% for 1 days (0.055576ms)
+✔ signed carry: funding, short, 8% for 0 days (0.036237ms)
+✔ signed carry: funding, short, 0% for 365 days (0.037809ms)
+✔ signed carry: funding, short, 3.65% for 0.5 days (0.055226ms)
+✔ carry keeps large and tiny decimals exact and respects declared rounding (0.142874ms)
+✔ scenario strip: partial hedge reduces asset-move sensitivity without counting collateral as extra NAV (2.057055ms)
+✔ joint asset crash and stablecoin depeg includes venue collateral once through exposure (0.95498ms)
+✔ stress handles overhedges, offsetting legs, unknown moves, zero holdings and negative projected NAV (0.285805ms)
+✔ stress uses only own asset keys, including asset names that match object prototype properties (0.160972ms)
+✔ invalid arithmetic and inconsistent risk inputs fail explicitly (1.293445ms)
+✔ property: 100% hedge is flat to first order across 256 generated portfolios and 11 price moves (247.832549ms)
+✔ existing filled exposure and a new full hedge cancel while pending requests add no exposure (0.608769ms)
+✔ valuation table: native units, staked assets, large balances, zero and stale price provenance (2.563515ms)
+✔ NAV table: vault holdings plus venue equity, including losses; no position notional added (1.284864ms)
+✔ SOL beta map merges staking mints by USD return beta without applying redemption twice (3.465362ms)
+✔ gross and signed net exposure table: full hedge, overhedge, offsetting perps and shorts (1.154891ms)
+✔ mint identity prevents symbol spoofing; inherited mappings do not apply (0.306989ms)
+✔ pending requests do not alter a position's supplied filled exposure or count collateral twice (0.268699ms)
+✔ missing or invalid valuations and undefined NAV shares fail explicitly (0.775749ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 48
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3349.257224
+
+> @opensquadron/solana@0.1.0 test
+> node --test
+
+(node:3198691) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ accounts preserve u64 JSON numbers, nulls, order and contexts (28.246676ms)
+✔ multiple-account limit 100, RPC batching and out-of-order responses (8.101317ms)
+✔ independent concurrent reads are batched in bounded groups (1.709805ms)
+✔ transient HTTP retries then provider failover carries provenance (7.845919ms)
+✔ network errors fail over (1.35354ms)
+✔ transient RPC retries only the failed batch member; HTTP 429 is retryable (4.72255ms)
+✔ deterministic RPC and HTTP errors never fall back (1.564388ms)
+✔ timeout aborts the request and fails over (6.230561ms)
+✔ verified reads compare bytes at differing slots and hash the actual bytes (9.23991ms)
+✔ verified bytes mismatch returns Stop evidence without account payloads (2.280264ms)
+✔ verified owner mismatch returns Stop evidence without account payloads (3.120914ms)
+✔ verified lamports mismatch returns Stop evidence without account payloads (1.317394ms)
+✔ verified executable mismatch returns Stop evidence without account payloads (1.567523ms)
+✔ verified missing account mismatch returns Stop evidence without account payloads (1.293677ms)
+✔ verified absent vs empty account is a mismatch (1.418892ms)
+✔ verification never fails over a failed side into its peer (1.442738ms)
+✔ verification rejects one host even with alternate paths, ports or query keys (0.402308ms)
+✔ verification chunks both pinned reads without crossing providers (11.938348ms)
+✔ verification rejects truncated account list (1.301959ms)
+✔ verification rejects stale context (1.069235ms)
+✔ verification rejects malformed base64 (0.861142ms)
+✔ verification rejects noncanonical u64 (0.800558ms)
+✔ verification rejects u64 overflow (0.747154ms)
+✔ malformed JSON, ids and batch omissions fail closed (2.30353ms)
+✔ program filters translate bytesB58 and preserve query context (1.254104ms)
+✔ blockhash returns safe heights and minContextSlot (0.701613ms)
+✔ legacy and Token-2022 balances include extensions and exact raw amounts (1.638022ms)
+✔ token reads reject a different owner and invalid Token-2022 account type (1.620736ms)
+✔ ATA derivation supports off-curve owners and separates token programs (4.490219ms)
+✔ lookup table read and verified decode validate owner and metadata (8.751611ms)
+✔ simulation flags, logs, units, post-state and compact error obey contracts (2.603898ms)
+✔ SOL and token simulation diffs use exact raw amounts and mint decimals (2.143529ms)
+✔ simulation account creation and closure produce zero-based SOL diffs (1.164915ms)
+✔ failed simulation produces no asserted balance diffs (0.810473ms)
+✔ missing or shortened successful simulation post-state is rejected (1.071319ms)
+✔ send and confirm polls history to desired commitment without rebroadcast (5.131657ms)
+✔ confirmation rejects transaction failure, expiry and timeout (11.98534ms)
+✔ a landed transaction may finalize after blockhash expiry (2.828669ms)
+✔ signature statuses chunk at 256 and preserve null positions (1.001832ms)
+✔ exact nearest-rank priority fee, zero fee, missing data and validation (1.364988ms)
+✔ endpoint and numeric option validation is local (0.308932ms)
+✔ preflight failures never retry or fail over a send (0.489744ms)
+✔ a send transport retry retains identical bytes and options (8.589587ms)
+✔ verification treats presence on only the second endpoint as a Stop (1.669502ms)
+✔ response u64 floats and exponent notation are rejected (1.230007ms)
+✔ unsafe slot numbers are rejected rather than rounded (0.531789ms)
+✔ token identity changes cannot be reported as a transfer diff (1.602037ms)
+✔ invalid confirmation options reject before a send can be submitted (0.290663ms)
+(node:3198694) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ test/support.ts (293.012717ms)
+ℹ tests 49
+ℹ suites 0
+ℹ pass 49
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 563.488618
+
+> @opensquadron/squads@0.1.0 test
+> node --test
+
+(node:3198904) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ H1 time lock: zero is a review, zero over a high value is a stop, a lock passes (9.020399ms)
+✔ H2 threshold: counts voters, not members (1.873911ms)
+✔ H3 controlled multisig: any config authority is a stop (0.721536ms)
+✔ H4 spending limits: outside members and any-recipient limits raise severity (1.384509ms)
+✔ H5 approved but unexecuted: stale approvals stop, lingering approvals review (1.583619ms)
+✔ H6 durable nonce: signature scan, member nonce accounts and inner messages (7.726453ms)
+✔ H6 helpers: inner message ops, nonce account decoding, wire transactions, signature scan (22.247195ms)
+✔ H7 rent collector: none is the lowest-severity flag (0.746092ms)
+✔ compareExact is exact (0.572863ms)
+✔ healthFindings returns H1 to H7 in order and every finding validates (0.705961ms)
+✔ recorded mainnet snapshots produce findings for all seven checks (1.666386ms)
+(node:3198909) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ accounts.json: multisig_rent_none (9.903765ms)
+✔ accounts.json: multisig_rent_some (1.755396ms)
+✔ accounts.json: proposal_draft (1.505887ms)
+✔ accounts.json: proposal_active (0.538669ms)
+✔ accounts.json: proposal_rejected (0.772564ms)
+✔ accounts.json: proposal_approved (0.824465ms)
+✔ accounts.json: proposal_executing (0.705538ms)
+✔ accounts.json: proposal_executed (0.283583ms)
+✔ accounts.json: proposal_cancelled (0.330866ms)
+✔ accounts.json: vault_transaction_transfer_no_lookup (0.726813ms)
+✔ accounts.json: vault_transaction_one_lookup_program_loaded (0.419984ms)
+✔ accounts.json: vault_transaction_two_lookups_mixed (0.422959ms)
+✔ accounts.json: vault_transaction_ephemeral_signer (0.279746ms)
+✔ accounts.json: vault_transaction_empty_message (0.184638ms)
+✔ accounts.json: config_AddMember_0 (0.437722ms)
+✔ accounts.json: config_RemoveMember_1 (0.347752ms)
+✔ accounts.json: config_ChangeThreshold_2 (0.23098ms)
+✔ accounts.json: config_SetTimeLock_3 (0.351487ms)
+✔ accounts.json: config_AddSpendingLimit_4 (0.537708ms)
+✔ accounts.json: config_RemoveSpendingLimit_5 (0.448128ms)
+✔ accounts.json: config_SetRentCollector_6 (0.336314ms)
+✔ accounts.json: config_SetRentCollector_7 (0.230559ms)
+✔ accounts.json: spending_limit_0 (0.446937ms)
+✔ accounts.json: spending_limit_1 (0.302992ms)
+✔ accounts.json: spending_limit_2 (3.132081ms)
+✔ accounts.json: spending_limit_3 (0.547403ms)
+✔ accounts.json: batch (0.37874ms)
+✔ accounts.json: vault_batch_transaction (0.396568ms)
+✔ accounts.json: transaction_buffer_partial (0.38536ms)
+✔ accounts.json: program_config (0.335553ms)
+✔ pda.json: program_config (2.362011ms)
+✔ pda.json: multisig (0.918271ms)
+✔ pda.json: vault_0 (0.951583ms)
+✔ pda.json: ephemeral_0 (2.782306ms)
+✔ pda.json: vault_1 (1.16137ms)
+✔ pda.json: ephemeral_1 (0.591593ms)
+✔ pda.json: vault_255 (2.262676ms)
+✔ pda.json: ephemeral_255 (1.190545ms)
+✔ pda.json: transaction_0 (1.698147ms)
+✔ pda.json: proposal_0 (1.024667ms)
+✔ pda.json: transaction_1 (1.703756ms)
+✔ pda.json: proposal_1 (2.28439ms)
+✔ pda.json: transaction_9007199254740993 (0.723869ms)
+✔ pda.json: proposal_9007199254740993 (0.821931ms)
+✔ pda.json: transaction_18446744073709551615 (0.625987ms)
+✔ pda.json: proposal_18446744073709551615 (1.409116ms)
+✔ pda.json: batch_transaction_1 (1.38637ms)
+✔ pda.json: batch_transaction_4294967295 (1.435457ms)
+✔ pda.json: buffer_255 (0.652077ms)
+✔ pda.json: spending_limit (0.74454ms)
+✔ pda.json: multisig_custom_program (0.764712ms)
+✔ decoders reject wrong owner, executable accounts, wrong discriminator and truncated data; accept padding (3.223595ms)
+✔ PDA boundaries reject noncanonical u64s, overflow and invalid u8/u32 indices (2.139654ms)
+✔ loadSquadron: rent none, period 0, exact u64s and independent spending-limit membership (24.120644ms)
+✔ loadSquadron: rent none, period 1, exact u64s and independent spending-limit membership (11.515527ms)
+✔ loadSquadron: rent none, period 2, exact u64s and independent spending-limit membership (6.108621ms)
+✔ loadSquadron: rent none, period 3, exact u64s and independent spending-limit membership (7.369366ms)
+✔ loadSquadron: rent some, period 0, exact u64s and independent spending-limit membership (7.624695ms)
+✔ loadSquadron: rent some, period 1, exact u64s and independent spending-limit membership (7.116982ms)
+✔ loadSquadron: rent some, period 2, exact u64s and independent spending-limit membership (16.1555ms)
+✔ loadSquadron: rent some, period 3, exact u64s and independent spending-limit membership (6.157056ms)
+✔ SOL spending limits use SOL and removed members retain their allowance (6.533513ms)
+✔ spending-limit discovery errors and invalid context fail without hiding allowances (2.661208ms)
+✔ status uses voters for reject cutoff, preserves chain status and applies stale boundary inclusively (5.532503ms)
+✔ deprecated transient status and out-of-range timestamps fail explicitly at the contract boundary (2.291371ms)
+✔ loadProposals program query: descending pages, closed holes, all transaction kinds and verified receipts (57.60367ms)
+✔ loadProposals index walk: descending pages, closed holes, all transaction kinds and verified receipts (43.363616ms)
+✔ large indexes remain exact in query ordering and fallback PDA walks (10.502089ms)
+✔ fallback does not stop at stale indexes and reports scan exhaustion (62.878752ms)
+✔ empty query and zero transaction index are empty pages (8.673748ms)
+✔ loadProposals stops on mismatch (1.670534ms)
+✔ loadProposals stops on sameEndpoints (1.792534ms)
+✔ loadProposals stops on missingReceipt (1.986366ms)
+✔ loadProposals stops on wrongHash (2.544876ms)
+✔ query data is discovery only; verified proposal data wins (6.007453ms)
+✔ new proposals created after the initial read are deferred to the next page refresh (6.265156ms)
+✔ verified governance changes control threshold, staleness and execution eligibility (9.574223ms)
+✔ verified pages stay within RPC limits across more than forty proposals (145.916484ms)
+✔ proposal closed after discovery is skipped and the page is filled from older proposals (14.064191ms)
+✔ malformed discovery data never triggers a fallback (2.151413ms)
+✔ missing or unrelated transactions fail rather than creating incomplete signing views (5.168186ms)
+✔ page bounds fail before making any RPC request (0.427617ms)
+✔ recorded mainnet replay: 11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s (1.998094ms)
+✔ recorded mainnet replay: 11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS (1.974697ms)
+✔ recorded mainnet replay: 12dEW8L9GqAXTkFKkz1wWRzFZCMmiPeYkX7Vg7FqFp2 (1.814508ms)
+(node:3198912) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ testkit lifecycle: inline create, approve, outer prelude, measured execute, exact balances (277.823824ms)
+✔ forced real index collision re-derives both PDAs and retries simulation (119.35817ms)
+✔ time lock refuses combined vote before simulation; later separate execute honors countdown (125.862359ms)
+✔ zero time lock combined approval executes atomically; reject cannot combine (92.383559ms)
+✔ reject and cancel-v2 votes persist real statuses (218.053456ms)
+✔ large instruction data uses a hashed, ordered buffer and closes it on finalization (150.800225ms)
+✔ lookup table is selected when inline does not fit, then used by real execute (105.043771ms)
+✔ ephemeral signer is required only through Squads CPI, never as an outer signer (86.682733ms)
+✔ signing reads stop on mismatch, reused endpoint, missing account, or wrong owner (341.978704ms)
+✔ non-collision simulation failures are returned without retries (60.637359ms)
+✔ collision with an ephemeral plan re-invokes its adapter using newly derived addresses (82.687967ms)
+✔ ephemeral collision without an adapter stops; repeated collisions stop after three attempts (86.175841ms)
+✔ a signing mismatch is never swallowed when a creator advances the index (59.544856ms)
+✔ invalid heap, nested compute budgets, oversized buffers and forbidden preludes are refused (89.218966ms)
+✔ extra rent payer is included among required outer signatures (64.047745ms)
+✔ packet measurement matches wire bytes across short-vector and signature boundaries (2.956747ms)
+✔ vote instruction data matches independent F-03 golden vectors (214.03335ms)
+ℹ tests 113
+ℹ suites 0
+ℹ pass 113
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2997.064947
+
+> @opensquadron/swap@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16.861812
+
+> @opensquadron/testkit@0.1.0 test
+> node --test
+
+(node:3199872) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ all seven artifacts match the pinned bytes and feature set (104.589632ms)
+✔ Percolator SBPF v3 core and matcher load with the recorded mainnet state (103.503179ms)
+✔ create, propose, approve and execute persist the real Squads lifecycle (89.925808ms)
+✔ Jupiter increase executes through Squads at invoke depth 4 and escrows exact USDC (91.461851ms)
+ℹ F07_PROOF {"instrument":"LiteSVM runtime invocation logs and post-execution account bytes","maxInvokeDepth":4,"jupiterInvokeDepth":2,"jupiterSubtreeDepth":4,"executeBytes":814,"unitsConsumed":"145390","vaultUsdc":"1000000","escrowUsdc":"10000000","positionOwnerMatchesVault":true,"positionSizeUsd":"0","stages":["create","propose","approve","execute"]}
+✔ execute respects the real Squads time lock and succeeds after advancing the local clock (70.581437ms)
+✔ a failed approval stops the lifecycle before execution (73.729784ms)
+✔ SVM accounts and token balances preserve u64 amounts above the safe numeric range (63.422981ms)
+✔ packet guard refuses an oversized transaction without executing it (69.260259ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1117.095165
+
+> @opensquadron/txcheck@0.1.0 test
+> node --test
+
+(node:3200142) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ six tampered transactions, six distinct refusals (34.136114ms)
+(node:3200144) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ an agent may create a vault transaction and its proposal, paying rent itself (21.674432ms)
+✔ an agent may write a buffer (3.82424ms)
+✔ a vote inside an agent transaction is refused as a vote, even when declared (10.01569ms)
+✔ a config proposal inside an agent transaction is refused as config (2.561462ms)
+✔ an execute inside an agent transaction is refused as an execute (3.217324ms)
+✔ any program other than Squads and ComputeBudget is refused, and so is a close (17.819593ms)
+✔ a proposal-only transaction with a purpose outside the agent's is refused (4.72246ms)
+✔ a vault message that calls Squads is refused (8.586502ms)
+✔ the full rule applies to the agent key: another payer or signer is refused (8.376386ms)
+✔ assertProposalOnly throws a typed error (2.150352ms)
+(node:3200145) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ test/support/build.ts (603.848663ms)
+(node:3200152) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ every discriminator is sha256('global:<name>')[0..8] (1.802209ms)
+✔ discriminators match the instruction vectors (2.019328ms)
+✔ PDA derivation matches the PDA vectors (15.382364ms)
+✔ every transaction vector decodes and re-encodes byte for byte (14.964704ms)
+✔ every compact vault message vector decodes to the expected fields (17.228312ms)
+✔ verifyPrepared accepts the transaction vectors for their signer (32.264597ms)
+(node:3200153) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ accepts create, proposal and approval in one v0 transaction (21.826658ms)
+✔ accepts a legacy approval, a rejection and a cancel through v2 (9.484523ms)
+✔ accepts approve and execute together, and an execute with a signer-free prelude (8.6288ms)
+✔ accepts an execute that loads its inner accounts from a lookup table (4.608323ms)
+✔ accepts a config proposal, a squadron creation with its create key, buffer steps and a close (21.509895ms)
+✔ refuses trailing bytes, non-canonical lengths, oversize and bad base64 (2.535581ms)
+✔ refuses a fee payer other than the connected key (2.68145ms)
+✔ refuses a second signer outside squadron creation, and undeclared signers (3.438309ms)
+✔ refuses a pre-signed slot for the connected key (1.723917ms)
+✔ refuses an extra instruction (1.613414ms)
+✔ refuses Squads instructions outside the purpose, repeated or out of order (8.328431ms)
+✔ refuses a transaction whose declared Squads list differs from its bytes (2.458953ms)
+✔ refuses compute budget mismatches and an excessive priority fee (4.100781ms)
+✔ refuses a prelude outside an execute, after it, or naming the signer (4.088612ms)
+✔ refuses lookup tables outside an execute (1.967017ms)
+✔ refuses a wrong PDA (4.1965ms)
+✔ refuses another multisig, another index, and another member (8.431713ms)
+✔ refuses an execute that hands the signer to the proposed instructions (1.377537ms)
+✔ refuses a vault message that needs a signature from outside the vault (3.483901ms)
+✔ refuses a squadron created with a config authority (1.611963ms)
+✔ refuses instruction data with bytes after its arguments (0.892501ms)
+✔ never throws, whatever the input (1.052811ms)
+ℹ tests 40
+ℹ suites 0
+ℹ pass 40
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 818.940723
+
+> @opensquadron/ui-tokens@0.1.0 test
+> node --test
+
+✔ the build writes exactly three outputs and they match tokens.json byte for byte (11.278318ms)
+✔ generation is byte-stable across runs (579.046736ms)
+✔ build --check exits 0 on the committed outputs (124.371914ms)
+✔ brand files and profile tables match tokens.json (304.455221ms)
+✔ every token leaf becomes one CSS variable, named as the web shell names it (3.731396ms)
+✔ CSS units follow the path rule (0.274858ms)
+✔ colour-scheme follows the page surface (2.83009ms)
+✔ Kotlin and Swift sources are balanced and carry no undefined values (6.406385ms)
+✔ every colour reaches Kotlin as ARGB and Swift as sRGB (0.967538ms)
+✔ every type role reaches both platforms (0.69949ms)
+✔ value forms are classified by shape and path (0.329224ms)
+✔ negative values keep their sign on both platforms (0.232803ms)
+✔ reserved words are escaped (0.119385ms)
+✔ every text role reaches 4.5:1 and every graphic role 3:1 where it is drawn (2.966244ms)
+✔ every colour token has a measured pairing or is a surface (0.910179ms)
+✔ the WCAG formula matches its reference points (1.048894ms)
+✔ every type role is complete and documented (0.76329ms)
+✔ the profile names every token group and every layout token (1.422708ms)
+✔ hold-to-confirm and touch targets meet the plan (0.264402ms)
+✔ fonts ship with their licences (0.85312ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1204.185512
+
+> @opensquadron/ui-web@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13.757271
+
+> @opensquadron/vectors@0.1.0 test
+> node --test
+
+(node:3200741) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ decode-core corpus reproduces byte for byte offline from official clients (41.902649ms)
+✔ decode-core manifest pins all six families, counts, sources and hashes (13.017337ms)
+✔ every expected action, instruction and metadata record validates against contracts (13.943963ms)
+✔ stated parameters replay exact bytes, account order and signer/writable metas (15.288839ms)
+✔ exact transfer boundary oracles distinguish units, decimals and unsafe integers (2.945381ms)
+✔ authority removal, multisig metas, takeover and token initialization are covered (5.196199ms)
+✔ ATA addresses support off-curve vault owners and both token programs (2.032668ms)
+✔ Memo preserves UTF-8, empty strings, deployment ids and signer order (1.423649ms)
+✔ compute prices retain the full u64 including above-safe-integer values (1.767935ms)
+✔ the legacy create-account boundary refuses rent it cannot encode losslessly (0.758051ms)
+(node:3200742) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Jupiter corpus regenerates byte for byte offline (53.168036ms)
+✔ manifest pins the published IDL, Anchor version, file hash and case count (4.044934ms)
+✔ Anchor bytes equal independently serialized request layouts for every parameter (3.300875ms)
+✔ Anchor instruction factory reproduces all sixteen ordered account metas and data (20.352592ms)
+✔ all nine custody/operation cases have contract-valid expectations stated from parameters (3.219448ms)
+(node:3200743) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ all committed files reproduce byte for byte without RPC (87.059639ms)
+✔ manifest pins SDK capabilities, counts and every vector hash (5.906196ms)
+✔ every PDA matches its explicit seeds, bump and off-curve result (11.691883ms)
+✔ account bytes decode to the supplied parameters, consuming the entire account (4.236483ms)
+✔ instruction builders reproduce data and ordered metas, including buffer and cancel v2 (6.003307ms)
+✔ SmallVec and stored Borsh agree, including programs loaded from two lookup tables (4.572827ms)
+✔ full unsigned transactions retain exact legacy/v0 bytes and signer slots (7.542115ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 583.02734
+
+> @opensquadron/venue-jupiter@0.1.0 test
+> node --test
+
+(node:3200895) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ IDL equations: position long collateral=1000000000 (3.505814ms)
+✔ IDL equations: position long collateral=1000000 (0.471374ms)
+✔ IDL equations: position short collateral=1000000000 (0.336245ms)
+✔ IDL equations: position short collateral=1000000 (0.24376ms)
+✔ IDL equations: borrow linear (0.43654ms)
+✔ IDL equations: borrow jump-low (0.14133ms)
+✔ IDL equations: borrow jump-high (0.10931ms)
+✔ IDL equations: borrow debt (0.123963ms)
+✔ IDL equations: borrow zero-owned (0.131444ms)
+✔ base + linear impact fee rounds up at the micro-dollar boundary (1.146487ms)
+✔ fractional f32 impact powers use integer amounts and conservative rounding (0.878709ms)
+✔ rolling impact expires buckets across a minute boundary and caps additive fees (0.273295ms)
+✔ protocol amount conversions preserve values above Number.MAX_SAFE_INTEGER (0.42355ms)
+✔ zero positions and time at/before interest update accrue nothing (0.116431ms)
+✔ signed PnL truncates dust toward zero on either side, including above 2^53 (0.206572ms)
+✔ liquidation preserves individual floors, equality and zero clamping (0.31488ms)
+(node:3200896) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ pinned recording hashes match (1.629029ms)
+✔ decodes all six current custodies and the three 2024 vault-owned Position accounts (11.309417ms)
+✔ current decoder values agree with an independent on-chain IDL walker (7.525359ms)
+✔ reader returns contract-valid markets, negative borrow carry, and a short quote (27.932977ms)
+✔ historical zero positions are filtered without using unbounded program-account scans (7.321863ms)
+✔ every market exposes unknown minima and distinct long, USDC short and USDT short terms (5.481223ms)
+✔ side capacity uses configured long caps and remaining short caps, with collateral-specific permissions (3.632281ms)
+✔ projects an open vault-owned short in the contract shape (9.96384ms)
+✔ stale and future oracle readings disable markets and reject quotes (10.353787ms)
+✔ refuses exceeded caps, excess leverage, invalid amounts, and a zero price band (8.554453ms)
+✔ fails closed on missing custody, substituted account, invalid owner, corrupt discriminator, and truncation (1.801508ms)
+✔ validates Position PDA, owner, bump, pool and side before projecting (1.755466ms)
+✔ aggregate oracle mint mismatch is a hard read failure (2.206259ms)
+(node:3200897) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/write/test-support.ts (470.054571ms)
+(node:3200903) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ open bytes and account flags equal the independent pinned Anchor IDL; decode round trips (83.930854ms)
+✔ full and partial closes match Anchor bytes and expose only values frozen in the instruction (53.309188ms)
+✔ native long collateral conversion stays exact and closes use the opposite price bound (34.420657ms)
+✔ decoder fails closed on malformed data, alternate accounts, hidden fields, and invalid flags (326.445403ms)
+✔ builders reject lossy precision, invalid bounds, and endpoint mismatches without a fallback read (12.451458ms)
+✔ production open runs through Squads; unfilled close returns real 6015 and preserves escrow (383.026019ms)
+✔ settlement tracks waiting, expiry, filled open, full/partial closes and refunded requests (68.626981ms)
+✔ settlement never treats absence, malformed accounts, stale reads, or failed execution as a fill (59.571339ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1809.162292
+
+> @opensquadron/venue-percolator@0.1.0 test
+> node --test
+
+(node:3201530) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ reads both recorded mainnet markets, source metadata, AMM and LP (62.002336ms)
+✔ discovery filters by owner and DEX, returns LP positions and excludes unrelated owner (23.066731ms)
+✔ below ADL_ONE, short close is false when the AMM is short; reducing closes stay available (15.932402ms)
+✔ ADL on either side and the inclusive 150-slot cooldown block increasing closes (7.808562ms)
+✔ a new long LP leg enables the inventory-reducing close of a short during ADL (4.706647ms)
+✔ CLI parity BTC false recorded (3.082925ms)
+✔ CLI parity BTC false healthy (3.911707ms)
+✔ CLI parity BTC false paused (3.758809ms)
+✔ CLI parity BTC false wide-confidence (1.479755ms)
+✔ CLI parity BTC false partial-fill (1.121767ms)
+✔ CLI parity BTC false unrefreshed (7.458625ms)
+✔ CLI parity BTC true recorded (0.784302ms)
+✔ CLI parity BTC true healthy (0.884269ms)
+✔ CLI parity BTC true paused (0.649682ms)
+✔ CLI parity BTC true wide-confidence (0.646638ms)
+✔ CLI parity BTC true partial-fill (0.639446ms)
+✔ CLI parity BTC true unrefreshed (0.538198ms)
+✔ CLI parity ETH false recorded (2.840667ms)
+✔ CLI parity ETH false healthy (3.328698ms)
+✔ CLI parity ETH false paused (0.654981ms)
+✔ CLI parity ETH false wide-confidence (0.581878ms)
+✔ CLI parity ETH false partial-fill (0.55129ms)
+✔ CLI parity ETH false unrefreshed (1.259782ms)
+✔ CLI parity ETH true recorded (1.0582ms)
+✔ CLI parity ETH true healthy (0.651926ms)
+✔ CLI parity ETH true paused (0.924861ms)
+✔ CLI parity ETH true wide-confidence (0.485626ms)
+✔ CLI parity ETH true partial-fill (0.715756ms)
+✔ CLI parity ETH true unrefreshed (1.082487ms)
+✔ contract quote matches the pinned CLI price, fill size and protocol fee; it warns about no close (7.310956ms)
+✔ quote refuses an increasing fill during ADL, stale feeds, excess precision and insufficient margin (6.727435ms)
+✔ readings mark stale data and status stays read-only (1.652925ms)
+✔ rejects invalid owner (1.320128ms)
+✔ rejects invalid magic (0.560364ms)
+✔ rejects invalid size (0.351196ms)
+✔ rejects invalid dex (0.920904ms)
+✔ rejects invalid feed-owner (1.806536ms)
+✔ rejects invalid feed-id (1.088236ms)
+✔ rejects invalid lp-binding (0.584061ms)
+✔ rejects invalid slot (0.25629ms)
+✔ liquidation bisection finds the atom boundary for long (0.558139ms)
+✔ liquidation bisection finds the atom boundary for short (0.281529ms)
+✔ ADL quantity, gain floor, loss ceil and margin floor follow protocol arithmetic (0.152668ms)
+✔ liquidation returns current mark when already unsafe, 0 when there is no crossing (0.144755ms)
+✔ sibling locked margin is isolated and missing sibling state fails closed (0.252263ms)
+✔ discovery accepts off-curve owners and multiple portfolios and rejects unfiltered RPC rows (10.825153ms)
+✔ a snapshot older than portfolio discovery is refused even if an RPC ignores minContextSlot (1.557608ms)
+(node:3201532) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ status reports the snapshot close refusal and only enables a healthy pinned deployment (133.921569ms)
+✔ two stale feed reads disable trading; a refreshed second read recovers (49.218252ms)
+✔ missing deployment and RPC failures fail closed; bilateral proof has no implied live gate (41.001965ms)
+(node:3201539) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/write/test-support.ts (1163.105253ms)
+(node:3201541) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ VEN-04 acceptance: snapshot open, close 600, local ADL control close, settled exit and collateral cap (237.258678ms)
+ℹ VEN04_PROOF {"instrument":"LiteSVM mainnet program bytes, invocation logs and account readback","open":true,"closeSnapshotCode":600,"closePatched":true,"exit":true,"ownerMatchesVault":true,"portfolioClosed":true,"vaultUsdc":"4980873","capitalWithdrawn":"2980873","openDepth":3,"executeBytes":[822,657,583]}
+✔ all signing reads stop on endpoint mismatch, and malformed ephemeral identities stop before build (46.244286ms)
+✔ exact amounts preserve u64 boundaries and refuse precision loss (0.453266ms)
+✔ decode never throws, rejects damaged account metas and preserves NETTED semantics as unknown (43.839177ms)
+✔ frozen bilateral control: signed 100-atom close from the measured driver (76.926647ms)
+ℹ VEN04_BILATERAL {"instrument":"LiteSVM Squads execute and portfolio readback","independentCounterpartySigner":true,"open":true,"close":true,"vaultPortfolioClosed":true,"matcherInvoked":false,"executeBytes":[819,662],"cpUsdc":"0"}
+✔ bilateral proof opens, closes and exits through Squads with an independent counterparty signer (96.627934ms)
+ℹ VEN04_BILATERAL {"instrument":"LiteSVM Squads execute and portfolio readback","independentCounterpartySigner":true,"open":true,"close":true,"vaultPortfolioClosed":true,"matcherInvoked":false,"executeBytes":[819,662],"cpUsdc":"0"}
+✔ later open deposits and trades without another signer; the prelude refreshes other open legs (50.743008ms)
+✔ exit refuses unsettled flat state and closes zero capital without a withdrawal (80.922796ms)
+ℹ tests 59
+ℹ suites 0
+ℹ pass 59
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1936.949166
+
+> @opensquadron/venue-phoenix@0.1.0 test
+> node --test
+
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14.587236
+
+> @opensquadron/venues@0.1.0 test
+> node --test
+
+✔ PerpsVenue conformance: jupiter fake (keeper) (41.257063ms)
+✔ PerpsVenue conformance: percolator fake (sync) (2.175439ms)
+✔ PerpsVenue conformance: phoenix fake (sync) (1.26478ms)
+✔ PerpsVenue conformance: keeper settlement pending (1.946643ms)
+✔ PerpsVenue conformance: keeper settlement refundPending (1.178186ms)
+✔ PerpsVenue conformance: keeper settlement refunded (1.788868ms)
+✔ PerpsVenue conformance: keeper settlement failed (1.226181ms)
+✔ conformance rejects a builder claim that differs from the decoded instruction (3.217605ms)
+✔ conformance rejects floating point amounts at the adapter boundary (1.452493ms)
+✔ conformance rejects a decoder that throws on malformed input (0.855104ms)
+✔ conformance rejects positions owned by another vault (0.733874ms)
+✔ conformance rejects keeper prelude instructions (0.676916ms)
+✔ test/conformance.ts (268.796212ms)
+✔ test/fake.ts (93.482692ms)
+✔ registry lists all ids in contract order and only registers supplied adapters (5.609783ms)
+✔ duplicate and unknown venue ids are rejected (1.303713ms)
+✔ failing gate file reports tradable false and the recorded reason (12.206625ms)
+✔ jupiter: only its live gate file is read and a pass permits a healthy adapter (0.663725ms)
+✔ percolator: only its live gate file is read and a pass permits a healthy adapter (0.272405ms)
+✔ phoenix: only its live gate file is read and a pass permits a healthy adapter (0.28278ms)
+✔ gate evidence fails closed: missing (0.24414ms)
+✔ gate evidence fails closed: broken JSON (0.319839ms)
+✔ gate evidence fails closed: null (0.162503ms)
+✔ gate evidence fails closed: array (0.285486ms)
+✔ gate evidence fails closed: wrong gate (0.156535ms)
+✔ gate evidence fails closed: simulation gate (0.257942ms)
+✔ gate evidence fails closed: status absent (3.76601ms)
+✔ gate evidence fails closed: status boolean (0.170716ms)
+✔ gate evidence fails closed: status unknown (0.156765ms)
+✔ gate evidence fails closed: skip (0.118654ms)
+✔ gate evidence fails closed: failure without detail (0.315463ms)
+✔ gate evidence fails closed: bad reason (0.574245ms)
+✔ gate evidence fails closed: empty reason (0.237461ms)
+✔ gate evidence fails closed: mislabeled simulation (0.10292ms)
+✔ unreadable evidence fails closed without disclosing the reader error (0.583529ms)
+✔ changing, deleting and corrupting a real gate file revoke a previous pass (26.675315ms)
+✔ passing gate does not override closed close path (0.735817ms)
+✔ passing gate does not override unhealthy pins (0.215366ms)
+✔ passing gate does not override adapter read-only (0.164656ms)
+✔ passing gate does not override onboarding false (0.117773ms)
+✔ passing gate does not override onboarding missing (0.130543ms)
+✔ passing registry wrappers preserve required and optional PerpsVenue methods and receivers (17.049693ms)
+✔ gate failure leaves market, position and quote reads available (0.354723ms)
+✔ adapter status errors propagate instead of manufacturing a healthy status (0.431372ms)
+ℹ tests 44
+ℹ suites 0
+ℹ pass 44
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 425.659208
+
+> @opensquadron/web@0.1.0 test
+> node --test
+
+✔ a feature folder with a route.tsx becomes a route and a navigation entry (3.257868ms)
+✔ extra routes from one folder are routable but never in navigation (0.655782ms)
+✔ a module that breaks the convention is reported and the rest still load (0.765944ms)
+✔ routes that differ only in parameter names collide (0.257512ms)
+✔ static segments win over parameters (0.409609ms)
+✔ paths are checked (0.224519ms)
+✔ fillPath needs every parameter (0.292356ms)
+✔ panels register by folder and render in the given order (3.168969ms)
+✔ the hosted default pair is the public endpoint and the server proxy (2.484192ms)
+✔ a user-set RPC replaces the public endpoint and becomes the read endpoint (0.604432ms)
+✔ with no server the pair needs a second endpoint (0.292857ms)
+✔ both endpoints on one host are refused (0.519611ms)
+✔ endpoints must be https, or http on this machine, with no credentials (0.418372ms)
+✔ stored settings round-trip; bad fields fall back to defaults (2.506547ms)
+✔ explorer links follow the network (0.676164ms)
+✔ addresses (0.553863ms)
+✔ every token leaf becomes exactly one variable (8.004155ms)
+✔ colours, spacing, radius and type feed Tailwind namespaces (0.767836ms)
+✔ cache identity covers provider, hook and every contract parameter (38.132703ms)
+✔ hooks require an explicitly selected data provider (3.590967ms)
+✔ the production API entry bundles without fixtures or server modules (48.278086ms)
+✔ all contract hooks mount in React: loading, success, selection, errors, source changes and cancellation (1071.420904ms)
+✔ useSquadrons returns its contract schema offline (28.471026ms)
+✔ useSquadron returns its contract schema offline (3.991711ms)
+✔ useOverview returns its contract schema offline (5.19099ms)
+✔ useBalances returns its contract schema offline (1.817654ms)
+✔ useProposals returns its contract schema offline (3.247111ms)
+✔ useProposal returns its contract schema offline (2.976099ms)
+✔ useSettlement returns its contract schema offline (1.536134ms)
+✔ usePositions returns its contract schema offline (2.799174ms)
+✔ useRisk returns its contract schema offline (5.158671ms)
+✔ useHealth returns its contract schema offline (1.284751ms)
+✔ useIntel returns its contract schema offline (1.091041ms)
+✔ useVenueMarkets returns its contract schema offline (1.716766ms)
+✔ useVenueStatus returns its contract schema offline (2.106193ms)
+✔ usePrices returns its contract schema offline (5.656225ms)
+✔ usePriceHistory returns its contract schema offline (2.200851ms)
+✔ usePools returns its contract schema offline (1.556366ms)
+✔ useGlobalMarket returns its contract schema offline (1.48181ms)
+✔ useCallLog returns its contract schema offline (1.078622ms)
+✔ the four contract fixtures retain their values, simulation scopes, flags and permissions (2.687448ms)
+✔ parameters select vault, venue, mint, range and recorded spend without numeric money (2.121297ms)
+✔ unknown squadron, proposal and vault fail; absent optional data stays absent (1.554794ms)
+✔ injected settlement scenarios, large integer indexes and mismatches survive verbatim (1.902516ms)
+✔ reads and provider instances do not share mutable fixture objects (1.647147ms)
+✔ cancelled reads reject before returning fixture data (0.944913ms)
+ℹ tests 46
+ℹ suites 0
+ℹ pass 46
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1916.830419
+
+> @opensquadron/server@0.1.0 test
+> node --test
+
+(node:3202939) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3202939) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+✔ configuration validates required settings without exposing values (21.918261ms)
+✔ base58 round-trips leading zeroes and 64-byte signatures (1.496381ms)
+✔ GET /v1/health is public and conforms to the frozen schema (75.000474ms)
+✔ configured web origin can read and preflight bearer requests (15.50699ms)
+✔ folder discovery serves an added default router without editing core (16.908443ms)
+✔ folder discovery serves an added named router without editing core (9.430148ms)
+✔ folder discovery serves an added factory router without editing core (9.289819ms)
+✔ invalid discovered modules fail startup and release the database (21.617934ms)
+✔ JSON errors, oversized bodies, unknown routes and thrown errors use ApiError (31.846064ms)
+✔ POST /v1/session exchanges an Ed25519 SIWS proof and rejects replay (20.129154ms)
+✔ SIWS refuses wrong domain (1.517806ms)
+✔ SIWS refuses wrong URI (1.380692ms)
+✔ SIWS refuses URI user info (1.098031ms)
+✔ SIWS refuses wrong chain (0.889907ms)
+✔ SIWS refuses short nonce (1.098043ms)
+✔ SIWS refuses expired issuance (1.044737ms)
+✔ SIWS refuses future issuance (0.870927ms)
+✔ SIWS refuses invalid issuance (0.765782ms)
+✔ SIWS refuses expired proof (0.866ms)
+✔ SIWS refuses future not-before (0.837475ms)
+✔ SIWS refuses duplicate nonce (0.610322ms)
+✔ SIWS refuses trailing newline (0.729177ms)
+✔ SIWS refuses CRLF (0.638505ms)
+✔ SIWS refuses missing version (0.573275ms)
+✔ SIWS refuses mismatched wallet (0.639176ms)
+✔ SIWS refuses altered bytes and signatures without consuming a nonce (3.30346ms)
+✔ SIWS accepts the standard format without a statement, optional fields and chain prefix (1.921785ms)
+✔ opaque sessions expire and authentication rejects malformed or unknown tokens (2.345906ms)
+✔ SQLite persists sessions and replay protection across reopen and prunes expired records (34.483325ms)
+✔ rate limiting rejects forwarded-IP bypass and resets at the window boundary (18.878154ms)
+✔ session exchange has a stricter limit while public reads remain available (19.577212ms)
+✔ membership decoding matches every member of both independent SDK rent-layout vectors (5.368847ms)
+✔ membership refuses forged owners, discriminators, PDAs, bumps, options and truncated lists (2.282117ms)
+✔ RPC membership uses confirmed reads, reports health, and fails closed on provider errors (10.530974ms)
+✔ privileged routes require a session and current membership for the selected squadron on every call (27.126528ms)
+(node:3202940) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3202940) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+✔ all push types use contract payloads and shared wording; external events have stable separate identities (8.442349ms)
+✔ signed webhook carries exact contract JSON and authenticates timestamp, identity and bytes (4.607441ms)
+✔ HTTP success alone does not acknowledge a provider error; failures and redirects remain pending (7.955208ms)
+✔ device filters, deletion and unsubscribe cancel queued retries; dedupe is per destination (11.076794ms)
+✔ delivery claims expire after a crash and failures do not block a different channel (5.527254ms)
+✔ device routes enforce session, current membership and registration ownership through core router discovery (129.302388ms)
+✔ removing a registration returns the contract status and leaves no delivery target (24.459142ms)
+(node:3202941) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3202941) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+✔ prices?mints=SOL returns a Reading with source, observation time and endpoint (71.056347ms)
+✔ without a key, prices come from the keyless readers and carry their endpoint (12.918134ms)
+✔ a failed or stale keyed answer falls back to a fresh keyless one (22.203335ms)
+✔ mints no provider prices are left out (7.194874ms)
+✔ when every provider fails the answer is an ApiError without provider text (8.183965ms)
+✔ bad price requests are rejected before any provider is called (15.039821ms)
+✔ pools and history return contract shapes and are reused within the cache window (17.288325ms)
+✔ pools and history reject bad input and say plainly when no key is configured (26.002037ms)
+✔ the router factory reads the plan from the environment and fails closed on a bad one (1.197617ms)
+✔ core discovers the folder and serves it under /v1 with no core edit (37.229677ms)
+(node:3202948) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3202948) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+✔ getSlot passes through to the first provider (87.896524ms)
+✔ requestAirdrop and other methods outside the list are refused without reaching a provider (28.871158ms)
+✔ with the first provider down the second answers (11.486993ms)
+✔ a failing provider is skipped for a cooldown, then tried again (14.968118ms)
+✔ fails over on 429, 401, bad JSON and a node-behind error, but not on an ordinary RPC error (36.344146ms)
+✔ every provider down gives a 502 that carries no key (8.189334ms)
+✔ a batch keeps order and ids, refuses disallowed items and forwards the rest as one call (20.084724ms)
+✔ bad bodies are rejected (23.967817ms)
+✔ the rate limit answers 429 with Retry-After, and sends have their own tighter limit (33.358862ms)
+✔ provider order comes from the environment and the public endpoint is last (3.602715ms)
+✔ core discovers the router by folder and serves /v1/rpc (39.739198ms)
+(node:3202954) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/watcher/test-rpc.ts (363.02781ms)
+(node:3202960) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3202960) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+✔ SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contract payload; repeat poll sends nothing (255.287918ms)
+✔ failed destination retries after restart without resending the successful destination (40.316145ms)
+✔ overlapping polls and independent dispatchers claim each destination once (2.848239ms)
+✔ failed squadron is isolated and terminal history is quiet (2.426492ms)
+✔ proposal pagination includes an older active proposal beyond the first fifty indexes (498.103348ms)
+✔ unlocks respect config staleness and exact indexes; stale approved vaults still unlock (3.519105ms)
+✔ bad pages roll back the whole observation and do not suppress a later healthy read (2.535002ms)
+✔ polling schedule drains an active poll before close and creates no later poll (1.502872ms)
+✔ runtime composes configured senders, publishes external events once and drains before database close (102.739438ms)
+ℹ tests 73
+ℹ suites 0
+ℹ pass 73
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1734.793628

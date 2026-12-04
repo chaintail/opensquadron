@@ -1,6 +1,7 @@
-/** Protocol integer arithmetic, in wire USD6 / token units, before conversion to Exact strings.
+/** Protocol equations in wire USD6 / token units, using shared exact helpers for position math.
  * Independently implemented from the equations cited in README.md. Every division names its rounding.
  */
+import { abs as absolute, add, compare, divide, multiply, subtract, sum } from '@opensquadron/risk';
 import type { Custody, Position } from './accounts.ts';
 export const USD = 1_000_000n, BPS = 10_000n, RATE = 1_000_000_000n;
 export const max = (a: bigint, b: bigint) => a > b ? a : b;
@@ -25,7 +26,9 @@ export function usd6(value: string): bigint {
 export function pnl(p: Position, markUsd6: bigint) {
   if (p.sizeUsd === 0n) return 0n;
   if (p.price === 0n || markUsd6 <= 0n) throw new Error('Invalid position price');
-  return p.sizeUsd * (p.side === 'long' ? markUsd6 - p.price : p.price - markUsd6) / p.price;
+  const change = p.side === 'long' ? subtract(markUsd6.toString(), p.price.toString())
+    : subtract(p.price.toString(), markUsd6.toString());
+  return BigInt(divide(multiply(p.sizeUsd.toString(), change), p.price.toString(), { places: 0, rounding: 'towardZero' }));
 }
 export function hourlyBorrow(c: Custody, borrowCurve = false): bigint {
   const debt = ceilDiv(max(0n, c.debt - c.borrowLendInterestsAccured), RATE);
@@ -104,12 +107,19 @@ export function fees(c: Custody, size: bigint, increase: boolean, nowSec: bigint
 export function liquidationPrice(p: Pick<Position, 'sizeUsd' | 'side' | 'price' | 'collateralUsd' | 'cumulativeInterestSnapshot'>, c: Custody, collateral: Custody) {
   if (p.sizeUsd === 0n) return 0n;
   if (c.pricing.maxLeverage === 0n) throw new Error('Invalid leverage');
-  const linear = c.pricing.tradeImpactFeeScalar > 0n ? ceilDiv(p.sizeUsd * BPS, c.pricing.tradeImpactFeeScalar) : 0n;
-  const delta = collateral.fundingRateState.cumulativeInterestRate - p.cumulativeInterestSnapshot;
-  if (delta < 0n) throw new Error('Interest snapshot is newer than custody');
-  const required = p.sizeUsd * BPS / c.pricing.maxLeverage
-    + p.sizeUsd * (c.decreasePositionBps + linear) / BPS + delta * p.sizeUsd / RATE;
-  const diff = abs(required - p.collateralUsd) * p.price / p.sizeUsd;
-  const add = p.side === 'long' ? required > p.collateralUsd : required <= p.collateralUsd;
-  return max(0n, add ? p.price + diff : p.price - diff);
+  const size = p.sizeUsd.toString(), price = p.price.toString(), margin = p.collateralUsd.toString();
+  const floor = { places: 0, rounding: 'floor' } as const;
+  const linear = c.pricing.tradeImpactFeeScalar > 0n
+    ? divide(multiply(size, BPS.toString()), c.pricing.tradeImpactFeeScalar.toString(), { places: 0, rounding: 'ceil' }) : '0';
+  const delta = subtract(collateral.fundingRateState.cumulativeInterestRate.toString(), p.cumulativeInterestSnapshot.toString());
+  if (compare(delta, '0') < 0) throw new Error('Interest snapshot is newer than custody');
+  const required = sum([
+    divide(multiply(size, BPS.toString()), c.pricing.maxLeverage.toString(), floor),
+    divide(multiply(size, add(c.decreasePositionBps.toString(), linear)), BPS.toString(), floor),
+    divide(multiply(delta, size), RATE.toString(), floor),
+  ]);
+  const diff = divide(multiply(absolute(subtract(required, margin)), price), size, floor);
+  const increase = p.side === 'long' ? compare(required, margin) > 0 : compare(required, margin) <= 0;
+  const result = increase ? add(price, diff) : subtract(price, diff);
+  return compare(result, '0') > 0 ? BigInt(result) : 0n;
 }

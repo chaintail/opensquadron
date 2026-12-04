@@ -1,0 +1,240 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "verifier-tests",
+      "command": [
+        "/home/claude/.local/share/fnm/node-versions/v24.13.1/installation/bin/node",
+        "--test",
+        "scripts/verify/files.test.mjs",
+        "scripts/verify/live.test.mjs",
+        "scripts/verify/cli.test.mjs",
+        "scripts/verify/runner.test.mjs"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 2320,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/verifier-tests.log",
+      "sha256": "f66c15e15c95b2aaf68cf76387da7d62166125b861161c93a52c501d05e232cc",
+      "rawLogSha256": "f66c15e15c95b2aaf68cf76387da7d62166125b861161c93a52c501d05e232cc",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/verifier-tests.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "workspace-tests",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 23499,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/workspace-tests.log",
+      "sha256": "d459a5da45ce28894e3de56ad61909a0d78bf1ce992d3d88549a4248d954e359",
+      "rawLogSha256": "d459a5da45ce28894e3de56ad61909a0d78bf1ce992d3d88549a4248d954e359",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/workspace-tests.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 12756,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/typecheck.log",
+      "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a",
+      "rawLogSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/typecheck.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "check-boundaries",
+      "command": [
+        "/home/claude/code/opensquadron-wt/VEN-01b/scripts/guards/check-boundaries"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 232,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/check-boundaries.log",
+      "sha256": "a76162cc6ed539cb1af56c5aa2e659bd1569defc690a63dfc9da68fc5ec542db",
+      "rawLogSha256": "a76162cc6ed539cb1af56c5aa2e659bd1569defc690a63dfc9da68fc5ec542db",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/check-boundaries.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "check-frozen",
+      "command": [
+        "/home/claude/code/opensquadron-wt/VEN-01b/scripts/guards/check-frozen"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 105,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/check-frozen.log",
+      "sha256": "b6b160c7f1e45d1d0c2d28c19214bbad24921ad4e4052b9c105da03b8f0d3d18",
+      "rawLogSha256": "b6b160c7f1e45d1d0c2d28c19214bbad24921ad4e4052b9c105da03b8f0d3d18",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/check-frozen.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "check-ownership",
+      "command": [
+        "/home/claude/code/opensquadron-wt/VEN-01b/scripts/guards/check-ownership",
+        "--whole-tree"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 1013,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/check-ownership.log",
+      "sha256": "6b955e3f8137700a92f5a92d1a07654b71225f5573134c80b7c0fa13d97328ca",
+      "rawLogSha256": "6b955e3f8137700a92f5a92d1a07654b71225f5573134c80b7c0fa13d97328ca",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/check-ownership.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "secret-scan",
+      "command": [
+        "/home/claude/code/opensquadron-wt/VEN-01b/scripts/guards/secret-scan"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 112,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/secret-scan.log",
+      "sha256": "76207e454aa47846b5341bce2aee1371a7d10b73ba3f3ed1d51007c9cebae911",
+      "rawLogSha256": "76207e454aa47846b5341bce2aee1371a7d10b73ba3f3ed1d51007c9cebae911",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/secret-scan.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "text-gate",
+      "command": [
+        "/home/claude/code/opensquadron-wt/VEN-01b/scripts/guards/text-gate"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 260,
+      "log": "packages/venue-jupiter/src/read/proof/verify-logs/text-gate.log",
+      "sha256": "9c58034703867c0372a99dcf3d304dbe5887a382ed4eecff94320de3bc58ad7f",
+      "rawLogSha256": "9c58034703867c0372a99dcf3d304dbe5887a382ed4eecff94320de3bc58ad7f",
+      "originalLog": "/tmp/VEN-01b-receipts/offline-detail.json.logs/text-gate.log",
+      "logNormalization": "Remove surplus terminal blank lines only"
+    },
+    {
+      "name": "vectors",
+      "status": "PASS",
+      "durationMs": 15,
+      "detail": {
+        "manifests": 3,
+        "cases": 222,
+        "files": [
+          {
+            "file": "decode-core/ata.json",
+            "sha256": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6"
+          },
+          {
+            "file": "decode-core/compute-budget.json",
+            "sha256": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9"
+          },
+          {
+            "file": "decode-core/manifest.json",
+            "sha256": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5"
+          },
+          {
+            "file": "decode-core/memo.json",
+            "sha256": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b"
+          },
+          {
+            "file": "decode-core/system.json",
+            "sha256": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc"
+          },
+          {
+            "file": "decode-core/token-2022.json",
+            "sha256": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa"
+          },
+          {
+            "file": "decode-core/token.json",
+            "sha256": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25"
+          },
+          {
+            "file": "decode-jupiter/ix.json",
+            "sha256": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8"
+          },
+          {
+            "file": "decode-jupiter/manifest.json",
+            "sha256": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e"
+          },
+          {
+            "file": "squads/accounts.json",
+            "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c"
+          },
+          {
+            "file": "squads/ix.json",
+            "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d"
+          },
+          {
+            "file": "squads/manifest.json",
+            "sha256": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+          },
+          {
+            "file": "squads/message.json",
+            "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7"
+          },
+          {
+            "file": "squads/pda.json",
+            "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5"
+          },
+          {
+            "file": "squads/tx.json",
+            "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 11,
+      "detail": {
+        "files": [
+          {
+            "file": "gates/j0.json",
+            "sha256": "cc99f6e0d746ed7b62b68e0ba9ef0f494d5dd03fc000ee313626c1cff979a7c0"
+          },
+          {
+            "file": "gates/p0.json",
+            "sha256": "7877fca0b34b81a11bb74a9b70a9b806eaec5dc3b8b3771afc29245db82f5c2e"
+          },
+          {
+            "file": "gates/s0.json",
+            "sha256": "c35661c576ce4976c59c6eea3aadc766e363ba05ce96861760b72b25cf6a7928"
+          },
+          {
+            "file": "rig-keys.json",
+            "sha256": "4c75ee00d00a4d1188382e07cefb6a1c3b69bc6f19ec2ae381c151000ccd12f3"
+          }
+        ],
+        "gates": 3,
+        "entries": []
+      }
+    }
+  ],
+  "skipped": [],
+  "signatures": [],
+  "mode": "offline",
+  "head": "293d35dda1046f7351796985932822ed8e3d7aa6",
+  "proofDirectory": "/home/claude/code/opensquadron-wt/VEN-01b/proof",
+  "durationMs": 40362,
+  "status": "PASS",
+  "originalReceiptSha256": "a7f4b9e49e61da288f382251771fb75582c782040d7ac31c92cd6d47cce8108f"
+}
