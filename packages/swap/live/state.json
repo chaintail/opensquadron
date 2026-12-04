@@ -1,0 +1,1150 @@
+{
+  "format": "opensquadron-swp01-v1",
+  "task": "SWP-01",
+  "network": "mainnet-beta",
+  "status": "PASS",
+  "endpoints": [
+    "https://solana-rpc.publicnode.com",
+    "https://api.mainnet-beta.solana.com"
+  ],
+  "jupiterHost": "lite-api.jup.ag",
+  "jupiterRequestsUsed": 2,
+  "gateSource": {
+    "path": "proof/gates/s1.json",
+    "sha256": "51a11a4d52cc97277fdbea8031d3209b83c7ee57ff06b3da686a825b1f14a9db"
+  },
+  "multisig": "87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt",
+  "vault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+  "vaultUsdcAta": "Dpe2QQEV44eQ8Z5j92Dxmz1Y4jR52Wsy6pi4uVo8HN3n",
+  "members": {
+    "voter1": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+    "voter2": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH",
+    "agent": "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa"
+  },
+  "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "proposerKeyNote": "On-chain rehearsal multisig 87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt holds demo-agent.json (GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa) as its Initiate-only proposer per proof/rig.json and proof/ven02.json (test-agent.json is R2's Initiate-only member).",
+  "caps": {
+    "rigMaxSolLamports": "30000000",
+    "rigMaxUsdcRaw": "0",
+    "swapUsdcRaw": "1000000",
+    "maxSlippageBps": 50,
+    "maxSimBelowQuoteBps": 100,
+    "maxValueLostUsdcRaw": "50000",
+    "maxPriorityFeeLamports": "20000"
+  },
+  "attributedRigOutflowLamports": "10005050",
+  "steps": {
+    "fund-agent": {
+      "signature": "5CtS4ZjPnqPAutGAccEyA6ZhVAfVoXGm5T8Qj83YmHgHtpcQtNFtDxF174yd5Ro2h56iwDrzvr4w71f1Jz6gksJP",
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "fund-agent",
+      "slot": 477555991,
+      "blockTime": 1796426415,
+      "feeLamports": "5050",
+      "unitsConsumed": 450,
+      "accountCount": 4,
+      "transactionBytes": 269,
+      "balancesBefore": {
+        "rigLamports": "291961860",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79973000",
+        "voter2Lamports": "39989000",
+        "agentLamports": "7150840",
+        "slots": [
+          477555986,
+          477555986,
+          477555986,
+          477555986,
+          477555986,
+          477555986,
+          477555986
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "281956810",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79973000",
+        "voter2Lamports": "39989000",
+        "agentLamports": "17150840",
+        "slots": [
+          477556192,
+          477556192,
+          477556192,
+          477556192,
+          477556192,
+          477556192,
+          477556192
+        ]
+      },
+      "attributedRigDebitLamports": "10005050",
+      "simulation": {
+        "path": "packages/swap/live/receipts/sim-fund-agent.json",
+        "sha256": "bdf86d42ec205f852888c833748d04cb024e754cf4b3a2f1d7bcc2ef8e333ee1"
+      },
+      "transaction": {
+        "path": "packages/swap/live/receipts/tx-fund-agent.json",
+        "sha256": "a0c6c6bcc4bc313e66a50aacbdf33e068ab0c0884745a7f57a58856b3b64f53b"
+      }
+    },
+    "swap-create": {
+      "signature": "5JHHxjdXL6qQb6J9qTyHu7Kcaaba7jLo2QfwfxkVM7q7n5SP8QpofiFnUupXM8eUxiPHx1E9oYixLKKGsFNUB9gt",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa",
+      "expectedError": null,
+      "step": "swap-create",
+      "slot": 477556345,
+      "blockTime": 1796426492,
+      "feeLamports": "6000",
+      "unitsConsumed": 64254,
+      "accountCount": 7,
+      "transactionBytes": 1093,
+      "balancesBefore": {
+        "rigLamports": "281956810",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79973000",
+        "voter2Lamports": "39989000",
+        "agentLamports": "17150840",
+        "slots": [
+          477556340,
+          477556340,
+          477556340,
+          477556340,
+          477556340,
+          477556340,
+          477556340
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "281956810",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79973000",
+        "voter2Lamports": "39989000",
+        "agentLamports": "9926160",
+        "slots": [
+          477556357,
+          477556357,
+          477556357,
+          477556357,
+          477556357,
+          477556357,
+          477556357
+        ]
+      },
+      "attributedRigDebitLamports": "0",
+      "verifyPrepared": {
+        "ok": true,
+        "action": "vault.create",
+        "purpose": "proposal.create",
+        "size": 1093,
+        "version": 0,
+        "feePayer": "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa",
+        "signers": [
+          "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_create",
+          "proposal_create"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "1000",
+          "unitLimit": 100000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "proposalOnly": {
+        "ok": true,
+        "action": "vault.create",
+        "purpose": "proposal.create",
+        "size": 1093,
+        "version": 0,
+        "feePayer": "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa",
+        "signers": [
+          "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_create",
+          "proposal_create"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "1000",
+          "unitLimit": 100000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "simulation": {
+        "path": "packages/swap/live/receipts/sim-swap-create.json",
+        "sha256": "c4bf1c53d3296d8b17a27be84c3ea8f1a8bd49478ab253ea8e364db93feefedb"
+      },
+      "transaction": {
+        "path": "packages/swap/live/receipts/tx-swap-create.json",
+        "sha256": "efd21f24d1280150b2795a578f4b5ed001df0a97c31b955ed8d7d67be6c419c8"
+      }
+    },
+    "swap-approve-1": {
+      "signature": "4NxH6yN74SpGSENqwqBXCjbtUH82K91kk3SRcLDdCzWJXhxjji1KvUPf5W31iByJQo6vxiYYS9zuKYEV668x5xPe",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+      "expectedError": null,
+      "step": "swap-approve-1",
+      "slot": 477556540,
+      "blockTime": 1796426534,
+      "feeLamports": "5500",
+      "unitsConsumed": 9197,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "balancesBefore": {
+        "rigLamports": "281956810",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79973000",
+        "voter2Lamports": "39989000",
+        "agentLamports": "9926160",
+        "slots": [
+          477556520,
+          477556520,
+          477556520,
+          477556520,
+          477556520,
+          477556520,
+          477556520
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "281956810",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79967500",
+        "voter2Lamports": "39989000",
+        "agentLamports": "9926160",
+        "slots": [
+          477556558,
+          477556558,
+          477556558,
+          477556558,
+          477556558,
+          477556558,
+          477556558
+        ]
+      },
+      "attributedRigDebitLamports": "0",
+      "verifyPrepared": {
+        "ok": true,
+        "action": "approve",
+        "purpose": "proposal.vote",
+        "size": 299,
+        "version": 0,
+        "feePayer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+        "signers": [
+          "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1"
+        ],
+        "squadsInstructions": [
+          "proposal_approve"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://solana-rpc.publicnode.com/",
+          "https://api.mainnet-beta.solana.com/"
+        ],
+        "slot": 477556525,
+        "minContextSlot": 477556525,
+        "proposalPda": "ERJGs4KdjHYzYYBgBqyoGDay5xf5tSZ53Xjmuq5362Up",
+        "transactionPda": "46NYdtdP76JX2EC94VYMiL1NzYLgrcbV4u8xVNhW8EcX",
+        "status": "active",
+        "approved": [],
+        "payloadHash": "018f53b27e8b71afc5a56a262093112d46eca0f47dba99895b9cec5539b2db6f",
+        "transactionAccountHash": "4d7acbd73aab01cfe3c7a8eb78ca98b0d3132f02946e6a0a8aa72983bd2fd667",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://solana-rpc.publicnode.com/",
+            "https://api.mainnet-beta.solana.com/"
+          ],
+          "slots": [
+            477556533,
+            477556535
+          ],
+          "clock": {
+            "slot": 477556533,
+            "epoch": 1105,
+            "unixTimestamp": 1796426533
+          }
+        },
+        "actions": [
+          {
+            "kind": "token.account.create",
+            "detail": "Associated token account for SOL owned by H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+          },
+          {
+            "kind": "swap",
+            "sell": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "buy": {
+              "mint": "So11111111111111111111111111111111111111112",
+              "symbol": "SOL",
+              "decimals": 9
+            },
+            "sellAmount": "1",
+            "minBuyAmount": "0.017470538",
+            "route": "Jupiter: USDC > SOL via Raydium CLMM"
+          },
+          {
+            "kind": "token.authority",
+            "op": "closeAccount",
+            "account": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+            "to": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+          }
+        ],
+        "flags": [
+          {
+            "code": "TOKEN_DELEGATE_OR_CLOSE",
+            "severity": "danger",
+            "enforcement": "advisory",
+            "evidence": {
+              "account": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "destination": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            }
+          }
+        ],
+        "wording": [
+          {
+            "key": "token.account.create",
+            "title": "Create a token account",
+            "lines": [
+              "Associated token account for SOL owned by H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            ]
+          },
+          {
+            "key": "swap",
+            "title": "Swap 1 USDC for SOL",
+            "lines": [
+              "Sell 1 USDC",
+              "Get at least 0.017470538 SOL",
+              "Route: Jupiter: USDC > SOL via Raydium CLMM"
+            ]
+          },
+          {
+            "key": "token.authority",
+            "title": "Close a token account",
+            "lines": [
+              "The account is closed and its balance is sent on.",
+              "Token account 2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "Balance goes to: H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            ]
+          }
+        ]
+      },
+      "simulation": {
+        "path": "packages/swap/live/receipts/sim-swap-approve-1.json",
+        "sha256": "2ef000408d7ef7682c9b14ca228fc55fdf50af0f1b48cf15c2847df7d8eff639"
+      },
+      "transaction": {
+        "path": "packages/swap/live/receipts/tx-swap-approve-1.json",
+        "sha256": "c4b8e260650f046e309bd7cfb1325db060fc323d0141e1e4918311c94374d822"
+      }
+    },
+    "swap-approve-2": {
+      "signature": "4sMaAr4EEJm1ipcwziaxGETi3pjtGDAE7TyUTFYxRqEESBrvk1YFVyiCKmV7a1EGNUmeo1WgrpPwwMLGYJecMHGr",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH",
+      "expectedError": null,
+      "step": "swap-approve-2",
+      "slot": 477556564,
+      "blockTime": 1796426539,
+      "feeLamports": "5500",
+      "unitsConsumed": 9957,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "balancesBefore": {
+        "rigLamports": "281956810",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79967500",
+        "voter2Lamports": "39989000",
+        "agentLamports": "9926160",
+        "slots": [
+          477556545,
+          477556545,
+          477556545,
+          477556545,
+          477556545,
+          477556545,
+          477556545
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "278399890",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79967500",
+        "voter2Lamports": "39983500",
+        "agentLamports": "9926160",
+        "slots": [
+          477556582,
+          477556582,
+          477556582,
+          477556582,
+          477556582,
+          477556582,
+          477556582
+        ]
+      },
+      "attributedRigDebitLamports": "0",
+      "verifyPrepared": {
+        "ok": true,
+        "action": "approve",
+        "purpose": "proposal.vote",
+        "size": 299,
+        "version": 0,
+        "feePayer": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH",
+        "signers": [
+          "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH"
+        ],
+        "squadsInstructions": [
+          "proposal_approve"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://solana-rpc.publicnode.com/",
+          "https://api.mainnet-beta.solana.com/"
+        ],
+        "slot": 477556558,
+        "minContextSlot": 477556558,
+        "proposalPda": "ERJGs4KdjHYzYYBgBqyoGDay5xf5tSZ53Xjmuq5362Up",
+        "transactionPda": "46NYdtdP76JX2EC94VYMiL1NzYLgrcbV4u8xVNhW8EcX",
+        "status": "active",
+        "approved": [
+          "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1"
+        ],
+        "payloadHash": "018f53b27e8b71afc5a56a262093112d46eca0f47dba99895b9cec5539b2db6f",
+        "transactionAccountHash": "4d7acbd73aab01cfe3c7a8eb78ca98b0d3132f02946e6a0a8aa72983bd2fd667",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://solana-rpc.publicnode.com/",
+            "https://api.mainnet-beta.solana.com/"
+          ],
+          "slots": [
+            477556559,
+            477556560
+          ],
+          "clock": {
+            "slot": 477556559,
+            "epoch": 1105,
+            "unixTimestamp": 1796426538
+          }
+        },
+        "actions": [
+          {
+            "kind": "token.account.create",
+            "detail": "Associated token account for SOL owned by H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+          },
+          {
+            "kind": "swap",
+            "sell": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "buy": {
+              "mint": "So11111111111111111111111111111111111111112",
+              "symbol": "SOL",
+              "decimals": 9
+            },
+            "sellAmount": "1",
+            "minBuyAmount": "0.017470538",
+            "route": "Jupiter: USDC > SOL via Raydium CLMM"
+          },
+          {
+            "kind": "token.authority",
+            "op": "closeAccount",
+            "account": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+            "to": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+          }
+        ],
+        "flags": [
+          {
+            "code": "TOKEN_DELEGATE_OR_CLOSE",
+            "severity": "danger",
+            "enforcement": "advisory",
+            "evidence": {
+              "account": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "destination": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            }
+          }
+        ],
+        "wording": [
+          {
+            "key": "token.account.create",
+            "title": "Create a token account",
+            "lines": [
+              "Associated token account for SOL owned by H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            ]
+          },
+          {
+            "key": "swap",
+            "title": "Swap 1 USDC for SOL",
+            "lines": [
+              "Sell 1 USDC",
+              "Get at least 0.017470538 SOL",
+              "Route: Jupiter: USDC > SOL via Raydium CLMM"
+            ]
+          },
+          {
+            "key": "token.authority",
+            "title": "Close a token account",
+            "lines": [
+              "The account is closed and its balance is sent on.",
+              "Token account 2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "Balance goes to: H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            ]
+          }
+        ]
+      },
+      "simulation": {
+        "path": "packages/swap/live/receipts/sim-swap-approve-2.json",
+        "sha256": "eb320d2b90930fa6589b2783a8ce1b55ec6e539fc4bb1a012918affdf191ecba"
+      },
+      "transaction": {
+        "path": "packages/swap/live/receipts/tx-swap-approve-2.json",
+        "sha256": "cf973023150f82481f92e8e5715c204fb92c60a99b19870c49a240e113007f09"
+      }
+    },
+    "swap-execute": {
+      "signature": "4iAkBGbRGtQBknfTVrEmVSqMryjrMm8JCGyN1aV5U5pVmP6ef6nuVTig7eCmKzrxHBL8mG9J5itdhrqxmcE6vaT8",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+      "expectedError": null,
+      "step": "swap-execute",
+      "slot": 477556859,
+      "blockTime": 1796426604,
+      "feeLamports": "8000",
+      "unitsConsumed": 117698,
+      "accountCount": 25,
+      "transactionBytes": 966,
+      "balancesBefore": {
+        "rigLamports": "278386390",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "498252480",
+        "vaultUsdcRaw": "24977226",
+        "voter1Lamports": "79967500",
+        "voter2Lamports": "39983500",
+        "agentLamports": "9926160",
+        "slots": [
+          477556853,
+          477556853,
+          477556853,
+          477556853,
+          477556853,
+          477556853,
+          477556853
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "278386390",
+        "rigUsdcRaw": "21994036",
+        "vaultLamports": "515779659",
+        "vaultUsdcRaw": "23977226",
+        "voter1Lamports": "79959500",
+        "voter2Lamports": "39983500",
+        "agentLamports": "9926160",
+        "slots": [
+          477556868,
+          477556868,
+          477556868,
+          477556868,
+          477556868,
+          477556868,
+          477556868
+        ]
+      },
+      "attributedRigDebitLamports": "0",
+      "verifyPrepared": {
+        "ok": true,
+        "action": "execute",
+        "purpose": "proposal.execute",
+        "size": 966,
+        "version": 0,
+        "feePayer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+        "signers": [
+          "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_execute"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "3000",
+          "unitLimit": 300000,
+          "unitPriceMicroLamports": "10000",
+          "heapBytes": 262144
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://solana-rpc.publicnode.com/",
+          "https://api.mainnet-beta.solana.com/"
+        ],
+        "slot": 477556849,
+        "minContextSlot": 477556849,
+        "proposalPda": "ERJGs4KdjHYzYYBgBqyoGDay5xf5tSZ53Xjmuq5362Up",
+        "transactionPda": "46NYdtdP76JX2EC94VYMiL1NzYLgrcbV4u8xVNhW8EcX",
+        "status": "approved",
+        "approved": [
+          "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH"
+        ],
+        "payloadHash": "018f53b27e8b71afc5a56a262093112d46eca0f47dba99895b9cec5539b2db6f",
+        "transactionAccountHash": "4d7acbd73aab01cfe3c7a8eb78ca98b0d3132f02946e6a0a8aa72983bd2fd667",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://solana-rpc.publicnode.com/",
+            "https://api.mainnet-beta.solana.com/"
+          ],
+          "slots": [
+            477556851,
+            477556853
+          ],
+          "clock": {
+            "slot": 477556851,
+            "epoch": 1105,
+            "unixTimestamp": 1796426602
+          }
+        },
+        "actions": [
+          {
+            "kind": "token.account.create",
+            "detail": "Associated token account for SOL owned by H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+          },
+          {
+            "kind": "swap",
+            "sell": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "buy": {
+              "mint": "So11111111111111111111111111111111111111112",
+              "symbol": "SOL",
+              "decimals": 9
+            },
+            "sellAmount": "1",
+            "minBuyAmount": "0.017470538",
+            "route": "Jupiter: USDC > SOL via Raydium CLMM"
+          },
+          {
+            "kind": "token.authority",
+            "op": "closeAccount",
+            "account": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+            "to": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+          }
+        ],
+        "flags": [
+          {
+            "code": "TOKEN_DELEGATE_OR_CLOSE",
+            "severity": "danger",
+            "enforcement": "advisory",
+            "evidence": {
+              "account": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "destination": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            }
+          }
+        ],
+        "wording": [
+          {
+            "key": "token.account.create",
+            "title": "Create a token account",
+            "lines": [
+              "Associated token account for SOL owned by H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            ]
+          },
+          {
+            "key": "swap",
+            "title": "Swap 1 USDC for SOL",
+            "lines": [
+              "Sell 1 USDC",
+              "Get at least 0.017470538 SOL",
+              "Route: Jupiter: USDC > SOL via Raydium CLMM"
+            ]
+          },
+          {
+            "key": "token.authority",
+            "title": "Close a token account",
+            "lines": [
+              "The account is closed and its balance is sent on.",
+              "Token account 2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "Balance goes to: H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE"
+            ]
+          }
+        ]
+      },
+      "simulation": {
+        "path": "packages/swap/live/receipts/sim-swap-execute.json",
+        "sha256": "e77892ab7d9ffb51d22ba47b9bee483cf77031599b87826bec01fdb700f7753d"
+      },
+      "transaction": {
+        "path": "packages/swap/live/receipts/tx-swap-execute.json",
+        "sha256": "521d62c5ec9d67ee9940678a8eb506ff8afd64a8d81b3aa759190895172a1bf7"
+      }
+    }
+  },
+  "startedAt": "2026-12-04T23:20:14.503Z",
+  "initialBalances": {
+    "rigLamports": "291961860",
+    "rigUsdcRaw": "21994036",
+    "vaultLamports": "498252480",
+    "vaultUsdcRaw": "24977226",
+    "voter1Lamports": "79973000",
+    "voter2Lamports": "39989000",
+    "agentLamports": "7150840",
+    "slots": [
+      477555984,
+      477555984,
+      477555984,
+      477555984,
+      477555984,
+      477555984,
+      477555984
+    ]
+  },
+  "failure": {
+    "message": "Simulation failed: {\"InstructionError\":[2,{\"Custom\":3012}]}",
+    "at": "2026-12-04T23:21:37.987Z"
+  },
+  "swap": {
+    "transactionIndex": "3",
+    "attempt": "routed",
+    "attempts": [
+      {
+        "mode": "routed",
+        "ok": true,
+        "routeLabels": [
+          "Raydium CLMM"
+        ]
+      }
+    ],
+    "sellMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "buyMint": "SOL",
+    "sellAmountRaw": "1000000",
+    "slippageBps": 50,
+    "quotedOutRaw": "17558330",
+    "quotedOutSol": "0.01755833",
+    "frozenMinOutRaw": "17470538",
+    "frozenMinOutSol": "0.017470538",
+    "priceImpactPct": "0.0005613038326237626764997893",
+    "dexLabels": [
+      "Raydium CLMM"
+    ],
+    "dexProgramIds": [
+      "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"
+    ],
+    "lookupTables": [
+      "GcPKDkBHC5yqVtvNwfYMnMHw8ambqAaR99rc8y5ThQtM"
+    ],
+    "strippedInstructions": {
+      "computeBudgetCount": 1,
+      "tipCount": 0,
+      "strippedProgramIds": [
+        "ComputeBudget111111111111111111111111111111"
+      ],
+      "strippedAccounts": []
+    },
+    "decodedAction": {
+      "kind": "swap",
+      "sell": {
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "symbol": "USDC",
+        "decimals": 6
+      },
+      "buy": {
+        "mint": "SOL",
+        "symbol": "SOL",
+        "decimals": 9
+      },
+      "sellAmount": "1",
+      "minBuyAmount": "0.017470538",
+      "route": "Jupiter: USDC > SOL via Raydium CLMM"
+    },
+    "wording": [
+      {
+        "key": "swap",
+        "title": "Swap 1 USDC for SOL",
+        "lines": [
+          "Sell 1 USDC",
+          "Get at least 0.017470538 SOL",
+          "Route: Jupiter: USDC > SOL via Raydium CLMM"
+        ]
+      }
+    ],
+    "routePlan": [
+      {
+        "swapInfo": {
+          "ammKey": "ALVEpgHh8E9Kdb89n8scjjcKkqJrjQj84X5B429ekddK",
+          "label": "Raydium CLMM",
+          "inputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "outputMint": "So11111111111111111111111111111111111111112",
+          "inAmount": "1000000",
+          "outAmount": "17558330",
+          "updateContextSlot": "477556332"
+        },
+        "percent": 100,
+        "bps": null
+      }
+    ],
+    "plan": {
+      "vaultIndex": 0,
+      "instructions": [
+        {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "So11111111111111111111111111111111111111112",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AQ=="
+        },
+        {
+          "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+          "keys": [
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+              "isSigner": true,
+              "isWritable": false
+            },
+            {
+              "pubkey": "Dpe2QQEV44eQ8Z5j92Dxmz1Y4jR52Wsy6pi4uVo8HN3n",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "So11111111111111111111111111111111111111112",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "9iFER3bpjf1PTTCQCfTRu17EJgvsxo9pVyA9QWwEuX4x",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "ALVEpgHh8E9Kdb89n8scjjcKkqJrjQj84X5B429ekddK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "Dpe2QQEV44eQ8Z5j92Dxmz1Y4jR52Wsy6pi4uVo8HN3n",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "uZ8nNH7e7wX4bbgjzxkzb81fW2yPrhUWHAXDRuKUaA5",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "4H6SLVKDPUEuYd8oXSNx3ofN2V3jLXueC4cccD1HVgSu",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "AHg1dM9UR9JAZ7r44jMzCz6J6w5CPFfs6kZFgNGG9nqB",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "7jYQHMawa26gi3zgE85Y7aSdu4ti4rueHUjaXKu1jmeJ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "vxcy65KJuvr2nMqxPte8zC5sZkQpUCKBqmWq5Mmcd9i",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "9LL65H4jRMpamFrLVKVjTQ3cms4RNGzf4yj7z47KsrGw",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2WkHnpaGmL63PNQjnroVhBWKDgmsiZHvN3ecSwzjXbpz",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "5RfLl3rjrSoBAAAAGmQAAUBCDwAAAAAAOusLAQAAAAAyAAA="
+        },
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "2vZP5dz7qDPLYb1nxRatiS2NLtoSPDchQeQ23FJUReBv",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+              "isSigner": true,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "CQ=="
+        }
+      ],
+      "lookupTables": [
+        "GcPKDkBHC5yqVtvNwfYMnMHw8ambqAaR99rc8y5ThQtM"
+      ],
+      "ephemeralSigners": 0,
+      "actions": [
+        {
+          "kind": "swap",
+          "sell": {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "buy": {
+            "mint": "SOL",
+            "symbol": "SOL",
+            "decimals": 9
+          },
+          "sellAmount": "1",
+          "minBuyAmount": "0.017470538",
+          "route": "Jupiter: USDC > SOL via Raydium CLMM"
+        }
+      ]
+    },
+    "quoteReceipt": {
+      "path": "packages/swap/live/receipts/quote.json",
+      "sha256": "11ced67d3c9d3da661c507ac710a75f18123e1b84a58e74705117d3bf70df7da"
+    },
+    "swapIxReceipt": {
+      "path": "packages/swap/live/receipts/swap-instructions.json",
+      "sha256": "d9031f2a5c504a3044afed8595dfbb01c2a95d370a76ee9dcf8d8e047a40833d"
+    },
+    "preCreateSimulation": {
+      "slot": 477556314,
+      "unitsConsumed": 64139,
+      "vaultLamportsBefore": "498252480",
+      "vaultLamportsAfter": "515848510",
+      "simulatedOutRaw": "17596030",
+      "simulatedOutSol": "0.01759603",
+      "usdcDeltaRaw": "-1000000",
+      "check": {
+        "ok": true,
+        "quotedOutRaw": "17558330",
+        "frozenMinOutRaw": "17470538",
+        "simulatedOutRaw": "17596030",
+        "meetsFrozenMinimum": true,
+        "belowQuoteBps": 0,
+        "maxBelowQuoteBps": 100
+      },
+      "receipt": {
+        "path": "packages/swap/live/receipts/sim-inner-as-vault.json",
+        "sha256": "f741c853eb21bfe2944fc4b71e28fcc36c964d3ff9044b0962e40a1428880b9c"
+      }
+    },
+    "preExecuteDriftCheck": {
+      "checkedAt": "2026-12-04T23:23:23.359Z",
+      "routeLabels": [
+        "Byreal",
+        "Raydium CLMM"
+      ],
+      "drift": {
+        "ok": true,
+        "status": "within_minimum",
+        "willLikelyFailOnChain": false,
+        "frozenMinOutRaw": "17470538",
+        "freshOutRaw": "17527405",
+        "originalQuotedOutRaw": "17558330",
+        "shortfallBelowFrozenMinRaw": "0",
+        "headroomAboveFrozenMinRaw": "56867",
+        "headroomBps": 32,
+        "adverseDriftBps": 18,
+        "favorableDriftBps": 0,
+        "frozenMinExact": "0.017470538",
+        "freshOutExact": "0.017527405"
+      },
+      "freshQuoteReceipt": {
+        "path": "packages/swap/live/receipts/quote-pre-execute-recheck.json",
+        "sha256": "21854e5779449386e0559e75623bbe65a58fcc5bff2c79a432f97ededf772569"
+      }
+    },
+    "preExecuteSimulation": {
+      "slot": 477556853,
+      "unitsConsumed": 117506,
+      "vaultLamportsBefore": "498252480",
+      "vaultLamportsAfter": "515776317",
+      "simulatedOutRaw": "17523837",
+      "simulatedOutSol": "0.017523837",
+      "usdcDeltaRaw": "-1000000",
+      "check": {
+        "ok": true,
+        "quotedOutRaw": "17558330",
+        "frozenMinOutRaw": "17470538",
+        "simulatedOutRaw": "17523837",
+        "meetsFrozenMinimum": true,
+        "belowQuoteBps": 20,
+        "maxBelowQuoteBps": 100
+      },
+      "receipt": {
+        "path": "packages/swap/live/receipts/sim-swap-execute.json",
+        "sha256": "e77892ab7d9ffb51d22ba47b9bee483cf77031599b87826bec01fdb700f7753d"
+      }
+    }
+  },
+  "finalBalances": {
+    "rigLamports": "278386390",
+    "rigUsdcRaw": "21994036",
+    "vaultLamports": "515779659",
+    "vaultUsdcRaw": "23977226",
+    "voter1Lamports": "79959500",
+    "voter2Lamports": "39983500",
+    "agentLamports": "9926160",
+    "slots": [
+      477556867,
+      477556867,
+      477556867,
+      477556867,
+      477556867,
+      477556867,
+      477556867
+    ]
+  },
+  "finishedAt": "2026-12-04T23:23:28.067Z"
+}
