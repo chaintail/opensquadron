@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SignIntent.json",
+  "title": "SignIntent",
+  "type": "object",
+  "properties": {
+    "action": {
+      "$ref": "SignAction.json"
+    },
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "vaultIndex": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "transactionIndex": {
+      "anyOf": [
+        {
+          "$ref": "U64.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "payloadHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "action",
+    "multisig",
+    "vaultIndex",
+    "transactionIndex",
+    "payloadHash"
+  ],
+  "additionalProperties": false
+}

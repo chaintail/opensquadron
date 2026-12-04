@@ -28,8 +28,14 @@ export interface Ix {
   keys: { pubkey: Address; isSigner: boolean; isWritable: boolean }[];
   dataB64: string;
 }
+/**
+ * v1.3. Lowercase hex SHA-256 of an account's existence tag followed by its data: SHA-256(0x01 || data) for an
+ * account that exists, SHA-256(0x00) for one that does not. `verifiedReadPreimage` builds the hashed bytes and
+ * `verifiedDataHash` computes the hash, so every reader compares the same value `packages/solana` records.
+ */
+export type VerifiedDataHash = string;
 export interface VerifiedRead {
-  accounts: { address: Address; dataHash: string; slot: number }[];
+  accounts: { address: Address; dataHash: VerifiedDataHash; slot: number }[];
   endpoints: [string, string];
   match: boolean;
 }
@@ -51,6 +57,10 @@ export const U64_MAX = 18446744073709551615n;
 const U64_REGEX = new RegExp(U64_PATTERN);
 export const HEX_PATTERN = "^([0-9a-f]{2})*$";
 export const SHA256_HEX_PATTERN = "^[0-9a-f]{64}$";
+/** v1.3. First byte of the bytes a `VerifiedDataHash` covers: the account does not exist. */
+export const VERIFIED_READ_TAG_ABSENT = 0;
+/** v1.3. First byte of the bytes a `VerifiedDataHash` covers: the account exists and its data follows. */
+export const VERIFIED_READ_TAG_PRESENT = 1;
 
 // ---- schemas ----
 
@@ -96,14 +106,39 @@ export const IxSchema = z.object({
   dataB64: Base64Schema,
 });
 
+/** v1.3. How `VerifiedRead.accounts[].dataHash` is computed; also the JSON Schema description of the field. */
+export const VERIFIED_DATA_HASH_DESCRIPTION =
+  "SHA-256 of the existence tag and the account data, lowercase hex: SHA-256(0x01 || data) for an account that exists, SHA-256(0x00) for one that does not";
+/** v1.3. The same pattern as the field in `VerifiedReadSchema`, for readers that check one hash. */
+export const VerifiedDataHashSchema = z.string().regex(new RegExp(SHA256_HEX_PATTERN)).meta({ description: VERIFIED_DATA_HASH_DESCRIPTION });
+
 export const VerifiedReadSchema = z.object({
   accounts: z.array(
     z.object({
       address: AddressSchema,
-      dataHash: z.string().regex(new RegExp(SHA256_HEX_PATTERN)).meta({ description: "SHA-256 of the account data, lowercase hex" }),
+      dataHash: VerifiedDataHashSchema,
       slot: SlotSchema,
     }),
   ),
   endpoints: z.tuple([z.string(), z.string()]),
   match: z.boolean(),
 });
+
+// ---- verified-read hash (v1.3) ----
+
+/** The bytes a `VerifiedDataHash` covers: the existence tag, then the account data when the account exists. */
+export function verifiedReadPreimage(data: Uint8Array | null): Uint8Array {
+  if (data === null) return Uint8Array.of(VERIFIED_READ_TAG_ABSENT);
+  const out = new Uint8Array(data.length + 1);
+  out[0] = VERIFIED_READ_TAG_PRESENT;
+  out.set(data, 1);
+  return out;
+}
+
+/** `VerifiedRead.accounts[].dataHash` of one account: `null` for an account that does not exist. Web Crypto, so it runs in browsers and Node. */
+export async function verifiedDataHash(data: Uint8Array | null): Promise<VerifiedDataHash> {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", verifiedReadPreimage(data) as Uint8Array<ArrayBuffer>));
+  let hex = "";
+  for (const b of digest) hex += b.toString(16).padStart(2, "0");
+  return hex;
+}

@@ -608,6 +608,319 @@ components:
         - before
         - after
       additionalProperties: false
+    Briefing:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+        multisig:
+          $ref: "#/components/schemas/Address"
+        at:
+          $ref: "#/components/schemas/UnixMs"
+        previousAt:
+          anyOf:
+            - $ref: "#/components/schemas/UnixMs"
+            - type: "null"
+        runId:
+          type: string
+          minLength: 1
+        nav:
+          $ref: "#/components/schemas/BriefingNav"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/BriefingChange"
+        breaches:
+          type: array
+          items:
+            $ref: "#/components/schemas/BriefingBreach"
+        pending:
+          type: array
+          items:
+            $ref: "#/components/schemas/BriefingPending"
+        agent:
+          type: array
+          items:
+            $ref: "#/components/schemas/BriefingAgentRow"
+        summary:
+          anyOf:
+            - $ref: "#/components/schemas/BriefingSummary"
+            - type: "null"
+      required:
+        - id
+        - multisig
+        - at
+        - previousAt
+        - nav
+        - changes
+        - breaches
+        - pending
+        - agent
+        - summary
+      additionalProperties: false
+    BriefingAgentRow:
+      type: object
+      properties:
+        runId:
+          type: string
+          minLength: 1
+        at:
+          $ref: "#/components/schemas/UnixMs"
+        status:
+          type: string
+          enum:
+            - advised
+            - proposed
+            - refused-by-guard
+            - error
+            - checked
+        transactionIndex:
+          $ref: "#/components/schemas/U64"
+        verdict:
+          $ref: "#/components/schemas/FindingVerdict"
+        link:
+          $ref: "#/components/schemas/BriefingLink"
+      required:
+        - runId
+        - at
+        - status
+        - link
+      additionalProperties: false
+    BriefingBreach:
+      type: object
+      properties:
+        rule:
+          type: string
+          minLength: 1
+        current:
+          $ref: "#/components/schemas/Exact"
+        limit:
+          $ref: "#/components/schemas/Exact"
+        onChain:
+          type: boolean
+        link:
+          $ref: "#/components/schemas/BriefingLink"
+      required:
+        - rule
+        - current
+        - limit
+        - onChain
+        - link
+      additionalProperties: false
+    BriefingChange:
+      oneOf:
+        - type: object
+          properties:
+            kind:
+              type: string
+              const: price
+            asset:
+              $ref: "#/components/schemas/AssetRef"
+            changePct:
+              $ref: "#/components/schemas/Exact"
+            link:
+              $ref: "#/components/schemas/BriefingLink"
+          required:
+            - kind
+            - asset
+            - changePct
+            - link
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              const: balance
+            vaultIndex:
+              type: integer
+              minimum: 0
+              maximum: 255
+            asset:
+              $ref: "#/components/schemas/AssetRef"
+            amount:
+              $ref: "#/components/schemas/Exact"
+            link:
+              $ref: "#/components/schemas/BriefingLink"
+          required:
+            - kind
+            - vaultIndex
+            - asset
+            - amount
+            - link
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              const: position
+            venue:
+              $ref: "#/components/schemas/VenueId"
+            symbol:
+              type: string
+            side:
+              $ref: "#/components/schemas/Side"
+            event:
+              type: string
+              enum:
+                - opened
+                - increased
+                - reduced
+                - closed
+                - liquidated
+            link:
+              $ref: "#/components/schemas/BriefingLink"
+          required:
+            - kind
+            - venue
+            - symbol
+            - side
+            - event
+            - link
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              const: proposal
+            transactionIndex:
+              $ref: "#/components/schemas/U64"
+            status:
+              $ref: "#/components/schemas/ProposalStatus"
+            link:
+              $ref: "#/components/schemas/BriefingLink"
+          required:
+            - kind
+            - transactionIndex
+            - status
+            - link
+          additionalProperties: false
+    BriefingLink:
+      oneOf:
+        - type: object
+          properties:
+            to:
+              type: string
+              const: asset
+            mint:
+              $ref: "#/components/schemas/AssetMint"
+          required:
+            - to
+            - mint
+          additionalProperties: false
+        - type: object
+          properties:
+            to:
+              type: string
+              const: vault
+            vaultIndex:
+              type: integer
+              minimum: 0
+              maximum: 255
+          required:
+            - to
+            - vaultIndex
+          additionalProperties: false
+        - type: object
+          properties:
+            to:
+              type: string
+              const: proposal
+            transactionIndex:
+              $ref: "#/components/schemas/U64"
+          required:
+            - to
+            - transactionIndex
+          additionalProperties: false
+        - type: object
+          properties:
+            to:
+              type: string
+              const: position
+            venue:
+              $ref: "#/components/schemas/VenueId"
+            account:
+              $ref: "#/components/schemas/Address"
+          required:
+            - to
+            - venue
+            - account
+          additionalProperties: false
+        - type: object
+          properties:
+            to:
+              type: string
+              const: policy
+            rule:
+              type: string
+              minLength: 1
+          required:
+            - to
+            - rule
+          additionalProperties: false
+        - type: object
+          properties:
+            to:
+              type: string
+              const: run
+            runId:
+              type: string
+              minLength: 1
+          required:
+            - to
+            - runId
+          additionalProperties: false
+    BriefingNav:
+      type: object
+      properties:
+        navUsd:
+          $ref: "#/components/schemas/Exact"
+        changeUsd:
+          anyOf:
+            - $ref: "#/components/schemas/Exact"
+            - type: "null"
+        runwayMonths:
+          $ref: "#/components/schemas/Exact"
+        priceSources:
+          type: array
+          items:
+            $ref: "#/components/schemas/Source"
+      required:
+        - navUsd
+        - changeUsd
+        - priceSources
+      additionalProperties: false
+    BriefingPending:
+      type: object
+      properties:
+        transactionIndex:
+          $ref: "#/components/schemas/U64"
+        status:
+          type: string
+          enum:
+            - active
+            - approved
+        link:
+          $ref: "#/components/schemas/BriefingLink"
+      required:
+        - transactionIndex
+        - status
+        - link
+      additionalProperties: false
+    BriefingSummary:
+      type: object
+      properties:
+        text:
+          type: string
+        writer:
+          type: string
+          enum:
+            - template
+            - model
+      required:
+        - text
+        - writer
+      additionalProperties: false
     BuildEnv:
       type: object
       properties:
@@ -1173,6 +1486,10 @@ components:
             - accounts
             - dataHex
           additionalProperties: false
+    DecodedActionV13:
+      anyOf:
+        - $ref: "#/components/schemas/DecodedAction"
+        - $ref: "#/components/schemas/PerpTradeAction"
     DetailPanelId:
       type: string
       enum:
@@ -1648,6 +1965,47 @@ components:
         - lookupTables
         - computeUnitLimit
       additionalProperties: false
+    PairedClient:
+      type: object
+      properties:
+        clientId:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        mode:
+          type: string
+          enum:
+            - oauth
+            - local
+        key:
+          $ref: "#/components/schemas/Address"
+        scopes:
+          minItems: 1
+          type: array
+          items:
+            $ref: "#/components/schemas/PairedClientScope"
+        pairedAt:
+          $ref: "#/components/schemas/UnixMs"
+        lastCallAt:
+          anyOf:
+            - $ref: "#/components/schemas/UnixMs"
+            - type: "null"
+      required:
+        - clientId
+        - name
+        - mode
+        - key
+        - scopes
+        - pairedAt
+        - lastCallAt
+      additionalProperties: false
+    PairedClientScope:
+      type: string
+      enum:
+        - read
+        - write
     PerpMarket:
       type: object
       properties:
@@ -1775,6 +2133,14 @@ components:
           $ref: "#/components/schemas/Exact"
         pending:
           $ref: "#/components/schemas/Settlement"
+        collateralMint:
+          $ref: "#/components/schemas/Address"
+        accruedFeesUsd:
+          $ref: "#/components/schemas/Exact"
+        closeFeeUsd:
+          $ref: "#/components/schemas/Exact"
+        equityUsd:
+          $ref: "#/components/schemas/Exact"
       required:
         - venue
         - symbol
@@ -1834,6 +2200,47 @@ components:
         - SOL
         - BTC
         - ETH
+    PerpTradeAction:
+      type: object
+      properties:
+        kind:
+          type: string
+          const: perp.trade
+        venue:
+          $ref: "#/components/schemas/VenueId"
+        market:
+          type: string
+        account:
+          $ref: "#/components/schemas/Address"
+        direction:
+          type: string
+          enum:
+            - buy
+            - sell
+        maxSizeBase:
+          $ref: "#/components/schemas/Exact"
+        limitPrice:
+          $ref: "#/components/schemas/Exact"
+        mode:
+          type: string
+          enum:
+            - netted
+        counterparty:
+          $ref: "#/components/schemas/Address"
+        settle:
+          $ref: "#/components/schemas/SettleMode"
+      required:
+        - kind
+        - venue
+        - market
+        - account
+        - direction
+        - maxSizeBase
+        - limitPrice
+        - mode
+        - counterparty
+        - settle
+      additionalProperties: false
     PoolLiquidity:
       type: object
       properties:
@@ -2414,6 +2821,49 @@ components:
       type: string
       pattern: "^[1-9A-HJ-NP-Za-km-z]{64,88}$"
       description: "Base58 transaction signature"
+    SignAction:
+      type: string
+      enum:
+        - squadron.create
+        - vault.create
+        - vault.createAndApprove
+        - config.create
+        - config.createAndApprove
+        - buffer.write
+        - approve
+        - reject
+        - cancel
+        - approveAndExecute
+        - execute
+        - close
+        - buffer.close
+    SignIntent:
+      type: object
+      properties:
+        action:
+          $ref: "#/components/schemas/SignAction"
+        multisig:
+          $ref: "#/components/schemas/Address"
+        vaultIndex:
+          anyOf:
+            - type: integer
+              minimum: 0
+              maximum: 255
+            - type: "null"
+        transactionIndex:
+          anyOf:
+            - $ref: "#/components/schemas/U64"
+            - type: "null"
+        payloadHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+      required:
+        - action
+        - multisig
+        - vaultIndex
+        - transactionIndex
+        - payloadHash
+      additionalProperties: false
     SignatureStatus:
       type: object
       properties:
@@ -2980,7 +3430,7 @@ components:
               dataHash:
                 type: string
                 pattern: "^[0-9a-f]{64}$"
-                description: "SHA-256 of the account data, lowercase hex"
+                description: "SHA-256 of the existence tag and the account data, lowercase hex: SHA-256(0x01 || data) for an account that exists, SHA-256(0x00) for one that does not"
               slot:
                 type: integer
                 minimum: 0
@@ -3088,6 +3538,8 @@ components:
         push.policy.breach:
           $ref: "#/components/schemas/WordingEntry"
         push.audit.verdict:
+          $ref: "#/components/schemas/WordingEntry"
+        perp.trade:
           $ref: "#/components/schemas/WordingEntry"
       required:
         - transfer

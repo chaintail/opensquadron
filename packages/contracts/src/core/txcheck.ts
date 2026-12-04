@@ -228,9 +228,9 @@ export const TxRefusalSchema = z.object({
   instruction: z.int().nonnegative().optional(),
   detail: z.string().optional(),
 });
-/** v1.2. Not yet in `CORE_SCHEMAS`: registering it (and generating its JSON Schema) is a registry change. */
+/** v1.2; registered in `CORE_SCHEMAS` (and its JSON Schema generated) in v1.3. */
 export const SignActionSchema = z.enum(SIGN_ACTIONS);
-/** v1.2. Not yet in `CORE_SCHEMAS`, as `SignActionSchema`. */
+/** v1.2; registered in `CORE_SCHEMAS` in v1.3, as `SignActionSchema`. */
 export const SignIntentSchema = z.object({
   action: SignActionSchema,
   multisig: AddressSchema,

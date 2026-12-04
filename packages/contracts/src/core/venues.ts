@@ -125,6 +125,14 @@ export interface PerpPosition {
   leverage: Exact;
   health: Exact;
   pending?: Settlement;
+  /** v1.3. Mint of the token the venue holds as this position's collateral. */
+  collateralMint?: Address;
+  /** v1.3. Charges accrued and not yet paid, in USD (borrow interest, funding owed): what `equityUsd` subtracts. */
+  accruedFeesUsd?: Exact;
+  /** v1.3. Fee to close the whole position at `markPrice` now, in USD. Not subtracted from `equityUsd`. */
+  closeFeeUsd?: Exact;
+  /** v1.3. Net account equity in USD: `collateralUsd + unrealizedPnlUsd - accruedFeesUsd`, signed. A NAV after fees uses this figure. */
+  equityUsd?: Exact;
 }
 export type Settlement =
   | { state: "filled"; fillSig?: Sig }
@@ -280,6 +288,10 @@ export const PerpPositionSchema = z.object({
   leverage: ExactSchema,
   health: ExactSchema,
   pending: SettlementSchema.optional(),
+  collateralMint: AddressSchema.optional(),
+  accruedFeesUsd: ExactSchema.optional(),
+  closeFeeUsd: ExactSchema.optional(),
+  equityUsd: ExactSchema.optional(),
 });
 export const VenueStatusSchema = z.object({
   ok: z.boolean(),

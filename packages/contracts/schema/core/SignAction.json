@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SignAction.json",
+  "title": "SignAction",
+  "type": "string",
+  "enum": [
+    "squadron.create",
+    "vault.create",
+    "vault.createAndApprove",
+    "config.create",
+    "config.createAndApprove",
+    "buffer.write",
+    "approve",
+    "reject",
+    "cancel",
+    "approveAndExecute",
+    "execute",
+    "close",
+    "buffer.close"
+  ]
+}

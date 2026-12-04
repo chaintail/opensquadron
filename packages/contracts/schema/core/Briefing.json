@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Briefing.json",
+  "title": "Briefing",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "at": {
+      "$ref": "UnixMs.json"
+    },
+    "previousAt": {
+      "anyOf": [
+        {
+          "$ref": "UnixMs.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nav": {
+      "$ref": "BriefingNav.json"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "$ref": "BriefingChange.json"
+      }
+    },
+    "breaches": {
+      "type": "array",
+      "items": {
+        "$ref": "BriefingBreach.json"
+      }
+    },
+    "pending": {
+      "type": "array",
+      "items": {
+        "$ref": "BriefingPending.json"
+      }
+    },
+    "agent": {
+      "type": "array",
+      "items": {
+        "$ref": "BriefingAgentRow.json"
+      }
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "$ref": "BriefingSummary.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "multisig",
+    "at",
+    "previousAt",
+    "nav",
+    "changes",
+    "breaches",
+    "pending",
+    "agent",
+    "summary"
+  ],
+  "additionalProperties": false
+}

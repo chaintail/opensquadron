@@ -418,6 +418,18 @@
               },
               "pending": {
                 "$ref": "#/$defs/Settlement"
+              },
+              "collateralMint": {
+                "$ref": "#/$defs/Address"
+              },
+              "accruedFeesUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "closeFeeUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "equityUsd": {
+                "$ref": "#/$defs/Exact"
               }
             },
             "required": [

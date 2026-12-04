@@ -1,0 +1,41 @@
+[
+  {
+    "venue": "jupiter",
+    "symbol": "SOL",
+    "side": "short",
+    "account": "Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F",
+    "owner": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+    "sizeBase": "3.5",
+    "notionalUsd": "483.70",
+    "entryPrice": "142.50",
+    "markPrice": "138.20",
+    "collateralUsd": "250",
+    "unrealizedPnlUsd": "15.05",
+    "liquidationPrice": "205.30",
+    "leverage": "1.93",
+    "health": "0.81",
+    "collateralMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "accruedFeesUsd": "0.42",
+    "closeFeeUsd": "0.29",
+    "equityUsd": "264.63"
+  },
+  {
+    "venue": "percolator",
+    "symbol": "SOL",
+    "side": "short",
+    "account": "Bfw9nxkU7LSYkPu4Gv3kHx1W7tiErRvif3tvt1GkdxhX",
+    "owner": "DYZrDF9yTNMUnRhJvv9nWxqvaYXbYMV2RJUZLgKNdzir",
+    "sizeBase": "0.07",
+    "notionalUsd": "9.674",
+    "entryPrice": "137.90",
+    "markPrice": "138.20",
+    "collateralUsd": "5",
+    "unrealizedPnlUsd": "-0.021",
+    "liquidationPrice": "199.10",
+    "leverage": "1.93",
+    "health": "0.74",
+    "collateralMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "accruedFeesUsd": "0.004",
+    "equityUsd": "4.975"
+  }
+]

@@ -1,0 +1,49 @@
+{
+  "id": "briefing-2026-12-04",
+  "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "at": 1764835200000,
+  "previousAt": 1764748800000,
+  "runId": "run-2026-12-04-0800",
+  "nav": { "navUsd": "1290.42", "changeUsd": "12.40", "runwayMonths": "8.0", "priceSources": ["coingecko", "chain"] },
+  "changes": [
+    {
+      "kind": "price",
+      "asset": { "mint": "SOL", "symbol": "SOL", "decimals": 9 },
+      "changePct": "-2.1",
+      "link": { "to": "asset", "mint": "SOL" }
+    },
+    {
+      "kind": "balance",
+      "vaultIndex": 0,
+      "asset": { "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "symbol": "USDC", "decimals": 6 },
+      "amount": "25.00",
+      "link": { "to": "vault", "vaultIndex": 0 }
+    },
+    {
+      "kind": "position",
+      "venue": "percolator",
+      "symbol": "SOL",
+      "side": "short",
+      "event": "closed",
+      "link": { "to": "position", "venue": "percolator", "account": "Bfw9nxkU7LSYkPu4Gv3kHx1W7tiErRvif3tvt1GkdxhX" }
+    },
+    { "kind": "proposal", "transactionIndex": "4", "status": "executed", "link": { "to": "proposal", "transactionIndex": "4" } }
+  ],
+  "breaches": [
+    { "rule": "hedgeBand:SOL", "current": "42", "limit": "50", "onChain": false, "link": { "to": "policy", "rule": "hedgeBand:SOL" } }
+  ],
+  "pending": [
+    { "transactionIndex": "5", "status": "approved", "link": { "to": "proposal", "transactionIndex": "5" } },
+    { "transactionIndex": "6", "status": "active", "link": { "to": "proposal", "transactionIndex": "6" } },
+    { "transactionIndex": "7", "status": "active", "link": { "to": "proposal", "transactionIndex": "7" } }
+  ],
+  "agent": [
+    { "runId": "run-2026-12-03-1410", "at": 1764771000000, "status": "proposed", "transactionIndex": "7", "link": { "to": "run", "runId": "run-2026-12-03-1410" } },
+    { "runId": "run-2026-12-03-1800", "at": 1764784800000, "status": "advised", "link": { "to": "run", "runId": "run-2026-12-03-1800" } },
+    { "runId": "run-2026-12-04-0700", "at": 1764831600000, "status": "checked", "transactionIndex": "6", "verdict": "pass", "link": { "to": "run", "runId": "run-2026-12-04-0700" } }
+  ],
+  "summary": {
+    "text": "NAV rose 12.40 USD since 3 Dec. The SOL hedge sits below its band; proposal 7 restores it and waits on one vote.",
+    "writer": "template"
+  }
+}

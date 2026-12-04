@@ -1,0 +1,16 @@
+[
+  {
+    "action": "vault.createAndApprove",
+    "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+    "vaultIndex": 0,
+    "transactionIndex": "9",
+    "payloadHash": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+  },
+  {
+    "action": "approve",
+    "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+    "vaultIndex": null,
+    "transactionIndex": "7",
+    "payloadHash": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a"
+  }
+]

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "BriefingLink.json",
+  "title": "BriefingLink",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "asset"
+        },
+        "mint": {
+          "$ref": "AssetMint.json"
+        }
+      },
+      "required": [
+        "to",
+        "mint"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "vault"
+        },
+        "vaultIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      },
+      "required": [
+        "to",
+        "vaultIndex"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "proposal"
+        },
+        "transactionIndex": {
+          "$ref": "U64.json"
+        }
+      },
+      "required": [
+        "to",
+        "transactionIndex"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "position"
+        },
+        "venue": {
+          "$ref": "VenueId.json"
+        },
+        "account": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "to",
+        "venue",
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "policy"
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "to",
+        "rule"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "run"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "to",
+        "runId"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

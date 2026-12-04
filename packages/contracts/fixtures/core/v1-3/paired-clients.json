@@ -1,0 +1,20 @@
+[
+  {
+    "clientId": "c1f0e7a2-4b1d-4c55-9a3e-2f6d8b7c9e10",
+    "name": "ChatGPT",
+    "mode": "oauth",
+    "key": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+    "scopes": ["read", "write"],
+    "pairedAt": 1764765000000,
+    "lastCallAt": 1764833400000
+  },
+  {
+    "clientId": "code-7d2c",
+    "name": "Claude Desktop",
+    "mode": "local",
+    "key": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+    "scopes": ["read"],
+    "pairedAt": 1764678600000,
+    "lastCallAt": null
+  }
+]

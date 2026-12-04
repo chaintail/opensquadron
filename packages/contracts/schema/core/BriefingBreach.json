@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "BriefingBreach.json",
+  "title": "BriefingBreach",
+  "type": "object",
+  "properties": {
+    "rule": {
+      "type": "string",
+      "minLength": 1
+    },
+    "current": {
+      "$ref": "Exact.json"
+    },
+    "limit": {
+      "$ref": "Exact.json"
+    },
+    "onChain": {
+      "type": "boolean"
+    },
+    "link": {
+      "$ref": "BriefingLink.json"
+    }
+  },
+  "required": [
+    "rule",
+    "current",
+    "limit",
+    "onChain",
+    "link"
+  ],
+  "additionalProperties": false
+}

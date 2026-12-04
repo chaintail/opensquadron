@@ -2078,6 +2078,14 @@ components:
           $ref: "#/components/schemas/Exact"
         pending:
           $ref: "#/components/schemas/Settlement"
+        collateralMint:
+          $ref: "#/components/schemas/Address"
+        accruedFeesUsd:
+          $ref: "#/components/schemas/Exact"
+        closeFeeUsd:
+          $ref: "#/components/schemas/Exact"
+        equityUsd:
+          $ref: "#/components/schemas/Exact"
       required:
         - venue
         - symbol
@@ -3043,7 +3051,7 @@ components:
               dataHash:
                 type: string
                 pattern: "^[0-9a-f]{64}$"
-                description: "SHA-256 of the account data, lowercase hex"
+                description: "SHA-256 of the existence tag and the account data, lowercase hex: SHA-256(0x01 || data) for an account that exists, SHA-256(0x00) for one that does not"
               slot:
                 type: integer
                 minimum: 0

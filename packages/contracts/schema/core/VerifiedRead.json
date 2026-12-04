@@ -15,7 +15,7 @@
           "dataHash": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",
-            "description": "SHA-256 of the account data, lowercase hex"
+            "description": "SHA-256 of the existence tag and the account data, lowercase hex: SHA-256(0x01 || data) for an account that exists, SHA-256(0x00) for one that does not"
           },
           "slot": {
             "type": "integer",

@@ -48,6 +48,18 @@
     },
     "pending": {
       "$ref": "Settlement.json"
+    },
+    "collateralMint": {
+      "$ref": "Address.json"
+    },
+    "accruedFeesUsd": {
+      "$ref": "Exact.json"
+    },
+    "closeFeeUsd": {
+      "$ref": "Exact.json"
+    },
+    "equityUsd": {
+      "$ref": "Exact.json"
     }
   },
   "required": [

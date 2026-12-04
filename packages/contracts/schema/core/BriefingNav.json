@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "BriefingNav.json",
+  "title": "BriefingNav",
+  "type": "object",
+  "properties": {
+    "navUsd": {
+      "$ref": "Exact.json"
+    },
+    "changeUsd": {
+      "anyOf": [
+        {
+          "$ref": "Exact.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "runwayMonths": {
+      "$ref": "Exact.json"
+    },
+    "priceSources": {
+      "type": "array",
+      "items": {
+        "$ref": "Source.json"
+      }
+    }
+  },
+  "required": [
+    "navUsd",
+    "changeUsd",
+    "priceSources"
+  ],
+  "additionalProperties": false
+}

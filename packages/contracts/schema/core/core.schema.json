@@ -126,6 +126,468 @@
       ],
       "additionalProperties": false
     },
+    "Briefing": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "multisig": {
+          "$ref": "#/$defs/Address"
+        },
+        "at": {
+          "$ref": "#/$defs/UnixMs"
+        },
+        "previousAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnixMs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nav": {
+          "$ref": "#/$defs/BriefingNav"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BriefingChange"
+          }
+        },
+        "breaches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BriefingBreach"
+          }
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BriefingPending"
+          }
+        },
+        "agent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BriefingAgentRow"
+          }
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BriefingSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "multisig",
+        "at",
+        "previousAt",
+        "nav",
+        "changes",
+        "breaches",
+        "pending",
+        "agent",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "BriefingAgentRow": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "$ref": "#/$defs/UnixMs"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "advised",
+            "proposed",
+            "refused-by-guard",
+            "error",
+            "checked"
+          ]
+        },
+        "transactionIndex": {
+          "$ref": "#/$defs/U64"
+        },
+        "verdict": {
+          "$ref": "#/$defs/FindingVerdict"
+        },
+        "link": {
+          "$ref": "#/$defs/BriefingLink"
+        }
+      },
+      "required": [
+        "runId",
+        "at",
+        "status",
+        "link"
+      ],
+      "additionalProperties": false
+    },
+    "BriefingBreach": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "current": {
+          "$ref": "#/$defs/Exact"
+        },
+        "limit": {
+          "$ref": "#/$defs/Exact"
+        },
+        "onChain": {
+          "type": "boolean"
+        },
+        "link": {
+          "$ref": "#/$defs/BriefingLink"
+        }
+      },
+      "required": [
+        "rule",
+        "current",
+        "limit",
+        "onChain",
+        "link"
+      ],
+      "additionalProperties": false
+    },
+    "BriefingChange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "price"
+            },
+            "asset": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "changePct": {
+              "$ref": "#/$defs/Exact"
+            },
+            "link": {
+              "$ref": "#/$defs/BriefingLink"
+            }
+          },
+          "required": [
+            "kind",
+            "asset",
+            "changePct",
+            "link"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "balance"
+            },
+            "vaultIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "asset": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "amount": {
+              "$ref": "#/$defs/Exact"
+            },
+            "link": {
+              "$ref": "#/$defs/BriefingLink"
+            }
+          },
+          "required": [
+            "kind",
+            "vaultIndex",
+            "asset",
+            "amount",
+            "link"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "position"
+            },
+            "venue": {
+              "$ref": "#/$defs/VenueId"
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "side": {
+              "$ref": "#/$defs/Side"
+            },
+            "event": {
+              "type": "string",
+              "enum": [
+                "opened",
+                "increased",
+                "reduced",
+                "closed",
+                "liquidated"
+              ]
+            },
+            "link": {
+              "$ref": "#/$defs/BriefingLink"
+            }
+          },
+          "required": [
+            "kind",
+            "venue",
+            "symbol",
+            "side",
+            "event",
+            "link"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "proposal"
+            },
+            "transactionIndex": {
+              "$ref": "#/$defs/U64"
+            },
+            "status": {
+              "$ref": "#/$defs/ProposalStatus"
+            },
+            "link": {
+              "$ref": "#/$defs/BriefingLink"
+            }
+          },
+          "required": [
+            "kind",
+            "transactionIndex",
+            "status",
+            "link"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "BriefingLink": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "const": "asset"
+            },
+            "mint": {
+              "$ref": "#/$defs/AssetMint"
+            }
+          },
+          "required": [
+            "to",
+            "mint"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "const": "vault"
+            },
+            "vaultIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "to",
+            "vaultIndex"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "const": "proposal"
+            },
+            "transactionIndex": {
+              "$ref": "#/$defs/U64"
+            }
+          },
+          "required": [
+            "to",
+            "transactionIndex"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "const": "position"
+            },
+            "venue": {
+              "$ref": "#/$defs/VenueId"
+            },
+            "account": {
+              "$ref": "#/$defs/Address"
+            }
+          },
+          "required": [
+            "to",
+            "venue",
+            "account"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "const": "policy"
+            },
+            "rule": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "to",
+            "rule"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "const": "run"
+            },
+            "runId": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "to",
+            "runId"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "BriefingNav": {
+      "type": "object",
+      "properties": {
+        "navUsd": {
+          "$ref": "#/$defs/Exact"
+        },
+        "changeUsd": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Exact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runwayMonths": {
+          "$ref": "#/$defs/Exact"
+        },
+        "priceSources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Source"
+          }
+        }
+      },
+      "required": [
+        "navUsd",
+        "changeUsd",
+        "priceSources"
+      ],
+      "additionalProperties": false
+    },
+    "BriefingPending": {
+      "type": "object",
+      "properties": {
+        "transactionIndex": {
+          "$ref": "#/$defs/U64"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "approved"
+          ]
+        },
+        "link": {
+          "$ref": "#/$defs/BriefingLink"
+        }
+      },
+      "required": [
+        "transactionIndex",
+        "status",
+        "link"
+      ],
+      "additionalProperties": false
+    },
+    "BriefingSummary": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "writer": {
+          "type": "string",
+          "enum": [
+            "template",
+            "model"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "writer"
+      ],
+      "additionalProperties": false
+    },
     "BuildEnv": {
       "type": "object",
       "properties": {
@@ -954,6 +1416,16 @@
         }
       ]
     },
+    "DecodedActionV13": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DecodedAction"
+        },
+        {
+          "$ref": "#/$defs/PerpTradeAction"
+        }
+      ]
+    },
     "DetailPanelId": {
       "type": "string",
       "enum": [
@@ -1634,6 +2106,66 @@
       ],
       "additionalProperties": false
     },
+    "PairedClient": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "oauth",
+            "local"
+          ]
+        },
+        "key": {
+          "$ref": "#/$defs/Address"
+        },
+        "scopes": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PairedClientScope"
+          }
+        },
+        "pairedAt": {
+          "$ref": "#/$defs/UnixMs"
+        },
+        "lastCallAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnixMs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "clientId",
+        "name",
+        "mode",
+        "key",
+        "scopes",
+        "pairedAt",
+        "lastCallAt"
+      ],
+      "additionalProperties": false
+    },
+    "PairedClientScope": {
+      "type": "string",
+      "enum": [
+        "read",
+        "write"
+      ]
+    },
     "PerpMarket": {
       "type": "object",
       "properties": {
@@ -1815,6 +2347,18 @@
         },
         "pending": {
           "$ref": "#/$defs/Settlement"
+        },
+        "collateralMint": {
+          "$ref": "#/$defs/Address"
+        },
+        "accruedFeesUsd": {
+          "$ref": "#/$defs/Exact"
+        },
+        "closeFeeUsd": {
+          "$ref": "#/$defs/Exact"
+        },
+        "equityUsd": {
+          "$ref": "#/$defs/Exact"
         }
       },
       "required": [
@@ -1893,6 +2437,62 @@
         "BTC",
         "ETH"
       ]
+    },
+    "PerpTradeAction": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "perp.trade"
+        },
+        "venue": {
+          "$ref": "#/$defs/VenueId"
+        },
+        "market": {
+          "type": "string"
+        },
+        "account": {
+          "$ref": "#/$defs/Address"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "buy",
+            "sell"
+          ]
+        },
+        "maxSizeBase": {
+          "$ref": "#/$defs/Exact"
+        },
+        "limitPrice": {
+          "$ref": "#/$defs/Exact"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "netted"
+          ]
+        },
+        "counterparty": {
+          "$ref": "#/$defs/Address"
+        },
+        "settle": {
+          "$ref": "#/$defs/SettleMode"
+        }
+      },
+      "required": [
+        "kind",
+        "venue",
+        "market",
+        "account",
+        "direction",
+        "maxSizeBase",
+        "limitPrice",
+        "mode",
+        "counterparty",
+        "settle"
+      ],
+      "additionalProperties": false
     },
     "PoolLiquidity": {
       "type": "object",
@@ -2699,6 +3299,69 @@
       "pattern": "^[1-9A-HJ-NP-Za-km-z]{64,88}$",
       "description": "Base58 transaction signature"
     },
+    "SignAction": {
+      "type": "string",
+      "enum": [
+        "squadron.create",
+        "vault.create",
+        "vault.createAndApprove",
+        "config.create",
+        "config.createAndApprove",
+        "buffer.write",
+        "approve",
+        "reject",
+        "cancel",
+        "approveAndExecute",
+        "execute",
+        "close",
+        "buffer.close"
+      ]
+    },
+    "SignIntent": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/SignAction"
+        },
+        "multisig": {
+          "$ref": "#/$defs/Address"
+        },
+        "vaultIndex": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transactionIndex": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/U64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "payloadHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "action",
+        "multisig",
+        "vaultIndex",
+        "transactionIndex",
+        "payloadHash"
+      ],
+      "additionalProperties": false
+    },
     "SignatureStatus": {
       "type": "object",
       "properties": {
@@ -3489,7 +4152,7 @@
               "dataHash": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$",
-                "description": "SHA-256 of the account data, lowercase hex"
+                "description": "SHA-256 of the existence tag and the account data, lowercase hex: SHA-256(0x01 || data) for an account that exists, SHA-256(0x00) for one that does not"
               },
               "slot": {
                 "type": "integer",
@@ -3649,6 +4312,9 @@
           "$ref": "#/$defs/WordingEntry"
         },
         "push.audit.verdict": {
+          "$ref": "#/$defs/WordingEntry"
+        },
+        "perp.trade": {
           "$ref": "#/$defs/WordingEntry"
         }
       },
