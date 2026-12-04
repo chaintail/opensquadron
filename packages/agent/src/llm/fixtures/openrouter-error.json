@@ -1,0 +1,1 @@
+{ "error": { "message": "Provider returned error", "code": 429, "metadata": { "provider_name": "Fixture Provider" } }, "user_id": "user_fx" }

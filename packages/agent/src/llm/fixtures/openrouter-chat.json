@@ -1,0 +1,21 @@
+{
+  "id": "gen-fx1",
+  "provider": "Fixture Provider",
+  "model": "deepseek/deepseek-v4-pro",
+  "object": "chat.completion",
+  "created": 1796381400,
+  "choices": [
+    {
+      "logprobs": null,
+      "finish_reason": "stop",
+      "native_finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": [{ "type": "text", "text": "```json\n{\"id\":\"close-sol-short-50\",\"reason\":\"Brings the hedge nearest the middle of its band.\"}\n```" }],
+        "reasoning": null
+      }
+    }
+  ],
+  "usage": { "prompt_tokens": 398, "completion_tokens": 38, "total_tokens": 436 }
+}
