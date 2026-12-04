@@ -1,0 +1,61 @@
+name: chaincore
+
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/android/chaincore/**"
+      - "packages/vectors/out/**"
+      - "packages/contracts/fixtures/core/**"
+      - "scripts/guards/run-job"
+      - ".github/workflows/chaincore.yml"
+  pull_request:
+    paths:
+      - "apps/android/chaincore/**"
+      - "packages/vectors/out/**"
+      - "packages/contracts/fixtures/core/**"
+      - "scripts/guards/run-job"
+      - ".github/workflows/chaincore.yml"
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaincore-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chaincore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check source layout and vector inputs
+        run: >-
+          scripts/guards/run-job apps/android/chaincore/build/receipts/preflight --
+          python3 apps/android/chaincore/testsupport/verify-scaffold.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.12.1"
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Compile chaincore and run JVM tests
+        run: >-
+          scripts/guards/run-job apps/android/chaincore/build/receipts/check --
+          gradle --no-daemon --console=plain --project-dir apps/android/chaincore check
+      - name: Retain test reports and hashed receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaincore-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            apps/android/chaincore/build/reports/tests/test/
+            apps/android/chaincore/build/test-results/test/
+            apps/android/chaincore/build/receipts/
+          if-no-files-found: error
+          retention-days: 14

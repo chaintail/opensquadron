@@ -1,0 +1,16 @@
+{
+  "command": [
+    "python3",
+    "-"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 23,
+    "pass": 23,
+    "fail": 0
+  },
+  "sha256": "b8b01148d8b70451e5cd4e006ea47ecdbb3bcefd2b096007fe3be4bc418f9c9d",
+  "duration_seconds": 0.079,
+  "log": "apps/android/chaincore/testsupport/evidence/workflow.log",
+  "recorded_at": "2026-12-04T15:31:32.910113+00:00"
+}

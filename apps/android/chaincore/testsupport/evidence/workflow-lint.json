@@ -1,0 +1,16 @@
+{
+  "command": [
+    "python3",
+    "-"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 1,
+    "pass": 1,
+    "fail": 0
+  },
+  "sha256": "be4b45abf7aa924a330a00549ae23096c7b79abd58121c20749ca7e39613fe8d",
+  "duration_seconds": 1.652,
+  "log": "apps/android/chaincore/testsupport/evidence/workflow-lint.log",
+  "recorded_at": "2026-12-04T15:30:34.454960+00:00"
+}
