@@ -81,6 +81,8 @@ export type Checks = [
   Assert<Same<S<"LookupTableSchema">, C.LookupTable>>,
   Assert<Same<S<"BalanceDiffSchema">, C.BalanceDiff>>,
   Assert<Same<S<"SimulationWithDiffsSchema">, C.SimulationWithDiffs>>,
+  Assert<Same<S<"ClockSchema">, C.Clock>>,
+  Assert<Same<S<"ClockReadSchema">, C.ClockRead>>,
   Assert<Same<S<"PerpMinimumSchema">, C.PerpMinimum>>,
   Assert<Same<S<"PerpMarketSideSchema">, C.PerpMarketSide>>,
   Assert<Same<S<"TxRefusalCodeSchema">, C.TxRefusalCode>>,

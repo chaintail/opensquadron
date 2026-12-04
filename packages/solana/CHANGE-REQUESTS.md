@@ -83,3 +83,7 @@ stricter byte-for-byte `readVerified` for an `Rpc` without it. Declare it in
 type it without importing `@opensquadron/solana`. Acceptance: the squads time
 lock check types `readClock` through the contract and the feature detection
 is removed.
+
+Status: declared in `packages/contracts/src/core/rpc.ts` at integration of batch 8 (`Clock`,
+`ClockRead`, `ClockSchema`, `ClockReadSchema`, `RpcHelpers.readClock`). Open: squads to type
+`readClock` through the contract and drop the feature detection.
