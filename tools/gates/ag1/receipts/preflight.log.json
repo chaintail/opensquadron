@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "tools/gates/ag1/preflight.mjs"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "6201b3745a87c7c15cf2a1a7677f47dda00b5294a829d1251f5ec222e80d23d0",
+  "durationMs": 1428,
+  "log": "/home/claude/code/opensquadron-wt/G-AG1/tools/gates/ag1/receipts/preflight.log"
+}

@@ -1,0 +1,24 @@
+{
+  "status": "PASS",
+  "rigSpent": {
+    "sol": "4123520",
+    "usdc": "0"
+  },
+  "agentNetSpent": {
+    "sol": "0"
+  },
+  "finalBalances": {
+    "rigLamports": "330369540",
+    "rigUsdcRaw": "24979997",
+    "testAgentLamports": "10000000",
+    "r2VaultLamports": "0",
+    "r2VaultUsdcRaw": "0",
+    "slots": [
+      477512838,
+      477512837
+    ]
+  },
+  "steps": 11
+}
+(node:1261626) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

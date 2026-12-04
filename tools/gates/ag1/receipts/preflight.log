@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "r2Index": "1",
+  "balances": {
+    "rigLamports": "334493060",
+    "rigUsdcRaw": "24979997",
+    "testAgentLamports": "10000000",
+    "r2VaultLamports": "0",
+    "r2VaultUsdcRaw": "0"
+  },
+  "rents": {
+    "235": "1844040",
+    "262": "1981200",
+    "276": "2052320"
+  }
+}
+(node:1245440) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

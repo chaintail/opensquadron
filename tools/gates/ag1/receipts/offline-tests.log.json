@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "--test",
+    "tools/gates/ag1/core.test.mjs"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "bbe6c374ef7e944a9c40699405102bbc833fa03c22a0018509d7929379cbd38c",
+  "durationMs": 1128,
+  "log": "/home/claude/code/opensquadron-wt/G-AG1/tools/gates/ag1/receipts/offline-tests.log"
+}
