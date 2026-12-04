@@ -1,0 +1,24 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "main",
+    "--task",
+    "QA-09b"
+  ],
+  "status": "PASS",
+  "exitCode": 0,
+  "signal": null,
+  "counters": {
+    "tests": 0,
+    "pass": 0,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "log": "tools/qa/cut2/evidence/guards.log",
+  "logSha256": "fe7dba258f08fa7ab4cf1cc796681d79ce38e54d3321ebd97d5130676efc20be",
+  "hashMatch": true,
+  "durationSeconds": 1.951264775
+}

@@ -1,0 +1,22 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "status": "PASS",
+  "exitCode": 0,
+  "signal": null,
+  "counters": {
+    "tests": 0,
+    "pass": 0,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "log": "tools/qa/cut2/evidence/typecheck.log",
+  "logSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+  "hashMatch": true,
+  "durationSeconds": 63.383446721
+}

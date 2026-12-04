@@ -1,0 +1,8 @@
+{
+  "command": "npm ci",
+  "exit": 0,
+  "sha256": "f9705d6ed977c63c02a2e8abe984db5809407808bc74e2fee384ec229f8fb7f2",
+  "log": "tools/qa/cut2/evidence/npm-ci.log",
+  "duration": 24.82,
+  "hashMatch": true
+}
