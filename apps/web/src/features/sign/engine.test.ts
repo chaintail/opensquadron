@@ -16,7 +16,11 @@ import { decodeBase58 } from "../../app/address.ts";
 import { createSignEngine } from "./engine.ts";
 import type { SigningRead, SigningRpc } from "./engine.ts";
 import { writeClock, writeMultisig, writeProposal, writeVaultTransaction } from "./fixture/accounts.ts";
-import { livePayloadDecoder } from "./live.ts";
+import { decode as decodeJupiter } from "@opensquadron/venue-jupiter";
+import { decode as decodePercolator } from "@opensquadron/venue-percolator";
+import { livePayloadDecoder, livePrelude, venuesOf } from "./live.ts";
+import type { SigningVenue } from "./live.ts";
+import { needsAck } from "./model.ts";
 
 const A = "https://rpc.first-provider.example";
 const B = "https://rpc.second-provider.example";
@@ -293,4 +297,73 @@ test("an unchecked SPL transfer decodes with the mint read from both endpoints (
   // A mint that the second endpoint reads differently stops the read as a mismatch.
   w.pair.second = (address, raw) => (address === mint && raw ? { ...raw, data: Uint8Array.from([...raw.data.slice(0, 44), 9, ...raw.data.slice(45)]) } : raw);
   assert.equal((await engineFor(w).read(w.multisig, "1")).kind, "mismatch");
+});
+
+/** The pinned Percolator core program. */
+const PERCOLATOR = "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB";
+
+/** A vault transaction holding `instructions`, compiled as the vault, and its active proposal. */
+function vaultTransaction(w: World, index: bigint, instructions: { programId: Address; keys: { pubkey: Address; isSigner: boolean; isWritable: boolean }[]; data: Uint8Array }[]) {
+  const vault = vaultPda(w.multisig, 0);
+  const compiled = new TransactionMessage({
+    payerKey: new PublicKey(vault), recentBlockhash: PublicKey.default.toBase58(),
+    instructions: instructions.map((ix) => ({ programId: new PublicKey(ix.programId), data: Buffer.from(ix.data), keys: ix.keys.map((k) => ({ ...k, pubkey: new PublicKey(k.pubkey) })) })),
+  }).compileToV0Message();
+  const message = {
+    numSigners: compiled.header.numRequiredSignatures,
+    numWritableSigners: compiled.header.numRequiredSignatures - compiled.header.numReadonlySignedAccounts,
+    numWritableNonSigners: compiled.staticAccountKeys.length - compiled.header.numRequiredSignatures - compiled.header.numReadonlyUnsignedAccounts,
+    accountKeys: compiled.staticAccountKeys.map((k) => k.toBase58()),
+    instructions: compiled.compiledInstructions.map((c) => ({ programIdIndex: c.programIdIndex, accountIndexes: [...c.accountKeyIndexes], data: Uint8Array.from(c.data) })),
+    addressTableLookups: [] as { accountKey: Address; writableIndexes: number[]; readonlyIndexes: number[] }[],
+  };
+  w.pair.store.set(transactionPda(w.multisig, index.toString()), { owner: SQUADS, data: writeVaultTransaction({
+    multisig: w.multisig, creator: w.human.publicKey.toBase58(), index, bump: 255, vaultIndex: 0, vaultBump: 255, ephemeralSignerBumps: [], message,
+  }) });
+  proposal(w, index);
+}
+
+/** A Percolator matcher trade for the vault's portfolio: the venue claims it and words it `unknown`. */
+function matcherTrade(w: World) {
+  const data = new Uint8Array(20);
+  data.set([23, 1, 4, 0]);
+  const vault = vaultPda(w.multisig, 0);
+  return { programId: PERCOLATOR, data, keys: [
+    { pubkey: key(), isSigner: false, isWritable: true }, { pubkey: key(), isSigner: false, isWritable: true },
+    { pubkey: vault, isSigner: true, isWritable: false }, { pubkey: key(), isSigner: false, isWritable: false },
+  ] };
+}
+
+test("a venue instruction the venue words as unknown is flagged UNKNOWN_PROGRAM and asks for the acknowledgement (fix review R2)", async () => {
+  const w = world();
+  const trade = matcherTrade(w);
+  vaultTransaction(w, 1n, [trade]);
+  const r = await readOk(w, "1");
+  assert.equal(r.actions.length, 1);
+  const a = r.actions[0]!;
+  assert.equal(a.kind, "unknown");
+  assert.deepEqual(a.kind === "unknown" ? [a.programId, a.accounts.map((k) => k.pubkey)] : [], [PERCOLATOR, trade.keys.map((k) => k.pubkey)]);
+  assert.deepEqual(r.flags.map((f) => [f.code, f.evidence.programId]), [["UNKNOWN_PROGRAM", PERCOLATOR]]);
+  assert.equal(needsAck("approve", r), true);
+});
+
+test("an execute asks the venue that owns a raw venue action for its prelude (fix review R1)", async () => {
+  const w = world();
+  vaultTransaction(w, 1n, [matcherTrade(w)]);
+  const r = await readOk(w, "1");
+  const refresh = { programId: PERCOLATOR, keys: [], dataB64: Buffer.from([24]).toString("base64") };
+  const asked: string[] = [];
+  const venues: SigningVenue[] = [
+    { id: "jupiter", decode: decodeJupiter, prelude: async () => { asked.push("jupiter"); return { instructions: [], lookupTables: [], computeUnitLimit: 300_000 }; } },
+    { id: "percolator", decode: decodePercolator, prelude: async (_c, t) => {
+      asked.push("percolator");
+      assert.deepEqual([t.multisig, t.transactionIndex, t.actions], [w.multisig, "1", r.actions]);
+      return { instructions: [refresh], lookupTables: [], computeUnitLimit: 400_000 };
+    } },
+  ];
+  assert.deepEqual(venuesOf(r.actions, venues).map((v) => v.id), ["percolator"]);
+  assert.deepEqual(await livePrelude(w.pair, venues)(r), { instructions: [refresh], lookupTables: [], computeUnitLimit: 400_000 });
+  assert.deepEqual(asked, ["percolator"]);
+  // A raw instruction of a program no venue claims asks no venue.
+  assert.deepEqual(venuesOf([{ kind: "unknown", programId: key(), accounts: [], dataHex: "01" }], venues), []);
 });

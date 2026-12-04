@@ -4,13 +4,13 @@ import {
   SettlementSchema, U64Schema, ValuedBalanceSchema,
 } from "@opensquadron/contracts";
 import type {
-  Address, DataHookName, DataHookParams, DataHookResult, Finding, PerpsVenue, ProposalView, Sig,
+  Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, PerpsVenue, ProposalView, Sig,
   SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
 import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
 import { healthFindings, loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
-import { decodeConfigTransaction, decodeInstructions, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
+import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
 import { abortable, LiveDataError, unavailable } from "./errors.ts";
 import { bytes, verifiedRpc } from "./verified.ts";
@@ -21,6 +21,7 @@ import type { LiveMarketOptions } from "./market.ts";
 import { portfolio } from "./portfolio.ts";
 import type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
 import { tokenMetadata } from "./metadata.ts";
+import { decodeWithVenues } from "./venueDecode.ts";
 
 export interface LiveProviderOptions extends LiveMarketOptions {
   /** Inject an RPC client, or supply two independent hosts to construct one per request. */
@@ -114,14 +115,10 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         () => tokenMetadata(rpc, instructions, minContextSlot));
       const actions: ProposalView["actions"] = [];
       const flags: ProposalView["flags"] = [...proposal.flags];
+      const venues = options.venues.list().map(venue => (ix: Ix) => venue.decode(ix));
       for (const ix of instructions) {
-        let decoded = null;
-        for (const venue of options.venues.list()) { decoded = venue.decode(ix); if (decoded) break; }
-        if (decoded) actions.push(decoded);
-        else {
-          const result = decodeInstructions([ix], metadata);
-          actions.push(...result.actions); flags.push(...result.flags);
-        }
+        const result = decodeWithVenues(ix, venues, metadata);
+        actions.push(...result.actions); flags.push(...result.flags);
       }
       return { ...proposal, actions, flags };
     }

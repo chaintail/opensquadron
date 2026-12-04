@@ -7,10 +7,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { DecodedAction, ProposalView, RiskFlag, Settlement, Sig } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
 import {
-  Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, NothingToSign, SettlementChip, Sheet, shortKey, Tag, countdown,
+  Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyText, NothingToSign, SettlementChip, Sheet, shortKey, Tag, countdown,
 } from "@opensquadron/ui-web";
 import { evidenceLabel } from "../proposals/model.ts";
-import { FLAG_TITLES } from "../proposals/words.ts";
+import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { amountOf, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, summaryOf, VERB_PLACARD } from "./model.ts";
 import { KeyLine, KvRows, ResultHead, SendingDots, SigRow, Skeleton, StatusBlock, Step, Steps } from "./parts.tsx";
@@ -81,6 +81,34 @@ const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 let holdSerial = 0;
 const nextHold = () => ++holdSerial;
 
+/**
+ * An instruction no decoder words, shown raw: its program, every account in order with its signer
+ * and writable bits, and the whole instruction data. Each key is full and copyable.
+ */
+function RawAction({ a }: { a: Extract<DecodedAction, { kind: "unknown" }> }) {
+  return (
+    <dl className="sg-raw os-t-mono-small" data-testid="s11-raw">
+      <dt>{W.program}</dt>
+      <dd><KeyText value={a.programId} full /></dd>
+      <dt>{W.accounts}</dt>
+      <dd>
+        <ol>
+          {a.accounts.map((k, i) => (
+            <li key={`${k.pubkey}-${i}`} data-testid={`s11-raw-account-${i}`}>
+              <span>{i}</span>
+              <KeyText value={k.pubkey} full />
+              {k.isSigner ? <span>{W.signer}</span> : null}
+              {k.isWritable ? <span>{W.writable}</span> : null}
+            </li>
+          ))}
+        </ol>
+      </dd>
+      <dt>{W.data}</dt>
+      <dd><p className="sg-raw__data" data-testid="s11-raw-data">{a.dataHex}</p></dd>
+    </dl>
+  );
+}
+
 /** Every action the payload decodes to, in order, each with every line of its wording. */
 function ActionList({ actions }: { actions: readonly DecodedAction[] }) {
   if (actions.length === 0) return null;
@@ -100,6 +128,7 @@ function ActionList({ actions }: { actions: readonly DecodedAction[] }) {
                 ))}
               </ul>
             ) : null}
+            {actions[i]!.kind === "unknown" ? <RawAction a={actions[i] as Extract<DecodedAction, { kind: "unknown" }>} /> : null}
           </li>
         ))}
       </ol>

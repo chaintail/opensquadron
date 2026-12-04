@@ -255,3 +255,26 @@ test("a proposal that changed before the wallet is shown again and the wallet st
   await expect(page.getByTestId("s11-hold")).toBeDisabled();
   await shot(page, info, "s11-changed");
 });
+
+test("an instruction no decoder words shows raw: program, every account with its bits, all its data (fix review R4)", async ({ page }, info) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
+  await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
+  const raw = page.getByTestId("s11-action-1").getByTestId("s11-raw");
+  await expect(raw).toContainText("8DgwLzqG2AXmPMnJsy6y6CiDmcDvAcGS38j6KLxD2MnK");
+  await expect(raw.getByTestId("s11-raw-account-0")).toContainText("B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL");
+  await expect(raw.getByTestId("s11-raw-account-0")).toContainText("signer");
+  await expect(raw.getByTestId("s11-raw-account-0")).toContainText("writable");
+  await expect(raw.getByTestId("s11-raw-account-1")).toContainText("2hd2M1MftPuSgKmZRgogyrhkqtzkuVrsQuMry4KRk7zw");
+  await expect(raw.getByTestId("s11-raw-account-1")).toContainText("writable");
+  await expect(raw.getByTestId("s11-raw-account-1")).not.toContainText("signer");
+  await expect(raw.getByTestId("s11-raw-data")).toHaveText("e445a52e51cb9a1d40420f0000000000");
+  // A worded action has no raw block, and the raw block stays inside the sheet at every width.
+  await expect(page.getByTestId("s11-action-0").getByTestId("s11-raw")).toHaveCount(0);
+  const sheet = (await page.getByTestId("s11").boundingBox())!;
+  const box = (await raw.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(sheet.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(sheet.x + sheet.width + 0.5);
+  await raw.scrollIntoViewIfNeeded();
+  await shot(page, info, "s11-raw");
+});

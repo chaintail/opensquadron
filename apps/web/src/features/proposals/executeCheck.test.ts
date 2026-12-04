@@ -9,7 +9,7 @@ import { createSignEngine } from "../sign/engine.ts";
 import { LocalChain } from "../sign/fixture/chain.ts";
 import type { LocalScenario } from "../sign/fixture/chain.ts";
 import { relocatedData } from "../sign/fixture/world.ts";
-import { checkExecute } from "./executeCheck.ts";
+import { checkExecute, FAILED_RECHECK_MS, LOCKED_RECHECK_MS, MAX_RECHECKS, recheckIn } from "./executeCheck.ts";
 import { dockState } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -51,4 +51,34 @@ test("a failing execute, an endpoint disagreement and an unapproved proposal kee
   const early = setup();
   const locked = await checkExecute(early.engine, early.multisig, "6", CONTROLLER);
   assert.notEqual(locked.verdict, "confirmed");
+});
+
+test("a check that is still locked or failed runs again, and Execute opens only when a later check is confirmed (fix review R3)", async () => {
+  const { data, engine, advance, multisig } = setup();
+  const five = data.proposals.find((p) => p.index === "5")!;
+  const unchecked = { ...five, executeCheck: undefined, executableAt: FIXTURE_OBSERVED_AT };
+  const viewer = { key: CONTROLLER, canSign: true };
+  const now = FIXTURE_OBSERVED_AT + 1000;
+  // The local countdown has ended; the chain Clock has not reached the release yet.
+  const first = await checkExecute(engine, multisig, "5", CONTROLLER);
+  assert.deepEqual(first, { scope: "execute", verdict: "unconfirmed", reason: "locked", diffs: [] });
+  assert.deepEqual(dockState({ ...unchecked, executeCheck: first }, data.snapshot, viewer, now), { kind: "ready", canExecute: false, canCancel: true });
+  assert.equal(recheckIn(first, 0), LOCKED_RECHECK_MS);
+  advance(400_000);
+  const again = await checkExecute(engine, multisig, "5", CONTROLLER);
+  assert.equal(again.verdict, "confirmed");
+  assert.equal(recheckIn(again, 1), null);
+  assert.deepEqual(dockState({ ...unchecked, executeCheck: again }, data.snapshot, viewer, now), { kind: "ready", canExecute: true, canCancel: true });
+
+  const split = setup({ mismatch: true });
+  split.advance(400_000);
+  const disagree = await checkExecute(split.engine, split.multisig, "5", CONTROLLER);
+  assert.equal(recheckIn(disagree, 0), FAILED_RECHECK_MS);
+  // Bounded: after the last recheck the answer stands.
+  assert.equal(recheckIn(disagree, MAX_RECHECKS), null);
+  assert.equal(recheckIn(first, MAX_RECHECKS), null);
+  // A contradicted simulation is an answer, not a transient failure.
+  const failing = setup({ executeFails: true });
+  failing.advance(400_000);
+  assert.equal(recheckIn(await checkExecute(failing.engine, failing.multisig, "5", CONTROLLER), 0), null);
 });
