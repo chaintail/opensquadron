@@ -1,0 +1,45 @@
+/**
+ * Offline page for the planner's Playwright checks and renders: the whole app on the ledger's
+ * data set (../ledger.ts). Served only by the Vite dev server; `vite build` builds index.html alone,
+ * so this page is never part of a release.
+ *
+ * `?case=` picks a data case for a state render: `empty` (no SOL in the vaults), `stale` (the venue's
+ * oracle price is stale, so Jupiter returns no quote), `error` (the squadron read fails), `loading`
+ * (no read answers).
+ */
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "../../../app/shell.css";
+import { App } from "../../../app/App.tsx";
+import { createFixtureProvider } from "../../../data/fixture/index.ts";
+import type { DataProvider } from "../../../data/api/index.ts";
+import { ledgerData } from "../ledger.ts";
+
+const data = ledgerData();
+const kase = new URLSearchParams(window.location.search).get("case");
+if (kase === "empty") {
+  data.overview.balances = data.overview.balances.filter((b) => b.asset.symbol !== "SOL");
+  data.overview.exposure = [];
+}
+if (kase === "stale") {
+  data.markets = data.markets.map((m) => (m.venue === "jupiter" ? { ...m, mark: { ...m.mark, stale: true } } : m));
+}
+const base = createFixtureProvider(data);
+const provider: DataProvider = {
+  read(name, params, ctx) {
+    if (kase === "loading") return new Promise(() => {});
+    if (kase === "error" && name === "useOverview") return Promise.reject(new Error("The squadron could not be read"));
+    return base.read(name, params, ctx);
+  },
+};
+
+// The router reads the address bar: open the planner of the ledger's squadron.
+window.history.replaceState(null, "", `/s/${data.snapshot.multisig}/hedge`);
+
+const root = document.getElementById("root");
+if (!root) throw new Error("harness.html has no #root element");
+createRoot(root).render(
+  <StrictMode>
+    <App dataProvider={provider} />
+  </StrictMode>,
+);

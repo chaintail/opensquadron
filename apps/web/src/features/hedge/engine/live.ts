@@ -1,0 +1,30 @@
+/**
+ * Release builds: quotes from Jupiter Perps over the endpoint pair from settings, and the same pair
+ * for the signing path's two-endpoint reads. No key is needed; both endpoints are public RPC or the
+ * server's `/v1/rpc` proxy as the person configured them.
+ */
+import "../../../data/live/runtime.ts";
+import { SolanaRpc } from "@opensquadron/solana";
+import { createJupiterReader } from "@opensquadron/venue-jupiter";
+import type { HedgeEngine } from "./types.ts";
+
+export class EndpointPairMissing extends Error {
+  constructor() {
+    super("Two independent endpoints are needed to sign");
+    this.name = "EndpointPairMissing";
+  }
+}
+
+export function createLiveEngine(pair: readonly [string, string] | null): HedgeEngine {
+  const reader = createJupiterReader();
+  const rpc = () => {
+    if (!pair) throw new EndpointPairMissing();
+    return new SolanaRpc([...pair]);
+  };
+  return {
+    quote: (request) => reader.quote({ rpc: rpc(), now: Date.now() }, request),
+    rpc,
+    now: () => Date.now(),
+    confirmPollMs: 1000,
+  };
+}

@@ -1,0 +1,604 @@
+/**
+ * S20 Hedge planner (docs/design/screens/cut1/S20-hedge-planner.md).
+ *
+ * Design intent: the signer drags one magenta marker on the ratio tape and reads the short it implies;
+ * the tape's top sits at or above 0.46 of the window height on desktop and 0.38 on a 390 px phone; the
+ * result (short notional in the display role) updates in the same frame; inputs and result split 58/42
+ * with `space.6` between; one filled button, "Create proposal", at `layout.controlHeight`.
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useWallet } from "@solana/wallet-adapter-react";
+import type { Exact, PerpMarket, SquadronSnapshot, VenueId, VenueStatus } from "@opensquadron/contracts";
+import { compare, fromRaw, sum } from "@opensquadron/risk";
+import {
+  Button, Glyph, HoldToConfirm, KitStyles, LiveValue, MeterRows, MoneyDisplay, NothingToSign, NBSP, SectionHead, Sheet,
+  SourceChip, Table, ToneTag, Tag, decimalParts, leverage as leverageText, percent, shareOf, tokenAmount, usd, MINUS,
+} from "@opensquadron/ui-web";
+import type { Column } from "@opensquadron/ui-web";
+import { navigate, useIdentity, useParams } from "../../app/index.ts";
+import { useOverview, usePrices, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
+import { computePlan, leverageCeiling, liquidationOf, LIMITS, SCENARIO_MOVES, stepLeverage } from "./plan.ts";
+import type { Plan } from "./plan.ts";
+import { capText, carryText, feeText, PLANNED_VENUE, statusText, VENUE_CAPABILITIES, venueRows } from "./venues.ts";
+import type { VenueRow } from "./venues.ts";
+import { ratioText, W } from "./words.ts";
+import { hedgeCss } from "./styles.ts";
+import { useHedgeEngine } from "./engine/index.ts";
+import type { Prepared, PrepareFailure } from "./engine/build.ts";
+
+/** The signing modules load when the person asks to create, not with the screen. */
+const signing = () => import("./engine/build.ts");
+
+const DESKTOP = "(min-width: 900px)";
+const FRESH_MS = 60_000;
+const TOAST_MS = 1600;
+const DETENT = 5;
+const DEFAULT_RATIO = 50;
+const DEFAULT_MOVE = -20;
+
+function useDesktop(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(DESKTOP);
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(DESKTOP).matches,
+    () => true,
+  );
+}
+
+// ---- formatting (exact strings in, display text out) ----
+
+const money = (v: Exact) => usd(v, "halfEven");
+const signedMoney = (v: Exact) => usd(v, "halfEven", "always");
+const sol4 = (v: Exact) => tokenAmount(v, "SOL", 9, "halfEven");
+function sol2(v: Exact): string {
+  const p = decimalParts(v, LIMITS.sizePlaces, "halfEven");
+  return `${p.negative && !p.zero ? MINUS : ""}${p.whole}.${p.fraction}${NBSP}SOL`;
+}
+const usdc = (v: Exact) => tokenAmount(v, "USDC", 6, "halfEven");
+const moveText = (m: number) => `${m > 0 ? "+" : m < 0 ? MINUS : ""}${Math.abs(m)}%`;
+const toneOf = (v: Exact) => (compare(v, "0") > 0 ? "s20-up" : compare(v, "0") < 0 ? "s20-down" : undefined);
+
+/** Text that keeps its place while loading: drawn unseen on a well, so nothing moves when it arrives. */
+function Fig({ sk, children, className, testId }: { sk?: boolean; children: ReactNode; className?: string; testId?: string }) {
+  const cls = [className, sk && "s20-sk"].filter(Boolean).join(" ") || undefined;
+  return <span className={cls} data-testid={testId} aria-busy={sk || undefined}>{children}</span>;
+}
+
+// ---- the ratio tape ----
+
+function RatioTape({ ratio, onChange, onRelease, disabled }: { ratio: number; onChange: (r: number) => void; onRelease: (r: number) => void; disabled?: boolean }) {
+  const [settling, setSettling] = useState(false);
+  const dragging = useRef(false);
+  const release = (value: number) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    setSettling(true);
+    onRelease(Math.round(value / DETENT) * DETENT);
+  };
+  return (
+    <div
+      className={settling ? "s20-tape is-settling" : "s20-tape"}
+      data-testid="s20-ratio"
+      onTransitionEnd={() => setSettling(false)}
+    >
+      <span className="s20-tape__track" aria-hidden>
+        <span className="s20-tape__fill os-p-hatch" style={{ width: `${ratio}%` }} />
+      </span>
+      <span className="s20-tape__ticks" aria-hidden />
+      <span className="s20-tape__mk" style={{ left: `${ratio}%` }} aria-hidden />
+      <input
+        type="range" min={0} max={100} step={1} value={ratio} disabled={disabled}
+        aria-label={W.ratioLabel} aria-valuetext={ratioText(ratio)} data-testid="s20-ratio-input"
+        onPointerDown={() => { dragging.current = true; setSettling(false); }}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(Number(e.target.value))}
+        onPointerUp={(e) => release(Number((e.target as HTMLInputElement).value))}
+        onPointerCancel={(e) => release(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e: KeyboardEvent<HTMLInputElement>) => onRelease(Number((e.target as HTMLInputElement).value))}
+      />
+    </div>
+  );
+}
+
+// ---- venues ----
+
+function StatusCell({ row }: { row: VenueRow }) {
+  if (!row.word) return <Fig sk>{W.ready}</Fig>;
+  const s = statusText(row.word);
+  const tone = row.word === "ready" ? "pass" : row.word === "noClosePath" ? "stop" : "muted";
+  return (
+    <span className="s20-status">
+      <ToneTag tone={tone} glyph={null} testId={`s20-venue-${row.venue}-status`}>{s.text}</ToneTag>
+      {s.why ? <span className="s20-why os-t-caption">{s.why}</span> : null}
+    </span>
+  );
+}
+
+function VenueTable({ rows, sk }: { rows: VenueRow[]; sk: boolean }) {
+  const off = (r: VenueRow) => (r.choosable ? undefined : "s20-off");
+  const fact = (r: VenueRow, text: (m: PerpMarket) => string, cost?: (m: PerpMarket) => boolean) =>
+    r.market ? <span className={r.choosable && cost?.(r.market) ? "s20-cost" : off(r)}>{text(r.market)}</span> : <Fig sk>{"0.00%"}</Fig>;
+  const columns: Column<VenueRow>[] = [
+    {
+      key: "venue", head: W.venue,
+      cell: (r) => (
+        <span className={["s20-vname", off(r)].filter(Boolean).join(" ")} data-testid={`s20-venue-${r.venue}`}>
+          <b>{r.name}</b>
+          {r.experimental ? <Tag id="experimental" /> : <span className="os-t-caption">{W.perpetual}</span>}
+        </span>
+      ),
+    },
+    { key: "fee", head: W.fee, align: "end", cell: (r) => fact(r, (m) => feeText(m.feeBps)) },
+    { key: "carry", head: W.carry, align: "end", cell: (r) => fact(r, (m) => carryText(m.carryAprPct.value), (m) => compare(m.carryAprPct.value, "0") < 0) },
+    { key: "cap", head: W.depthOrCap, align: "end", cell: (r) => fact(r, (m) => `${W.cap} ${capText(m.maxSizeUsd)}`) },
+    { key: "status", head: W.status, cell: (r) => <StatusCell row={r} /> },
+  ];
+  return (
+    <div className={sk ? "os-card s20-card" : "os-card s20-card"}>
+      <Table columns={columns} rows={rows} rowKey={(r) => r.venue} best={(r) => r.choosable} caption={W.secVenues} />
+    </div>
+  );
+}
+
+function VenueCards({ rows }: { rows: VenueRow[] }) {
+  return (
+    <div className="os-card s20-vcards">
+      {rows.map((r) => {
+        const s = r.word ? statusText(r.word) : null;
+        const m = r.market;
+        return (
+          <div key={r.venue} className={["s20-vc", r.choosable && "is-best", !r.choosable && "s20-off"].filter(Boolean).join(" ")} data-testid={`s20-venue-${r.venue}`}>
+            <div className="s20-between">
+              <span className="s20-vc__name">
+                <b className="os-t-heading">{r.name}</b>
+                {r.experimental ? <Tag id="experimental" /> : null}
+              </span>
+              {r.word && s ? (
+                <ToneTag tone={r.word === "ready" ? "pass" : r.word === "noClosePath" ? "stop" : "muted"} glyph={null} testId={`s20-venue-${r.venue}-status`}>{s.text}</ToneTag>
+              ) : <Fig sk>{W.ready}</Fig>}
+            </div>
+            <div className="s20-facts">
+              <div><span className="os-t-placard">{W.fee}</span><b className="os-t-mono"><Fig sk={!m}>{m ? feeText(m.feeBps) : "0.00%"}</Fig></b></div>
+              <div><span className="os-t-placard">{W.carry}</span><b className={["os-t-mono", m && r.choosable && compare(m.carryAprPct.value, "0") < 0 ? "s20-cost" : null].filter(Boolean).join(" ")}><Fig sk={!m}>{m ? carryText(m.carryAprPct.value) : "+0.0%"}</Fig></b></div>
+              <div><span className="os-t-placard">{W.cap}</span><b className="os-t-mono"><Fig sk={!m}>{m ? capText(m.maxSizeUsd) : "$0.00M"}</Fig></b></div>
+            </div>
+            <span className="os-t-caption s20-off">{s?.why ?? (r.experimental ? "" : W.perpetual)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---- the sign step ----
+
+type SignState =
+  | { phase: "closed" }
+  | { phase: "preparing" }
+  | { phase: "ready"; prepared: Prepared }
+  | { phase: "sending"; prepared: Prepared }
+  | { phase: "failed"; failure: PrepareFailure | { kind: "send"; message: string } };
+
+function SignSheet({ state, onClose, onConfirm, onRetry }: { state: SignState; onClose: () => void; onConfirm: () => void; onRetry: () => void }) {
+  const open = state.phase !== "closed";
+  const prepared = state.phase === "ready" || state.phase === "sending" ? state.prepared : null;
+  const d = prepared ? prepared.description : null;
+  const busy = state.phase === "sending" || state.phase === "preparing";
+  return (
+    <Sheet
+      open={open} onClose={onClose} dismissible={!busy} label={prepared ? W.signTitle(prepared.index) : W.createProposal}
+      title={W.createProposal} meta={prepared ? `#${prepared.index}` : undefined} testId="s20-sign"
+    >
+      <div className="s20-sign">
+        <h3 className="os-t-heading" style={{ margin: 0 }}><Fig sk={!d}>{d?.title ?? "Open a short SOL position on Jupiter"}</Fig></h3>
+        <ul className="os-t-caption">
+          {(d?.lines ?? ["Size 000 USD", "Collateral 00.0 USDC", "Limit price 000.00 USD"]).map((line, i) => <li key={i}><Fig sk={!d}>{line}</Fig></li>)}
+        </ul>
+        {prepared ? <span className="s20-checked os-t-caption"><Glyph name="check" />{W.signChecked}</span> : null}
+        {state.phase === "failed" ? (
+          state.failure.kind === "endpoints" ? <NothingToSign reason="endpoints" testId="s20-sign-stop" /> : (
+            <div className="s20-err os-t-body" role="alert" data-testid="s20-sign-error">
+              <Glyph name="x" /><span>{W.createError}</span>
+              <Button small onClick={onRetry}>{W.tryAgain}</Button>
+            </div>
+          )
+        ) : (
+          <HoldToConfirm
+            key={prepared ? prepared.index : "wait"}
+            verb="approve" object={prepared ? `proposal ${prepared.index}` : ""} disabled={!prepared}
+            onConfirm={onConfirm} testId="s20-hold"
+          />
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+// ---- the screen ----
+
+interface Loaded {
+  snapshot: SquadronSnapshot;
+  heldSol: Exact;
+  priceReading: NonNullable<ReturnType<typeof usePrices>["data"]>[string];
+  navUsd: Exact;
+  market: PerpMarket;
+}
+
+export function HedgePlanner() {
+  const { multisig = "" } = useParams();
+  const desktop = useDesktop();
+  const overview = useOverview({ multisig }, { enabled: multisig !== "" });
+  const prices = usePrices({ mints: ["SOL"] });
+  const markets = useVenueMarkets({});
+  const vault0 = overview.data?.snapshot.vaults.find((v) => v.index === 0)?.address;
+  const statusOpts = { enabled: vault0 !== undefined };
+  const stJ = useVenueStatus({ venue: "jupiter", vault: vault0 }, statusOpts);
+  const stP = useVenueStatus({ venue: "phoenix", vault: vault0 }, statusOpts);
+  const stC = useVenueStatus({ venue: "percolator", vault: vault0 }, statusOpts);
+  const statuses: Partial<Record<VenueId, VenueStatus>> = {
+    ...(stJ.data ? { jupiter: stJ.data } : {}), ...(stP.data ? { phoenix: stP.data } : {}), ...(stC.data ? { percolator: stC.data } : {}),
+  };
+  const rows = venueRows(markets.data ?? [], statuses);
+
+  const [ratio, setRatio] = useState(DEFAULT_RATIO);
+  const [committedRatio, setCommittedRatio] = useState(DEFAULT_RATIO);
+  const [moved, setMoved] = useState(false);
+  const [movePct, setMovePct] = useState(DEFAULT_MOVE);
+  const [lev, setLev] = useState<Exact>(LIMITS.leverageCap);
+  const [whatIf, setWhatIf] = useState<Exact | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  const loadError = overview.isError || prices.isError || markets.isError || stJ.isError;
+  const retryLoad = () => {
+    void overview.refetch(); void prices.refetch(); void markets.refetch(); void stJ.refetch(); void stP.refetch(); void stC.refetch();
+  };
+
+  const loaded: Loaded | null = useMemo(() => {
+    const o = overview.data;
+    const p = prices.data?.SOL;
+    const m = (markets.data ?? []).find((x) => x.venue === PLANNED_VENUE && x.symbol === "SOL");
+    if (!o || !p || !m) return null;
+    const held = sum(o.balances.filter((b) => b.holder === "vault" && b.asset.mint === "SOL").map((b) => fromRaw(b.amount, b.asset.decimals)));
+    return { snapshot: o.snapshot, heldSol: held, priceReading: p, navUsd: o.navUsd, market: m };
+  }, [overview.data, prices.data, markets.data]);
+
+  const heldSol = whatIf ?? loaded?.heldSol ?? "0";
+  const empty = loaded !== null && compare(heldSol, "0") <= 0;
+  const plan: Plan | null = useMemo(() => {
+    if (!loaded || empty) return null;
+    const exposure = overview.data?.exposure.find((e) => e.asset === "SOL") ?? null;
+    const nav = compare(loaded.navUsd, "0") > 0 ? loaded.navUsd : "1";
+    return computePlan({
+      heldSol, price: loaded.priceReading.value, exposure, navUsd: nav, ratioPct: ratio, leverage: lev,
+      market: loaded.market, carryModel: VENUE_CAPABILITIES[PLANNED_VENUE].carryModel, movePct,
+    });
+  }, [loaded, empty, heldSol, ratio, lev, movePct, overview.data]);
+  const committed: Plan | null = useMemo(() => {
+    if (!loaded || empty || committedRatio === ratio) return plan;
+    const exposure = overview.data?.exposure.find((e) => e.asset === "SOL") ?? null;
+    return computePlan({
+      heldSol, price: loaded.priceReading.value, exposure, navUsd: compare(loaded.navUsd, "0") > 0 ? loaded.navUsd : "1",
+      ratioPct: committedRatio, leverage: lev, market: loaded.market, carryModel: VENUE_CAPABILITIES[PLANNED_VENUE].carryModel, movePct,
+    });
+  }, [loaded, empty, committedRatio, ratio, plan, heldSol, lev, movePct, overview.data]);
+
+  const engine = useHedgeEngine(loaded?.snapshot);
+  const request = committed?.request ?? null;
+  const quote = useQuery({
+    queryKey: ["s20-quote", multisig, request?.notionalUsd, request?.collateralUsd, request?.maxSlippageBps],
+    queryFn: () => engine!.quote(request!, loaded!.market),
+    enabled: engine !== null && request !== null && loaded !== null,
+    placeholderData: keepPreviousData,
+    retry: 1,
+    staleTime: 15_000,
+  });
+  const quoteFresh = quote.data !== undefined && !quote.isPlaceholderData && ratio === committedRatio && request !== null &&
+    compare(quote.data.request.notionalUsd, request.notionalUsd) === 0 && compare(quote.data.request.collateralUsd, request.collateralUsd) === 0;
+  const liq = quote.data && loaded && request ? liquidationOf(quote.data, loaded.market.mark.value) : null;
+
+  // identity and membership
+  const { identity } = useIdentity();
+  const wallet = useWallet();
+  const me = identity.mode === "wallet" ? identity.key : null;
+  const member = me && loaded ? loaded.snapshot.members.find((m) => m.key === me && m.initiate && m.vote) : undefined;
+  const canCreate = member !== undefined && plan?.request != null && quoteFresh && !quote.isError;
+
+  // sign step
+  const [sign, setSign] = useState<SignState>({ phase: "closed" });
+  const [toast, setToast] = useState<string | null>(null);
+  const prepare = useCallback(async () => {
+    if (!engine || !loaded || !me || !quote.data) return;
+    setSign({ phase: "preparing" });
+    const { prepareHedgeProposal, PrepareError } = await signing();
+    try {
+      const prepared = await prepareHedgeProposal({ rpc: engine.rpc(), now: engine.now(), snapshot: loaded.snapshot, quote: quote.data, creator: me });
+      setSign({ phase: "ready", prepared });
+    } catch (e) {
+      setSign({ phase: "failed", failure: e instanceof PrepareError ? e.failure : { kind: "error", message: String(e) } });
+    }
+  }, [engine, loaded, me, quote.data]);
+  const confirm = useCallback(async () => {
+    if (sign.phase !== "ready" || !engine || !wallet.signTransaction) return;
+    const prepared = sign.prepared;
+    setSign({ phase: "sending", prepared });
+    try {
+      const { submitHedgeProposal } = await signing();
+      await submitHedgeProposal({ rpc: engine.rpc(), prepared, signTransaction: wallet.signTransaction, pollMs: engine.confirmPollMs });
+      setSign({ phase: "closed" });
+      setToast(W.created(prepared.index));
+      window.setTimeout(() => navigate(`/s/${multisig}/p/${prepared.index}`), TOAST_MS);
+    } catch (e) {
+      setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+    }
+  }, [sign, engine, wallet.signTransaction, multisig]);
+
+  // phone dock: shown after the first marker move while the card's button is off screen
+  const rootRef = useRef<HTMLDivElement>(null);
+  const createRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const [createSeen, setCreateSeen] = useState(true);
+  useEffect(() => {
+    const el = createRef.current;
+    if (!el || desktop) return;
+    const io = new IntersectionObserver(([e]) => setCreateSeen(e?.isIntersecting ?? true));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [desktop, loaded !== null]);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const place = () => {
+      const bar = root.closest("main")?.nextElementSibling;
+      const h = bar instanceof HTMLElement && getComputedStyle(bar).display !== "none" && getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0;
+      root.style.setProperty("--s20-dock-bottom", `${h}px`);
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [desktop]);
+
+  // scenario strip: the 0% cell centred on open, then the price-move cell kept whole in view
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const zero = strip?.querySelector<HTMLElement>('[data-testid="s20-scenario-0"]');
+    if (strip && zero && strip.scrollWidth > strip.clientWidth) {
+      const left = zero.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+      strip.scrollLeft = left - (strip.clientWidth - zero.clientWidth) / 2;
+    }
+  }, [loaded !== null, desktop]);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const on = strip?.querySelector<HTMLElement>(".s20-sc.is-on");
+    if (!strip || !on || strip.scrollWidth <= strip.clientWidth) return;
+    const left = on.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    if (left < strip.scrollLeft) strip.scrollLeft = left;
+    else if (left + on.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + on.offsetWidth - strip.clientWidth;
+  }, [loaded !== null, desktop, movePct]);
+
+  const sk = !loaded && !loadError;
+  const onRatio = (r: number) => { setRatio(r); setMoved(true); };
+  const onRelease = (r: number) => { setRatio(r); setCommittedRatio(r); };
+
+  const startEdit = () => { setDraft(whatIf ?? loaded?.heldSol ?? ""); setEditing(true); };
+  const commitEdit = () => {
+    const t = draft.trim();
+    if (/^(0|[1-9][0-9]{0,8})(\.[0-9]{1,9})?$/.test(t)) setWhatIf(loaded && compare(t, loaded.heldSol) === 0 ? null : t);
+    setEditing(false);
+  };
+
+  const sizeText = plan ? `${sol2(plan.sizeSol)} ${W.short}` : `0.00${NBSP}SOL ${W.short}`;
+  const p = plan;
+
+  return (
+    <div className="s20" data-testid="s20" ref={rootRef}>
+      <KitStyles />
+      <style href="opensquadron-s20" precedence="default">{hedgeCss}</style>
+
+      <header className="s20-head">
+        <h1 className="os-t-title">{W.title}</h1>
+        <p className="os-t-body os-muted">{W.lede}</p>
+      </header>
+
+      <div className="s20-cols">
+        <div className="s20-col">
+          <section className="s20-sec" aria-labelledby="s20-h-ratio">
+            <SectionHead no="01" title={W.secRatio} id="s20-h-ratio" />
+            {loadError ? (
+              <div className="os-card s20-card s20-err os-t-body" role="alert" data-testid="s20-error">
+                <Glyph name="x" /><span>{W.loadError}</span>
+                <Button small onClick={retryLoad}>{W.tryAgain}</Button>
+              </div>
+            ) : (
+              <div className="os-card s20-plan">
+                <div className="s20-plan__head" data-testid="s20-exposure">
+                  <span className="os-t-placard">{W.solHeld}</span>
+                  {editing ? (
+                    <input
+                      className="s20-input" inputMode="decimal" autoFocus value={draft} aria-label={W.whatIfLabel}
+                      onChange={(e) => setDraft(e.target.value)} onBlur={commitEdit}
+                      onKeyDown={(e) => { if (e.key === "Enter") commitEdit(); if (e.key === "Escape") setEditing(false); }}
+                    />
+                  ) : (
+                    <Fig sk={sk} className="s20-held">{sol4(heldSol)}</Fig>
+                  )}
+                  <Fig sk={sk} className="os-muted os-num">{p ? money(p.exposureUsd) : empty ? money("0") : "$000.00"}</Fig>
+                  <span className="s20-plan__end">
+                    {whatIf !== null ? <ToneTag tone="machine" glyph={null}>{W.whatIf}</ToneTag> : null}
+                    {whatIf !== null ? (
+                      <button type="button" className="s20-link" onClick={() => { setWhatIf(null); setEditing(false); }}>{W.reset}</button>
+                    ) : (
+                      <button type="button" className="s20-link" onClick={startEdit} disabled={!loaded} data-testid="s20-exposure-edit">{W.edit}</button>
+                    )}
+                  </span>
+                </div>
+                {empty ? (
+                  <div className="s20-plan__body" data-testid="s20-empty">
+                    <p className="os-t-heading" style={{ margin: 0 }}>{W.emptyTitle}</p>
+                    <p className="os-t-body os-muted" style={{ margin: 0 }}>{W.emptyLine}</p>
+                  </div>
+                ) : (
+                  <div className="s20-plan__body">
+                    <div className="s20-between">
+                      <span className="os-t-placard os-muted">{W.dragToSet}</span>
+                      <span className="os-t-mono os-nowrap">
+                        <b className="s20-ratio" data-testid="s20-ratio-value">{ratioText(ratio)}</b>{" "}
+                        <Fig sk={sk}>{sizeText}</Fig>
+                      </span>
+                    </div>
+                    <RatioTape ratio={ratio} onChange={onRatio} onRelease={onRelease} disabled={!loaded} />
+                    <div className="s20-scale os-t-mono-small" aria-hidden>
+                      <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className="s20-sec" aria-labelledby="s20-h-move">
+            <SectionHead no="02" title={W.secMove} id="s20-h-move" />
+            <div className="os-card s20-card" data-testid="s20-price-move">
+              <div className="s20-between">
+                <span className="os-t-placard os-muted">{W.priceMove}</span>
+                <span className="s20-plan__end">
+                  {loaded ? <SourceChip reading={loaded.priceReading} now={Date.now()} freshMs={FRESH_MS} testId="s20-price-source" /> : null}
+                  <b className="os-t-mono">{moveText(movePct)}</b>
+                </span>
+              </div>
+              <input
+                className="s20-range" type="range" min={-50} max={50} step={5} value={movePct}
+                aria-label={W.priceMoveLabel} aria-valuetext={moveText(movePct)} onChange={(e) => setMovePct(Number(e.target.value))}
+              />
+              <div className="s20-out os-t-body">
+                <span>{W.hedged} <b><Fig sk={!p && !empty}>{p ? signedMoney(p.atMove.hedgedUsd) : empty ? "—" : "−$00.00"}</Fig></b></span>
+                <span>{W.unhedged} <b><Fig sk={!p && !empty}>{p ? signedMoney(p.atMove.unhedgedUsd) : empty ? "—" : "−$00.00"}</Fig></b></span>
+              </div>
+            </div>
+          </section>
+
+          <section className="s20-sec" aria-labelledby="s20-h-venues">
+            <SectionHead no="03" title={W.secVenues} id="s20-h-venues" />
+            {desktop ? <VenueTable rows={rows} sk={sk} /> : <VenueCards rows={rows} />}
+          </section>
+        </div>
+
+        <div className="s20-col s20-sticky">
+          <section className="s20-sec" aria-labelledby="s20-h-result" ref={resultRef}>
+            <SectionHead no="04" title={W.secResult} id="s20-h-result" />
+            <div className="os-card s20-card s20-res">
+              <div>
+                <span className="os-t-placard os-muted">{W.shortNotional}</span>
+                <div className={sk ? "s20-sk" : undefined}>
+                  <MoneyDisplay value={p?.notionalUsd ?? "0"} rounding="halfEven" testId="s20-result-notional" />
+                </div>
+                <span className="os-t-caption os-muted"><Fig sk={sk}>{`${sizeText} at Jupiter Perps`}</Fig></span>
+              </div>
+              <dl className="s20-kv os-t-body">
+                <dt>{W.collateral}</dt>
+                <dd data-testid="s20-result-collateral"><Fig sk={sk}>{p?.request ? <LiveValue value={committed?.collateralUsd ?? "0"}>{usdc(p.collateralUsd)}</LiveValue> : sk ? `00.00${NBSP}USDC` : "—"}</Fig></dd>
+                <dt>{W.leverage}</dt>
+                <dd>
+                  <span className="s20-lev">
+                    <Fig sk={sk} testId="s20-result-leverage">{p?.leverage ? leverageText(p.leverage, "halfEven") : sk ? "0.00x" : "—"}</Fig>
+                    {loaded ? (
+                      <>
+                        <button type="button" className="s20-step" aria-label={W.lowerLeverage} disabled={compare(lev, LIMITS.leverageStep) <= 0}
+                          onClick={() => setLev(stepLeverage(lev, -1, loaded.market))}>{MINUS}</button>
+                        <button type="button" className="s20-step" aria-label={W.raiseLeverage} disabled={compare(lev, leverageCeiling(loaded.market)) >= 0}
+                          onClick={() => setLev(stepLeverage(lev, 1, loaded.market))} data-testid="s20-leverage-up">+</button>
+                      </>
+                    ) : null}
+                  </span>
+                </dd>
+                <dt>{W.liquidation}</dt>
+                <dd data-testid="s20-result-liquidation">
+                  <Fig sk={sk || (request !== null && !liq && !quote.isError)} className={liq && !quoteFresh ? "os-faint" : undefined}>
+                    {liq && p?.request ? <>{money(liq.price)} <span className="s20-faint">{percent(liq.distancePct, 1, "halfEven", "always")}</span></> : request === null && !sk ? "—" : quote.isError ? "—" : "$000.00 +00.0%"}
+                  </Fig>
+                </dd>
+                <dt>{W.carry}</dt>
+                <dd data-testid="s20-result-carry"><Fig sk={sk}>{p?.carryYearUsd ? `${money(p.carryYearUsd.value)} ${W.yearly}` : sk ? `${MINUS}$00.00 ${W.yearly}` : "—"}</Fig></dd>
+                <dt>{W.remaining}</dt>
+                <dd data-testid="s20-result-remaining"><Fig sk={sk}>{p ? sol4(p.afterSol) : "0.0000 SOL"}</Fig></dd>
+              </dl>
+              {quote.isError && request !== null ? (
+                <div className="s20-err os-t-body" role="alert" data-testid="s20-quote-error">
+                  <Glyph name="x" /><span>{W.quoteError}</span>
+                  <Button small onClick={() => void quote.refetch()}>{W.tryAgain}</Button>
+                </div>
+              ) : null}
+              <div>
+                <span className="os-t-placard os-muted">{W.netSolExposure}</span>
+                <div style={{ marginTop: "var(--spacing-3)" }} className={sk ? "s20-sk" : undefined}>
+                  <ExposureBars plan={p} />
+                </div>
+              </div>
+              <div ref={createRef} className="s20-res" style={{ gap: "var(--spacing-2)" }}>
+                {me === null || (loaded && !member) ? (
+                  <div className="s20-block os-t-body" data-testid="s20-watch">{W.watchOnly}</div>
+                ) : (
+                  <Button tone="primary" wide disabled={!canCreate || empty} onClick={() => void prepare()} testId="s20-create">
+                    {p && p.request === null ? W.pickRatio : W.createProposal}
+                  </Button>
+                )}
+                <p className="s20-note os-t-caption">{W.payNote}</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section className="s20-sec" aria-labelledby="s20-h-scen">
+        <SectionHead no="05" title={W.secScenarios} id="s20-h-scen" action={<span className="os-t-placard os-faint">{W.hedgedOverUnhedged}</span>} />
+        <div className="s20-scs" data-testid="s20-scenario" ref={stripRef}>
+          {SCENARIO_MOVES.map((m, i) => {
+            const c = p?.scenarios[i];
+            const on = Math.round(movePct / 10) * 10 === m;
+            return (
+              <div key={m} className={on ? "s20-sc is-on" : "s20-sc"} data-testid={`s20-scenario-${m}`}>
+                <span className="os-t-mono-small">{moveText(m)}</span>
+                <b className={["os-t-caption", c ? toneOf(c.hedgedUsd) : null].filter(Boolean).join(" ")}><Fig sk={!c && !empty}>{c ? signedMoney(c.hedgedUsd) : empty ? "—" : "−$00.00"}</Fig></b>
+                <span className="s20-un os-t-caption"><Fig sk={!c && !empty}>{c ? signedMoney(c.unhedgedUsd) : empty ? "—" : "−$00.00"}</Fig></span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {!desktop && moved && !createSeen && p ? (
+        <div className="s20-dock" data-testid="s20-dock">
+          <button type="button" className="s20-dock__sum" onClick={() => resultRef.current?.scrollIntoView({ block: "start" })}>
+            {`Short ${money(p.notionalUsd)}`}
+          </button>
+          {member ? (
+            <Button tone="primary" disabled={!canCreate} onClick={() => void prepare()}>{p.request === null ? W.pickRatio : W.createProposal}</Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <SignSheet state={sign} onClose={() => setSign({ phase: "closed" })} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+      {toast ? <div className="s20-toast os-t-label" role="status" data-testid="s20-toast"><Glyph name="check" />{toast}</div> : null}
+    </div>
+  );
+}
+
+function ExposureBars({ plan }: { plan: Plan | null }) {
+  if (!plan) return <MeterRows rows={[{ key: "now", label: W.now, fill: "100", value: "0.0000 SOL" }, { key: "after", label: W.after, fill: "50", value: "0.0000 SOL", pattern: "hatch" }]} />;
+  const top = compare(plan.nowSol, plan.afterSol) >= 0 ? plan.nowSol : plan.afterSol;
+  const fill = (v: Exact) => (compare(v, "0") <= 0 || compare(top, "0") <= 0 ? "0" : shareOf(v, top));
+  return (
+    <MeterRows
+      testId="s20-exposure-bars"
+      rows={[
+        { key: "now", label: W.now, fill: fill(plan.nowSol), value: sol4(plan.nowSol) },
+        { key: "after", label: W.after, fill: fill(plan.afterSol), value: sol4(plan.afterSol), pattern: "hatch" },
+      ]}
+    />
+  );
+}
