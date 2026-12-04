@@ -1,0 +1,8 @@
+{
+  "command": "npm run typecheck",
+  "exit": 0,
+  "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+  "duration_seconds": 10.54,
+  "counts": [],
+  "log": "packages/risk/src/hedge/evidence/typecheck.log"
+}

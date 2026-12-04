@@ -1,0 +1,19 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "main",
+    "--head",
+    "main",
+    "--task",
+    "RISK-02"
+  ],
+  "exit_code": 1,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "a23e2b920f503812251835fa64d274461045e9d2ed0ace33de11987a939e3eab",
+  "duration_seconds": 2.962,
+  "log": "packages/risk/src/hedge/evidence/guards-control.log",
+  "recorded_at": "2026-12-04T14:38:43.243956+00:00"
+}
