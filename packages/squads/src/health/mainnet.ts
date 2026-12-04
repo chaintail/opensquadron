@@ -45,7 +45,7 @@ function account(address: string, raw: WireAccount, slot: number): AccountInfo {
   return { address, owner: raw.owner, lamports: raw.lamports, executable: raw.executable, dataB64: raw.data[0], slot };
 }
 const config = (o: ReadOptions = {}) => ({ encoding: 'base64', commitment: o.commitment ?? 'confirmed', ...(o.minContextSlot === undefined ? {} : { minContextSlot: o.minContextSlot }) });
-const sha = (a: AccountInfo | null) => a ? createHash('sha256').update(Buffer.from(a.dataB64, 'base64')).digest('hex') : 'absent';
+const sha = (a: AccountInfo | null) => a ? createHash('sha256').update(Buffer.from([1])).update(Buffer.from(a.dataB64, 'base64')).digest('hex') : 'absent';
 
 /** Read-only adapter: reads from both public endpoints and compares account bytes. It has no signing path. */
 class PublicRpc implements Rpc {

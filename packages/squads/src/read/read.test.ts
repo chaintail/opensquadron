@@ -116,7 +116,7 @@ function fixtureRpc(initial: AccountInfo[]) {
       calls.push({ method: 'readVerified', addresses, options });
       const found = addresses.map(a => store.get(a) ?? null);
       const receipt: VerifiedRead = {
-        accounts: found.filter((a): a is AccountInfo => a !== null).map(a => ({ address: a.address, slot: a.slot, dataHash: createHash('sha256').update(Buffer.from(a.dataB64, 'base64')).digest('hex') })),
+        accounts: found.filter((a): a is AccountInfo => a !== null).map(a => ({ address: a.address, slot: a.slot, dataHash: createHash('sha256').update(Buffer.from([1])).update(Buffer.from(a.dataB64, 'base64')).digest('hex') })),
         endpoints: ['https://rpc-a.test', sameEndpoints ? 'https://rpc-a.test/' : 'https://rpc-b.test'], match: !mismatch,
       };
       if (missingReceipt) receipt.accounts = [];

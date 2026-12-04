@@ -20,7 +20,10 @@ export async function read(rpc: Rpc, addresses: string[], minContextSlot = 0, ex
   await Promise.all(accounts.map(async (account, i) => {
     if (!account) return;
     requireAddress(account, addresses[i]!, minContextSlot);
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(Buffer.from(account.dataB64, 'base64'))));
+    // The receipt hashes an existence tag (1 present, 0 absent) followed by the data (packages/solana).
+    const data = Buffer.from(account.dataB64, 'base64'), tagged = new Uint8Array(data.length + 1);
+    tagged[0] = 1; tagged.set(data, 1);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', tagged));
     const hash = [...digest].map(b => b.toString(16).padStart(2, '0')).join('');
     if (!receipt.accounts.some(a => a.address === account.address && a.slot === account.slot && a.dataHash === hash)) {
       throw new Error(`Missing verified account receipt: ${account.address}`);

@@ -48,7 +48,7 @@ export function testSource(overrides: Partial<LiveProviderOptions> = {}) {
       const accounts = addresses.map(a => structuredClone(store.get(a) ?? null));
       return { accounts, read: { match: !mismatch, endpoints: ["https://rpc-a.test", "https://rpc-b.test"],
         accounts: accounts.map((info, i) => ({ address: addresses[i]!, slot: 100,
-          dataHash: wrongHash ? "0".repeat(64) : createHash("sha256").update(Buffer.from(info?.dataB64 ?? "", "base64")).digest("hex") })) } };
+          dataHash: wrongHash ? "0".repeat(64) : createHash("sha256").update(Buffer.from([info ? 1 : 0])).update(Buffer.from(info?.dataB64 ?? "", "base64")).digest("hex") })) } };
     },
     async getProgramAccounts(program, filters) {
       if (denyQueries) throw new Error("Query unavailable");

@@ -38,7 +38,7 @@ export function localRpc(svm: Svm): Rpc {
         read: {
           match: true,
           endpoints: ["local:first", "local:second"],
-          accounts: first.flatMap((a) => (a ? [{ address: a.address, slot: a.slot, dataHash: createHash("sha256").update(Buffer.from(a.dataB64, "base64")).digest("hex") }] : [])),
+          accounts: first.flatMap((a) => (a ? [{ address: a.address, slot: a.slot, dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex") }] : [])),
         },
       };
     },

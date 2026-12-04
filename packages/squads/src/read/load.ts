@@ -39,7 +39,9 @@ async function verified(rpc: Rpc, addresses: Address[], options: ReadOptions): P
   await Promise.all(result.accounts.map(async (info, i) => {
     if (!info) return;
     requireAddress(info, addresses[i]!, options.minContextSlot);
-    const bytes = Uint8Array.from(Buffer.from(info.dataB64, 'base64'));
+    // The receipt hashes an existence tag (1 present, 0 absent) followed by the data (packages/solana).
+    const data = Buffer.from(info.dataB64, 'base64'), bytes = new Uint8Array(data.length + 1);
+    bytes[0] = 1; bytes.set(data, 1);
     const hash = [...new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
     if (!read.accounts.some(a => a.address === info.address && a.slot === info.slot && a.dataHash === hash)) {
       throw new Error(`Missing verified account receipt: ${info.address}`);

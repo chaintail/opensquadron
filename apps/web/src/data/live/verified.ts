@@ -30,7 +30,10 @@ export async function verified(rpc: Rpc, addresses: Address[], options: ReadOpti
     if (info && (info.address !== addresses[index] || info.slot < (options.minContextSlot ?? 0))) {
       throw new LiveDataError("INVALID_DATA", "Verified account address or context differs");
     }
-    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(info?.dataB64 ?? "")))]
+    // The receipt hashes an existence tag (1 present, 0 absent) followed by the data (packages/solana).
+    const data = bytes(info?.dataB64 ?? ""), tagged = new Uint8Array(data.length + 1);
+    tagged[0] = info ? 1 : 0; tagged.set(data, 1);
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", tagged))]
       .map(b => b.toString(16).padStart(2, "0")).join("");
     if (!read.accounts.some(a => a.address === addresses[index] && a.dataHash === hash && (info ? a.slot === info.slot : true))) {
       throw new LiveDataError("INVALID_DATA", "Verified account receipt differs");

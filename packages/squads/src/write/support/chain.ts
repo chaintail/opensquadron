@@ -39,7 +39,7 @@ export function localRpc(svm: Svm): Rpc & { beforeSimulation?: () => void; simul
       assert.deepEqual(first, second);
       return { accounts: first, read: { match: true, endpoints: ['local:first', 'local:second'],
         accounts: first.flatMap(a => a ? [{ address: a.address, slot: a.slot,
-          dataHash: createHash('sha256').update(Buffer.from(a.dataB64, 'base64')).digest('hex') }] : []) } };
+          dataHash: createHash('sha256').update(Buffer.from([1])).update(Buffer.from(a.dataB64, 'base64')).digest('hex') }] : []) } };
     },
     getLatestBlockhash: async () => ({ blockhash: svm.latestBlockhash(), lastValidBlockHeight: 999_999_999,
       slot: Number(svm.getClock().slot) }),

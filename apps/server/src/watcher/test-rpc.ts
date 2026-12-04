@@ -21,7 +21,7 @@ export function localRpc(svm: Svm): Rpc {
       const accounts = addresses.map(get);
       return { accounts, read: { match: true, endpoints: ["https://local-a.test", "https://local-b.test"],
         accounts: accounts.map((account, i) => ({ address: addresses[i]!, slot: Number(svm.getClock().slot),
-          dataHash: createHash("sha256").update(account ? Buffer.from(account.dataB64, "base64") : Buffer.alloc(0)).digest("hex") })) } };
+          dataHash: createHash("sha256").update(Buffer.from([account ? 1 : 0])).update(account ? Buffer.from(account.dataB64, "base64") : Buffer.alloc(0)).digest("hex") })) } };
     },
     getLatestBlockhash: forbidden, simulate: forbidden, send: forbidden, getSignatureStatuses: forbidden,
   };
