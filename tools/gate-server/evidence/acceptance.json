@@ -1,0 +1,60 @@
+{
+  "mode": "golden-vectors",
+  "cases": [
+    {
+      "id": "approve_legacy",
+      "pass": true,
+      "transactionSha256": [
+        "c9a22ee09712b24c972b441c9cbdc72055507de2faa92bf5b1ef984e6d01a1f7"
+      ]
+    },
+    {
+      "id": "execute_v0_0_tables",
+      "pass": true,
+      "transactionSha256": [
+        "666f3d45c9970dd6882778a72f4a74703a93d91a0fbef22eeb57baf7e5c40b1a"
+      ]
+    },
+    {
+      "id": "execute_v0_1_tables",
+      "pass": true,
+      "transactionSha256": [
+        "9c55b11d6ac27828b6c3d52bfd20b0a64173e0809537243b3118af67dd7e10cf"
+      ]
+    },
+    {
+      "id": "execute_v0_2_tables",
+      "pass": true,
+      "transactionSha256": [
+        "157a48ab3d2203640fae126bae62c420214a3cad088c15cf48883d7f095ee21d"
+      ]
+    },
+    {
+      "id": "execute_v0_0_tables_ephemeral",
+      "pass": true,
+      "transactionSha256": [
+        "41a60d33958371a51b210449c9e38c9c882665eb7260381d4db555ff130b0f90"
+      ]
+    },
+    {
+      "id": "create_v0_with_create_key",
+      "pass": true,
+      "transactionSha256": [
+        "26ae4ea08c8bfed74fe239fd02f264686150697bcb654f030af7bfe6351af6c0"
+      ]
+    },
+    {
+      "id": "pair-from-vectors",
+      "pass": true,
+      "transactionSha256": [
+        "c9a22ee09712b24c972b441c9cbdc72055507de2faa92bf5b1ef984e6d01a1f7",
+        "c9a22ee09712b24c972b441c9cbdc72055507de2faa92bf5b1ef984e6d01a1f7"
+      ]
+    }
+  ],
+  "errors": [],
+  "vectorPath": "../F-03/packages/vectors/out/squads/tx.json",
+  "vectorSha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0",
+  "pass": true,
+  "durationMs": 168
+}

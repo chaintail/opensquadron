@@ -1,0 +1,79 @@
+{
+  "baseCommit": "0ae4c2504548c954f4f9ed19426e214f029b30bd",
+  "checks": [
+    {
+      "command": "npm ci",
+      "exit_code": 0,
+      "log": "/tmp/gt-01-evidence/npm-ci.log",
+      "sha256": "c2a1f67047cb6197ed3fd5e92ecaf473e0d3e73adcb215f78651db0f12e63d47",
+      "duration_seconds": 10.36,
+      "receiptSha256": "3fd608e1605068630191a93f93ae1b8439a948679463b6c21dc28311c9047baa",
+      "name": "npm-ci"
+    },
+    {
+      "command": [
+        "node",
+        "--test",
+        "tools/gate-server/build.test.mjs",
+        "tools/gate-server/rpc.test.mjs"
+      ],
+      "exit_code": 0,
+      "log": "/tmp/gt-01-evidence/focused-tests.log",
+      "sha256": "9fed638dea63827ab867d327d4028fb575fe06ef517567752ba8bee76cc22f04",
+      "duration_seconds": 0.6,
+      "receiptSha256": "a66f2f58bd0bbd0a9cae0c5832c0c5569989d91ac3769f87b79684003665e9a3",
+      "name": "focused-tests",
+      "testCounts": {
+        "tests": 9,
+        "pass": 9,
+        "fail": 0
+      }
+    },
+    {
+      "command": [
+        "python3",
+        "-c",
+        "import pathlib,subprocess; paths=sorted(pathlib.Path(\"tools/gate-server\").glob(\"*.mjs\")); [subprocess.run([\"node\",\"--check\",str(p)],check=True) for p in paths]; print(f\"PASS syntax files={len(paths)}\")"
+      ],
+      "exit_code": 0,
+      "log": "/tmp/gt-01-evidence/source-check.log",
+      "sha256": "b2d9fedb87ee3ff7215c8d847cb10b0b158c99be41829e49f81eae3b0d759b23",
+      "duration_seconds": 0.26,
+      "receiptSha256": "306b33adb26064325ff5672e4123061098b9ce9a1bfde45465470bef4a9e48c6",
+      "name": "source-check"
+    },
+    {
+      "command": "PORT=38971 node tools/gate-server/verify.mjs --fixtures",
+      "receipt": "tools/gate-server/evidence/http-fixtures.json",
+      "receiptSha256": "def55abeb85c1668be9f53ef41965e7eae35e0609aa535deb8d09c4e22f8ceb4",
+      "cases": "6/6",
+      "invalidRequests": 8,
+      "pass": true
+    },
+    {
+      "command": "PORT=38971 node tools/gate-server/verify.mjs --vectors ../F-03/packages/vectors/out/squads/tx.json",
+      "receipt": "tools/gate-server/evidence/acceptance.json",
+      "receiptSha256": "90797851bdb00c228fe47864efa1b11d3bb27d302dd59949e8e2cb3cd1eb3914",
+      "cases": "7/7",
+      "invalidRequests": 0,
+      "pass": true
+    }
+  ],
+  "sourceSha256": {
+    "tools/gate-server/NEXT-SESSION.md": "0a82625c5de97a4a7ab269a48c322d42fc852fb149e6d58fad4fc35b4d3e0719",
+    "tools/gate-server/README.md": "ab2c9fe40908ee83fbb247178579345d33598ba551be473bfefebb1fae1f68d6",
+    "tools/gate-server/build.mjs": "adbab5d534fb23f99242c607b378c297be7c97c9b3e4762fc54c49f9fe533a16",
+    "tools/gate-server/build.test.mjs": "0d75a878b73e949c1bf1ad235d4f470094d900cf963839a27b2a847f569d619b",
+    "tools/gate-server/fixtures.mjs": "0b308fa53cc5feaf1b826990a0264084aa35cfc61bc62ee439ddf12ed12bd3e7",
+    "tools/gate-server/rpc.test.mjs": "7e8cd845aaaaca4d787077ad5e50ca45735a6074400bd7f1d9a90b8606d1fc62",
+    "tools/gate-server/server.mjs": "4d692c6b024c1e685c62fc9c9121a5ff11f94a51a36ad7a09722af8a767878e6",
+    "tools/gate-server/verify.mjs": "2e3a0d63bcc05a89cffa112873dd36aae4ad33cb42954ee761a8edc580322096"
+  },
+  "canonicalVectors": {
+    "path": "../F-03/packages/vectors/out/squads/tx.json",
+    "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+  },
+  "acceptance": "PASS: six canonical vectors and derived pair match curl response bytes",
+  "liveNetworkCalls": 0,
+  "listenerReleased": true
+}
