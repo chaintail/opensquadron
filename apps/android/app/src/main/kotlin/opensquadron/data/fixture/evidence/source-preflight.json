@@ -1,0 +1,75 @@
+{
+  "instrument": "source-preflight (no Kotlin compilation)",
+  "checks": [
+    {
+      "name": "core-index",
+      "pass": true
+    },
+    {
+      "name": "snapshot",
+      "pass": true
+    },
+    {
+      "name": "pending-count",
+      "pass": true
+    },
+    {
+      "name": "nav",
+      "pass": true
+    },
+    {
+      "name": "reading-SOL",
+      "pass": true
+    },
+    {
+      "name": "reading-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "pass": true
+    },
+    {
+      "name": "composite-build-path",
+      "pass": true
+    },
+    {
+      "name": "repository-root-path",
+      "pass": true
+    },
+    {
+      "name": "jvm-test-present",
+      "pass": true
+    },
+    {
+      "name": "package-Repositories.kt",
+      "pass": true
+    },
+    {
+      "name": "no-floating-money-Repositories.kt",
+      "pass": true
+    },
+    {
+      "name": "package-FixtureRepositories.kt",
+      "pass": true
+    },
+    {
+      "name": "no-floating-money-FixtureRepositories.kt",
+      "pass": true
+    }
+  ],
+  "inputs": {
+    "packages/contracts/fixtures/core/index.json": "95d69f397bf998391f20cce70ddf6fcd0d3464acc5b58a5bd6e7c8fa7c8ec2d8",
+    "packages/contracts/fixtures/core/findings.json": "2732db02dd6fba5b55832032ad79624f692f9ea5dc382adab89cf6649cf92616",
+    "packages/contracts/fixtures/core/positions.json": "8b44d5f84873ffa9e244c1ed50206192ac4affa367e16da0cf7d574a6b0112df",
+    "packages/contracts/fixtures/core/proposals.json": "33783cd0d2f36e8d3d97bee60d0cf96b85ed5a058ba9d3dd22e6c7249fe16bf7",
+    "packages/contracts/fixtures/core/snapshot.json": "b6af796359ef93428c1bef5ac19367cefb55ef378e48b4aaf02d336006cabeb7",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/GeneratedModels.kt": "8e99164871f0e4f379a71796a4134a645183d9dcaa9749758079149a9d810b88",
+    "apps/android/app/build.gradle.kts": "a6993e8d5471c25b608de2012410bb8b63b12e0bb57fe360bf0b89eb37942aaf",
+    "apps/android/chaincore/build.gradle.kts": "4755bc252dee7cd36ddb24144ae35e378a3b710701081b07153ce89485c70219",
+    "apps/android/app/src/main/kotlin/opensquadron/data/fixture/assets/fixtures/android/overview.json": "6ef08de1f9b64ffdd5f62e2fd53893dd7b5a8f27927f10cc67a9d2cb68824e27",
+    "apps/android/app/src/main/kotlin/opensquadron/data/fixture/assets/fixtures/android/prices.json": "e7e368a23dd4c023af4381dbfad7690f1091419cde6bb1e517eaa18ae6cd9182",
+    "apps/android/app/src/main/kotlin/opensquadron/data/fixture/assets/fixtures/android/risk.json": "1c0a3421c3ac95b7a9b0d428d23a4f1b668b4b120cbf00476f96071e16ba3365",
+    "apps/android/app/src/main/kotlin/opensquadron/data/api/Repositories.kt": "c4ee9f9e49afaefa85ba11755df4b22852a16bcdf3abbc2a29c72b6c07a08b19",
+    "apps/android/app/src/main/kotlin/opensquadron/data/fixture/FixtureRepositories.kt": "f2cff5a308a56c437391af808e05db9d9cb4be9aed3a59c25bf5987a219bc532",
+    "apps/android/app/src/main/kotlin/opensquadron/data/fixture/build.gradle.kts": "1a038eb453a3f346924939268e5ba1fc400bb274ad85e495c918d98abc5b0617",
+    "apps/android/app/src/main/kotlin/opensquadron/data/fixture/settings.gradle.kts": "2436deb6b61bc5fb7ffd5689b27d584f67279207b901bf4b5f43c5f9ff4902f1",
+    "apps/android/app/src/main/kotlin/opensquadron/data/fixture/src/test/kotlin/opensquadron/data/fixture/FixtureRepositoriesTest.kt": "bb858f15620239a51b5e53efa380b8a49b512bc4f3c6a94f72baa589393f4c07"
+  }
+}

@@ -1,0 +1,196 @@
+{
+  "snapshot": {
+    "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+    "createKey": "4LJfXPQHiY2koXGY7MnNuBup1czAkFAcy15uQQooD18f",
+    "configAuthority": null,
+    "threshold": 2,
+    "timeLockSec": 600,
+    "transactionIndex": "8",
+    "staleTransactionIndex": "1",
+    "rentCollector": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+    "members": [
+      {
+        "key": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+        "initiate": true,
+        "vote": true,
+        "execute": true,
+        "label": "Treasurer",
+        "kind": "human"
+      },
+      {
+        "key": "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf",
+        "initiate": true,
+        "vote": true,
+        "execute": true,
+        "label": "Controller",
+        "kind": "human"
+      },
+      {
+        "key": "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58",
+        "initiate": false,
+        "vote": true,
+        "execute": true,
+        "label": "Director",
+        "kind": "human"
+      },
+      {
+        "key": "33oevG4WYMgLNRwQ6HqdiNV4oztmkfXnF2hPYNqGMapw",
+        "initiate": true,
+        "vote": false,
+        "execute": false,
+        "label": "Treasury agent",
+        "kind": "agent"
+      }
+    ],
+    "vaults": [
+      {
+        "index": 0,
+        "address": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+        "name": "Operations"
+      },
+      {
+        "index": 1,
+        "address": "DYZrDF9yTNMUnRhJvv9nWxqvaYXbYMV2RJUZLgKNdzir",
+        "name": "Reserve"
+      }
+    ],
+    "spendingLimits": [
+      {
+        "address": "CRm5wPycNbg2e1X8Dm3TVnn2ZYaz83bcDUweMmStRcga",
+        "vaultIndex": 0,
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "amount": "5000000000",
+        "remaining": "3250000000",
+        "period": "month",
+        "members": [
+          "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL"
+        ],
+        "destinations": [
+          "BZ2azrCVtHjfMVCPi7DefsMTS9xcHzVrZwnPZFogCjBj"
+        ]
+      }
+    ],
+    "slot": 381245117
+  },
+  "balances": [
+    {
+      "holder": "vault",
+      "vaultIndex": 0,
+      "owner": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+      "asset": {
+        "mint": "SOL",
+        "symbol": "SOL",
+        "decimals": 9
+      },
+      "amount": "7000000000",
+      "price": {
+        "value": "138.20",
+        "source": "pyth",
+        "observedAt": 1796385600000,
+        "sourceAt": 1796385600000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      },
+      "valueUsd": "967.40"
+    },
+    {
+      "holder": "vault",
+      "vaultIndex": 0,
+      "owner": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+      "asset": {
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "symbol": "USDC",
+        "decimals": 6
+      },
+      "amount": "12230000000",
+      "price": {
+        "value": "1",
+        "source": "pyth",
+        "observedAt": 1796385600000,
+        "sourceAt": 1796385600000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      },
+      "valueUsd": "12230"
+    },
+    {
+      "holder": "vault",
+      "vaultIndex": 1,
+      "owner": "DYZrDF9yTNMUnRhJvv9nWxqvaYXbYMV2RJUZLgKNdzir",
+      "asset": {
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "symbol": "USDC",
+        "decimals": 6
+      },
+      "amount": "3000000000",
+      "price": {
+        "value": "1",
+        "source": "pyth",
+        "observedAt": 1796385600000,
+        "sourceAt": 1796385600000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      },
+      "valueUsd": "3000"
+    },
+    {
+      "holder": "jupiter",
+      "vaultIndex": 0,
+      "owner": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+      "asset": {
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "symbol": "USDC",
+        "decimals": 6
+      },
+      "amount": "385050000",
+      "price": {
+        "value": "1",
+        "source": "pyth",
+        "observedAt": 1796385600000,
+        "sourceAt": 1796385600000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      },
+      "valueUsd": "385.05"
+    },
+    {
+      "holder": "percolator",
+      "vaultIndex": 1,
+      "owner": "DYZrDF9yTNMUnRhJvv9nWxqvaYXbYMV2RJUZLgKNdzir",
+      "asset": {
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "symbol": "USDC",
+        "decimals": 6
+      },
+      "amount": "4979000",
+      "price": {
+        "value": "1",
+        "source": "pyth",
+        "observedAt": 1796385600000,
+        "sourceAt": 1796385600000,
+        "slot": 381245117,
+        "stale": false,
+        "endpoint": "https://api.mainnet-beta.solana.com"
+      },
+      "valueUsd": "4.979"
+    }
+  ],
+  "navUsd": "16587.429",
+  "liquidReservesUsd": "15230",
+  "exposure": [
+    {
+      "asset": "SOL",
+      "spotUsd": "967.40",
+      "perpUsd": "-493.374",
+      "netUsd": "474.026",
+      "grossUsd": "1460.774",
+      "navSharePct": "2.86"
+    }
+  ],
+  "pendingCount": 3,
+  "observedAt": 1796385600000
+}
