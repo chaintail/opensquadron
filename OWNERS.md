@@ -143,7 +143,7 @@ A-00: apps/android/chaincore/build.gradle.kts apps/android/chaincore/settings.gr
 A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/com/opensquadron/app/shell/** apps/android/app/src/debug/kotlin/com/opensquadron/app/fixture/** .github/workflows/android-debug.yml apps/android/README.md
 A-21: apps/android/app/src/main/kotlin/com/opensquadron/app/ui/kit/**
 A-22: apps/android/app/src/main/kotlin/com/opensquadron/app/wallet/** apps/android/app/src/main/kotlin/com/opensquadron/app/auth/**
-A-23a: apps/android/app/src/main/kotlin/com/opensquadron/app/data/api/** apps/android/app/src/main/kotlin/com/opensquadron/app/data/fixture/**
+A-23a: apps/android/app/src/main/kotlin/com/opensquadron/app/data/api/** apps/android/app/src/main/kotlin/com/opensquadron/app/data/fixture/** apps/android/app/src/debug/kotlin/com/opensquadron/app/data/fixture/**
 A-23b: apps/android/app/src/main/kotlin/com/opensquadron/app/data/live/**
 A-02: apps/android/chaincore/rpc/**
 A-03: apps/android/chaincore/accounts/**
