@@ -74,36 +74,50 @@ export interface FlightStripProps {
   end?: ReactNode;
   href?: string;
   onSelect?: () => void;
+  /** The strip whose detail is open beside the list: ink outline and lift, `aria-current`. */
+  selected?: boolean;
   testId?: string;
+  /** Test ids for the strip's own parts, for screens whose spec names them. */
+  slotTestIds?: StripSlotTestIds;
 }
 
-export function FlightStrip({ state, index, kind, vault, agent, age, title, amount, checks, end, href, onSelect, testId }: FlightStripProps): ReactElement {
+export interface StripSlotTestIds {
+  index?: string;
+  title?: string;
+  age?: string;
+  amount?: string;
+  checks?: string;
+  end?: string;
+}
+
+export function FlightStrip({ state, index, kind, vault, agent, age, title, amount, checks, end, href, onSelect, selected, testId, slotTestIds: t = {} }: FlightStripProps): ReactElement {
   const body = h(
     "span",
     { className: "os-strip__body", style: { display: "block" } },
     h(
       "span",
       { className: "os-strip__top" },
-      h("span", { className: "os-strip__idx" }, index),
+      h("span", { className: "os-strip__idx", "data-testid": t.index }, index),
       h("span", { className: "os-t-placard" }, kind),
       vault ? h("span", { className: "os-t-placard" }, vault) : null,
       agent ? h("span", { className: "os-strip__by" }, h(Glyph, { name: "dartOpen" }), agent) : null,
-      age ? h("time", { className: "os-strip__age" }, age) : null,
+      age ? h("time", { className: "os-strip__age", "data-testid": t.age }, age) : null,
     ),
-    h("span", { className: "os-strip__title", style: { display: "-webkit-box" } }, keepUnits(title)),
+    h("span", { className: "os-strip__title", style: { display: "-webkit-box" }, "data-testid": t.title }, keepUnits(title)),
     amount || (checks && checks.length) || end
       ? h(
           "span",
           { className: "os-strip__foot" },
-          amount ? h("span", { className: "os-strip__amt" }, amount) : null,
-          h("span", { className: "os-strip__chks" }, ...(checks ?? []).slice(0, 3)),
-          end ? h("span", { className: "os-strip__end" }, end) : null,
+          amount ? h("span", { className: "os-strip__amt", "data-testid": t.amount }, amount) : null,
+          h("span", { className: "os-strip__chks", "data-testid": t.checks }, ...(checks ?? []).slice(0, 3)),
+          end ? h("span", { className: "os-strip__end", "data-testid": t.end }, end) : null,
         )
       : null,
   );
-  const cls = `os-strip os-strip--${state}`;
+  const cls = selected ? `os-strip os-strip--${state} is-selected` : `os-strip os-strip--${state}`;
+  const current = selected ? "true" : undefined;
   const kids = [h("span", { key: "e", className: "os-strip__edge", "aria-hidden": true }), h("span", { key: "b", style: { minWidth: 0 } }, body)];
-  if (href) return h("a", { className: cls, href, "data-testid": testId, "data-state": state }, ...kids);
-  if (onSelect) return h("button", { type: "button", className: cls, onClick: onSelect, "data-testid": testId, "data-state": state }, ...kids);
-  return h("article", { className: cls, "data-testid": testId, "data-state": state }, ...kids);
+  if (href) return h("a", { className: cls, href, "aria-current": current, "data-testid": testId, "data-state": state }, ...kids);
+  if (onSelect) return h("button", { type: "button", className: cls, onClick: onSelect, "aria-current": current, "data-testid": testId, "data-state": state }, ...kids);
+  return h("article", { className: cls, "aria-current": current, "data-testid": testId, "data-state": state }, ...kids);
 }

@@ -11,6 +11,19 @@ import { Glyph } from "./glyph.ts";
 
 export type HoldPhase = "idle" | "holding" | "done";
 
+/**
+ * The hold's face. Ink by default; `danger` is the stop fill (reject); `pass` is the execute hold,
+ * green with the blue fill as the entry draws `.btn.go.exec`; `outlineStop` is the cancel hold, a
+ * raised face with a stop outline and a stop-wash fill. Every tone turns the pass colour when done.
+ */
+export type HoldTone = "ink" | "danger" | "pass" | "outlineStop";
+
+function holdClass(phase: HoldPhase, danger?: boolean, tone?: HoldTone): string {
+  const t = tone ?? (danger ? "danger" : "ink");
+  const mod = t === "danger" ? "os-hold--danger" : t === "pass" ? "os-hold--pass" : t === "outlineStop" ? "os-hold--outline-stop" : null;
+  return ["os-btn", "os-btn--wide", "os-hold", mod, phase === "done" && "is-done"].filter(Boolean).join(" ");
+}
+
 export interface HoldFaceProps {
   verb: HoldVerb;
   object: string;
@@ -18,16 +31,17 @@ export interface HoldFaceProps {
   /** Fill fraction 0..1 drawn as-is; for still frames. Live holds drive the fill directly. */
   progress?: number;
   danger?: boolean;
+  tone?: HoldTone;
   disabled?: boolean;
   anyway?: boolean;
   testId?: string;
 }
 
 /** The hold button as drawn, with no behaviour: for the kit page and still renders. */
-export function HoldFace({ verb, object, phase = "idle", progress, danger, disabled, anyway, testId }: HoldFaceProps): ReactElement {
+export function HoldFace({ verb, object, phase = "idle", progress, danger, tone, disabled, anyway, testId }: HoldFaceProps): ReactElement {
   const l = holdLabels(verb, object, anyway);
   const text = phase === "holding" ? l.holding : phase === "done" ? l.done : l.idle;
-  const cls = ["os-btn", "os-btn--wide", "os-hold", danger && "os-hold--danger", phase === "done" && "is-done"].filter(Boolean).join(" ");
+  const cls = holdClass(phase, danger, tone);
   return h(
     "button",
     { type: "button", className: cls, disabled, "aria-label": l.accessible, "data-testid": testId, "data-phase": phase },
@@ -44,6 +58,8 @@ export interface HoldToConfirmProps {
   /** Long hold (`motion.holdToConfirmLongMs`): after an acknowledgement, and always for reject. */
   long?: boolean;
   danger?: boolean;
+  /** Face tone; `danger` stays as the short form of `tone: "danger"`. */
+  tone?: HoldTone;
   disabled?: boolean;
   /** "Hold to approve anyway". */
   anyway?: boolean;
@@ -53,7 +69,7 @@ export interface HoldToConfirmProps {
 const NORMAL_MS = 1100;
 const LONG_MS = 2400;
 
-export function HoldToConfirm({ verb, object, onConfirm, long, danger, disabled, anyway, testId }: HoldToConfirmProps): ReactElement {
+export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, disabled, anyway, testId }: HoldToConfirmProps): ReactElement {
   const [phase, setPhase] = useState<HoldPhase>("idle");
   const btn = useRef<HTMLButtonElement | null>(null);
   const raf = useRef(0);
@@ -120,7 +136,7 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, disabled,
   }, [disabled, cancel]);
 
   const text = phase === "holding" ? l.holding : phase === "done" ? l.done : l.idle;
-  const cls = ["os-btn", "os-btn--wide", "os-hold", danger && "os-hold--danger", phase === "done" && "is-done"].filter(Boolean).join(" ");
+  const cls = holdClass(phase, danger, tone);
   return h(
     "button",
     {
