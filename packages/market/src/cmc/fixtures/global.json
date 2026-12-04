@@ -1,0 +1,16 @@
+{
+  "status": {
+    "timestamp": "2026-12-04T12:00:00.000Z",
+    "error_code": 0,
+    "credit_count": 1
+  },
+  "data": {
+    "btc_dominance": 57.123456789012345678,
+    "quote": {
+      "USD": {
+        "total_market_cap": 1000000000000000.1234567,
+        "last_updated": "2026-12-04T12:00:00.000Z"
+      }
+    }
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "task": "MKT-02",
+  "baselineHead": "638f6fabe3a3f719d293d890bf182eee979efb10",
+  "scope": "packages/market/src/cmc/**",
+  "acceptance": "PASS: offline event and reduced protocol replay; stale retained response after 403",
+  "inputs": [
+    {
+      "path": "packages/market/src/cmc/NEXT-SESSION.md",
+      "sha256": "94c96418c1632244e6fb81be4cab3e0bed615118a106d6474ffc497cca2b92b8"
+    },
+    {
+      "path": "packages/market/src/cmc/README.md",
+      "sha256": "dd6149631dbe294cc7d383239f205403168a44f82fc8fbbd159f1621e24b384b"
+    },
+    {
+      "path": "packages/market/src/cmc/cmc.test.ts",
+      "sha256": "2684e41564c943fe54f8481b601f1cf11b75326a98d6195af4abbabfb5008c3e"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/event-gate.json",
+      "sha256": "0673d96d2372d5b3ac48640ae50985bcd188452a7a58849605b05e10168f00d1"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/fear.json",
+      "sha256": "0aecb5a2d538143a8d63919804b4ca7c505fa990a7786a5c154a3195cb4c359b"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/global.json",
+      "sha256": "867f844357e78af8620471158a67ef96af57eff7e4e85be3c096b7f95eceb62d"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/info.json",
+      "sha256": "3fab886333ed46f44f138ba5de0196dfba8783daa8aa4f0af69fcf9067525a94"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/map.json",
+      "sha256": "6204e19a759063d772aef7e26d1e75e0e0bf34ec0d6276bd77628d2e0e994935"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/pairs.json",
+      "sha256": "ae9963f3d7a0df6cdc9abf994cbf22548ad8987fd09539c571fc0efa8f3bd61c"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/quotes.json",
+      "sha256": "8ac4b54ec3013dc1e867b4c5bdb4bcefdb1240746ca1f8320d34bacd3d42f7bd"
+    },
+    {
+      "path": "packages/market/src/cmc/fixtures/reduced-gate.json",
+      "sha256": "b81c73aa8ab2357decf3c8594965dca797c226befcb9f58e4ff49ffc308a04e3"
+    },
+    {
+      "path": "packages/market/src/cmc/index.ts",
+      "sha256": "eb01b7089f36ff5be298dc79b68f47dc69ccc50908e6fe607f4890c5f7c9e05e"
+    },
+    {
+      "path": "packages/market/src/cmc/smoke.ts",
+      "sha256": "0369e557ca7722c1752b032931cfa5acb84372046e131c4b5330aa462157fab2"
+    },
+    {
+      "path": "packages/market/src/cmc/wire.ts",
+      "sha256": "443035cf610385557f30b65c9d4aeb3580d847a5684a219b263ef7c6c531c90a"
+    }
+  ],
+  "receipts": [
+    {
+      "path": "packages/market/src/cmc/evidence/baseline-guards.json",
+      "sha256": "d66d8a3cec895ade68249bf3598aef418755343d2d821b5164c2eb86fa8d9200",
+      "exit": 1,
+      "counts": [],
+      "logSha256": "7e9a86fdeb09e98cccc06218e8cbfa3248de7a0ebb299dde79010cb190e0b9f8"
+    },
+    {
+      "path": "packages/market/src/cmc/evidence/cmc-test.json",
+      "sha256": "3c9648e913c27a1fe7338776a38ac122129beac068fc1f581ca07f3b5daa3c4a",
+      "exit": 0,
+      "counts": {
+        "tests": 26,
+        "pass": 26,
+        "fail": 0
+      },
+      "logSha256": "8f8d1e421750cf0ff8f004c2fd980006e0103e13605be6664063f0ad1143ca3e"
+    },
+    {
+      "path": "packages/market/src/cmc/evidence/diff-check.json",
+      "sha256": "cca9415a3e20b6b1796f571d390e8acc04023a928336eeae0db34c1eec5e0e85",
+      "exit": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "packages/market/src/cmc/evidence/guards.json",
+      "sha256": "00825917cf2a053ef75640ba1951c9b819f76915f9a082f0c3195fd73bcdb592",
+      "exit": 1,
+      "counts": [],
+      "logSha256": "1395af3950a55ac438ac77d209d7f3201faaa551b7f043327ef7ff081dca08cb"
+    },
+    {
+      "path": "packages/market/src/cmc/evidence/market-test.json",
+      "sha256": "838bb316f8785a6d23a9838bffe1ee863c912071a571be886d19b54b8a6a3aa4",
+      "exit": 0,
+      "counts": {
+        "tests": 78,
+        "pass": 78,
+        "fail": 0
+      },
+      "logSha256": "e2d890c969046371864a4464d0a0325c8198a3e0c16e6b9b308809744f21e018"
+    },
+    {
+      "path": "packages/market/src/cmc/evidence/npm-ci.json",
+      "sha256": "a050ae2130e7b43b25803897b1ba396d91e9f0a0a6bb5253eed4025f3d67f48c",
+      "exit": 0,
+      "counts": null,
+      "logSha256": "c2a1f67047cb6197ed3fd5e92ecaf473e0d3e73adcb215f78651db0f12e63d47"
+    },
+    {
+      "path": "packages/market/src/cmc/evidence/owned-guards.json",
+      "sha256": "4ec142c4f18295f53f14645d7b77fe7418c2c21416fd74a79069088d142eb569",
+      "exit": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "logSha256": "d1dd7fc5bb2d02500594bd361b7bac28132acc08023586abbdfd982064561167"
+    },
+    {
+      "path": "packages/market/src/cmc/evidence/typecheck.json",
+      "sha256": "e187e757b1ea2fa1e9a23dee20daa72fec8d699bfcaaa1da7faeb742d9ef098b",
+      "exit": 0,
+      "counts": {
+        "jobs": 1
+      },
+      "logSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    }
+  ],
+  "repositoryGuard": "FAIL: same three CoinGecko text findings on unchanged HEAD; owned text and remaining guard checks pass",
+  "live": "Not run: G-M1 result, key and authorized quota unavailable",
+  "fixtureProvenance": "Hand-written protocol responses; not event-key captures",
+  "changeRequests": [
+    "Carry Reading metadata through GlobalMetrics, TokenInfo and PoolLiquidity",
+    "G-M1 owner: supply gate/path/status result and measured expiry",
+    "MKT-01 / guard owner: resolve pre-existing CoinGecko text-gate findings"
+  ]
+}

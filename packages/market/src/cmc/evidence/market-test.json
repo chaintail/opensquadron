@@ -1,0 +1,18 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/market",
+    "test"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 78,
+    "pass": 78,
+    "fail": 0
+  },
+  "sha256": "e2d890c969046371864a4464d0a0325c8198a3e0c16e6b9b308809744f21e018",
+  "duration_seconds": 1.275,
+  "log": "packages/market/src/cmc/evidence/market-test.log",
+  "recorded_at": "2026-12-04T14:51:30.268914+00:00"
+}

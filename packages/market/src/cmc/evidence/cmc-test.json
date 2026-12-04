@@ -1,0 +1,17 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/market/src/cmc/cmc.test.ts"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 26,
+    "pass": 26,
+    "fail": 0
+  },
+  "sha256": "8f8d1e421750cf0ff8f004c2fd980006e0103e13605be6664063f0ad1143ca3e",
+  "duration_seconds": 0.266,
+  "log": "packages/market/src/cmc/evidence/cmc-test.log",
+  "recorded_at": "2026-12-04T14:51:52.865209+00:00"
+}
