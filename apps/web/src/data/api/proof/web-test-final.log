@@ -1,0 +1,290 @@
+
+> @opensquadron/web@0.1.0 test
+> node --test --test-reporter=tap
+
+TAP version 13
+# Subtest: a feature folder with a route.tsx becomes a route and a navigation entry
+ok 1 - a feature folder with a route.tsx becomes a route and a navigation entry
+  ---
+  duration_ms: 6.370438
+  type: 'test'
+  ...
+# Subtest: extra routes from one folder are routable but never in navigation
+ok 2 - extra routes from one folder are routable but never in navigation
+  ---
+  duration_ms: 0.855314
+  type: 'test'
+  ...
+# Subtest: a module that breaks the convention is reported and the rest still load
+ok 3 - a module that breaks the convention is reported and the rest still load
+  ---
+  duration_ms: 0.655702
+  type: 'test'
+  ...
+# Subtest: routes that differ only in parameter names collide
+ok 4 - routes that differ only in parameter names collide
+  ---
+  duration_ms: 0.320259
+  type: 'test'
+  ...
+# Subtest: static segments win over parameters
+ok 5 - static segments win over parameters
+  ---
+  duration_ms: 0.635791
+  type: 'test'
+  ...
+# Subtest: paths are checked
+ok 6 - paths are checked
+  ---
+  duration_ms: 0.249889
+  type: 'test'
+  ...
+# Subtest: fillPath needs every parameter
+ok 7 - fillPath needs every parameter
+  ---
+  duration_ms: 0.304574
+  type: 'test'
+  ...
+# Subtest: panels register by folder and render in the given order
+ok 8 - panels register by folder and render in the given order
+  ---
+  duration_ms: 2.518274
+  type: 'test'
+  ...
+# Subtest: the hosted default pair is the public endpoint and the server proxy
+ok 9 - the hosted default pair is the public endpoint and the server proxy
+  ---
+  duration_ms: 2.425701
+  type: 'test'
+  ...
+# Subtest: a user-set RPC replaces the public endpoint and becomes the read endpoint
+ok 10 - a user-set RPC replaces the public endpoint and becomes the read endpoint
+  ---
+  duration_ms: 1.112874
+  type: 'test'
+  ...
+# Subtest: with no server the pair needs a second endpoint
+ok 11 - with no server the pair needs a second endpoint
+  ---
+  duration_ms: 0.409639
+  type: 'test'
+  ...
+# Subtest: both endpoints on one host are refused
+ok 12 - both endpoints on one host are refused
+  ---
+  duration_ms: 0.325457
+  type: 'test'
+  ...
+# Subtest: endpoints must be https, or http on this machine, with no credentials
+ok 13 - endpoints must be https, or http on this machine, with no credentials
+  ---
+  duration_ms: 0.506079
+  type: 'test'
+  ...
+# Subtest: stored settings round-trip; bad fields fall back to defaults
+ok 14 - stored settings round-trip; bad fields fall back to defaults
+  ---
+  duration_ms: 0.569979
+  type: 'test'
+  ...
+# Subtest: explorer links follow the network
+ok 15 - explorer links follow the network
+  ---
+  duration_ms: 1.765602
+  type: 'test'
+  ...
+# Subtest: addresses
+ok 16 - addresses
+  ---
+  duration_ms: 0.349525
+  type: 'test'
+  ...
+# Subtest: every token leaf becomes exactly one variable
+ok 17 - every token leaf becomes exactly one variable
+  ---
+  duration_ms: 2.203045
+  type: 'test'
+  ...
+# Subtest: colours, spacing, radius and type feed Tailwind namespaces
+ok 18 - colours, spacing, radius and type feed Tailwind namespaces
+  ---
+  duration_ms: 0.492007
+  type: 'test'
+  ...
+# Subtest: cache identity covers provider, hook and every contract parameter
+ok 19 - cache identity covers provider, hook and every contract parameter
+  ---
+  duration_ms: 74.304568
+  type: 'test'
+  ...
+# Subtest: hooks require an explicitly selected data provider
+ok 20 - hooks require an explicitly selected data provider
+  ---
+  duration_ms: 6.414175
+  type: 'test'
+  ...
+# Subtest: the production API entry bundles without fixtures or server modules
+ok 21 - the production API entry bundles without fixtures or server modules
+  ---
+  duration_ms: 48.483308
+  type: 'test'
+  ...
+# Subtest: all contract hooks mount in React: loading, success, selection, errors, source changes and cancellation
+ok 22 - all contract hooks mount in React: loading, success, selection, errors, source changes and cancellation
+  ---
+  duration_ms: 1269.844971
+  type: 'test'
+  ...
+# Subtest: useSquadrons returns its contract schema offline
+ok 23 - useSquadrons returns its contract schema offline
+  ---
+  duration_ms: 27.929777
+  type: 'test'
+  ...
+# Subtest: useSquadron returns its contract schema offline
+ok 24 - useSquadron returns its contract schema offline
+  ---
+  duration_ms: 3.357422
+  type: 'test'
+  ...
+# Subtest: useOverview returns its contract schema offline
+ok 25 - useOverview returns its contract schema offline
+  ---
+  duration_ms: 4.654473
+  type: 'test'
+  ...
+# Subtest: useBalances returns its contract schema offline
+ok 26 - useBalances returns its contract schema offline
+  ---
+  duration_ms: 2.328901
+  type: 'test'
+  ...
+# Subtest: useProposals returns its contract schema offline
+ok 27 - useProposals returns its contract schema offline
+  ---
+  duration_ms: 2.673877
+  type: 'test'
+  ...
+# Subtest: useProposal returns its contract schema offline
+ok 28 - useProposal returns its contract schema offline
+  ---
+  duration_ms: 1.882053
+  type: 'test'
+  ...
+# Subtest: useSettlement returns its contract schema offline
+ok 29 - useSettlement returns its contract schema offline
+  ---
+  duration_ms: 1.782688
+  type: 'test'
+  ...
+# Subtest: usePositions returns its contract schema offline
+ok 30 - usePositions returns its contract schema offline
+  ---
+  duration_ms: 1.560081
+  type: 'test'
+  ...
+# Subtest: useRisk returns its contract schema offline
+ok 31 - useRisk returns its contract schema offline
+  ---
+  duration_ms: 4.065185
+  type: 'test'
+  ...
+# Subtest: useHealth returns its contract schema offline
+ok 32 - useHealth returns its contract schema offline
+  ---
+  duration_ms: 1.585871
+  type: 'test'
+  ...
+# Subtest: useIntel returns its contract schema offline
+ok 33 - useIntel returns its contract schema offline
+  ---
+  duration_ms: 1.198668
+  type: 'test'
+  ...
+# Subtest: useVenueMarkets returns its contract schema offline
+ok 34 - useVenueMarkets returns its contract schema offline
+  ---
+  duration_ms: 1.441567
+  type: 'test'
+  ...
+# Subtest: useVenueStatus returns its contract schema offline
+ok 35 - useVenueStatus returns its contract schema offline
+  ---
+  duration_ms: 2.173877
+  type: 'test'
+  ...
+# Subtest: usePrices returns its contract schema offline
+ok 36 - usePrices returns its contract schema offline
+  ---
+  duration_ms: 1.048814
+  type: 'test'
+  ...
+# Subtest: usePriceHistory returns its contract schema offline
+ok 37 - usePriceHistory returns its contract schema offline
+  ---
+  duration_ms: 1.404157
+  type: 'test'
+  ...
+# Subtest: usePools returns its contract schema offline
+ok 38 - usePools returns its contract schema offline
+  ---
+  duration_ms: 1.491745
+  type: 'test'
+  ...
+# Subtest: useGlobalMarket returns its contract schema offline
+ok 39 - useGlobalMarket returns its contract schema offline
+  ---
+  duration_ms: 1.291052
+  type: 'test'
+  ...
+# Subtest: useCallLog returns its contract schema offline
+ok 40 - useCallLog returns its contract schema offline
+  ---
+  duration_ms: 1.429197
+  type: 'test'
+  ...
+# Subtest: the four contract fixtures retain their values, simulation scopes, flags and permissions
+ok 41 - the four contract fixtures retain their values, simulation scopes, flags and permissions
+  ---
+  duration_ms: 3.277078
+  type: 'test'
+  ...
+# Subtest: parameters select vault, venue, mint, range and recorded spend without numeric money
+ok 42 - parameters select vault, venue, mint, range and recorded spend without numeric money
+  ---
+  duration_ms: 2.488719
+  type: 'test'
+  ...
+# Subtest: unknown squadron, proposal and vault fail; absent optional data stays absent
+ok 43 - unknown squadron, proposal and vault fail; absent optional data stays absent
+  ---
+  duration_ms: 1.812015
+  type: 'test'
+  ...
+# Subtest: injected settlement scenarios, large integer indexes and mismatches survive verbatim
+ok 44 - injected settlement scenarios, large integer indexes and mismatches survive verbatim
+  ---
+  duration_ms: 2.107265
+  type: 'test'
+  ...
+# Subtest: reads and provider instances do not share mutable fixture objects
+ok 45 - reads and provider instances do not share mutable fixture objects
+  ---
+  duration_ms: 2.231078
+  type: 'test'
+  ...
+# Subtest: cancelled reads reject before returning fixture data
+ok 46 - cancelled reads reject before returning fixture data
+  ---
+  duration_ms: 1.273145
+  type: 'test'
+  ...
+1..46
+# tests 46
+# suites 0
+# pass 46
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2210.397865

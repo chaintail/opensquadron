@@ -1,0 +1,84 @@
+{
+  "task": "WEB-02a",
+  "result": "PASS",
+  "hooks": 18,
+  "tests": {
+    "total": 46,
+    "passed": 46,
+    "failed": 0
+  },
+  "commands": [
+    {
+      "command": "npm ci",
+      "exit": 0,
+      "sha256": "aea3d7a2192a8b262d0338c826fa3e2f4ab187d360a6a8b1398edde4ad734471",
+      "duration": 24.63,
+      "log": "apps/web/src/data/api/proof/npm-ci.log"
+    },
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/web",
+        "test",
+        "--",
+        "--test-reporter=tap"
+      ],
+      "exit": 0,
+      "sha256": "48e02c940d512c9a8471afd1ffb19f2446fc86f3d8632a03dc2bd87ea2ace4c4",
+      "duration": 2.49,
+      "counts": [
+        "# tests 46",
+        "# pass 46",
+        "# fail 0"
+      ],
+      "log": "apps/web/src/data/api/proof/web-test-final.log"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a",
+      "duration": 5.81,
+      "counts": [],
+      "log": "apps/web/src/data/api/proof/typecheck-final.log",
+      "rawSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "normalization": "Trailing blank lines removed; command output otherwise unchanged."
+    }
+  ],
+  "inputsSha256": {
+    "apps/web/src/data/api/NEXT-SESSION.md": "be2e51bb9a6f9bc414ff9bcfd9b687838498773aac8a31fcf524f4f499661c73",
+    "apps/web/src/data/api/README.md": "af22322cb2bf4c8c575cc8a396428755345d7b92c749b2a44526ba9db4223a97",
+    "apps/web/src/data/api/browser-check.ts": "6fec723f20203d26c6c3bd9113ea07cd05c9b16cafc1355c641c1ffbeeaa3d02",
+    "apps/web/src/data/api/hooks.test.ts": "18e47d20a9ae86cfd34a230350dfedf25dececcc88eae61ceb28cfb4e6195e96",
+    "apps/web/src/data/api/hooks.ts": "4d06680f7e39155b7eafad8490d120c7aa89a576263ede08da464533271e4eb3",
+    "apps/web/src/data/api/index.ts": "9624789d89fe44c81d8a01b5f6848d6fd9d0f26d16a607b2ca313a6222355c6e",
+    "apps/web/src/data/api/provider.ts": "c9d19d453554b113d4b3370d48a6c2ce335b5a122d50e885d0cf2089d920ae0f",
+    "apps/web/src/data/api/query.ts": "e9df04d6670cdd050689657d45ecc6fead4334cd9b3e0cea6e2118ed52348a7d",
+    "apps/web/src/data/fixture/cases.ts": "6ff17931c183934355ae2a4b52b215ac5730c42879227e5da008c93e31ca610e",
+    "apps/web/src/data/fixture/data.ts": "2bc9089458949d7a9aa0cfbea8a30adf38c9fc2e902b0db97c6ebfc8042d59c3",
+    "apps/web/src/data/fixture/index.ts": "760938709fe90f4a81d9f310d6292878eeff2c1a596fadc47552020d6842804b",
+    "apps/web/src/data/fixture/provider.test.ts": "739a3dcc1c79afe991ac0b65192b6f0901b183648e4a88b2db7c6d055b6466be",
+    "apps/web/src/data/fixture/provider.ts": "b1f0777d8acaf5c0b0b76cf6b8f87c2957ce8872469f399edd6588ff20ab71af"
+  },
+  "contractInputsSha256": {
+    "packages/contracts/src/core/hooks.ts": "762369e31692a3444f023f498cb8c8723690fa11037ca5e1d52738abedb6d9a9",
+    "packages/contracts/fixtures/core/snapshot.json": "b6af796359ef93428c1bef5ac19367cefb55ef378e48b4aaf02d336006cabeb7",
+    "packages/contracts/fixtures/core/index.json": "95d69f397bf998391f20cce70ddf6fcd0d3464acc5b58a5bd6e7c8fa7c8ec2d8",
+    "packages/contracts/fixtures/core/findings.json": "2732db02dd6fba5b55832032ad79624f692f9ea5dc382adab89cf6649cf92616",
+    "packages/contracts/fixtures/core/positions.json": "8b44d5f84873ffa9e244c1ed50206192ac4affa367e16da0cf7d574a6b0112df",
+    "packages/contracts/fixtures/core/proposals.json": "33783cd0d2f36e8d3d97bee60d0cf96b85ed5a058ba9d3dd22e6c7249fe16bf7"
+  },
+  "scope": [
+    "apps/web/src/data/api/**",
+    "apps/web/src/data/fixture/**"
+  ],
+  "limitations": [
+    "Read projections never authorise signatures.",
+    "Monthly spend projections: 0, 1000, 2000; other values require an injected projection.",
+    "App provider mounting is owned by WEB-01 or an integration task; live reads belong to WEB-02b."
+  ]
+}
