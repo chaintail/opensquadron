@@ -1,0 +1,195 @@
+/**
+ * Consolidated fixture browser suite across every merged web screen at desktop (1280x800) and
+ * phone (390x844) widths, exercising the real app shell (`index.html` + folder-registered routes
+ * and detail panels) with offline network isolation and an injected wallet-standard wallet.
+ */
+import { expect, test } from "@playwright/test";
+import type { TestInfo } from "@playwright/test";
+import {
+  AGENT_KEY,
+  CONTROLLER_KEY,
+  FIXTURE_MULTISIG,
+  assertNoHorizontalOverflow,
+  bootFixturePage,
+  findSmallTouchTargets,
+} from "./support/page.ts";
+import { FIXTURE_ROUTES } from "./support/routes.ts";
+
+const isPhone = (info: TestInfo): boolean => info.project.name === "phone";
+
+test.describe("all merged screens on fixtures", () => {
+  for (const route of FIXTURE_ROUTES) {
+    test(`${route.screen} (${route.feature}) renders without errors or overflow`, async ({ page }) => {
+      const harness = await bootFixturePage(page, { identity: route.identity ?? "wallet" });
+      await page.goto(route.path);
+      await expect(page.getByTestId(route.rootTestId)).toBeVisible({ timeout: 30_000 });
+      await assertNoHorizontalOverflow(page);
+      harness.assertClean();
+    });
+  }
+});
+
+test.describe("fixture user flows", () => {
+  test("Landing and Proof: public treasury view links to Proof signatures", async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "none" });
+    await page.goto("/");
+    await expect(page.getByTestId("landing-hero")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
+    await expect(page.getByTestId("landing-watch-only")).toContainText("Watch only");
+    await page.getByTestId("landing-proof").click();
+    await expect(page).toHaveURL(/\/proof$/);
+    await expect(page.getByTestId("proof")).toBeVisible();
+    await expect(page.getByTestId("proof-row-0")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    harness.assertClean();
+  });
+
+  test("S01 Connect, S03 Squadrons, S02 Settings, S26 Notifications", async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "wallet", autoConnect: false });
+    await page.goto("/connect");
+    await expect(page.getByTestId("s01")).toBeVisible();
+    await page.getByTestId("s01-wallet-squadron-wallet").click();
+    await expect(page.getByRole("heading", { name: "Connected" })).toBeVisible();
+    await expect(page.getByTestId("s01-key")).toContainText("4KDr");
+
+    await page.goto("/squadrons");
+    await expect(page.getByTestId("s03-list")).toBeVisible();
+    await page.getByTestId("s03-add").click();
+    await expect(page.getByTestId("s03-add-sheet")).toBeVisible();
+
+    await page.goto("/settings");
+    await expect(page.getByTestId("s02-network")).toBeVisible();
+    await expect(page.getByTestId("s02-explorer")).toBeVisible();
+
+    await page.goto("/notifications");
+    await expect(page.getByTestId("s26")).toBeVisible();
+    await expect(page.getByTestId("s26-telegram")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    harness.assertClean();
+  });
+
+  test("S05 Overview -> S06 Assets -> S07 Send flow", async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+    await page.goto(`/s/${FIXTURE_MULTISIG}`);
+    await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$16,587.43");
+    await expect(page.getByTestId("s05-metric-threshold")).toContainText("2 of 3");
+
+    // Vault selector switches NAV to Vault 1.
+    await page.getByTestId("s05-vault-select").click();
+    const vaultSheet = page.getByRole("dialog", { name: "Choose vault" });
+    await expect(vaultSheet).toBeVisible();
+    await vaultSheet.getByRole("option", { name: /Vault 1/ }).click();
+    await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$3,004.98");
+
+    // Assets screen shows vault holdings, venue equity, and receive sheet.
+    await page.goto(`/s/${FIXTURE_MULTISIG}/assets`);
+    await expect(page.getByTestId("s06")).toBeVisible();
+    await expect(page.getByTestId("s06-in-vaults")).toBeVisible();
+    await page.getByTestId("s06-receive").click();
+    await expect(page.getByTestId("s06-receive-sheet")).toBeVisible();
+
+    // Send screen accepts an amount and a valid recipient address.
+    await page.goto(`/s/${FIXTURE_MULTISIG}/send`);
+    await expect(page.getByTestId("s07")).toBeVisible();
+    await page.getByTestId("s07-amount").fill("1");
+    await page.getByTestId("s07-recipient").fill(CONTROLLER_KEY);
+    await expect(page.getByTestId("s07-create")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    harness.assertClean();
+  });
+
+  test("S09 Proposals, S10 Proposal Detail with venue/intel/why panels, and S18 Checks", async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals`);
+    await expect(page.getByTestId("s09-row-7")).toBeVisible();
+    await expect(page.getByTestId("s09-row-6")).toBeVisible();
+
+    // Active and History tabs expose the full fixture proposal set.
+    await page.getByTestId("s09-tab-active").click();
+    await expect(page.getByTestId("s09-row-5")).toBeVisible();
+    await page.getByTestId("s09-tab-history").click();
+    await expect(page.getByTestId("s09-row-4")).toBeVisible();
+
+    // Proposal #6 renders S10 with the venue and why panels registered by folder.
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6`);
+    await expect(page.getByTestId("s10")).toBeVisible();
+    await expect(page.getByTestId("s10-endpoints")).toContainText("Accounts match");
+    await expect(page.getByTestId("s10-panel-venue")).toBeVisible();
+    await expect(page.getByTestId("s10-panel-why")).toBeVisible();
+
+    // Proposal #7 renders the danger flag, intel panel, raw view, and acknowledgement gate.
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7`);
+    await expect(page.getByTestId("s10-flag-VAULT_TAKEOVER")).toBeVisible();
+    await expect(page.getByTestId("s10-panel-intel")).toBeVisible();
+    await expect(page.getByTestId("s10-approve")).toBeDisabled();
+    await page.getByTestId("s10-ack").check();
+    await expect(page.getByTestId("s10-approve")).toBeEnabled();
+    await page.getByTestId("s10-raw-toggle").getByRole("button", { name: "Raw" }).click();
+    await expect(page.getByTestId("s10-raw")).toContainText("e445a52e51cb9a1d40420f0000000000");
+
+    // S18 Intelligence Checks screen for Proposal #5.
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/5/checks`);
+    await expect(page.getByTestId("s18")).toBeVisible();
+    await expect(page.getByTestId("s18-verdict")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    harness.assertClean();
+  });
+
+  test("S19 Positions, S20 Hedge Planner, S21 Risk, S12 Members, S13 Health, S23 Policy", async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+
+    // S19 Positions
+    await page.goto(`/s/${FIXTURE_MULTISIG}/positions`);
+    await expect(page.getByTestId("s19")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("s19-venue-jupiter")).toBeVisible();
+    await expect(page.getByTestId("s19-venue-percolator")).toBeVisible();
+
+    // S20 Hedge Planner reacts to ratio input
+    await page.goto(`/s/${FIXTURE_MULTISIG}/hedge`);
+    await expect(page.getByTestId("s20")).toBeVisible();
+    const beforeNotional = await page.getByTestId("s20-result-notional").textContent();
+    await page.getByTestId("s20-ratio-input").fill("75");
+    await page.getByTestId("s20-ratio-input").dispatchEvent("input");
+    await expect(page.getByTestId("s20-ratio-value")).toContainText("75");
+    const afterNotional = await page.getByTestId("s20-result-notional").textContent();
+    expect(afterNotional).not.toBe(beforeNotional);
+
+    // S21 Risk
+    await page.goto(`/s/${FIXTURE_MULTISIG}/risk`);
+    await expect(page.getByTestId("s21")).toBeVisible();
+    await expect(page.getByTestId("s21-nav")).toBeVisible();
+    await expect(page.getByTestId("s21-stress")).toBeVisible();
+
+    // S12 Members shows agent with Initiate-only permissions
+    await page.goto(`/s/${FIXTURE_MULTISIG}/members`);
+    await expect(page.getByTestId("s12")).toBeVisible();
+    await expect(page.getByTestId(`s12-member-${AGENT_KEY}-agent`)).toBeVisible();
+    await expect(page.getByTestId("s12-settings")).toBeVisible();
+
+    // S13 Health
+    await page.goto(`/s/${FIXTURE_MULTISIG}/health`);
+    await expect(page.getByTestId("s13")).toBeVisible();
+    await expect(page.getByTestId("s13-summary")).toBeVisible();
+
+    // S23 Policy
+    await page.goto(`/s/${FIXTURE_MULTISIG}/policy`);
+    await expect(page.getByTestId("s23")).toBeVisible();
+    await expect(page.getByTestId("s23-group-policy")).toBeVisible();
+    await expect(page.getByTestId("s23-group-onchain")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    harness.assertClean();
+  });
+
+  test("390 px shell navigation and touch targets on key operational screens", async ({ page }, info) => {
+    test.skip(!isPhone(info), "Phone-width layout check");
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+    for (const path of [`/s/${FIXTURE_MULTISIG}`, `/s/${FIXTURE_MULTISIG}/proposals`, `/s/${FIXTURE_MULTISIG}/proposals/6/sign`]) {
+      await page.goto(path);
+      await expect(page.locator("main")).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+      const small = await findSmallTouchTargets(page, 44);
+      expect(small, `Controls smaller than 44 px on ${path}`).toEqual([]);
+    }
+    harness.assertClean();
+  });
+});
