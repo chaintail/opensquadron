@@ -1,0 +1,246 @@
+{
+  "task": "FOLLOWUPS-CORE",
+  "base": "7b140185e0b3f81c617a1bb19f484bacb732fdc2",
+  "status": "PASS",
+  "runtimeInstrument": "offline LiteSVM Squads lifecycle; Percolator-shaped prelude uses fake simulation, structural verification only",
+  "commands": [
+    {
+      "name": "install-manifest",
+      "command": [
+        "npm",
+        "ci"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/install-manifest.log",
+      "sha256": "f2d147eb4ea5ae703bc925555957d0955fa3142221e251f2388d091bfedca465",
+      "durationSeconds": 34.34,
+      "receipt": "/tmp/followups-core-evidence/install-manifest.json",
+      "receiptSha256": "11131905eff0532bae287c051f210942f39040402b1a68f5ad41b32fbc6a0882"
+    },
+    {
+      "name": "root-typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/root-typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "durationSeconds": 109.66,
+      "receipt": "/tmp/followups-core-evidence/root-typecheck.json",
+      "receiptSha256": "db9c571084ad029231f7e6014ceed7f2433c0a3ea0ce2323e7e854ce5b20fc61"
+    },
+    {
+      "name": "squads-tests",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/squads",
+        "test"
+      ],
+      "exit": 0,
+      "counts": [
+        "\u2139 tests 192",
+        "\u2139 pass 192",
+        "\u2139 fail 0"
+      ],
+      "log": "/tmp/followups-core-evidence/squads-tests.log",
+      "sha256": "6ecc5acaf0bc5bc6c8cc831938ab33215a60c84688c3dbaa33ff80734ee13b9e",
+      "durationSeconds": 24.71,
+      "receipt": "/tmp/followups-core-evidence/squads-tests.json",
+      "receiptSha256": "d095fd485ef934dc243f437d3be1f9ba646bf61598c9deec00cc29acbcc75018"
+    },
+    {
+      "name": "solana-tests",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/solana",
+        "test"
+      ],
+      "exit": 0,
+      "counts": [
+        "\u2139 tests 83",
+        "\u2139 pass 83",
+        "\u2139 fail 0"
+      ],
+      "log": "/tmp/followups-core-evidence/solana-tests.log",
+      "sha256": "3c80e38fb0dca5165940f154b3df85f71d5962bf313e3ef109aa0c5729fbe158",
+      "durationSeconds": 6.27,
+      "receipt": "/tmp/followups-core-evidence/solana-tests.json",
+      "receiptSha256": "8065c7579972f3139a0def05bc8f7ceb9ac7d03f82090857519fddfafbb65f64"
+    },
+    {
+      "name": "offline",
+      "command": [
+        "node",
+        "scripts/verify.mjs",
+        "--offline",
+        "--receipt",
+        "/tmp/followups-core-evidence/offline-verifier.json"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/offline.log",
+      "sha256": "8e0e3ae7a39592afdb5d025707c658617b36dfe6e8b6e1fae9be6907194add95",
+      "durationSeconds": 201.59,
+      "receipt": "/tmp/followups-core-evidence/offline.json",
+      "receiptSha256": "63dda6921bf8c776a73af097fddfd18beccb0c3903e6ff634708496be0d49062"
+    },
+    {
+      "name": "patch-check",
+      "command": [
+        "git",
+        "diff",
+        "--check",
+        "--",
+        "packages/squads",
+        "packages/solana"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/patch-check.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationSeconds": 0.03,
+      "receipt": "/tmp/followups-core-evidence/patch-check.json",
+      "receiptSha256": "cfd9ae3a07f45b4e6bc5a5b5ed498519601037232feef8ca35050a6f53766a4d"
+    },
+    {
+      "name": "final-ownership",
+      "command": [
+        "scripts/guards/check-ownership",
+        "--whole-tree"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/final-ownership.log",
+      "sha256": "b89551cf8ae21d1ea27b0b3db7171f031e8abc1410ebbf4194f13453f2411d92",
+      "durationSeconds": 2.46,
+      "receipt": "/tmp/followups-core-evidence/final-ownership.json",
+      "receiptSha256": "b83cd88fb6afbea44454e1e5a21a404815fae4a9839ddd0b12eb817b706a87e9"
+    },
+    {
+      "name": "final-frozen",
+      "command": [
+        "scripts/guards/check-frozen",
+        "--label",
+        "contract-cr"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/final-frozen.log",
+      "sha256": "f385f82400f96d2e6ff534f9e5a80a299b6aa45f0db54d40f5f38a4406993db7",
+      "durationSeconds": 0.17,
+      "receipt": "/tmp/followups-core-evidence/final-frozen.json",
+      "receiptSha256": "7d248dccd870f5bef83183466aee7f6ae3a5abf4c9ab1b18b21b3dd3e7b5941b"
+    },
+    {
+      "name": "final-boundaries",
+      "command": [
+        "scripts/guards/check-boundaries"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/final-boundaries.log",
+      "sha256": "d93ea5a6caa3092db24bc97107d4be9e4b911725c91244e579bdd584bf3bf841",
+      "durationSeconds": 0.91,
+      "receipt": "/tmp/followups-core-evidence/final-boundaries.json",
+      "receiptSha256": "f4811eb0f31e067322ff6744f5df9f8e89c183c8bc1f44b172a966e3c4e69147"
+    },
+    {
+      "name": "final-text",
+      "command": [
+        "scripts/guards/text-gate"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/final-text.log",
+      "sha256": "972ac5ded1ecba04507b718a0b0dac2e76633245e6b185154bf5f5ffd4859630",
+      "durationSeconds": 0.83,
+      "receipt": "/tmp/followups-core-evidence/final-text.json",
+      "receiptSha256": "f55bb099988c9c901a103e6796feab40010434b4dbd6d3a5f42875a87dfe6bd2"
+    },
+    {
+      "name": "final-secrets",
+      "command": [
+        "scripts/guards/secret-scan"
+      ],
+      "exit": 0,
+      "counts": [],
+      "log": "/tmp/followups-core-evidence/final-secrets.log",
+      "sha256": "6dcd166a6f83194f1c0be70818785fdb26a669810f8d589ecdb4197848f463be",
+      "durationSeconds": 0.26,
+      "receipt": "/tmp/followups-core-evidence/final-secrets.json",
+      "receiptSha256": "7049bb6ce412dcb28b1aa89a51307c7ecebeef667fd5c7473285bee5788ee9a7"
+    }
+  ],
+  "offlineChecks": [
+    {
+      "name": "verifier-tests",
+      "status": "PASS"
+    },
+    {
+      "name": "workspace-tests",
+      "status": "PASS"
+    },
+    {
+      "name": "typecheck",
+      "status": "PASS"
+    },
+    {
+      "name": "check-boundaries",
+      "status": "PASS"
+    },
+    {
+      "name": "check-frozen",
+      "status": "PASS"
+    },
+    {
+      "name": "check-ownership",
+      "status": "PASS"
+    },
+    {
+      "name": "secret-scan",
+      "status": "PASS"
+    },
+    {
+      "name": "text-gate",
+      "status": "PASS"
+    },
+    {
+      "name": "vectors",
+      "status": "PASS"
+    },
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS"
+    }
+  ],
+  "offlineReceipt": "/tmp/followups-core-evidence/offline-verifier.json",
+  "offlineReceiptSha256": "89325a7f4f9af1884557b94501bd63d61e1d784b1c9e559a71eaa68c899d4a01",
+  "sourceSha256": {
+    "packages/solana/CHANGE-REQUESTS.md": "12d06531eae654cc3cc23fbc68a9b8dffce0e9a7d1d7f0603b8f6a25227fb931",
+    "packages/squads/package.json": "7dbb4df9e6d7878b6604d9cf710b564ac4ab80f6b57375b7df746f37a69aa543",
+    "packages/squads/src/config/builders.ts": "048664ae02cda010d9e3dc3af785bd200a74dbf868f66f6b756cecc9bf4c018a",
+    "packages/squads/src/write/CHANGE-REQUESTS.md": "c7ccb0ce0a32917b7280d68358af498bee9f81fa75f82908f451d9c49dce2279",
+    "packages/squads/src/write/FOLLOWUPS-CORE.md": "4da6f1b8595aa6578f6e4857d66100c4cb20b264ebacec3cc698bec8a2d107ab",
+    "packages/squads/src/write/NEXT-SESSION.md": "ded76980a2863074b4ef7b0c7c05d693323c49b2957b055c51ae040e44f47ca9",
+    "packages/squads/src/write/README.md": "a721b5e1ef27f015356b4dc854b121bd07b96e2d9e54681af761a467c69a12d3",
+    "packages/squads/src/write/builders.ts": "a7e42f009ac720cfdeba6eed14afc13ff8ef4f96045fbb8caf7e3fe3e09299db",
+    "packages/squads/src/write/followups.test.ts": "4126f2e6db7f5edd52f5c640b5c036299b10b78f114f7184f89a9b90f369472a",
+    "packages/squads/src/write/safety.ts": "d138bf6606802c71cfedb913b52614f6745be7ef752c51f2fc316d0e9918d3cc",
+    "packages/squads/src/write/wire.ts": "1ae8530f0898da6bf30ac86b61a0ce44cfe75dd15e551ffacebba5d62655ec87",
+    "packages/squads/src/write/write.test.ts": "2e057fb90a01cc1c8446f0f91a6fc89d588ea475a880b8b45b2f065786a7633d"
+  },
+  "labelShim": {
+    "path": "packages/squads/src/write/proof/followups-core/contract-cr-node.sh",
+    "sha256": "ba1dd25a9caf2f07f8ae9dec56127832e04a0ddd92ef12ff876268ae24e3657e",
+    "scope": "append --label contract-cr to check-frozen only; pass through all other Node commands"
+  },
+  "remainingRequests": "packages/squads/src/write/FOLLOWUPS-CORE.md",
+  "noRealTransactions": true,
+  "noPush": true
+}

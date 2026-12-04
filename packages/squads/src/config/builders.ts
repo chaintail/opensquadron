@@ -1,11 +1,12 @@
 import { PublicKey } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import { CreateConfigProposalArgsSchema, ExecuteArgsSchema, HexSchema, VoteArgsSchema } from '@opensquadron/contracts';
+import { CreateConfigProposalArgsSchema, ExecuteArgsSchema, VoteArgsSchema } from '@opensquadron/contracts';
 import type { CreateConfigProposalArgs, ExecuteArgs, PreparedTx, Rpc, VoteArgs } from '@opensquadron/contracts';
 import { decodeMultisig, decodeSquadsAccount, requireAddress, spendingLimitView } from '../read/accounts.ts';
 import { WriteBuilders } from '../write/builders.ts';
 import { SimulationFailure, prepare } from '../write/wire.ts';
 import { Buffer } from '../write/bytes.ts';
+import { assertTransactionHash, reviewedTransactionHash } from '../write/safety.ts';
 import { orphaned, sdkAction, spendingAccounts } from './actions.ts';
 import { limits, read } from './state.ts';
 
@@ -72,7 +73,7 @@ export class ConfigBuilders extends WriteBuilders {
     return 'config';
   }
 
-  private async configExecution(a: ExecuteArgs) {
+  private async configExecution(a: ExecuteArgs, expectedHash?: string) {
     if (a.prelude) throw new Error('Config execution does not accept an outer prelude');
     const multisigPda = new PublicKey(a.multisig), index = BigInt(a.index), member = new PublicKey(a.member);
     const [transactionPda] = squads.getTransactionPda({ multisigPda, index });
@@ -83,6 +84,7 @@ export class ConfigBuilders extends WriteBuilders {
     if (!state.configAuthority.equals(PublicKey.default)) throw new Error('Config proposals require an autonomous multisig');
     const proposal = decodeSquadsAccount(requireAddress(p, proposalPda.toBase58()), 'Proposal');
     const transaction = decodeSquadsAccount(requireAddress(t, transactionPda.toBase58()), 'ConfigTransaction');
+    await assertTransactionHash(requireAddress(t, transactionPda.toBase58()), expectedHash);
     if (!transaction.multisig.equals(multisigPda) || !proposal.multisig.equals(multisigPda)
       || transaction.index.toString() !== a.index || proposal.transactionIndex.toString() !== a.index) {
       throw new Error('Proposal identity mismatch');
@@ -112,10 +114,7 @@ export class ConfigBuilders extends WriteBuilders {
 
   // The write builder's vote binds VaultTransaction accounts only, so plain votes on a
   // config proposal verify the ConfigTransaction here, with the same optional hash binding.
-  private async configVote(input: VoteArgs, a: VoteArgs): Promise<PreparedTx> {
-    const expectedHash = 'expectedTransactionHash' in input && input.expectedTransactionHash !== undefined
-      ? HexSchema.parse(input.expectedTransactionHash) : undefined;
-    if (expectedHash !== undefined && expectedHash.length !== 64) throw new Error('Expected transaction hash must be SHA-256');
+  private async configVote(a: VoteArgs, expectedHash?: string): Promise<PreparedTx> {
     const multisigPda = new PublicKey(a.multisig), transactionIndex = BigInt(a.index);
     const [proposalPda] = squads.getProposalPda({ multisigPda, transactionIndex });
     const [transactionPda] = squads.getTransactionPda({ multisigPda, index: transactionIndex });
@@ -128,10 +127,7 @@ export class ConfigBuilders extends WriteBuilders {
       || transaction.index.toString() !== a.index || proposal.transactionIndex.toString() !== a.index) {
       throw new Error('Proposal identity mismatch');
     }
-    if (expectedHash !== undefined) {
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(Buffer.from(info.dataB64, 'base64'))));
-      if (Buffer.from(digest).toString('hex') !== expectedHash) throw new Error('Reviewed transaction hash mismatch');
-    }
+    await assertTransactionHash(info, expectedHash);
     const vote = { approve: squads.instructions.proposalApprove, reject: squads.instructions.proposalReject,
       cancel: squads.instructions.proposalCancelV2 }[a.vote];
     return prepare(this.rpc, { purpose: 'proposal.vote', multisig: a.multisig, transactionIndex: a.index, feePayer: a.member,
@@ -141,10 +137,11 @@ export class ConfigBuilders extends WriteBuilders {
 
   override async vote(input: VoteArgs): Promise<PreparedTx> {
     const a = VoteArgsSchema.parse(input);
-    if (await this.transactionKind(a.multisig, a.index) === 'vault') return super.vote(input);
-    if (!a.andExecute) return this.configVote(input, a);
+    const expectedHash = reviewedTransactionHash(input);
+    if (await this.transactionKind(a.multisig, a.index) === 'vault') return super.vote({ ...a, ...{ expectedTransactionHash: expectedHash } });
+    if (!a.andExecute) return this.configVote(a, expectedHash);
     if (a.vote !== 'approve') throw new Error('Approve-and-execute requires an approve vote and time lock 0');
-    const { state, ix } = await this.configExecution(a);
+    const { state, ix } = await this.configExecution(a, expectedHash);
     if (state.timeLock !== 0) throw new Error('Approve-and-execute requires time lock 0');
     const approve = squads.instructions.proposalApprove({ multisigPda: new PublicKey(a.multisig),
       transactionIndex: BigInt(a.index), member: new PublicKey(a.member) });

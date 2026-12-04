@@ -59,3 +59,14 @@ lamports using txcheck's `maxPriorityFeeLamports`, and emit `setComputeUnitPrice
 Request the 256-KiB heap only for execute or a declared large-message threshold.
 Acceptance: a simple approval has a bounded price and no unnecessary heap
 instruction; execute/large-message behavior remains covered by txcheck.
+
+## FOLLOWUPS-CORE update
+
+CR-RPC-2 remains with server/signing UI owners outside this task's paths.
+CR-RPC-3's purpose floors are now implemented in Squads, including combined
+vote/execute; independent expiry validation still requires the declared
+block-height/provenance contract above. CR-RPC-4's builder work now emits exact,
+capped prices using `getPriorityFee` when the supplied RPC has that existing
+helper, and omits heap requests except for execute. Public fee overrides still
+need contracts. See `packages/squads/src/write/FOLLOWUPS-CORE.md` for precise limits and
+instruments. No Solana RPC implementation or frozen contract was changed here.

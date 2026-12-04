@@ -26,8 +26,9 @@ before resubmitting because the index can move again during review.
 Owner: contracts (`packages/contracts/src/core/builders.ts` plus generated schema
 fixtures and compile-route consumers). Add `expectedTransactionHash?: string` to
 `VoteArgs` and `VoteArgsSchema`, validated as 64 lowercase hex digits. It means
-SHA-256 of the complete verified VaultTransaction account data, matching the
-signing read's `dataHash`; it is distinct from CR-1's inner-message hash.
+SHA-256 of the complete verified transaction account's raw data (VaultTransaction
+or ConfigTransaction). It is distinct from both CR-1's inner-message hash and
+the existence-tagged `VerifiedRead.dataHash` receipt.
 
 The write builder already snapshots, validates and compares this optional field
 when present on a direct call, recomputing SHA-256 from verified bytes. It never
@@ -56,3 +57,13 @@ Owner: manifest/lockfile owner. Add `@opensquadron/txcheck: "*"` to the Squads
 workspace's devDependencies. The new regression tests import its public export;
 it is already installed by this repository's `npm ci` and every check runs here.
 No production runtime dependency on txcheck is introduced.
+
+## FOLLOWUPS-CORE update
+
+The preceding sections describe the original FIX-SQUADS handoff. CR-1 and the
+public schema part of CR-2 still require contracts. CR-2 now checks direct config
+approve-and-execute as well, with the binding snapshotted before any read.
+CR-3 is closed by importing txcheck's fixed public list; CR-4 is closed in the
+Squads manifest (dev plus runtime peer declaration). The lockfile metadata
+synchronization is outside this task's paths. See
+[the current disposition](./FOLLOWUPS-CORE.md) for all residual owner work.
