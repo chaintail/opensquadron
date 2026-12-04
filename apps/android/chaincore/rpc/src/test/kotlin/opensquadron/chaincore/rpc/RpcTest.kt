@@ -37,7 +37,7 @@ class RpcTest {
         assertEquals("POST", request.method)
         assertEquals("application/json", request.getHeader("Content-Type"))
         assertEquals("no-store, no-cache", request.getHeader("Cache-Control"))
-        return Json.parseToJsonElement(request.body.readUtf8()).obj()
+        return Json.parseToJsonElement(request.body.clone().readUtf8()).obj()
     }
     private fun info(
         data: ByteArray = byteArrayOf(1, 2, 3),
@@ -58,7 +58,7 @@ class RpcTest {
     private fun accounts(rows: List<JsonElement>, slot: Long = 500) = contextual(JsonArray(rows), slot)
     private fun dispatcher(provider: Int) = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
-            val body = Json.parseToJsonElement(request.body.readUtf8()).obj()
+            val body = Json.parseToJsonElement(request.body.clone().readUtf8()).obj()
             val result = if (provider == 0) first(body) else second(body)
             return MockResponse().setHeader("Content-Type", "application/json").setBody(buildJsonObject {
                 put("jsonrpc", "2.0")
@@ -279,7 +279,7 @@ class RpcTest {
         assertFailsWith<RpcProtocolException> { client().getAccount(address) }
         a.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                val id = Json.parseToJsonElement(request.body.readUtf8()).obj().field("id")
+                val id = Json.parseToJsonElement(request.body.clone().readUtf8()).obj().field("id")
                 return MockResponse().setBody("""{"jsonrpc":"2.0","id":$id,"error":{"code":-32005,"message":"busy"}}""")
             }
         }
@@ -295,7 +295,7 @@ class RpcTest {
     @Test fun ambiguousEnvelopeAndFailedSecondProviderCannotVerify() {
         a.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                val id = Json.parseToJsonElement(request.body.readUtf8()).obj().field("id")
+                val id = Json.parseToJsonElement(request.body.clone().readUtf8()).obj().field("id")
                 return MockResponse().setBody("""{"jsonrpc":"2.0","id":$id,"result":null,"error":null}""")
             }
         }

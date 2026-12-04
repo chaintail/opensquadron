@@ -16,9 +16,11 @@ class WireTest {
         DynamicTest.dynamicTest(case.text("name")) {
             val input = case.obj("input")
             val instructions = input.getValue("instructions").jsonArray.map { it.jsonObject.instruction() }
+            // The multisig-create vector names its fee payer `creator`, the first required signer.
+            val feePayer = if ("feePayer" in input) input.text("feePayer") else input.text("creator")
             val result = if (case.obj("expected").text("version") == "legacy")
-                SolanaWire.legacy(input.text("feePayer"), input.text("blockhash"), instructions)
-            else SolanaWire.v0(input.text("feePayer"), input.text("blockhash"), instructions, input.tables())
+                SolanaWire.legacy(feePayer, input.text("blockhash"), instructions)
+            else SolanaWire.v0(feePayer, input.text("blockhash"), instructions, input.tables())
             assertTransaction(case.obj("expected"), result)
         }
     }
