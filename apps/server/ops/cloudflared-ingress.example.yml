@@ -1,0 +1,32 @@
+# OpenSquadron Cloudflare Tunnel ingress example.
+#
+# Host facts from proof/gates/t0.json and docs/decisions/owner.json (domain):
+#   Tunnel ID:         00000000-0000-0000-0000-000000000000
+#   Tunnel CNAME:      00000000-0000-0000-0000-000000000000.cfargotunnel.com
+#   Host config file:  /etc/cloudflared/config.yml (cloudflared.service, systemd)
+#   Existing hostname: sq-api.claude.do (active CNAME + ingress rule from G-T0)
+#   API hostname:      api.opensquadron.com (proxied CNAME to the tunnel target)
+#   Access policy:     api.opensquadron.com, mcp.opensquadron.com and
+#                      app.opensquadron.com sit behind Cloudflare Access until launch.
+#                      app.opensquadron.com serves from Cloudflare Pages.
+#
+# Operator instructions (Director host step only):
+#   1. Merge ONLY the OpenSquadron ingress entries below into /etc/cloudflared/config.yml
+#      directly before the final catch-all `service: http_status:404`, leaving all
+#      existing hostnames on the tunnel untouched.
+#   2. Validate before reloading:
+#        cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
+#   3. Reload using the zero-downtime handover connector recorded in proof/gates/t0.json
+#      (transient unit cloudflared-handover on metrics 127.0.0.1:27462 while restarting
+#      cloudflared.service, then stop the handover unit).
+
+tunnel: 00000000-0000-0000-0000-000000000000
+ingress:
+  - hostname: api.opensquadron.com
+    service: http://127.0.0.1:27461
+  - hostname: sq-api.claude.do
+    service: http://127.0.0.1:27461
+  # Uncomment once apps/server/src/mcp-host/ routes are mounted in server core:
+  # - hostname: mcp.opensquadron.com
+  #   service: http://127.0.0.1:27461
+  - service: http_status:404
