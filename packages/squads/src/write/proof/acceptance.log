@@ -1,0 +1,118 @@
+
+> @opensquadron/squads@0.1.0 test
+> node --test --test-reporter=tap
+
+TAP version 13
+# (node:1799351) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: testkit lifecycle: inline create, approve, outer prelude, measured execute, exact balances
+ok 1 - testkit lifecycle: inline create, approve, outer prelude, measured execute, exact balances
+  ---
+  duration_ms: 197.759934
+  type: 'test'
+  ...
+# Subtest: forced real index collision re-derives both PDAs and retries simulation
+ok 2 - forced real index collision re-derives both PDAs and retries simulation
+  ---
+  duration_ms: 90.350934
+  type: 'test'
+  ...
+# Subtest: time lock refuses combined vote before simulation; later separate execute honors countdown
+ok 3 - time lock refuses combined vote before simulation; later separate execute honors countdown
+  ---
+  duration_ms: 97.825324
+  type: 'test'
+  ...
+# Subtest: zero time lock combined approval executes atomically; reject cannot combine
+ok 4 - zero time lock combined approval executes atomically; reject cannot combine
+  ---
+  duration_ms: 84.424689
+  type: 'test'
+  ...
+# Subtest: reject and cancel-v2 votes persist real statuses
+ok 5 - reject and cancel-v2 votes persist real statuses
+  ---
+  duration_ms: 165.683013
+  type: 'test'
+  ...
+# Subtest: large instruction data uses a hashed, ordered buffer and closes it on finalization
+ok 6 - large instruction data uses a hashed, ordered buffer and closes it on finalization
+  ---
+  duration_ms: 118.997959
+  type: 'test'
+  ...
+# Subtest: lookup table is selected when inline does not fit, then used by real execute
+ok 7 - lookup table is selected when inline does not fit, then used by real execute
+  ---
+  duration_ms: 110.916124
+  type: 'test'
+  ...
+# Subtest: ephemeral signer is required only through Squads CPI, never as an outer signer
+ok 8 - ephemeral signer is required only through Squads CPI, never as an outer signer
+  ---
+  duration_ms: 88.869416
+  type: 'test'
+  ...
+# Subtest: signing reads stop on mismatch, reused endpoint, missing account, or wrong owner
+ok 9 - signing reads stop on mismatch, reused endpoint, missing account, or wrong owner
+  ---
+  duration_ms: 357.329549
+  type: 'test'
+  ...
+# Subtest: non-collision simulation failures are returned without retries
+ok 10 - non-collision simulation failures are returned without retries
+  ---
+  duration_ms: 104.395953
+  type: 'test'
+  ...
+# Subtest: collision with an ephemeral plan re-invokes its adapter using newly derived addresses
+ok 11 - collision with an ephemeral plan re-invokes its adapter using newly derived addresses
+  ---
+  duration_ms: 119.214065
+  type: 'test'
+  ...
+# Subtest: ephemeral collision without an adapter stops; repeated collisions stop after three attempts
+ok 12 - ephemeral collision without an adapter stops; repeated collisions stop after three attempts
+  ---
+  duration_ms: 99.472351
+  type: 'test'
+  ...
+# Subtest: a signing mismatch is never swallowed when a creator advances the index
+ok 13 - a signing mismatch is never swallowed when a creator advances the index
+  ---
+  duration_ms: 66.642657
+  type: 'test'
+  ...
+# Subtest: invalid heap, nested compute budgets, oversized buffers and forbidden preludes are refused
+ok 14 - invalid heap, nested compute budgets, oversized buffers and forbidden preludes are refused
+  ---
+  duration_ms: 90.23275
+  type: 'test'
+  ...
+# Subtest: extra rent payer is included among required outer signatures
+ok 15 - extra rent payer is included among required outer signatures
+  ---
+  duration_ms: 66.177042
+  type: 'test'
+  ...
+# Subtest: packet measurement matches wire bytes across short-vector and signature boundaries
+ok 16 - packet measurement matches wire bytes across short-vector and signature boundaries
+  ---
+  duration_ms: 3.264727
+  type: 'test'
+  ...
+# Subtest: vote instruction data matches independent F-03 golden vectors
+ok 17 - vote instruction data matches independent F-03 golden vectors
+  ---
+  duration_ms: 285.321611
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3113.175223

@@ -1,0 +1,94 @@
+{
+  "task": "SQ-02",
+  "baseCommit": "45194e2879f1f7e926d3122c648f897c986404ff",
+  "instrument": "Pinned LiteSVM 1.6.3 transactions, post-execution account bytes, F-03 vote instruction vectors, TypeScript compiler",
+  "checks": [
+    {
+      "command": "npm ci",
+      "exit": 0,
+      "sha256": "46f1a96b20357071d139457d779b2937218754b57d5608ef6fa96975e9e7c849",
+      "duration": 23.54,
+      "log": "packages/squads/src/write/proof/npm-ci.log"
+    },
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/testkit",
+        "test"
+      ],
+      "exit": 0,
+      "counts": {},
+      "sha256": "84422fdbc84d320bd8d27d9c11efcba2dda0520c8d8a94ea1c0c0c425be0114d",
+      "duration": 1.36,
+      "log": "packages/squads/src/write/proof/control.log"
+    },
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/squads",
+        "test",
+        "--",
+        "--test-reporter=tap"
+      ],
+      "exit": 0,
+      "counts": {
+        "tests": 17,
+        "pass": 17,
+        "fail": 0
+      },
+      "sha256": "7f62712d635ec28aa9f26d0b15ce79fdbad89af12c3f953725ae2b12a6a4d9f3",
+      "duration": 3.4,
+      "log": "packages/squads/src/write/proof/acceptance.log"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "counts": {},
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "duration": 5.97,
+      "log": "packages/squads/src/write/proof/typecheck.log"
+    }
+  ],
+  "inputs": {
+    "package-lock.json": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747",
+    "packages/contracts/src/core/api.ts": "e8280fe14077c0c43ce5fe3954315a719733d6498e15ae8154af0af70f9d9436",
+    "packages/contracts/src/core/base.ts": "aecac49978290ce9c285c48657ab14fec67ecc3dd8d1c8a48909e887d4d4bbf2",
+    "packages/contracts/src/core/builders.ts": "8123b5020050a760cc0f88543872333277c263e4c1ac26628a87a95421285f3f",
+    "packages/contracts/src/core/contracts.test.ts": "183a49cc0dd2d4437025d215b4aec7c0ae7b3067aaa7e03b06fc9ea8efc47051",
+    "packages/contracts/src/core/decode.ts": "11d1459ddfdddb8503da230a23e14dc0dd103f5fffea1a3ff89e303ac61df00b",
+    "packages/contracts/src/core/generate.ts": "791b9e58a4d304054468abcd146c45c469e5c35fd0380c6fc402ef32cabeb19c",
+    "packages/contracts/src/core/hooks.ts": "762369e31692a3444f023f498cb8c8723690fa11037ca5e1d52738abedb6d9a9",
+    "packages/contracts/src/core/index.ts": "9a589fdd5a3db7843d920653f7d770bc6bf744da9e7b0f74d6bdea20003b9809",
+    "packages/contracts/src/core/jsonschema.ts": "444c6cb699d9a7e2da5d6802310d85b1dfed9590447fdf1551d1d3a19426454e",
+    "packages/contracts/src/core/market.ts": "5a0cdbb78eaeb8de2230be958ecd132fae872fb9c1ddd786821ff3df22207681",
+    "packages/contracts/src/core/openapi.ts": "2245e9a6745c6973cc0f0475cc8b108494c2486c3c493517bdd87e96c9d90eee",
+    "packages/contracts/src/core/panels.ts": "5a741a6943098e4134bbeca0cbed581a767638dc0c3142806118060a8ca2f062",
+    "packages/contracts/src/core/registry.ts": "1dc636a70e8ea1a38e13cd919b803159e26952965fff2f0ecac58e0db93ab424",
+    "packages/contracts/src/core/rpc.ts": "8a1d164f468e7f24e6867ed9fa7d9782c4a93ccbf8d21c478061083aa4bcd849",
+    "packages/contracts/src/core/schemas.typecheck.ts": "a4bc24444df7125cdaab2a3fa8c747a0061e523818bdadd0a837afdebf4daf93",
+    "packages/contracts/src/core/squads.ts": "6fcd380fbdc088a448c98963032e520d3d2d6faeaf8f51c02a903b8b260bea5c",
+    "packages/contracts/src/core/venues.ts": "4adda68580e2c90a56f53c8e8181176311edc010598749cc59a2d45f06969169",
+    "packages/contracts/src/core/wording.ts": "6e3af8007074795ec9fdcf1e6c6cc55e892fdc1a7103be0c755e69210c9bec6c",
+    "packages/contracts/src/core/yaml.ts": "b8e07bed86a1374bb31faf3f2a1d001a12b4ffd4ca2dd644e0e1b6e306f53709",
+    "packages/squads/package.json": "0fc53b69837c34306e057d61ede9b7e42fc96f18ee1ebf2f74d7c048fa90eb01",
+    "packages/squads/src/write/builders.ts": "ba92917059b19d255412d83816dc92cb49e2840be599f079a637335c5d5e3dc5",
+    "packages/squads/src/write/bytes.ts": "42ff8234f0531724cf214b0d67c97c191f4152bf304223d7a31873cfe418fe02",
+    "packages/squads/src/write/index.ts": "95955afcf11a09236b6e12bd84cadf46c2d13deedbcb85ff4306f19c3b2d1507",
+    "packages/squads/src/write/support/chain.ts": "193ef046820522a2cd477d4a7abb58c2a306130c8f76e5354405f88fcc2eecbf",
+    "packages/squads/src/write/wire.ts": "b0e90cb582ba27b5814b1cfcd553c50eeb61e922a976056ed7da1c550313590d",
+    "packages/squads/src/write/write.test.ts": "4bd7e7a670b22b854add3758d82955811edd14d5d7a42895f5d231b9ccf74116",
+    "packages/testkit/fixtures/manifest.json": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf",
+    "packages/vectors/out/squads/ix.json": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d"
+  },
+  "limits": [
+    "No live cluster, public endpoint independence, or wallet behavior verified.",
+    "Deferred buffer steps use conservative budgets; only their first step is simulated during preparation.",
+    "Frozen manifest change request: declare existing buffer 6.0.3 directly."
+  ]
+}
