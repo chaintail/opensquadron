@@ -1,0 +1,133 @@
+/*
+ * Proof page styles that the kit and the utility classes do not cover. Every value is a design token.
+ */
+
+.pf-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pf-list > li + li {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+
+/* One signature: the step and what it was on the leading side, the key and the way out on the other. */
+.pf-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-2) var(--spacing-3);
+  padding: var(--layout-card-padding);
+}
+.pf-row__what {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.pf-row__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.pf-row__go {
+  grid-column: 2;
+  grid-row: 1;
+}
+.pf-row__keys {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1) var(--spacing-4);
+  min-width: 0;
+}
+.pf-row__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+a.os-btn {
+  text-decoration: none;
+}
+@media (min-width: 80rem) {
+  .pf-row {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) auto;
+  }
+  .pf-row__go {
+    grid-column: 3;
+  }
+  .pf-row__keys {
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.pf-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+  padding: var(--layout-card-padding);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+.pf-note--stop {
+  background: var(--color-verdict-stop-wash);
+  border-color: var(--color-line-strong);
+}
+.pf-note p {
+  margin: 0;
+}
+
+/* Skeleton: the same rows with stand-in text drawn as bars of the same size. */
+.pf-skel {
+  pointer-events: none;
+  user-select: none;
+}
+.pf-skel :is(span, b, p, h2, h3, time, small):not(:has(*)) {
+  color: transparent;
+  background: var(--color-surface-inset);
+  border-radius: var(--radius-sm);
+}
+.pf-skel :is(svg, .os-key__text) {
+  opacity: 0.55;
+}
+.pf-skel :is(a, button) {
+  color: transparent;
+  background: var(--color-surface-inset);
+  border-color: transparent;
+}
+.pf-skel :is(a, button) svg {
+  visibility: hidden;
+}
+.pf-skel .os-copy {
+  visibility: hidden;
+}
+.pf-skel .os-sec h2 {
+  background: none;
+  color: var(--color-text-secondary);
+}
+
+/* Bridge until the kit reads the token file's family names: the type roles in tokens.json name a
+   family ("sans", "mono"), not a font stack, so the kit's `var(--type-*-family)` would resolve to
+   a name no browser knows. Mapped here to the family tokens. Change request to D-03. */
+.pf-bridge {
+  --type-display-family: var(--font-sans);
+  --type-title-family: var(--font-sans);
+  --type-figure-family: var(--font-sans);
+  --type-heading-family: var(--font-sans);
+  --type-placard-family: var(--font-sans);
+  --type-body-family: var(--font-sans);
+  --type-label-family: var(--font-sans);
+  --type-caption-family: var(--font-sans);
+  --type-tag-family: var(--font-sans);
+  --type-mono-family: var(--font-mono);
+  --type-mono-small-family: var(--font-mono);
+}
