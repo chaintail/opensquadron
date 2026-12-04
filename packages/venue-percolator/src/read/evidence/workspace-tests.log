@@ -1,0 +1,61 @@
+
+> @opensquadron/venue-percolator@0.1.0 test
+> node --test
+
+(node:2779032) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ reads both recorded mainnet markets, source metadata, AMM and LP (14.706789ms)
+✔ discovery filters by owner and DEX, returns LP positions and excludes unrelated owner (6.548364ms)
+✔ below ADL_ONE, short close is false when the AMM is short; reducing closes stay available (8.415175ms)
+✔ ADL on either side and the inclusive 150-slot cooldown block increasing closes (1.030277ms)
+✔ a new long LP leg enables the inventory-reducing close of a short during ADL (0.874353ms)
+✔ CLI parity BTC false recorded (1.919231ms)
+✔ CLI parity BTC false healthy (0.901274ms)
+✔ CLI parity BTC false paused (0.629591ms)
+✔ CLI parity BTC false wide-confidence (1.093754ms)
+✔ CLI parity BTC false partial-fill (0.875173ms)
+✔ CLI parity BTC false unrefreshed (0.631252ms)
+✔ CLI parity BTC true recorded (0.518678ms)
+✔ CLI parity BTC true healthy (0.863386ms)
+✔ CLI parity BTC true paused (0.59063ms)
+✔ CLI parity BTC true wide-confidence (0.540503ms)
+✔ CLI parity BTC true partial-fill (0.508933ms)
+✔ CLI parity BTC true unrefreshed (0.409327ms)
+✔ CLI parity ETH false recorded (0.224169ms)
+✔ CLI parity ETH false healthy (0.284163ms)
+✔ CLI parity ETH false paused (0.193903ms)
+✔ CLI parity ETH false wide-confidence (0.208997ms)
+✔ CLI parity ETH false partial-fill (0.229229ms)
+✔ CLI parity ETH false unrefreshed (0.495633ms)
+✔ CLI parity ETH true recorded (0.435258ms)
+✔ CLI parity ETH true healthy (0.312587ms)
+✔ CLI parity ETH true paused (0.332758ms)
+✔ CLI parity ETH true wide-confidence (0.280218ms)
+✔ CLI parity ETH true partial-fill (0.318036ms)
+✔ CLI parity ETH true unrefreshed (0.425043ms)
+✔ contract quote matches the pinned CLI price, fill size and protocol fee; it warns about no close (5.632418ms)
+✔ quote refuses an increasing fill during ADL, stale feeds, excess precision and insufficient margin (3.789435ms)
+✔ readings mark stale data and status stays read-only (1.139004ms)
+✔ rejects invalid owner (0.778594ms)
+✔ rejects invalid magic (0.4363ms)
+✔ rejects invalid size (2.960805ms)
+✔ rejects invalid dex (1.604099ms)
+✔ rejects invalid feed-owner (0.390889ms)
+✔ rejects invalid feed-id (0.598893ms)
+✔ rejects invalid lp-binding (0.423961ms)
+✔ rejects invalid slot (0.220954ms)
+✔ liquidation bisection finds the atom boundary for long (0.507982ms)
+✔ liquidation bisection finds the atom boundary for short (0.267046ms)
+✔ ADL quantity, gain floor, loss ceil and margin floor follow protocol arithmetic (1.00728ms)
+✔ liquidation returns current mark when already unsafe, 0 when there is no crossing (0.21169ms)
+✔ sibling locked margin is isolated and missing sibling state fails closed (0.26318ms)
+✔ discovery accepts off-curve owners and multiple portfolios and rejects unfiltered RPC rows (9.542781ms)
+✔ a snapshot older than portfolio discovery is refused even if an RPC ignores minContextSlot (1.824905ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 506.267715

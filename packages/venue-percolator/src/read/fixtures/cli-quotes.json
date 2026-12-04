@@ -1,0 +1,821 @@
+{
+  "commit": "dc6bdde6e36c1ac68134527104a52446e7625eac",
+  "vectors": [
+    {
+      "symbol": "BTC",
+      "scenario": "recorded",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": true,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": false,
+        "isReducing": true,
+        "execPrice": "51200554496",
+        "fillQty": "100",
+        "refPrice": "51226167579",
+        "skewBps": "0",
+        "edgeBps": "0",
+        "parts": {
+          "base": "0",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "0",
+          "toxic": "0",
+          "basis": "0",
+          "fee": "0"
+        },
+        "next": {
+          "lastFeedPrice": "51280258789",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "0",
+          "flowEwmaBiased": "1160583",
+          "lastAmmInv": "2200",
+          "lastAmmSide": 2
+        }
+      }
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "healthy",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": false,
+        "isReducing": true,
+        "execPrice": "51200554496",
+        "fillQty": "100",
+        "refPrice": "51226167579",
+        "skewBps": "0",
+        "edgeBps": "0",
+        "parts": {
+          "base": "0",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "0",
+          "toxic": "0",
+          "basis": "0",
+          "fee": "0"
+        },
+        "next": {
+          "lastFeedPrice": "51280258789",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "0",
+          "flowEwmaBiased": "1160583",
+          "lastAmmInv": "2200",
+          "lastAmmSide": 2
+        }
+      }
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "paused",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": false,
+        "isReducing": true,
+        "execPrice": "51200554496",
+        "fillQty": "100",
+        "refPrice": "51226167579",
+        "skewBps": "0",
+        "edgeBps": "0",
+        "parts": {
+          "base": "0",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "0",
+          "toxic": "0",
+          "basis": "0",
+          "fee": "0"
+        },
+        "next": {
+          "lastFeedPrice": "51280258789",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "0",
+          "flowEwmaBiased": "1160583",
+          "lastAmmInv": "2200",
+          "lastAmmSide": 2
+        }
+      }
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "wide-confidence",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "51280258789"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 301
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "partial-fill",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "1",
+        "maxQty": "20000",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": false,
+        "isReducing": true,
+        "execPrice": "51200554496",
+        "fillQty": "2000",
+        "refPrice": "51226167579",
+        "skewBps": "0",
+        "edgeBps": "0",
+        "parts": {
+          "base": "0",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "0",
+          "toxic": "0",
+          "basis": "0",
+          "fee": "0"
+        },
+        "next": {
+          "lastFeedPrice": "51280258789",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "0",
+          "flowEwmaBiased": "1160583",
+          "lastAmmInv": "2200",
+          "lastAmmSide": 2
+        }
+      }
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "unrefreshed",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": false,
+        "rev": "217e27a"
+      },
+      "errorCode": 606
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "recorded",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": true,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 600
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "healthy",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": true,
+        "isReducing": false,
+        "execPrice": "51385684348",
+        "fillQty": "100",
+        "refPrice": "51334349999",
+        "skewBps": "0",
+        "edgeBps": "10",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "0",
+          "toxic": "3",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "51280258789",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "0",
+          "flowEwmaBiased": "1160583",
+          "lastAmmInv": "2200",
+          "lastAmmSide": 2
+        }
+      }
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "paused",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 600
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "wide-confidence",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "51280258789"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 301
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "partial-fill",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "1",
+        "maxQty": "20000",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": true,
+        "isReducing": false,
+        "execPrice": "51395951218",
+        "fillQty": "2000",
+        "refPrice": "51334349999",
+        "skewBps": "0",
+        "edgeBps": "12",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "1",
+          "quad": "1",
+          "vol": "0",
+          "toxic": "3",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "51280258789",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "0",
+          "flowEwmaBiased": "1160583",
+          "lastAmmInv": "2200",
+          "lastAmmSide": 2
+        }
+      }
+    },
+    {
+      "symbol": "BTC",
+      "scenario": "unrefreshed",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "1",
+        "maxQty": "100",
+        "markPrice": "51280258789",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "51280258789",
+          "conf": "54091210"
+        },
+        "slot": "477370937",
+        "lpLegFresh": false,
+        "rev": "217e27a"
+      },
+      "errorCode": 606
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "recorded",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": true,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 600
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "healthy",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": false,
+        "isReducing": false,
+        "execPrice": "1563714021",
+        "fillQty": "100",
+        "refPrice": "1567947479",
+        "skewBps": "0",
+        "edgeBps": "27",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "20",
+          "toxic": "0",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "1569683739",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "231",
+          "flowEwmaBiased": "1101623",
+          "lastAmmInv": "0",
+          "lastAmmSide": 0
+        }
+      }
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "paused",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 600
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "wide-confidence",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1569683739"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 301
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "partial-fill",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "6",
+        "maxQty": "500000",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": false,
+        "isReducing": false,
+        "execPrice": "1563714021",
+        "fillQty": "50000",
+        "refPrice": "1567947479",
+        "skewBps": "0",
+        "edgeBps": "27",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "20",
+          "toxic": "0",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "1569683739",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "231",
+          "flowEwmaBiased": "1101623",
+          "lastAmmInv": "0",
+          "lastAmmSide": 0
+        }
+      }
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "unrefreshed",
+      "input": {
+        "mode": 4,
+        "takerIsLong": false,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": false,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": false,
+        "isReducing": false,
+        "execPrice": "1563714021",
+        "fillQty": "100",
+        "refPrice": "1567947479",
+        "skewBps": "0",
+        "edgeBps": "27",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "20",
+          "toxic": "0",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "1569683739",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "231",
+          "flowEwmaBiased": "1101623",
+          "lastAmmInv": "0",
+          "lastAmmSide": 0
+        }
+      }
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "recorded",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": true,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 600
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "healthy",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": true,
+        "isReducing": false,
+        "execPrice": "1575977116",
+        "fillQty": "100",
+        "refPrice": "1571419999",
+        "skewBps": "0",
+        "edgeBps": "29",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "20",
+          "toxic": "2",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "1569683739",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "231",
+          "flowEwmaBiased": "1101623",
+          "lastAmmInv": "0",
+          "lastAmmSide": 0
+        }
+      }
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "paused",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 600
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "wide-confidence",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1569683739"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "errorCode": 301
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "partial-fill",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "6",
+        "maxQty": "500000",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": true,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": true,
+        "isReducing": false,
+        "execPrice": "1575977116",
+        "fillQty": "50000",
+        "refPrice": "1571419999",
+        "skewBps": "0",
+        "edgeBps": "29",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "20",
+          "toxic": "2",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "1569683739",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "231",
+          "flowEwmaBiased": "1101623",
+          "lastAmmInv": "0",
+          "lastAmmSide": 0
+        }
+      }
+    },
+    {
+      "symbol": "ETH",
+      "scenario": "unrefreshed",
+      "input": {
+        "mode": 4,
+        "takerIsLong": true,
+        "marketId": "6",
+        "maxQty": "100",
+        "markPrice": "1569683739",
+        "maxMoveBps": "100",
+        "isRamping": false,
+        "feed": {
+          "price": "1569683739",
+          "conf": "1736260"
+        },
+        "slot": "477370937",
+        "lpLegFresh": false,
+        "rev": "217e27a"
+      },
+      "quote": {
+        "isBuy": true,
+        "isReducing": false,
+        "execPrice": "1575977116",
+        "fillQty": "100",
+        "refPrice": "1571419999",
+        "skewBps": "0",
+        "edgeBps": "29",
+        "parts": {
+          "base": "5",
+          "skew": "0",
+          "impact": "0",
+          "quad": "0",
+          "vol": "20",
+          "toxic": "2",
+          "basis": "0",
+          "fee": "2"
+        },
+        "next": {
+          "lastFeedPrice": "1569683739",
+          "lastQuoteSlot": "477370937",
+          "volEwmaBps": "231",
+          "flowEwmaBiased": "1101623",
+          "lastAmmInv": "0",
+          "lastAmmSide": 0
+        }
+      }
+    }
+  ]
+}

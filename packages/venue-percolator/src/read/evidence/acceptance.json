@@ -1,0 +1,149 @@
+{
+  "outcome": "PASS",
+  "scope": "VEN-03 acceptance; unchanged repository text-gate failures remain reported separately",
+  "checks": [
+    {
+      "name": "workspace-tests",
+      "command": "npm -w @opensquadron/venue-percolator test",
+      "exitCode": 0,
+      "counts": {
+        "tests": 47,
+        "pass": 47,
+        "fail": 0
+      },
+      "seconds": 0.9712786850000001,
+      "log": "packages/venue-percolator/src/read/evidence/workspace-tests.log",
+      "sha256": "780d81eedda1096cdd5ceafb6d0a3384e7fd71628d72e24f15667606c2820f09"
+    },
+    {
+      "name": "root-typecheck",
+      "command": "npm run typecheck",
+      "exitCode": 0,
+      "counts": {},
+      "seconds": 9.881238496,
+      "log": "packages/venue-percolator/src/read/evidence/root-typecheck.log",
+      "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a"
+    },
+    {
+      "name": "browser-bundle",
+      "command": "node_modules/.bin/esbuild packages/venue-percolator/src/index.ts --bundle --platform=browser --outfile=/tmp/ven03-browser.js",
+      "exitCode": 0,
+      "counts": {},
+      "seconds": 0.165454576,
+      "log": "packages/venue-percolator/src/read/evidence/browser-bundle.log",
+      "sha256": "26226b546d8e1b84550bd2aede36d5c2695072a77471111904ff7db703dab263"
+    },
+    {
+      "name": "check-ownership",
+      "command": "node scripts/guards/check-ownership --task VEN-03",
+      "exitCode": 0,
+      "counts": {},
+      "seconds": 0.5053136790000008,
+      "log": "packages/venue-percolator/src/read/evidence/check-ownership.log",
+      "sha256": "39bf35cd230c7cbc0bf7bbbfeba032a716c820082074a86c4de0411fa3596045"
+    },
+    {
+      "name": "check-frozen",
+      "command": "node scripts/guards/check-frozen --task VEN-03",
+      "exitCode": 0,
+      "counts": {},
+      "seconds": 0.1073119659999993,
+      "log": "packages/venue-percolator/src/read/evidence/check-frozen.log",
+      "sha256": "98a2a393dbb496e78a08cb52c723baa1041fd750a1bd54c2798af38de1832ed8"
+    },
+    {
+      "name": "check-boundaries",
+      "command": "node scripts/guards/check-boundaries --task VEN-03",
+      "exitCode": 0,
+      "counts": {},
+      "seconds": 0.16461645000000136,
+      "log": "packages/venue-percolator/src/read/evidence/check-boundaries.log",
+      "sha256": "3754e26a5e408f63b533439e092017a03934e5f7871935d3a3e238ef8989be93"
+    },
+    {
+      "name": "text-gate",
+      "command": "node scripts/guards/text-gate --task VEN-03",
+      "exitCode": 1,
+      "counts": {},
+      "seconds": 0.15943204999999944,
+      "log": "packages/venue-percolator/src/read/evidence/text-gate.log",
+      "sha256": "4a00b6ad7062c9671947e5323ba3dab7614ba2184fa4215de5dfa7b9e65ddff5"
+    },
+    {
+      "name": "secret-scan",
+      "command": "node scripts/guards/secret-scan --task VEN-03",
+      "exitCode": 0,
+      "counts": {},
+      "seconds": 0.2853934509999999,
+      "log": "packages/venue-percolator/src/read/evidence/secret-scan.log",
+      "sha256": "5c70378eed3b5cc25b839f38c2c970ef5409f56192352149ea63e9fb9cb57343"
+    },
+    {
+      "name": "task-copy",
+      "command": "node packages/venue-percolator/src/read/check-copy.mjs",
+      "exitCode": 0,
+      "counts": {},
+      "seconds": 0.11270329000000129,
+      "log": "packages/venue-percolator/src/read/evidence/task-copy.log",
+      "sha256": "726f821c75a47f56405f4a26e8f7afba4de3fa719bfdf66519b1737221304ae0"
+    }
+  ],
+  "baselineTextGate": {
+    "name": "baseline-text-gate",
+    "command": "node scripts/guards/text-gate --head 638f6fabe3a3f719d293d890bf182eee979efb10 --task VEN-03",
+    "exitCode": 1,
+    "counts": {},
+    "seconds": 1.7201542040000004,
+    "log": "packages/venue-percolator/src/read/evidence/baseline-text-gate.log",
+    "sha256": "3621a06b62fab092faae97419f88d53b32f8275109bbdac1ecf3c6e9e832ba1a",
+    "commit": "638f6fabe3a3f719d293d890bf182eee979efb10",
+    "sameFindings": true
+  },
+  "repositoryTextGate": "FAIL",
+  "sources": {
+    ".nvmrc": "68ca3fba3b7e864770cb61aeb306d4bd4354b68ab4dd38450860c5d823e42a53",
+    "package-lock.json": "b4a7594ec8f1ddc77a07b4c81766ebd997d635e4fe2cdfd9bb334536472d4e22",
+    "packages/contracts/src/core/base.ts": "aecac49978290ce9c285c48657ab14fec67ecc3dd8d1c8a48909e887d4d4bbf2",
+    "packages/contracts/src/core/rpc.ts": "8a1d164f468e7f24e6867ed9fa7d9782c4a93ccbf8d21c478061083aa4bcd849",
+    "packages/contracts/src/core/venues.ts": "4adda68580e2c90a56f53c8e8181176311edc010598749cc59a2d45f06969169",
+    "packages/risk/src/exact/index.ts": "2a82c2d8d735efa67f7dd2066ec733b163121bfbd19da056f645e2a4165afad3",
+    "packages/risk/src/index.ts": "0b36f75c335d19c3861e3f2e7275dde9748ffc4acceb4f15063325b09b417194",
+    "packages/venue-percolator/package.json": "76346badf5b2b78fdd4716ce0f9b8daeaf80b29a35416f07cf4f25642cdab61a",
+    "packages/venue-percolator/src/index.ts": "1d4e44239a55b7f9869b8f3aa93d3ed2320b74c439d2a819f2a8dc929a83e52c",
+    "packages/venue-percolator/src/pins.ts": "d052e52320e524de8c341c22994f603544b64e6d519883836f43f76e29e3488b",
+    "packages/venue-percolator/src/read/NEXT-SESSION.md": "68b3fae4cab2412151e0e86af198d76fc82d9ade24a88b613c324ca61ba5a6e1",
+    "packages/venue-percolator/src/read/README.md": "9ce1499e6295216f32e346af9bcb593b4f33bbf3764710de4d853b5baaf42421",
+    "packages/venue-percolator/src/read/acceptance.mjs": "0ed8ebbad193d38da55bc7f14cbfd54616c0efffd4f8fcff137c08a0b577d65e",
+    "packages/venue-percolator/src/read/check-copy.mjs": "313ee482b837d983c095a7203ffde4205be5e38d7debdca32d257f8f2170a413",
+    "packages/venue-percolator/src/read/fixtures/cli-quotes.json": "ceb2d2844eba6ee180247bc7e10d2befe969e65429322dd47403c2020ad9cd3f",
+    "packages/venue-percolator/src/read/fixtures/mainnet.json": "a17a62b90314dabad7d291870970ea217fdca9da0972f68d2ce9ce89e5dff00a",
+    "packages/venue-percolator/src/read/generate-cli-vectors.mjs": "e7039b2a979353a6ba210bf6a840b67ea986e64fe49774481bc7d8a3a18dfc58",
+    "packages/venue-percolator/src/read/index.ts": "f8aa65a0b72ef99a89e2717d55b2da061d4e33db6f5ed526943a73ad1e63db9d",
+    "packages/venue-percolator/src/read/live-check.ts": "691df628e10437ff38cb0f71c5c258fb55c41d950461737c35650de4e78503c3",
+    "packages/venue-percolator/src/read/math.ts": "a338288fdabd5287074d1b05584549f9175646086beeee433222f86c5f18a471",
+    "packages/venue-percolator/src/read/reader.test.ts": "5935553bc57b20db150fae05851281b4468941054130d7f175e031ebc4e45341",
+    "packages/venue-percolator/src/read/reader.ts": "24e7c838e781de26643bc606a20b1b78862e25a2104294468614c6251a5b9d3f",
+    "packages/venue-percolator/src/read/state.ts": "254bc51ffc27947ed1efeaf0fd9b4602b83f568f6f91636f0f640458c4681413",
+    "packages/venue-percolator/src/read/verify-receipts.mjs": "941b51d6f4ae6c2c69092e1e9f097e18dc4cea8cea4314e74b318a1d73187512",
+    "packages/venue-percolator/tsconfig.json": "ccc5c1ec3c306a21985c7ba10a83ef1a2a2fd5c0d3268205197c38836882328d",
+    "packages/venue-percolator/vendor/LICENSE": "fe550b298a4c52462376b4383e182606a7fcc2ce9f071f59367024831d13612d",
+    "packages/venue-percolator/vendor/NOTICE": "494796b01ff71751f40ed0f5523a8fdb48db9b9b3897aa5ef13dc81a0555d4d7",
+    "packages/venue-percolator/vendor/constants.ts": "d252704eeaa46ce1053d0bdf3c6185487a10a3aa5c45a59a4fcfba2734614050",
+    "packages/venue-percolator/vendor/parsers.ts": "458b85ca69c4f44ad9f0f65c49b24d863e6c79e2c979f2972681498a12bdd79c",
+    "packages/venue-percolator/vendor/settlement.ts": "cb6fe670abc0e9963f24e644292d35c4208d52bc2d2afaa827b2a993b94a0518",
+    "packages/venue-percolator/vendor/upstream.json": "52baf71f1a6953af534f28bb43542b4f54ae603002746ac2df96aa1aa1885240",
+    "tsconfig.base.json": "263e0bf60dd9d8599880227fb77fa93d62b2c6e5a2f1dc90ac6e7d4d0ac17073"
+  },
+  "changedDuringChecks": [],
+  "liveEvidence": {
+    "path": "packages/venue-percolator/src/read/evidence/live.json",
+    "sha256": "d45f9503ae3a703884e5e1554fd0613b99536120ecc190beff0c2f076c08e0ec"
+  },
+  "accountRecording": {
+    "path": "packages/venue-percolator/src/read/fixtures/mainnet.json",
+    "sha256": "a17a62b90314dabad7d291870970ea217fdca9da0972f68d2ce9ce89e5dff00a",
+    "origin": "P0 harness cache/snapshots/percolator.json",
+    "slot": 477370937
+  },
+  "seconds": 12.973801191
+}

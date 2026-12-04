@@ -1,0 +1,6 @@
+Percolator CLI, https://github.com/aeyakovenko/percolator-cli
+Revision dc6bdde6e36c1ac68134527104a52446e7625eac, Apache License 2.0.
+Copyright and attribution notices in the source and LICENSE are retained.
+OpenSquadron changes: .ts import extensions; erasable error constructors; vendor typecheck directive; environment-dependent revision selection removed.
+settlement.ts extracts the pure account state, margin, PnL and settlement functions from liquidator.ts; scanners and transaction logic are omitted; the 150-slot cooldown is inlined.
+Reader code always passes the pinned matcher revision explicitly.
