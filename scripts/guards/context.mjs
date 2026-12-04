@@ -4,11 +4,12 @@ import { resolve, relative, posix } from 'node:path';
 
 export function options(args) {
   const result = { root: process.cwd(), base: process.env.GUARD_BASE ?? 'main',
-    task: process.env.TASK_ID, labels: [], release: [], history: false };
+    task: process.env.TASK_ID, labels: [], release: [], history: false, wholeTree: false };
   const values = new Set(['root', 'base', 'head', 'task', 'label', 'release']);
   for (let i = 0; i < args.length; i++) {
     const name = args[i].replace(/^--/, '');
     if (args[i] === '--history') result.history = true;
+    else if (args[i] === '--whole-tree') result.wholeTree = true;
     else if (args[i] === '--help') result.help = true;
     else if (args[i].startsWith('--') && values.has(name) && args[i + 1] && !args[i + 1].startsWith('--')) {
       const value = args[++i];
@@ -76,5 +77,6 @@ export function context(opts) {
   };
   const branch = git('branch', '--show-current').trim();
   return { ...opts, root, base, head, changed: [...changed].sort(), files, git, read, readAt, json, get manifests() { return getManifests(); },
+    wholeTree: opts.wholeTree || (!opts.task && branch === 'main'),
     task: opts.task ?? /^task\/(.+)$/.exec(branch)?.[1] };
 }

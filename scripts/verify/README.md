@@ -9,10 +9,8 @@ node scripts/verify.mjs --live-only --rpc https://api.mainnet-beta.solana.com
 node --test scripts/verify/*.test.mjs
 ```
 
-The root manifest needs the additive script `"verify": "node scripts/verify.mjs"`.
-QA-10 owns only `scripts/verify.mjs` and `scripts/verify/**`, so this change is
-requested from F-01. After it lands, `npm run verify -- --offline` runs the same
-entry point. No workspace manifest or dependency change is required.
+`npm run verify -- --offline` runs the same entry point through the root manifest.
+No workspace manifest or dependency change is required.
 
 Offline verification runs the verifier tests, workspace tests, root typecheck,
 available repository guards, committed vector manifest hashes and case counts,
@@ -23,6 +21,9 @@ The verifier runs from its repository root regardless of the caller's directory.
 F-08 guards are discovered directly under `scripts/guards/`: `check-*`,
 `text-gate` and `secret-scan`, optionally ending in `.mjs`, `.js`, `.ts` or `.sh`.
 They receive the caller's environment, including any CI comparison context.
+Ownership additionally receives `--whole-tree`, checking all inspected paths
+against `OWNERS.md` without requiring a task id. Per-task diff permissions remain
+available through direct guard invocation with trusted task metadata.
 Absent guard categories are recorded as skipped in the receipt and summary;
 their absence does not stop a wave-1 fresh clone. A present guard's failure fails
 verification. Required categories are ownership, frozen files, boundaries, text
@@ -108,4 +109,5 @@ The committed receipts in [`evidence/acceptance.json`](evidence/acceptance.json)
 record a clean-clone offline run and two public mainnet read-only checks: a
 finalized failed Squads transaction accepted with its exact error, and an absent
 signature rejected. The source hash inventory pins the implementation tested.
-The npm-script acceptance is explicitly FAIL until F-01 adds the root entry.
+Those historical receipts predate the root npm entry and the FIX-GUARDS changes;
+use a fresh offline receipt to assess the current checkout.

@@ -260,3 +260,121 @@ test('declared contract fixture export patterns support nested paths', (t) => {
   f.write('packages/market/src/index.ts', "import data from '@opensquadron/contracts/fixtures/core/input.json' with { type: 'json' };");
   f.expect('check-boundaries');
 });
+
+test('provider-owned exact identifiers pass while the same word in UI copy fails', (t) => {
+  const f = fixture(t);
+  const provider = 'packages/market/src/coingecko/index.ts';
+  const identifiers = 'export const plan="demo"; export const header="x-cg-demo-api-key";';
+  f.write(provider, identifiers);
+  f.write('packages/market/src/coingecko/README.md', '| demo | `x-cg-demo-api-key` |\nUse `demo`.');
+  f.expect('text-gate');
+  f.write('apps/web/src/index.ts', 'export const title="demo";');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY');
+  f.write('apps/web/src/index.ts', 'export {};');
+  f.write(provider, identifiers + 'export const title="Demo squadron";');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY');
+  f.write(provider, identifiers + 'export const header2="x-cg-demo-api-key-extra";');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY');
+});
+
+test('whole-tree ownership on main covers tracked and new paths without needing a task', (t) => {
+  const f = fixture(t, { 'OWNERS.md': 'F-01: OWNERS.md\nF-08: scripts/guards/**\nWEB-01: apps/web/**\nPKG-01: packages/**\n' });
+  f.git('checkout', 'main');
+  f.expect('check-ownership');
+  f.write('unowned.txt', 'new');
+  f.expect('check-ownership', 'OWNERSHIP_UNOWNED');
+  f.git('add', 'unowned.txt'); f.git('commit', '-m', 'unowned control');
+  f.expect('check-ownership', 'OWNERSHIP_UNOWNED', '--head', 'HEAD');
+  f.expect('check-ownership', undefined, '--head', 'HEAD~1');
+  f.git('checkout', '-b', 'task/unlisted');
+  f.expect('check-ownership', 'OWNERSHIP_UNOWNED', '--whole-tree');
+});
+
+test('whole-tree ownership still rejects unborn overlapping globs', (t) => {
+  const f = fixture(t);
+  f.write('OWNERS.md', 'F-01: **\nF-08: unborn/**\n');
+  f.expect('check-ownership', 'OWNERSHIP_OVERLAP', '--whole-tree');
+});
+
+function mappedRelease(f, own = 'Squadrons', vendor = 'Sample placeholder fixtures') {
+  const code = [`console.log(${JSON.stringify(vendor)});`, `console.log(${JSON.stringify(own)});`];
+  f.write('dist/app.js', code.join('\n') + '\n//# sourceMappingURL=app.js.map');
+  const map = { version: 3, sources: ['../node_modules/react-dom/index.js', '../apps/web/src/index.ts'],
+    sourcesContent: code, names: [], mappings: 'AAAA;ACAA' };
+  f.write('dist/app.js.map', JSON.stringify(map));
+  return map;
+}
+
+test('release provenance permits vendor copy and checks our bundled strings and source map content', (t) => {
+  const f = fixture(t);
+  mappedRelease(f);
+  f.expect('text-gate', undefined, '--release', 'dist');
+  mappedRelease(f, 'Sample');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+  const map = mappedRelease(f, 'Sample');
+  // A stale map cannot hide what our module actually contributed to the bundle.
+  map.sourcesContent[1] = 'console.log("Squadrons");';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+  mappedRelease(f);
+  f.write('dist/vendor.js', 'console.log("Sample");');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+});
+
+test('release provenance works without embedded sources and never exempts unmapped text', (t) => {
+  const f = fixture(t), map = mappedRelease(f);
+  delete map.sourcesContent;
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', undefined, '--release', 'dist');
+  map.mappings = 'AAAA;A';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.write('dist/app.js', 'console.log("Squadrons");\nconsole.log("Sample");');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+});
+
+test('release map attribution preserves path-scoped provider exceptions', (t) => {
+  const f = fixture(t), map = mappedRelease(f, 'demo');
+  map.sources[1] = '../packages/market/src/coingecko/index.ts';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', undefined, '--release', 'dist');
+  map.sources[1] = '../apps/web/src/index.ts';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+});
+
+test('release map references and malformed mappings fail closed', (t) => {
+  const f = fixture(t);
+  f.write('dist/app.js', 'console.log("Squadrons");\n//# sourceMappingURL=missing.map');
+  f.expect('text-gate', 'TEXT_RELEASE_MAP', '--release', 'dist');
+  const map = mappedRelease(f);
+  map.mappings = '!';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  assert.equal(f.run('text-gate', '--release', 'dist').status, 2);
+});
+
+test('workspace modules under node_modules remain first-party release code', (t) => {
+  const f = fixture(t), map = mappedRelease(f, 'Sample');
+  map.sources[1] = '../node_modules/@opensquadron/ui-web/src/index.ts';
+  map.sourcesContent[1] = 'console.log("Squadrons");';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+  // A third-party dependency nested within a workspace remains third-party.
+  map.sources[1] = '../node_modules/@opensquadron/ui-web/node_modules/provider/index.js';
+  f.write('dist/app.js.map', JSON.stringify(map));
+  f.expect('text-gate', undefined, '--release', 'dist');
+});
+
+test('real bundled multiline vendor strings pass while our generated copy still fails', async (t) => {
+  const { build } = await import('esbuild');
+  const f = fixture(t);
+  f.write('node_modules/provider/index.js', 'export const text=`<div>We can\'t find a wallet.</div>\n<div class="permission-prompt-mock">Sample</div>`;');
+  f.write('apps/web/src/index.ts', 'import {text} from "provider"; console.log(text,"Squadrons");');
+  await build({ entryPoints: [join(f.root, 'apps/web/src/index.ts')], outfile: join(f.root, 'dist/app.js'),
+    bundle: true, minify: true, sourcemap: true, target: 'es2022', logLevel: 'silent' });
+  f.expect('text-gate', undefined, '--release', 'dist');
+  // Keep the bundle and map frozen: change only generated first-party copy.
+  const { readFileSync } = await import('node:fs');
+  const bundle = readFileSync(join(f.root, 'dist/app.js'), 'utf8');
+  f.write('dist/app.js', bundle.replace('Squadrons', 'Sample   '));
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+});

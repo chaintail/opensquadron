@@ -14,7 +14,12 @@ export function ownership(ctx) {
       if (overlaps(a.glob, b.glob)) errors.push(`OWNERSHIP_OVERLAP ${a.task} ${a.glob} overlaps ${b.task} ${b.glob}`);
     }
   }
-  if (!ctx.task || !original.has(ctx.task)) errors.push(`OWNERSHIP_TASK unknown or missing task: ${ctx.task ?? '(unset)'}`);
+  if (ctx.wholeTree) {
+    const globs = [...current.values()].flat();
+    for (const path of ctx.files) {
+      if (!globs.some((glob) => matches(glob, path))) errors.push(`OWNERSHIP_UNOWNED ${path} has no owner in OWNERS.md`);
+    }
+  } else if (!ctx.task || !original.has(ctx.task)) errors.push(`OWNERSHIP_TASK unknown or missing task: ${ctx.task ?? '(unset)'}`);
   else for (const path of ctx.changed) {
     if (!original.get(ctx.task).some((glob) => matches(glob, path))) errors.push(`OWNERSHIP_FOREIGN ${ctx.task} may not edit ${path}`);
   }

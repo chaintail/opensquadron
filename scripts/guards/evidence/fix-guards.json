@@ -1,0 +1,153 @@
+{
+  "task": "FIX-GUARDS",
+  "status": "BLOCKED",
+  "reason": "44 existing tracked scaffold paths have no matching OWNERS.md glob. Brief forbids editing the task graph and OWNERS.md; scope expansion requested, not yet authorized.",
+  "offline": {
+    "command": "npm run verify -- --offline",
+    "status": "FAIL",
+    "checksPassed": 9,
+    "checksTotal": 10,
+    "failures": [
+      "check-ownership"
+    ],
+    "receipt": "/tmp/opensquadron-verify/1796395344146-2482512.json",
+    "sha256": "4173f8c0e1bc18eae45352717e5d3da56872cb1ae1d0fb8f9179573b4c0160eb"
+  },
+  "tests": {
+    "status": "PASS",
+    "guardTests": 44,
+    "guardAndRunnerTests": 46,
+    "verifierTests": 16,
+    "previousCombinedVerifierAndGuardRun": 59,
+    "note": "Final guard/runner suite: 46 of 46. The offline verifier independently executes 16 verifier tests, including those same 2 runner tests."
+  },
+  "release": {
+    "status": "PASS",
+    "command": "scripts/guards/text-gate --base HEAD --release apps/web/dist",
+    "limitation": "Source/build policy check; no gameplay, signing-path, or deployment claim."
+  },
+  "unownedPaths": [
+    "apps/android/README.md",
+    "apps/ios/README.md",
+    "apps/server/package.json",
+    "apps/server/tsconfig.json",
+    "apps/web/package.json",
+    "apps/web/tsconfig.json",
+    "packages/agent/package.json",
+    "packages/agent/src/index.ts",
+    "packages/agent/src/server.ts",
+    "packages/agent/tsconfig.json",
+    "packages/contracts/package.json",
+    "packages/contracts/src/index.ts",
+    "packages/contracts/tsconfig.json",
+    "packages/decode/package.json",
+    "packages/decode/src/index.ts",
+    "packages/decode/tsconfig.json",
+    "packages/intel/package.json",
+    "packages/intel/src/index.ts",
+    "packages/intel/tsconfig.json",
+    "packages/market/package.json",
+    "packages/market/src/index.ts",
+    "packages/market/tsconfig.json",
+    "packages/mcp/package.json",
+    "packages/mcp/src/index.ts",
+    "packages/mcp/src/server.ts",
+    "packages/mcp/tsconfig.json",
+    "packages/risk/package.json",
+    "packages/risk/src/index.ts",
+    "packages/risk/tsconfig.json",
+    "packages/squads/package.json",
+    "packages/squads/src/index.ts",
+    "packages/squads/tsconfig.json",
+    "packages/vectors/package.json",
+    "packages/vectors/src/index.ts",
+    "packages/vectors/tsconfig.json",
+    "packages/venue-jupiter/package.json",
+    "packages/venue-jupiter/src/index.ts",
+    "packages/venue-jupiter/tsconfig.json",
+    "packages/venue-percolator/package.json",
+    "packages/venue-percolator/src/index.ts",
+    "packages/venue-percolator/tsconfig.json",
+    "packages/venue-phoenix/package.json",
+    "packages/venue-phoenix/src/index.ts",
+    "packages/venue-phoenix/tsconfig.json"
+  ],
+  "proposedOwners": "/tmp/fix-guards-receipts/OWNERS.proposed.md",
+  "proposedTaskGraph": "/tmp/fix-guards-receipts/tasks.proposed.json",
+  "receipts": {
+    "baseline-guards": {
+      "path": "/tmp/fix-guards-receipts/baseline-guards.json",
+      "sha256": "1473d73612149775c26be6ddfd88f3e5f6ab1668c189f992ebdf2410ba8d84b8",
+      "exitCode": 0,
+      "logSha256": "c03bbb3304de9c0e8493ee63d22c8047199d13035cd630c006574ea25311a8c4",
+      "hashMatch": true
+    },
+    "guard-regressions": {
+      "path": "/tmp/fix-guards-receipts/guard-regressions.json",
+      "sha256": "0514dc8bcf1a78536710f8e800e7cd910b18257ff64f10588ea126f1b6dbff8e",
+      "exitCode": 0,
+      "logSha256": "fc5e513becd8eaacc684633c94dc75ce8cb2ddc172f898f56abeb22c12be4462",
+      "hashMatch": true
+    },
+    "web-build": {
+      "path": "/tmp/fix-guards-receipts/web-build.json",
+      "sha256": "27c079b59b3daf80c66c47ffe5c4f5f7d4465f2b940c9f0e5782bf237e0c3702",
+      "exitCode": 0,
+      "logSha256": "ad564948effb89d2243161c3b7d2cc662ffc1c83bd4813fbc139803ddade439f",
+      "hashMatch": true
+    },
+    "release-text-corrected": {
+      "path": "/tmp/fix-guards-receipts/release-text-corrected.json",
+      "sha256": "0008ba629e2613e6ff8b66f5df6327fd100cc93624f6dc832bc77482456c2c60",
+      "exitCode": 0,
+      "logSha256": "94b4ad206edcceeec48c3262ce4d09e9558da1878c0a4437ddf143aa44942dad",
+      "hashMatch": true
+    },
+    "proposed-ownership-check": {
+      "path": "/tmp/fix-guards-receipts/proposed-ownership-check.json",
+      "sha256": "89686f942c67b56af7799cadb7c9ce3c83a3b464c56015382b2f9d6a6593ba8e",
+      "exitCode": 0,
+      "logSha256": "172da370bcd42a3821a2d06b2d4284109e33c85b7a5133d57ed564c399ab42ba",
+      "hashMatch": true
+    },
+    "offline-verification": {
+      "path": "/tmp/fix-guards-receipts/offline-verification.json",
+      "sha256": "d9629edbbe39a5380e39dbcb3d5893a8ff33bcc5385eb47e9e320a3f9ea1df3b",
+      "exitCode": 1,
+      "logSha256": "f144ff4e88c4f923fea88f0768673d150f6de856553cb8ea71915902cfddd329",
+      "hashMatch": true
+    },
+    "final-guard-tests": {
+      "path": "/tmp/fix-guards-receipts/final-guard-tests.json",
+      "sha256": "c361f7b0edcdcd192fe3b9cdc4cf088097ac9c34827cb0a48d6318404df0360a",
+      "exitCode": 0,
+      "logSha256": "f86d3f3abbaf582217ab957e6392ef351945433faaab5da77149f23a6033c947",
+      "hashMatch": true
+    },
+    "final-release": {
+      "path": "/tmp/fix-guards-receipts/final-release.json",
+      "sha256": "b109ba5921bfb16645cbd14602574adae06abc43545b98282d9d7a8d2bab17e2",
+      "exitCode": 0,
+      "logSha256": "560f08ae71c1bb84594d7e28b66bf70753b4b266d0486b39e091213caef14678",
+      "hashMatch": true
+    },
+    "final-offline": {
+      "path": "/tmp/fix-guards-receipts/final-offline.json",
+      "sha256": "2b4c4421291ba108cc58349333547de3141e40e4c30cd3dd789de714db1b957a",
+      "exitCode": 1,
+      "logSha256": "5df1f7ac81d3b8cb7323bac28521b21e501406c01dfe22dec2fee71e3ab96207",
+      "hashMatch": true
+    }
+  },
+  "sources": {
+    "scripts/guards/cli.mjs": "9014ba613470060580d2a962b6c5923dd74b50e8a94f0ebf28a95ef48702c9da",
+    "scripts/guards/content.mjs": "f3fef43e571fb074c6b6915771f15730744abf7d24f8aec0f88200517a5f53ba",
+    "scripts/guards/context.mjs": "2fab263d2bad7dca8316bcbe560cdf96ceef1f95348d05ddf32bccf78728e718",
+    "scripts/guards/guards.test.mjs": "2ad53ff60e70e029fff7d0859503a4b61a0be245f4e7e53c3f2bad39be217875",
+    "scripts/guards/policy.mjs": "414b6d30164e3a550add93f8e020ee1e3ab5b5be2224fa346f4c55073bd3e892",
+    "scripts/guards/release-sources.mjs": "765201f4ee1a0e8bc7d3ccf6c460f081f93d4aa874cdc57be75acd3eb12ab157",
+    "scripts/guards/text-allowlist.json": "1305f75095660b42a275604724d31ffafa3bee2c7025fec66e77971d1a2d2485",
+    "scripts/verify/runner.mjs": "bb5c1297de4efa74c08dd92fea4ecea3b5db28b6388c58417b91efe439283539",
+    "scripts/verify/runner.test.mjs": "294095ad2b5def275775af44e3e1dddd70ffc1dc888c0406197a579976fef533"
+  }
+}

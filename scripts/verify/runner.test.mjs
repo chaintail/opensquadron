@@ -17,6 +17,8 @@ test('guard discovery finds runnable guard types without executing tests or docu
   assert.equal(commands.length, 5);
   assert.equal(commands.find(c => c.name === 'check-frozen.mjs').command, process.execPath);
   assert.equal(commands.find(c => c.name === 'text-gate.sh').command, 'bash');
+  assert.deepEqual(commands.find(c => c.name === 'check-ownership').args, ['--whole-tree']);
+  assert.deepEqual(commands.find(c => c.name === 'check-frozen.mjs').args, ['scripts/guards/check-frozen.mjs']);
 });
 
 test('a failing subprocess propagates failure and preserves stdout/stderr with a verified log hash', async () => {

@@ -11,7 +11,7 @@ Each executable also runs independently:
 
 | Command | Rejection codes |
 | --- | --- |
-| `check-ownership` | `OWNERSHIP_FOREIGN`, `OWNERSHIP_OVERLAP`, missing or unknown task |
+| `check-ownership` | `OWNERSHIP_FOREIGN`, `OWNERSHIP_UNOWNED`, `OWNERSHIP_OVERLAP`, missing or unknown task |
 | `check-frozen` | `FROZEN_FILE` |
 | `check-boundaries` | `BOUNDARY_SERVER_IMPORT`, `BOUNDARY_CLIENT_SECRET`, `BOUNDARY_DEEP_IMPORT`, `BOUNDARY_RUNTIME_DEPENDENCY`, unchecked computed or absolute import |
 | `text-gate` | `TEXT_FOREIGN_BRAND`, `TEXT_FORBIDDEN_COPY`, `TEXT_RELEASE_FIXTURE`, packed or empty release output |
@@ -27,6 +27,8 @@ The base defaults to `GUARD_BASE`, then `main`. The task defaults to `TASK_ID`, 
 
 Ownership permissions come from the base commit's `OWNERS.md`; editing the proposed ownership records cannot grant permission to the same pull request. Overlap checks cover both versions, across and within owners, including paths that do not yet exist. The supported glob language is literal characters, `*`, `?` and `**` as a whole path segment. Unsupported syntax fails closed. `owner:<id>` records name no path. These checks do not invent ownership exceptions for integration tasks; the steward must resolve such assignments in the task graph.
 
+On `main` with no task supplied, ownership checks the whole inspected tree against the current `OWNERS.md`. `--whole-tree` selects this mode explicitly on any branch; the offline verifier always supplies it. Every tracked or untracked inspected path needs an owner, and overlap checks still apply. This mode never silently skips ownership because a diff is empty. Task pull requests continue to use base-commit permissions.
+
 Only `check-frozen` honors the exact `contract-cr` label. Pass each trusted label using `--label LABEL`; a branch name, source file or environment variable cannot supply approval. That label does not grant ownership or bypass another guard. Frozen paths include contracts, vector outputs, design tokens, root and workspace manifests, and the root lockfile.
 
 ## Client boundaries and release output
@@ -37,11 +39,15 @@ The browser dependency walk starts at web production source and the agent/MCP pu
 
 Product source rejects the prohibited prior-product names/hosts and unfinished-screen copy. Tests, recorded inputs and legal documentation remain available outside product source. A release check must also supply the actual outputs:
 
+Provider-owned identifiers have exact, path-scoped entries with reasons in `text-allowlist.json`. Source literals must match the entire listed value. Documentation exceptions match the listed markup or full URL; neither a provider module nor the word itself is exempt from copy checks elsewhere.
+
 ```sh
 scripts/guards/run-job /tmp/f08-release -- scripts/guards/text-gate --base origin/main --head HEAD --release apps/web/dist
 ```
 
 Repeat `--release PATH` for each output tree. Relative paths resolve from the inspected repository. Native APK/IPA and ZIP/GZIP outputs must be unpacked first; packed or empty outputs fail. The gate inspects UTF-8 and UTF-16 strings, fixture references and distinctive multisig/memo strings drawn from repository JSON fixtures, including minified copies. Do not claim a release was inspected when no `--release` path was supplied. Runtime-injected data and encrypted or otherwise transformed strings require separate release evidence.
+
+For web bundles, supply their version-3 source maps in the release tree. The gate scans first-party `sourcesContent` and generated spans attributed to our modules; only dependency sources under a `node_modules/` path count as third-party. Our `@opensquadron` modules remain first-party there, including generated copy; their nested third-party dependencies keep vendor attribution. Mapping spans continue across multiline literals until the next mapping. Explicitly unmapped spans and prefixes are inspected. Provider exceptions keep their original module path in generated code. Chunk filenames grant no exception: JavaScript without a map is scanned in full. Missing referenced maps, malformed maps and invalid mapping segments fail closed. Embedded data-URL and indexed source maps are unsupported and fail closed. Bundler provenance must correspond to the supplied output; this check does not authenticate source-map claims.
 
 ## Secret scanning and evidence
 

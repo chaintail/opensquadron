@@ -1,11 +1,13 @@
-# F-08 handoff
+# FIX-GUARDS handoff
 
-Primary deliverable: executable repository guards and offline pull request acceptance tests under `scripts/guards/`. Dependency: F-01's Git/task ownership layout. No shared lease or external service is required.
+Primary deliverable: the three guard defects are implemented. Provider identifiers use exact path/value exceptions in text-allowlist.json. Ownership supports --whole-tree (automatic on main without a supplied task), and the verifier explicitly selects it. Release scanning attributes generated spans and embedded sources with version-3 source maps; only node_modules sources are excluded. Multiline vendor strings are covered by a real bundled regression.
 
-Second deliverable: documented CI inputs and release/history scanning in `README.md`. F-04 owns the fast-gate workflow; invoke the guards with trusted base/head/task/label metadata and pass actual unpacked release output to `text-gate` when checking a release.
+Validation: All 44 guard tests and 16 verifier tests pass (the final 46-test guard/runner run includes the same 2 runner tests). Workspace tests, typecheck, boundaries, frozen files, secrets, text, vectors and proof checks pass. The web production build and release text gate pass. These are source/build policy checks, not device, gameplay, signing-path or deployment proof.
 
-Known external blocker: the existing generated `OWNERS.md` assigns both `apps/android/dappstore/**` to A-19 and its `submission/**` subtree to L-05. `check-ownership` correctly reports `OWNERSHIP_OVERLAP` on this checkout. Only the task-graph owner may adjust these globs and regenerate `OWNERS.md`; F-08 cannot edit either source. Do not weaken overlap enforcement to make the baseline green.
+Blocking dependency: npm run verify -- --offline exits 1 with 9 of 10 checks passing. The ownership check reports exactly 44 pre-existing unowned scaffold files. No ownership exceptions were added. The brief permits edits only in scripts/guards/**, scripts/verify.mjs and scripts/verify/**, so the task graph and OWNERS.md remain unchanged. A scope-expansion question is pending with the user.
 
-The history scan uses exact-file non-secret exceptions for one decoded reserved-byte array and one negative settings URL test; see `secret-allowlist.json`. No fixture directory or test file pattern is exempt.
+Second deliverable: docs, regressions and hashed evidence are complete. Evidence: scripts/guards/evidence/fix-guards.json, SHA-256 a906f6cb3bfcae98fdb2fa756536b16721fd7f12ecb88a303cc0379608b7e916. The receipt lists every unowned path and pinned test/build/verifier logs; scripts compare hashes rather than relying on rereading output.
 
-Next executable step after that change: run the documented `scripts/guards/all` command against the integration branch. No live process, shared lease, transaction or paid API is left running. See `evidence/verification.json` for verification commands and hashed receipts.
+Next executable step, only after authorization: update F-01 owns in /home/claude/.world/team/director/docs/hackathons/2026-12-opensquadron/plan/tasks.json with the exact 44 scaffold paths, preserving other edits; regenerate OWNERS.md with scripts/owners.mjs. Reviewable candidates are /tmp/fix-guards-receipts/tasks.proposed.json and /tmp/fix-guards-receipts/OWNERS.proposed.md. The proposed ownership table was checked in memory: every inspected path is covered, with no overlaps. Then rerun npm run verify -- --offline and update evidence. If scope remains strict, report the ownership blocker without weakening the guard.
+
+No live process, shared lease, port, external service, transaction or paid API is in use. No remote or push is authorized. Final commits must start FIX-GUARDS: and use the existing host identity and hooks.
