@@ -1,7 +1,17 @@
-import type { AccountInfo, Address, ReadOptions, Rpc, VerifiedRead } from "@opensquadron/contracts";
+import type {
+  AccountInfo, Address, ReadOptions, Rpc, Sig, SignatureHistoryOptions, TransactionReadOptions, VerifiedRead,
+} from "@opensquadron/contracts";
 import { LiveDataError } from "./errors.ts";
 
 export const bytes = (b64: string) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+
+function sameHost(endpoints: readonly [string, string]): boolean {
+  try {
+    return new URL(endpoints[0]).hostname === new URL(endpoints[1]).hostname;
+  } catch {
+    return endpoints[0] === endpoints[1];
+  }
+}
 
 /** Validate the receipt as well as the payload. Never release mismatched account bytes. */
 export async function verified(rpc: Rpc, addresses: Address[], options: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read?: VerifiedRead }> {
@@ -66,5 +76,25 @@ export function verifiedRpc(rpc: Rpc, signal: AbortSignal): Rpc {
     simulate: () => { throw new LiveDataError("UNAVAILABLE", "Data reads do not simulate transactions"); },
     send: () => { throw new LiveDataError("UNAVAILABLE", "Data reads do not send transactions"); },
     getSignatureStatuses: signatures => { check(); return rpc.getSignatureStatuses(signatures); },
+    ...(rpc.getSignaturesForAddressVerified ? {
+      async getSignaturesForAddressVerified(address: Address, options?: SignatureHistoryOptions) {
+        check();
+        const result = await rpc.getSignaturesForAddressVerified!(address, options);
+        if (!result.read.match || sameHost(result.read.endpoints)) {
+          return { signatures: [], read: { ...result.read, match: false } };
+        }
+        return result;
+      },
+    } : {}),
+    ...(rpc.getTransactionVerified ? {
+      async getTransactionVerified(signature: Sig, options?: TransactionReadOptions) {
+        check();
+        const result = await rpc.getTransactionVerified!(signature, options);
+        if (!result.read.match || sameHost(result.read.endpoints)) {
+          return { transaction: null, read: { ...result.read, match: false } };
+        }
+        return result;
+      },
+    } : {}),
   };
 }

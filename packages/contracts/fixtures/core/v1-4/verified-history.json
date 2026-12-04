@@ -1,0 +1,33 @@
+[
+  {
+    "signatures": [
+      {
+        "signature": "4nfrNRU1spye16M1cfdztbak8DbsCpiBAZRDQ2DQjtzEbuQJzeRPJSQnuLKHbgcrjRpgVhTrhETvS9NEAbjRwLHa",
+        "slot": 477537189,
+        "err": null
+      },
+      {
+        "signature": "28Q3dFYMn9ds8YiKkkXBzAXwjYNpXNfwijdn4S93tb7bPR4wefAFvdSirfniPSwbCsSN86zwam97cMWBfN7H13TC",
+        "slot": 477537186,
+        "err": null
+      }
+    ],
+    "read": {
+      "match": true,
+      "endpoints": [
+        "https://rpc-primary.example/",
+        "https://rpc-secondary.example/"
+      ]
+    }
+  },
+  {
+    "signatures": [],
+    "read": {
+      "match": false,
+      "endpoints": [
+        "https://rpc-primary.example/",
+        "https://rpc-secondary.example/"
+      ]
+    }
+  }
+]

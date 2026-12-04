@@ -1,4 +1,16 @@
-import type { Commitment, Sig, SignatureStatus, U64 } from '@opensquadron/contracts';
+import { TransactionExpiredError, isTransactionExpiredError } from '@opensquadron/contracts';
+import type {
+  Commitment,
+  ConfirmationClassification,
+  PriorityFeeOptions,
+  Sig,
+  SignatureStatus,
+  TransactionExpiredDetails,
+  U64,
+} from '@opensquadron/contracts';
+
+export { TransactionExpiredError, isTransactionExpiredError };
+export type { ConfirmationClassification, PriorityFeeOptions, TransactionExpiredDetails };
 
 const U64_TEXT = /^(0|[1-9][0-9]{0,19})$/;
 const U64_MAX = 18446744073709551615n;
@@ -17,14 +29,6 @@ export const DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS = 10_000n;
  * well below `txcheck`'s `DEFAULT_MAX_PRIORITY_FEE_LAMPORTS` (5,000,000 lamports).
  */
 export const DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS = 50_000n;
-
-/** Named floor/ceiling bounds for micro-lamport priority fees per compute unit. */
-export interface PriorityFeeOptions {
-  /** Minimum micro-lamports per compute unit (exact U64 string or bigint). Defaults to 10,000. */
-  floorMicroLamports?: U64 | bigint;
-  /** Maximum micro-lamports per compute unit (exact U64 string or bigint). Defaults to 50,000. */
-  ceilingMicroLamports?: U64 | bigint;
-}
 
 export interface ResolvedPriorityFeeOptions {
   readonly floorMicroLamports: bigint;
@@ -64,54 +68,6 @@ export function clampPriorityFee(raw: U64 | bigint, options?: PriorityFeeOptions
   if (value > ceilingMicroLamports) return ceilingMicroLamports;
   return value;
 }
-
-/**
- * Thrown when a sent transaction's blockhash passes `lastValidBlockHeight` without landing
- * on chain (rechecked against signature history on the same endpoint). Callers must rebuild
- * with a fresh blockhash rather than resending the expired transaction bytes.
- */
-export class TransactionExpiredError extends Error {
-  readonly code = 'TX_EXPIRED' as const;
-  readonly safeToRebuild = true as const;
-  readonly resendAllowed = false as const;
-  readonly action = 'rebuild_with_fresh_blockhash' as const;
-  readonly signature: Sig;
-  readonly lastValidBlockHeight: number;
-  readonly blockHeight: number;
-  readonly endpoint: string;
-
-  constructor(details: {
-    signature: Sig;
-    lastValidBlockHeight: number;
-    blockHeight: number;
-    endpoint: string;
-  }) {
-    super('Transaction blockhash expired, safe to rebuild with a fresh blockhash (never resend blindly)');
-    this.name = 'TransactionExpiredError';
-    this.signature = details.signature;
-    this.lastValidBlockHeight = details.lastValidBlockHeight;
-    this.blockHeight = details.blockHeight;
-    this.endpoint = details.endpoint;
-  }
-}
-
-export function isTransactionExpiredError(error: unknown): error is TransactionExpiredError {
-  return error instanceof TransactionExpiredError;
-}
-
-export type ConfirmationClassification =
-  | { state: 'confirmed'; status: SignatureStatus }
-  | { state: 'failed'; status: SignatureStatus; err: string }
-  | {
-      state: 'expired';
-      safeToRebuild: true;
-      resendAllowed: false;
-      reason: 'expired, safe to rebuild';
-      signature: Sig;
-      lastValidBlockHeight: number;
-      blockHeight: number;
-    }
-  | { state: 'pending'; landed: boolean };
 
 const COMMITMENT_RANKS: Readonly<Record<Commitment, number>> = { processed: 0, confirmed: 1, finalized: 2 };
 

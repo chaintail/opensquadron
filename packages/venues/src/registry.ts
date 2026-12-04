@@ -38,7 +38,10 @@ function wrapVenue(venue: PerpsVenue, read: ReadGateFile): PerpsVenue {
       buildExit: ((...args) => venue.buildExit!(...args)) as NonNullable<PerpsVenue['buildExit']>,
     } : {}),
     buildOuterPrelude: (c, t) => venue.buildOuterPrelude(c, t),
-    settlement: (c, t, sig) => venue.settlement(c, t, sig),
+    ...(venue.captureSettlementBaseline ? {
+      captureSettlementBaseline: ((...args) => venue.captureSettlementBaseline!(...args)) as NonNullable<PerpsVenue['captureSettlementBaseline']>,
+    } : {}),
+    settlement: (...args) => venue.settlement(...args),
     decode: (ix) => venue.decode(ix),
     explainError: (code) => venue.explainError(code),
   } satisfies PerpsVenue);

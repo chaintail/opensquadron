@@ -1,4 +1,4 @@
-import type { Address, Sig } from '@opensquadron/contracts';
+import type { Address, Rpc, RpcCompiledInstruction, RpcTransaction, Sig } from '@opensquadron/contracts';
 import { checkEndpointPair } from '@opensquadron/solana';
 import { POOL, PROGRAM } from './wire.ts';
 
@@ -26,54 +26,8 @@ const CLOSE_REQUEST_DISCS: readonly (readonly number[])[] = [
 
 const MAX_HISTORY_SIGNATURES = 25;
 const MAX_INSPECTED_TRANSACTIONS = 10;
-const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
 
-export interface RawKeeperInstruction {
-  programIdIndex: number;
-  accounts: number[];
-  data: string;
-}
-
-export interface RawKeeperTransaction {
-  slot: number;
-  blockTime?: number | null;
-  meta: {
-    err: unknown;
-    loadedAddresses?: { writable?: string[]; readonly?: string[] };
-    innerInstructions?: Array<{ index: number; instructions: RawKeeperInstruction[] }>;
-  } | null;
-  transaction: {
-    signatures: string[];
-    message: {
-      accountKeys: string[];
-      instructions: RawKeeperInstruction[];
-    };
-  };
-}
-
-export interface RequestSignatureInfo {
-  signature: Sig;
-  slot: number;
-  err: unknown;
-}
-
-export interface KeeperHistoryEndpoint {
-  getSignaturesForAddress(
-    address: Address,
-    options?: { commitment?: 'confirmed' | 'finalized'; limit?: number },
-  ): Promise<RequestSignatureInfo[]>;
-  getTransaction(signature: Sig): Promise<RawKeeperTransaction | null>;
-}
-
-/** Two independent history readers queried in parallel for keeper fill/refund verification. */
-export type KeeperHistoryReader = readonly [KeeperHistoryEndpoint, KeeperHistoryEndpoint];
-
-export type EndpointKeeperVerdict =
-  | { kind: 'filled'; signature: Sig; slot: number }
-  | { kind: 'refunded'; signature: Sig; slot: number; reason: string }
-  | { kind: 'none' };
-
-export type PairKeeperVerdict =
+export type KeeperHistoryVerdict =
   | { status: 'filled'; fillSig: Sig }
   | { status: 'refunded'; refundSig: Sig; reason: string }
   | { status: 'none' }
@@ -118,13 +72,38 @@ function extractMemoText(bytes: Uint8Array): string | null {
   }
 }
 
+export function isHttpEndpoint(endpoint: string): boolean {
+  try {
+    const protocol = new URL(endpoint).protocol;
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** Validates that a verified read reported two distinct, independent endpoints. */
+export function endpointsAgree(endpoints: readonly [string | undefined, string | undefined]): boolean {
+  const [ep0, ep1] = endpoints;
+  if (!ep0 || !ep1 || ep0 === ep1) return false;
+  if (isHttpEndpoint(ep0) || isHttpEndpoint(ep1)) {
+    return isHttpEndpoint(ep0) && isHttpEndpoint(ep1) && checkEndpointPair(ep0, ep1).ok;
+  }
+  return true;
+}
+
+export function isEndpointDisagreementError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ((error as { code?: unknown }).code === 'ENDPOINT_MISMATCH' || error.name === 'SigningReadError') return true;
+  return /endpoint.*mismatch|endpoints did not match|two independent endpoints must agree|independent rpc domains|endpoints require https/i.test(error.message);
+}
+
 /**
  * Classifies one succeeded Solana transaction touching `request` and `position` under the pinned
  * Jupiter Perps program and pool. Returns `'filled'` when a matching increase/decrease keeper
  * instruction ran, `'refunded'` when only `closePositionRequest*` ran, or `null` otherwise.
  */
 export function classifyKeeperTransaction(
-  tx: RawKeeperTransaction,
+  tx: RpcTransaction,
   request: Address,
   position: Address,
   increase: boolean,
@@ -135,7 +114,7 @@ export function classifyKeeperTransaction(
     ...(tx.meta.loadedAddresses?.writable ?? []),
     ...(tx.meta.loadedAddresses?.readonly ?? []),
   ];
-  const allIxs: RawKeeperInstruction[] = [
+  const allIxs: RpcCompiledInstruction[] = [
     ...tx.transaction.message.instructions,
     ...(tx.meta.innerInstructions ?? []).flatMap(group => group.instructions),
   ];
@@ -166,218 +145,63 @@ export function classifyKeeperTransaction(
   return null;
 }
 
-async function evaluateEndpointHistory(
-  endpoint: KeeperHistoryEndpoint,
+/**
+ * Queries the injected `Rpc` client's two-endpoint verified history for the request account's
+ * keeper fill or refund transaction. Both endpoints must agree on every signature list and
+ * inspected transaction; any disagreement returns `'mismatch'`.
+ */
+export async function readKeeperHistory(
+  rpc: Rpc,
   request: Address,
   position: Address,
   increase: boolean,
   executeSig: Sig,
   minSlot: number,
-): Promise<EndpointKeeperVerdict> {
-  const sigs = await endpoint.getSignaturesForAddress(request, {
-    commitment: 'confirmed',
-    limit: MAX_HISTORY_SIGNATURES,
-  });
-  const candidates = sigs
+): Promise<KeeperHistoryVerdict> {
+  if (!rpc.getSignaturesForAddressVerified || !rpc.getTransactionVerified) {
+    return { status: 'unavailable' };
+  }
+  let sigRes;
+  try {
+    sigRes = await rpc.getSignaturesForAddressVerified(request, {
+      commitment: 'confirmed',
+      limit: MAX_HISTORY_SIGNATURES,
+    });
+  } catch (error) {
+    return isEndpointDisagreementError(error) ? { status: 'mismatch' } : { status: 'unavailable' };
+  }
+  if (!sigRes.read.match || sigRes.read.endpoints.length !== 2 || !endpointsAgree(sigRes.read.endpoints)) {
+    return { status: 'mismatch' };
+  }
+
+  const candidates = sigRes.signatures
     .filter(info => info.err === null && info.slot >= minSlot && info.signature !== executeSig)
     .slice(0, MAX_INSPECTED_TRANSACTIONS);
 
-  let refund: { signature: Sig; slot: number; reason: string } | null = null;
+  let refund: { signature: Sig; reason: string } | null = null;
   // Scan all candidates so a separate fill tx is never shadowed by a later closePositionRequest tx.
   for (const info of candidates) {
-    const tx = await endpoint.getTransaction(info.signature);
+    let txRes;
+    try {
+      txRes = await rpc.getTransactionVerified(info.signature, { commitment: 'confirmed' });
+    } catch (error) {
+      return isEndpointDisagreementError(error) ? { status: 'mismatch' } : { status: 'unavailable' };
+    }
+    if (!txRes.read.match || txRes.read.endpoints.length !== 2 || !endpointsAgree(txRes.read.endpoints)) {
+      return { status: 'mismatch' };
+    }
+    const tx = txRes.transaction;
     if (!tx || !tx.meta || tx.meta.err !== null || tx.slot < minSlot) continue;
     if (tx.transaction.signatures[0] !== info.signature) continue;
     const verdict = classifyKeeperTransaction(tx, request, position, increase);
     if (!verdict) continue;
     if (verdict.kind === 'filled') {
-      return { kind: 'filled', signature: info.signature, slot: tx.slot };
+      return { status: 'filled', fillSig: info.signature };
     }
     if (!refund) {
-      refund = { signature: info.signature, slot: tx.slot, reason: verdict.reason };
+      refund = { signature: info.signature, reason: verdict.reason };
     }
   }
-  if (refund) return { kind: 'refunded', ...refund };
-  return { kind: 'none' };
-}
-
-export function isHttpEndpoint(endpoint: string): boolean {
-  try {
-    const protocol = new URL(endpoint).protocol;
-    return protocol === 'http:' || protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-function asObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected JSON object');
-  return value as Record<string, unknown>;
-}
-
-function asInstruction(value: unknown): RawKeeperInstruction {
-  const row = asObject(value);
-  if (typeof row.programIdIndex !== 'number' || !Number.isSafeInteger(row.programIdIndex) || row.programIdIndex < 0) {
-    throw new Error('Invalid instruction programIdIndex');
-  }
-  if (!Array.isArray(row.accounts) || !row.accounts.every(a => typeof a === 'number' && Number.isSafeInteger(a) && a >= 0)) {
-    throw new Error('Invalid instruction accounts');
-  }
-  if (typeof row.data !== 'string') throw new Error('Invalid instruction data');
-  return { programIdIndex: row.programIdIndex, accounts: row.accounts, data: row.data };
-}
-
-function parseTransactionResult(value: unknown): RawKeeperTransaction | null {
-  if (value === null) return null;
-  const row = asObject(value);
-  if (typeof row.slot !== 'number' || !Number.isSafeInteger(row.slot) || row.slot < 0) {
-    throw new Error('Invalid transaction slot');
-  }
-  const metaRaw = row.meta === null ? null : asObject(row.meta);
-  const txRaw = asObject(row.transaction);
-  const msgRaw = asObject(txRaw.message);
-  if (!Array.isArray(txRaw.signatures) || !txRaw.signatures.every(s => typeof s === 'string')) {
-    throw new Error('Invalid transaction signatures');
-  }
-  if (!Array.isArray(msgRaw.accountKeys) || !msgRaw.accountKeys.every(k => typeof k === 'string')) {
-    throw new Error('Invalid transaction accountKeys');
-  }
-  if (!Array.isArray(msgRaw.instructions)) throw new Error('Invalid transaction instructions');
-  const instructions = msgRaw.instructions.map(asInstruction);
-
-  let meta: RawKeeperTransaction['meta'] = null;
-  if (metaRaw) {
-    let loadedAddresses: { writable?: string[]; readonly?: string[] } | undefined;
-    if (metaRaw.loadedAddresses !== undefined && metaRaw.loadedAddresses !== null) {
-      const loaded = asObject(metaRaw.loadedAddresses);
-      const writable = loaded.writable === undefined ? undefined
-        : Array.isArray(loaded.writable) && loaded.writable.every(k => typeof k === 'string') ? loaded.writable : undefined;
-      const readonly = loaded.readonly === undefined ? undefined
-        : Array.isArray(loaded.readonly) && loaded.readonly.every(k => typeof k === 'string') ? loaded.readonly : undefined;
-      loadedAddresses = { writable, readonly };
-    }
-    let innerInstructions: Array<{ index: number; instructions: RawKeeperInstruction[] }> | undefined;
-    if (metaRaw.innerInstructions !== undefined && metaRaw.innerInstructions !== null) {
-      if (!Array.isArray(metaRaw.innerInstructions)) throw new Error('Invalid innerInstructions');
-      innerInstructions = metaRaw.innerInstructions.map(group => {
-        const g = asObject(group);
-        if (typeof g.index !== 'number' || !Array.isArray(g.instructions)) throw new Error('Invalid innerInstruction group');
-        return { index: g.index, instructions: g.instructions.map(asInstruction) };
-      });
-    }
-    meta = { err: metaRaw.err ?? null, loadedAddresses, innerInstructions };
-  }
-
-  return {
-    slot: row.slot,
-    blockTime: typeof row.blockTime === 'number' || row.blockTime === null ? row.blockTime : undefined,
-    meta,
-    transaction: {
-      signatures: txRaw.signatures,
-      message: { accountKeys: msgRaw.accountKeys, instructions },
-    },
-  };
-}
-
-let rpcId = 0;
-
-/** Read-only JSON-RPC client for request signature history on one HTTP(S) Solana endpoint. */
-export function createHttpHistoryEndpoint(
-  endpoint: string,
-  options: { fetch?: typeof fetch; timeoutMs?: number } = {},
-): KeeperHistoryEndpoint {
-  const fetcher = options.fetch ?? globalThis.fetch;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
-
-  async function call(method: 'getSignaturesForAddress' | 'getTransaction', params: unknown[]): Promise<unknown> {
-    const id = ++rpcId;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetcher(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
-        signal: controller.signal,
-        redirect: 'error',
-      });
-      if (!response.ok) throw new Error(`RPC HTTP ${response.status}`);
-      const parsed = asObject(await response.json());
-      if (parsed.jsonrpc !== '2.0' || parsed.id !== id) throw new Error('Invalid RPC response envelope');
-      if ('error' in parsed) throw new Error('RPC returned error');
-      return parsed.result;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  return {
-    async getSignaturesForAddress(address, opts = {}) {
-      const result = await call('getSignaturesForAddress', [
-        address,
-        { commitment: opts.commitment ?? 'confirmed', limit: opts.limit ?? MAX_HISTORY_SIGNATURES },
-      ]);
-      if (!Array.isArray(result)) throw new Error('Expected signature array');
-      return result.map(item => {
-        const row = asObject(item);
-        if (typeof row.signature !== 'string' || typeof row.slot !== 'number' || !Number.isSafeInteger(row.slot) || row.slot < 0) {
-          throw new Error('Invalid signature entry');
-        }
-        return { signature: row.signature, slot: row.slot, err: row.err ?? null };
-      });
-    },
-    async getTransaction(signature) {
-      const result = await call('getTransaction', [
-        signature,
-        { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 },
-      ]);
-      return parseTransactionResult(result);
-    },
-  };
-}
-
-/**
- * Queries two independent endpoints for the request account's keeper fill or refund transaction.
- * Both endpoints must agree on the outcome and keeper signature; any disagreement returns `'mismatch'`.
- */
-export async function readKeeperHistoryPair(
-  pair: KeeperHistoryReader,
-  request: Address,
-  position: Address,
-  increase: boolean,
-  executeSig: Sig,
-  minSlot: number,
-): Promise<PairKeeperVerdict> {
-  const [first, second] = await Promise.allSettled([
-    evaluateEndpointHistory(pair[0], request, position, increase, executeSig, minSlot),
-    evaluateEndpointHistory(pair[1], request, position, increase, executeSig, minSlot),
-  ]);
-  if (first.status === 'rejected' && second.status === 'rejected') return { status: 'unavailable' };
-  if (first.status === 'rejected' || second.status === 'rejected') {
-    const ok = first.status === 'fulfilled' ? first.value : (second as PromiseFulfilledResult<EndpointKeeperVerdict>).value;
-    return ok.kind === 'none' ? { status: 'unavailable' } : { status: 'mismatch' };
-  }
-  const a = first.value;
-  const b = second.value;
-  if (a.kind === 'none' && b.kind === 'none') return { status: 'none' };
-  if (a.kind === 'filled' && b.kind === 'filled' && a.signature === b.signature) {
-    return { status: 'filled', fillSig: a.signature };
-  }
-  if (a.kind === 'refunded' && b.kind === 'refunded' && a.signature === b.signature) {
-    return { status: 'refunded', refundSig: a.signature, reason: a.reason };
-  }
-  return { status: 'mismatch' };
-}
-
-/** Validates two HTTP(S) endpoints as an independent pair before querying history on both. */
-export function createHttpHistoryPair(
-  endpoints: readonly [string, string],
-  options: { fetch?: typeof fetch; timeoutMs?: number } = {},
-): KeeperHistoryReader | 'mismatch' | null {
-  if (!isHttpEndpoint(endpoints[0]) || !isHttpEndpoint(endpoints[1])) return null;
-  if (!checkEndpointPair(endpoints[0], endpoints[1]).ok) return 'mismatch';
-  return [
-    createHttpHistoryEndpoint(endpoints[0], options),
-    createHttpHistoryEndpoint(endpoints[1], options),
-  ];
+  if (refund) return { status: 'refunded', refundSig: refund.signature, reason: refund.reason };
+  return { status: 'none' };
 }

@@ -14,5 +14,10 @@ export {
   isTransactionExpiredError,
   classifyConfirmationStatus,
 } from './fees.ts';
-export type { PriorityFeeOptions, ResolvedPriorityFeeOptions, ConfirmationClassification } from './fees.ts';
+export type {
+  ConfirmationClassification,
+  PriorityFeeOptions,
+  ResolvedPriorityFeeOptions,
+  TransactionExpiredDetails,
+} from './fees.ts';
 export { RpcError, ProtocolError } from './wire.ts';

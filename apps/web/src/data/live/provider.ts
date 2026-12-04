@@ -1,11 +1,11 @@
 import "./runtime.ts";
 import {
   AddressSchema, ExactSchema, FindingSchema, PerpMarketSchema, PerpPositionSchema, RiskReportSchema,
-  SettlementSchema, U64Schema, ValuedBalanceSchema,
+  SettlementSchema, SettlementV14Schema, U64Schema, ValuedBalanceSchema,
 } from "@opensquadron/contracts";
 import type {
-  Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, PerpsVenue, ProposalView, Sig,
-  SquadronSnapshot, U64, ValuedBalance,
+  Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, ProposalView,
+  SettlementBaseline, SettlementV14, Sig, SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
 import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
 import { healthFindings, loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
@@ -39,6 +39,45 @@ export interface LiveProviderOptions extends LiveMarketOptions {
   treasury?: (input: PortfolioInput, context: DataReadContext) => Promise<TreasuryProjection>;
   intel?: (proposal: ProposalView, context: DataReadContext) => Promise<Finding[]>;
   executionSignature?: (proposal: ProposalView, context: DataReadContext) => Promise<Sig | null>;
+  /** Optional pre-execute baseline for fast keeper settlement checks. */
+  settlementBaseline?: (proposal: ProposalView, context: DataReadContext) => Promise<SettlementBaseline | undefined>;
+  /** Number of immediate re-checks when settlement is unobserved or retryable. Defaults to 1. */
+  settlementRechecks?: number;
+  /** Delay in milliseconds before each settlement re-check. Defaults to 1000. */
+  settlementRecheckDelayMs?: number;
+}
+
+const DEFAULT_SETTLEMENT_RECHECKS = 1;
+const DEFAULT_SETTLEMENT_RECHECK_DELAY_MS = 1_000;
+const DEFAULT_PENDING_WINDOW_MS = 45_000;
+const MIN_RECHECK_WINDOW_MS = 15_000;
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function isRetryableSettlement(value: SettlementV14): boolean {
+  return value.state === "notObserved" || (value.state === "failed" && value.retryable);
+}
+
+function pendingRequestAddress(p: ProposalView, multisig: Address, observed: SettlementV14): Address {
+  if (observed.state === "notObserved") return observed.request;
+  const withAccount = p.actions.find(
+    (a): a is Extract<typeof a, { account: Address }> => "account" in a && typeof a.account === "string",
+  );
+  return withAccount?.account ?? multisig;
 }
 
 /** Browser projections. Every signing operation must make its own fresh, device-side verified read. */
@@ -49,6 +88,10 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   }
   const maxPages = options.maxProposalPages ?? 20;
   if (!Number.isSafeInteger(maxPages) || maxPages < 1) throw new RangeError("Invalid proposal page bound");
+  const settlementRechecks = options.settlementRechecks ?? DEFAULT_SETTLEMENT_RECHECKS;
+  if (!Number.isSafeInteger(settlementRechecks) || settlementRechecks < 0) throw new RangeError("Invalid settlement re-check bound");
+  const settlementRecheckDelayMs = options.settlementRecheckDelayMs ?? DEFAULT_SETTLEMENT_RECHECK_DELAY_MS;
+  if (!Number.isSafeInteger(settlementRecheckDelayMs) || settlementRecheckDelayMs < 0) throw new RangeError("Invalid settlement re-check delay");
   // Snapshot startup configuration; neither caller mutation nor query cache supplies chain evidence.
   const imported = typeof options.squadrons === "function" ? options.squadrons : [...options.squadrons];
   const vaultIndexes = options.vaultIndexes ? [...options.vaultIndexes] : undefined;
@@ -191,10 +234,34 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         const venues = [...new Set(p.actions.flatMap(a => "venue" in a ? [a.venue] : []))];
         if (!venues.length || p.status !== "executed") return null;
         if (venues.length !== 1) unavailable("Settlement requires a single venue proposal");
-        const venue = options.venues.get(venues[0]!)!;
+        const venue = options.venues.get(venues[0]!) ?? unavailable("Venue is not registered");
         const signature = await options.executionSignature?.(p, context);
         if (!signature) unavailable("An execute signature is required to check settlement");
-        return SettlementSchema.parse(await venue.settlement({ rpc, now }, { multisig, transactionIndex: index, actions: p.actions }, signature));
+        const baseline = await options.settlementBaseline?.(p, context);
+        const ref = { multisig, transactionIndex: index, actions: p.actions };
+        const checkOnce = async (): Promise<SettlementV14> => {
+          signal.throwIfAborted();
+          const currentNow = (options.now ?? Date.now)();
+          const raw = baseline === undefined
+            ? await venue.settlement({ rpc, now: currentNow }, ref, signature)
+            : await venue.settlement({ rpc, now: currentNow }, ref, signature, { baseline });
+          return SettlementV14Schema.parse(raw);
+        };
+        let observed = await checkOnce();
+        for (let attempt = 0; attempt < settlementRechecks && isRetryableSettlement(observed); attempt++) {
+          await waitAbortable(settlementRecheckDelayMs, signal);
+          observed = await checkOnce();
+        }
+        if (isRetryableSettlement(observed)) {
+          const currentNow = (options.now ?? Date.now)();
+          const expiresAt = Math.max(p.statusAt + DEFAULT_PENDING_WINDOW_MS, currentNow + MIN_RECHECK_WINDOW_MS);
+          return SettlementSchema.parse({
+            state: "pending",
+            request: pendingRequestAddress(p, multisig, observed),
+            expiresAt,
+          });
+        }
+        return SettlementSchema.parse(observed);
       },
       async useHealth({ multisig }) {
         const [s, ps] = await Promise.all([snapshot(multisig), proposals(multisig)]);
