@@ -1,0 +1,329 @@
+/*
+ * S16 market and S17 data sources. Colours, spacing, radii, type and motion come from the token
+ * roles (custom properties written from packages/ui-tokens) and the kit's os- classes. This file
+ * holds no colour, size or font literal.
+ *
+ * Bridged roles, change requests to D-01, each read with the role first:
+ *   layout.drawerWidth  falls back to layout.queueMax (the look's dock width)
+ *   layout.marketCell   148 px, written as 0.38 of layout.phoneWidth until the role lands
+ * Container queries cannot read custom properties, so the strip changes layout at 40rem of its own
+ * width and the drawer at the kit's 900 px, the value of layout.desktopMin.
+ */
+@import "@opensquadron/ui-tokens/tokens.css";
+
+/* ---------- page ---------- */
+.s16-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-section-gap-phone);
+  min-width: 0;
+  max-width: var(--layout-content-max);
+  padding-bottom: var(--spacing-5);
+}
+.s16-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+.s16-title { margin: 0; color: var(--color-text-primary); }
+.s16-sources { text-decoration: none; white-space: nowrap; }
+
+/* ---------- strip ---------- */
+.s16-strip-section {
+  --s16-cell: var(--layout-market-cell, calc(var(--layout-phone-width) * 0.38));
+  container: s16 / inline-size;
+  min-width: 0;
+}
+.s16-strip-section > .os-sec { margin-bottom: var(--layout-section-head-gap); }
+
+.s16-strip {
+  display: flex;
+  gap: var(--spacing-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--layout-gutter);
+  scrollbar-width: none;
+  /* room for the focus ring and the lift of a cell */
+  padding-block: var(--stroke-focus);
+  margin-block: calc(-1 * var(--stroke-focus));
+}
+.s16-strip::-webkit-scrollbar { display: none; }
+.s16-cells, .s16-globals { display: contents; }
+
+.s16-cell {
+  flex: 0 0 var(--s16-cell);
+  scroll-snap-align: start;
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "sym chg" "val val";
+  align-items: baseline;
+  column-gap: var(--spacing-2);
+  row-gap: var(--spacing-1);
+  min-height: var(--layout-touch-target-ios);
+  padding: var(--spacing-2) var(--spacing-3);
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out);
+}
+a.s16-cell:active { scale: var(--motion-press-scale); background: var(--color-surface-sunken); }
+a.s16-cell:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); outline-offset: var(--stroke-focus-offset); }
+.s16-sym { grid-area: sym; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-primary); }
+.s16-val { grid-area: val; min-width: 0; white-space: nowrap; color: var(--color-text-primary); }
+.s16-chg { grid-area: chg; white-space: nowrap; color: var(--color-text-secondary); }
+.s16-up { color: var(--color-pnl-up); }
+.s16-down { color: var(--color-pnl-down); }
+.s16-cell--global { grid-template-columns: minmax(0, 1fr); grid-template-areas: "sym" "val"; }
+
+/* five steps from fear to greed, the marker at the value; it lives in the cell's bottom padding */
+.s16-scale {
+  position: absolute;
+  inset-inline: var(--spacing-3);
+  bottom: var(--spacing-1);
+  display: flex;
+  gap: var(--stroke-hairline);
+  height: var(--stroke-indicator);
+}
+.s16-scale__step { flex: 1; background: var(--color-line-strong); }
+.s16-scale__step.is-on { background: var(--color-text-primary); }
+.s16-scale__marker {
+  position: absolute;
+  top: 50%;
+  width: var(--spacing-2);
+  height: var(--spacing-2);
+  translate: -50% -50%;
+  border-radius: var(--radius-pill);
+  background: var(--color-text-primary);
+  box-shadow: 0 0 0 var(--stroke-emphasis) var(--color-surface-raised);
+}
+
+.s16-pegs { display: flex; flex-wrap: wrap; gap: var(--spacing-2) var(--spacing-5); margin: var(--spacing-3) 0 0; padding: 0; list-style: none; }
+.s16-peg { display: flex; align-items: center; gap: var(--spacing-2); min-height: var(--layout-touch-target-ios); }
+.s16-peg__price { font-family: var(--type-mono-family); font-variant-numeric: tabular-nums; }
+.s16-peg__mark { display: inline-flex; align-items: center; gap: var(--spacing-1); color: var(--color-verdict-review); }
+.s16-peg__mark--ok { color: var(--color-verdict-pass); }
+.s16-peg__mark .os-glyph { width: var(--layout-icon-small); height: var(--layout-icon-small); }
+.s16-peg--off .s16-peg__price { color: var(--color-verdict-review); }
+
+.s16-attribution { margin: var(--spacing-3) 0 0; }
+.s16-attribution a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-height: var(--layout-touch-target-ios);
+  color: var(--color-text-secondary);
+  text-decoration: underline;
+  text-underline-offset: var(--stroke-focus-offset);
+}
+.s16-icon { width: var(--layout-icon-small); height: var(--layout-icon-small); stroke-width: var(--stroke-icon); }
+
+/* ---------- states ---------- */
+.s16-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4);
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-md);
+}
+.s16-state h2, .s16-state p { margin: 0; }
+.s16-state--error { border-inline-start: var(--stroke-strip-edge) solid var(--color-verdict-stop); border-radius: var(--radius-sm); margin-bottom: var(--spacing-3); }
+.s16-state .os-btn { text-decoration: none; }
+
+/* A stand-in is the real cell with its words drawn as bars: same height, nothing moves. */
+.s16-sk, .s16-sk * { color: transparent !important; border-color: transparent; }
+.s16-sk :is(.s16-sym, .s16-val, .s16-chg, .s16-row__label, .s16-row__value > *, .s17-path, .s17-time, .s17-code, .s17-lat, .s17-status, h3),
+.s16-sk-text { background: var(--color-surface-inset); border-radius: var(--radius-sm); color: transparent; }
+.s16-sk .os-src { background: var(--color-surface-inset); }
+.s16-sk .s16-row__label, .s16-sk .s16-row__value > * { width: var(--spacing-7); }
+
+/* ---------- market stats ---------- */
+.s16-stats { min-width: 0; }
+.s16-rows { margin: 0; }
+.s16-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  min-height: var(--layout-touch-target);
+  padding-block: var(--spacing-2);
+  border-bottom: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s16-row__label { margin: 0; white-space: nowrap; }
+.s16-row__value { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-2); min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+
+.s16-pools { margin-top: var(--spacing-5); }
+.s16-pools__head { margin: 0 0 var(--spacing-2); color: var(--color-text-secondary); }
+.s16-pools__list { margin: 0; padding: 0; list-style: none; }
+.s16-pool {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "dex res" "pair vol" "chip chip";
+  align-items: baseline;
+  column-gap: var(--spacing-3);
+  row-gap: var(--spacing-1);
+  padding-block: var(--spacing-3);
+  border-bottom: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s16-pool__dex { grid-area: dex; color: var(--color-text-primary); }
+.s16-pool__pair { grid-area: pair; }
+.s16-pool__fig { white-space: nowrap; justify-self: end; color: var(--color-text-primary); }
+.s16-pool__fig:nth-of-type(3) { grid-area: res; }
+.s16-pool__fig:nth-of-type(4) { grid-area: vol; }
+.s16-pool .os-src { grid-area: chip; justify-self: start; margin-top: var(--spacing-1); }
+
+/* ---------- desktop strip: one card, hairline dividers ---------- */
+@container s16 (min-width: 40rem) {
+  .s16-strip {
+    display: grid;
+    gap: 0;
+    overflow: visible;
+    padding: 0;
+    margin: 0;
+    background: var(--color-surface-raised);
+    border: var(--stroke-hairline) solid var(--color-line-subtle);
+    border-radius: var(--radius-md);
+    box-shadow: var(--elevation-card);
+  }
+  .s16-cells {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 25%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .s16-globals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: var(--stroke-hairline) solid var(--color-line-subtle); }
+  .s16-globals:empty { display: none; }
+  .s16-cell { border: 0; border-radius: 0; background: transparent; border-inline-end: var(--stroke-hairline) solid var(--color-line-subtle); }
+  .s16-cell:last-child { border-inline-end: 0; }
+  .s16-cell { padding: var(--spacing-2) var(--spacing-4); }
+  a.s16-cell:hover { background: var(--color-surface-sunken); }
+  .s16-scale { inset-inline: var(--spacing-4); }
+}
+@container s16 (min-width: 40rem) {
+  .s16-page { gap: var(--layout-section-gap-desktop); }
+}
+
+/* ---------- S17 drawer ---------- */
+.s17 { display: flex; flex-direction: column; gap: var(--spacing-3); min-width: 0; }
+/* The head is the panel's own: title, read time and the two buttons on one row, pinned while the list scrolls. */
+.s17-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  padding-bottom: var(--spacing-2);
+  background: var(--color-surface-overlay);
+}
+.s17-bar__title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.s17-bar__title h2 { margin: 0; color: var(--color-text-primary); }
+.s17-read { white-space: nowrap; }
+.s17-refresh.is-reading .os-glyph { animation: s17-turn calc(var(--motion-normal) * 2.4) linear infinite; }
+@keyframes s17-turn { to { rotate: 1turn; } }
+
+.s17-group {
+  box-sizing: border-box;
+  padding: var(--spacing-3);
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+}
+.s17-group__head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-2) var(--spacing-3); min-height: var(--layout-touch-target-ios); }
+.s17-group__head h3 { margin: 0; color: var(--color-text-primary); }
+.s17-status { display: inline-flex; align-items: center; gap: var(--spacing-1); margin-inline-start: auto; }
+.s17-status .os-glyph { width: var(--layout-icon-small); height: var(--layout-icon-small); }
+.s17-status--live { color: var(--color-verdict-pass); }
+.s17-status--slow, .s17-status--cached { color: var(--color-verdict-review); }
+.s17-status--down { color: var(--color-verdict-stop); }
+.s17-cache { white-space: nowrap; }
+
+.s17-rows { margin: 0; padding: 0; list-style: none; }
+.s17-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--spacing-1);
+  min-height: calc(var(--layout-touch-target) + var(--spacing-3));
+  padding-block: var(--spacing-2);
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s17-path { display: block; min-width: 0; word-break: keep-all; overflow-wrap: normal; color: var(--color-text-primary); }
+.s17-meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--spacing-3); row-gap: var(--spacing-1); }
+.s17-time, .s17-code, .s17-lat { white-space: nowrap; }
+.s17-code--review { color: var(--color-verdict-review); }
+.s17-code--stop { color: var(--color-verdict-stop); }
+.s17-code--muted { color: var(--color-text-muted); }
+.s17-note { white-space: nowrap; }
+
+.s17-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--spacing-3); padding: var(--spacing-4); background: var(--color-surface-sunken); border-radius: var(--radius-sm); }
+.s17-state p { margin: 0; }
+.s17-state--error { border-inline-start: var(--stroke-strip-edge) solid var(--color-verdict-stop); }
+.s17-skeleton { display: flex; flex-direction: column; gap: var(--spacing-3); }
+
+.s17-log__head { display: flex; align-items: center; justify-content: space-between; min-height: var(--layout-touch-target-ios); }
+.s17-log__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: var(--layout-touch-target-ios);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.s17-log__toggle .os-glyph { width: var(--layout-icon-small); height: var(--layout-icon-small); }
+.s17-log__copy { display: inline-flex; align-items: center; gap: var(--spacing-2); }
+.s17-more {
+  min-height: var(--layout-touch-target-ios);
+  margin-top: var(--spacing-2);
+  padding: 0 var(--spacing-3);
+  border: var(--stroke-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+/* The kit's sheet is a dialog in the middle on desktop; this one is a drawer on the right edge, its head pinned. */
+.os-sheet:has(.s17) { --s17-drawer: var(--layout-drawer-width, var(--layout-queue-max)); }
+.os-sheet:has(.s17) .os-sheet__panel { display: flex; flex-direction: column; overflow: hidden; }
+.os-sheet:has(.s17) :is(.os-sheet__head, .os-sheet__title) { display: none; }
+.os-sheet:has(.s17) .os-sheet__body:focus { outline: none; }
+.os-sheet:has(.s17) .os-sheet__body { flex: 1; min-height: 0; margin-top: 0; overflow-y: auto; overscroll-behavior: contain; }
+@media (min-width: 900px) {
+  .os-sheet[open]:has(.s17) { inset: 0 0 0 auto; width: var(--s17-drawer); height: 100dvh; margin: 0; }
+  .os-sheet:has(.s17) .os-sheet__panel {
+    box-sizing: border-box;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    border-inline-start: var(--stroke-hairline) solid var(--color-line-subtle);
+    box-shadow: var(--elevation-lift);
+  }
+  .os-sheet[open]:has(.s17) .os-sheet__panel {
+    animation: os-fade-in calc(var(--motion-sheet) - 120ms) var(--motion-ease-out) both, s17-slide-in var(--motion-sheet) var(--motion-ease-out) 40ms both;
+  }
+  .os-sheet.is-closing:has(.s17) .os-sheet__panel {
+    animation: os-fade-out calc(var(--motion-exit) - 40ms) var(--motion-ease-out) 40ms both, s17-slide-out var(--motion-exit) var(--motion-ease-out) both;
+  }
+}
+@keyframes s17-slide-in { from { transform: translateX(var(--spacing-5)); } to { transform: none; } }
+@keyframes s17-slide-out { from { transform: none; } to { transform: translateX(var(--spacing-4)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  a.s16-cell:active { scale: none; }
+  .s17-refresh.is-reading .os-glyph { animation-duration: calc(var(--motion-normal) * 8); }
+  .os-sheet[open]:has(.s17) .os-sheet__panel { animation-name: os-fade-in, os-none; }
+  .os-sheet.is-closing:has(.s17) .os-sheet__panel { animation-name: os-fade-out, os-none; }
+}
