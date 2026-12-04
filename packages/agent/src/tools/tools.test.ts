@@ -1,0 +1,200 @@
+/**
+ * Table tests of the agent tools on the breach fixture: options with exact amounts capped by pool impact,
+ * tranches when the cap binds, and `advised` with no option when there is no CoinGecko reading.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { MarketData, ValuedBalance } from "@opensquadron/contracts";
+import { AgentRunOptionSchema } from "@opensquadron/contracts/agentic";
+import type { Policy } from "@opensquadron/contracts/agentic";
+import { add, calculatePoolImpactBps, compare, multiply, subtract } from "@opensquadron/risk";
+import { USDC_MINT, WRAPPED_SOL_MINT, concentrationSaleUsd, proceedsSaleUsd, runTools } from "./index.ts";
+import type { SwapPlanner, ToolsResult } from "./index.ts";
+import { sqrtCeil } from "./exact.ts";
+import * as F from "./fixtures/treasury.ts";
+
+const BREACH = [F.holding(F.SOL, "1000000000000"), F.holding(F.USDC_REF, "50000000000"), F.holding(F.THIN, "500000000000")];
+const THIN_HEAVY = [F.holding(F.SOL, "400000000000"), F.holding(F.USDC_REF, "100000000000"), F.holding(F.THIN, "700000000000")];
+const SWAP_ONLY = F.policy({
+  monthlySpendUsd: "10000", hedgeBandPct: [{ symbol: "SOL", min: 0, max: 100 }],
+  agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["swap"] },
+});
+
+interface Case {
+  name: string;
+  balances: ValuedBalance[];
+  policy?: Policy;
+  market?: MarketData | undefined;
+  swap?: SwapPlanner | "none";
+  venue?: "none" | "closed";
+  positions?: ReturnType<typeof F.short>[];
+  status: ToolsResult["status"];
+  ids: string[];
+  /** Exact figures per option id. */
+  expect?: Record<string, Record<string, string>>;
+  reason?: RegExp;
+}
+
+const thinId = `swap.singleasset.${F.THIN_MINT.toLowerCase()}`;
+const thinRunwayId = `swap.runway.${F.THIN_MINT.toLowerCase()}`;
+
+const cases: Case[] = [
+  {
+    name: "breach fixture: runway, single asset and hedge band each give options in rule order",
+    balances: BREACH, status: "options",
+    ids: ["swap.runway.sol", thinRunwayId, "swap.singleasset.sol", "hedge.sol.jupiter.open"],
+    expect: {
+      // Deep SOL pool: the cap (202020.20 USD) does not bind; one tranche restores the rule.
+      "swap.runway.sol": { sellAmount: "468.3058", saleUsd: "70245.87", trancheUsd: "70245.87", tranches: "1", poolImpactBps: "35.0001", runway: "6" },
+      // Thin pool: the whole holding (100000 USD) is needed and more; the 100 bps cap allows 2020.20 USD a tranche.
+      [thinRunwayId]: { sellAmount: "100000", saleUsd: "100000", capUsd: "2020.2", trancheUsd: "2000", tranches: "50", poolImpactBps: "99.01", runway: "2.59" },
+      "swap.singleasset.sol": { sellAmount: "200.12", saleUsd: "30018", tranches: "1", "singleAsset:SOL": "40" },
+      "hedge.sol.jupiter.open": { notionalUsd: "30000", collateralUsd: "15000", "hedgeBand:SOL": "20", leverage: "1.1" },
+    },
+  },
+  {
+    name: "thin long-tail pool: the pool-impact cap binds and the sale splits in 11 tranches",
+    balances: THIN_HEAVY, policy: SWAP_ONLY, status: "options", ids: [thinId],
+    expect: {
+      [thinId]: {
+        saleUsd: "20782.52", capUsd: "2020.2", tranches: "11", trancheUsd: "1889.32", sellAmount: "94466",
+        poolImpactBps: "93.582", minBuyAmount: "1862.281174", [`singleAsset:${F.THIN_MINT}`]: "46.04",
+      },
+    },
+  },
+  {
+    name: "a hedge above its band closes the part of the short over the band",
+    balances: BREACH, positions: [F.short("120000")],
+    policy: F.policy({ monthlySpendUsd: "0", maxSingleAssetPct: 60, hedgeBandPct: [{ symbol: "SOL", min: 20, max: 60 }] }),
+    status: "options", ids: ["hedge.sol.jupiter.close"],
+    expect: { "hedge.sol.jupiter.close": { closeFraction: "0.25", closeUsd: "30000", "hedgeBand:SOL": "60" } },
+  },
+  {
+    name: "no CoinGecko adapter: advised, no option",
+    balances: BREACH, market: undefined, status: "advised", ids: [], reason: /No CoinGecko adapter/,
+  },
+  {
+    name: "CoinGecko fails: advised, no option",
+    balances: BREACH, market: F.coingecko({ failPrices: true }), status: "advised", ids: [], reason: /CoinGecko prices: CoinGecko HTTP 429/,
+  },
+  {
+    name: "another provider's prices: advised, no option",
+    balances: BREACH, market: F.coingecko({ id: "keyless" }), status: "advised", ids: [], reason: /not CoinGecko/,
+  },
+  {
+    name: "a stale CoinGecko price for a holding: advised, no option",
+    balances: BREACH, market: F.coingecko({ stale: ["SOL"] }), status: "advised", ids: [], reason: /No fresh CoinGecko price for SOL/,
+  },
+  {
+    name: "CoinGecko has no price for the long-tail token: advised, no option",
+    balances: BREACH, market: F.coingecko({ prices: { SOL: "150", [USDC_MINT]: "1" } }), status: "advised", ids: [], reason: /No fresh CoinGecko price/,
+  },
+  {
+    name: "no pool listed for the asset over its cap: no swap for it",
+    balances: THIN_HEAVY, policy: SWAP_ONLY, market: F.coingecko({ reserves: { [WRAPPED_SOL_MINT]: "40000000" } }),
+    status: "advised", ids: [], reason: /CoinGecko lists no pool|No fresh CoinGecko pool/,
+  },
+  {
+    name: "the policy allows hedges only: no swap option",
+    balances: BREACH, policy: F.policy({ agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["hedge"] } }),
+    status: "options", ids: ["hedge.sol.jupiter.open"],
+  },
+  {
+    name: "the venue is not tradable: the hedge is left out with its reason",
+    balances: BREACH, policy: F.policy({ agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["hedge"] } }), venue: "closed",
+    status: "advised", ids: [], reason: /not tradable \(gate not passed\)/,
+  },
+  {
+    name: "a route that sells another amount than sized is refused",
+    balances: THIN_HEAVY, policy: SWAP_ONLY, swap: F.swapRoute((r) => ({ sellAmount: (BigInt(r.sellAmount) + 1n).toString() })).planner,
+    status: "advised", ids: [], reason: /the swap route sells/,
+  },
+  {
+    name: "a route that accepts less than the floor is refused",
+    balances: THIN_HEAVY, policy: SWAP_ONLY, swap: F.swapRoute(() => ({ minBuyAmount: "1" })).planner,
+    status: "advised", ids: [], reason: /below the floor/,
+  },
+  {
+    name: "every rule passes: advised",
+    balances: [F.holding(F.SOL, "100000000000"), F.holding(F.USDC_REF, "200000000000")],
+    policy: F.policy({ monthlySpendUsd: "10000", hedgeBandPct: [] }), status: "advised", ids: [], reason: /Every rule passes/,
+  },
+];
+
+for (const c of cases) {
+  test(c.name, async () => {
+    const swap = c.swap === "none" ? undefined : c.swap ?? F.swapRoute().planner;
+    const venue = F.perpsVenue({ tradable: c.venue !== "closed" });
+    const result = await runTools({
+      source: F.source(c.balances, c.positions ?? []), multisig: F.MULTISIG,
+      coingecko: "market" in c ? c.market : F.coingecko(),
+      policy: c.policy ?? F.policy(), ...(swap ? { swap } : {}),
+      ...(c.venue === "none" ? {} : { hedge: { venues: [venue], ctx: { rpc: null as never, now: F.NOW } } }),
+      now: F.NOW,
+    });
+    assert.equal(result.status, c.status, result.reasons.join(" | "));
+    assert.deepEqual(result.options.map((o) => o.id), c.ids);
+    assert.equal(result.transactionIndex, "8");
+    if (c.status === "advised") assert.equal(result.options.length, 0);
+    if (c.reason) assert.ok(result.reasons.some((r) => c.reason!.test(r)), `no reason matches ${c.reason}: ${result.reasons.join(" | ")}`);
+    for (const o of result.options) {
+      assert.ok(AgentRunOptionSchema.safeParse(o).success, `option ${o.id} fits the contract`);
+      if (o.id.startsWith("swap.")) {
+        // Every swap stays within the pool-impact cap, and its amounts are exact strings.
+        const cap = String((c.policy ?? F.policy()).maxPoolImpactBps);
+        assert.ok(compare(o.effect.poolImpactBps!, cap) <= 0, `${o.id} impact ${o.effect.poolImpactBps} within ${cap}`);
+        assert.ok(compare(o.effect.trancheUsd!, o.effect.capUsd!) <= 0, `${o.id} tranche within the cap`);
+        const action = o.plan.actions[0];
+        assert.ok(action?.kind === "swap");
+        assert.equal(action.sellAmount, o.effect.sellAmount);
+      }
+    }
+    for (const [id, figures] of Object.entries(c.expect ?? {})) {
+      const o = result.options.find((x) => x.id === id);
+      assert.ok(o, `option ${id}`);
+      for (const [k, v] of Object.entries(figures)) assert.equal(o.effect[k], v, `${id} ${k}`);
+    }
+  });
+}
+
+test("no CoinGecko reading: the inputs still name the vault amounts read from chain, and no price", async () => {
+  const result = await runTools({ source: F.source(BREACH), multisig: F.MULTISIG, coingecko: undefined, policy: F.policy(), swap: F.swapRoute().planner, now: F.NOW });
+  assert.equal(result.status, "advised");
+  assert.deepEqual(result.options, []);
+  assert.deepEqual(result.evaluations, []);
+  assert.ok(result.inputs.length === 3 && result.inputs.every((i) => i.source === "chain"));
+});
+
+test("the tranche impact is the risk package's figure for the exact raw amount sold", async () => {
+  const result = await runTools({ source: F.source(THIN_HEAVY), multisig: F.MULTISIG, coingecko: F.coingecko(), policy: SWAP_ONLY, swap: F.swapRoute().planner, now: F.NOW });
+  const o = result.options[0]!;
+  const usd = multiply(o.effect.sellAmount!, "0.02");
+  const pools = [{ pool: F.THIN_POOL, dex: "raydium", baseMint: F.THIN_MINT, quoteMint: USDC_MINT, reserveUsd: "400000", volume24hUsd: "0", source: "coingecko" as const, observedAt: F.NOW }];
+  assert.equal(calculatePoolImpactBps(usd, pools, F.THIN_MINT), "93.582");
+  // One more cent of the restoring sale would not be needed: the sale is the smallest that restores the cap.
+  const restores = (s: string) => compare(multiply(subtract("140000", s), add("200000", s)), subtract(multiply("120000", add("200000", s)), multiply("0.4", multiply(s, s)))) <= 0;
+  assert.ok(restores(o.effect.saleUsd!));
+  assert.ok(!restores(subtract(o.effect.saleUsd!, "0.01")));
+});
+
+test("sizing formulas: smallest restoring sale, proceeds sale and the square root round up", () => {
+  assert.equal(concentrationSaleUsd("140000", "300000", 40, "200000"), "20782.52");
+  assert.equal(concentrationSaleUsd("100000", "300000", 40, "200000"), "0");
+  assert.equal(proceedsSaleUsd("70000", "20000000"), "70245.87");
+  assert.equal(proceedsSaleUsd("300000", "200000"), null);
+  assert.equal(sqrtCeil("2", 4), "1.4143");
+  assert.equal(sqrtCeil("144", 2), "12");
+});
+
+test("the tools ask CoinGecko for every held asset and the pools of every asset they may sell", async () => {
+  const cg = F.coingecko();
+  await runTools({ source: F.source(BREACH), multisig: F.MULTISIG, coingecko: cg, policy: F.policy(), swap: F.swapRoute().planner, now: F.NOW });
+  assert.deepEqual(cg.calls, ["prices:3", `pools:${WRAPPED_SOL_MINT}`, `pools:${F.THIN_MINT}`]);
+});
+
+test("the verified asset table matches the keyless readers of the market package", async () => {
+  const { keylessAsset } = await import("@opensquadron/market");
+  const { VERIFIED_ASSETS } = await import("./assess.ts");
+  for (const [mint, symbol] of Object.entries(VERIFIED_ASSETS)) assert.equal(keylessAsset(mint)?.symbol, symbol, mint);
+  for (const symbol of ["SOL", "USDC", "BTC", "ETH"]) assert.equal(VERIFIED_ASSETS[keylessAsset(symbol)!.mint], symbol);
+});
