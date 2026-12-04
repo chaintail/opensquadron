@@ -1,0 +1,67 @@
+/**
+ * Node side of the screen specs: a wallet-standard wallet to inject into the page before it loads.
+ * `window.__wallets[name]` is set by a spec to `approve`, `refuse` or `hang` before a connect.
+ */
+
+/** The key the test wallet signs with: bytes 1 to 32. Its base58 form is `YOUR_KEY_58`. */
+export const WALLET_BYTES = Array.from({ length: 32 }, (_, i) => i + 1);
+
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function base58(bytes: readonly number[]): string {
+  const digits: number[] = [];
+  for (const byte of bytes) {
+    let carry = byte;
+    for (let i = 0; i < digits.length; i++) {
+      carry += (digits[i] as number) << 8;
+      digits[i] = carry % 58;
+      carry = Math.floor(carry / 58);
+    }
+    while (carry > 0) {
+      digits.push(carry % 58);
+      carry = Math.floor(carry / 58);
+    }
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    digits.push(0);
+  }
+  return digits.reverse().map((d) => ALPHABET[d]).join("");
+}
+
+export const WALLET_KEY = base58(WALLET_BYTES);
+
+/** A script for `page.addInitScript`: registers one wallet-standard wallet per name. */
+export function walletScript(names: readonly string[]): string {
+  return `(() => {
+    const bytes = new Uint8Array(${JSON.stringify(WALLET_BYTES)});
+    const address = ${JSON.stringify(WALLET_KEY)};
+    const icon = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#434957"/><path d="M8 22 16 8l8 14-8-4Z" fill="#FBFAF6"/></svg>');
+    window.__wallets = {};
+    const make = (name) => {
+      window.__wallets[name] = "approve";
+      let listeners = [];
+      let connected = false;
+      const account = { address, publicKey: bytes, chains: ["solana:mainnet"], features: ["solana:signTransaction"], label: name };
+      return {
+        version: "1.0.0", name, icon, chains: ["solana:mainnet"],
+        get accounts() { return connected ? [account] : []; },
+        features: {
+          "standard:connect": { version: "1.0.0", connect: async () => {
+            const mode = window.__wallets[name];
+            if (mode === "hang") await new Promise(() => {});
+            if (mode === "refuse") throw new Error("User rejected the request.");
+            connected = true;
+            return { accounts: [account] };
+          } },
+          "standard:disconnect": { version: "1.0.0", disconnect: async () => { connected = false; listeners.forEach((f) => f({ accounts: [] })); } },
+          "standard:events": { version: "1.0.0", on: (event, f) => { listeners.push(f); return () => { listeners = listeners.filter((x) => x !== f); }; } },
+          "solana:signTransaction": { version: "1.0.0", supportedTransactionVersions: ["legacy", 0], signTransaction: async () => { throw new Error("not used"); } },
+        },
+      };
+    };
+    const wallets = ${JSON.stringify(names)}.map(make);
+    const register = (api) => { for (const w of wallets) api.register(w); };
+    window.addEventListener("wallet-standard:app-ready", (e) => register(e.detail));
+    window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: register }));
+  })();`;
+}
