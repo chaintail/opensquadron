@@ -1,6 +1,87 @@
 # OpenSquadron for Android
 
-Kotlin and Compose approver app, Seeker first. Built with Gradle in CI.
+Kotlin and Compose approver app, Seeker first. Gradle builds run in CI only.
 
-- `app/`: the Compose app (shell, `ui/kit`, `wallet`, `auth`, `data`, `feature/<screen>`, `panel/<panel>`, `push`). Screens and panels register by folder; a Gradle task generates the registry.
-- `chaincore/`: plain Kotlin JVM build (rpc, accounts, tx, decode, model), included by the app as a composite build. Its vector tests run without the Android toolchain.
+- `app/`: the Compose app (shell, `ui/kit`, `wallet`, `auth`, `data`, `feature/<screen>`, `panel/<panel>`, `push`).
+- `chaincore/`: plain Kotlin JVM build (rpc, accounts, tx, decode, model), included by the app as a composite build when its folder exists. Its vector tests run without the Android toolchain.
+
+## Build
+
+CI runs these from the repository root (`.github/workflows/android-debug.yml`):
+
+```
+gradle -p apps/android -Pandroid.useAndroidX=true :app:assembleDebug :app:assembleRelease
+node apps/android/gradle/ci/check-apk.mjs --debug   apps/android/app/build/outputs/apk/debug/app-debug.apk $FORBID
+node apps/android/gradle/ci/check-apk.mjs --release apps/android/app/build/outputs/apk/release/app-release-unsigned.apk $FORBID
+```
+
+`$FORBID` is the list of names no APK may carry; the workflow sets it. The Gradle version is the one in `gradle/wrapper/gradle-wrapper.properties`. Library versions live in `gradle/libs.versions.toml`.
+
+## What the build reads from the rest of the repository
+
+| Input | Used for |
+|---|---|
+| `docs/decisions/owner.json` | application id (`appId`) and the https link host (`domain`); an answered decision replaces its default |
+| `packages/ui-tokens/out/Tokens.kt` | colours, type roles, space, radii, motion; compiled as a source folder, never copied |
+| `packages/ui-tokens/fonts/*.ttf` | Archivo and Martian Mono, copied at build time into `res/font` under the names `Tokens.kt` gives |
+| `packages/ui-tokens/brand/android/` | launcher icon, as a resource folder |
+| `packages/contracts/schema/core/DetailPanelId.json` | the panel ids and their order on S10 |
+| `packages/contracts/fixtures/` | debug build only: assets served by the fixture server |
+
+## Screens and panels register by folder
+
+- A screen is a folder `app/src/main/kotlin/opensquadron/feature/<name>/` with a `Feature.kt` in package `opensquadron.feature.<name>` that declares one top-level `object` implementing `opensquadron.shell.Feature`.
+- A detail panel is a folder `app/src/main/kotlin/opensquadron/panel/<id>/` with a `Panel.kt` in package `opensquadron.panel.<id>` that declares one top-level `object` implementing `opensquadron.shell.DetailPanel`. `<id>` is a `DetailPanelId`.
+- The task `generate<Variant>ShellRegistry` writes `opensquadron.shell.generated.ShellRegistry` from those folders before every compile. Adding a folder adds the screen to navigation; nothing in `shell/` changes. A folder that breaks the rule stops the build with the folder named.
+- `Feature.placement` puts a screen in the tab bar (`Tab`), in the app bar menu (`Menu`) or nowhere (`Pushed`, opened by another screen or a link). `Feature.links` lists link paths such as `/s/{multisig}/p/{index}`; each opens as `opensquadron://s/...` and `https://<host>/s/...`.
+
+## Debug build
+
+- `opensquadron.fixture.FixtureServer` starts with the debug app and answers on `http://127.0.0.1:8790` from the contract fixtures: `/v1/health`, `/v1/squadrons/<multisig>/positions`, `/v1/squadrons/<multisig>/health`, and the raw files under `/fixtures/`. Every other path answers 404 with an `ApiError` body.
+- The release build carries no fixture code, no fixture assets and no fixture address. `gradle/ci/check-apk.mjs --release` checks that on every CI run.
+
+## Shell design intent
+
+What a person sees: the squadron on top, four tabs at the bottom, the screen between. Tabs switch with no motion. A pushed screen gets a back bar and no tab bar. Day palette only, because `tokens.json` has one palette.
+
+| Element | Property | Target | Tolerance | Token |
+|---|---|---|---|---|
+| App bar | height below the status bar | 56 dp | 0 | `OsLayout.appBar` |
+| App bar | leading padding | 16 dp | 0 | `OsLayout.gutterPhone` |
+| App bar | trailing padding (glyph edge at 16 dp) | 4 dp | 0 | `OsSpace.step1` |
+| Mark | size | 24 dp | 0 | `OsLayout.icon` |
+| Mark to title | gap | 12 dp | 0 | `OsSpace.step3` |
+| Menu and back buttons | hit area | 48 × 48 dp | 0 | `OsLayout.touchTarget` |
+| Menu and back glyphs | size, stroke | 24 dp, 1.6 dp | 0 | `OsLayout.icon`, `OsStroke.icon` |
+| Tab bar | height above the gesture inset | 64 dp | 0 | `OsLayout.tabBar` |
+| Tab | width | window width ÷ tab count | 1 dp | |
+| Tab glyph | size | 24 dp | 0 | `OsLayout.icon` |
+| Glyph to label | gap | 4 dp | 0 | `OsSpace.step1` |
+| Current tab mark | size, position | 24 × 3 dp, top edge, centred | 0 | `OsLayout.icon`, `OsStroke.indicator` |
+| Badge | height | type line height, 18 dp | 1 dp | `OsType.badge` |
+| Badge | centre offset from glyph centre | +12 dp across, −12 dp up | 2 dp | `OsLayout.icon` ÷ 2 |
+| Bars | top and bottom rules | 1 dp | 0 | `OsStroke.hairline`, `OsColor.Line.subtle` |
+| App bar rule | shows after content scrolls | 4 dp | 1 dp | `OsSpace.step1` |
+| Empty build | mark centre | 40% of safe height | 1% | |
+
+| Text | Role | Lines |
+|---|---|---|
+| Squadron title in the app bar (from a `SquadronHeader` feature) | `OsType.squadName` | 1 |
+| Wordmark, when no feature supplies the header | `OsType.wordmarkLight` + `OsType.wordmark` | 1 |
+| Back bar title | `OsType.heading` | 1 |
+| Tab label, uppercase | `OsType.tabLabel` | 1 |
+| Badge count, "99+" above 99 | `OsType.badge` | 1 |
+| Menu item | `OsType.label` | 1 |
+
+| Change | Motion | Duration | Easing |
+|---|---|---|---|
+| Tab switch | none | none | none |
+| Press on tab or bar button | fill step `OsColor.Surface.secondary`, at once | none | none |
+| Push | fade, then a 12 dp slide 40 ms later | fade 250 ms, slide 320 ms | `OsMotion.Easing.standard` |
+| Back | fade and 12 dp slide | fade 120 ms, slide 250 ms | `OsMotion.Easing.standard` |
+| Reduce motion on | slides become fades of the same length | | |
+| First render, theme | none | none | none |
+
+States to render: 0 tabs (mark only), 1 tab (no tab bar), 4 tabs with badge 3 and 120, pushed screen with back bar, menu open; at 360 × 800 dp and 412 × 915 dp; font scale 1.3. Render names: `shell-a360-day-<state>.png`, `shell-a412-day-<state>.png`.
+
+Words the shell adds: the wordmark "OPEN" + "SQUADRON" (`OsType.wordmarkLight`, `OsType.wordmark`), "More" (menu button), "Back".
