@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "command": [
+    "git",
+    "diff",
+    "--cached",
+    "--check",
+    "--",
+    "packages/squads/src/close"
+  ],
+  "exit": 0,
+  "tests": 0,
+  "pass": 0,
+  "fail": 0,
+  "durationMs": 10,
+  "log": "/home/claude/code/opensquadron-wt/SQ-07/packages/squads/src/close/proof/diff-check.log",
+  "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "rawLogSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

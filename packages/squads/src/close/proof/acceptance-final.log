@@ -1,0 +1,333 @@
+TAP version 13
+# (node:1575921) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: executed proposal closes and all rent lands in the collector
+ok 1 - executed proposal closes and all rent lands in the collector
+  ---
+  duration_ms: 232.588737
+  type: 'test'
+  ...
+# Subtest: vault and config closure status matrix agrees with the deployed Squads program
+    # Subtest: vault absent current
+    ok 1 - vault absent current
+      ---
+      duration_ms: 89.76273
+      type: 'test'
+      ...
+    # Subtest: vault Draft current
+    ok 2 - vault Draft current
+      ---
+      duration_ms: 58.704288
+      type: 'test'
+      ...
+    # Subtest: vault Active current
+    ok 3 - vault Active current
+      ---
+      duration_ms: 37.69121
+      type: 'test'
+      ...
+    # Subtest: vault Approved current
+    ok 4 - vault Approved current
+      ---
+      duration_ms: 44.425195
+      type: 'test'
+      ...
+    # Subtest: vault Rejected current
+    ok 5 - vault Rejected current
+      ---
+      duration_ms: 55.801674
+      type: 'test'
+      ...
+    # Subtest: vault Cancelled current
+    ok 6 - vault Cancelled current
+      ---
+      duration_ms: 90.690516
+      type: 'test'
+      ...
+    # Subtest: vault Executed current
+    ok 7 - vault Executed current
+      ---
+      duration_ms: 59.822981
+      type: 'test'
+      ...
+    # Subtest: vault absent stale
+    ok 8 - vault absent stale
+      ---
+      duration_ms: 61.755161
+      type: 'test'
+      ...
+    # Subtest: vault Draft stale
+    ok 9 - vault Draft stale
+      ---
+      duration_ms: 73.155078
+      type: 'test'
+      ...
+    # Subtest: vault Active stale
+    ok 10 - vault Active stale
+      ---
+      duration_ms: 66.36662
+      type: 'test'
+      ...
+    # Subtest: vault Approved stale
+    ok 11 - vault Approved stale
+      ---
+      duration_ms: 44.077163
+      type: 'test'
+      ...
+    # Subtest: vault Rejected stale
+    ok 12 - vault Rejected stale
+      ---
+      duration_ms: 69.832349
+      type: 'test'
+      ...
+    # Subtest: vault Cancelled stale
+    ok 13 - vault Cancelled stale
+      ---
+      duration_ms: 75.83227
+      type: 'test'
+      ...
+    # Subtest: vault Executed stale
+    ok 14 - vault Executed stale
+      ---
+      duration_ms: 64.375905
+      type: 'test'
+      ...
+    # Subtest: config absent current
+    ok 15 - config absent current
+      ---
+      duration_ms: 50.143235
+      type: 'test'
+      ...
+    # Subtest: config Draft current
+    ok 16 - config Draft current
+      ---
+      duration_ms: 44.867443
+      type: 'test'
+      ...
+    # Subtest: config Active current
+    ok 17 - config Active current
+      ---
+      duration_ms: 52.273245
+      type: 'test'
+      ...
+    # Subtest: config Approved current
+    ok 18 - config Approved current
+      ---
+      duration_ms: 37.001896
+      type: 'test'
+      ...
+    # Subtest: config Rejected current
+    ok 19 - config Rejected current
+      ---
+      duration_ms: 51.691728
+      type: 'test'
+      ...
+    # Subtest: config Cancelled current
+    ok 20 - config Cancelled current
+      ---
+      duration_ms: 85.078681
+      type: 'test'
+      ...
+    # Subtest: config Executed current
+    ok 21 - config Executed current
+      ---
+      duration_ms: 45.182103
+      type: 'test'
+      ...
+    # Subtest: config absent stale
+    ok 22 - config absent stale
+      ---
+      duration_ms: 73.787893
+      type: 'test'
+      ...
+    # Subtest: config Draft stale
+    ok 23 - config Draft stale
+      ---
+      duration_ms: 69.573977
+      type: 'test'
+      ...
+    # Subtest: config Active stale
+    ok 24 - config Active stale
+      ---
+      duration_ms: 56.812579
+      type: 'test'
+      ...
+    # Subtest: config Approved stale
+    ok 25 - config Approved stale
+      ---
+      duration_ms: 53.469278
+      type: 'test'
+      ...
+    # Subtest: config Rejected stale
+    ok 26 - config Rejected stale
+      ---
+      duration_ms: 50.771034
+      type: 'test'
+      ...
+    # Subtest: config Cancelled stale
+    ok 27 - config Cancelled stale
+      ---
+      duration_ms: 63.579084
+      type: 'test'
+      ...
+    # Subtest: config Executed stale
+    ok 28 - config Executed stale
+      ---
+      duration_ms: 61.955214
+      type: 'test'
+      ...
+    1..28
+ok 2 - vault and config closure status matrix agrees with the deployed Squads program
+  ---
+  duration_ms: 1697.434346
+  type: 'test'
+  ...
+# Subtest: rent reclamation disabled fails before building or simulating
+ok 3 - rent reclamation disabled fails before building or simulating
+  ---
+  duration_ms: 80.740159
+  type: 'test'
+  ...
+# Subtest: a stale approved vault can still execute after close is refused
+ok 4 - a stale approved vault can still execute after close is refused
+  ---
+  duration_ms: 98.506116
+  type: 'test'
+  ...
+# Subtest: simulation failure returns no prepared transaction
+ok 5 - simulation failure returns no prepared transaction
+  ---
+  duration_ms: 64.063239
+  type: 'test'
+  ...
+# Subtest: endpoint mismatch, duplicate hosts, missing receipts and account substitution stop closure
+    # Subtest: mismatch
+    ok 1 - mismatch
+      ---
+      duration_ms: 43.074049
+      type: 'test'
+      ...
+    # Subtest: same endpoint
+    ok 2 - same endpoint
+      ---
+      duration_ms: 42.570183
+      type: 'test'
+      ...
+    # Subtest: same host
+    ok 3 - same host
+      ---
+      duration_ms: 36.179443
+      type: 'test'
+      ...
+    # Subtest: missing hash
+    ok 4 - missing hash
+      ---
+      duration_ms: 54.951709
+      type: 'test'
+      ...
+    # Subtest: wrong hash
+    ok 5 - wrong hash
+      ---
+      duration_ms: 35.915872
+      type: 'test'
+      ...
+    # Subtest: reordered
+    ok 6 - reordered
+      ---
+      duration_ms: 28.090237
+      type: 'test'
+      ...
+    # Subtest: missing account
+    ok 7 - missing account
+      ---
+      duration_ms: 25.184569
+      type: 'test'
+      ...
+    1..7
+ok 6 - endpoint mismatch, duplicate hosts, missing receipts and account substitution stop closure
+  ---
+  duration_ms: 267.642225
+  type: 'test'
+  ...
+# Subtest: malformed envelopes and identities are rejected before simulation
+    # Subtest: owner
+    ok 1 - owner
+      ---
+      duration_ms: 35.20103
+      type: 'test'
+      ...
+    # Subtest: executable
+    ok 2 - executable
+      ---
+      duration_ms: 47.989549
+      type: 'test'
+      ...
+    # Subtest: discriminator
+    ok 3 - discriminator
+      ---
+      duration_ms: 67.732777
+      type: 'test'
+      ...
+    # Subtest: transaction index
+    ok 4 - transaction index
+      ---
+      duration_ms: 65.259283
+      type: 'test'
+      ...
+    # Subtest: transaction multisig
+    ok 5 - transaction multisig
+      ---
+      duration_ms: 75.511199
+      type: 'test'
+      ...
+    # Subtest: proposal index
+    ok 6 - proposal index
+      ---
+      duration_ms: 91.808078
+      type: 'test'
+      ...
+    # Subtest: proposal multisig
+    ok 7 - proposal multisig
+      ---
+      duration_ms: 37.876868
+      type: 'test'
+      ...
+    # Subtest: proposal bump
+    ok 8 - proposal bump
+      ---
+      duration_ms: 37.161885
+      type: 'test'
+      ...
+    # Subtest: executing
+    ok 9 - executing
+      ---
+      duration_ms: 32.126538
+      type: 'test'
+      ...
+    1..9
+ok 7 - malformed envelopes and identities are rejected before simulation
+  ---
+  duration_ms: 493.102863
+  type: 'test'
+  ...
+# Subtest: invalid index and address inputs cannot produce a signing request
+ok 8 - invalid index and address inputs cannot produce a signing request
+  ---
+  duration_ms: 40.037717
+  type: 'test'
+  ...
+# Subtest: the close method has the frozen contract signature
+ok 9 - the close method has the frozen contract signature
+  ---
+  duration_ms: 0.312357
+  type: 'test'
+  ...
+1..9
+# tests 53
+# suites 0
+# pass 53
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3914.329649

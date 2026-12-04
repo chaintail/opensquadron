@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "scripts/guards/all",
+    "--task",
+    "SQ-07"
+  ],
+  "exit": 0,
+  "tests": 0,
+  "pass": 0,
+  "fail": 0,
+  "durationMs": 1425,
+  "log": "/home/claude/code/opensquadron-wt/SQ-07/packages/squads/src/close/proof/guards.log",
+  "logSha256": "011979558feb25ff5abc6dc59e75ede610939942b5508a372584b8aed6b99945",
+  "rawLogSha256": "011979558feb25ff5abc6dc59e75ede610939942b5508a372584b8aed6b99945"
+}

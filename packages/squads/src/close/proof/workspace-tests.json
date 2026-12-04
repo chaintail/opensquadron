@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/squads",
+    "test"
+  ],
+  "exit": 0,
+  "tests": 229,
+  "pass": 229,
+  "fail": 0,
+  "durationMs": 9199,
+  "log": "/home/claude/code/opensquadron-wt/SQ-07/packages/squads/src/close/proof/workspace-tests.log",
+  "logSha256": "a56c33e1ef6e24103514619dbadca33d3fe3af034190961b6f1d50928621cc8c"
+}
