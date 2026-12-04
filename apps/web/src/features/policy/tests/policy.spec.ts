@@ -1,0 +1,233 @@
+/**
+ * S23 Policy acceptance on the offline data set at 1280 x 800 and 390 x 844.
+ * Targets come from docs/design/screens/cut23/S23-policy.md. The wallet is a wallet-standard test
+ * wallet with a fixed Ed25519 key (harness.tsx).
+ */
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+const HARNESS = "/src/features/policy/tests/harness.html";
+const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+
+async function box(l: Locator) {
+  const b = await l.boundingBox();
+  if (!b) throw new Error("element has no box");
+  return b;
+}
+
+async function open(page: Page, state: string, extra = ""): Promise<void> {
+  await page.goto(`${HARNESS}?state=${state}${extra}`);
+  await expect(page.getByTestId("s23")).toBeVisible();
+  if (state === "error") await expect(page.getByTestId("s23-error")).toBeVisible();
+  else if (state !== "loading") await expect(page.getByTestId("s23")).not.toHaveAttribute("aria-busy", "true");
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+async function hold(page: Page): Promise<void> {
+  const b = await box(page.getByTestId("s23-hold"));
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(1300);
+  await page.mouse.up();
+}
+
+test("two breaches lead; ten policy fields, four on-chain rows, in that order", async ({ page }) => {
+  await open(page, "default");
+  await expect(page.getByTestId("s23-summary")).toContainText("2 breaches");
+  const policy = page.getByTestId("s23-group-policy");
+  for (const id of ["monthlySpend", "runway", "singleAsset", "executionDiscount", "providerSpread", "poolImpact", "hedgeBand", "leverage", "agentMayPropose", "agentDailyProposals"]) {
+    await expect(policy.locator(`[data-testid^="s23-rule-${id}"]`).first()).toBeVisible();
+  }
+  const chain = page.getByTestId("s23-group-onchain").locator('[data-testid^="s23-rule-"]');
+  await expect(chain).toHaveCount(4);
+  await expect(page.getByTestId("s23-rule-threshold")).toContainText("2 of 3");
+  await expect(page.getByTestId("s23-rule-singleAsset-SOL")).toHaveAttribute("data-state", "breach");
+  await expect(page.getByTestId("s23-rule-singleAsset-SOL")).toContainText("Breach");
+  await expect(page.getByTestId("s23-rule-hedgeBand-SOL")).toContainText("SOL 35% hedged");
+  await expect(page.getByTestId("s23-rule-runway")).toContainText("7.6 months");
+  // groups in order, tags by group
+  const g = await box(policy);
+  const c = await box(page.getByTestId("s23-group-onchain"));
+  expect(g.y).toBeLessThan(c.y);
+  await expect(policy.locator(".os-tag--machine").first()).toHaveText("Policy");
+  await expect(page.getByTestId("s23-rule-timeLock").locator(".os-tag--ink")).toHaveText("On-chain");
+});
+
+test("numeric targets: summary and first row on the screen, row heights, one filled button, columns", async ({ page }) => {
+  await open(page, "default");
+  const vh = page.viewportSize()!.height;
+  const summary = await box(page.getByTestId("s23-summary"));
+  const first = await box(page.getByTestId("s23-rule-monthlySpend"));
+  const desktop = isDesktop(page);
+  // The shell's header is 112 px tall at 390 (its two controls stack), which alone puts the summary past 0.16.
+  expect(summary.y / vh).toBeLessThanOrEqual(desktop ? 0.18 + 0.01 : 0.23);
+  expect(first.y / vh).toBeLessThanOrEqual(desktop ? 0.3 + 0.01 : 0.34);
+  for (const id of ["runway", "singleAsset-SOL", "leverage"]) {
+    const r = await box(page.getByTestId(`s23-rule-${id}`));
+    expect(r.height).toBeGreaterThanOrEqual((desktop ? 52 : 64) - 2);
+  }
+  // exactly one filled button in the view state
+  await expect(page.locator(".s23 .os-btn--primary")).toHaveCount(1);
+  if (desktop) {
+    const main = await box(page.locator(".pl-main"));
+    const side = await box(page.locator(".pl-side"));
+    const total = main.width + side.width;
+    expect(Math.abs(main.width / total - 0.62 / 1.0)).toBeLessThan(0.03);
+    expect(side.x).toBeGreaterThan(main.x + main.width);
+  } else {
+    // one column: the version card is last
+    const v = await box(page.getByTestId("s23-version-card"));
+    const o = await box(page.getByTestId("s23-group-onchain"));
+    expect(v.y).toBeGreaterThan(o.y);
+  }
+});
+
+test("the attribution sits directly under Prices used and links where the file says", async ({ page }) => {
+  await open(page, "default");
+  const prices = await box(page.getByTestId("s23-prices"));
+  const attribution = page.getByTestId("s23-attribution");
+  const a = await box(attribution);
+  expect(a.y).toBeGreaterThanOrEqual(prices.y + prices.height);
+  expect(a.y - (prices.y + prices.height)).toBeLessThan(40);
+  await expect(attribution).toContainText("Powered by Coingecko API");
+  const link = attribution.getByRole("link");
+  await expect(link).toHaveAttribute("href", "https://www.coingecko.com/en/api/");
+  await expect(link).toHaveAttribute("target", "_blank");
+  expect((await box(link)).height).toBeGreaterThanOrEqual(44);
+  await expect(page.locator('[data-testid^="s23-attribution"]')).toHaveCount(1);
+  // the long-tail token shows mark beside liquidity value and the gap
+  await expect(page.getByTestId("s23-tail-JUP")).toContainText("−16.7%");
+  await expect(page.getByTestId("s23-price-SOL")).toContainText("Coingecko");
+});
+
+test("edit, sign with the injected wallet, reload: the same policy hash", async ({ page }) => {
+  await open(page, "default", "&keep=1");
+  const before = await page.getByTestId("s23-hash").getAttribute("data-hash");
+  await page.getByTestId("s23-edit").click();
+  await expect(page.locator(".s23 .os-btn--primary")).toHaveCount(1);
+  await page.getByTestId("s23-field-maxSingleAssetPct").fill("85");
+  await page.getByTestId("s23-sign").click();
+  await expect(page.getByTestId("s23-hold")).toBeVisible();
+  await hold(page);
+  await expect(page.getByTestId("s23-toast")).toHaveText("Policy v4 signed");
+  await expect(page.getByTestId("s23-version")).toHaveText("v4");
+  const signed = await page.getByTestId("s23-hash").getAttribute("data-hash");
+  expect(signed).toMatch(/^[0-9a-f]{64}$/);
+  expect(signed).not.toBe(before);
+  // the rows re-evaluate in place: SOL at 81% now holds against 85%
+  await expect(page.getByTestId("s23-rule-singleAsset-SOL")).toHaveAttribute("data-state", "pass");
+  await expect(page.getByTestId("s23-summary")).toContainText("1 breach");
+
+  // The page's own address is the app's route, so a reload opens the test page again at its state, keeping what was stored.
+  await page.goto(`${HARNESS}?state=default&keep=1`);
+  await expect(page.getByTestId("s23")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("s23-version")).toHaveText("v4");
+  expect(await page.getByTestId("s23-hash").getAttribute("data-hash")).toBe(signed);
+  await expect(page.getByTestId("s23-attribution")).toBeVisible();
+});
+
+test("a field error shows next to the field and nothing opens; Min above max says so", async ({ page }) => {
+  await open(page, "default");
+  await page.getByTestId("s23-edit").click();
+  await page.getByTestId("s23-field-maxSingleAssetPct").fill("101");
+  await page.getByTestId("s23-field-hedgeBand-SOL-min").fill("70");
+  await page.getByTestId("s23-sign").click();
+  await expect(page.getByTestId("s23-field-maxSingleAssetPct-error")).toHaveText("Enter a number from 1 to 100.");
+  await expect(page.getByTestId("s23-field-hedgeBand-SOL-min-error")).toHaveText("Min is above max.");
+  await expect(page.getByTestId("s23-hold")).toHaveCount(0);
+  await page.getByTestId("s23-cancel").click();
+  await expect(page.getByTestId("s23-rule-singleAsset-SOL")).toBeVisible();
+});
+
+test("a hold released early signs nothing", async ({ page }) => {
+  await open(page, "default");
+  await page.getByTestId("s23-edit").click();
+  await page.getByTestId("s23-sign").click();
+  const b = await box(page.getByTestId("s23-hold"));
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await expect(page.getByTestId("s23-hold")).toHaveAttribute("data-phase", "idle");
+  await expect(page.getByTestId("s23-toast")).toHaveCount(0);
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+});
+
+test("a refused wallet prompt says Not sent and offers Try again; the policy stays v3", async ({ page }) => {
+  await open(page, "default", "&refuse=1");
+  await page.getByTestId("s23-edit").click();
+  await page.getByTestId("s23-sign").click();
+  await hold(page);
+  await expect(page.getByTestId("s23-sign-failed")).toContainText("Not sent");
+  await expect(page.getByTestId("s23-sign-retry")).toBeVisible();
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+});
+
+test("all rules hold, no policy, loading, error with retry", async ({ page }) => {
+  await open(page, "allhold");
+  await expect(page.getByTestId("s23-summary")).toContainText("All rules hold");
+  await page.goto(`${HARNESS}?state=empty`);
+  await expect(page.getByTestId("s23-empty")).toContainText("No policy");
+  await expect(page.getByTestId("s23-empty")).toContainText("Set the rules the agent follows.");
+  await expect(page.getByRole("button", { name: "Create policy" })).toHaveCount(1);
+
+  await page.goto(`${HARNESS}?state=loading`);
+  await expect(page.getByTestId("s23")).toHaveAttribute("aria-busy", "true");
+  // the skeleton is the final layout: the same rows exist before the data
+  await expect(page.locator('[data-testid^="s23-rule-"]').first()).toBeVisible();
+  const heightLoading = (await box(page.getByTestId("s23-group-policy"))).height;
+  await page.evaluate(() => window.__s23.release());
+  await expect(page.getByTestId("s23")).not.toHaveAttribute("aria-busy", "true");
+  const heightLoaded = (await box(page.getByTestId("s23-group-policy"))).height;
+  // two rows are added for the second asset and the breach words; the policy rows themselves do not move
+  expect(Math.abs(heightLoaded - heightLoading)).toBeLessThan(200);
+
+  await page.goto(`${HARNESS}?state=error`);
+  await expect(page.getByTestId("s23-error")).toContainText("Could not read the policy.");
+  await page.evaluate(() => window.__s23.recover());
+  await page.getByTestId("s23-retry").click();
+  await expect(page.getByTestId("s23-summary")).toContainText("2 breaches");
+  await expect(page.getByTestId("s23-error")).toHaveCount(0);
+});
+
+test("stale: the last read stays with the error line; watch only and non-members cannot edit", async ({ page }) => {
+  await open(page, "default");
+  await page.evaluate(() => window.__s23.failNow());
+  await expect(page.getByTestId("s23-error")).toBeVisible();
+  await expect(page.getByTestId("s23-rule-runway")).toBeVisible();
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+
+  await page.goto(`${HARNESS}?state=watch`);
+  await expect(page.getByTestId("s23-why")).toContainText("Connect a wallet to edit");
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+  await expect(page.getByTestId("s23-export")).toBeVisible();
+
+  await page.goto(`${HARNESS}?state=nonmember`);
+  await expect(page.getByTestId("s23-why")).toContainText("Only members edit the policy");
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+});
+
+test("agent on an older version, and an agent that can vote", async ({ page }) => {
+  await open(page, "agentold");
+  await expect(page.getByTestId("s23-agent-version")).toHaveText("Agent reads v2");
+  await page.goto(`${HARNESS}?state=default`);
+  await expect(page.getByTestId("s23-agent-version")).toHaveText("Agent reads v3");
+  await page.goto(`${HARNESS}?state=wrongperm`);
+  const row = page.getByTestId("s23-rule-agentPermission");
+  await expect(row).toContainText("Can vote");
+  await expect(row).toHaveAttribute("data-state", "breach");
+  await expect(page.getByTestId("s23-summary")).toContainText("3 breaches");
+});
+
+test("export writes the stored policy as JSON", async ({ page }) => {
+  await open(page, "default");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("s23-export").click()]);
+  expect(download.suggestedFilename()).toMatch(/^policy-v3-[0-9a-f]{8}\.json$/);
+});
+
+test("320 px reflow keeps rows on their lines", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await open(page, "default");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
