@@ -36,7 +36,7 @@ export interface ChainTransaction {
   recentBlockhash: string;
   instructions: { programId: Address; dataB64: string }[];
 }
-/** Signature history for one address. Implemented by the production RPC client or by a fixture. */
+/** Signature history for one address. Implemented by the production RPC client or by a test double. */
 export interface HealthHistory {
   signaturesFor(address: Address, limit: number): Promise<{ signature: string; failed: boolean }[]>;
   transaction(signature: string): Promise<ChainTransaction | null>;
@@ -92,7 +92,7 @@ export function parseNonceAccount(info: AccountInfo): NonceAccountRef | null {
 
 /**
  * Nonce accounts a member can use: System accounts of 80 bytes whose authority (at offset 8) is the member.
- * The positive case needs a live endpoint; fixtures cover the decoding.
+ * The positive case needs a live endpoint; recorded inputs cover the decoding.
  */
 export async function findMemberNonceAccounts(rpc: Rpc, members: Address[], options: ReadOptions = {}): Promise<NonceAccountRef[]> {
   const found = new Map<Address, NonceAccountRef>();

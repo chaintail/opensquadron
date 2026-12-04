@@ -1,6 +1,6 @@
 /**
  * Every named schema of the core contracts. Generated JSON Schema files, the OpenAPI components and the
- * fixture manifest all read this one list, so a type has the same name in TypeScript, JSON Schema,
+ * example-data manifest all read this one list, so a type has the same name in TypeScript, JSON Schema,
  * OpenAPI, Kotlin and Swift.
  */
 import type { z } from "zod";

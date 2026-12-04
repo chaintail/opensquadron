@@ -1,6 +1,6 @@
 /**
- * Picks the engine the way main.tsx picks the data provider: development builds run on the fixture
- * chain, release builds on the live venue. The fixture module loads behind `import.meta.env.DEV`, so
+ * Picks the engine the way main.tsx picks the data provider: development builds run on the local
+ * chain, release builds on the live venue. The local module loads behind `import.meta.env.DEV`, so
  * a release bundle never contains it. Both load on demand, with the signing modules they need.
  */
 import { useEffect, useState } from "react";
@@ -21,7 +21,7 @@ export function useHedgeEngine(snapshot: SquadronSnapshot | undefined): HedgeEng
     if (!snapshot) return;
     let live = true;
     if (import.meta.env.DEV) {
-      void import("./fixture.ts").then((m) => {
+      void import("./dev.ts").then((m) => {
         if (live) setEngine(m.createFixtureEngine(snapshot));
       });
     } else {

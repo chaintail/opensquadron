@@ -2,7 +2,7 @@
  * Where the Proof page reads its files.
  *
  * Release builds read `proof/cut1/*.json` from the repository, the files `npm run verify` checks
- * against the chain. Development builds read the local set under `./fixture` instead, so a screen
+ * against the chain. Development builds read a local set of files instead, so a screen
  * can be built and looked at before the chain has anything to record. That branch sits behind
  * `import.meta.env.DEV`, so a release bundle contains none of it.
  *
@@ -16,8 +16,8 @@ const repoFiles = import.meta.glob("../../../../../proof/cut1/*.json", { import:
 
 export async function loadProof(): Promise<ProofFile[]> {
   if (import.meta.env.DEV) {
-    const local = import.meta.glob("./fixture/*.json", { import: "default" }) as Loaders;
-    return loadFrom(local);
+    const { localFiles } = await import("./devFiles.ts");
+    return loadFrom(localFiles);
   }
   return loadFrom(repoFiles);
 }

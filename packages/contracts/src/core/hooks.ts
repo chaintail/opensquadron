@@ -1,7 +1,7 @@
 /**
  * The data-hook names the web and Android data layers implement (PLAN section 4.2 closing paragraph,
  * section 4.6 "Web data"). Each hook has named parameters and one result type. Web wraps each in a
- * React hook of the same name with a fixture provider and a live provider; Android exposes the same
+ * React hook of the same name with a local data provider and a live provider; Android exposes the same
  * names as repository methods (without the `use` prefix). `DATA_HOOKS` carries the result schema
  * name of each hook so generated models can type it.
  */

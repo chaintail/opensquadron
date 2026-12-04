@@ -18,7 +18,7 @@ export interface SignStack {
 export async function loadSignStack(pair: readonly [string, string] | null): Promise<SignStack> {
   await import("./runtime.ts");
   if (import.meta.env.DEV) {
-    const { createLocalStack } = await import("./fixture/stack.ts");
+    const { createLocalStack } = await import("./devStack.ts");
     return createLocalStack();
   }
   if (!pair) throw new Error("Add a second endpoint in Settings to sign.");
