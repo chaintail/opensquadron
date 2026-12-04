@@ -1,0 +1,17 @@
+{
+  "gate": "G-M1",
+  "status": "PASS",
+  "readAt": "2026-12-04T20:55:10.877Z",
+  "host": "https://pro-api.coinmarketcap.com",
+  "plan": {
+    "creditLimitMonthly": 15000,
+    "rateLimitMinute": 50
+  },
+  "endpoints": [
+    { "path": "/v1/dex/security/detail", "status": 200, "served": true, "method": "GET", "creditsPerCall": 1 },
+    { "path": "/v1/dex/holders/list", "status": 200, "served": true, "method": "POST", "creditsPerCall": 1 },
+    { "path": "/v1/dex/holders/count", "status": 200, "served": true, "method": "GET", "creditsPerCall": 1 },
+    { "path": "/v1/dex/token-liquidity/query", "status": 400, "served": false, "method": "GET", "creditsPerCall": 0 },
+    { "path": "/v4/dex/pairs/ohlcv/latest", "status": 500, "served": false, "method": "GET", "creditsPerCall": 0 }
+  ]
+}

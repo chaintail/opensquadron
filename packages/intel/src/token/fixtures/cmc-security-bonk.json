@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "platformName": "Solana",
+      "platformId": 16,
+      "tokenContractAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      "securityLevel": "safe",
+      "categoryLevel": "safe",
+      "extra": {
+        "buyTax": "0",
+        "sellTax": "0",
+        "source": "BINANCE"
+      },
+      "securityItems": [
+        {
+          "code": "Non-Transferable Not Found",
+          "riskCode": "non_transferable",
+          "riskyLevel": "g",
+          "isHit": false,
+          "order": 2,
+          "groupId": "CONTRACT_RISK"
+        },
+        {
+          "code": "Freezable Authority Accounts Not Found",
+          "riskyLevel": "g",
+          "isHit": false,
+          "order": 3,
+          "groupId": "CONTRACT_RISK"
+        },
+        {
+          "code": "Minting Risk Not Found",
+          "riskCode": "mintable",
+          "riskyLevel": "g",
+          "isHit": false,
+          "order": 5,
+          "groupId": "CONTRACT_RISK"
+        }
+      ],
+      "solanaDisplay": {
+        "mintableStatus": "No",
+        "freezableStatus": "Unknown",
+        "rugPullStatus": "Unknown",
+        "fakeTokenStatus": "Unknown"
+      },
+      "tags": []
+    }
+  ],
+  "status": {
+    "timestamp": "2026-12-04T23:04:15.022Z",
+    "error_code": "0",
+    "error_message": "",
+    "elapsed": 178,
+    "credit_count": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "data": {
+    "holders": [
+      { "walletAddress": "7VHUFJHWu2CuExkJcJrzhQPJ2oygupTWkL2A2For4BmE", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "35.5000", "balance": "35500000", "publicName": "" },
+      { "walletAddress": "H8BgJgae6qhMtf7BM2JtddywSQt11WdxHHxkGLNX5hss", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "21.2500", "balance": "21250000", "publicName": "" },
+      { "walletAddress": "4Dg89gRmz8rUrTRiBP6XzfWJWtEuAxEYAWXn64AE3xvi", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "10.0000", "balance": "10000000", "publicName": "" }
+    ]
+  },
+  "status": {
+    "timestamp": "2026-12-04T23:04:17.281Z",
+    "error_code": "0",
+    "error_message": "",
+    "elapsed": 210,
+    "credit_count": 1
+  }
+}

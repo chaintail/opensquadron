@@ -1,0 +1,23 @@
+{
+  "data": {
+    "holders": [
+      { "walletAddress": "7VHUFJHWu2CuExkJcJrzhQPJ2oygupTWkL2A2For4BmE", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "12.5000", "balance": "12500000000000", "publicName": "" },
+      { "walletAddress": "H8BgJgae6qhMtf7BM2JtddywSQt11WdxHHxkGLNX5hss", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "8.2500", "balance": "8250000000000", "publicName": "" },
+      { "walletAddress": "4Dg89gRmz8rUrTRiBP6XzfWJWtEuAxEYAWXn64AE3xvi", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "6.1000", "balance": "6100000000000", "publicName": "" },
+      { "walletAddress": "3emsAVdmGKERbHjmGfQ6oZ1e35dkf5iYcS6U4CPKFVaa", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "4.0000", "balance": "4000000000000", "publicName": "" },
+      { "walletAddress": "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "3.0000", "balance": "3000000000000", "publicName": "" },
+      { "walletAddress": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "2.0000", "balance": "2000000000000", "publicName": "" },
+      { "walletAddress": "2ojv9BAiHUrvsm9gxDe7fJSzbNZSJcxZvf8dqmWGHG8S", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "1.5000", "balance": "1500000000000", "publicName": "" },
+      { "walletAddress": "ASTyfSima4LLAdDgoFGkgqoKowG1LZFDr9fAQrg7iaJZ", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "1.2500", "balance": "1250000000000", "publicName": "" },
+      { "walletAddress": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "1.1219", "balance": "1121900000000", "publicName": "" },
+      { "walletAddress": "CuieVDEDtLo7FypA9SbLM9saXFdb1dsshEkyErMqkRQq", "tokenAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "platformId": 16, "percent": "1.0000", "balance": "1000000000000", "publicName": "" }
+    ]
+  },
+  "status": {
+    "timestamp": "2026-12-04T23:04:17.281Z",
+    "error_code": "0",
+    "error_message": "",
+    "elapsed": 320,
+    "credit_count": 1
+  }
+}
