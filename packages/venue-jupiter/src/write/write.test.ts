@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import anchor from '@coral-xyz/anchor';
+const { BN } = anchor;
+import { PublicKey, TransactionInstruction } from '@solana/web3.js';
+import type { Ix, VaultTxRef } from '@opensquadron/contracts';
+import { InnerPlanSchema, SettlementSchema } from '@opensquadron/contracts';
+import { approve, createVaultTransaction, execute, fundVaultUsdc, makeSvm, propose, requireSuccess, runVaultTx, setupMultisig, tokenAmount } from '@opensquadron/testkit';
+import { buildClose, buildOpen, buildOuterPrelude, decode, explainError, settlement } from './index.ts';
+import { CUSTODIES, POOL, PROGRAM, USDC, USDC_CUSTODY, counter, positionAddress, requestAddress } from './wire.ts';
+import { accountCoder, chainAccount, context, environment, instructionCoder, NOW, SLOT, position, positionBytes, quote } from './test-support.ts';
+
+const asInstruction = (ix: Ix) => new TransactionInstruction({ programId: new PublicKey(ix.programId), data: Buffer.from(ix.dataB64, 'base64'),
+  keys: ix.keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })) });
+
+test('open bytes and account flags equal the independent pinned Anchor IDL; decode round trips', async () => {
+  const c = context(), e = environment();
+  for (const symbol of ['SOL', 'BTC', 'ETH'] as const) {
+    const q = quote(); q.request.symbol = symbol;
+    const plan = await buildOpen(c, q, e), ix = plan.instructions[0]!;
+    const expected = instructionCoder.encode('createIncreasePositionMarketRequest', { params: {
+      sizeUsdDelta: new BN('11000000'), collateralTokenDelta: new BN('10000000'), side: { Short: {} },
+      priceSlippage: new BN('126100000'), jupiterMinimumOut: null, counter: new BN(e.transactionIndex),
+    } });
+    assert.equal(ix.dataB64, expected.toString('base64'));
+    assert.deepEqual(decode(ix), plan.actions[0]);
+    assert.equal(plan.actions[0]!.kind, 'perp.open');
+    assert.equal(ix.keys.length, 16);
+    assert.deepEqual(ix.keys.map(k => [k.isSigner, k.isWritable]), [[true,true],[false,true],[false,false],[false,false],[false,true],[false,true],[false,true], ...Array.from({length:9}, () => [false,false])]);
+    assert.equal(InnerPlanSchema.safeParse(plan).success, true);
+    assert.equal(plan.ephemeralSigners, 0); assert.deepEqual(plan.lookupTables, []);
+    q.limitPrice = '120'; q.request.notionalUsd = '100';
+    assert.equal(decode(ix)?.kind, 'perp.open');
+    assert.equal(plan.priceBand?.limitPrice, '126.1');
+  }
+});
+
+test('full and partial closes match Anchor bytes and expose only values frozen in the instruction', async () => {
+  const e = environment(), p = position(e), c = context([chainAccount(p.account, await positionBytes(e, '11000000'))]);
+  for (const [fraction, size, entire] of [['1', '0', true], ['0.25', '2750000', false]] as const) {
+    const plan = await buildClose(c, p, fraction, 300, e), ix = plan.instructions[0]!;
+    const expected = instructionCoder.encode('createDecreasePositionMarketRequest', { params: { collateralUsdDelta: new BN(0),
+      sizeUsdDelta: new BN(size), priceSlippage: new BN('133900000'), jupiterMinimumOut: null, entirePosition: entire, counter: new BN(e.transactionIndex) } });
+    assert.equal(ix.dataB64, expected.toString('base64')); assert.deepEqual(decode(ix), plan.actions[0]);
+    assert.equal(ix.keys[4]!.isWritable, false);
+    assert.equal('sizeUsd' in plan.actions[0]!, !entire);
+    assert.equal(InnerPlanSchema.safeParse(plan).success, true);
+  }
+  assert.deepEqual(await buildOuterPrelude(c, { multisig: e.multisig, transactionIndex: '1', actions: [] }), { instructions: [], lookupTables: [], computeUnitLimit: 300000 });
+});
+
+test('native long collateral conversion stays exact and closes use the opposite price bound', async () => {
+  const e = environment(), c = context(), q = quote({ expectedPrice: '100', limitPrice: '103' });
+  q.request.side = 'long';
+  const plan = await buildOpen(c, q, e), ix = plan.instructions[0]!;
+  assert.equal(ix.keys[8]!.pubkey, CUSTODIES.SOL);
+  const decoded = decode(ix)!;
+  assert.ok('collateral' in decoded); assert.equal(decoded.collateral?.amount, '0.1');
+  const expected = instructionCoder.encode('createIncreasePositionMarketRequest', { params: { sizeUsdDelta: new BN('11000000'),
+    collateralTokenDelta: new BN('100000000'), side: { Long: {} }, priceSlippage: new BN('103000000'), jupiterMinimumOut: null, counter: new BN('1') } });
+  assert.equal(ix.dataB64, expected.toString('base64'));
+  const p = position(e); p.side = 'long'; p.account = positionAddress(e.vault, CUSTODIES.SOL, CUSTODIES.SOL, 'long');
+  const b = await positionBytes(e, '11000000'); new PublicKey(CUSTODIES.SOL).toBuffer().copy(b, 104); b[152] = 1;
+  c.store.set(p.account, chainAccount(p.account, b));
+  const close = await buildClose(c, p, '1', 300, e);
+  assert.equal(close.priceBand?.limitPrice, '126.1'); assert.equal(close.instructions[0]!.keys[9]!.pubkey, ix.keys[9]!.pubkey);
+});
+
+test('decoder fails closed on malformed data, alternate accounts, hidden fields, and invalid flags', async () => {
+  const e = environment(), c = context(), ix = (await buildOpen(c, quote(), e)).instructions[0]!;
+  const bad: unknown[] = [null, {}, { ...ix, programId: POOL }, { ...ix, dataB64: '!' }, { ...ix, dataB64: ix.dataB64 + 'AA==' }];
+  const bytes = Buffer.from(ix.dataB64, 'base64');
+  for (let length = 0; length < bytes.length; length++) bad.push({ ...ix, dataB64: bytes.subarray(0, length).toString('base64') });
+  for (let i = 0; i < ix.keys.length; i++) {
+    bad.push({ ...ix, keys: ix.keys.map((k, n) => n === i ? { ...k, pubkey: PublicKey.unique().toBase58() } : k) });
+    bad.push({ ...ix, keys: ix.keys.map((k, n) => n === i ? { ...k, isSigner: !k.isSigner } : k) });
+    bad.push({ ...ix, keys: ix.keys.map((k, n) => n === i ? { ...k, isWritable: !k.isWritable } : k) });
+  }
+  const option = Buffer.from(bytes); option[33] = 2; bad.push({ ...ix, dataB64: option.toString('base64') });
+  for (const value of bad) assert.equal(decode(value as Ix), null);
+});
+
+test('builders reject lossy precision, invalid bounds, and endpoint mismatches without a fallback read', async () => {
+  const c = context(), e = environment(), p = position(e);
+  c.store.set(p.account, chainAccount(p.account, await positionBytes(e, '11000000')));
+  for (const fraction of ['0', '-1', '1.01', 'NaN', '0.00000000001']) await assert.rejects(buildClose(c, p, fraction, 300, e));
+  for (const maxSlippage of [-1, 10001, 0.5]) await assert.rejects(buildClose(c, p, '1', maxSlippage, e));
+  for (const value of ['0.0000001', '18446744073709.551616', '1e3', '-1', 'NaN']) {
+    const q = quote(); q.request.notionalUsd = value; await assert.rejects(buildOpen(c, q, e));
+  }
+  await assert.rejects(buildOpen(c, quote({ limitPrice: '126' }), e), /band/);
+  const q = quote(); q.request.notionalUsd = '9007199254.740993';
+  const exact = await buildOpen(c, q, e); const a = exact.actions[0]!;
+  assert.ok('sizeUsd' in a); assert.equal(a.sizeUsd, q.request.notionalUsd);
+  c.rpc.readVerified = async () => ({ accounts: [], read: { accounts: [], endpoints: ['a','b'], match: false } });
+  c.rpc.getAccount = async () => { throw new Error('Forbidden fallback'); };
+  await assert.rejects(buildClose(c, p, '1', 300, e), /Endpoint mismatch/);
+  const long = quote({ expectedPrice: '100', limitPrice: '103' }); long.request.side = 'long';
+  await assert.rejects(buildOpen(c, long, e), /Endpoint mismatch/);
+});
+
+test('production open runs through Squads; unfilled close returns real 6015 and preserves escrow', async () => {
+  const svm = makeSvm(), squad = setupMultisig(svm);
+  const ata = fundVaultUsdc(svm, squad, 11000000n);
+  const e = environment(squad.vaultPda.toBase58()), c = context();
+  const plan = await buildOpen(c, quote(), e), ix = plan.instructions[0]!;
+  const result = await runVaultTx(svm, squad, plan.instructions.map(asInstruction), { cuLimit: 300000 });
+  assert.equal(Object.values(result.steps).filter(s => s.ok).length, 4);
+  assert.equal(result.steps.execute.maxDepth, 4);
+  const pos = ix.keys[4]!.pubkey, req = ix.keys[5]!.pubkey;
+  const live = svm.getAccount(new PublicKey(pos))!;
+  assert.equal(new PublicKey(live.data.subarray(8,40)).toBase58(), e.vault);
+  assert.equal(live.data.readBigUInt64LE(161), 0n);
+  assert.ok(svm.getAccount(new PublicKey(req))?.owner.equals(new PublicKey(PROGRAM)));
+  assert.equal(tokenAmount(svm, ata), 1000000n);
+  assert.equal(tokenAmount(svm, new PublicKey(ix.keys[6]!.pubkey)), 10000000n);
+  c.store.set(pos, chainAccount(pos, live.data));
+  const p = position(e), close = await buildClose(c, p, '1', 300, { ...e, transactionIndex: '2' });
+  createVaultTransaction(svm, squad, close.instructions.map(asInstruction));
+  requireSuccess(propose(svm, squad)); requireSuccess(approve(svm, squad));
+  const rejected = await execute(svm, squad, { cuLimit: 300000 });
+  assert.equal(rejected.ok, false);
+  const error = rejected.logs.find(line => /Error Number: 6015/.test(line)); assert.ok(error);
+  assert.equal(explainError(6015), 'notFilledYet');
+  assert.equal(explainError(6033), 'venueRefusesFill'); assert.equal(explainError(0), null);
+  assert.equal(svm.getAccount(new PublicKey(close.instructions[0]!.keys[5]!.pubkey)), null);
+  assert.equal(tokenAmount(svm, ata), 1000000n);
+  // Production settlement parser consumes the unmodified request bytes written by the pinned program.
+  const requestAccount = svm.getAccount(new PublicKey(req))!;
+  c.store.set(req, chainAccount(req, requestAccount.data));
+  const t = { multisig: e.multisig, transactionIndex: '1', actions: plan.actions };
+  assert.equal((await settlement(c, t, 'squads-execute')).state, 'pending');
+});
+
+async function tracking(increase: boolean, initial = '0', entire = true) {
+  const e = environment(), p = position(e), c = context([chainAccount(p.account, await positionBytes(e, initial))]);
+  const plan = increase ? await buildOpen(c, quote(), e) : await buildClose(c, p, entire ? '1' : '0.5', 300, e);
+  const request = requestAddress(p.account, counter(e.transactionIndex), increase);
+  const bytes = await accountCoder.encode('PositionRequest', { owner: new PublicKey(e.vault), pool: new PublicKey(POOL), custody: new PublicKey(CUSTODIES.SOL), position: new PublicKey(p.account),
+    mint: new PublicKey(USDC), openTime: new BN(NOW / 1000), updateTime: new BN(NOW / 1000), sizeUsdDelta: new BN(increase ? '11000000' : entire ? '0' : '5500000'),
+    collateralDelta: new BN(increase ? '10000000' : '0'), requestChange: increase ? { Increase: {} } : { Decrease: {} }, requestType: { Market: {} }, side: { Short: {} },
+    priceSlippage: new BN('130000000'), jupiterMinimumOut: null, preSwapAmount: null, triggerPrice: null, triggerAboveThreshold: null,
+    entirePosition: increase ? null : entire, executed: false, counter: new BN('1'), bump: 0, referral: null });
+  c.store.set(request, chainAccount(request, bytes));
+  const ref: VaultTxRef = { multisig: e.multisig, transactionIndex: '1', actions: plan.actions };
+  const result = await settlement(c, ref, 'execute'); assert.equal(result.state, 'pending'); assert.equal(SettlementSchema.safeParse(result).success, true);
+  assert.ok(result.state === 'pending'); assert.equal(result.expiresAt, NOW + 45000);
+  return { e, p, c, request, ref };
+}
+
+test('settlement tracks waiting, expiry, filled open, full/partial closes and refunded requests', async () => {
+  for (const [increase, initial, final, entire] of [[true,'0','11000000',true],[false,'11000000','0',true],[false,'11000000','5500000',false]] as const) {
+    const {e,p,c,request,ref} = await tracking(increase, initial, entire);
+    c.now = NOW + 45000; assert.equal((await settlement(c, ref, 'execute')).state, 'refundPending');
+    c.store.delete(request); c.store.set(p.account, chainAccount(p.account, await positionBytes(e, final, NOW / 1000 + 1)));
+    const settled = await settlement(c, ref, 'execute'); assert.deepEqual(settled, {state:'filled'});
+    assert.equal(SettlementSchema.safeParse(settled).success, true);
+    assert.deepEqual(await settlement(c, ref, 'execute'), settled);
+  }
+  const {c,request,ref} = await tracking(true);
+  c.store.delete(request); assert.equal((await settlement(c, ref, 'execute')).state, 'refunded');
+});
+
+test('settlement never treats absence, malformed accounts, stale reads, or failed execution as a fill', async () => {
+  const e = environment(), c = context(), plan = await buildOpen(c, quote(), e);
+  const ref = {multisig:e.multisig, transactionIndex:'1', actions:plan.actions};
+  assert.deepEqual(await settlement(c, ref, 'late'), {state:'failed',code:'SETTLEMENT_UNOBSERVED',retryable:false});
+  const observed = await tracking(true);
+  observed.c.store.delete(observed.request);
+  observed.c.store.set(observed.p.account, chainAccount(observed.p.account, await positionBytes(observed.e, '999', NOW / 1000 + 1)));
+  assert.equal((await settlement(observed.c, observed.ref, 'execute')).state, 'failed');
+  const stale = await tracking(true); stale.c.store.get(stale.request)!.slot = SLOT - 1;
+  assert.deepEqual(await settlement(stale.c, stale.ref, 'execute'), {state:'failed',code:'STALE_SETTLEMENT_READ',retryable:true});
+  const regressed = await tracking(true);
+  for (const address of [regressed.request, regressed.p.account, POOL]) regressed.c.store.get(address)!.slot = SLOT + 5;
+  assert.equal((await settlement(regressed.c, regressed.ref, 'execute')).state, 'pending');
+  regressed.c.store.get(regressed.request)!.slot = SLOT + 4;
+  assert.deepEqual(await settlement(regressed.c, regressed.ref, 'execute'), {state:'failed',code:'STALE_SETTLEMENT_READ',retryable:true});
+  c.rpc.getSignatureStatuses = async () => [{ signature:'bad', slot:SLOT, confirmationStatus:'confirmed', err:'{"InstructionError":[0,{"Custom":6015}]}' }];
+  assert.equal((await settlement(c, ref, 'bad')).state, 'failed');
+  const malformed = await tracking(true); malformed.c.store.get(malformed.request)!.owner = USDC;
+  assert.deepEqual(await settlement(malformed.c, malformed.ref, 'execute'), {state:'failed',code:'INVALID_SETTLEMENT_ACCOUNT',retryable:false});
+});

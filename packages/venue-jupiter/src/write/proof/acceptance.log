@@ -1,0 +1,25 @@
+
+> @opensquadron/venue-jupiter@0.1.0 test
+> node --test
+
+(node:1760308) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/write/test-support.ts (543.803274ms)
+(node:1760309) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ open bytes and account flags equal the independent pinned Anchor IDL; decode round trips (57.933064ms)
+✔ full and partial closes match Anchor bytes and expose only values frozen in the instruction (20.697106ms)
+✔ native long collateral conversion stays exact and closes use the opposite price bound (10.617797ms)
+✔ decoder fails closed on malformed data, alternate accounts, hidden fields, and invalid flags (106.921469ms)
+✔ builders reject lossy precision, invalid bounds, and endpoint mismatches without a fallback read (13.212501ms)
+✔ production open runs through Squads; unfilled close returns real 6015 and preserves escrow (203.422909ms)
+✔ settlement tracks waiting, expiry, filled open, full/partial closes and refunded requests (30.659841ms)
+✔ settlement never treats absence, malformed accounts, stale reads, or failed execution as a fill (39.422497ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1054.777307

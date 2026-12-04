@@ -1,0 +1,58 @@
+{
+  "task": "VEN-02",
+  "baseCommit": "45194e2879f1f7e926d3122c648f897c986404ff",
+  "node": "v24.13.1",
+  "results": [
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/venue-jupiter",
+        "test"
+      ],
+      "exit": 0,
+      "counts": {
+        "tests": 9,
+        "pass": 9,
+        "fail": 0,
+        "skipped": 0
+      },
+      "durationSec": 1.317,
+      "log": "packages/venue-jupiter/src/write/proof/acceptance.log",
+      "logSha256": "409b031cd347739d0174a3b6f42c34a93b49415735c00acfc3eae36b8e9f982a"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "counts": {},
+      "durationSec": 5.924,
+      "log": "packages/venue-jupiter/src/write/proof/typecheck.log",
+      "logSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    }
+  ],
+  "inputs": {
+    "package-lock.json": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747",
+    "packages/contracts/src/core/decode.ts": "11d1459ddfdddb8503da230a23e14dc0dd103f5fffea1a3ff89e303ac61df00b",
+    "packages/contracts/src/core/rpc.ts": "8a1d164f468e7f24e6867ed9fa7d9782c4a93ccbf8d21c478061083aa4bcd849",
+    "packages/contracts/src/core/venues.ts": "4adda68580e2c90a56f53c8e8181176311edc010598749cc59a2d45f06969169",
+    "packages/testkit/fixtures/manifest.json": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf",
+    "packages/testkit/package.json": "6804f66280e22fac6e231550e3761d1b3684b35734603025d35152e55cca1fdc",
+    "packages/venue-jupiter/package.json": "c3fa7e7d406e171b0b74709f99acec1d2880f90b3ce1fdd796e7d0a891fce807",
+    "packages/venue-jupiter/src/write/accounts.ts": "7feaa93fe28f18bbc2e4e1c2ea2dbce63d46c529e36d830fa4879c3fd45d8ddc",
+    "packages/venue-jupiter/src/write/builders.ts": "d567f8fef827eb36a0bd43c8d92573d1f88458b66601eb42929ad39c9393c357",
+    "packages/venue-jupiter/src/write/decode.ts": "22c3b4025b1ebed3dff7726b6b16bb750f3c5edfe2092bd9084b7956500f50b9",
+    "packages/venue-jupiter/src/write/index.ts": "4195d93be3a8a6eabc127ea7efd0d6990f6ac9c0e9f0f0c26fd9786aedeaba1f",
+    "packages/venue-jupiter/src/write/settlement.ts": "afc0f31f794c8b4279102697c76e489d29a9f8f07cf4dad6c48b0e87205c1b4d",
+    "packages/venue-jupiter/src/write/test-support.ts": "7a6456d548af2a3bca358446f29838c10288ad84a4cf98b8746fdaf2207e66b5",
+    "packages/venue-jupiter/src/write/wire.ts": "97d1077bcdfc7c1131e5e7a14d57f29fcfdb2b41c58375b21a134bbe8a905117",
+    "packages/venue-jupiter/src/write/write.test.ts": "dc74c36472c46952439d5ab26bd07dc3b36d8b55d332b8a5cb40092204438909"
+  },
+  "limitations": [
+    "No real network transaction or live keeper proof.",
+    "Request cleanup requires a prior in-process observation; concurrent attribution needs keeper transaction evidence."
+  ]
+}
