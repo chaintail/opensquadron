@@ -231,7 +231,9 @@ test.describe("creating", () => {
     await page.getByTestId(`wc-remove-${TREASURER}`).click();
     await deviceReady(page);
     await page.getByTestId("wc-create").click();
-    await expect(page.getByTestId("wc-sign")).toContainText("Remove a member");
+    await expect(page.getByTestId("wc-sign")).toContainText("3 changes");
+    await expect(page.getByTestId("wc-sign-action-0")).toContainText("Treasurer has all permissions");
+    await expect(page.getByTestId("wc-sign-action-2")).toBeVisible();
     await expect(page.getByTestId("wc-hold")).toHaveAccessibleName("Hold to create");
     // A tap is not a signature: nothing is sent until the hold completes.
     await page.getByTestId("wc-hold").click().catch(() => undefined);
@@ -280,13 +282,20 @@ test.describe("creating", () => {
 });
 
 test.describe("stops and states", () => {
-  test("watching only, no wallet, and a squadron with a config authority offer no create", async ({ page }) => {
+  test("no wallet: nothing to create", async ({ page }) => {
     await open(page, { wallet: null });
     await expect(page.getByTestId("wc-stop")).toHaveText("Connect a wallet to create a proposal.");
     await expect(page.getByTestId("wc-create")).toHaveCount(0);
+  });
+
+  test("watching only offers no create", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("opensquadron.watch.v1", "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf"));
-    await page.reload();
+    await open(page, { wallet: null });
     await expect(page.getByTestId("wc-stop")).toContainText("Watching only.");
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+  });
+
+  test("a squadron with a config authority offers no create", async ({ page }) => {
     await open(page, { case: "authority" });
     await expect(page.getByTestId("wc-stop")).toHaveText("A config authority is set. Changes here need none.");
   });

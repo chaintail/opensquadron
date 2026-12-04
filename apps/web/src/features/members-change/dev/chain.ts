@@ -1,6 +1,6 @@
 /**
  * Development chain: the in-memory bank of the send screen, seeded from the squadron the fixture
- * hooks serve (the connected key joins as a member that can do everything), plus real SpendingLimit
+ * hooks serve, plus real SpendingLimit
  * accounts for the limits that squadron holds. Both "endpoints" read this one state. The fixture
  * squadron's address is not a derivation of its create key, so the bank derives its own multisig
  * and the screen signs against that one. Release builds never import this module (see ../device.ts).
@@ -48,10 +48,8 @@ export function createDevChain(a: { snapshot: SquadronSnapshot; key: Address }):
   const known = chains.get(id);
   if (known) return known.device;
 
-  const members: BankMember[] = a.snapshot.members
-    .filter((m) => m.key !== a.key)
-    .map((m) => ({ key: m.key, mask: (m.initiate ? 1 : 0) | (m.vote ? 2 : 0) | (m.execute ? 4 : 0) }));
-  members.push({ key: a.key, mask: 7 });
+  // The squadron as the hooks serve it, permissions as stored; a key that is not a member stays outside.
+  const members: BankMember[] = a.snapshot.members.map((m) => ({ key: m.key, mask: (m.initiate ? 1 : 0) | (m.vote ? 2 : 0) | (m.execute ? 4 : 0) }));
   const bank = createBank({
     createKey: a.snapshot.createKey,
     threshold: Math.min(a.snapshot.threshold, members.filter((m) => m.mask & 2).length),
