@@ -1,0 +1,17 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "main",
+    "--task",
+    "SQ-03"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "472417736d5772ff9281cfc9963dce8bc97b2bc6af9709f13d505e576bf68b4a",
+  "duration_seconds": 0.733,
+  "log": "packages/squads/src/config/proof/guards.log",
+  "recorded_at": "2026-12-04T15:42:25.393080+00:00"
+}

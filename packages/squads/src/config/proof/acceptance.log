@@ -1,0 +1,65 @@
+(node:3577952) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ all seven config actions execute and change the chain snapshot
+  ✔ add member with Initiate only (199.921227ms)
+  ✔ remove member (113.710226ms)
+  ✔ threshold (101.530625ms)
+  ✔ time lock (91.118798ms)
+  ✔ rent collector (112.526512ms)
+  ✔ clear rent collector (75.581474ms)
+  ✔ add and remove oneTime spending limit, exact u64 (115.798572ms)
+  ✔ add and remove day spending limit, exact u64 (155.79751ms)
+  ✔ add and remove week spending limit, exact u64 (152.642492ms)
+  ✔ add and remove month spending limit, exact u64 (127.725619ms)
+✔ all seven config actions execute and change the chain snapshot (1345.15822ms)
+✔ member removal bundles every naming limit, preserves unrelated limits and avoids duplicate removals (185.388136ms)
+✔ a new allowance in the removal proposal is also removed atomically (105.763531ms)
+✔ execution rechecks limits added after proposal creation and refuses an orphan (106.581716ms)
+✔ permission changes remove then re-add the member and clean its allowances (132.614599ms)
+✔ normal votes and zero-lock approve-and-execute work for config proposals (166.232132ms)
+▶ time lock, stale config, member permissions and final invariants gate execution
+  ✔ time lock (99.046844ms)
+  ✔ approved config becomes stale (98.564041ms)
+  ✔ invariant failure rolls back (71.681485ms)
+  ✔ Initiate only member creates but cannot approve or execute (124.421009ms)
+✔ time lock, stale config, member permissions and final invariants gate execution (395.263787ms)
+✔ two voters must reach the current threshold before config execution (100.53933ms)
+✔ index collision rebuilds the config transaction and proposal PDAs (80.954346ms)
+▶ mismatched endpoints, missing receipts and refused discovery stop before signing
+  ✔ mismatch (58.953558ms)
+  ✔ same endpoints (66.846851ms)
+  ✔ missing receipt (75.305615ms)
+  ✔ wrong account (60.890667ms)
+  ✔ stale account (60.244781ms)
+  ✔ discovery failure (75.198066ms)
+  ✔ duplicate discovery (48.496451ms)
+✔ mismatched endpoints, missing receipts and refused discovery stop before signing (447.873547ms)
+✔ spending limit discovery mismatches stop even if individual account reads agree (76.628355ms)
+▶ member removal requires the same two pinned discovery endpoints as account verification
+  ✔ missing readers (47.410569ms)
+  ✔ same reader (57.999532ms)
+  ✔ different pair (44.934199ms)
+✔ member removal requires the same two pinned discovery endpoints as account verification (151.326492ms)
+▶ both enumeration and re-read must carry valid spending limit data from this multisig
+  ✔ enumeration bytes (66.689314ms)
+  ✔ reread mismatch (77.752227ms)
+  ✔ reread missing (65.285066ms)
+  ✔ reread wrong owner (65.553174ms)
+  ✔ reread foreign multisig (51.937023ms)
+✔ both enumeration and re-read must carry valid spending limit data from this multisig (328.658552ms)
+✔ execution also requires agreeing discovery endpoints (84.378794ms)
+▶ controlled multisigs and exhausted u64 indexes refuse config creation
+  ✔ controlled (50.044774ms)
+  ✔ exhausted (62.709203ms)
+✔ controlled multisigs and exhausted u64 indexes refuse config creation (113.694393ms)
+✔ malformed identities and config outer preludes are refused (59.462332ms)
+✔ oversized cleanup refuses the packet instead of splitting the atomic config proposal (71.807601ms)
+✔ config builders retain the vault execute path (66.988299ms)
+ℹ tests 49
+ℹ suites 0
+ℹ pass 49
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4628.813724

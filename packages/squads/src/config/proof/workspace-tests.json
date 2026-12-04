@@ -1,0 +1,18 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/squads",
+    "test"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 162,
+    "pass": 162,
+    "fail": 0
+  },
+  "sha256": "076b2c637cdc24c3b6b6e1e88dd5b6b2c016d6d0d419862ce9e5b4fd3a360ebd",
+  "duration_seconds": 4.826,
+  "log": "packages/squads/src/config/proof/workspace-tests.log",
+  "recorded_at": "2026-12-04T15:41:40.536327+00:00"
+}

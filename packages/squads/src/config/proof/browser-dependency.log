@@ -1,0 +1,80 @@
+(node:3524641) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▶ all seven config actions execute and change the chain snapshot
+  ✔ add member with Initiate only (242.267093ms)
+  ✔ remove member (108.964851ms)
+  ✔ threshold (132.996524ms)
+  ✔ time lock (72.695967ms)
+  ✔ rent collector (107.341572ms)
+  ✔ clear rent collector (81.130753ms)
+  ✔ add and remove oneTime spending limit, exact u64 (126.494723ms)
+  ✔ add and remove day spending limit, exact u64 (107.16739ms)
+  ✔ add and remove week spending limit, exact u64 (122.446993ms)
+  ✔ add and remove month spending limit, exact u64 (87.580474ms)
+✔ all seven config actions execute and change the chain snapshot (1281.069745ms)
+✔ member removal bundles every naming limit, preserves unrelated limits and avoids duplicate removals (137.156538ms)
+✔ a new allowance in the removal proposal is also removed atomically (76.136127ms)
+✔ execution rechecks limits added after proposal creation and refuses an orphan (79.395418ms)
+✔ permission changes remove then re-add the member and clean its allowances (87.299937ms)
+✔ normal votes and zero-lock approve-and-execute work for config proposals (109.129808ms)
+▶ time lock, stale config, member permissions and final invariants gate execution
+  ✔ time lock (113.473058ms)
+  ✔ approved config becomes stale (138.474965ms)
+  ✔ invariant failure rolls back (87.615237ms)
+  ✔ Initiate only member creates but cannot approve or execute (91.004049ms)
+✔ time lock, stale config, member permissions and final invariants gate execution (432.206313ms)
+✔ two voters must reach the current threshold before config execution (122.501109ms)
+✔ index collision rebuilds the config transaction and proposal PDAs (81.852246ms)
+▶ mismatched endpoints, missing receipts and refused discovery stop before signing
+  ✔ mismatch (49.720148ms)
+  ✔ same endpoints (67.159118ms)
+  ✔ missing receipt (72.445125ms)
+  ✔ wrong account (54.392339ms)
+  ✔ stale account (61.922606ms)
+  ✔ discovery failure (76.347889ms)
+  ✔ duplicate discovery (46.949ms)
+✔ mismatched endpoints, missing receipts and refused discovery stop before signing (430.928842ms)
+✔ spending limit discovery mismatches stop even if individual account reads agree (73.302762ms)
+▶ member removal requires the same two pinned discovery endpoints as account verification
+  ✔ missing readers (47.100986ms)
+  ✔ same reader (52.42826ms)
+  ✔ different pair (48.141268ms)
+✔ member removal requires the same two pinned discovery endpoints as account verification (148.610929ms)
+▶ both enumeration and re-read must carry valid spending limit data from this multisig
+  ✔ enumeration bytes (78.121522ms)
+  ✔ reread mismatch (74.884846ms)
+  ✔ reread missing (66.547865ms)
+  ✔ reread wrong owner (116.20767ms)
+  ✔ reread foreign multisig (87.614827ms)
+✔ both enumeration and re-read must carry valid spending limit data from this multisig (424.852973ms)
+✔ execution also requires agreeing discovery endpoints (105.674543ms)
+▶ controlled multisigs and exhausted u64 indexes refuse config creation
+  ✔ controlled (46.523727ms)
+  ✔ exhausted (69.831471ms)
+✔ controlled multisigs and exhausted u64 indexes refuse config creation (117.156759ms)
+✔ malformed identities and config outer preludes are refused (59.557981ms)
+✔ oversized cleanup refuses the packet instead of splitting the atomic config proposal (68.737887ms)
+✖ config creation and execution work without a host-global Buffer (60.921797ms)
+✔ config builders retain the vault execute path (86.348805ms)
+ℹ tests 50
+ℹ suites 0
+ℹ pass 49
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5053.590384
+
+✖ failing tests:
+
+test at packages/squads/src/config/config.test.ts:341:1
+✖ config creation and execution work without a host-global Buffer (60.921797ms)
+  TypeError: Cannot read properties of undefined (reading 'from')
+      at Object.write (/home/claude/code/opensquadron-wt/SQ-03/node_modules/@metaplex-foundation/beet/dist/cjs/src/beets/numbers.js:62:42)
+      at toU64Bytes (file:///home/claude/code/opensquadron-wt/SQ-03/node_modules/@sqds/multisig/lib/index.mjs:5406:9)
+      at getTransactionPda (file:///home/claude/code/opensquadron-wt/SQ-03/node_modules/@sqds/multisig/lib/index.mjs:5621:60)
+      at Object.configTransactionCreate (file:///home/claude/code/opensquadron-wt/SQ-03/node_modules/@sqds/multisig/lib/index.mjs:5988:28)
+      at ConfigBuilders.createConfigProposal (file:///home/claude/code/opensquadron-wt/SQ-03/packages/squads/src/config/builders.ts:42:49)
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/SQ-03/packages/squads/src/config/config.test.ts:357:15)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7)
