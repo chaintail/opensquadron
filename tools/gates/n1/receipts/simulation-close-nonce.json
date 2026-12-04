@@ -1,0 +1,58 @@
+{
+  "context": {
+    "apiVersion": "4.4.2",
+    "slot": 477512098
+  },
+  "value": {
+    "accounts": [
+      {
+        "data": [
+          "",
+          "base64"
+        ],
+        "executable": false,
+        "lamports": "334493060",
+        "owner": "11111111111111111111111111111111",
+        "rentEpoch": 18446744073709552000,
+        "space": 0
+      }
+    ],
+    "err": null,
+    "fee": 6500,
+    "innerInstructions": null,
+    "loadedAccountsDataSize": 6532,
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logs": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program 11111111111111111111111111111111 invoke [1]",
+      "Program 11111111111111111111111111111111 success"
+    ],
+    "postBalances": [
+      334493060,
+      0,
+      1,
+      1,
+      42706560,
+      1009200
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      333442920,
+      1056640,
+      1,
+      1,
+      42706560,
+      1009200
+    ],
+    "preTokenBalances": [],
+    "replacementBlockhash": null,
+    "returnData": null,
+    "unitsConsumed": 450
+  }
+}
