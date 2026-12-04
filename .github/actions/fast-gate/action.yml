@@ -1,0 +1,68 @@
+name: Plan fast gate
+description: Compute affected workspaces, runner configuration, and auto-merge eligibility for the fast gate.
+
+inputs:
+  runner:
+    description: Runner label or JSON array of runner labels (from vars.CI_RUNNER).
+    required: false
+    default: ""
+  auto_merge_paused:
+    description: Set to 'true' to pause automatic merge-queue enqueueing.
+    required: false
+    default: ""
+  run_all:
+    description: Set to 'true' to force checking all workspaces (workflow_dispatch).
+    required: false
+    default: ""
+
+outputs:
+  runner:
+    description: Resolved JSON-encoded runs-on value for downstream jobs.
+    value: ${{ steps.plan.outputs.runner }}
+  base_sha:
+    description: Base commit SHA for the change range.
+    value: ${{ steps.plan.outputs.base_sha }}
+  head_sha:
+    description: Head commit SHA for the change range.
+    value: ${{ steps.plan.outputs.head_sha }}
+  task_id:
+    description: Task identifier parsed from task/<id> branch, or empty.
+    value: ${{ steps.plan.outputs.task_id }}
+  changed_count:
+    description: Count of changed repository paths.
+    value: ${{ steps.plan.outputs.changed_count }}
+  affected_json:
+    description: JSON array of affected workspace package names.
+    value: ${{ steps.plan.outputs.affected_json }}
+  affected_count:
+    description: Count of affected workspaces.
+    value: ${{ steps.plan.outputs.affected_count }}
+  needs_npm:
+    description: "'true' when at least one workspace needs npm ci, typecheck, and tests."
+    value: ${{ steps.plan.outputs.needs_npm }}
+  run_guard_tests:
+    description: "'true' when scripts/guards tests should run."
+    value: ${{ steps.plan.outputs.run_guard_tests }}
+  run_verify_tests:
+    description: "'true' when scripts/verify tests should run."
+    value: ${{ steps.plan.outputs.run_verify_tests }}
+  run_ci_tests:
+    description: "'true' when .github/actions tests and workflow checks should run."
+    value: ${{ steps.plan.outputs.run_ci_tests }}
+  auto_merge_eligible:
+    description: "'true' when the PR is eligible for automatic merge-queue enqueueing."
+    value: ${{ steps.plan.outputs.auto_merge_eligible }}
+  auto_merge_reason:
+    description: Human-readable reason for the auto-merge eligibility decision.
+    value: ${{ steps.plan.outputs.auto_merge_reason }}
+
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        CI_RUNNER: ${{ inputs.runner }}
+        AUTO_MERGE_PAUSED: ${{ inputs.auto_merge_paused }}
+        INPUT_RUN_ALL: ${{ inputs.run_all }}
+      run: node "${GITHUB_ACTION_PATH}/plan.mjs" --fetch

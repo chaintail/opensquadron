@@ -1,0 +1,15 @@
+name: Cancel stale workflow runs
+description: Cancel superseded pull request or destroyed merge group workflow runs across the repository.
+
+inputs:
+  token:
+    description: Token with actions:write and pull-requests:read (built-in GITHUB_TOKEN).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: node "${GITHUB_ACTION_PATH}/cancel-stale.mjs"

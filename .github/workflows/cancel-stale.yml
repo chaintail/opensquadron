@@ -1,0 +1,61 @@
+# Stale workflow-run cancellation for OpenSquadron.
+#
+# Cancels superseded workflow runs across all workflows when a pull request gets new
+# commits, is closed, or returns to draft, and cancels active runs when a merge queue
+# batch is destroyed. Fork pull requests skip this workflow (their tokens are read-only;
+# per-workflow concurrency still cancels superseded fast-gate runs).
+#
+# Runner selection (named in one place in this workflow):
+#   Default: ubuntu-latest (free GitHub-hosted runner for public repositories).
+#   Override: set repository variable vars.CI_RUNNER to a label or JSON array of labels.
+#
+# Expected secrets (never commit secret values):
+#   secrets.GITHUB_TOKEN        Built-in token provided automatically by GitHub Actions.
+name: cancel-stale
+
+on:
+  pull_request:
+    types:
+      - synchronize
+      - closed
+      - converted_to_draft
+  merge_group:
+    types:
+      - destroyed
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cancel-stale-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cancel-stale:
+    name: cancel-stale
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch || 'main' }}
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Cancel superseded workflow runs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f .github/actions/cancel-stale/cancel-stale.mjs ]; then
+            echo "::notice::cancel-stale helper is not on the base branch yet; skipping until F-04 merges."
+            exit 0
+          fi
+          node .github/actions/cancel-stale/cancel-stale.mjs
