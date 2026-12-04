@@ -1,0 +1,186 @@
+/*
+ * The address book. Token roles only; classes start with ab- so nothing collides with the shell,
+ * the kit or other screens.
+ */
+@import "@opensquadron/ui-tokens/tokens.css";
+
+.ab {
+  max-width: var(--layout-reading-max);
+  margin: 0 auto;
+  padding-bottom: var(--spacing-5);
+}
+.ab-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  margin: 0 0 var(--spacing-3);
+}
+.ab-title {
+  flex: 1 1 100%;
+  margin: 0;
+}
+@media (min-width: 900px) {
+  .ab-title {
+    flex: 1 1 auto;
+  }
+}
+.ab-headtools {
+  display: flex;
+  gap: var(--spacing-2);
+}
+.ab .os-btn--small {
+  min-height: var(--layout-touch-target-ios);
+}
+
+.ab-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-2);
+  margin: 0 0 var(--spacing-4);
+  padding: var(--spacing-3) var(--spacing-4);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+}
+.ab-note p {
+  margin: 0;
+}
+.ab-note .os-t-caption {
+  color: var(--color-text-secondary);
+}
+.ab-note--stop {
+  background: var(--color-verdict-stop-wash);
+  border-color: var(--color-verdict-stop);
+}
+.ab-note--row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ab-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4);
+  margin: 0 0 var(--spacing-4);
+}
+.ab-field {
+  min-width: 0;
+}
+.ab-label {
+  display: block;
+  margin-bottom: var(--spacing-1);
+  color: var(--color-text-secondary);
+}
+.ab-msg {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-verdict-stop);
+}
+.ab-box {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 100%;
+  min-height: var(--layout-control-height);
+  padding: var(--spacing-2) var(--spacing-3);
+  background: var(--color-surface-base);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+}
+.ab-box--top {
+  align-items: flex-start;
+}
+.ab-box:has(:focus-visible) {
+  border-color: var(--color-focus);
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: calc(var(--stroke-focus-offset) * -1);
+}
+.ab-box.has-error,
+.ab-box.has-error:has(:focus-visible) {
+  border-color: var(--color-verdict-stop);
+  outline-color: var(--color-verdict-stop);
+}
+.ab-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--color-text-primary);
+}
+.ab-input::placeholder {
+  color: var(--color-text-muted);
+}
+.ab-address {
+  resize: none;
+  padding: var(--spacing-1) 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.ab-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--spacing-4);
+}
+.ab-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  border-bottom: 1px solid var(--color-line-subtle);
+}
+.ab-row:last-child {
+  border-bottom: 0;
+}
+.ab-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-1);
+  min-width: 0;
+  min-height: var(--layout-touch-target-ios);
+  margin: 0;
+  padding: var(--spacing-3) 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  text-align: start;
+  cursor: pointer;
+}
+.ab-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ab-key {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.ab-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+.ab-full {
+  margin: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.ab-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-3);
+}
