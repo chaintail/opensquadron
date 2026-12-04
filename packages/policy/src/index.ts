@@ -1,6 +1,22 @@
 /**
- * @opensquadron/policy: Policy schema and evaluator.
+ * @opensquadron/policy: policy schema check, member signature check and evaluator.
  *
- * Other packages import this package by name, never by deep path.
+ * Types come from `@opensquadron/contracts/agentic` (`Policy`, `PolicyBody`, `PolicyEvaluation`); this package
+ * adds no runtime dependency on another workspace package. Other packages import it by name, never by deep path.
  */
-export {};
+export {
+  POLICY_REFUSAL_STATUS,
+  PolicyRefusedError,
+  assertPolicy,
+  checkPolicy,
+  policyBody,
+  policyHash,
+  policyShapeProblems,
+  policySigningMessage,
+  preparePolicy,
+  verifyMessageSignature,
+} from "./signature.ts";
+export type { PolicyCheck, PolicyCheckContext, PolicyRefusalCode } from "./signature.ts";
+export { DEFAULT_STABLE_ASSETS, RATIO_PLACES, breaches, evaluate, groupByTag, permissionMask } from "./evaluate.ts";
+export type { PolicyInputs } from "./evaluate.ts";
+export { canonicalJson } from "./canonical.ts";
