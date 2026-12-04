@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/squads / config
+ */
+export {};

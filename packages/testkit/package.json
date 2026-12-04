@@ -1,0 +1,21 @@
+{
+  "name": "@opensquadron/testkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LiteSVM harness with mainnet program binaries, account snapshots and Squads lifecycle helpers",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.99.0",
+    "@sqds/multisig": "2.1.4",
+    "litesvm": "1.6.3"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "name": "@opensquadron/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenSquadron server: read API, RPC proxy, watcher, notifications, agent host and MCP host",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/core/index.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opensquadron/agent": "*",
+    "@opensquadron/contracts": "*",
+    "@opensquadron/decode": "*",
+    "@opensquadron/intel": "*",
+    "@opensquadron/market": "*",
+    "@opensquadron/mcp": "*",
+    "@opensquadron/policy": "*",
+    "@opensquadron/risk": "*",
+    "@opensquadron/solana": "*",
+    "@opensquadron/squads": "*",
+    "@opensquadron/swap": "*",
+    "@opensquadron/txcheck": "*",
+    "@opensquadron/venue-jupiter": "*",
+    "@opensquadron/venue-percolator": "*",
+    "@opensquadron/venue-phoenix": "*",
+    "@opensquadron/venues": "*",
+    "@solana/web3.js": "^1.99.0",
+    "express": "^5.3.0",
+    "oidc-provider": "^9.16.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@opensquadron/testkit": "*",
+    "@opensquadron/vectors": "*",
+    "@types/express": "^5.0.6",
+    "@types/oidc-provider": "^9.15.0"
+  }
+}

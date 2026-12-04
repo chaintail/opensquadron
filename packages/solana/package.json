@@ -1,0 +1,23 @@
+{
+  "name": "@opensquadron/solana",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RPC client with failover, verified two-endpoint reads, balances, lookup tables, simulation, sending and fees",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@opensquadron/contracts": "*",
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@opensquadron/testkit": "*"
+  }
+}

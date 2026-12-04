@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": [
+      "node",
+      "vite/client"
+    ]
+  },
+  "include": [
+    "src",
+    "integration",
+    "e2e",
+    "e2e-mobile",
+    "vite.config.ts",
+    "playwright.config.ts"
+  ]
+}

@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/intel / checks
+ */
+export {};

@@ -1,0 +1,13 @@
+OpenSquadron
+Copyright 2026 Chaintail Labs Inc. and the OpenSquadron contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Independent open-source project. Not affiliated with Squads Labs.
+
+Third-party code
+----------------
+Files ported or vendored from other open-source projects keep their original
+copyright and licence notice at the top of the file. Vendored trees live in a
+vendor/ folder with the upstream LICENSE file beside them. Each such source is
+listed in this file with its licence when it is added.

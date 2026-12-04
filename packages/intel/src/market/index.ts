@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/intel / market
+ */
+export {};

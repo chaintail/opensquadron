@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/squads / write
+ */
+export {};

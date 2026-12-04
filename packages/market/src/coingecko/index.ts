@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/market / coingecko
+ */
+export {};

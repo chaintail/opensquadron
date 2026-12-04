@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/mcp / tools
+ */
+export {};

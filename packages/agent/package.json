@@ -1,0 +1,34 @@
+{
+  "name": "@opensquadron/agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Squadron agent: tools, runner, model providers, guard, audit and briefing",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@opensquadron/contracts": "*",
+    "@opensquadron/decode": "*",
+    "@opensquadron/intel": "*",
+    "@opensquadron/market": "*",
+    "@opensquadron/policy": "*",
+    "@opensquadron/risk": "*",
+    "@opensquadron/solana": "*",
+    "@opensquadron/squads": "*",
+    "@opensquadron/swap": "*",
+    "@opensquadron/txcheck": "*",
+    "@opensquadron/venues": "*",
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@opensquadron/testkit": "*"
+  }
+}

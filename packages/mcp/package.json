@@ -1,0 +1,32 @@
+{
+  "name": "@opensquadron/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP tools, ChatGPT cards and the local token mode",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opensquadron/agent": "*",
+    "@opensquadron/contracts": "*",
+    "@opensquadron/decode": "*",
+    "@opensquadron/intel": "*",
+    "@opensquadron/market": "*",
+    "@opensquadron/policy": "*",
+    "@opensquadron/risk": "*",
+    "@opensquadron/squads": "*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@opensquadron/testkit": "*"
+  }
+}

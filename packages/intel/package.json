@@ -1,0 +1,21 @@
+{
+  "name": "@opensquadron/intel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pre-signature intelligence: transaction checks, market checks and token checks",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@opensquadron/contracts": "*",
+    "@opensquadron/market": "*",
+    "@opensquadron/solana": "*"
+  }
+}

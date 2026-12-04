@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/market / composite
+ */
+export {};

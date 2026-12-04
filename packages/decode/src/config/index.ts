@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/decode / config
+ */
+export {};

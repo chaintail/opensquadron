@@ -1,0 +1,19 @@
+{
+  "name": "@opensquadron/market",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Market data providers: CoinGecko, CoinMarketCap, the composite reader and keyless sources",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@opensquadron/contracts": "*"
+  }
+}

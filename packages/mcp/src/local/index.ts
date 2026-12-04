@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/mcp / local
+ */
+export {};

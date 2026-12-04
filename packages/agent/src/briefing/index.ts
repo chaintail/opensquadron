@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/agent / briefing
+ */
+export {};

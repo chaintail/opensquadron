@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/decode / simulate
+ */
+export {};

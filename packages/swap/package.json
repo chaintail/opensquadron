@@ -1,0 +1,24 @@
+{
+  "name": "@opensquadron/swap",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jupiter aggregator route to an InnerPlan",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@opensquadron/contracts": "*",
+    "@opensquadron/solana": "*",
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@opensquadron/testkit": "*"
+  }
+}

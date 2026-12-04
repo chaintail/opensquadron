@@ -1,0 +1,26 @@
+{
+  "name": "opensquadron",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenSquadron: an open-source treasury client for Squads v4 multisigs on Solana",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/web",
+    "apps/server"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "owners": "node scripts/owners.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

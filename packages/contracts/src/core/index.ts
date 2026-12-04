@@ -1,0 +1,4 @@
+/**
+ * @opensquadron/contracts / core
+ */
+export {};
