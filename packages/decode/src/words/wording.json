@@ -1,0 +1,111 @@
+{
+  "transfer": {
+    "title": "Send {amount} {symbol} to {toShort}",
+    "lines": ["Send {amount} {symbol}", "From {from}", "To {to}"]
+  },
+  "swap": {
+    "title": "Swap {sellAmount} {sellSymbol} for {buySymbol}",
+    "lines": [
+      "Sell {sellAmount} {sellSymbol}",
+      "Get at least {minBuyAmount} {buySymbol}",
+      "Route: {route}"
+    ]
+  },
+  "perp.open": {
+    "title": "Open a {side} {market} position on {venue}",
+    "lines": [
+      "Size {size}",
+      "Collateral {collateral}",
+      "Limit price {limitPrice} USD",
+      "{settleNote}",
+      "Account {account}"
+    ]
+  },
+  "perp.close": {
+    "title": "Close a {side} {market} position on {venue}",
+    "lines": [
+      "Size {size}",
+      "Limit price {limitPrice} USD",
+      "{settleNote}",
+      "Account {account}"
+    ]
+  },
+  "perp.collateral": {
+    "title": "{move} the {venue} account",
+    "lines": ["Amount {amount} {symbol}", "{moveNote}", "Account {account}"]
+  },
+  "perp.account": {
+    "title": "{opTitle} a {venue} account",
+    "lines": ["{opNote}", "Account {account}"]
+  },
+  "config": {
+    "title": "{opTitle}",
+    "lines": ["Now: {before}", "After: {after}"]
+  },
+  "token.authority": {
+    "title": "{opTitle}",
+    "lines": ["{opNote}", "Token account {account}", "{toRole}: {to}"]
+  },
+  "system.takeover": {
+    "title": "{opTitle}",
+    "lines": ["{opNote}", "Account {account}", "New owner {to}"]
+  },
+  "account.create": {
+    "title": "Create an account",
+    "lines": ["{detail}"]
+  },
+  "token.account.create": {
+    "title": "Create a token account",
+    "lines": ["{detail}"]
+  },
+  "compute.budget": {
+    "title": "Set how much work this step may use",
+    "lines": ["{detail}"]
+  },
+  "memo": {
+    "title": "Attach a note",
+    "lines": ["Note: {detail}"]
+  },
+  "unknown": {
+    "title": "Unknown action",
+    "lines": [
+      "This program is not recognized.",
+      "Program {programId}",
+      "{accountCount} accounts",
+      "Data {dataHex}",
+      "Do not approve unless you know what it does."
+    ]
+  },
+  "push.proposal.new": {
+    "title": "New proposal to vote on",
+    "lines": ["Proposal #{index}", "Open it to read what it does."]
+  },
+  "push.proposal.approved": {
+    "title": "A proposal has enough approvals",
+    "lines": ["Proposal #{index}", "It can run once any wait before running is over."]
+  },
+  "push.proposal.unlocked": {
+    "title": "A proposal can run now",
+    "lines": ["Proposal #{index}", "The wait is over. Open it to run it."]
+  },
+  "push.proposal.executed": {
+    "title": "A proposal has run",
+    "lines": ["Proposal #{index}", "It went through on chain."]
+  },
+  "push.position.health": {
+    "title": "A position is getting risky",
+    "lines": ["{market}", "Its safety margin is low. Open it to review."]
+  },
+  "push.agent.proposal": {
+    "title": "Your agent made a proposal",
+    "lines": ["Proposal #{index}", "Read it before you vote."]
+  },
+  "push.policy.breach": {
+    "title": "A rule you set was broken",
+    "lines": ["Proposal #{index}", "Open the squadron to see which rule."]
+  },
+  "push.audit.verdict": {
+    "title": "A proposal check has finished",
+    "lines": ["Proposal #{index}", "Open it to read the result."]
+  }
+}
