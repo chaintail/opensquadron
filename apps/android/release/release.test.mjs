@@ -849,10 +849,11 @@ test('android-release workflow names its runner in one place and references exis
   const workflowPath = join(REPO_ROOT, '.github/workflows/android-release.yml');
   const text = readFileSync(workflowPath, 'utf8');
 
-  // Exactly one runs-on line, defaulting to ubuntu-24.04 and overridable via vars.ANDROID_RELEASE_RUNNER
+  // Exactly one runs-on line, defaulting to the self-hosted Android labels and overridable via vars.ANDROID_RELEASE_RUNNER
   const runsOnLines = text.split('\n').filter((l) => /^\s*runs-on:/.test(l));
   assert.equal(runsOnLines.length, 1, 'runner must be named in exactly one place');
-  assert.match(runsOnLines[0], /ubuntu-24\.04/);
+  assert.match(runsOnLines[0], /\["self-hosted","linux","x64","opensquadron-android"\]/);
+  assert.doesNotMatch(text, /\b(ubuntu|windows|macos)-[A-Za-z0-9.-]+/);
   assert.match(runsOnLines[0], /vars\.ANDROID_RELEASE_RUNNER/);
 
   // Tag trigger covers android-0.1.0-rc1

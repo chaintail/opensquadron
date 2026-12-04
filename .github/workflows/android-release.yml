@@ -4,10 +4,10 @@
 # workflow_dispatch (defaulting to a build-sign-verify dry run with publish=false).
 #
 # Runner selection (named in one place):
-#   Default is the free public GitHub-hosted runner `ubuntu-24.04`.
-#   Set repository variable `vars.ANDROID_RELEASE_RUNNER` to either a single self-hosted
-#   label (e.g. `android-release`) or a JSON label array (e.g. `["self-hosted","linux","x64"]`)
-#   to redirect the job without editing this file.
+#   Default: the self-hosted labels [self-hosted, linux, x64, opensquadron-android]; the
+#   repository is private and never uses GitHub-hosted runners. Set repository variable
+#   `vars.ANDROID_RELEASE_RUNNER` to another self-hosted label or JSON label array to
+#   redirect the job without editing this file.
 #
 # Expected secrets (never commit values):
 #   secrets.ANDROID_KEYSTORE_BASE64      base64-encoded PKCS12 or JKS release keystore (required)
@@ -24,7 +24,7 @@
 #   secrets.GITHUB_TOKEN                 Provided automatically by GitHub Actions (contents: write)
 #
 # Optional repository variables:
-#   vars.ANDROID_RELEASE_RUNNER          Runner label or JSON array (default: ubuntu-24.04)
+#   vars.ANDROID_RELEASE_RUNNER          Runner label or JSON array (default: opensquadron-android labels)
 #   vars.OPENSQUADRON_SERVER_URL         Server origin built into BuildConfig.SERVER_URL (public)
 #   vars.ANDROID_CERT_SHA256             Signing cert SHA-256 fingerprint(s) used for assetlinks.json
 #   vars.ANDROID_R2_BUCKET               R2 bucket name (default: opensquadron-releases)
@@ -57,9 +57,9 @@ concurrency:
 
 jobs:
   release:
-    # Single runner definition: free hosted runner by default; accepts a self-hosted label
-    # or JSON label array via vars.ANDROID_RELEASE_RUNNER.
-    runs-on: ${{ startsWith(vars.ANDROID_RELEASE_RUNNER, '[') && fromJSON(vars.ANDROID_RELEASE_RUNNER) || vars.ANDROID_RELEASE_RUNNER || 'ubuntu-24.04' }}
+    # Single runner definition: the self-hosted Android runner by default; accepts another
+    # self-hosted label or JSON label array via vars.ANDROID_RELEASE_RUNNER.
+    runs-on: ${{ startsWith(vars.ANDROID_RELEASE_RUNNER, '[') && fromJSON(vars.ANDROID_RELEASE_RUNNER) || vars.ANDROID_RELEASE_RUNNER || fromJSON('["self-hosted","linux","x64","opensquadron-android"]') }}
     timeout-minutes: 35
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}

@@ -27,7 +27,7 @@ assert.match(build, /kotlinx-serialization-json:1\.8\.1/); checks++;
 const workflow = read('.github/workflows/chaincore.yml');
 assert.match(workflow, /--project-dir apps\/android\/chaincore check/); checks++;
 assert.match(workflow, /"apps\/android\/chaincore\/\*\*"/); checks++;
-assert.match(workflow, /runs-on: ubuntu-24\.04/); checks++;
+assert.match(workflow, /runs-on: \[self-hosted, linux, x64, opensquadron-ci\]/); checks++;
 const resource = JSON.parse(read(`${modelPath}/src/main/resources/opensquadron/chaincore/model/core.schema.json`));
 assert.equal(Object.keys(resource.$defs).length, JSON.parse(read(`${modelPath}/generated-manifest.json`)).schemas); checks++;
 console.log(`# tests ${checks}\n# pass ${checks}\n# fail 0`);

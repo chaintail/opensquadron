@@ -6,9 +6,9 @@
 # the merge queue once the fast gate passes.
 #
 # Runner selection (named in one place in this workflow):
-#   Default: ubuntu-latest (free GitHub-hosted runner for public repositories).
-#   Override: set repository variable vars.CI_RUNNER to either a single runner label
-#   (e.g. self-hosted) or a JSON array of labels (e.g. ["self-hosted","linux","x64"]).
+#   Default: the self-hosted labels [self-hosted, linux, x64, opensquadron-ci]. The repository
+#   is private and never uses GitHub-hosted runners. Override: set repository variable
+#   vars.CI_RUNNER to another self-hosted label or JSON array of labels.
 #
 # Expected secrets (never commit secret values):
 #   secrets.GITHUB_TOKEN        Built-in token provided automatically by GitHub Actions.
@@ -60,7 +60,7 @@ jobs:
       contents: read
       pull-requests: read
     # Runner is named in this single place; auto-merge inherits needs.fast.outputs.runner.
-    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || fromJSON('["self-hosted","linux","x64","opensquadron-ci"]') }}
     timeout-minutes: 20
     outputs:
       runner: ${{ steps.plan.outputs.runner }}

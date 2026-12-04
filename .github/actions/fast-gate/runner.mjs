@@ -1,10 +1,11 @@
-export const DEFAULT_RUNNER = 'ubuntu-latest';
+// The repository is private: jobs run only on its self-hosted runners, never on GitHub-hosted ones.
+export const DEFAULT_RUNNER = ['self-hosted', 'linux', 'x64', 'opensquadron-ci'];
 export const RUNNER_VAR_NAME = 'CI_RUNNER';
 
 /**
  * Parse a runner configuration string (from vars.CI_RUNNER) into a GitHub Actions
  * runs-on value: either a single label string or a non-empty array of label strings.
- * Defaults to ubuntu-latest (free hosted runner for public repositories).
+ * Defaults to the self-hosted label array DEFAULT_RUNNER.
  */
 export function resolveRunner(raw, fallback = DEFAULT_RUNNER) {
   if (raw === undefined || raw === null) return fallback;

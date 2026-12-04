@@ -44,7 +44,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, opensquadron-ci]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +68,7 @@ jobs:
   deploy:
     needs: build
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, opensquadron-ci]
     timeout-minutes: 10
     env:
       PROJECT: ${{ vars.PAGES_PROJECT || 'opensquadron' }}

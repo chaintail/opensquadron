@@ -48,6 +48,7 @@ test('validator rejects env in runs-on, duplicated runner defaults, missing loca
   assert.ok(errors.some((e) => /local action not found/i.test(e)));
   assert.ok(errors.some((e) => /prohibited rm/i.test(e)));
   assert.ok(errors.some((e) => /exactly 1 job runs-on/i.test(e)));
+  assert.ok(errors.some((e) => /GitHub-hosted runner/i.test(e)));
 
   const badActionErrors = validateActionDocument('.github/actions/bad/action.yml', {
     name: 'bad',

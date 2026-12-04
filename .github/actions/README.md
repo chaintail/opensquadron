@@ -13,9 +13,9 @@ All scripts run on Node 24 built-ins with no third-party runtime dependencies.
 
 ## Runner Selection
 
-Both workflows run on free GitHub-hosted runners (`ubuntu-latest`) for public repositories and name their runner default in one place per workflow (`fast` job in `fast.yml`, with `auto-merge` inheriting `needs.fast.outputs.runner`; `cancel-stale` job in `cancel-stale.yml`).
+The repository is private and never uses GitHub-hosted runners. Both workflows run on the self-hosted labels `[self-hosted, linux, x64, opensquadron-ci]` and name their runner default in one place per workflow (`fast` job in `fast.yml`, with `auto-merge` inheriting `needs.fast.outputs.runner`; `cancel-stale` job in `cancel-stale.yml`).
 
-To point both workflows at self-hosted runner labels without editing any workflow file, set the repository variable `CI_RUNNER`:
+To point both workflows at other self-hosted runner labels without editing any workflow file, set the repository variable `CI_RUNNER`:
 
 - Single label: `self-hosted`
 - Label array (JSON): `["self-hosted","linux","x64"]`
@@ -29,7 +29,7 @@ No secret values are stored in the repository.
 | `GITHUB_TOKEN` | Built-in secret | Automatic | Read-only in `fast`; `actions:write` in `cancel-stale`; fallback for `auto-merge`. |
 | `MERGE_QUEUE_TOKEN` | Repository secret | Optional | Fine-grained PAT or GitHub App token (`contents:write`, `pull-requests:write`) if organization policy requires a non-`GITHUB_TOKEN` actor to enqueue PRs into the merge queue and trigger `merge_group` checks. |
 | `BILLING_TOKEN` | Local env only | Optional (manual check) | Token with organization billing read scope used only when running `.github/actions/runner-budget/check-billing.mjs` locally against a private repository. |
-| `CI_RUNNER` | Repository variable | Optional | Runner label or JSON array of labels (default `ubuntu-latest`). |
+| `CI_RUNNER` | Repository variable | Optional | Runner label or JSON array of labels (default `["self-hosted","linux","x64","opensquadron-ci"]`). |
 | `AUTO_MERGE_PAUSED` | Repository variable | Optional | Set to `true` to pause automatic merge-queue enqueueing across the repository. |
 | `CI_MERGE_METHOD` | Repository variable | Optional | `MERGE` (default), `SQUASH`, or `REBASE`. |
 

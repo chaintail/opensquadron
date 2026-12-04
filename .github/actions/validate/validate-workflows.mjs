@@ -125,6 +125,9 @@ export function validateWorkflowDocument(root, relPath, doc, rawText) {
       errors.push(`${scope}: missing runs-on`);
     } else {
       const runsOnStr = typeof job['runs-on'] === 'string' ? job['runs-on'] : JSON.stringify(job['runs-on']);
+      if (/\b(ubuntu|windows|macos)-[A-Za-z0-9.-]+/.test(runsOnStr)) {
+        errors.push(`${scope}: runs-on names a GitHub-hosted runner; the repository uses self-hosted runners only`);
+      }
       if (/\benv\./.test(runsOnStr)) {
         errors.push(`${scope}: runs-on must not reference env context`);
       }
@@ -134,8 +137,8 @@ export function validateWorkflowDocument(root, relPath, doc, rawText) {
         if (!runsOnStr.includes(`vars.${RUNNER_VAR_NAME}`)) {
           errors.push(`${scope}: runs-on must allow override via vars.${RUNNER_VAR_NAME}`);
         }
-        if (!runsOnStr.includes(`'${DEFAULT_RUNNER}'`) && !runsOnStr.includes(`"${DEFAULT_RUNNER}"`)) {
-          errors.push(`${scope}: runs-on must default to ${DEFAULT_RUNNER}`);
+        if (!runsOnStr.includes(`fromJSON('${JSON.stringify(DEFAULT_RUNNER)}')`)) {
+          errors.push(`${scope}: runs-on must default to ${JSON.stringify(DEFAULT_RUNNER)}`);
         }
       }
     }

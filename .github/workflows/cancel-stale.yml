@@ -6,8 +6,8 @@
 # per-workflow concurrency still cancels superseded fast-gate runs).
 #
 # Runner selection (named in one place in this workflow):
-#   Default: ubuntu-latest (free GitHub-hosted runner for public repositories).
-#   Override: set repository variable vars.CI_RUNNER to a label or JSON array of labels.
+#   Default: the self-hosted labels [self-hosted, linux, x64, opensquadron-ci]; never a
+#   GitHub-hosted runner. Override: vars.CI_RUNNER, a self-hosted label or JSON array of labels.
 #
 # Expected secrets (never commit secret values):
 #   secrets.GITHUB_TOKEN        Built-in token provided automatically by GitHub Actions.
@@ -38,7 +38,7 @@ jobs:
       actions: write
       contents: read
       pull-requests: read
-    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || fromJSON('["self-hosted","linux","x64","opensquadron-ci"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

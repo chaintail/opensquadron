@@ -17,8 +17,8 @@ Tags follow `android-X.Y.Z` (stable) or `android-X.Y.Z-rcN` (release candidate, 
 
 The workflow names its runner in one place (`jobs.release.runs-on`):
 
-- Default: `ubuntu-24.04` (free hosted runner for a public repository).
-- Override: set repository variable `ANDROID_RELEASE_RUNNER` to either a single self-hosted label (for example `android-release`) or a JSON label array (for example `["self-hosted","linux","x64"]`).
+- Default: the self-hosted labels `[self-hosted, linux, x64, opensquadron-android]`. The repository is private and never uses GitHub-hosted runners.
+- Override: set repository variable `ANDROID_RELEASE_RUNNER` to another self-hosted label or JSON label array (for example `["self-hosted","linux","x64"]`).
 
 ## Secrets and repository variables
 
@@ -35,7 +35,7 @@ No secret value lives in git. Configure these in GitHub repository settings befo
 | `R2_ACCESS_KEY_ID` | secret | R2 mode A | R2 S3 API access key ID |
 | `R2_SECRET_ACCESS_KEY` | secret | R2 mode A | R2 S3 API secret access key |
 | `CLOUDFLARE_R2_API_TOKEN` | secret | R2 mode B | Cloudflare API token with R2 Edit (falls back to `CLOUDFLARE_API_TOKEN`) |
-| `ANDROID_RELEASE_RUNNER` | var | no | Runner override (default `ubuntu-24.04`) |
+| `ANDROID_RELEASE_RUNNER` | var | no | Runner override (default the `opensquadron-android` self-hosted labels) |
 | `OPENSQUADRON_SERVER_URL` | var | no | Public server origin built into `BuildConfig.SERVER_URL` |
 | `ANDROID_CERT_SHA256` | var | no | Comma-separated signing cert SHA-256 fingerprints used by web `assetlinks.json`; cross-checked when set |
 | `ANDROID_R2_BUCKET` | var | no | R2 bucket name (default `opensquadron-releases`) |

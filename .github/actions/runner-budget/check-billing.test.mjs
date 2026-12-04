@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { dirname, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkRunnerBudget, evaluateBillingStatus, readRepoDecision } from './check-billing.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-test('readRepoDecision reads working default from docs/decisions/owner.json', () => {
+test('readRepoDecision reads the repo decision from docs/decisions/owner.json', () => {
   const decision = readRepoDecision(repoRoot);
+  const entry = JSON.parse(readFileSync(join(repoRoot, 'docs/decisions/owner.json'), 'utf8')).decisions.find((d) => d.key === 'repo');
   assert.equal(decision.repo, 'chaintail/opensquadron');
-  assert.equal(decision.visibility, 'public');
+  assert.equal(decision.visibility, (entry.answered ? entry.answer : entry.default).visibility);
 });
 
 test('evaluateBillingStatus enforces zero paid minutes policy', () => {

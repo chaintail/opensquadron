@@ -19,13 +19,13 @@ import { DEFAULT_RUNNER, formatRunnerJson, resolveRunner } from './runner.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-test('runner resolution defaults to ubuntu-latest and accepts single or JSON self-hosted labels', () => {
+test('runner resolution defaults to the self-hosted labels and accepts single or JSON self-hosted labels', () => {
   assert.equal(resolveRunner(undefined), DEFAULT_RUNNER);
-  assert.equal(resolveRunner(''), 'ubuntu-latest');
-  assert.equal(resolveRunner('   '), 'ubuntu-latest');
+  assert.deepEqual(resolveRunner(''), ['self-hosted', 'linux', 'x64', 'opensquadron-ci']);
+  assert.deepEqual(resolveRunner('   '), DEFAULT_RUNNER);
   assert.equal(resolveRunner('self-hosted'), 'self-hosted');
   assert.deepEqual(resolveRunner('["self-hosted", "linux", "x64"]'), ['self-hosted', 'linux', 'x64']);
-  assert.equal(formatRunnerJson(''), '"ubuntu-latest"');
+  assert.equal(formatRunnerJson(''), '["self-hosted","linux","x64","opensquadron-ci"]');
   assert.equal(formatRunnerJson('["self-hosted","linux"]'), '["self-hosted","linux"]');
 
   assert.throws(() => resolveRunner('[]'), /at least one/);
@@ -234,7 +234,7 @@ test('plan builds end-to-end from a PR event in an isolated git repository', () 
     );
 
     assert.equal(plan.taskId, 'RISK-01');
-    assert.equal(plan.runner, 'ubuntu-latest');
+    assert.deepEqual(plan.runner, DEFAULT_RUNNER);
     assert.deepEqual(plan.changedFiles, ['packages/alpha/src/index.ts']);
     assert.deepEqual(plan.affected.direct, ['@opensquadron/alpha']);
     assert.deepEqual(plan.affected.transitive, ['@opensquadron/beta']);
