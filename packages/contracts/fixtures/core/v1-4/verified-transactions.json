@@ -1,0 +1,65 @@
+[
+  {
+    "transaction": {
+      "slot": 477537189,
+      "blockTime": 1764806405,
+      "meta": {
+        "err": null,
+        "loadedAddresses": {
+          "writable": [
+            "6oEqnnthMEMJVC4zDNCpY11nqL4EApQNFX7bmb5zksiA"
+          ],
+          "readonly": []
+        },
+        "innerInstructions": [
+          {
+            "index": 0,
+            "instructions": [
+              {
+                "programIdIndex": 0,
+                "accounts": [1, 2, 3],
+                "data": "2L7J8"
+              }
+            ]
+          }
+        ]
+      },
+      "transaction": {
+        "signatures": [
+          "4nfrNRU1spye16M1cfdztbak8DbsCpiBAZRDQ2DQjtzEbuQJzeRPJSQnuLKHbgcrjRpgVhTrhETvS9NEAbjRwLHa"
+        ],
+        "message": {
+          "accountKeys": [
+            "G3Wb8j3KYHU4R7AR5YJU2nJHrmqVPHg5h9S8PRBLrCVB",
+            "5X9ZxAppWqqqgB2LN6KxviXkqipn7ferhWwWaKr47BgF",
+            "BzUkRXeVTAjg9TwNBgGD4JzPnYxGG8SaZjXtLocDcUEq"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 0,
+              "accounts": [1, 2, 3],
+              "data": "2L7J8"
+            }
+          ]
+        }
+      }
+    },
+    "read": {
+      "match": true,
+      "endpoints": [
+        "https://rpc-primary.example/",
+        "https://rpc-secondary.example/"
+      ]
+    }
+  },
+  {
+    "transaction": null,
+    "read": {
+      "match": false,
+      "endpoints": [
+        "https://rpc-primary.example/",
+        "https://rpc-secondary.example/"
+      ]
+    }
+  }
+]

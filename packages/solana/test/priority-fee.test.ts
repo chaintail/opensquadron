@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  TransactionExpiredError as ContractsTransactionExpiredError,
+  isTransactionExpiredError as contractsIsTransactionExpiredError,
+} from '@opensquadron/contracts';
+import type { ConfirmationClassification, PriorityFeeOptions } from '@opensquadron/contracts';
+import {
   DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
   DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
   SolanaRpc,
@@ -155,8 +160,11 @@ test('CR-1: confirm and sendAndConfirm report unlanded expiry as TransactionExpi
   await assert.rejects(
     rpc.sendAndConfirm('AQID', { lastValidBlockHeight: 455_000_050, pollIntervalMs: 0, timeoutMs: 5_000 }),
     (error: unknown) => {
+      assert.equal(TransactionExpiredError, ContractsTransactionExpiredError);
       assert.equal(isTransactionExpiredError(error), true);
+      assert.equal(contractsIsTransactionExpiredError(error), true);
       assert.ok(error instanceof TransactionExpiredError);
+      assert.ok(error instanceof ContractsTransactionExpiredError);
       assert.equal(error.code, 'TX_EXPIRED');
       assert.equal(error.safeToRebuild, true);
       assert.equal(error.resendAllowed, false);
@@ -170,4 +178,15 @@ test('CR-1: confirm and sendAndConfirm report unlanded expiry as TransactionExpi
   );
   // Sent once only — never resent blindly after blockhash expiry.
   assert.equal(calls.filter(c => c.method === 'sendTransaction').length, 1);
+
+  const feeOpts: PriorityFeeOptions = { floorMicroLamports: '10000', ceilingMicroLamports: 50_000n };
+  const classified: ConfirmationClassification = classifyConfirmationStatus({
+    signature: SIG,
+    status: null,
+    desiredCommitment: 'confirmed',
+    blockHeight: 455_000_200,
+    lastValidBlockHeight: 455_000_050,
+  });
+  assert.equal(feeOpts.floorMicroLamports, '10000');
+  assert.equal(classified.state, 'expired');
 });

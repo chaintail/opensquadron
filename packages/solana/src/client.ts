@@ -1,23 +1,71 @@
+import { TransactionExpiredError } from '@opensquadron/contracts';
 import type {
-  AccountInfo, Address, Blockhash, Commitment, LookupTable, ProgramAccountFilter, Reading, ReadOptions, Rpc,
-  SendOptions, Sig, SignatureStatus, SimulateOptions, SimulationResult, U64, VerifiedRead,
+  AccountInfo, Address, Blockhash, ClockRead, Commitment, ConfirmOptions, LookupTable, PriorityFeeOptions,
+  ProgramAccountFilter, Reading, ReadOptions, RpcClient, RpcCompiledInstruction, RpcTransaction, SendOptions, Sig,
+  SignatureHistoryEntry, SignatureHistoryOptions, SignatureStatus, SimulateOptions, SimulationResult,
+  TransactionReadOptions, U64, VerifiedRead, VerifiedSignatureHistory, VerifiedTransactionRead,
 } from '@opensquadron/contracts';
 import { account, address, balanceDiffs, bytes, context, decodeLookupTable, hash, mintDecimals, sameAccount, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, tokenBalance } from './accounts.ts';
 import { CLOCK_SYSVAR, clockAgreement, MAX_SLOT_GAP } from './clock.ts';
-import type { ClockRead } from './clock.ts';
 import { EndpointUnavailableError, Transport } from './transport.ts';
 import { verificationEndpoint } from './domains.ts';
-import {
-  clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions, TransactionExpiredError,
-} from './fees.ts';
-import type { PriorityFeeOptions, ResolvedPriorityFeeOptions } from './fees.ts';
-import { array, base64, errorJson, natural, object, ProtocolError, string, u64 } from './wire.ts';
+import { clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions } from './fees.ts';
+import type { ResolvedPriorityFeeOptions } from './fees.ts';
+import { array, base64, errorJson, integer, natural, object, ProtocolError, string, u64 } from './wire.ts';
 
 type ClientOptions = ConstructorParameters<typeof Transport>[1] & { commitment?: Commitment; priorityFee?: PriorityFeeOptions };
-type ConfirmOptions = { commitment?: Commitment; lastValidBlockHeight?: number; timeoutMs?: number; pollIntervalMs?: number };
+const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 function commitment(value: unknown): Commitment {
   if (value !== 'processed' && value !== 'confirmed' && value !== 'finalized') throw new ProtocolError('Invalid commitment');
   return value;
+}
+function verifiedCommitment(value: Commitment | undefined, fallback: Commitment): 'confirmed' | 'finalized' {
+  const resolved = commitment(value ?? fallback);
+  if (resolved === 'processed') throw new Error('Signing commitment must be confirmed or finalized');
+  return resolved;
+}
+function sig(value: unknown): Sig {
+  const s = string(value);
+  if (!SIG_PATTERN.test(s)) throw new ProtocolError('Invalid signature');
+  return s;
+}
+function compiledInstruction(value: unknown): RpcCompiledInstruction {
+  const row = object(value);
+  return {
+    programIdIndex: natural(row.programIdIndex),
+    accounts: array(row.accounts).map(natural),
+    data: string(row.data),
+  };
+}
+function sameInstructions(a: readonly RpcCompiledInstruction[], b: readonly RpcCompiledInstruction[]): boolean {
+  return a.length === b.length && a.every((ix, i) => {
+    const other = b[i]!;
+    return ix.programIdIndex === other.programIdIndex
+      && ix.data === other.data
+      && ix.accounts.length === other.accounts.length
+      && ix.accounts.every((acc, j) => acc === other.accounts[j]);
+  });
+}
+function sameStrings(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((v, i) => v === right[i]);
+}
+function sameTransaction(a: RpcTransaction | null, b: RpcTransaction | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.slot !== b.slot) return false;
+  if (!sameStrings(a.transaction.signatures, b.transaction.signatures)) return false;
+  if (!sameStrings(a.transaction.message.accountKeys, b.transaction.message.accountKeys)) return false;
+  if (!sameInstructions(a.transaction.message.instructions, b.transaction.message.instructions)) return false;
+  if (a.meta === null || b.meta === null) return a.meta === b.meta;
+  if (a.meta.err !== b.meta.err) return false;
+  if (!sameStrings(a.meta.loadedAddresses?.writable, b.meta.loadedAddresses?.writable)) return false;
+  if (!sameStrings(a.meta.loadedAddresses?.readonly, b.meta.loadedAddresses?.readonly)) return false;
+  const innerA = a.meta.innerInstructions ?? [];
+  const innerB = b.meta.innerInstructions ?? [];
+  return innerA.length === innerB.length && innerA.every((group, i) =>
+    group.index === innerB[i]!.index && sameInstructions(group.instructions, innerB[i]!.instructions),
+  );
 }
 function options(o: ReadOptions, fallback: Commitment): Record<string, unknown> {
   if (o.minContextSlot !== undefined && (!Number.isSafeInteger(o.minContextSlot) || o.minContextSlot < 0)) throw new Error('Invalid minContextSlot');
@@ -29,7 +77,7 @@ function tx(value: string): string {
 }
 
 /** Read-path failover is separate from the pinned, fail-closed signing-path read. */
-export class SolanaRpc implements Rpc {
+export class SolanaRpc implements RpcClient {
   readonly endpoint: string;
   readonly #transport: Transport;
   readonly #commitment: Commitment;
@@ -74,8 +122,8 @@ export class SolanaRpc implements Rpc {
     if (config.commitment === 'processed') throw new Error('Signing commitment must be confirmed or finalized');
     return config;
   }
-  /** Reads `keys` once from each leg of the first readable independent pair. Neither leg can switch afterwards. */
-  async #pair(keys: Address[], config: ReadOptions) {
+  /** Runs `read` once on each leg of the first readable independent pair. Neither leg can switch afterwards. */
+  async #pair<T>(read: (endpoint: string) => Promise<T>): Promise<{ first: string; second: string; a: T; b: T }> {
     const candidates = this.#transport.endpoints.map(verificationEndpoint);
     if (new Set(candidates.map(c => c.domain)).size < 2) throw new Error('Verification requires two independent RPC domains');
     // Find a readable primary before selecting a pair. Once the second leg is
@@ -84,13 +132,13 @@ export class SolanaRpc implements Rpc {
       const first = candidates[i]!;
       const second = candidates.slice(i + 1).find(c => c.domain !== first.domain);
       if (!second) break;
-      let a;
-      try { a = await this.#accounts(keys, config, first.endpoint); }
+      let a: T;
+      try { a = await read(first.endpoint); }
       catch (error) {
         if (error instanceof EndpointUnavailableError) continue;
         throw error;
       }
-      const b = await this.#accounts(keys, config, second.endpoint);
+      const b = await read(second.endpoint);
       return { first: first.endpoint, second: second.endpoint, a, b };
     }
     throw new EndpointUnavailableError('RPC endpoints unavailable');
@@ -98,7 +146,7 @@ export class SolanaRpc implements Rpc {
   async readVerified(keys: Address[], o: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
     keys = [...keys];
     const config = this.#signingConfig(keys, o);
-    const pair = await this.#pair(keys, config), { first, second } = pair;
+    const pair = await this.#pair(endpoint => this.#accounts(keys, config, endpoint)), { first, second } = pair;
     let { a, b } = pair;
     let match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
     if (!match) {
@@ -130,11 +178,95 @@ export class SolanaRpc implements Rpc {
   async readClock(o: ReadOptions = {}): Promise<ClockRead> {
     const keys = [CLOCK_SYSVAR];
     const config = this.#signingConfig(keys, o);
-    const { first, second, a, b } = await this.#pair(keys, config);
+    const { first, second, a, b } = await this.#pair(endpoint => this.#accounts(keys, config, endpoint));
     const slots: [number, number] = [a.slots[0]!, b.slots[0]!];
     if (Math.abs(slots[0] - slots[1]) > MAX_SLOT_GAP) throw new Error('Verification slot gap exceeds 150');
     const clock = clockAgreement(a.accounts[0] ?? null, b.accounts[0] ?? null);
     return { clock, read: { match: clock !== null, endpoints: [first, second], slots } };
+  }
+  async #signaturesForAddress(key: Address, config: Record<string, unknown>, pinned: string): Promise<SignatureHistoryEntry[]> {
+    const result = await this.#transport.call('getSignaturesForAddress', [key, config], pinned);
+    return array(result.value).map(item => {
+      const row = object(item);
+      return {
+        signature: sig(row.signature),
+        slot: natural(row.slot),
+        err: errorJson(row.err ?? null),
+      };
+    });
+  }
+  /** Confirmed/finalized signature history read from two independent endpoints and compared entry by entry. */
+  async getSignaturesForAddressVerified(key: Address, o: SignatureHistoryOptions = {}): Promise<VerifiedSignatureHistory> {
+    address(key);
+    const comm = verifiedCommitment(o.commitment, this.#commitment);
+    if (o.limit !== undefined && (!Number.isSafeInteger(o.limit) || o.limit < 1 || o.limit > 1000)) {
+      throw new Error('Invalid signature history limit');
+    }
+    if (o.minContextSlot !== undefined && (!Number.isSafeInteger(o.minContextSlot) || o.minContextSlot < 0)) {
+      throw new Error('Invalid minContextSlot');
+    }
+    const config: Record<string, unknown> = {
+      commitment: comm,
+      ...(o.limit === undefined ? {} : { limit: o.limit }),
+      ...(o.minContextSlot === undefined ? {} : { minContextSlot: o.minContextSlot }),
+    };
+    const { first, second, a, b } = await this.#pair(endpoint => this.#signaturesForAddress(key, config, endpoint));
+    const match = a.length === b.length
+      && a.every((entry, i) => entry.signature === b[i]!.signature && entry.slot === b[i]!.slot && entry.err === b[i]!.err);
+    return { signatures: match ? a : [], read: { match, endpoints: [first, second] } };
+  }
+  async #transaction(signature: Sig, comm: 'confirmed' | 'finalized', pinned: string): Promise<RpcTransaction | null> {
+    const result = await this.#transport.call('getTransaction', [
+      signature,
+      { commitment: comm, encoding: 'json', maxSupportedTransactionVersion: 0 },
+    ], pinned);
+    if (result.value === null) return null;
+    const row = object(result.value);
+    const slot = natural(row.slot);
+    const blockTime = row.blockTime === undefined ? undefined : row.blockTime === null ? null : integer(row.blockTime);
+    const txObj = object(row.transaction);
+    const msgObj = object(txObj.message);
+    const signatures = array(txObj.signatures).map(sig);
+    const accountKeys = array(msgObj.accountKeys).map(address);
+    const instructions = array(msgObj.instructions).map(compiledInstruction);
+    let meta: RpcTransaction['meta'] = null;
+    if (row.meta !== null) {
+      const metaObj = object(row.meta);
+      let loadedAddresses: NonNullable<RpcTransaction['meta']>['loadedAddresses'];
+      if (metaObj.loadedAddresses !== undefined && metaObj.loadedAddresses !== null) {
+        const loaded = object(metaObj.loadedAddresses);
+        loadedAddresses = {
+          ...(loaded.writable === undefined ? {} : { writable: array(loaded.writable).map(address) }),
+          ...(loaded.readonly === undefined ? {} : { readonly: array(loaded.readonly).map(address) }),
+        };
+      }
+      let innerInstructions: NonNullable<RpcTransaction['meta']>['innerInstructions'];
+      if (metaObj.innerInstructions !== undefined && metaObj.innerInstructions !== null) {
+        innerInstructions = array(metaObj.innerInstructions).map(group => {
+          const g = object(group);
+          return { index: natural(g.index), instructions: array(g.instructions).map(compiledInstruction) };
+        });
+      }
+      meta = {
+        err: errorJson(metaObj.err ?? null),
+        ...(loadedAddresses === undefined ? {} : { loadedAddresses }),
+        ...(innerInstructions === undefined ? {} : { innerInstructions }),
+      };
+    }
+    return {
+      slot,
+      ...(blockTime === undefined ? {} : { blockTime }),
+      meta,
+      transaction: { signatures, message: { accountKeys, instructions } },
+    };
+  }
+  /** One confirmed/finalized transaction read from two independent endpoints and compared. */
+  async getTransactionVerified(signature: Sig, o: TransactionReadOptions = {}): Promise<VerifiedTransactionRead> {
+    if (!SIG_PATTERN.test(signature)) throw new Error('Invalid signature');
+    const comm = verifiedCommitment(o.commitment, this.#commitment);
+    const { first, second, a, b } = await this.#pair(endpoint => this.#transaction(signature, comm, endpoint));
+    const match = sameTransaction(a, b);
+    return { transaction: match ? a : null, read: { match, endpoints: [first, second] } };
   }
   async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[], o: ReadOptions = {}): Promise<AccountInfo[]> {
     address(programId);

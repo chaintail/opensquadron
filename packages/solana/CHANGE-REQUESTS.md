@@ -84,15 +84,6 @@ type it without importing `@opensquadron/solana`. Acceptance: the squads time
 lock check types `readClock` through the contract and the feature detection
 is removed.
 
-Status: declared in `packages/contracts/src/core/rpc.ts` at integration of batch 8 (`Clock`,
-`ClockRead`, `ClockSchema`, `ClockReadSchema`, `RpcHelpers.readClock`). Open: squads to type
-`readClock` through the contract and drop the feature detection.
+Status: closed in batch 8 (`Clock`, `ClockRead`, `ClockSchema`, `ClockReadSchema`, `RpcHelpers.readClock` in `packages/contracts/src/core/rpc.ts`) and FIX-SETTLE (squads `wire.ts` types `readClock` through `@opensquadron/contracts` `RpcHelpers`).
 
-## CR-VEN02-1 — priority fee bounds and expiry classification (FIX-VEN02 CR-1)
-
-Owner: contracts (`packages/contracts/src/core/rpc.ts`).
-
-1. Add optional `PriorityFeeOptions` (`floorMicroLamports?: U64 | bigint; ceilingMicroLamports?: U64 | bigint`, defaults `10_000n` and `50_000n`) as an optional third parameter to `RpcHelpers.getPriorityFee(writableAccounts?, percentile?, options?)`.
-2. Document/declare `TransactionExpiredError` (`code: 'TX_EXPIRED'`, `safeToRebuild: true`, `resendAllowed: false`) and `ConfirmationClassification` returned by `classifyConfirmationStatus` so apps and tools can distinguish an unlanded expired transaction ("expired, safe to rebuild" with a fresh blockhash) from a landed execution failure without string-matching error text.
-
-Implemented additively behind optional parameters in `packages/solana/src/fees.ts` and `packages/solana/src/client.ts`; frozen `packages/contracts` is unchanged.
+Note: FIX-VEN02 CR-VEN02-1 (`PriorityFeeOptions`, `TransactionExpiredError`, `ConfirmationClassification` in `packages/contracts/src/core/rpc.ts`) is closed by FIX-SETTLE. This file remains only for the earlier open FIX-RPC items (CR-RPC-1 through CR-RPC-3).
