@@ -562,7 +562,8 @@ class LiveRepositoriesTest {
             serverTransport = slowTransport,
             ioDispatcher = Dispatchers.IO,
         ).repositories
-        val job = async { slowLive.positions.list(vectorMultisig) }
+        // On the IO pool: this test's runTest is runBlocking, whose one thread blocks on the latch below.
+        val job = async(Dispatchers.IO) { slowLive.positions.list(vectorMultisig) }
         assertTrue(started.await(2, TimeUnit.SECONDS))
         job.cancelAndJoin()
         assertFailsWith<CancellationException> { job.await() }
