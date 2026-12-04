@@ -1,0 +1,36 @@
+TAP version 13
+# QA09C_MUTATION {"id":"policy-rule-boundary","target":"packages/policy/src/evaluate.ts","originalSha256":"6b1ab13a26bb97f2db48f3885a2d0a83cac6de32a970922a41789472584b022b","transformedSha256":"1b57693e2d33472e224cdc7626b1f23b45bd8045d2d9e1f5e0cd0fefd70212bd","replacements":1}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"600.000000000000000000","monthly":"100","expected":"pass","actual":"breach"}
+# Subtest: policy rule boundary: exact runway floor passes and any deficit breaches
+not ok 1 - policy rule boundary: exact runway floor passes and any deficit breaches
+  ---
+  duration_ms: 11.200153
+  type: 'test'
+  location: '/home/claude/code/opensquadron-wt/QA-09c/tools/qa/cut3/boundary.test.ts:7:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    QA09C_BOUNDARY: runway floor must compare the exact ratio inclusively
+    
+    'breach' !== 'pass'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'pass'
+  actual: 'breach'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/QA-09c/tools/qa/cut3/boundary.test.ts:21:14)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1103:25)
+    Test.start (node:internal/test_runner/test:1000:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 288.188749

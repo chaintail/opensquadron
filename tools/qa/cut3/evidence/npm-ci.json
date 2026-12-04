@@ -1,0 +1,13 @@
+{
+  "command": [
+    "npm",
+    "ci"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "b761d3ccaf5d7698f4bbafc2f46b219592af25ae40f5ba9d95593c4d0a0eb9cb",
+  "duration_seconds": 15.06,
+  "log": "tools/qa/cut3/evidence/npm-ci.log"
+}
