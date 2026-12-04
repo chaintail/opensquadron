@@ -3,7 +3,7 @@
   "schemas": 112,
   "inputs": {
     "packages/contracts/codegen/generate.mjs": "20c7dae248b1fdb0d7b0f2ceab134b6dc7c31eb2f9c4607307fdf6d406d52767",
-    "packages/contracts/codegen/kotlin.mjs": "52c4c4794564d0c1f759b4df53b91ccbe1bde01c08e469b7a1b2a7292bd39c30",
+    "packages/contracts/codegen/kotlin.mjs": "b39d9492505c2e574b96145938cec961084799cce9500f7e8caa06a3ac08b63a",
     "packages/contracts/codegen/schema.mjs": "958af29e6ce6581be5ff1868b812ad1ff0be6aeeb17b7f5bb9f00d33a0145f28",
     "packages/contracts/fixtures/core/index.json": "95d69f397bf998391f20cce70ddf6fcd0d3464acc5b58a5bd6e7c8fa7c8ec2d8",
     "packages/contracts/schema/core/AccountInfo.json": "321988376a2276bcf49c2d95ee4b25184bac94146769d3f86369f68ba30e6156",
@@ -121,7 +121,7 @@
     "packages/contracts/schema/core/core.schema.json": "0f189c48df2842fd16185e3acb4e35ca441deabb187327b714d56ac33a413cd8"
   },
   "outputs": {
-    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/GeneratedModels.kt": "d42de84b6a58385cf7c2c64e499878a3a2bb1925f94f8bd5e16a9245af9a6d0b",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/GeneratedModels.kt": "8e99164871f0e4f379a71796a4134a645183d9dcaa9749758079149a9d810b88",
     "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/CoreFixtureLoader.kt": "9a68984d1c7aeb37ec6f279e7c4fd93edbbd3e260ee34e36d0fdb11c434c0b7b",
     "apps/android/chaincore/model/src/test/kotlin/opensquadron/chaincore/model/GeneratedFixtureTest.kt": "9db51b526c0a1666004d012c282f253ca8b6ef901d91e1d0e73645f4cdcc58af",
     "apps/android/chaincore/model/src/main/resources/opensquadron/chaincore/model/core.schema.json": "0f189c48df2842fd16185e3acb4e35ca441deabb187327b714d56ac33a413cd8"
