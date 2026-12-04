@@ -1,0 +1,13 @@
+{
+  "signature": "3JGC9uAoXF965YAVtMoivKA9tUYSqwPJndbv8X25NPhtKH7xpMW6yPWJW8puEPtrE3kU7kBCkURmqVDG5tksZTxn",
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "signer": "6ihi9ccFpMoUvSiCENHBJTF9s1Uz6jewFMqxBZjq4WJB",
+  "expectedError": {
+    "InstructionError": [
+      3,
+      {
+        "Custom": 0
+      }
+    ]
+  }
+}

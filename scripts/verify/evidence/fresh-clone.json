@@ -1,0 +1,66 @@
+{
+  "source_head": "5058ffc3ea8016a688dd257f0a93ad1601bdbd3a",
+  "clone": "/home/claude/code/opensquadron-qa10-verify-g5wi_qh0",
+  "clean": true,
+  "results": [
+    {
+      "name": "fresh-clone",
+      "command": [
+        "git",
+        "clone",
+        "--no-local",
+        "--single-branch",
+        "--branch",
+        "task/QA-10",
+        "/home/claude/code/opensquadron-wt/QA-10",
+        "/home/claude/code/opensquadron-qa10-verify-g5wi_qh0"
+      ],
+      "exit_code": 0,
+      "log": "/tmp/qa-10-receipts/fresh-clone.log",
+      "sha256": "d9b624073ff547f6cf3f69a8a2cdf1dbc22d2b7c15699e4b4d5071602770a587",
+      "duration_seconds": 0.56
+    },
+    {
+      "name": "fresh-npm-ci",
+      "command": [
+        "npm",
+        "ci"
+      ],
+      "exit_code": 0,
+      "log": "/tmp/qa-10-receipts/fresh-npm-ci.log",
+      "sha256": "6723a6f356be3c588c0fef5d7f90de3e6fe1b2ee18170f7d1cc24f7978be446c",
+      "duration_seconds": 8.51
+    },
+    {
+      "name": "fresh-offline",
+      "command": [
+        "node",
+        "scripts/verify.mjs",
+        "--offline",
+        "--receipt",
+        "/tmp/qa-10-receipts/fresh-offline-receipt.json"
+      ],
+      "exit_code": 0,
+      "log": "/tmp/qa-10-receipts/fresh-offline.log",
+      "sha256": "005945245540eb0bfd70b4c9db026d5b3deb2bb98e0e9a5a45facab13378d2c0",
+      "duration_seconds": 10.5
+    },
+    {
+      "name": "fresh-npm-entrypoint",
+      "command": [
+        "npm",
+        "run",
+        "verify",
+        "--",
+        "--offline"
+      ],
+      "exit_code": 1,
+      "log": "/tmp/qa-10-receipts/fresh-npm-entrypoint.log",
+      "sha256": "36b8840efe256a494ed96cd476abff5e42dcca23b02001980d94c881a5f6b15b",
+      "duration_seconds": 0.14
+    }
+  ],
+  "direct_verifier": "PASS",
+  "required_npm_entrypoint": "FAIL: missing root verify script",
+  "duration_seconds": 19.73
+}

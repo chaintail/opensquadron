@@ -1,0 +1,131 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "verifier-tests",
+      "command": [
+        "/home/claude/.local/share/fnm/node-versions/v24.13.1/installation/bin/node",
+        "--test",
+        "scripts/verify/files.test.mjs",
+        "scripts/verify/live.test.mjs",
+        "scripts/verify/cli.test.mjs",
+        "scripts/verify/runner.test.mjs"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 1713,
+      "log": "/tmp/qa-10-receipts/fresh-offline-receipt.json.logs/verifier-tests.log",
+      "sha256": "46116cdc6b0a8f8afb49fd746f86c5507a7257d214de7117a32cee324fd3e09b"
+    },
+    {
+      "name": "workspace-tests",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 3656,
+      "log": "/tmp/qa-10-receipts/fresh-offline-receipt.json.logs/workspace-tests.log",
+      "sha256": "ea79c2285d04263996c3fcd6069014b477b447c0ab3cf67f51772680f436992d"
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 4910,
+      "log": "/tmp/qa-10-receipts/fresh-offline-receipt.json.logs/typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    },
+    {
+      "name": "vectors",
+      "status": "PASS",
+      "durationMs": 19,
+      "detail": {
+        "manifests": 1,
+        "cases": 115,
+        "files": [
+          {
+            "file": "squads/accounts.json",
+            "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c"
+          },
+          {
+            "file": "squads/ix.json",
+            "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d"
+          },
+          {
+            "file": "squads/manifest.json",
+            "sha256": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+          },
+          {
+            "file": "squads/message.json",
+            "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7"
+          },
+          {
+            "file": "squads/pda.json",
+            "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5"
+          },
+          {
+            "file": "squads/tx.json",
+            "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 4,
+      "detail": {
+        "files": [
+          {
+            "file": "gates/s0.json",
+            "sha256": "c35661c576ce4976c59c6eea3aadc766e363ba05ce96861760b72b25cf6a7928"
+          },
+          {
+            "file": "rig-keys.json",
+            "sha256": "4c75ee00d00a4d1188382e07cefb6a1c3b69bc6f19ec2ae381c151000ccd12f3"
+          }
+        ],
+        "gates": 1,
+        "entries": []
+      }
+    }
+  ],
+  "skipped": [
+    {
+      "name": "check-ownership",
+      "reason": "F-08 guard is not present in this checkout"
+    },
+    {
+      "name": "check-frozen",
+      "reason": "F-08 guard is not present in this checkout"
+    },
+    {
+      "name": "check-boundaries",
+      "reason": "F-08 guard is not present in this checkout"
+    },
+    {
+      "name": "text-gate",
+      "reason": "F-08 guard is not present in this checkout"
+    },
+    {
+      "name": "check-secrets",
+      "reason": "F-08 guard is not present in this checkout"
+    }
+  ],
+  "signatures": [],
+  "mode": "offline",
+  "head": "5058ffc3ea8016a688dd257f0a93ad1601bdbd3a",
+  "proofDirectory": "/home/claude/code/opensquadron-qa10-verify-g5wi_qh0/proof",
+  "durationMs": 10316,
+  "status": "PASS"
+}

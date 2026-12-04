@@ -1,0 +1,87 @@
+{
+  "task": "QA-10",
+  "acceptance": "FAIL",
+  "reason": "The required root npm verify script is absent and outside QA-10 ownership. Direct entry point and both real public RPC acceptance cases pass.",
+  "sourceCommit": "5058ffc3ea8016a688dd257f0a93ad1601bdbd3a",
+  "sourceFiles": {
+    "scripts/verify/cli.test.mjs": "f007afe9e261099b49a78d1b4cb3ef7dfbff2d2f745bc39f544e81015de3b294",
+    "scripts/verify/files.mjs": "bcfe185ab97a903eb4118d98a665acae507f8fc825ba6e4def4249561df62590",
+    "scripts/verify/files.test.mjs": "3cb4048eb9fe09f0b7d1773438b7103def86c5850ae165a9e75c65f63c9f22d9",
+    "scripts/verify/fixtures.mjs": "0411b137b6f50a1e3452637692564e599e60e9312da92573d2848aae08eba3a8",
+    "scripts/verify/live.mjs": "68f941b7053be6c6c8cdc27fb4c8d7ae93afc260b3366b135fc8743d7308cb1b",
+    "scripts/verify/live.test.mjs": "2bcd85acf810caa7f6f969d26cfb34f4dca24b4b0d82091686499592e074b4a1",
+    "scripts/verify/runner.mjs": "f6c3f1f0538e1b2c046fa5299ed3961eebddc8500bd01e50de807b45d6887168",
+    "scripts/verify/runner.test.mjs": "3643125ba44df1bddec5b9161ef002b76d09b5e8345c78f757721ebbb3380622",
+    "scripts/verify/transport-fixture.mjs": "c22035aa5fca090171499dd208076f66207edda92e4d16c041c3f97a6767f678",
+    "scripts/verify.mjs": "52359d6c2e98f95ff404d320ac25519073af8c999cee462740df18418191e78a"
+  },
+  "sourceTreeSha256": "93f05568b3e6ed3283106321168a5a588ced351ed7515cca9237273c0f7d51cf",
+  "offline": {
+    "status": "PASS",
+    "checks": 5,
+    "verifierTests": {
+      "tests": 16,
+      "failures": 0,
+      "exitCode": 0
+    },
+    "workspaceTests": {
+      "tests": 44,
+      "failures": 0,
+      "exitCode": 0
+    },
+    "skippedGuards": [
+      {
+        "name": "check-ownership",
+        "reason": "F-08 guard is not present in this checkout"
+      },
+      {
+        "name": "check-frozen",
+        "reason": "F-08 guard is not present in this checkout"
+      },
+      {
+        "name": "check-boundaries",
+        "reason": "F-08 guard is not present in this checkout"
+      },
+      {
+        "name": "text-gate",
+        "reason": "F-08 guard is not present in this checkout"
+      },
+      {
+        "name": "check-secrets",
+        "reason": "F-08 guard is not present in this checkout"
+      }
+    ]
+  },
+  "publicReadOnly": {
+    "acceptExpectedFailure": "PASS",
+    "rejectDeliberatelyWrongSignature": "PASS (observed exit 1, absent/nonfinalized status)",
+    "transactionSubmissions": 0,
+    "rpcOrigin": "https://api.mainnet-beta.solana.com"
+  },
+  "changeRequests": [
+    {
+      "owner": "F-01",
+      "path": "package.json",
+      "change": {
+        "scripts.verify": "node scripts/verify.mjs"
+      }
+    }
+  ],
+  "receipts": {
+    "scripts/verify/evidence/fresh-offline.json": {
+      "sha256": "ecef8d33c9bfd0688281cf02b4d9938d0ab52c7c9b961bb64d69fcfe14945830"
+    },
+    "scripts/verify/evidence/fresh-clone.json": {
+      "sha256": "0503ea1b2d81427fb476776a8ea72a432a1bc68e771b42fc44b2e5682a6196e4"
+    },
+    "scripts/verify/evidence/public-expected-failure.json": {
+      "sha256": "01f9579a66b9ead32d6b6083a0f7cb109fc220529680be4e77c1e5e417a55595"
+    },
+    "scripts/verify/evidence/public-wrong-signature.json": {
+      "sha256": "113f7f6fb190388b7f82da74bfee8f55a2cc5e87799280f3fa7ee667cf480aef"
+    },
+    "scripts/verify/evidence/public-proof-entry.json": {
+      "sha256": "b67706bd2e0ab8f0ccdc47b12f59d6ff189ea4edf41c6f1167e04f81db1bbb72"
+    }
+  }
+}
