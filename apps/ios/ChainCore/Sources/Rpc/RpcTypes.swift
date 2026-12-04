@@ -1,11 +1,6 @@
 import Foundation
 
-/// Solana RPC commitment level.
-public enum Commitment: String, Sendable, Equatable, Codable {
-    case processed
-    case confirmed
-    case finalized
-}
+// Solana RPC commitment level: `Commitment` from the generated contract models (Model/GeneratedModels.swift).
 
 /// On-chain account snapshot returned by RPC. `lamports` is an exact decimal U64 string.
 public struct RpcAccountInfo: Sendable, Equatable, Codable {
@@ -50,8 +45,8 @@ public struct VerifiedAccountDigest: Sendable, Equatable, Codable {
     }
 }
 
-/// Verification receipt matching the `VerifiedRead` contract shape.
-public struct VerifiedRead: Sendable, Equatable, Codable {
+/// Verification receipt in the shape of the `VerifiedRead` contract (the generated model is `VerifiedRead`).
+public struct RpcVerifiedRead: Sendable, Equatable, Codable {
     public let accounts: [VerifiedAccountDigest]
     public let endpoints: [String]
     public let match: Bool
@@ -66,9 +61,9 @@ public struct VerifiedRead: Sendable, Equatable, Codable {
 /// Verified signing-path account batch and its evidence receipt.
 public struct VerifiedReadResult: Sendable, Equatable, Codable {
     public let accounts: [RpcAccountInfo?]
-    public let read: VerifiedRead
+    public let read: RpcVerifiedRead
 
-    public init(accounts: [RpcAccountInfo?], read: VerifiedRead) {
+    public init(accounts: [RpcAccountInfo?], read: RpcVerifiedRead) {
         self.accounts = accounts
         self.read = read
     }
@@ -113,8 +108,8 @@ public struct SimulateOptions: Sendable, Equatable {
     }
 }
 
-/// Simulation response matching the `SimulationResult` contract shape.
-public struct SimulationResult: Sendable, Equatable, Codable {
+/// Simulation response in the shape of the `SimulationResult` contract (the generated model is `SimulationResult`).
+public struct RpcSimulationResult: Sendable, Equatable, Codable {
     public let err: String?
     public let logs: [String]
     public let unitsConsumed: UInt64?
@@ -153,8 +148,8 @@ public struct SendOptions: Sendable, Equatable {
     }
 }
 
-/// Transaction signature confirmation status matching the `SignatureStatus` contract shape.
-public struct SignatureStatus: Sendable, Equatable, Codable {
+/// Transaction signature confirmation status in the shape of the `SignatureStatus` contract (the generated model is `SignatureStatus`).
+public struct RpcSignatureStatus: Sendable, Equatable, Codable {
     public let signature: String
     public let slot: UInt64
     public let confirmationStatus: Commitment?

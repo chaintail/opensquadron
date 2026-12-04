@@ -1,15 +1,8 @@
 import Foundation
 
-/// Arbitrary JSON value preserving exact numeric lexemes (never silently rounding u64 via Double)
-/// and strictly distinguishing booleans from numbers.
-public enum JSONValue: Sendable, Equatable, Hashable {
-    case null
-    case bool(Bool)
-    case number(String)
-    case string(String)
-    case array([JSONValue])
-    case object([String: JSONValue])
-
+/// Accessors on the exact-lexeme JSON value. The type itself and its Codable conformance live in
+/// Model/JSONValue.swift; this area adds the reads the approver uses.
+extension JSONValue {
     public var stringValue: String? {
         if case .string(let value) = self { return value }
         return nil
@@ -46,63 +39,6 @@ public enum JSONValue: Sendable, Equatable, Hashable {
 
     public static func uint64(_ value: UInt64) -> JSONValue {
         .number(String(value))
-    }
-}
-
-extension JSONValue: Codable {
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self = .null
-        } else if let bool = try? container.decode(Bool.self) {
-            self = .bool(bool)
-        } else if let int64 = try? container.decode(Int64.self) {
-            self = .number(String(int64))
-        } else if let uint64 = try? container.decode(UInt64.self) {
-            self = .number(String(uint64))
-        } else if let double = try? container.decode(Double.self) {
-            guard double.isFinite else {
-                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Non-finite JSON number")
-            }
-            self = .number(String(double))
-        } else if let string = try? container.decode(String.self) {
-            self = .string(string)
-        } else if let array = try? container.decode([JSONValue].self) {
-            self = .array(array)
-        } else if let object = try? container.decode([String: JSONValue].self) {
-            self = .object(object)
-        } else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unsupported JSON value")
-        }
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case .null:
-            try container.encodeNil()
-        case .bool(let value):
-            try container.encode(value)
-        case .number(let lexeme):
-            if let int64 = Int64(lexeme) {
-                try container.encode(int64)
-            } else if let uint64 = UInt64(lexeme) {
-                try container.encode(uint64)
-            } else if let double = Double(lexeme), double.isFinite {
-                try container.encode(double)
-            } else {
-                throw EncodingError.invalidValue(
-                    lexeme,
-                    EncodingError.Context(codingPath: encoder.codingPath, debugDescription: "Invalid JSON number lexeme")
-                )
-            }
-        case .string(let value):
-            try container.encode(value)
-        case .array(let values):
-            try container.encode(values)
-        case .object(let dict):
-            try container.encode(dict)
-        }
     }
 }
 

@@ -12,8 +12,8 @@ public struct VerifiedProposalState: Sendable, Equatable {
     public let vaultTransactionData: Data
     public let lookupTables: [LookupTableAccount]
     public let resolvedInstructions: [ResolvedInstruction]
-    public let accountRead: VerifiedRead
-    public let lookupTableRead: VerifiedRead?
+    public let accountRead: RpcVerifiedRead
+    public let lookupTableRead: RpcVerifiedRead?
 
     public init(
         multisigAddress: String,
@@ -26,8 +26,8 @@ public struct VerifiedProposalState: Sendable, Equatable {
         vaultTransactionData: Data,
         lookupTables: [LookupTableAccount],
         resolvedInstructions: [ResolvedInstruction],
-        accountRead: VerifiedRead,
-        lookupTableRead: VerifiedRead?
+        accountRead: RpcVerifiedRead,
+        lookupTableRead: RpcVerifiedRead?
     ) {
         self.multisigAddress = multisigAddress
         self.transactionIndex = transactionIndex
@@ -95,7 +95,7 @@ public enum ApproverFlow {
 
         let lutAddresses = decodedVt.message.addressTableLookups.map(\.accountKey)
         var lookupTables: [LookupTableAccount] = []
-        var lookupRead: VerifiedRead? = nil
+        var lookupRead: RpcVerifiedRead? = nil
         if !lutAddresses.isEmpty {
             var seenLuts = Set<String>()
             let uniqueLutAddresses = lutAddresses.filter { seenLuts.insert($0).inserted }
@@ -162,7 +162,7 @@ public enum ApproverFlow {
         commitment: Commitment = .confirmed,
         programId: String = SquadsPda.programId,
         core: EmbeddedCore? = nil
-    ) async throws -> (transaction: UnsignedTransaction, simulation: SimulationResult) {
+    ) async throws -> (transaction: UnsignedTransaction, simulation: RpcSimulationResult) {
         guard case .approved(let approvedTsString) = state.proposal.status,
               let approvedTimestamp = Int64(approvedTsString)
         else {

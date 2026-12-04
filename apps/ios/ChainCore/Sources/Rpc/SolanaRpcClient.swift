@@ -144,7 +144,7 @@ public final class SolanaRpcClient: Sendable {
             digests.append(VerifiedAccountDigest(address: addresses[i], dataHash: hash, slot: firstSlot))
         }
 
-        let read = VerifiedRead(
+        let read = RpcVerifiedRead(
             accounts: digests,
             endpoints: [endpoint, verificationEndpoint],
             match: allMatch
@@ -278,7 +278,7 @@ public final class SolanaRpcClient: Sendable {
     public func simulate(
         txB64: String,
         options: SimulateOptions
-    ) async throws -> SimulationResult {
+    ) async throws -> RpcSimulationResult {
         guard !(options.sigVerify && options.replaceRecentBlockhash) else {
             throw RpcError.invalidArgument("Signature verification cannot replace the recent blockhash")
         }
@@ -350,7 +350,7 @@ public final class SolanaRpcClient: Sendable {
             postAccounts = parsed
         }
 
-        return SimulationResult(
+        return RpcSimulationResult(
             err: errString,
             logs: logs,
             unitsConsumed: unitsConsumed,
@@ -396,7 +396,7 @@ public final class SolanaRpcClient: Sendable {
         return signature
     }
 
-    public func getSignatureStatuses(_ signatures: [String]) async throws -> [SignatureStatus?] {
+    public func getSignatureStatuses(_ signatures: [String]) async throws -> [RpcSignatureStatus?] {
         for sig in signatures {
             do {
                 try Base58.decodeSignature(sig)
@@ -406,7 +406,7 @@ public final class SolanaRpcClient: Sendable {
         }
         if signatures.isEmpty { return [] }
 
-        var output: [SignatureStatus?] = []
+        var output: [RpcSignatureStatus?] = []
         output.reserveCapacity(signatures.count)
         var offset = 0
         while offset < signatures.count {
@@ -446,7 +446,7 @@ public final class SolanaRpcClient: Sendable {
                 } else {
                     throw RpcError.protocolViolation("Invalid confirmationStatus value")
                 }
-                output.append(SignatureStatus(
+                output.append(RpcSignatureStatus(
                     signature: chunk[i],
                     slot: slot,
                     confirmationStatus: status,

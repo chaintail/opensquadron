@@ -3,9 +3,9 @@ import Foundation
 /// A non-acknowledgeable signing-path Stop raised when two independent RPC endpoints disagree.
 /// Deliberately carries no account payload so callers cannot accidentally display or sign unverified bytes.
 public struct VerificationMismatchError: Error, Sendable, Equatable, LocalizedError {
-    public let read: VerifiedRead
+    public let read: RpcVerifiedRead
 
-    public init(read: VerifiedRead) {
+    public init(read: RpcVerifiedRead) {
         self.read = read
     }
 

@@ -105,10 +105,16 @@ def decision_value(key: str):
 
 
 def decision(key: str) -> dict:
-    value = decision_value(key)
-    if not isinstance(value, dict):
-        raise Problem(f"docs/decisions/owner.json decision {key} has no object value")
-    return value
+    """The answer when it is an object, else the default object (as the Android build reads it)."""
+    data = json.loads(OWNER.read_text(encoding="utf-8"))
+    for d in data.get("decisions", []):
+        if d.get("key") == key:
+            answer = d.get("answer") if d.get("answered") else None
+            value = answer if isinstance(answer, dict) else d.get("default")
+            if not isinstance(value, dict):
+                raise Problem(f"docs/decisions/owner.json decision {key} has no object value")
+            return value
+    raise Problem(f'docs/decisions/owner.json has no decision with key "{key}"')
 
 
 def swift_string(s: str) -> str:
