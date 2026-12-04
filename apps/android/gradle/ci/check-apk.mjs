@@ -18,7 +18,13 @@ import { inflateRawSync } from 'node:zlib';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 /** Strings only the debug fixture code and assets carry. */
-export const FIXTURE_CODE = ['Lopensquadron/fixture/', 'opensquadron.fixture.', '.fixtureserver'];
+export const FIXTURE_CODE = [
+  'Lcom/opensquadron/app/fixture/',
+  'com.opensquadron.app.fixture.',
+  'Lcom/opensquadron/app/data/fixture/',
+  'com.opensquadron.app.data.fixture.',
+  '.fixtureserver',
+];
 export const FIXTURE_ASSET_PREFIX = 'assets/fixtures/';
 
 /** Reads every entry of a zip file (stored or deflated; no zip64). */

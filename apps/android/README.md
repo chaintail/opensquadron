@@ -10,7 +10,7 @@ Kotlin and Compose approver app, Seeker first. Gradle builds run in CI and in th
 CI runs these from the repository root (`.github/workflows/android-debug.yml`):
 
 ```
-gradle -p apps/android -Pandroid.useAndroidX=true :app:assembleDebug :app:assembleRelease
+gradle -p apps/android -Pandroid.useAndroidX=true :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
 node apps/android/gradle/ci/check-apk.mjs --debug   apps/android/app/build/outputs/apk/debug/app-debug.apk $FORBID
 node apps/android/gradle/ci/check-apk.mjs --release apps/android/app/build/outputs/apk/release/app-release-unsigned.apk $FORBID
 ```
@@ -23,7 +23,7 @@ Gradle never runs on do-box. From do-box, `ops/run-box/android-gate.sh` builds a
 
 ```
 ops/run-box/android-gate.sh <worktree> <name>
-# ANDROID-GATE PASS chaincore=31/31 app=OK duration=52 log=~/claudes-world/tmp/opensquadron-ci/android-gate-<name>-<ts>.log
+# ANDROID-GATE PASS chaincore=507/507 app=OK apptests=50/50 duration=52 log=~/claudes-world/tmp/opensquadron-ci/android-gate-<name>-<ts>.log
 ```
 
 It copies `apps/android` and what the build reads (table below, plus `packages/vectors/out` and `packages/decode/src/words`) to `run-box:~/opensquadron-ci/<name>/src`, then under the box-wide gate lock runs, from that copy:
@@ -33,9 +33,10 @@ gradle --no-daemon --console=plain --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g \
   -Pkotlin.compiler.execution.strategy=in-process -Pandroid.useAndroidX=true \
   -p apps/android/chaincore check
 gradle <same flags> -p apps/android :app:assembleDebug
+gradle <same flags> -p apps/android :app:testDebugUnitTest
 ```
 
-`chaincore=<passed>/<total>` counts the JUnit results of the first step; `app=OK` means `app-debug.apk` was written. The full log is copied back next to a `.result` file holding the same line; on a failure `<log>.first-error` holds the lines around the first error. A cold run (empty Gradle cache) took about four minutes, a warm one under one minute. See `ops/run-box/README.md` for where the toolchain comes from.
+`chaincore=<passed>/<total>` counts the JUnit results of the first step; `app=OK` means `app-debug.apk` was written; `apptests=<passed>/<total>` counts the JUnit results of `:app:testDebugUnitTest`. The full log is copied back next to a `.result` file holding the same line; on a failure `<log>.first-error` holds the lines around the first error. A cold run (empty Gradle cache) took about four minutes, a warm one under one minute. See `ops/run-box/README.md` for where the toolchain comes from.
 
 Versions that built on 2026-12-04:
 
@@ -60,14 +61,16 @@ Versions that built on 2026-12-04:
 
 ## Screens and panels register by folder
 
-- A screen is a folder `app/src/main/kotlin/opensquadron/feature/<name>/` with a `Feature.kt` in package `opensquadron.feature.<name>` that declares one top-level `object` implementing `opensquadron.shell.Feature`.
-- A detail panel is a folder `app/src/main/kotlin/opensquadron/panel/<id>/` with a `Panel.kt` in package `opensquadron.panel.<id>` that declares one top-level `object` implementing `opensquadron.shell.DetailPanel`. `<id>` is a `DetailPanelId`.
-- The task `generate<Variant>ShellRegistry` writes `opensquadron.shell.generated.ShellRegistry` from those folders before every compile. Adding a folder adds the screen to navigation; nothing in `shell/` changes. A folder that breaks the rule stops the build with the folder named.
+- The application id and app module namespace are `com.opensquadron.app` (from `docs/decisions/owner.json`); app Kotlin packages live under `com.opensquadron.app.*`, while `chaincore` stays `opensquadron.chaincore.*` and generated tokens stay `opensquadron.ui.tokens`.
+- A screen is a folder `app/src/main/kotlin/com/opensquadron/app/feature/<name>/` with a `Feature.kt` in package `com.opensquadron.app.feature.<name>` that declares one top-level `object` implementing `com.opensquadron.app.shell.Feature`.
+- A detail panel is a folder `app/src/main/kotlin/com/opensquadron/app/panel/<id>/` with a `Panel.kt` in package `com.opensquadron.app.panel.<id>` that declares one top-level `object` implementing `com.opensquadron.app.shell.DetailPanel`. `<id>` is a `DetailPanelId`.
+- The task `generate<Variant>ShellRegistry` writes `com.opensquadron.app.shell.generated.ShellRegistry` from those folders before every compile. Adding a folder adds the screen to navigation; nothing in `shell/` changes. A folder that breaks the rule stops the build with the folder named.
 - `Feature.placement` puts a screen in the tab bar (`Tab`), in the app bar menu (`Menu`) or nowhere (`Pushed`, opened by another screen or a link). `Feature.links` lists link paths such as `/s/{multisig}/p/{index}`; each opens as `opensquadron://s/...` and `https://<host>/s/...`.
 
 ## Debug build
 
-- `opensquadron.fixture.FixtureServer` starts with the debug app and answers on `http://127.0.0.1:8790` from the contract fixtures: `/v1/health`, `/v1/squadrons/<multisig>/positions`, `/v1/squadrons/<multisig>/health`, and the raw files under `/fixtures/`. Every other path answers 404 with an `ApiError` body.
+- `com.opensquadron.app.fixture.FixtureServer` starts with the debug app and answers on `http://127.0.0.1:8790` from the contract fixtures: `/v1/health`, `/v1/squadrons/<multisig>/positions`, `/v1/squadrons/<multisig>/health`, and the raw files under `/fixtures/`. Every other path answers 404 with an `ApiError` body.
+- `com.opensquadron.app.data.fixture.FixtureRepositories` and its supplementary JSON files under `app/src/debug/assets/fixtures/android/` live in the `debug` source set only, with tests in `app/src/testDebug/kotlin/com/opensquadron/app/data/fixture/`.
 - The release build carries no fixture code, no fixture assets and no fixture address. `gradle/ci/check-apk.mjs --release` checks that on every CI run.
 
 ## Shell design intent

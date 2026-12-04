@@ -45,19 +45,20 @@ test('the contract fixtures give at least one address', () => {
 });
 
 test('a clean release passes', () => {
-  const apk = zip({ 'classes.dex': 'Lopensquadron/shell/ShellActivity;', 'AndroidManifest.xml': 'opensquadron' });
+  const apk = zip({ 'classes.dex': 'Lcom/opensquadron/app/shell/ShellActivity;', 'AndroidManifest.xml': 'com.opensquadron.app' });
   assert.deepEqual(checkApk(apk, 'release', forbidden, markers).findings, []);
 });
 
 test('a release with fixture code, assets or data fails', () => {
   const apk = zip({
-    'classes.dex': 'Lopensquadron/fixture/FixtureServer;',
+    'classes.dex': 'Lcom/opensquadron/app/fixture/FixtureServer;Lcom/opensquadron/app/data/fixture/FixtureRepositories;',
     'assets/fixtures/core/snapshot.json': '{}',
     'resources.arsc': Buffer.from(address, 'utf16le'),
   });
   const { findings } = checkApk(apk, 'release', forbidden, markers);
   assert.ok(findings.some((f) => f.startsWith('RELEASE_FIXTURE_ASSET')));
-  assert.ok(findings.some((f) => f.startsWith('RELEASE_FIXTURE_CODE')));
+  assert.ok(findings.some((f) => f.includes('Lcom/opensquadron/app/fixture/')));
+  assert.ok(findings.some((f) => f.includes('Lcom/opensquadron/app/data/fixture/')));
   assert.ok(findings.some((f) => f.startsWith('RELEASE_FIXTURE_DATA')));
 });
 
@@ -71,7 +72,7 @@ test('a foreign product name fails in any case and encoding', () => {
 test('a debug build must show its fixture server, assets and data', () => {
   assert.equal(checkApk(zip({ 'classes.dex': 'x' }), 'debug', forbidden, markers).findings.length, 3);
   const apk = zip({
-    'classes.dex': 'Lopensquadron/fixture/FixtureServer;',
+    'classes.dex': 'Lcom/opensquadron/app/fixture/FixtureServer;',
     [`assets/fixtures/core/snapshot.json`]: `{"multisig":"${address}"}`,
   });
   assert.deepEqual(checkApk(apk, 'debug', forbidden, markers).findings, []);
