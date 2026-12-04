@@ -12,6 +12,7 @@ import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
 import { navigate } from "../../app/index.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
+import { payerSigned } from "../sign/intent.ts";
 import { ChangeStop, EndpointMismatchError, prepareCreate, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import type { CreateInput, Device, Known, Prepared } from "./engine.ts";
 import { shorten } from "./model.ts";
@@ -80,9 +81,10 @@ export function CreateSheet(props: {
         } catch {
           throw new Error(C.walletClosed);
         }
-        if (!sameMessage(value.prepared, signed)) throw new Error(C.walletChanged);
+        // The same message, and the fee payer's signature in it: the sign sheet's rule.
+        if (!sameMessage(value.prepared, signed) || !payerSigned(signed.serialize())) throw new Error(C.walletChanged);
         setPhase({ at: "sending", value });
-        const signature = await device.rpc.send(toBase64(signed));
+        const signature = await device.rpc.send(toBase64(signed), { maxRetries: 0 });
         const status = await device.rpc.confirm(signature, { lastValidBlockHeight: value.prepared.lastValidBlockHeight });
         if (status.err !== null) throw new Error(C.notSent);
         const index = value.intent.transactionIndex ?? "";

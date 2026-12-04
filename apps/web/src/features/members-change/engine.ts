@@ -18,6 +18,7 @@ import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
 import { encodeConfigActions } from "./borsh.ts";
 import { withCleanup } from "./model.ts";
+import { isEndpointDisagreement } from "../sign/engine.ts";
 
 export { EndpointMismatchError };
 
@@ -139,7 +140,15 @@ export async function prepareCreate(device: Device, known: Known, input: CreateI
   if (JSON.stringify(again) !== JSON.stringify(input.shown)) return { ok: false, stop: new ChangeStop("changed", "The squadron changed since it was shown.") };
   const index = (BigInt(fresh.transactionIndex) + 1n).toString();
   const builders = createSquadsConfigBuilders(device.rpc, device.readers);
-  const prepared = await builders.createConfigProposal({ multisig: device.multisig, creator: input.creator, actions: [...input.shown], alsoApprove: input.alsoApprove });
+  let prepared: PreparedTx;
+  try {
+    prepared = await builders.createConfigProposal({ multisig: device.multisig, creator: input.creator, actions: [...input.shown], alsoApprove: input.alsoApprove });
+  } catch (error) {
+    // The builder reads the squadron and its limits again from both endpoints; a disagreement there
+    // is the same Stop, by the rule the sign sheet uses.
+    if (isEndpointDisagreement(error)) throw new EndpointMismatchError();
+    throw error;
+  }
   const intent: SignIntent = {
     action: input.alsoApprove ? "config.createAndApprove" : "config.create",
     multisig: device.multisig,

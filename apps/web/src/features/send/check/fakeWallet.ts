@@ -1,7 +1,8 @@
 /**
  * A wallet-standard wallet for checks. It announces itself the way a browser wallet does, connects
- * as the key it is given, and "signs" by returning the transaction with a zero signature: the
- * development chain never verifies signatures, and no key exists here. Not part of any build; the
+ * as the key it is given, and "signs" by returning the transaction with a fixed non-zero mark in the
+ * fee payer's signature slot (screens refuse an answer without one, as a real wallet always fills
+ * it): the development chain never verifies signatures, and no key exists here. Not part of any build; the
  * checks hand `walletInit` to `page.addInitScript`.
  */
 export interface FakeWalletOptions {
@@ -56,7 +57,13 @@ export function walletInit(options: FakeWalletOptions): void {
         signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
           if (options.refuse) throw new Error("User rejected the request.");
           (window as unknown as { __walletSigned?: number }).__walletSigned = ((window as unknown as { __walletSigned?: number }).__walletSigned ?? 0) + 1;
-          return inputs.map((i) => ({ signedTransaction: i.transaction }));
+          return inputs.map((i) => {
+            const signed = i.transaction.slice();
+            let at = 0;
+            while ((signed[at] ?? 0) & 0x80) at++;
+            signed.fill(1, at + 1, at + 65);
+            return { signedTransaction: signed };
+          });
         },
       },
     },
