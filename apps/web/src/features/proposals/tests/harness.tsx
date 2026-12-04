@@ -1,0 +1,113 @@
+/**
+ * Browser test entry: the whole app with an edited copy of the fixture data set, chosen by the
+ * `scenario` search parameter, opened at the app path in `at`. Served only by the Vite dev server
+ * for the Playwright spec; it is not part of a build.
+ */
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "../../../app/shell.css";
+import { App } from "../../../app/App.tsx";
+import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
+import type { DataProvider } from "../../../data/api/index.ts";
+import type { FixtureData } from "../../../data/fixture/index.ts";
+import { KEYS, OBSERVED_AT } from "./support.ts";
+import type { Scenario } from "./support.ts";
+
+function proposal(data: FixtureData, index: string) {
+  const p = data.proposals.find((x) => x.index === index);
+  if (!p) throw new Error(`no proposal ${index}`);
+  return p;
+}
+
+function edit(scenario: Scenario): FixtureData {
+  const data = createFixtureData();
+  switch (scenario) {
+    case "needs4": {
+      const eight = proposal(data, "8");
+      eight.status = "active";
+      const nine = structuredClone(proposal(data, "6"));
+      nine.index = "9";
+      nine.statusAt = OBSERVED_AT - 90_000;
+      data.proposals.push(nine);
+      const two = structuredClone(proposal(data, "2"));
+      two.index = "10";
+      two.status = "active";
+      two.approved = [KEYS.treasurer];
+      two.cancelled = [];
+      two.statusAt = OBSERVED_AT - 30_000;
+      data.proposals.push(two);
+      break;
+    }
+    case "needsEmpty":
+      proposal(data, "6").approved.push(KEYS.controller);
+      proposal(data, "7").rejected.push(KEYS.controller);
+      break;
+    case "mismatch":
+      proposal(data, "6").read.match = false;
+      break;
+    case "ready": {
+      const five = proposal(data, "5");
+      five.executableAt = OBSERVED_AT - 1000;
+      five.executeCheck = { scope: "execute", verdict: "confirmed", unitsConsumed: 187340, diffs: [] };
+      break;
+    }
+    case "execFailed": {
+      const five = proposal(data, "5");
+      five.executableAt = OBSERVED_AT - 1000;
+      five.executeCheck = { scope: "execute", verdict: "contradicted", reason: "insufficientFunds", error: "Transfer: insufficient lamports", diffs: [] };
+      break;
+    }
+    case "repropose": {
+      const five = proposal(data, "5");
+      five.executableAt = OBSERVED_AT - 1000;
+      five.executeCheck = { scope: "execute", verdict: "unconfirmed", reason: "priceBandPassed", diffs: [] };
+      break;
+    }
+    case "keeperWait":
+      data.settlements["4"] = { state: "pending", request: "71v3qNeNuEEUp6iAebbKLxrQAdDdgsKjYyEdHVbgDeNM", expiresAt: OBSERVED_AT + 45_000 };
+      break;
+    case "approveExecute":
+      data.snapshot.timeLockSec = 0;
+      break;
+    case "staleStrip":
+      proposal(data, "6").stale = true;
+      break;
+    default:
+      break;
+  }
+  return data;
+}
+
+function provider(scenario: Scenario): DataProvider {
+  const inner = createFixtureProvider(edit(scenario));
+  if (scenario === "loading") return { read: () => new Promise(() => undefined) };
+  if (scenario === "error") {
+    return {
+      read: (name, params, ctx) =>
+        name === "useProposals" || name === "useProposal" ? Promise.reject(new Error("Both endpoints refused the read")) : inner.read(name, params, ctx),
+    };
+  }
+  if (scenario === "stale") {
+    let served = false;
+    return {
+      read: (name, params, ctx) => {
+        if (name !== "useProposals") return inner.read(name, params, ctx);
+        if (served) return Promise.reject(new Error("Both endpoints refused the read"));
+        served = true;
+        return inner.read(name, params, ctx);
+      },
+    };
+  }
+  return inner;
+}
+
+const q = new URLSearchParams(window.location.search);
+const scenario = (q.get("scenario") ?? "default") as Scenario;
+window.history.replaceState(null, "", q.get("at") ?? "/");
+const root = document.getElementById("root");
+if (!root) throw new Error("harness.html has no #root element");
+createRoot(root).render(
+  <StrictMode>
+    <App dataProvider={provider(scenario)} />
+  </StrictMode>,
+);
