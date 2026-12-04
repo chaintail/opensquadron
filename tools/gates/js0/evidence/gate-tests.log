@@ -1,0 +1,14 @@
+✔ one browser bundle has no external imports and matches every v1 Squads case (546.234986ms)
+✔ changing an expected instruction byte fails the gate and names the case (234.308929ms)
+✔ omitted, empty, unknown and duplicate vector files never produce pass (464.786074ms)
+✔ PDA derivation checks curve rejection and exact u64 values (252.207641ms)
+✔ UTF-8, Latin-1 and base64 shims work without Node or Web globals (61.456326ms)
+✔ vector files match their independent manifest and declared case counts (28.678494ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1821.397312

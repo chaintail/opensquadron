@@ -1,0 +1,620 @@
+{
+  "gate": "G-JS0",
+  "status": "pass",
+  "route": "embedded-javascriptcore",
+  "measuredAt": "2026-12-04T17:38:44.033601+00:00",
+  "scope": "F-03 Squads vectors-v1: PDA, accounts, instructions, inner messages, unsigned transactions",
+  "command": "python3 tools/gates/js0/job.py acceptance python3 tools/gates/js0/accept.py --reuse-native",
+  "vectorManifest": {
+    "path": "packages/vectors/out/squads/manifest.json",
+    "sha256": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+  },
+  "files": [
+    {
+      "cases": [
+        {
+          "name": "program_config",
+          "status": "pass"
+        },
+        {
+          "name": "multisig",
+          "status": "pass"
+        },
+        {
+          "name": "vault_0",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_0",
+          "status": "pass"
+        },
+        {
+          "name": "vault_1",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_1",
+          "status": "pass"
+        },
+        {
+          "name": "vault_255",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_255",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_0",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_0",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_1",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_1",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_9007199254740993",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_9007199254740993",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_18446744073709551615",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_18446744073709551615",
+          "status": "pass"
+        },
+        {
+          "name": "batch_transaction_1",
+          "status": "pass"
+        },
+        {
+          "name": "batch_transaction_4294967295",
+          "status": "pass"
+        },
+        {
+          "name": "buffer_255",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_custom_program",
+          "status": "pass"
+        }
+      ],
+      "durationMs": 13,
+      "file": "squads/pda.json",
+      "passed": 21,
+      "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5",
+      "status": "pass",
+      "total": 21
+    },
+    {
+      "cases": [
+        {
+          "name": "multisig_rent_none",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_rent_some",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_draft",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_active",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_rejected",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_approved",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_executing",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_executed",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancelled",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_ephemeral_signer",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_empty_message",
+          "status": "pass"
+        },
+        {
+          "name": "config_AddMember_0",
+          "status": "pass"
+        },
+        {
+          "name": "config_RemoveMember_1",
+          "status": "pass"
+        },
+        {
+          "name": "config_ChangeThreshold_2",
+          "status": "pass"
+        },
+        {
+          "name": "config_SetTimeLock_3",
+          "status": "pass"
+        },
+        {
+          "name": "config_AddSpendingLimit_4",
+          "status": "pass"
+        },
+        {
+          "name": "config_RemoveSpendingLimit_5",
+          "status": "pass"
+        },
+        {
+          "name": "config_SetRentCollector_6",
+          "status": "pass"
+        },
+        {
+          "name": "config_SetRentCollector_7",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_0",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_1",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_2",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_3",
+          "status": "pass"
+        },
+        {
+          "name": "batch",
+          "status": "pass"
+        },
+        {
+          "name": "vault_batch_transaction",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_partial",
+          "status": "pass"
+        },
+        {
+          "name": "program_config",
+          "status": "pass"
+        }
+      ],
+      "durationMs": 13,
+      "file": "squads/accounts.json",
+      "passed": 30,
+      "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c",
+      "status": "pass",
+      "total": 30
+    },
+    {
+      "cases": [
+        {
+          "name": "proposal_approve",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_reject",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_v2",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_approve_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_reject_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_v2_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_approve_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_reject_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_v2_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_activate",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_create_active",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_create_draft",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_create_v2_none",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_create_v2_some",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_ephemeral_signer",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_empty_message",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_create",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_execute_no_realloc",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_execute_realloc",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_create",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_extend",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_close",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_from_buffer",
+          "status": "pass"
+        },
+        {
+          "name": "batch_create",
+          "status": "pass"
+        },
+        {
+          "name": "batch_add_transaction",
+          "status": "pass"
+        },
+        {
+          "name": "batch_execute_transaction",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_accounts_close",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_accounts_close",
+          "status": "pass"
+        },
+        {
+          "name": "batch_accounts_close",
+          "status": "pass"
+        },
+        {
+          "name": "vault_batch_transaction_account_close",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_add_member",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_remove_member",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_change_threshold",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_time_lock",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_add_spending_limit",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_remove_spending_limit",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_rent_collector_some",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_rent_collector_none",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_config_authority",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_use_sol",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_use_token",
+          "status": "pass"
+        },
+        {
+          "name": "compute_unit_limit",
+          "status": "pass"
+        },
+        {
+          "name": "request_heap_frame",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_ephemeral_signer",
+          "status": "pass"
+        }
+      ],
+      "durationMs": 31,
+      "file": "squads/ix.json",
+      "passed": 53,
+      "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d",
+      "status": "pass",
+      "total": 53
+    },
+    {
+      "cases": [
+        {
+          "name": "transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_signer",
+          "status": "pass"
+        },
+        {
+          "name": "empty_message",
+          "status": "pass"
+        }
+      ],
+      "durationMs": 12,
+      "file": "squads/message.json",
+      "passed": 5,
+      "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
+      "status": "pass",
+      "total": 5
+    },
+    {
+      "cases": [
+        {
+          "name": "approve_legacy",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_0_tables",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_1_tables",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_2_tables",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_0_tables_ephemeral",
+          "status": "pass"
+        },
+        {
+          "name": "create_v0_with_create_key",
+          "status": "pass"
+        }
+      ],
+      "durationMs": 24,
+      "file": "squads/tx.json",
+      "passed": 6,
+      "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0",
+      "status": "pass",
+      "total": 6
+    }
+  ],
+  "bundle": {
+    "bytes": 1168274,
+    "sha256": "ff3bde10877a7c230cee3320ce2906be37dd93ebde5efb8933d16f6c4d3b95fe"
+  },
+  "runtime": {
+    "engine": "JavaScriptCore",
+    "engineControl": "pass",
+    "loadMs": 40.97725,
+    "nativeCodecCallbacks": 0,
+    "osVersion": "Version 26.6.2 (Build 25G83)",
+    "platform": "macOS",
+    "totalMs": 138.007666,
+    "vectorRunMs": 96.412208
+  },
+  "inputsSha256": "4505e04283a29e14dde8494e96ab83d0b3e279d7abe57cb44c05a7bb96da1d53",
+  "runnerSha256": "f32e3e8a7c9ee3a8bc09c16e22e07d1b9f25509728de65b13698222bf78c7cd2",
+  "nativeReceipt": {
+    "path": "tools/gates/js0/evidence/macos-result.json",
+    "sha256": "3ad81c831f20ecaca6143bc451257ae23da99979cf030e020514dc40332f4c1d"
+  },
+  "comparison": "Exact hex bytes for instructions, messages, unsigned wire transactions and account round trips; canonical JSON for decoded fields, account order, flags, addresses and bumps",
+  "total": 115,
+  "passed": 115,
+  "sourceSha256": {
+    "tools/gates/js0/shims.mjs": "c56c8306b55ccee941ff2cbf2d42af4e9f97ef9ff4a82b7a79c61d31304a9c63",
+    "packages/decode/src/core/bytes.ts": "5af69860029e6b3627022011340908b79b52904e7592fdcf83f39bbb9db568cc",
+    "packages/decode/src/core/registry.ts": "61ec9f5ac0b373f1c742f81fc26a848a175a8ae7c3c709b5dbf3dedec817b745",
+    "packages/decode/src/core/describe/reader.ts": "251249283c1ef315450ad88399aee40a8a74b54f6c990927423ce9f2a2134ef8",
+    "packages/decode/src/core/describe/fields.ts": "73fac463ba5bd790d3984ac3a85bdacfd2f87150c320e52e0100f464c51fa48e",
+    "packages/decode/src/core/describe/system.ts": "dc63cdf43916426025ccb99ab1277b801d0f86d1a0269612962c3d89d3ac91c0",
+    "packages/decode/src/core/describe/misc.ts": "0b3845d41bdde8407bb1d53231b63dcf5ac31e050abd463277df1041df62de50",
+    "packages/decode/src/core/describe/stake.ts": "cad0a16500f5c97f49d3e09108a71b9f2c4008479794c5ace45c747fe6b4c1a5",
+    "packages/decode/src/core/describe/vote.ts": "53955edab7aa275229ca5e6c2874b98f5ec08ac3aeef1def2e99da3f96c48e29",
+    "packages/decode/src/core/builtins.ts": "3980c78a169a51ccef6a3c38be9ef97543b778aea8008d4ffdcae72860550b5e",
+    "packages/decode/src/core/message.ts": "c993f5dbe2c32e8970bea50b453767cb54e5c8c374a554e91043ecce87b7ca7f",
+    "packages/decode/src/core/index.ts": "fe4ca446af5bb94755158a644e903986a8ef1729c08cbe424d87e3dd2325bfd4",
+    "packages/decode/src/config/actions.ts": "6b21b1ae401db0042936b9be495e338e894520589c6c5e66c9c4a65fb5187625",
+    "packages/decode/src/config/flags.ts": "d412b7098aa2bee7f28778f5b955eefb8a5184334c72089c56dbfe72af7f6ad3",
+    "packages/squads/src/read/pdas.ts": "d05d9a6ef04e7e927f44f18ace68b73c17f9c79e629736fe204bf8f89d39ccb6",
+    "packages/squads/src/read/accounts.ts": "c7f9c3501ec1fdd580ebcc1e2347f1fb59a70ea19b94abd1d576a4a2357a27cb",
+    "packages/squads/src/read/status.ts": "11a4a9d4507df27759a300def3f52f0920a203aaba3cabe576f16e9a74bcb9eb",
+    "packages/squads/src/read/load.ts": "76ca43bf8126a9ce8887721f88f337b1a0b4ef9f5d4ae4ed495e47b96a0437b7",
+    "packages/squads/src/read/index.ts": "062c6fba24ddd2c471692924dd7b340f887d83e8cadd577a6f52715a4ccf92e6",
+    "packages/contracts/src/core/base.ts": "a08cf012a2f07d23583184893559439c4836bbce584c82eb887a8a5f229ceb78",
+    "packages/contracts/src/core/decode.ts": "11d1459ddfdddb8503da230a23e14dc0dd103f5fffea1a3ff89e303ac61df00b",
+    "packages/contracts/src/core/squads.ts": "6fcd380fbdc088a448c98963032e520d3d2d6faeaf8f51c02a903b8b260bea5c",
+    "packages/contracts/src/core/rpc.ts": "6243bac641978eff09b87da09c7b447ebb9af56491f68ae26e0d1ccbc03a33d4",
+    "packages/contracts/src/core/venues.ts": "7b08dbe4b4a84bfe9c2bdae6fe88250999b829f6f9482575729e10127a5642b2",
+    "packages/contracts/src/core/builders.ts": "8123b5020050a760cc0f88543872333277c263e4c1ac26628a87a95421285f3f",
+    "packages/contracts/src/core/market.ts": "5a0cdbb78eaeb8de2230be958ecd132fae872fb9c1ddd786821ff3df22207681",
+    "packages/contracts/src/core/panels.ts": "5a741a6943098e4134bbeca0cbed581a767638dc0c3142806118060a8ca2f062",
+    "packages/contracts/src/core/wording.ts": "6e3af8007074795ec9fdcf1e6c6cc55e892fdc1a7103be0c755e69210c9bec6c",
+    "packages/contracts/src/core/api.ts": "e8280fe14077c0c43ce5fe3954315a719733d6498e15ae8154af0af70f9d9436",
+    "packages/contracts/src/core/hooks.ts": "762369e31692a3444f023f498cb8c8723690fa11037ca5e1d52738abedb6d9a9",
+    "packages/contracts/src/core/txcheck.ts": "448f06c39b1d934fd9ac0b254c65a9a31cea23832f92541a3458f3390cada430",
+    "packages/contracts/src/core/registry.ts": "b7fc404e52e24ac9e29a642442416c11408d452abcd044a434614a0f2c09efe2",
+    "packages/contracts/src/core/index.ts": "30fdbc65896ce49e883f676426c22dd2a3291c753bd3ed14d3defdebf962b9c7",
+    "packages/contracts/src/index.ts": "b9d3e85d4804a6c009dd3cc78bc2c0a31c294220cee78520f17374747c1baaac",
+    "packages/squads/src/write/bytes.ts": "42ff8234f0531724cf214b0d67c97c191f4152bf304223d7a31873cfe418fe02",
+    "packages/squads/src/write/wire.ts": "b0e90cb582ba27b5814b1cfcd553c50eeb61e922a976056ed7da1c550313590d",
+    "packages/squads/src/write/safety.ts": "0642d21714b2fc300498e9e637373b779ab46b69c6fe123a057e5175723ffe79",
+    "packages/squads/src/write/builders.ts": "f535da5b1b2fecbacd71a273060b463371603e925a001f4abd229c83d6dad3d7",
+    "packages/squads/src/write/index.ts": "e426af6e6acfe6455817cc7d7f1ef9d53510378589f186c442517dda4de771a8",
+    "packages/squads/src/config/actions.ts": "d70850fcc09df4845e40d03e10924283b0076cd0f99c65b3f092da0ccf6fbc51",
+    "packages/squads/src/config/state.ts": "82e37977a0205b4c76d07c014cef728c4e4347246e4865b2a69814b2d5110c1f",
+    "packages/squads/src/config/builders.ts": "625e987274036a8594422ce4113fbe8beee77fa98c37f289f3f5b1e14134fec5",
+    "packages/squads/src/config/index.ts": "6610aa09fae61ee73f734eff874573706c860ee8b53ed0ded7ebe9e30d30f6ad",
+    "packages/squads/src/health/decimal.ts": "d12b6707d16b5ee5e895a55a3bc9fa3d62d1eabc091fde5af1f0f12283a0cadf",
+    "packages/squads/src/health/nonce.ts": "44d976e0227666c94e588c95a89337688a24838aab659e5a1175acd45387d54e",
+    "packages/squads/src/health/checks.ts": "c8eea18ca9f0521362e701792d16b401eada56b7bc71aa665121acfb1a0e2059",
+    "packages/squads/src/health/load.ts": "8c9221dec648a674ebd0fc2826b564ffc331e8744b6d37a72893438b27c9425b",
+    "packages/squads/src/health/index.ts": "4d1fedd39c75b09f1f7d395bee007cc45bf076ba5d156cc5e3aa2f3075da0382",
+    "packages/squads/src/discover/index.ts": "746953d8a1ad56b358951afebd75c950259c27751b6689f50430b7012e10ae63",
+    "packages/squads/src/create/index.ts": "bfd782a53e00a96e2a93f6c2df10bdf50e5a9e3476c5bcc738efea36cdcc13be",
+    "packages/squads/src/close/index.ts": "692b28bfc07de60a0de6bc627c194445e450922dbe57db990ee414af14838e2a",
+    "packages/squads/src/index.ts": "5d6688a6667acdb28a956ab36e0f556c73de29e6675839f1e834a62d419d1bbd",
+    "packages/decode/src/config/chain.ts": "967ac6ab7553b83f29e3b0704b198efde4253fc3b138af3ccffe1169d8c46700",
+    "packages/decode/src/config/index.ts": "84d4a45e57c5cd92edb7491a821ede934a80e8117aeaedac555326f0cc246b48",
+    "packages/decode/src/simulate/bytes.ts": "15bd495dd9dfb796b2ea90556cd3cc7515dc16ce92cf56e64ef0c0baf3456ace",
+    "packages/decode/src/simulate/envelope.ts": "e5d3232795554dd3d4bd2f8b6edbe057e1c62648eaf55c7fc43288757bbf9f90",
+    "packages/decode/src/simulate/reasons.ts": "1749e9ac53e6fed0de66eb0689cc6334dd5b4d3c5f0cb9bbfd959b410143ca62",
+    "packages/decode/src/simulate/balances.ts": "81b81e1c7532535974dad1da490aa819d6e34b2ed2c8d1cf31a25c08ccc46e6e",
+    "packages/decode/src/simulate/simulate.ts": "c8e7136ca087adf5a2278d1630a3867f1ecb8ef9fa2d31b59b2d576bcd2ce749",
+    "packages/decode/src/simulate/index.ts": "bc6d53f95ce298dfb678bb1d2a9a7be6d68c4b7380c554e06cd184c9283e3bd7",
+    "packages/decode/src/words/wording.json": "a13db6395392dfc9339973cafdc27d71db253545b5cb2513194dc326016195b6",
+    "packages/decode/src/words/describe.ts": "94b79dac4229e64b52471b183c66bb88f1827237a5b9093d04a5d27b4941fb53",
+    "packages/decode/src/words/index.ts": "1dccf3de79a0355cf8b2035c812e6d89f2027af68b551631643e4abf2a9e4b60",
+    "packages/decode/src/index.ts": "f8a7a34f2e51a6bb12980944f45ddee5decb5f777aa09db78a4b57e20b4790e2",
+    "tools/gates/js0/core.mjs": "7c3536e5e349a31b2d044bc7584023167a6bc74743d95c9e0bd76284db27b840"
+  },
+  "lockfileSha256": "90cb11c47b3787e1443bc8df95c3fe993cf1549543cdd5703ebd28cfac05c837",
+  "limitations": [
+    "A macOS JavaScriptCore result selects the iOS implementation route; it is not an iPhone device or signing pass.",
+    "The scope is the five F-03 Squads v1 files; venue and semantic action decoders have their own gates."
+  ],
+  "cleanup": "Isolated macOS temporary directory removed. No GUI, simulator, lease, active pointer, transaction submission or paid service."
+}

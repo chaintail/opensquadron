@@ -1,0 +1,11 @@
+{
+  "command": [
+    "python3",
+    "tools/gates/js0/accept.py",
+    "--reuse-native"
+  ],
+  "exitCode": 0,
+  "durationMs": 1593.406,
+  "log": "evidence/acceptance.log",
+  "logSha256": "d48d096cef671ac820b24eceeac7eb12d783e49aa40e1379781bb8797adcbf4f"
+}

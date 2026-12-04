@@ -1,0 +1,516 @@
+{
+  "status": "pass",
+  "durationMs": 102,
+  "files": [
+    {
+      "file": "squads/pda.json",
+      "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5",
+      "status": "pass",
+      "total": 21,
+      "passed": 21,
+      "durationMs": 29,
+      "cases": [
+        {
+          "name": "program_config",
+          "status": "pass"
+        },
+        {
+          "name": "multisig",
+          "status": "pass"
+        },
+        {
+          "name": "vault_0",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_0",
+          "status": "pass"
+        },
+        {
+          "name": "vault_1",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_1",
+          "status": "pass"
+        },
+        {
+          "name": "vault_255",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_255",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_0",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_0",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_1",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_1",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_9007199254740993",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_9007199254740993",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_18446744073709551615",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_18446744073709551615",
+          "status": "pass"
+        },
+        {
+          "name": "batch_transaction_1",
+          "status": "pass"
+        },
+        {
+          "name": "batch_transaction_4294967295",
+          "status": "pass"
+        },
+        {
+          "name": "buffer_255",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_custom_program",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "file": "squads/accounts.json",
+      "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c",
+      "status": "pass",
+      "total": 30,
+      "passed": 30,
+      "durationMs": 14,
+      "cases": [
+        {
+          "name": "multisig_rent_none",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_rent_some",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_draft",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_active",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_rejected",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_approved",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_executing",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_executed",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancelled",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_ephemeral_signer",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_empty_message",
+          "status": "pass"
+        },
+        {
+          "name": "config_AddMember_0",
+          "status": "pass"
+        },
+        {
+          "name": "config_RemoveMember_1",
+          "status": "pass"
+        },
+        {
+          "name": "config_ChangeThreshold_2",
+          "status": "pass"
+        },
+        {
+          "name": "config_SetTimeLock_3",
+          "status": "pass"
+        },
+        {
+          "name": "config_AddSpendingLimit_4",
+          "status": "pass"
+        },
+        {
+          "name": "config_RemoveSpendingLimit_5",
+          "status": "pass"
+        },
+        {
+          "name": "config_SetRentCollector_6",
+          "status": "pass"
+        },
+        {
+          "name": "config_SetRentCollector_7",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_0",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_1",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_2",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_3",
+          "status": "pass"
+        },
+        {
+          "name": "batch",
+          "status": "pass"
+        },
+        {
+          "name": "vault_batch_transaction",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_partial",
+          "status": "pass"
+        },
+        {
+          "name": "program_config",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "file": "squads/ix.json",
+      "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d",
+      "status": "pass",
+      "total": 53,
+      "passed": 53,
+      "durationMs": 26,
+      "cases": [
+        {
+          "name": "proposal_approve",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_reject",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_v2",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_approve_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_reject_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_v2_memo_empty",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_approve_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_reject_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_cancel_v2_memo_utf8",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_activate",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_create_active",
+          "status": "pass"
+        },
+        {
+          "name": "proposal_create_draft",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_create_v2_none",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_create_v2_some",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_ephemeral_signer",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_empty_message",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_create",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_execute_no_realloc",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_execute_realloc",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_create",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_extend",
+          "status": "pass"
+        },
+        {
+          "name": "transaction_buffer_close",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_create_from_buffer",
+          "status": "pass"
+        },
+        {
+          "name": "batch_create",
+          "status": "pass"
+        },
+        {
+          "name": "batch_add_transaction",
+          "status": "pass"
+        },
+        {
+          "name": "batch_execute_transaction",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_accounts_close",
+          "status": "pass"
+        },
+        {
+          "name": "config_transaction_accounts_close",
+          "status": "pass"
+        },
+        {
+          "name": "batch_accounts_close",
+          "status": "pass"
+        },
+        {
+          "name": "vault_batch_transaction_account_close",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_add_member",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_remove_member",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_change_threshold",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_time_lock",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_add_spending_limit",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_remove_spending_limit",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_rent_collector_some",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_rent_collector_none",
+          "status": "pass"
+        },
+        {
+          "name": "multisig_set_config_authority",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_use_sol",
+          "status": "pass"
+        },
+        {
+          "name": "spending_limit_use_token",
+          "status": "pass"
+        },
+        {
+          "name": "compute_unit_limit",
+          "status": "pass"
+        },
+        {
+          "name": "request_heap_frame",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "vault_transaction_execute_ephemeral_signer",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "file": "squads/message.json",
+      "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
+      "status": "pass",
+      "total": 5,
+      "passed": 5,
+      "durationMs": 8,
+      "cases": [
+        {
+          "name": "transfer_no_lookup",
+          "status": "pass"
+        },
+        {
+          "name": "one_lookup_program_loaded",
+          "status": "pass"
+        },
+        {
+          "name": "two_lookups_mixed",
+          "status": "pass"
+        },
+        {
+          "name": "ephemeral_signer",
+          "status": "pass"
+        },
+        {
+          "name": "empty_message",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "file": "squads/tx.json",
+      "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0",
+      "status": "pass",
+      "total": 6,
+      "passed": 6,
+      "durationMs": 25,
+      "cases": [
+        {
+          "name": "approve_legacy",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_0_tables",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_1_tables",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_2_tables",
+          "status": "pass"
+        },
+        {
+          "name": "execute_v0_0_tables_ephemeral",
+          "status": "pass"
+        },
+        {
+          "name": "create_v0_with_create_key",
+          "status": "pass"
+        }
+      ]
+    }
+  ]
+}

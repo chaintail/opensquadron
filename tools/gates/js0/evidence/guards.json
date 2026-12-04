@@ -1,0 +1,13 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "main",
+    "--task",
+    "G-JS0"
+  ],
+  "exitCode": 0,
+  "durationMs": 1038.962,
+  "log": "evidence/guards.log",
+  "logSha256": "693f77ce341c05f2be54881834f3b09341f3e87380c8c4f4002284ce3a40ca21"
+}

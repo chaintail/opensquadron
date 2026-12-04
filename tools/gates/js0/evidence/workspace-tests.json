@@ -1,0 +1,12 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/vectors",
+    "test"
+  ],
+  "exitCode": 0,
+  "durationMs": 1667.873,
+  "log": "evidence/workspace-tests.log",
+  "logSha256": "d273ab4d002da685b4e0bbac2d516380a0fbb97346c88f575c21939d526af89f"
+}
