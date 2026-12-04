@@ -1,0 +1,186 @@
+
+> @opensquadron/risk@0.1.0 test
+> node --test
+
+✔ exact arithmetic table: fractions, signs, cancellation and values above 2^53 (2.300636ms)
+✔ division table: named rounding in both directions and half-even ties (0.733071ms)
+✔ raw amount table: u64 boundaries, token decimals and explicit dust rounding (0.867852ms)
+✔ invalid exact values, raw amounts, precision and rounding fail closed (0.802651ms)
+✔ bounded exact identities and raw round trips (8.813285ms)
+context canceled
+✔ package-wide no-float rule: all production areas including future hedge and treasury (516.130418ms)
+✔ no-float rule rejects conversions, number arithmetic, noninteger literals and runtime dependencies (3750.976659ms)
+✔ no-float rule permits exact bigint arithmetic, type imports and integer metadata checks (95.268663ms)
+✔ hedge sizing: 0% of 6000 (3.733459ms)
+✔ hedge sizing: 50% of 6000 (0.788048ms)
+✔ hedge sizing: 100% of 6000 (1.232851ms)
+✔ hedge sizing: 100% of 0 (0.178388ms)
+✔ hedge sizing: 12.5% of 123.456789 (0.169224ms)
+✔ hedge sizing: 100% of 9007199254740993.123456789 (0.116852ms)
+✔ collateral rounds upward, including sub-unit requirements; leverage uses current equity (5.334294ms)
+✔ planner produces the frozen request shape and enforces size, leverage and minimum collateral (6.330135ms)
+✔ liquidation distance: short, mark 100, boundary 125 (0.546092ms)
+✔ liquidation distance: long, mark 100, boundary 75 (0.192489ms)
+✔ liquidation distance: short, mark 100, boundary 100 (0.106928ms)
+✔ liquidation distance: long, mark 100, boundary 100 (0.079935ms)
+✔ liquidation distance: short, mark 125, boundary 100 (0.10224ms)
+✔ liquidation distance: long, mark 75, boundary 100 (0.078581ms)
+✔ liquidation distance: long, mark 100, boundary 0 (0.076359ms)
+✔ signed carry: funding, short, 8% for 365 days (0.190677ms)
+✔ signed carry: funding, long, 8% for 365 days (0.087175ms)
+✔ signed carry: funding, short, -8% for 365 days (0.047653ms)
+✔ signed carry: funding, long, -8% for 365 days (0.046794ms)
+✔ signed carry: borrow, short, -8% for 365 days (0.052722ms)
+✔ signed carry: borrow, long, -8% for 365 days (0.075598ms)
+✔ signed carry: borrow, short, -3.65% for 1 days (0.067706ms)
+✔ signed carry: funding, short, 8% for 0 days (0.042476ms)
+✔ signed carry: funding, short, 0% for 365 days (0.056878ms)
+✔ signed carry: funding, short, 3.65% for 0.5 days (0.050068ms)
+✔ carry keeps large and tiny decimals exact and respects declared rounding (0.126528ms)
+✔ scenario strip: partial hedge reduces asset-move sensitivity without counting collateral as extra NAV (2.511916ms)
+✔ joint asset crash and stablecoin depeg includes venue collateral once through exposure (0.5264ms)
+✔ stress handles overhedges, offsetting legs, unknown moves, zero holdings and negative projected NAV (0.303683ms)
+✔ stress uses only own asset keys, including asset names that match object prototype properties (0.186991ms)
+✔ invalid arithmetic and inconsistent risk inputs fail explicitly (1.191067ms)
+✔ property: 100% hedge is flat to first order across 256 generated portfolios and 11 price moves (207.746569ms)
+✔ existing filled exposure and a new full hedge cancel while pending requests add no exposure (2.115427ms)
+✔ valuation table: native units, staked assets, large balances, zero and stale price provenance (8.617711ms)
+✔ NAV table: vault holdings plus venue equity, including losses; no position notional added (0.979316ms)
+✔ SOL beta map merges staking mints by USD return beta without applying redemption twice (10.948805ms)
+✔ gross and signed net exposure table: full hedge, overhedge, offsetting perps and shorts (0.786306ms)
+✔ mint identity prevents symbol spoofing; inherited mappings do not apply (0.298646ms)
+✔ pending requests do not alter a position's supplied filled exposure or count collateral twice (0.236928ms)
+✔ missing or invalid valuations and undefined NAV shares fail explicitly (0.723718ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 48
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4770.456434
+
+> @opensquadron/txcheck@0.1.0 test
+> node --test
+
+(node:3224742) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ six tampered transactions, six distinct refusals (66.160557ms)
+(node:3224744) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ an agent may create a vault transaction and its proposal, paying rent itself (64.932581ms)
+✔ an agent may write a buffer (6.634531ms)
+✔ a vote inside an agent transaction is refused as a vote, even when declared (13.248017ms)
+✔ a config proposal inside an agent transaction is refused as config (4.456064ms)
+✔ an execute inside an agent transaction is refused as an execute (4.616005ms)
+✔ any program other than Squads and ComputeBudget is refused, and so is a close (11.046466ms)
+✔ a proposal-only transaction with a purpose outside the agent's is refused (7.573083ms)
+✔ a vault message that calls Squads is refused (21.103111ms)
+✔ the full rule applies to the agent key: another payer or signer is refused (13.28835ms)
+✔ assertProposalOnly throws a typed error (1.987548ms)
+(node:3224745) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ test/support/build.ts (986.447051ms)
+(node:3224753) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ every discriminator is sha256('global:<name>')[0..8] (1.324624ms)
+✔ discriminators match the instruction vectors (1.954777ms)
+✔ PDA derivation matches the PDA vectors (12.19048ms)
+✔ every transaction vector decodes and re-encodes byte for byte (4.508007ms)
+✔ every compact vault message vector decodes to the expected fields (8.569646ms)
+✔ verifyPrepared accepts the transaction vectors for their signer (68.176257ms)
+(node:3224759) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ accepts create, proposal and approval in one v0 transaction (44.375063ms)
+✔ accepts a legacy approval, a rejection and a cancel through v2 (19.487563ms)
+✔ accepts approve and execute together, and an execute with a signer-free prelude (8.212952ms)
+✔ accepts an execute that loads its inner accounts from a lookup table (4.463146ms)
+✔ accepts a config proposal, a squadron creation with its create key, buffer steps and a close (18.495036ms)
+✔ refuses trailing bytes, non-canonical lengths, oversize and bad base64 (2.685846ms)
+✔ refuses a fee payer other than the connected key (2.496822ms)
+✔ refuses a second signer outside squadron creation, and undeclared signers (2.926281ms)
+✔ refuses a pre-signed slot for the connected key (1.408726ms)
+✔ refuses an extra instruction (1.665555ms)
+✔ refuses Squads instructions outside the purpose, repeated or out of order (12.127981ms)
+✔ refuses a transaction whose declared Squads list differs from its bytes (3.527879ms)
+✔ refuses compute budget mismatches and an excessive priority fee (6.614019ms)
+✔ refuses a prelude outside an execute, after it, or naming the signer (5.500853ms)
+✔ refuses lookup tables outside an execute (2.133064ms)
+✔ refuses a wrong PDA (7.462651ms)
+✔ refuses another multisig, another index, and another member (9.990901ms)
+✔ refuses an execute that hands the signer to the proposed instructions (1.593163ms)
+✔ refuses a vault message that needs a signature from outside the vault (5.420717ms)
+✔ refuses a squadron created with a config authority (2.274724ms)
+✔ refuses instruction data with bytes after its arguments (1.270521ms)
+✔ never throws, whatever the input (1.029074ms)
+ℹ tests 40
+ℹ suites 0
+ℹ pass 40
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1462.081984
+
+> @opensquadron/decode@0.1.0 test
+> node --test
+
+(node:3225132) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ message.json transfer_no_lookup: Borsh and compact bytes resolve every key, program and privilege (4.859444ms)
+✔ message.json one_lookup_program_loaded: Borsh and compact bytes resolve every key, program and privilege (2.711006ms)
+✔ message.json two_lookups_mixed: Borsh and compact bytes resolve every key, program and privilege (10.107964ms)
+✔ message.json ephemeral_signer: Borsh and compact bytes resolve every key, program and privilege (0.868623ms)
+✔ message.json empty_message: Borsh and compact bytes resolve every key, program and privilege (0.355674ms)
+✔ message.json lookup-loaded program ID resolves through the registry (0.566101ms)
+✔ lookup resolution refuses missing tables, duplicate tables and out-of-range lookup indices (0.845709ms)
+✔ invalid headers and account/program indices never yield a partial decode (0.551931ms)
+✔ every truncated message, hostile vector count and trailing data fails before decoding (7.280938ms)
+✔ contract fixtures: SOL transfer, memo, delegate, budget, takeover and raw unknown (26.182778ms)
+✔ contract fixture ATA description uses verified symbol metadata (3.879366ms)
+✔ TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: checked and unchecked transfers preserve u64 precision (1.295579ms)
+✔ TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: delegates, authority changes, removal and close always carry danger flags (1.89961ms)
+✔ TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: token account initialization and ATA create/idempotent (2.595255ms)
+✔ TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: checked and unchecked transfers preserve u64 precision (0.750109ms)
+✔ TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: delegates, authority changes, removal and close always carry danger flags (1.094906ms)
+✔ TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: token account initialization and ATA create/idempotent (4.258337ms)
+✔ SOL u64 amounts and transfers with seed remain exact (1.317253ms)
+✔ assign and allocate detect takeovers, including seeded variants, and leave no-ops unflagged (2.898197ms)
+✔ account creation carries rent and owner without floating point (1.18741ms)
+✔ nonce instructions retain raw bytes and NONCE_USE (0.575667ms)
+✔ ported stake, vote and loader authority warnings survive the contract adapter (2.423197ms)
+✔ compute budget units, heap, loaded data and large priority prices (0.743779ms)
+✔ both memo programs decode UTF-8; invalid UTF-8 is unknown (1.50702ms)
+✔ unsupported tags, malformed lengths, missing keys and Token-2022 extensions stay unknown (0.88639ms)
+✔ registry registration is isolated, rejects duplicates, and preserves instruction and flag order (0.743409ms)
+✔ core decoding runs without a Node Buffer global (3.017584ms)
+(node:3225133) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ decoded transfer agrees with the actual simulated balances; a disagreeing fixture is contradicted (269.338264ms)
+✔ a lookup-loaded program id is hoisted and the envelope actually runs; venue prelude executes first (106.286164ms)
+✔ the real Squads execute simulation maps the time lock to locked, then passes at the boundary (125.567134ms)
+✔ Jupiter open reports exact collateral in request escrow, never a filled position (156.419222ms)
+✔ numeric venue errors stay scoped to the originating program and keeper state (1.147208ms)
+✔ endpoint mismatches stop before simulation and remain fatal during baseline checks (99.96334ms)
+✔ missing, stale, malformed or changing simulation data cannot confirm and RPC failure has no diffs (86.609759ms)
+✔ exact raw units aggregate repeated transfers above 2^53 without rounding (0.785945ms)
+✔ unsupported actions stay unconfirmed and execute cannot be an inner simulation or another purpose (111.472098ms)
+✔ SPL and Token-2022 raw balances are exact; a different mint or malformed token state is rejected (1.110671ms)
+(node:3225134) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/simulate/test-support.ts (673.630173ms)
+✔ the wording table validates against the key list in contracts (18.639402ms)
+✔ every template names only fields its kind supplies (8.704667ms)
+✔ titles and lines are short, plain and free of jargon (0.808741ms)
+✔ the fixtures cover every action kind (0.304895ms)
+✔ each fixture action renders one title and its lines (21.980888ms)
+✔ a line with a missing field is left out and the title stays (1.961497ms)
+✔ every push type renders a title, with and without an index (0.601858ms)
+ℹ tests 45
+ℹ suites 0
+ℹ pass 45
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1977.512591

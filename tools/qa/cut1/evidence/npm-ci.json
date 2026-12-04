@@ -1,0 +1,7 @@
+{
+  "command": "npm ci",
+  "exit": 0,
+  "sha256": "fc189db8fa34fa69c00d8f9765f4a444c14d27efdc835d6be2c5565bc712c5dc",
+  "duration_seconds": 14.67,
+  "log": "tools/qa/cut1/evidence/npm-ci.log"
+}

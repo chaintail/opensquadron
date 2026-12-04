@@ -1,0 +1,78 @@
+TAP version 13
+# Subtest: fraction oracle: hand-derived rational and rounding anchors
+ok 1 - fraction oracle: hand-derived rational and rounding anchors
+  ---
+  duration_ms: 3.364514
+  type: 'test'
+  ...
+# Subtest: fraction oracle: exact helpers, signed rounding, and u64 dust
+ok 2 - fraction oracle: exact helpers, signed rounding, and u64 dust
+  ---
+  duration_ms: 53.565596
+  type: 'test'
+  ...
+# QA09_ORACLE {"test":"fraction oracle: exact helpers, signed rounding, and u64 dust","comparisons":4843,"drift":"0","fields":{"normalize":11,"negate":11,"abs":11,"add":121,"subtract":121,"multiply":121,"quantize":2420,"divide":1980,"sum":2,"fromRaw":20,"toRaw":25}}
+# Subtest: fraction oracle: hedge, collateral, leverage and venue minimum
+ok 3 - fraction oracle: hedge, collateral, leverage and venue minimum
+  ---
+  duration_ms: 40.399955
+  type: 'test'
+  ...
+# QA09_ORACLE {"test":"fraction oracle: hedge, collateral, leverage and venue minimum","comparisons":2451,"drift":"0","fields":{"hedgeNotional":35,"collateral":525,"planNotional":525,"planCollateral":525,"leverage":840,"defaultLeverage":1}}
+# Subtest: fraction oracle: liquidation distance and signed ACT/365 carry
+ok 4 - fraction oracle: liquidation distance and signed ACT/365 carry
+  ---
+  duration_ms: 92.720631
+  type: 'test'
+  ...
+# QA09_ORACLE {"test":"fraction oracle: liquidation distance and signed ACT/365 carry","comparisons":4682,"drift":"0","fields":{"liquidationDistance":1680,"defaultDistance":1,"carry":3000,"defaultCarry":1}}
+# Subtest: fraction oracle: valuation, equity NAV, beta exposure, gross legs and stress
+ok 5 - fraction oracle: valuation, equity NAV, beta exposure, gross legs and stress
+  ---
+  duration_ms: 21.348843
+  type: 'test'
+  ...
+# QA09_ORACLE {"test":"fraction oracle: valuation, equity NAV, beta exposure, gross legs and stress","comparisons":687,"drift":"0","fields":{"valueBalance":5,"nav":1,"spot":100,"perp":100,"net":100,"gross":100,"navShare":100,"stressChange":60,"stressNav":60,"stressPct":60,"emptyNav":1}}
+# Subtest: fraction oracle: fully hedged NAV is flat to first order
+ok 6 - fraction oracle: fully hedged NAV is flat to first order
+  ---
+  duration_ms: 1.419882
+  type: 'test'
+  ...
+# QA09_ORACLE {"test":"fraction oracle: fully hedged NAV is flat to first order","comparisons":72,"drift":"0","fields":{"flatNav":24,"flatChange":24,"flatPct":24}}
+# Subtest: risk boundaries: invalid inputs refuse instead of producing money
+ok 7 - risk boundaries: invalid inputs refuse instead of producing money
+  ---
+  duration_ms: 0.803221
+  type: 'test'
+  ...
+# (node:3264730) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: agent permission bit: Initiate-only cannot approve, reject, cancel or execute
+ok 8 - agent permission bit: Initiate-only cannot approve, reject, cancel or execute
+  ---
+  duration_ms: 148.275767
+  type: 'test'
+  ...
+# QA09_PERMISSIONS {"mask":1,"observations":[{"operation":"approve","ok":false,"unauthorized":true,"size":247,"units":"9766"},{"operation":"reject","ok":false,"unauthorized":true,"size":247,"units":"9789"},{"operation":"cancel","ok":false,"unauthorized":true,"size":280,"units":"10986"},{"operation":"execute","ok":false,"unauthorized":true,"size":418,"units":"16038"}]}
+# Subtest: agent guard: independently built proposal allowed; vote, execute and config refused by name
+ok 9 - agent guard: independently built proposal allowed; vote, execute and config refused by name
+  ---
+  duration_ms: 52.135527
+  type: 'test'
+  ...
+# Subtest: hidden authority change: stored transfer bundle exposes every SetAuthority danger
+ok 10 - hidden authority change: stored transfer bundle exposes every SetAuthority danger
+  ---
+  duration_ms: 24.927581
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1140.277846

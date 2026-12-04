@@ -1,0 +1,17 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "HEAD",
+    "--task",
+    "QA-09a"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "6fcc90167466850d9b286a9bda291a043697bc98054a087e6571abd4516e2176",
+  "duration_seconds": 1.248,
+  "log": "tools/qa/cut1/evidence/guards.log",
+  "recorded_at": "2026-12-04T15:25:33.551046+00:00"
+}

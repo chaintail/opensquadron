@@ -1,0 +1,18 @@
+TAP version 13
+# (node:3265584) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: hidden authority change: stored transfer bundle exposes every SetAuthority danger
+ok 1 - hidden authority change: stored transfer bundle exposes every SetAuthority danger
+  ---
+  duration_ms: 100.639803
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 776.76473

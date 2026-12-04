@@ -1,0 +1,596 @@
+{
+  "task": "QA-09a",
+  "status": "PASS",
+  "node": "v24.13.1",
+  "recordedAt": "2026-12-04T15:25:32.302Z",
+  "sourceHead": "293d35dda1046f7351796985932822ed8e3d7aa6",
+  "sourceInputs": {
+    "packages/risk/src/exact/index.ts": "2a82c2d8d735efa67f7dd2066ec733b163121bfbd19da056f645e2a4165afad3",
+    "packages/risk/src/exact/lint-no-float.ts": "92e4af0c583375255da7fad525067b89c4b169d721c6f2996cf83c59cf5d2f52",
+    "packages/risk/src/nav/index.ts": "2a90590c298d9d08eee62603ed834f9c9592eac2fd4b65d3f9309cb52ffbfcc3",
+    "packages/risk/src/hedge/index.ts": "09468121356d8058c134454ee0df23f159d62068595e43278bb23a27dd8cb061",
+    "packages/txcheck/src/bytes.ts": "26c4a3777bd84dd551445f7bbefbd27b041151ea11eb09151374335d2223bae3",
+    "packages/txcheck/src/guard.ts": "1e39afdf3a2b9d45a59b7279dc4d1d774ddccd17db58fccf495726be38081e01",
+    "packages/txcheck/src/index.ts": "a7c192b49073d70af048c4a3fd220b540ec110f228ead2f89dc4fdeab5c8b204",
+    "packages/txcheck/src/refusal.ts": "ddbc5878264b9981a7820ea53b174a09fc36005128b896730732dc248deb3ef6",
+    "packages/txcheck/src/squads.ts": "8d8e0ae2bed15d04858167a2d89bad8cf13a365b14da1b0386d1bd570165bebd",
+    "packages/txcheck/src/verify.ts": "da088613b72f61d0bce4142f8a4acd16167a6c073c6441af784d42a360c2209d",
+    "packages/txcheck/src/wire.ts": "8ead5b3d347f84e0db08f91d9b88afe29c6a06d1e0135f383a48022e2c55fe4b",
+    "packages/decode/src/core/builtins.ts": "3980c78a169a51ccef6a3c38be9ef97543b778aea8008d4ffdcae72860550b5e",
+    "packages/decode/src/core/bytes.ts": "5af69860029e6b3627022011340908b79b52904e7592fdcf83f39bbb9db568cc",
+    "packages/decode/src/core/describe/fields.ts": "73fac463ba5bd790d3984ac3a85bdacfd2f87150c320e52e0100f464c51fa48e",
+    "packages/decode/src/core/describe/misc.ts": "0b3845d41bdde8407bb1d53231b63dcf5ac31e050abd463277df1041df62de50",
+    "packages/decode/src/core/describe/reader.ts": "251249283c1ef315450ad88399aee40a8a74b54f6c990927423ce9f2a2134ef8",
+    "packages/decode/src/core/describe/stake.ts": "cad0a16500f5c97f49d3e09108a71b9f2c4008479794c5ace45c747fe6b4c1a5",
+    "packages/decode/src/core/describe/system.ts": "dc63cdf43916426025ccb99ab1277b801d0f86d1a0269612962c3d89d3ac91c0",
+    "packages/decode/src/core/describe/types.ts": "9298ef24a843d693cb01d5650679088ca8037ad0cd24e7593ca106509bddbb64",
+    "packages/decode/src/core/describe/vote.ts": "53955edab7aa275229ca5e6c2874b98f5ec08ac3aeef1def2e99da3f96c48e29",
+    "packages/decode/src/core/index.ts": "fe4ca446af5bb94755158a644e903986a8ef1729c08cbe424d87e3dd2325bfd4",
+    "packages/decode/src/core/message.ts": "c993f5dbe2c32e8970bea50b453767cb54e5c8c374a554e91043ecce87b7ca7f",
+    "packages/decode/src/core/registry.ts": "61ec9f5ac0b373f1c742f81fc26a848a175a8ae7c3c709b5dbf3dedec817b745",
+    "packages/testkit/src/addresses.ts": "624871b9ecb8698aab542596c986fb153557956281ddd3b8d1363d6bb967fdc1",
+    "packages/testkit/src/fixtures.ts": "189a2e11fd7231d451e470595f191d255bda457645ded7414215768f49759c16",
+    "packages/testkit/src/index.ts": "d261c7a1bec4d1ff3d028a9b3d04bf172f483e5685fce5bf94e95b540a1168ba",
+    "packages/testkit/src/squads.ts": "6ad458780d52b0715a9e2d687d973c26af42b7abd8ca3c8f2b2f7c388a6c24ea",
+    "packages/testkit/src/svm.ts": "40560fd675200d71c6ba64b6bcaebd161185ef05e9c9fee5d7fdb2f14ae33403",
+    "packages/testkit/src/tokens.ts": "ed28568659c20dcb5325aadd277e66062c490a1b43c058dac9ce53f7f86eaad4",
+    "packages/testkit/src/transactions.ts": "7664f452dfd99772dbc79c0b3df7c6fe19a5fca885bb51f9814584912218371d",
+    "packages/risk/package.json": "fdc5d34fd008d0db5ed291402b5ab58d500793ef4efc13c93106b21a6db994b8",
+    "packages/risk/src/index.ts": "0b36f75c335d19c3861e3f2e7275dde9748ffc4acceb4f15063325b09b417194",
+    "packages/txcheck/package.json": "9ece02ffcdcf6f425579f4b009accc035d41d94be5b9a63407678d9a8234a955",
+    "packages/decode/package.json": "e365e31703e7f378177a78ad746e20f0208544f5acc35ea57158bd60a4c8e3e1",
+    "packages/decode/src/index.ts": "f8a7a34f2e51a6bb12980944f45ddee5decb5f777aa09db78a4b57e20b4790e2",
+    "packages/testkit/package.json": "6804f66280e22fac6e231550e3761d1b3684b35734603025d35152e55cca1fdc",
+    "package-lock.json": "2c9b35ac5c28799837bbcbdf8d3d46f1a95eb1bcd0e5009f40f3e5fa588f6862",
+    "packages/testkit/fixtures/manifest.json": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf",
+    "packages/testkit/fixtures/features.json": "543e48af9faa24a6fe986b7ced181cf9a0a849d86bb590ee53f097fb695b85a8",
+    "packages/testkit/fixtures/snapshots/jupiter.json": "036c4536040c9128c53d8f3555291b5c6a027cdd4d840a651a5c860256dc4644",
+    "packages/testkit/fixtures/programs/SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf.so": "dec8d3e0fae58c7c8f2416e5f67c25e673f047afd6dd2bba4a47e0b29a01d34c"
+  },
+  "harnessInputs": {
+    "tools/qa/cut1/audit.ts": "6b45094f8998087f74271436297d897a19ac293f134f507260ee325cacadf9e8",
+    "tools/qa/cut1/fraction.test.ts": "0be193f34d4a989e08c8e19c0568463e5465ee28d0bb0a3f0830d78b721d6abc",
+    "tools/qa/cut1/fraction.ts": "3848819a6940432f94a2085e2ad091e505799275fc3bc49a5ff1d0535efabe34",
+    "tools/qa/cut1/inject.mjs": "eb20e0f8b86ab49de4800551c1feacac995708e948bbbc5ea09d5107068a30f6",
+    "tools/qa/cut1/mutations.mjs": "f1dbd3cdf077aee73ef180b2c0366ac29511ee6a53f204d7d2a26a0cb106f3e5",
+    "tools/qa/cut1/risk.test.ts": "a6163e8136a9d9daf5c1e68390a6b075f195aad756c08f8d72372d4ede26dae0",
+    "tools/qa/cut1/run.mjs": "ded90bbd63fd1aa408c31663775285da09f2d4abc500169d7e82642fb3a0f7de",
+    "tools/qa/cut1/security-fixture.ts": "5775dcfc05bedf9c3a431f56232405f98da63e18a1fa6c683481c6df94bbca11",
+    "tools/qa/cut1/security.test.ts": "dcadc7485c33771a11ed0b457a6fc87b5a1e5a0803cee03d8ec4eefed8da53fb",
+    "tools/qa/cut1/tsconfig.json": "836e087cfa02fd5a8a81fb7a1a720f48871ae6abf6ff7a9c80c5425e92f4fb4c"
+  },
+  "runs": [
+    {
+      "id": "baseline",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut1/fraction.test.ts",
+        "tools/qa/cut1/risk.test.ts",
+        "tools/qa/cut1/security.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 1.2172414470000001,
+      "log": "tools/qa/cut1/evidence/baseline.log",
+      "sha256": "0e09a11b428eeb63b466f72ac1bde6907796377f4bcf3f3718dc161fd61ac796",
+      "counters": {
+        "tests": 10,
+        "pass": 10,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": [],
+      "oracle": [
+        {
+          "test": "fraction oracle: exact helpers, signed rounding, and u64 dust",
+          "comparisons": 4843,
+          "drift": "0",
+          "fields": {
+            "normalize": 11,
+            "negate": 11,
+            "abs": 11,
+            "add": 121,
+            "subtract": 121,
+            "multiply": 121,
+            "quantize": 2420,
+            "divide": 1980,
+            "sum": 2,
+            "fromRaw": 20,
+            "toRaw": 25
+          }
+        },
+        {
+          "test": "fraction oracle: hedge, collateral, leverage and venue minimum",
+          "comparisons": 2451,
+          "drift": "0",
+          "fields": {
+            "hedgeNotional": 35,
+            "collateral": 525,
+            "planNotional": 525,
+            "planCollateral": 525,
+            "leverage": 840,
+            "defaultLeverage": 1
+          }
+        },
+        {
+          "test": "fraction oracle: liquidation distance and signed ACT/365 carry",
+          "comparisons": 4682,
+          "drift": "0",
+          "fields": {
+            "liquidationDistance": 1680,
+            "defaultDistance": 1,
+            "carry": 3000,
+            "defaultCarry": 1
+          }
+        },
+        {
+          "test": "fraction oracle: valuation, equity NAV, beta exposure, gross legs and stress",
+          "comparisons": 687,
+          "drift": "0",
+          "fields": {
+            "valueBalance": 5,
+            "nav": 1,
+            "spot": 100,
+            "perp": 100,
+            "net": 100,
+            "gross": 100,
+            "navShare": 100,
+            "stressChange": 60,
+            "stressNav": 60,
+            "stressPct": 60,
+            "emptyNav": 1
+          }
+        },
+        {
+          "test": "fraction oracle: fully hedged NAV is flat to first order",
+          "comparisons": 72,
+          "drift": "0",
+          "fields": {
+            "flatNav": 24,
+            "flatChange": 24,
+            "flatPct": 24
+          }
+        }
+      ],
+      "permissions": [
+        {
+          "mask": 1,
+          "observations": [
+            {
+              "operation": "approve",
+              "ok": false,
+              "unauthorized": true,
+              "size": 247,
+              "units": "9766"
+            },
+            {
+              "operation": "reject",
+              "ok": false,
+              "unauthorized": true,
+              "size": 247,
+              "units": "9789"
+            },
+            {
+              "operation": "cancel",
+              "ok": false,
+              "unauthorized": true,
+              "size": 280,
+              "units": "10986"
+            },
+            {
+              "operation": "execute",
+              "ok": false,
+              "unauthorized": true,
+              "size": 418,
+              "units": "16038"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-vote-bit-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut1/inject.mjs",
+        "--test-name-pattern",
+        "^agent permission bit: Initiate-only cannot approve, reject, cancel or execute$",
+        "tools/qa/cut1/security.test.ts"
+      ],
+      "exitCode": 1,
+      "signal": null,
+      "durationSeconds": 0.8950906069999999,
+      "log": "tools/qa/cut1/evidence/agent-vote-bit-red.log",
+      "sha256": "8879c889be6cf7db52fcefda3eb264031c3d5055c0012e53c15780a2d9b9d1bc",
+      "counters": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "agent permission bit: Initiate-only cannot approve, reject, cancel or execute"
+      ],
+      "injection": [
+        {
+          "id": "agent-vote-bit",
+          "target": "tools/qa/cut1/security-fixture.ts",
+          "originalSha256": "5775dcfc05bedf9c3a431f56232405f98da63e18a1fa6c683481c6df94bbca11",
+          "transformedSha256": "3470f9a85b9efc4d990d040a4f342e71266441599fa686b8982e85ebb4a1b972",
+          "replacements": 1
+        }
+      ],
+      "oracle": [],
+      "permissions": [
+        {
+          "mask": 3,
+          "observations": [
+            {
+              "operation": "approve",
+              "ok": true,
+              "unauthorized": false,
+              "size": 247,
+              "units": "8827"
+            },
+            {
+              "operation": "reject",
+              "ok": true,
+              "unauthorized": false,
+              "size": 247,
+              "units": "8606"
+            },
+            {
+              "operation": "cancel",
+              "ok": true,
+              "unauthorized": false,
+              "size": 280,
+              "units": "10290"
+            },
+            {
+              "operation": "execute",
+              "ok": false,
+              "unauthorized": true,
+              "size": 418,
+              "units": "16098"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-vote-bit-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern",
+        "^agent permission bit: Initiate-only cannot approve, reject, cancel or execute$",
+        "tools/qa/cut1/security.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.9003822960000002,
+      "log": "tools/qa/cut1/evidence/agent-vote-bit-restored.log",
+      "sha256": "304c6e1baa368c8f15c53c76707b11982e146042e15bc50fad398e6cb8ce51d3",
+      "counters": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": [],
+      "oracle": [],
+      "permissions": [
+        {
+          "mask": 1,
+          "observations": [
+            {
+              "operation": "approve",
+              "ok": false,
+              "unauthorized": true,
+              "size": 247,
+              "units": "9766"
+            },
+            {
+              "operation": "reject",
+              "ok": false,
+              "unauthorized": true,
+              "size": 247,
+              "units": "9789"
+            },
+            {
+              "operation": "cancel",
+              "ok": false,
+              "unauthorized": true,
+              "size": 280,
+              "units": "10986"
+            },
+            {
+              "operation": "execute",
+              "ok": false,
+              "unauthorized": true,
+              "size": 418,
+              "units": "16038"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hidden-authority-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut1/inject.mjs",
+        "--test-name-pattern",
+        "^hidden authority change: stored transfer bundle exposes every SetAuthority danger$",
+        "tools/qa/cut1/security.test.ts"
+      ],
+      "exitCode": 1,
+      "signal": null,
+      "durationSeconds": 0.7438891999999996,
+      "log": "tools/qa/cut1/evidence/hidden-authority-red.log",
+      "sha256": "c29ef6770bb3923fc873ae42063a431746e4dfe5babde37ce01b91279460e7de",
+      "counters": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "hidden authority change: stored transfer bundle exposes every SetAuthority danger"
+      ],
+      "injection": [
+        {
+          "id": "hidden-authority",
+          "target": "packages/decode/src/core/builtins.ts",
+          "originalSha256": "3980c78a169a51ccef6a3c38be9ef97543b778aea8008d4ffdcae72860550b5e",
+          "transformedSha256": "3d3544168c6feeeede0df377321028001322a2677cf4dd8c6f6e7f1db72689a1",
+          "replacements": 1
+        }
+      ],
+      "oracle": [],
+      "permissions": []
+    },
+    {
+      "id": "hidden-authority-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern",
+        "^hidden authority change: stored transfer bundle exposes every SetAuthority danger$",
+        "tools/qa/cut1/security.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.8288283649999999,
+      "log": "tools/qa/cut1/evidence/hidden-authority-restored.log",
+      "sha256": "ad0d3f9cd1b9abea7693ac818a3e0ea57ed412b3af28b20b4f7937e244503a94",
+      "counters": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": [],
+      "oracle": [],
+      "permissions": []
+    },
+    {
+      "id": "restored-final",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut1/fraction.test.ts",
+        "tools/qa/cut1/risk.test.ts",
+        "tools/qa/cut1/security.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.8660396390000006,
+      "log": "tools/qa/cut1/evidence/restored-final.log",
+      "sha256": "1b28b49c67cdfd9835c0032a5007508f3bd783f847769b2454aef8fed29492a9",
+      "counters": {
+        "tests": 10,
+        "pass": 10,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": [],
+      "oracle": [
+        {
+          "test": "fraction oracle: exact helpers, signed rounding, and u64 dust",
+          "comparisons": 4843,
+          "drift": "0",
+          "fields": {
+            "normalize": 11,
+            "negate": 11,
+            "abs": 11,
+            "add": 121,
+            "subtract": 121,
+            "multiply": 121,
+            "quantize": 2420,
+            "divide": 1980,
+            "sum": 2,
+            "fromRaw": 20,
+            "toRaw": 25
+          }
+        },
+        {
+          "test": "fraction oracle: hedge, collateral, leverage and venue minimum",
+          "comparisons": 2451,
+          "drift": "0",
+          "fields": {
+            "hedgeNotional": 35,
+            "collateral": 525,
+            "planNotional": 525,
+            "planCollateral": 525,
+            "leverage": 840,
+            "defaultLeverage": 1
+          }
+        },
+        {
+          "test": "fraction oracle: liquidation distance and signed ACT/365 carry",
+          "comparisons": 4682,
+          "drift": "0",
+          "fields": {
+            "liquidationDistance": 1680,
+            "defaultDistance": 1,
+            "carry": 3000,
+            "defaultCarry": 1
+          }
+        },
+        {
+          "test": "fraction oracle: valuation, equity NAV, beta exposure, gross legs and stress",
+          "comparisons": 687,
+          "drift": "0",
+          "fields": {
+            "valueBalance": 5,
+            "nav": 1,
+            "spot": 100,
+            "perp": 100,
+            "net": 100,
+            "gross": 100,
+            "navShare": 100,
+            "stressChange": 60,
+            "stressNav": 60,
+            "stressPct": 60,
+            "emptyNav": 1
+          }
+        },
+        {
+          "test": "fraction oracle: fully hedged NAV is flat to first order",
+          "comparisons": 72,
+          "drift": "0",
+          "fields": {
+            "flatNav": 24,
+            "flatChange": 24,
+            "flatPct": 24
+          }
+        }
+      ],
+      "permissions": [
+        {
+          "mask": 1,
+          "observations": [
+            {
+              "operation": "approve",
+              "ok": false,
+              "unauthorized": true,
+              "size": 247,
+              "units": "9766"
+            },
+            {
+              "operation": "reject",
+              "ok": false,
+              "unauthorized": true,
+              "size": 247,
+              "units": "9789"
+            },
+            {
+              "operation": "cancel",
+              "ok": false,
+              "unauthorized": true,
+              "size": 280,
+              "units": "10986"
+            },
+            {
+              "operation": "execute",
+              "ok": false,
+              "unauthorized": true,
+              "size": 418,
+              "units": "16038"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "mutations": [
+    {
+      "id": "agent-vote-bit",
+      "test": "agent permission bit: Initiate-only cannot approve, reject, cancel or execute",
+      "instrument": "LiteSVM Squads binary; stored membership mask and four transaction results",
+      "killed": true,
+      "restored": true
+    },
+    {
+      "id": "hidden-authority",
+      "test": "hidden authority change: stored transfer bundle exposes every SetAuthority danger",
+      "instrument": "SDK-encoded compact vault message; decoded action and complete danger flag evidence",
+      "killed": true,
+      "restored": true
+    }
+  ],
+  "oracle": {
+    "comparisons": 12735,
+    "drift": "0",
+    "fields": {
+      "normalize": 11,
+      "negate": 11,
+      "abs": 11,
+      "add": 121,
+      "subtract": 121,
+      "multiply": 121,
+      "quantize": 2420,
+      "divide": 1980,
+      "sum": 2,
+      "fromRaw": 20,
+      "toRaw": 25,
+      "hedgeNotional": 35,
+      "collateral": 525,
+      "planNotional": 525,
+      "planCollateral": 525,
+      "leverage": 840,
+      "defaultLeverage": 1,
+      "liquidationDistance": 1680,
+      "defaultDistance": 1,
+      "carry": 3000,
+      "defaultCarry": 1,
+      "valueBalance": 5,
+      "nav": 1,
+      "spot": 100,
+      "perp": 100,
+      "net": 100,
+      "gross": 100,
+      "navShare": 100,
+      "stressChange": 60,
+      "stressNav": 60,
+      "stressPct": 60,
+      "emptyNav": 1,
+      "flatNav": 24,
+      "flatChange": 24,
+      "flatPct": 24
+    }
+  },
+  "cleanup": {
+    "diskUnchanged": true,
+    "injectedProcessesFinished": true
+  },
+  "durationSeconds": 5.482992342
+}

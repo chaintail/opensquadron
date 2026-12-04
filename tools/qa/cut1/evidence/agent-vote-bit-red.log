@@ -1,0 +1,91 @@
+TAP version 13
+# QA09_MUTATION {"id":"agent-vote-bit","target":"tools/qa/cut1/security-fixture.ts","originalSha256":"5775dcfc05bedf9c3a431f56232405f98da63e18a1fa6c683481c6df94bbca11","transformedSha256":"3470f9a85b9efc4d990d040a4f342e71266441599fa686b8982e85ebb4a1b972","replacements":1}
+# (node:3264968) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: agent permission bit: Initiate-only cannot approve, reject, cancel or execute
+not ok 1 - agent permission bit: Initiate-only cannot approve, reject, cancel or execute
+  ---
+  duration_ms: 149.766469
+  type: 'test'
+  location: '/home/claude/code/opensquadron-wt/QA-09a/tools/qa/cut1/security.test.ts:11:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        [
+          'approve',
+    +     true,
+          false,
+    -     true
+        ],
+        [
+          'reject',
+    +     true,
+          false,
+    -     true
+        ],
+        [
+          'cancel',
+    +     true,
+          false,
+    -     true
+        ],
+        [
+          'execute',
+          false,
+          true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0: 'approve'
+      1: false
+      2: true
+    1:
+      0: 'reject'
+      1: false
+      2: true
+    2:
+      0: 'cancel'
+      1: false
+      2: true
+    3:
+      0: 'execute'
+      1: false
+      2: true
+  actual:
+    0:
+      0: 'approve'
+      1: true
+      2: false
+    1:
+      0: 'reject'
+      1: true
+      2: false
+    2:
+      0: 'cancel'
+      1: true
+      2: false
+    3:
+      0: 'execute'
+      1: false
+      2: true
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/QA-09a/tools/qa/cut1/security.test.ts:32:10)
+    async Test.run (node:internal/test_runner/test:1110:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+  ...
+# QA09_PERMISSIONS {"mask":3,"observations":[{"operation":"approve","ok":true,"unauthorized":false,"size":247,"units":"8827"},{"operation":"reject","ok":true,"unauthorized":false,"size":247,"units":"8606"},{"operation":"cancel","ok":true,"unauthorized":false,"size":280,"units":"10290"},{"operation":"execute","ok":false,"unauthorized":true,"size":418,"units":"16098"}]}
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 855.201699
