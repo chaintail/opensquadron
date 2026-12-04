@@ -170,7 +170,7 @@ export const TYPE_USE: Record<string, string> = {
   body: "Running text and the decoded sentences (.t-body)",
   bodySmall: "Callouts, banners, popovers, the count's unit (.banner .bd, .pop)",
   caption: "Secondary line under a name or value (.t-cap, .prow .me)",
-  button: "Button and hold labels (.btn)",
+  button: "Button labels (.btn); the hold label is 700 17 px (.hold .lb)",
   buttonSmall: "Small button labels (.btn.sm)",
   placard: "Eyebrows and detail section heads (.t-eye, .sec>h3)",
   tabLabel: "Phone tab bar labels (.tab)",

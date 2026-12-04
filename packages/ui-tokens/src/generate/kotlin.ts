@@ -101,7 +101,7 @@ function types(tokens: TokenTree): string[] {
   for (const [name, r] of typeRoles(tokens)) {
     out.push(
       `    val ${ident(camel(name))} = OsTypeRole(`,
-      `        family = OsFontFamily.${r.family === "sans" ? "Sans" : "Mono"},`,
+      `        family = OsFontFamily.${pascal(r.family)},`,
       `        size = ${unit(r.size, "sp")},`,
       `        sizeDesktop = ${unit(r.sizeDesktop ?? r.size, "sp")},`,
       `        sizeNarrow = ${unit(r.sizeNarrow ?? r.size, "sp")},`,

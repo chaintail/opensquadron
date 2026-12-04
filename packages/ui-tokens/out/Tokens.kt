@@ -330,7 +330,7 @@ object OsFormation {
     val vicGlyph = 34.dp
     val vicSlot = 84.dp
     val vicRowDrop = 58.dp
-    val vicSideInset = 15.dp
+    const val vicSideInset = 15f
     val vicLabelGap = 6.dp
     val vicStrokeYou = 1.1.dp
     val heroPaddingTop = 20.dp
@@ -364,12 +364,6 @@ object OsSigner {
     val gateGap = 7.dp
     val height = 13.dp
     val heightLarge = 26.dp
-}
-
-object OsGlyph {
-    const val viewBox = "0 0 16 16"
-    const val dart = "M8 1 14.2 14.6 8 11 1.8 14.6Z"
-    const val dartOpen = "M8 1.8 13.6 14 8 10.9 2.4 14Z"
 }
 
 object OsAppIcon {
@@ -721,7 +715,7 @@ object OsType {
         uppercase = false,
     )
     val wordmark = OsTypeRole(
-        family = OsFontFamily.Mono,
+        family = OsFontFamily.Brand,
         size = 14.5.sp,
         sizeDesktop = 14.5.sp,
         sizeNarrow = 14.5.sp,
@@ -732,7 +726,7 @@ object OsType {
         uppercase = true,
     )
     val wordmarkLight = OsTypeRole(
-        family = OsFontFamily.Mono,
+        family = OsFontFamily.Brand,
         size = 14.5.sp,
         sizeDesktop = 14.5.sp,
         sizeNarrow = 14.5.sp,
@@ -743,7 +737,7 @@ object OsType {
         uppercase = true,
     )
     val wordmarkSplash = OsTypeRole(
-        family = OsFontFamily.Mono,
+        family = OsFontFamily.Brand,
         size = 20.sp,
         sizeDesktop = 20.sp,
         sizeNarrow = 20.sp,
@@ -754,7 +748,7 @@ object OsType {
         uppercase = true,
     )
     val wordmarkSplashLight = OsTypeRole(
-        family = OsFontFamily.Mono,
+        family = OsFontFamily.Brand,
         size = 20.sp,
         sizeDesktop = 20.sp,
         sizeNarrow = 20.sp,
@@ -876,9 +870,9 @@ object OsType {
     )
     val memberName = OsTypeRole(
         family = OsFontFamily.Sans,
-        size = 13.sp,
-        sizeDesktop = 13.sp,
-        sizeNarrow = 13.sp,
+        size = 12.5.sp,
+        sizeDesktop = 12.5.sp,
+        sizeNarrow = 12.5.sp,
         weight = 600,
         width = 100f,
         lineHeight = 1.2.em,

@@ -7,7 +7,9 @@
 <meta name="theme-color" content="#0A0C12">
 <title>Cut 1 reference: OpenSquadron</title>
 <script>
-(function(){try{var q=/[?&]theme=(day|night)/.exec(location.search);var t=q?q[1]:((window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'day':'night');
+(function(){try{var t=null;try{t=localStorage.getItem('os-theme')}catch(e){}
+var q=/[?&]theme=(day|night)/.exec(location.search);if(q)t=q[1];
+if(!t||t==='system')t=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'day':'night';
 document.documentElement.setAttribute('data-theme',t);
 var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content',t==='day'?'#EDE9DD':'#0A0C12');}catch(e){}})();
 </script>
@@ -943,6 +945,8 @@ tr.ghostr td{background:repeating-linear-gradient(135deg,var(--pressed) 0 1px,tr
 
 @media (min-width:720px){.seg.vseg{max-width:460px}}
 .setrow .l,.setrow .d{display:block}
+.setrow .ico{display:grid;place-items:center;width:24px;height:24px;color:var(--tx2);flex:none}
+.setrow .ico svg{width:24px;height:24px}
 .assets-top>*{min-width:0}
 .actionbar .btn{min-width:0;padding-inline:14px}
 .actionbar .btn.primary{overflow:hidden;text-overflow:ellipsis}
@@ -971,7 +975,7 @@ html,body{overflow-x:clip;max-width:100%}
 .splash path{opacity:0;animation:fly .62s var(--ease-splash) forwards}
 .splash path:nth-child(1){animation-delay:.05s}.splash path:nth-child(2){animation-delay:.17s}
 .splash path:nth-child(3){animation-delay:.24s}.splash path:nth-child(4){animation-delay:.36s}
-.splash .wm{font-family:'Archivo',var(--f-sans);font-stretch:125%;font-weight:800;font-size:20px;line-height:1;letter-spacing:.04em;color:var(--tx1);opacity:0;animation:fade .5s ease .55s forwards}
+.splash .wm{font-family:'Archivo',var(--f-sans);font-stretch:125%;font-weight:800;font-size:20px;line-height:1.45;letter-spacing:.04em;color:var(--tx1);opacity:0;animation:fade .5s ease .55s forwards}
 .splash .wm span{font-weight:340}
 @keyframes fly{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
 @keyframes fade{to{opacity:1}}
@@ -1049,6 +1053,25 @@ html,body{overflow-x:clip;max-width:100%}
 .vrow .why{display:block;margin-top:4px}
 .pcard .acts2{display:flex;gap:10px;margin-top:14px}
 .tbl small{display:block;font:400 12px/1.3 var(--f-sans);color:var(--tx2);margin-top:2px}
+/* Garnet's header button keeps its 8 px padding; the mark sits on the 20 px gutter as in Garnet. */
+.top .sqbtn{margin-left:-8px}
+/* Long endpoint names give way before the latency does. */
+.ep .key{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* With an action bar fixed above the tab bar, the page scrolls clear of both. */
+@media (max-width:1099px){main:has(.actionbar){padding-bottom:calc(var(--tabh) + 116px + env(safe-area-inset-bottom,0px))}}
+/* Program ids in the raw view are keys: mono, broken anywhere. */
+.fields dd.key{font:400 12.5px/1.4 var(--f-mono);color:var(--tx2);white-space:normal;word-break:break-all}
+/* Hit areas reach 48 px without changing what is drawn (Onyx's .k-hit and .hit). */
+.seg.compact button{position:relative}
+.seg.compact button::after{content:"";position:absolute;inset:-4px 0}
+.tbl .lnk{position:relative}
+.tbl .lnk::after{content:"";position:absolute;inset:-15px -4px}
+/* A venue that cannot take the vault: words in tx2 and tx3, the radio ring faint. Text stays at full contrast. */
+.vrow[aria-disabled=true]{cursor:not-allowed}
+.vrow[aria-disabled=true] .vn,.vrow[aria-disabled=true] .vc{color:var(--tx2)}
+.vrow[aria-disabled=true] .vm,.vrow[aria-disabled=true] .why{color:var(--tx3)}
+.vrow[aria-disabled=true] .rd{box-shadow:inset 0 0 0 2px var(--line-2)}
+.vrow[aria-disabled=true]:active{background:none}
 
 /* ---------- gallery ---------- */
 .gal{max-width:1360px;margin:0 auto;padding:24px var(--gut) 64px}
@@ -1117,8 +1140,8 @@ html,body{overflow-x:clip;max-width:100%}
 const $=(s,r)=>(r||document).querySelector(s);
 const $$=(s,r)=>[...(r||document).querySelectorAll(s)];
 const Q=new URLSearchParams(location.search);
-const FRAME=Q.get('frame');
-const STATE=Q.get('state')||'';
+let FRAME=Q.get('frame');
+let STATE=Q.get('state')||'';
 const FORCED=Q.get('theme');
 const THEME=()=>document.documentElement.getAttribute('data-theme');
 const isDesk=()=>matchMedia('(min-width:1100px)').matches;
@@ -1155,6 +1178,7 @@ sun:'<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.
 sliders:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 wallet:'<path d="M4.5 8.5a2.5 2.5 0 012.5-2.5h11v4"/><rect x="4.5" y="8" width="15" height="11" rx="2.2"/><circle cx="15.8" cy="13.5" r="1.1" fill="currentColor" stroke="none"/>',
 plus:'<path d="M12 5v14M5 12h14"/>',
+flask:'<path d="M9.5 3.5h5M10.3 3.5v5.7L5.2 17.6a2.2 2.2 0 001.9 3.4h9.8a2.2 2.2 0 001.9-3.4l-5.1-8.4V3.5"/><path d="M7.7 14.5h8.6"/>',
 };
 function ic(name,cls){return '<svg class="ic'+(cls?' '+cls:'')+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICONS[name]+'</svg>';}
 const TRI_UP='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2l4.4 7.6H1.6z" fill="currentColor"/></svg>';
@@ -1201,7 +1225,7 @@ function pips(done,total){
   return '<span class="pipwrap" role="img" aria-label="'+done+' of '+total+' approvals"><span class="pips">'+s+'</span><span><b>'+done+'</b> of '+total+'</span></span>';
 }
 function av(ini,cls){return '<span class="av '+(cls||'')+'" aria-hidden="true"><span>'+ini+'</span></span>'}
-function keyBtn(short,label){return '<button class="key copy" type="button" aria-label="Copy '+(label||'address')+' '+short+'"><span>'+short+'</span>'+ic('copy')+'</button>'}
+function keyBtn(short,label){return '<button class="key copy k-hit" type="button" aria-label="Copy '+(label||'address')+' '+short+'"><span>'+short+'</span>'+ic('copy')+'</button>'}
 function sh(title,o){o=o||{};return '<div class="sh"><h2>'+title+(o.count!=null?'<span class="cnt'+(o.acc?' acc':'')+'">'+o.count+'</span>':'')+'</h2>'+(o.right||'')+'</div>'}
 function lnk(txt,href,testid){return '<a class="lnk" href="'+href+'"'+(testid?' data-testid="'+testid+'"':'')+'>'+txt+ic('chev-r')+'</a>'}
 function hdot(st){return '<span class="hs '+st+'" role="img" aria-label="'+({ok:'Healthy',warn:'Needs attention',bad:'Failing'})[st]+'"></span>'}
@@ -1240,8 +1264,8 @@ const NAVITEMS=[
   ['Hedging',[['s19','Positions','positions'],['s20','Hedge planner','hedge'],['risk','Risk','risk']]],
   ['Squadron',[['members','Members','members'],['health','Health','health']]],
 ];
-const NAVOF={s05:'s05',s09:'s09',s10:'s09',s11:'s09',s19:'s19',s20:'s20'};
-const TITLES={s05:'Overview',s09:'Proposals',s10:'Proposal #3',s11:'Proposal #3',s19:'Positions',s20:'Hedge planner'};
+const NAVOF={s05:'s05',s09:'s09',s10:'s09',s11:'s09',s19:'s19',s20:'s20',members:'members',more:'more'};
+const TITLES={s05:'Overview',s09:'Proposals',s10:'Proposal #3',s11:'Proposal #3',s19:'Positions',s20:'Hedge planner',members:'Squadron',more:'More'};
 function navHref(id){return TITLES[id]?href(id):'#'}
 function memberLine(){return '<span class="gp"><span class="num">'+SQUAD.thr+' of '+SQUAD.n+'</span><span class="num">'+SQUAD.wait+'</span></span>'}
 function renderSide(){
@@ -1266,7 +1290,7 @@ function renderTop(){
   $('#top').innerHTML='<div class="only-p" style="min-width:0">'+(deep?back:sqb)+'</div><div class="only-d" style="min-width:0">'+crumb+'</div><div style="flex:1"></div>'+phoneRight+right;
 }
 function renderTabs(){
-  const cur=NAVOF[FRAME];
+  const cur=FRAME==='members'?'more':NAVOF[FRAME];
   const T=[['s05','Overview','overview'],['assets','Assets','assets'],['s09','Proposals','proposals'],['risk','Risk','risk'],['more','More','more']];
   $('#tabbar').innerHTML=T.map(t=>'<a class="tab" href="'+navHref(t[0])+'"'+(cur===t[0]?' aria-current="page"':'')+'><span class="pill">'+ic(t[2])+'</span><span>'+t[1]+'</span>'+(t[0]==='s09'?'<span class="bdg" aria-label="1 needs you">1</span>':'')+'</a>').join('');
 }
@@ -1307,7 +1331,7 @@ function xbars(before,after,bw,aw){
    +'<div class="xb" data-testid="s10-exposure-after"><span class="l">After</span><span class="bar"><i class="after" style="width:'+aw+'%"></i></span><span class="v num">'+after+'</span></div></div>';
 }
 function detail(){
-  const header='<div class="dh s-head"><div class="tags" data-testid="s10-status">'+tag('acc','Voting')+tag('ok','Request simulated','check')+tag('mute','Fill by keeper')+'</div>'
+  const header='<div class="dh s-head"><div class="tags" data-testid="s10-status">'+tag('acc','Voting')+tag('acc','Request simulated','clock')+tag('mute','Fill by keeper')+'</div>'
    +'<div class="t-eye gap" style="margin-bottom:6px"><span class="num">Proposal #3</span><span>Hedge</span><span>Vault 0</span></div>'
    +'<h1 data-testid="s10-title">'+OPEN_TITLE+'</h1>'
    +'<div class="amt num">1.00<small>SOL</small></div><p class="t-cap tx2" style="margin-top:4px" data-testid="s10-amount">Short, $130.00 notional</p>'
@@ -1316,16 +1340,16 @@ function detail(){
   const cks=[['ok','check','Decoded','On this device'],['ok','check','Simulated','Request only'],['acc','clock','Settles','Fill by keeper'],['ok','check','Endpoints','Accounts match']]
     .map(c=>'<div class="chk '+c[0]+'"><span class="ci">'+ic(c[1])+'</span><div><div class="cl">'+c[2]+'</div><div class="cd2">'+c[3]+'</div></div></div>').join('');
   const checks='<section class="sec s-checks" data-testid="s10-sim-tag"><div class="checks" role="list" aria-label="Checks before you sign">'+cks+'</div></section>';
-  const chg='<section class="sec s-chg" id="changes"><h3>What changes '+tag('ok','Request simulated','check')+'</h3><div class="card chlist" data-testid="s10-changes">'
+  const chg='<section class="sec s-chg" id="changes"><h3>What changes '+tag('acc','Request simulated','clock')+'</h3><div class="card chlist" data-testid="s10-changes">'
     +'<div class="chrow">'+tok('USDC','sm')+'<div><div class="n1"><span>USDC</span><span class="nt">Vault 0</span></div><div class="n2 num">59.84 → 16.34</div></div><div class="cd num">'+M+'43.50</div></div>'
     +'<div class="chrow">'+tok('SOL','sm')+'<div><div class="n1"><span>SOL</span><span class="nt">Vault 0, held until the fill</span></div><div class="n2 num">1.9976 → 1.9926</div></div><div class="cd num">'+M+'0.0050</div></div>'
     +'<div class="chrow"><span class="tok sm" style="background:var(--s3);color:var(--tx1)" aria-hidden="true">'+ic('positions')+'</span><div><div class="n1"><span>Jupiter Perps position</span><span class="nt">SOL-PERP short</span></div><div class="n2 num">0.00 → 1.00</div></div><div class="cd num pos">+1.00 SOL</div></div>'
     +'<div class="chg-note">The request was simulated as the vault. A Jupiter keeper fills it after execute.</div></div></section>';
-  const stages=[['past','Request sent'],['now','Waiting for keeper'],['','Filled']];
+  const stages=[['','Request sent'],['','Waiting for keeper'],['','Filled']];
   const venue='<section class="sec s-venue"><h3>Venue</h3><div class="card" data-testid="s10-panel-venue"><dl class="kv">'
     +[['Venue','Jupiter Perps'],['Market','SOL-PERP'],['Side','Short'],['Size','1.00 SOL'],['Collateral','43.50 USDC'],['Limit price','$128.70'],['Expected fill','<span class="gap" style="justify-content:flex-end;align-items:center">'+prov('Jupiter','4 s')+'<span>$130.00</span></span>'],['Liquidation price','$172.60']].map(r=>'<dt>'+r[0]+'</dt><dd class="num">'+r[1]+'</dd>').join('')+'</dl>'
     +'<div style="padding:0 16px 16px"><div class="t-cap tx2">Net SOL exposure</div>'+xbars('1.9976 SOL','0.9976 SOL',92,46)+'</div>'
-    +'<div style="padding:0 16px 8px" class="t-cap tx2">Settlement after it runs</div><div class="settle" style="grid-template-columns:repeat(3,1fr)">'+stages.map(s=>'<div class="sx '+s[0]+'"><div class="bar"></div><div class="sl">'+s[1]+'</div></div>').join('')+'</div></div></section>';
+    +'<div style="padding:0 16px 8px" class="t-cap tx2">Settlement after it runs</div><div class="settle" style="grid-template-columns:repeat(3,1fr)">'+stages.map(s=>'<div class="sx'+(s[0]?' '+s[0]:'')+'"><div class="bar"></div><div class="sl">'+s[1]+'</div></div>').join('')+'</div></div></section>';
   const acts='<section class="sec s-acts"><h3 style="justify-content:space-between">What this does<span class="seg compact" role="group" aria-label="Instruction view" data-testid="s10-raw-toggle" style="text-transform:none;letter-spacing:0"><button type="button" data-raw="0" aria-selected="true">Decoded</button><button type="button" data-raw="1" aria-selected="false">Raw</button></span></h3>'
     +'<div class="card acts" data-testid="s10-actions">'
     +'<div class="act"><div class="tx">Set how much work this step may use'
@@ -1334,7 +1358,7 @@ function detail(){
       +'<span class="nmx">Compute Budget</span><span class="pid">ComputeBudget111111111111111111111111111111</span></div></div>'
     +'<div class="act"><div class="tx">Open a <strong>short</strong> SOL-PERP position on <strong>Jupiter Perps</strong>'
       +'<dl class="fields dec"><dt>Size</dt><dd class="num">1.00 SOL</dd><dt>Collateral</dt><dd class="num">43.50 USDC</dd><dt>Limit price</dt><dd class="num">128.70 USD</dd><dt>Settles</dt><dd>Request simulated, fill by keeper</dd><dt>Account</dt><dd>'+keyBtn('9vXk…T2pQ')+'</dd></dl>'
-      +'<div class="rw rawx" hidden><dl class="fields"><dt>Program</dt><dd class="key" style="white-space:normal">PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu</dd><dt>Accounts</dt><dd>14, 2 writable by the vault</dd></dl><h4 class="t-eye">Data 41 bytes</h4><div class="rawb" style="padding:0"><div class="hex">b7 c3 2a 1e 6f 0d 4a 91 00 ca 9a 3b 00 00 00 00 40 c4 97 02 00 00 00 00 01 70 a5 ab 07 00 00 00 00 01 00 00 00 00 00 00 00</div></div></div>'
+      +'<div class="rw rawx" hidden><dl class="fields"><dt>Program</dt><dd class="key">PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu</dd><dt>Accounts</dt><dd>14, 2 writable by the vault</dd></dl><h4 class="t-eye">Data 41 bytes</h4><div class="rawb" style="padding:0"><div class="hex">b7 c3 2a 1e 6f 0d 4a 91 00 ca 9a 3b 00 00 00 00 40 c4 97 02 00 00 00 00 01 70 a5 ab 07 00 00 00 00 01 00 00 00 00 00 00 00</div></div></div>'
       +'<span class="nmx">Jupiter Perps</span><span class="pid">PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu</span></div></div>'
     +'<div class="reader">'+mark('lm" style="width:28px;height:28px;flex:none;color:var(--tx1)')+'<div class="tx"><b>Decoded on this device</b> from accounts read from two endpoints. Slot <span class="num">318,204,551</span>.</div></div></div></section>';
   const approvals='<section class="sec s-appr"><h3>Approvals '+tOn()+'</h3><div class="card" data-testid="s10-approvals"><div class="quorum">'+ring({n:2,size:64,states:['a-on','a-off']})+'<div><div class="q num">1 of 2</div><div class="d">Needs 1 more approval</div></div></div><div class="list">'
@@ -1342,7 +1366,7 @@ function detail(){
     +'<div class="appr">'+av('SK','you')+'<div><div class="nm">You, Seeker key</div><div class="rl mono">5Fq2…Wd8K</div></div><span class="st" style="color:var(--acc)">Waiting on you</span></div></div></div></section>';
   let r='';for(let i=0;i<24;i++)r+='<i></i>';
   const lock='<section class="sec s-lock"><h3>Time lock '+tOn()+'</h3><div class="card lockc"><div class="tl"><div class="big num">60 s</div><div class="small">Starts after the second approval</div></div><div class="rule" style="--n:24" aria-hidden="true">'+r+'</div></div></section>';
-  const ends='<section class="sec s-ends"><h3>Read from two endpoints</h3><div class="list card" data-testid="s10-endpoints"><div class="ep"><span class="lt">RPC A</span><span class="key">mainnet.helius-rpc.com</span><span class="t-cap num tx2">Slot 318,204,551</span></div><div class="ep"><span class="lt">RPC B</span><span class="key">api.mainnet-beta.solana.com</span><span class="t-cap num tx2">Slot 318,204,551</span></div><div class="ep" style="grid-template-columns:1fr auto"><span class="t-cap tx2">Both returned the same account data.</span>'+tag('ok','Accounts match','check')+'</div></div></section>';
+  const ends='<section class="sec s-ends"><h3>Read from two endpoints</h3><div class="list card" data-testid="s10-endpoints"><div class="ep"><span class="lt">RPC A</span><span class="key">mainnet.helius-rpc.com</span><span class="t-cap num tx2">41 ms</span></div><div class="ep"><span class="lt">RPC B</span><span class="key">api.mainnet-beta.solana.com</span><span class="t-cap num tx2">58 ms</span></div><div class="ep" style="grid-template-columns:1fr auto"><span class="t-cap tx2">Both returned slot <span class="num">318,204,551</span> and the same account data.</span>'+tag('ok','Accounts match','check')+'</div></div></section>';
   const links='<section class="sec s-links"><div class="row-flex" style="flex-wrap:wrap;gap:8px"><a class="btn second sm" href="#" data-testid="s10-explorer-proposal">'+ic('ext')+'Proposal on explorer</a><a class="btn second sm" href="#">'+ic('ext')+'Transaction on explorer</a></div></section>';
   const alt='<button class="btn second" type="button" data-testid="s10-reject">Reject</button>',cta='<button class="btn primary" type="button" data-act="open-sheet" data-testid="s10-approve">Approve</button>';
   const bar='<div class="actionbar" role="group" aria-label="Actions">'+alt+cta+'</div>';
@@ -1364,7 +1388,7 @@ function s09(){
 }
 
 /* ---------- S11 sign sheet ---------- */
-const signLine=()=>'<p class="signl">'+ic(isDesk()?'wallet':'fingerprint')+(isDesk()?'Signs with Solflare, key 5Fq2…Wd8K':'Signs with Seed Vault, key 5Fq2…Wd8K')+'</p>';
+const signLine=()=>'<p class="signl">'+ic(isDesk()?'wallet':'fingerprint')+(isDesk()?'Signs with Solflare, key ':'Signs with Seed Vault, key ')+'<span class="key">5Fq2…Wd8K</span>'+'</p>';
 function holdHTML(label){
   return '<div class="hold" role="button" tabindex="0" aria-roledescription="hold to confirm" aria-label="'+label+'. Press and hold for one second." aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-testid="s11-hold"><span class="tkr"></span><span class="fl"></span><span class="lb">'+ic('fingerprint')+'<span>'+label+'</span></span><span class="lb on" aria-hidden="true">'+ic('fingerprint')+'<span>'+label+'</span></span></div>';
 }
@@ -1376,7 +1400,7 @@ function sheetReady(){
   return {title:'Approve proposal #3',
    body:'<p class="t-body" style="font-size:17px;line-height:1.45" data-testid="s11-summary">'+OPEN_TITLE+'</p>'
     +'<div class="card kvl" style="margin-top:14px"><div><span class="k">Amount</span><span class="v num">1.00 SOL short</span></div><div><span class="k">From</span><span class="v">Vault 0</span></div><div><span class="k">After your signature</span><span class="v num">2 of 2 approvals</span></div></div>'
-    +'<div class="tags">'+tag('ok','Request simulated','check')+tag('mute','Fill by keeper')+'</div>'
+    +'<div class="tags">'+tag('acc','Request simulated','clock')+tag('mute','Fill by keeper')+'</div>'
     +'<div class="steps" id="steps" hidden></div><div id="sgres"></div>',
    foot:'<div id="sgfoot">'+holdHTML('Hold to approve')+'<p class="holdhint" id="sghint">Hold for one second. Your wallet signs next.</p>'+signLine()+'</div>'};
 }
@@ -1523,9 +1547,9 @@ function venueRows(){
     {id:'phoenix',name:'Phoenix',kind:'Perpetual',fee:'0.02%',carry:'+3.1%',depth:'$1.20M at 1%',st:tag('mute','Data only'),why:'Vault trading opens when its check passes',off:true},
     {id:'percolator',name:'Percolator',kind:'Perpetual',exp:true,fee:'0.10%',carry:'—',depth:'Cap $5,000',st:tag('bad','No close path','x'),why:'The venue refuses to close a vault position',off:true},
   ];
-  return V.map(v=>'<button class="vrow" type="button" role="radio" aria-checked="'+!!v.on+'" data-testid="s20-venue-'+v.id+'"'+(v.off?' aria-disabled="true" style="opacity:.55"':'')+'><span class="rd"></span>'
-    +'<span class="vn">'+v.name+(v.exp?tag('cau dash','Experimental'):tag('mute',v.kind))+'</span>'
-    +'<span class="vc num">'+v.fee+'<small>Carry <span class="'+(v.neg?'neg':'')+'">'+v.carry+'</span> a year</small></span>'
+  return V.map(v=>'<button class="vrow" type="button" role="radio" aria-checked="'+!!v.on+'" data-testid="s20-venue-'+v.id+'"'+(v.off?' aria-disabled="true"':'')+'><span class="rd"></span>'
+    +'<span class="vn">'+v.name+(v.exp?tag('cau dash','Experimental','flask'):tag('mute',v.kind))+'</span>'
+    +'<span class="vc num">'+v.fee+(v.carry==='—'?'<small>Carry —</small>':'<small>Carry <span class="'+(v.neg?'neg':'')+'">'+v.carry+'</span> a year</small>')+'</span>'
     +'<span class="vm" style="grid-column:2/span 2"><span class="row-flex" style="gap:8px;flex-wrap:wrap">'+v.st+'<span class="num">'+v.depth+'</span></span>'+(v.why?'<span class="why">'+v.why+'</span>':'')+'</span></button>').join('');
 }
 function s20(){
@@ -1551,13 +1575,47 @@ function s20update(){
   const b=$('#hcta');b.disabled=!c.short;b.lastChild.textContent=c.short?'Create proposal':'Pick a ratio above 0%';
 }
 
-/* ---------- theme ---------- */
-function setTheme(t){
+/* ---------- squadron: Garnet's members in formation at the top, then Onyx's member rows ---------- */
+function members(){
+  const M2=[
+    {ini:'DW',name:'Desk wallet',key:'8hQm…Zp4X'},
+    {ini:'SK',name:'Seeker key',key:'5Fq2…Wd8K',you:true},
+  ];
+  const rows=M2.map(m=>'<div class="mem">'+av(m.ini,'lg'+(m.you?' you':''))+'<div><div class="nm">'+m.name+(m.you?tag('acc','You'):'')+'</div><div class="ks">'+keyBtn(m.key)+'</div></div>'
+    +'<div class="perms" style="grid-column:2"><span class="perm on">Propose</span><span class="perm on">Vote</span><span class="perm on">Execute</span></div></div>').join('');
+  return '<div class="dgrid ov" data-testid="members"><div class="ov-main">'
+   +'<div class="ph"><h1>Squadron</h1><p class="sub">'+SQUAD.name+'</p></div>'
+   +'<div class="fmhero" data-testid="members-formation"><div class="vic" role="img" aria-label="Two members, two approve">'
+     +'<div class="p" style="left:32%;top:0"><svg viewBox="0 0 12 12" aria-hidden="true"><use href="#c"/></svg><span>Desk wallet</span></div>'
+     +'<div class="p you" style="left:68%;top:58px"><svg viewBox="0 0 12 12" aria-hidden="true"><use href="#c"/></svg><span>You</span></div>'
+   +'</div><div class="th num">'+SQUAD.thr+' of '+SQUAD.n+'<small>to approve</small></div><div class="cap">'+SQUAD.wait+' after approval</div></div>'
+   +'<div class="card" style="margin-top:20px"><div class="kvl"><div><span class="k">Time lock</span><span class="v">60 s '+tOn()+'</span></div><div><span class="k">Config authority</span><span class="v">None. Changes need a vote '+tOn()+'</span></div><div><span class="k">Rent collector</span><span class="v">Vault 0</span></div></div></div>'
+   +sh('Members',{count:M2.length})+'<div class="list card">'+rows+'</div></div></div>';
+}
+
+/* ---------- more: Onyx's grouped rows, and its appearance control ---------- */
+function themePref(){if(FORCED)return FORCED;let p=null;try{p=localStorage.getItem('os-theme')}catch(e){}return p||'system'}
+function more(){
+  const g=(title,items)=>sh(title)+'<div class="list card">'+items.map(i=>'<a class="setrow" href="'+href(i[2])+'"><span style="display:flex;align-items:center;gap:14px"><span class="ico">'+ic(i[1])+'</span><span class="l">'+i[0]+'</span></span><span class="r">'+ic('chev-r')+'</span></a>').join('')+'</div>';
+  const pref=themePref();
+  const th=[['night','Night'],['day','Day'],['system','System']].map(t=>'<button role="tab" type="button" data-theme-set="'+t[0]+'" aria-selected="'+(pref===t[0])+'">'+t[1]+'</button>').join('');
+  return '<div class="dgrid ov" data-testid="more"><div class="ov-main"><div class="ph"><h1>More</h1><p class="sub">'+SQUAD.name+'</p></div>'
+   +g('Hedging',[['Positions','positions','s19'],['Hedge planner','hedge','s20']])
+   +g('Squadron',[['Members','members','members']])
+   +sh('Appearance')+'<div class="seg" role="tablist" aria-label="Theme" data-testid="more-theme">'+th+'</div></div></div>';
+}
+
+/* ---------- theme: Onyx's preference (night, day or system), stored ---------- */
+function setTheme(pref){
+  let t=pref;if(pref==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'day':'night';
   const st=document.createElement('style');st.textContent='*,*::before,*::after{transition:none!important}';document.head.appendChild(st);
   document.documentElement.setAttribute('data-theme',t);
   void document.body.offsetHeight;requestAnimationFrame(()=>requestAnimationFrame(()=>st.remove()));
+  if(!FORCED)try{localStorage.setItem('os-theme',pref)}catch(e){}
   const m=$('meta[name=theme-color]');if(m)m.setAttribute('content',t==='day'?'#EDE9DD':'#0A0C12');
+  $$('[data-theme-set]').forEach(b=>b.setAttribute('aria-selected',b.dataset.themeSet===pref));
 }
+try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{if(themePref()==='system'){setTheme('system');if(FRAME)renderTop()}})}catch(e){}
 
 /* ---------- splash: first open of the session only (Topaz) ---------- */
 const sp=$('#splash');
@@ -1617,7 +1675,7 @@ if(!FRAME){
   document.addEventListener('click',e=>{
     const s=e.target.closest('[data-s]'),t=e.target.closest('[data-t]'),st=e.target.closest('[data-st]'),rp=e.target.closest('[data-replay]');
     if(s){G.s=s.dataset.s;G.st='';history.replaceState(null,'','#'+G.s);draw()}
-    if(t){G.theme=t.dataset.t;setTheme(G.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'day':'night'):G.theme);draw()}
+    if(t){G.theme=t.dataset.t;setTheme(G.theme);draw()}
     if(st){G.st=st.dataset.st;draw()}
     if(rp){const g=$('#stage');g.innerHTML=splashHTML;const n=$('.splash',g);n.classList.add('go');$$('path',n).forEach(p=>{p.style.animation='none';void p.offsetWidth;p.style.animation=''});}
   });
@@ -1636,10 +1694,23 @@ function render(){
   else if(FRAME==='s10'||FRAME==='s11')v.innerHTML=isDesk()?s09():detail();
   else if(FRAME==='s19')v.innerHTML=s19();
   else if(FRAME==='s20')v.innerHTML=s20();
+  else if(FRAME==='members')v.innerHTML=members();
+  else if(FRAME==='more')v.innerHTML=more();
   document.title=TITLES[FRAME]+': OpenSquadron';
   if(FRAME==='s11')openSheet(STATE==='keeper'?sheetKeeper(false):STATE==='filled'?sheetKeeper(true):sheetReady(),true);
 }
+function go(url,push){
+  const q=new URLSearchParams(url.split('?')[1]||'');
+  FRAME=q.get('frame')||'s05';STATE=q.get('state')||'';
+  if(push)try{history.pushState(null,'',url)}catch(e){}
+  closeSheet(true);render();window.scrollTo(0,0);
+}
+addEventListener('popstate',()=>go(location.search,false));
 document.addEventListener('click',e=>{
+  const nav=e.target.closest('a[href^="?frame="]');
+  if(nav&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();go(nav.getAttribute('href'),true);return}
+  const ts=e.target.closest('[data-theme-set]');
+  if(ts){setTheme(ts.dataset.themeSet);renderTop();return}
   const tb=e.target.closest('[data-ptab]'),raw=e.target.closest('[data-raw]'),act=e.target.closest('[data-act]'),cl=e.target.closest('[data-close]'),tt=e.target.closest('[data-theme-toggle]');
   if(tb){$$('[data-ptab]').forEach(b=>b.setAttribute('aria-selected',b===tb));$$('[data-list]').forEach(l=>{l.hidden=l.dataset.list!==tb.dataset.ptab})}
   if(raw){const on=raw.dataset.raw==='1';$$('[data-raw]').forEach(b=>b.setAttribute('aria-selected',(b.dataset.raw==='1')===on));$$('.act .dec').forEach(n=>{n.hidden=on});$$('.act .rw').forEach(n=>{n.hidden=!on})}

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readTokens } from "../src/outputs.ts";
+import { readFileSync } from "node:fs";
+import { PACKAGE_ROOT, readTokens } from "../src/outputs.ts";
 import { toKotlin } from "../src/generate/kotlin.ts";
 import { toSwift } from "../src/generate/swift.ts";
 import { classify, androidResourceName } from "../src/generate/native.ts";
@@ -9,6 +10,27 @@ import { argbLiteral, dayLeaves, faces, leaves, parseColour, parseShadow, typeRo
 const tokens = readTokens();
 const kt = toKotlin(tokens);
 const swift = toSwift(tokens);
+
+/** nameID 6 (PostScript name) from a TrueType file's name table. */
+function postScriptName(ttf: Buffer): string {
+  const tables = ttf.readUInt16BE(4);
+  for (let i = 0; i < tables; i++) {
+    const rec = 12 + i * 16;
+    if (ttf.toString("ascii", rec, rec + 4) !== "name") continue;
+    const base = ttf.readUInt32BE(rec + 8);
+    const count = ttf.readUInt16BE(base + 2);
+    const strings = base + ttf.readUInt16BE(base + 4);
+    for (let j = 0; j < count; j++) {
+      const r = base + 6 + j * 12;
+      if (ttf.readUInt16BE(r + 6) !== 6) continue;
+      const platform = ttf.readUInt16BE(r);
+      const bytes = ttf.subarray(strings + ttf.readUInt16BE(r + 10), strings + ttf.readUInt16BE(r + 10) + ttf.readUInt16BE(r + 8));
+      if (platform === 1) return bytes.toString("latin1");
+      return Buffer.from(bytes).swap16().toString("utf16le");
+    }
+  }
+  throw new Error("no PostScript name");
+}
 
 function balanced(src: string, open: string, close: string): boolean {
   let depth = 0;
@@ -71,10 +93,20 @@ test("every font file reaches both platforms", () => {
   for (const f of faces(tokens)) {
     for (const file of f.files) {
       assert.ok(kt.includes(`resource = "${androidResourceName(`${file.base}.ttf`)}"`), file.base);
-      assert.ok(swift.includes(`file: "${file.base}.ttf", postScriptName: "${file.base}"`), file.base);
+      assert.ok(swift.includes(`file: "${file.base}.ttf", postScriptName: "${file.base === "Archivo" ? "Archivo-Regular" : file.base}"`), file.base);
+      assert.equal(file.postScriptName, postScriptName(readFileSync(`${PACKAGE_ROOT}fonts/${file.base}.ttf`)), `${file.base}.ttf PostScript name`);
     }
   }
   assert.match(kt, /enum class OsFontFamily \{ Sans, Mono, Brand \}/);
+});
+
+test("each type role keeps its family on both platforms", () => {
+  for (const [name, r] of typeRoles(tokens)) {
+    const pascalFamily = r.family.charAt(0).toUpperCase() + r.family.slice(1);
+    assert.match(kt, new RegExp(`val ${name} = OsTypeRole\\(\\n        family = OsFontFamily\\.${pascalFamily},`), `${name} in Kotlin`);
+    assert.match(swift, new RegExp(`public static let ${name} = OSTypeRole\\(\\n        family: \\.${r.family},`), `${name} in Swift`);
+  }
+  assert.match(kt, /val wordmark = OsTypeRole\(\n        family = OsFontFamily\.Brand,/);
 });
 
 test("negative values keep their sign on both platforms", () => {

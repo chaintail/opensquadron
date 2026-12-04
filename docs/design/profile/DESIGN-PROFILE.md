@@ -219,7 +219,7 @@ true minus sign. Onyx's `.mono` is set at 0.8125 of the surrounding size with no
 | `type.body` | OS Sans (Lato) | 16 | 400 | 100% | 1.5 | 0 em | as written | Running text and the decoded sentences (.t-body) |
 | `type.bodySmall` | OS Sans (Lato) | 14 | 400 | 100% | 1.45 | 0 em | as written | Callouts, banners, popovers, the count's unit (.banner .bd, .pop) |
 | `type.caption` | OS Sans (Lato) | 13 | 400 | 100% | 1.4 | 0 em | as written | Secondary line under a name or value (.t-cap, .prow .me) |
-| `type.button` | OS Sans (Lato) | 16 | 700 | 100% | 1.1 | 0.002 em | as written | Button and hold labels (.btn) |
+| `type.button` | OS Sans (Lato) | 16 | 700 | 100% | 1.1 | 0.002 em | as written | Button labels (.btn); the hold label is 700 17 px (.hold .lb) |
 | `type.buttonSmall` | OS Sans (Lato) | 15 | 700 | 100% | 1.1 | 0.002 em | as written | Small button labels (.btn.sm) |
 | `type.placard` | OS Sans (Lato) | 12 | 700 | 100% | 1.2 | 0.07 em | upper | Eyebrows and detail section heads (.t-eye, .sec>h3) |
 | `type.tabLabel` | OS Sans (Lato) | 12 | 600 | 100% | 1 | 0 em | as written | Phone tab bar labels (.tab) |
@@ -239,7 +239,7 @@ true minus sign. Onyx's `.mono` is set at 0.8125 of the surrounding size with no
 | `type.raw` | OS Mono (DejaVu Sans Mono) | 12.5 | 400 | 100% | 1.6 | 0 em | as written | Raw instruction data in hex (.rawb .hex) |
 | `type.badge` | OS Sans (Lato) | 12 | 700 | 100% | 1.667 | 0 em | as written | Count badges on tabs, nav items and section heads (.bdg, .cnt) |
 | `type.memberLine` | OS Sans (Lato) | 12 | 400 | 100% | 1.2 | 0 em | as written | The member count line in the header (Garnet's header, restated) |
-| `type.memberName` | OS Sans (Lato) | 13 | 600 | 100% | 1.2 | 0 em | as written | Member names under the formation at the top of the squadron page (Garnet, restated) |
+| `type.memberName` | OS Sans (Lato) | 12.5 | 600 | 100% | 1.2 | 0 em | as written | Member names under the formation at the top of the squadron page (Garnet, restated) |
 | `type.memberCount` | OS Sans (Lato) | 22 | 600 | 100% | 1.15 | 0 em | as written | "2 of 3" under the formation at the top of the squadron page (Garnet, restated) |
 <!-- /generated:type -->
 

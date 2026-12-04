@@ -344,7 +344,7 @@ public enum OSFormation {
     public static let vicGlyph: CGFloat = 34
     public static let vicSlot: CGFloat = 84
     public static let vicRowDrop: CGFloat = 58
-    public static let vicSideInset: CGFloat = 15
+    public static let vicSideInset: Double = 15
     public static let vicLabelGap: CGFloat = 6
     public static let vicStrokeYou: CGFloat = 1.1
     public static let heroPaddingTop: CGFloat = 20
@@ -378,12 +378,6 @@ public enum OSSigner {
     public static let gateGap: CGFloat = 7
     public static let height: CGFloat = 13
     public static let heightLarge: CGFloat = 26
-}
-
-public enum OSGlyph {
-    public static let viewBox = "0 0 16 16"
-    public static let dart = "M8 1 14.2 14.6 8 11 1.8 14.6Z"
-    public static let dartOpen = "M8 1.8 13.6 14 8 10.9 2.4 14Z"
 }
 
 public enum OSAppIcon {
@@ -511,7 +505,7 @@ public enum OSFontFace {
         public static let name = "Archivo"
         /// One file per entry (list in UIAppFonts), with the weights and widths it covers.
         public static let files: [OSFontFile] = [
-            OSFontFile(file: "Archivo.ttf", postScriptName: "Archivo", weightMin: 100, weightMax: 900, widthMin: 62, widthMax: 125),
+            OSFontFile(file: "Archivo.ttf", postScriptName: "Archivo-Regular", weightMin: 100, weightMax: 900, widthMin: 62, widthMax: 125),
         ]
     }
 }
@@ -893,9 +887,9 @@ public enum OSType {
     )
     public static let memberName = OSTypeRole(
         family: .sans,
-        size: 13,
-        sizeDesktop: 13,
-        sizeNarrow: 13,
+        size: 12.5,
+        sizeDesktop: 12.5,
+        sizeNarrow: 12.5,
         weight: 600,
         width: 100,
         lineHeight: 1.2,

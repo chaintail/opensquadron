@@ -20,7 +20,7 @@ Every component keeps its props and test ids. Changes beyond the variables it al
 | `AckGate` | checkbox row, red when checked | `.guard`: a 14 px radius panel on the warning's wash with a 1 px ring in its hue; 28 px box with a 2 px ring that fills when ticked | Rebuild as the guard; tone follows the warning (caution or stop) |
 | `NothingToSign` | neutral block | the hold drawn at 42% opacity, `aria-disabled`, with the reason in `.holdhint` | Match |
 | `Tag`, `ToneTag`, `KeeperTags` | pill, 7 px padding, 11 px glyph | 24 px, radius 6, 8 px padding, 600 12 px, 14 px glyph; `On-chain` on `surface.inset`; `Policy` dashed; `Experimental` dashed amber; `Contradicted` solid red; agent hatched | Radius `radius.tag`; new variants for dashed and solid; `KeeperTags` renders `Request simulated` and `Fill by keeper` as two tags (no separator dot) |
-| `CheckChip` | dot and mono word | in rows: tags; on the detail: the checks grid (`.chk`, 2 columns on phones, 4 from 720 px, a 24 px disc with a check, cross or warning) | Add a `Checks` grid component; keep `CheckChip` for compact rows as a tag |
+| `CheckChip` | dot and mono word | in rows: tags; on the detail: the checks grid (`.chk`, 2 columns on phones, 4 from 720 to 1099 px, 2 again from 1100 px beside the side column, as Onyx's cascade draws it; a 24 px disc with a check, cross or warning) | Add a `Checks` grid component; keep `CheckChip` for compact rows as a tag |
 | `SourceChip`, `CountdownChip`, `SettlementChip` | outlined mono chip | `.tag.prov`: `surface.field`, `line.subtle` ring, source in 700 `text.primary`, age in `text.secondary` | Restyle |
 | `Chip` | pill, ink when pressed | segmented control `.seg` (radius 14 on `surface.inset`, thumb radius 10 on `surface.field` with a `line.emphasis` ring) and range buttons; underline tabs `.tabs` with a 3 px accent bar for list tabs | Split into `Segmented` and `Tabs` |
 | `Formation` | darts with a gate line, green once met | approvals as pips (`.pipwrap`, 12 by 13 units, 3 apart, accent when signed, `line.strong` outline otherwise) followed by "1 of 2"; the quorum and the seal draw Onyx's arrowhead formation | Draw pips from `signer.dart`; drop the gate line and the green fill; add `Quorum` (64 px formation, count, "Needs 1 more approval") |
@@ -139,5 +139,38 @@ All change because the palette, type and anatomy changed. Regenerate after the k
 | Positions table at 1280 px | nine columns that scroll | Owner and explorer folded under the market, mark under entry | Onyx's `.tbl small` |
 | Detail instruction view | "What this does" sentences only | Decoded and Raw toggle (`.seg.compact`) in the section head, the program name and id under each sentence, decoded fields as a two-column list | Onyx's raw block and `.kv` |
 | Empty positions | Onyx's empty state with its three-member ring | The formation drawn for the squadron's member count | Onyx's own empty anatomy |
-| Tokens with no Onyx value | | `signer.gateGap` 7 and `signer.heightLarge` 26 kept from version 3; `layout.detailMax` 780 kept | Code reads them; Onyx draws no gate line |
+| Tokens with no Onyx value | | `signer.gateGap` 7, `signer.heightLarge` 26, `stroke.gate` 1 and `layout.proseMax` 60ch kept from version 3; `layout.detailMax` 780 kept | Code reads them; Onyx draws no gate line and sets prose width per block (34ch, 36ch) |
+| Hold for a flagged signature | one hold, 1150 ms | `motion.holdToConfirmFlaggedMs` and `motion.holdToConfirmLongMs` 2300, twice the hold | The plan requires a longer hold for a flagged signature; Onyx's fill and drain are unchanged |
+| Venues that cannot take the vault (S20) | every venue row can be chosen | No opacity: name and fee in `text.secondary`, the rest in `text.muted`, the radio ring in `line.emphasis` (`--line-2`) | Onyx's own text tones; every word stays above 4.5:1 |
+| Phone action bar over the page end | `main` pads for the tab bar only, so the bar covers the last 35 px | From 0 to 1099 px a page with an action bar pads by the tab bar, the bar (76 px) and 40 px | Onyx's padding rule, counted for both bars |
+| Hit areas under 48 px | `.key.copy` has `.k-hit`; `.seg.compact` is 40 px | `keyBtn` carries `.k-hit`; `.seg.compact` buttons and the table's explorer link reach 48 px through an `::after`, drawn size unchanged | Onyx's `.k-hit` and `.hit` |
+| Squadron page (reference frame `members`) | a quorum card, then squadron tabs and member rows | Garnet's formation at the top, then Onyx's `.kvl` (time lock, config authority, rent collector) and `.mem` rows; no squadron tabs, as no other squadron view is built | The owner picked Garnet's top; the rest is Onyx's members view |
+| More (reference frame `more`) | grouped `.setrow` links; Appearance (Night, Day, System) on the settings page | The same rows for the frames that exist (Positions, Hedge planner, Members), with Onyx's Appearance control under them | Onyx's More and Settings anatomy |
+| Theme on the reference | Onyx stores the choice (`os-theme`) and otherwise follows the system | The same, in the reference and its frames | Onyx's own script |
+| Font file names on iOS | | `font.face.<family>.postScriptNames` names a file's PostScript name where it differs from the file name (Archivo.ttf is `Archivo-Regular`) | iOS registers fonts by PostScript name |
 | Text on accent and status fills | `--acc-on` and `--bg` | `text.inverse` measured against `text.primary`, the accent, `you.strong` and `verdict.stop` | Onyx's toast, primary button and solid tag |
+
+## Review response
+
+The independent review (`review-look-onyx-gemini.md`) measured `b171273`. Each BLOCK and HIGH finding was checked
+against the Onyx page; where it held it is fixed, where it does not the line says why.
+
+| Finding | Response |
+| --- | --- |
+| 1 Kotlin word mark family | Fixed: `kotlin.ts` writes `OsFontFamily.${pascal(family)}`; the native test checks every role's family on both platforms |
+| 2 Space in a CSS variable name | Fixed: `font.face.*` leaves become `@font-face` rules only; the build test checks every custom property name |
+| 3 S10 endpoints at 390 px | Fixed: the rows end in Onyx's latency (`41 ms`, `58 ms`) and the slot moves into the verdict line as Onyx writes it; the host name ellipsizes; the page pads for the action bar (section (e)) |
+| 4 S20 disabled venue contrast | Fixed: opacity removed; tones as in section (e) |
+| 5 `formation.vicSideInset` as pixels | Fixed: `"15%"` (CSS `15%`, Kotlin `15f`, Swift `15`) |
+| 6 Leftover `glyph.*` | Fixed: removed from `tokens.json`; nothing read it (the web kit draws its own glyphs) |
+| 7 Raw program id in sans | Fixed: `.fields dd.key` is OS Mono 12.5 px |
+| 8 Touch targets | Fixed without changing what is drawn: `.k-hit` on copy keys, `::after` hit areas on `.seg.compact` (Onyx draws it at 40 px) and the table's explorer link |
+| 9 Keeper tag tone and settlement while voting | Fixed: `Request simulated` is accent with a clock everywhere, as Onyx's `simTag('keeper')`; no stage is marked while #3 is voting |
+| 10 Token mismatches | `type.memberName` fixed to 12.5. `motion.holdToConfirmFlaggedMs`, `layout.proseMax` and `stroke.gate` are now listed in section (e). `layout.sectionGap*` stays 36: refuted, Onyx's list section head `.sh` sits `margin:36px 0 8px` (line 232); 28 px is the detail `.sec` gap, a different role |
+| 11 Archivo PostScript name (MEDIUM) | Fixed: `Archivo-Regular`, read back from the file's name table by the native test |
+| 12 Signer key in sans (MEDIUM) | Fixed: the key is a `.key` span |
+| 13 Header mark indent (MEDIUM) | Fixed: `.top .sqbtn` sits 8 px left so the mark is on the 20 px gutter, as in Garnet |
+| 14 Checks grid at 1280 px (MEDIUM) | Onyx draws 2 columns from 1100 px; kept, and section (a) now says so |
+| 15 Percolator tag glyph and carry (MEDIUM) | Fixed: Onyx's flask on `Experimental`; `Carry —` when there is none |
+| 16 Desktop sidebar at 800 px height (MEDIUM) | Not changed: desktop only; the sidebar scrolls, as Onyx's does |
+| 19 Splash word mark gap (LOW) | Fixed: `.splash .wm` keeps Topaz's 1.45 line height, so the gap is Topaz's |

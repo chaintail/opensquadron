@@ -300,10 +300,13 @@ export function typeRoles(tokens: TokenTree): [string, TypeRole][] {
 //
 // `font.face.<family>` names the face, its width (`stretch`, one value or a range for a variable
 // face) and one file per weight: the key is the weight (or a range), the value the file's base
-// name; `<base>.woff2` serves the web and `<base>.ttf` the phones.
+// name; `<base>.woff2` serves the web and `<base>.ttf` the phones. `postScriptNames` maps a base
+// name to the PostScript name inside its file where the two differ (iOS registers fonts by it).
 
 export interface FaceFile {
   readonly base: string;
+  /** The file's PostScript name (name table, id 6); the base name unless `postScriptNames` says otherwise. */
+  readonly postScriptName: string;
   readonly weightMin: number;
   readonly weightMax: number;
 }
@@ -325,6 +328,8 @@ export function faces(tokens: TokenTree): Face[] {
     const files = f["files"];
     if (!isTree(files)) throw new Error(`font.face.${family}.files must be an object`);
     const [wMin = 100, wMax = wMin] = String(f["stretch"]).split(/\s+/).map((s) => Number(s.replace("%", "")));
+    const ps = f["postScriptNames"];
+    const psOf = (base: string) => (isTree(ps) && typeof ps[base] === "string" ? String(ps[base]) : base);
     return {
       family,
       name: String(f["name"]),
@@ -332,7 +337,7 @@ export function faces(tokens: TokenTree): Face[] {
       widthMax: wMax,
       files: Object.entries(files).map(([weights, base]) => {
         const [lo = 400, hi = lo] = weights.split(/\s+/).map(Number);
-        return { base: String(base), weightMin: lo, weightMax: hi };
+        return { base: String(base), postScriptName: psOf(String(base)), weightMin: lo, weightMax: hi };
       }),
     };
   });

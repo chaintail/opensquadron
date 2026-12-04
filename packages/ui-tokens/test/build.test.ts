@@ -45,11 +45,14 @@ test("every token leaf becomes one CSS variable, named as the web shell names it
   const names = new Set<string>();
   for (const { path, value } of leaves(tokens)) {
     if (path.length === 1 || path[0] === DAY) continue;
+    if (path[0] === "font" && path[1] === "face") continue; // written as @font-face rules
     const name = cssName(path);
     assert.ok(!names.has(name), `${name} written twice`);
     names.add(name);
     assert.ok(css.includes(`  ${name}: ${cssValue(path, value)};\n`), `${path.join(".")} missing`);
   }
+  // Every custom property name is a valid dashed ident (no spaces or other separators).
+  for (const m of css.matchAll(/^\s*(--[^:]+):/gm)) assert.match(m[1] ?? "", /^--[A-Za-z0-9_-]+$/, `${m[1]} is not a valid custom property name`);
   // Names the web shell reads today.
   for (const name of ["--color-surface-base", "--color-text-primary", "--color-line-subtle", "--color-verdict-stop", "--color-focus", "--font-sans", "--font-mono", "--font-brand", "--font-numeric", "--text-md", "--leading-normal", "--spacing-3", "--spacing-5", "--radius-lg", "--layout-touch-target", "--motion-fast", "--motion-normal"]) {
     assert.ok(names.has(name), `${name} is read by apps/web`);

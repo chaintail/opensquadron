@@ -116,6 +116,8 @@ export function toCss(tokens: TokenTree, options: CssOptions = { fontBase: "../f
   for (const { path, value } of leaves(tokens)) {
     if (path.length === 1 && (path[0] === "name" || path[0] === "version")) continue;
     if (path[0] === DAY) continue;
+    // Font files become @font-face rules below, not custom properties.
+    if (path[0] === "font" && path[1] === "face") continue;
     const name = cssName(path);
     const prior = seen.get(name);
     if (prior !== undefined) throw new Error(`${path.join(".")} and ${prior} both map to ${name}`);

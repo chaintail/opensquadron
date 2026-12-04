@@ -82,7 +82,7 @@ function fonts(tokens: TokenTree): string[] {
       "        public static let files: [OSFontFile] = [",
       ...f.files.map(
         (x) =>
-          `            OSFontFile(file: ${quote(`${x.base}.ttf`)}, postScriptName: ${quote(x.base)}, weightMin: ${num(x.weightMin)}, weightMax: ${num(x.weightMax)}, widthMin: ${num(f.widthMin)}, widthMax: ${num(f.widthMax)}),`,
+          `            OSFontFile(file: ${quote(`${x.base}.ttf`)}, postScriptName: ${quote(x.postScriptName)}, weightMin: ${num(x.weightMin)}, weightMax: ${num(x.weightMax)}, widthMin: ${num(f.widthMin)}, widthMax: ${num(f.widthMax)}),`,
       ),
       "        ]",
       "    }",

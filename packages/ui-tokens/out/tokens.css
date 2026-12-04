@@ -139,20 +139,6 @@
   --font-sans: "OS Sans", "Lato", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "OS Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --font-brand: "Archivo", ui-sans-serif, system-ui, sans-serif;
-  --font-face-sans-name: OS Sans;
-  --font-face-sans-stretch: 100%;
-  --font-face-sans-files-300: OSSans-Light;
-  --font-face-sans-files-400: OSSans-Regular;
-  --font-face-sans-files-600: OSSans-Semibold;
-  --font-face-sans-files-700: OSSans-Bold;
-  --font-face-sans-files-900: OSSans-Black;
-  --font-face-mono-name: OS Mono;
-  --font-face-mono-stretch: 100%;
-  --font-face-mono-files-400: OSMono-Regular;
-  --font-face-mono-files-700: OSMono-Bold;
-  --font-face-brand-name: Archivo;
-  --font-face-brand-stretch: 62% 125%;
-  --font-face-brand-files-100 900: Archivo;
   --font-numeric: tabular-nums;
   --font-weight-light: 300;
   --font-weight-regular: 400;
@@ -419,7 +405,7 @@
   --type-member-line-tracking: 0em;
   --type-member-line-case: none;
   --type-member-name-family: var(--font-sans);
-  --type-member-name-size: 13px;
+  --type-member-name-size: 12.5px;
   --type-member-name-weight: 600;
   --type-member-name-width: 100%;
   --type-member-name-line-height: 1.2;
@@ -575,7 +561,7 @@
   --formation-vic-glyph: 34px;
   --formation-vic-slot: 84px;
   --formation-vic-row-drop: 58px;
-  --formation-vic-side-inset: 15px;
+  --formation-vic-side-inset: 15%;
   --formation-vic-label-gap: 6px;
   --formation-vic-stroke-you: 1.1px;
   --formation-hero-padding-top: 20px;
@@ -598,9 +584,6 @@
   --signer-gate-gap: 7px;
   --signer-height: 13px;
   --signer-height-large: 26px;
-  --glyph-view-box: 0 0 16 16;
-  --glyph-dart: M8 1 14.2 14.6 8 11 1.8 14.6Z;
-  --glyph-dart-open: M8 1.8 13.6 14 8 10.9 2.4 14Z;
   --app-icon-grid: 64px;
   --app-icon-tile-radius: 14px;
   --app-icon-mark-inset: 9.6px;
