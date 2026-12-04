@@ -1,0 +1,4 @@
+FAIL text-gate checks=1 changed=38 errors=3 duration=0.233s
+TEXT_FORBIDDEN_COPY packages/market/src/coingecko/README.md contains prohibited product copy
+TEXT_FORBIDDEN_COPY packages/market/src/coingecko/index.ts contains prohibited product copy
+TEXT_FORBIDDEN_COPY packages/market/src/coingecko/smoke.ts contains prohibited product copy

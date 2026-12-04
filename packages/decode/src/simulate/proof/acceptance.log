@@ -1,0 +1,290 @@
+
+> @opensquadron/decode@0.1.0 test
+> node --test --test-reporter=tap
+
+TAP version 13
+# (node:2593630) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: message.json transfer_no_lookup: Borsh and compact bytes resolve every key, program and privilege
+ok 1 - message.json transfer_no_lookup: Borsh and compact bytes resolve every key, program and privilege
+  ---
+  duration_ms: 14.268425
+  type: 'test'
+  ...
+# Subtest: message.json one_lookup_program_loaded: Borsh and compact bytes resolve every key, program and privilege
+ok 2 - message.json one_lookup_program_loaded: Borsh and compact bytes resolve every key, program and privilege
+  ---
+  duration_ms: 3.503591
+  type: 'test'
+  ...
+# Subtest: message.json two_lookups_mixed: Borsh and compact bytes resolve every key, program and privilege
+ok 3 - message.json two_lookups_mixed: Borsh and compact bytes resolve every key, program and privilege
+  ---
+  duration_ms: 3.549411
+  type: 'test'
+  ...
+# Subtest: message.json ephemeral_signer: Borsh and compact bytes resolve every key, program and privilege
+ok 4 - message.json ephemeral_signer: Borsh and compact bytes resolve every key, program and privilege
+  ---
+  duration_ms: 1.635489
+  type: 'test'
+  ...
+# Subtest: message.json empty_message: Borsh and compact bytes resolve every key, program and privilege
+ok 5 - message.json empty_message: Borsh and compact bytes resolve every key, program and privilege
+  ---
+  duration_ms: 0.449801
+  type: 'test'
+  ...
+# Subtest: message.json lookup-loaded program ID resolves through the registry
+ok 6 - message.json lookup-loaded program ID resolves through the registry
+  ---
+  duration_ms: 0.717748
+  type: 'test'
+  ...
+# Subtest: lookup resolution refuses missing tables, duplicate tables and out-of-range lookup indices
+ok 7 - lookup resolution refuses missing tables, duplicate tables and out-of-range lookup indices
+  ---
+  duration_ms: 0.911791
+  type: 'test'
+  ...
+# Subtest: invalid headers and account/program indices never yield a partial decode
+ok 8 - invalid headers and account/program indices never yield a partial decode
+  ---
+  duration_ms: 0.543627
+  type: 'test'
+  ...
+# Subtest: every truncated message, hostile vector count and trailing data fails before decoding
+ok 9 - every truncated message, hostile vector count and trailing data fails before decoding
+  ---
+  duration_ms: 9.093611
+  type: 'test'
+  ...
+# Subtest: contract fixtures: SOL transfer, memo, delegate, budget, takeover and raw unknown
+ok 10 - contract fixtures: SOL transfer, memo, delegate, budget, takeover and raw unknown
+  ---
+  duration_ms: 8.479685
+  type: 'test'
+  ...
+# Subtest: contract fixture ATA description uses verified symbol metadata
+ok 11 - contract fixture ATA description uses verified symbol metadata
+  ---
+  duration_ms: 20.605069
+  type: 'test'
+  ...
+# Subtest: TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: checked and unchecked transfers preserve u64 precision
+ok 12 - TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: checked and unchecked transfers preserve u64 precision
+  ---
+  duration_ms: 1.66168
+  type: 'test'
+  ...
+# Subtest: TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: delegates, authority changes, removal and close always carry danger flags
+ok 13 - TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: delegates, authority changes, removal and close always carry danger flags
+  ---
+  duration_ms: 2.125924
+  type: 'test'
+  ...
+# Subtest: TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: token account initialization and ATA create/idempotent
+ok 14 - TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA: token account initialization and ATA create/idempotent
+  ---
+  duration_ms: 4.901788
+  type: 'test'
+  ...
+# Subtest: TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: checked and unchecked transfers preserve u64 precision
+ok 15 - TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: checked and unchecked transfers preserve u64 precision
+  ---
+  duration_ms: 5.019311
+  type: 'test'
+  ...
+# Subtest: TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: delegates, authority changes, removal and close always carry danger flags
+ok 16 - TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: delegates, authority changes, removal and close always carry danger flags
+  ---
+  duration_ms: 1.201843
+  type: 'test'
+  ...
+# Subtest: TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: token account initialization and ATA create/idempotent
+ok 17 - TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb: token account initialization and ATA create/idempotent
+  ---
+  duration_ms: 7.465233
+  type: 'test'
+  ...
+# Subtest: SOL u64 amounts and transfers with seed remain exact
+ok 18 - SOL u64 amounts and transfers with seed remain exact
+  ---
+  duration_ms: 1.370996
+  type: 'test'
+  ...
+# Subtest: assign and allocate detect takeovers, including seeded variants, and leave no-ops unflagged
+ok 19 - assign and allocate detect takeovers, including seeded variants, and leave no-ops unflagged
+  ---
+  duration_ms: 1.47615
+  type: 'test'
+  ...
+# Subtest: account creation carries rent and owner without floating point
+ok 20 - account creation carries rent and owner without floating point
+  ---
+  duration_ms: 0.885981
+  type: 'test'
+  ...
+# Subtest: nonce instructions retain raw bytes and NONCE_USE
+ok 21 - nonce instructions retain raw bytes and NONCE_USE
+  ---
+  duration_ms: 0.575367
+  type: 'test'
+  ...
+# Subtest: ported stake, vote and loader authority warnings survive the contract adapter
+ok 22 - ported stake, vote and loader authority warnings survive the contract adapter
+  ---
+  duration_ms: 1.377157
+  type: 'test'
+  ...
+# Subtest: compute budget units, heap, loaded data and large priority prices
+ok 23 - compute budget units, heap, loaded data and large priority prices
+  ---
+  duration_ms: 0.477232
+  type: 'test'
+  ...
+# Subtest: both memo programs decode UTF-8; invalid UTF-8 is unknown
+ok 24 - both memo programs decode UTF-8; invalid UTF-8 is unknown
+  ---
+  duration_ms: 0.47507
+  type: 'test'
+  ...
+# Subtest: unsupported tags, malformed lengths, missing keys and Token-2022 extensions stay unknown
+ok 25 - unsupported tags, malformed lengths, missing keys and Token-2022 extensions stay unknown
+  ---
+  duration_ms: 0.724178
+  type: 'test'
+  ...
+# Subtest: registry registration is isolated, rejects duplicates, and preserves instruction and flag order
+ok 26 - registry registration is isolated, rejects duplicates, and preserves instruction and flag order
+  ---
+  duration_ms: 0.583059
+  type: 'test'
+  ...
+# Subtest: core decoding runs without a Node Buffer global
+ok 27 - core decoding runs without a Node Buffer global
+  ---
+  duration_ms: 2.950457
+  type: 'test'
+  ...
+# (node:2593633) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: decoded transfer agrees with the actual simulated balances; a disagreeing fixture is contradicted
+ok 28 - decoded transfer agrees with the actual simulated balances; a disagreeing fixture is contradicted
+  ---
+  duration_ms: 232.658938
+  type: 'test'
+  ...
+# Subtest: a lookup-loaded program id is hoisted and the envelope actually runs; venue prelude executes first
+ok 29 - a lookup-loaded program id is hoisted and the envelope actually runs; venue prelude executes first
+  ---
+  duration_ms: 104.261203
+  type: 'test'
+  ...
+# Subtest: the real Squads execute simulation maps the time lock to locked, then passes at the boundary
+ok 30 - the real Squads execute simulation maps the time lock to locked, then passes at the boundary
+  ---
+  duration_ms: 109.793825
+  type: 'test'
+  ...
+# Subtest: Jupiter open reports exact collateral in request escrow, never a filled position
+ok 31 - Jupiter open reports exact collateral in request escrow, never a filled position
+  ---
+  duration_ms: 143.349664
+  type: 'test'
+  ...
+# Subtest: numeric venue errors stay scoped to the originating program and keeper state
+ok 32 - numeric venue errors stay scoped to the originating program and keeper state
+  ---
+  duration_ms: 1.029554
+  type: 'test'
+  ...
+# Subtest: endpoint mismatches stop before simulation and remain fatal during baseline checks
+ok 33 - endpoint mismatches stop before simulation and remain fatal during baseline checks
+  ---
+  duration_ms: 79.196393
+  type: 'test'
+  ...
+# Subtest: missing, stale, malformed or changing simulation data cannot confirm and RPC failure has no diffs
+ok 34 - missing, stale, malformed or changing simulation data cannot confirm and RPC failure has no diffs
+  ---
+  duration_ms: 103.160958
+  type: 'test'
+  ...
+# Subtest: exact raw units aggregate repeated transfers above 2^53 without rounding
+ok 35 - exact raw units aggregate repeated transfers above 2^53 without rounding
+  ---
+  duration_ms: 0.697287
+  type: 'test'
+  ...
+# Subtest: unsupported actions stay unconfirmed and execute cannot be an inner simulation or another purpose
+ok 36 - unsupported actions stay unconfirmed and execute cannot be an inner simulation or another purpose
+  ---
+  duration_ms: 77.67966
+  type: 'test'
+  ...
+# Subtest: SPL and Token-2022 raw balances are exact; a different mint or malformed token state is rejected
+ok 37 - SPL and Token-2022 raw balances are exact; a different mint or malformed token state is rejected
+  ---
+  duration_ms: 1.415865
+  type: 'test'
+  ...
+# (node:2593640) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: src/simulate/test-support.ts
+ok 3 - src/simulate/test-support.ts
+  ---
+  duration_ms: 557.347547
+  type: 'test'
+  ...
+# Subtest: the wording table validates against the key list in contracts
+ok 39 - the wording table validates against the key list in contracts
+  ---
+  duration_ms: 3.577054
+  type: 'test'
+  ...
+# Subtest: every template names only fields its kind supplies
+ok 40 - every template names only fields its kind supplies
+  ---
+  duration_ms: 0.595979
+  type: 'test'
+  ...
+# Subtest: titles and lines are short, plain and free of jargon
+ok 41 - titles and lines are short, plain and free of jargon
+  ---
+  duration_ms: 0.53257
+  type: 'test'
+  ...
+# Subtest: the fixtures cover every action kind
+ok 42 - the fixtures cover every action kind
+  ---
+  duration_ms: 0.431433
+  type: 'test'
+  ...
+# Subtest: each fixture action renders one title and its lines
+ok 43 - each fixture action renders one title and its lines
+  ---
+  duration_ms: 3.016731
+  type: 'test'
+  ...
+# Subtest: a line with a missing field is left out and the title stays
+ok 44 - a line with a missing field is left out and the title stays
+  ---
+  duration_ms: 0.197579
+  type: 'test'
+  ...
+# Subtest: every push type renders a title, with and without an index
+ok 45 - every push type renders a title, with and without an index
+  ---
+  duration_ms: 0.294859
+  type: 'test'
+  ...
+1..45
+# tests 45
+# suites 0
+# pass 45
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1902.89081

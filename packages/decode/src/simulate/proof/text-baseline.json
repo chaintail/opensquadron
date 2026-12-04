@@ -1,0 +1,21 @@
+{
+  "status": "PASS",
+  "head": "638f6fabe3a3f719d293d890bf182eee979efb10",
+  "files": [
+    {
+      "path": "packages/market/src/coingecko/README.md",
+      "sha256": "6737d0a8db01eaf51c9015233fb206508a1ce18d28750a4aa6cf987e82aed712",
+      "headSha256": "6737d0a8db01eaf51c9015233fb206508a1ce18d28750a4aa6cf987e82aed712"
+    },
+    {
+      "path": "packages/market/src/coingecko/index.ts",
+      "sha256": "6e1835fc9ba70a10779e0122b44eb2426d021fd175692ebacf17309f4a947979",
+      "headSha256": "6e1835fc9ba70a10779e0122b44eb2426d021fd175692ebacf17309f4a947979"
+    },
+    {
+      "path": "packages/market/src/coingecko/smoke.ts",
+      "sha256": "c534acf770106d2d5c235db5375b58501a9f51f1b9db27e2ff26c7a8eaac41c9",
+      "headSha256": "c534acf770106d2d5c235db5375b58501a9f51f1b9db27e2ff26c7a8eaac41c9"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "command": "node --test --test-reporter=tap --test-name-pattern=Jupiter increase packages/testkit/test/lifecycle.test.ts",
+  "tests": 1,
+  "failures": 0,
+  "seconds": 0.79,
+  "sha256": "4b3ef090dc825145f4e890bcfc0101eaf7a6b3f043897df7822b215f629cd1b6",
+  "inputs": {
+    "packages/decode/src/simulate/balances.ts": "77cd74f784efa4100108ccaad4ea597bd0aa366a6d21c60d0434d1ec790d5a56",
+    "packages/decode/src/simulate/check.mjs": "72c60055c60b5f8436c99c7cd0b0e88ac84441f6077c0da6a5f008b1df786dae",
+    "packages/decode/src/simulate/envelope.ts": "9fe6a9f85dc28b9fd8e9d286005575670f7cc3ca78deee7c86bfde39c3dee4ab",
+    "packages/decode/src/simulate/index.ts": "bc6d53f95ce298dfb678bb1d2a9a7be6d68c4b7380c554e06cd184c9283e3bd7",
+    "packages/decode/src/simulate/reasons.ts": "1749e9ac53e6fed0de66eb0689cc6334dd5b4d3c5f0cb9bbfd959b410143ca62",
+    "packages/decode/src/simulate/simulate.test.ts": "23d9b9d50ca51ae93b290c272d4c571a31c43bbf314524583de822dad0c16d10",
+    "packages/decode/src/simulate/simulate.ts": "bf3a4327fe4ddcba40543c8b3b3be5926f1f6e0a64a7c98ebb460bd6fe21899d",
+    "packages/decode/src/simulate/test-support.ts": "f98b66b3dfc6ddd49934d345eecd59f41659cf0f2ff2dcc2c4a76e6cb8a71969"
+  },
+  "node": "v24.13.1"
+}
