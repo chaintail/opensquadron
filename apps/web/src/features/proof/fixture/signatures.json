@@ -1,0 +1,37 @@
+{
+  "squadron": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "hedge": {
+    "create": {
+      "signature": "2qNbwNS5Rtau1cCN2exyRJ7Q9SM3noCtpQF4Tgqu6eeJ5R73T964GgAQYpkp4YpwfyMXJNAZUuGMt4mbrTQJMrb9",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "expectedError": null
+    },
+    "approvals": [
+      {
+        "signature": "31wnMfDpwyn8Kqu3yrihN9xdQ9bBrGEKq1kqvbgaFrzi8yup7Zyb2DUFc8PSan1kNuCwit73Vwim8fEQ4hHT6SZG",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+        "expectedError": null
+      },
+      {
+        "signature": "5yXq4Q6bfQuKfkex4SkMJYfYVyY1cv5w9Av6wjoSK4GE9D3fJoRUCiinMSghNAmWiMWwrwdc5tTvTNpt5uP9zv9P",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf",
+        "expectedError": null
+      }
+    ],
+    "execute": {
+      "signature": "2z6U6btvLdmWkJHyrmbp86G3h8Frw3XLrV5rqdFffq96ouum9bgs8Z5CYYnc6JAEZyFddJ2rVnKH2qRgfMrch3EW",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "expectedError": null
+    },
+    "fill": {
+      "fillSig": "3aPFDVCQPP8Bd3BuGwiisJwDhCYFoLkStDtQipmBbEgJJ3trsynF5NTJViaJacLbjxNjzKHwVUXpseJdkL3xrLV6",
+      "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+      "signer": "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58",
+      "expectedError": null
+    }
+  }
+}

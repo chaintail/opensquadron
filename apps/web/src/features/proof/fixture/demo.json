@@ -1,0 +1,69 @@
+{
+  "squadron": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "steps": [
+    {
+      "step": "Create hedge proposal",
+      "venue": "jupiter",
+      "signature": "53pnzsFWhFEcc8237BYJ93duxZkLuGuZbzUNrryFSR4KsuHhDGSJfw3thiHYTFXFtQqNdLTqkdg4CmxB612oga3e",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "expectedError": null
+    },
+    {
+      "step": "Approve",
+      "venue": "jupiter",
+      "signature": "4pVYFHMxVuiAWqej2Ya1LdevmNWz7du9Ebgd4bqDtMscSfVsbCD8NnhcGwPyJEpThpsSH7SXgntth2pfH3VpQjbY",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "expectedError": null
+    },
+    {
+      "step": "Approve",
+      "venue": "jupiter",
+      "signature": "29zHwEYMVF11GHU8QkbTTnHuSyD2rRPdBkNRPK5Ys8PR4FtjbFLbkjCxvKYgnChb51jhLL9pj69pmnSSN1Rr23xE",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf",
+      "expectedError": null
+    },
+    {
+      "step": "Execute before the time lock",
+      "venue": "jupiter",
+      "signature": "2uf3Hj6MzzUtuCeJdQ3mB5V78bTHEARcXsTEQtHs6qBK2X8DEquMnLH7F1H5y8gV8xXVe1w9ufpQgU5Z8XLFuwnr",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "expectedError": {
+        "InstructionError": [
+          0,
+          {
+            "Custom": 6012
+          }
+        ]
+      },
+      "expectedErrorName": "TimeLockNotReleased"
+    },
+    {
+      "step": "Execute",
+      "venue": "jupiter",
+      "signature": "rvQYj33GGhe1iPNuwfw4XbBPjZjQDQf227Yz7Bk3Jh9n1K6pePy6QLjhtYm2oGDX9GEaz7VBVMEuxyBk6xdKSN5",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "expectedError": null
+    },
+    {
+      "step": "Keeper fill",
+      "venue": "jupiter",
+      "signature": "wV8hjxCwEatpWGYkPhKzrF91TuA64Cfb717Xuod1UypYFtf63Xmq8iQUrTwkHASZqxfkXXDv2fxzp6zLM1mA22a",
+      "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+      "signer": "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58",
+      "expectedError": null
+    },
+    {
+      "step": "Close hedge",
+      "venue": "jupiter",
+      "signature": "3NuFZq9vJBjUbVV9yPVVvfforpw5GQmNHdjVg5oeVDALebzV3RkfpCTn4V9HScQFnrMAC6866n2q53f9gjKBVKGd",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "expectedError": null
+    }
+  ]
+}

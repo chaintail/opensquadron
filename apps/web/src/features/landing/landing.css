@@ -1,0 +1,167 @@
+/*
+ * Landing styles that the kit and the utility classes do not cover. Every value is a design token.
+ */
+
+/* Cover sheet: the hero card with chart-paper rules and four registration marks. */
+.lp-hero {
+  position: relative;
+  padding: var(--layout-hero-padding-phone);
+  background-image:
+    linear-gradient(to right, var(--color-line-tick) var(--stroke-hairline), transparent var(--stroke-hairline)),
+    linear-gradient(to bottom, var(--color-line-tick) var(--stroke-hairline), transparent var(--stroke-hairline));
+  background-size: var(--spacing-5) var(--spacing-5);
+  background-position: calc(var(--spacing-5) / 2) calc(var(--spacing-5) / 2);
+  background-color: var(--color-surface-raised);
+}
+.lp-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 55%, var(--color-surface-raised) 100%);
+  pointer-events: none;
+}
+.lp-hero > * {
+  position: relative;
+}
+.lp-mark {
+  position: absolute;
+  width: var(--spacing-3);
+  height: var(--spacing-3);
+  border: 0 solid var(--color-line-strong);
+  pointer-events: none;
+}
+.lp-mark--tl { top: var(--spacing-2); left: var(--spacing-2); border-top-width: var(--stroke-hairline); border-left-width: var(--stroke-hairline); }
+.lp-mark--tr { top: var(--spacing-2); right: var(--spacing-2); border-top-width: var(--stroke-hairline); border-right-width: var(--stroke-hairline); }
+.lp-mark--bl { bottom: var(--spacing-2); left: var(--spacing-2); border-bottom-width: var(--stroke-hairline); border-left-width: var(--stroke-hairline); }
+.lp-mark--br { bottom: var(--spacing-2); right: var(--spacing-2); border-bottom-width: var(--stroke-hairline); border-right-width: var(--stroke-hairline); }
+@media (min-width: 80rem) {
+  .lp-hero { padding: var(--layout-hero-padding-desktop); }
+}
+
+/* Rows of figures with a hairline between them. */
+.lp-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lp-rows > li + li {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+
+/* One caption and one figure, side by side, the figure never splitting from its unit. */
+.lp-fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.lp-fact dt {
+  margin: 0;
+}
+.lp-fact dd {
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* Link row: three small buttons that wrap as whole buttons. */
+.lp-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+a.os-btn {
+  text-decoration: none;
+}
+
+/* A block that says what happened and what to do, next to where it happened. */
+.lp-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2) var(--spacing-4);
+  padding: var(--layout-card-padding);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+.lp-note--col {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.lp-note--review {
+  background: var(--color-verdict-review-wash);
+  border-color: var(--color-line-strong);
+}
+.lp-note--stop {
+  background: var(--color-verdict-stop-wash);
+  border-color: var(--color-line-strong);
+}
+.lp-note p {
+  margin: 0;
+}
+
+/* Skeleton: the real parts with stand-in text. Text becomes a bar of the same size, so the layout
+   of the loaded page is the layout already on screen and nothing moves when data arrives. */
+.lp-skel {
+  pointer-events: none;
+  user-select: none;
+}
+.lp-skel :is(span, b, p, h1, h2, h3, time, dt, dd, small):not(:has(*)) {
+  color: transparent;
+  background: var(--color-surface-inset);
+  border-radius: var(--radius-sm);
+}
+.lp-skel :is(svg, button, .os-key__text) {
+  opacity: 0.55;
+}
+.lp-skel .lp-mark {
+  background: none;
+}
+.lp-skel .os-alloc i {
+  background: var(--color-surface-inset);
+  box-shadow: none;
+}
+.lp-skel .os-sw {
+  background: var(--color-surface-inset);
+  box-shadow: none;
+}
+.lp-skel :is(.os-tag, .os-src, .os-form__cnt, .os-chk, .os-legend__pct) {
+  color: transparent;
+  background: var(--color-surface-inset);
+  box-shadow: none;
+  border-color: transparent;
+}
+.lp-skel :is(.os-tag, .os-src, .os-chk) svg {
+  visibility: hidden;
+}
+.lp-skel .os-chk::before {
+  visibility: hidden;
+}
+.lp-skel .os-form__cnt b {
+  color: transparent;
+}
+.lp-skel .os-sec h2 {
+  background: none;
+  color: var(--color-text-secondary);
+}
+.lp-skel .os-copy {
+  visibility: hidden;
+}
+
+/* Bridge until the kit reads the token file's family names: the type roles in tokens.json name a
+   family ("sans", "mono"), not a font stack, so the kit's `var(--type-*-family)` would resolve to
+   a name no browser knows. Mapped here to the family tokens. Change request to D-03. */
+.lp-bridge {
+  --type-display-family: var(--font-sans);
+  --type-title-family: var(--font-sans);
+  --type-figure-family: var(--font-sans);
+  --type-heading-family: var(--font-sans);
+  --type-placard-family: var(--font-sans);
+  --type-body-family: var(--font-sans);
+  --type-label-family: var(--font-sans);
+  --type-caption-family: var(--font-sans);
+  --type-tag-family: var(--font-sans);
+  --type-mono-family: var(--font-mono);
+  --type-mono-small-family: var(--font-mono);
+}
