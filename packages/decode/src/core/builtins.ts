@@ -14,7 +14,7 @@ import { STAKE_PROGRAM_ID, decodeStakeInstruction } from "./describe/stake.ts";
 import { VOTE_PROGRAM_ID, decodeVoteInstruction } from "./describe/vote.ts";
 import type { DecodedCall, ProgramDecoder } from "./describe/types.ts";
 import { ByteReader } from "./describe/reader.ts";
-import { decodeBase64 } from "./bytes.ts";
+import { decodeBase64, encodeHex } from "./bytes.ts";
 import { decodePercolator, PERCOLATOR_PROGRAM_ID } from "./percolator.ts";
 
 function key(ix: Ix, index: number): string {
@@ -43,6 +43,7 @@ const system: InstructionDecoder = ix => {
       return result({ kind: "transfer", asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, from: account,
         to: key(ix, call.name === "Transfer" ? 1 : 2), amount: amount(call) });
     case "Assign": case "Assign With Seed": case "Allocate": case "Allocate With Seed": {
+      if (call.name.endsWith("With Seed")) key(ix, 1);
       const assign = call.name.startsWith("Assign");
       const to = call.accountTakeover?.newOwner ?? (assign ? String(field(call, "New owner program")) : undefined);
       return result({ kind: "system.takeover", op: assign ? "assign" : "allocate", account, ...(to ? { to } : {}) },
@@ -61,7 +62,10 @@ const system: InstructionDecoder = ix => {
 };
 
 function unknown(ix: Ix): DecodeResult {
-  return new DecoderRegistry().decode(ix);
+  return {
+    actions: [{ kind: "unknown", programId: ix.programId, accounts: ix.keys.map(k => ({ ...k })), dataHex: encodeHex(decodeBase64(ix.dataB64)) }],
+    flags: [riskFlag("UNKNOWN_PROGRAM", { programId: ix.programId, reason: "unsupportedOrMalformedInstruction" })],
+  };
 }
 
 /** Preserve the public client's authority warnings even when contracts lack an action kind. */
@@ -139,6 +143,7 @@ const token: InstructionDecoder = (ix, context) => {
     }
     case 6: {
       const authorityType = r.u8();
+      if (authorityType > 3) return null; // Base authority types only; Token-2022 extension authorities remain unknown.
       const to = r.option(() => r.pubkey())?.toBase58();
       shape(to ? 35 : 3, 2);
       const account = key(ix, 0);
@@ -167,7 +172,9 @@ const associatedToken: InstructionDecoder = (ix, context) => {
   if (key(ix, 4) !== SYSTEM_PROGRAM_ID || (program !== TOKEN_PROGRAM_ID.toBase58() && program !== TOKEN_2022_PROGRAM_ID.toBase58())) return null;
   const expected = getAssociatedTokenAddressSync(new PublicKey(mint), new PublicKey(owner), true, new PublicKey(program));
   if (key(ix, 1) !== expected.toBase58()) return null;
-  return result({ kind: "token.account.create", detail: `Associated token account for ${context.assets?.get(mint)?.symbol ?? mint} owned by ${owner}` });
+  const asset = context.assets?.get(mint);
+  if (asset && asset.mint !== mint) return null;
+  return result({ kind: "token.account.create", detail: `Associated token account for ${asset?.symbol ?? mint} owned by ${owner}` });
 };
 
 export function createDecoderRegistry(): DecoderRegistry {

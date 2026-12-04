@@ -24,15 +24,24 @@ internal fun decodeSystem(ix: Ix, @Suppress("UNUSED_PARAMETER") context: DecodeC
             else DecodedActionSystemTakeoverOp.V_allocate, account = account,
             to = (if (assign) owner else target)?.let(::Address))), flags)
     }
+    fun nonce(op: String): DecodeResult = unknownResult(
+        ix,
+        riskFlag(RiskCode.V_NONCE_USE, mapOf("account" to account.value, "op" to op)),
+    )
     val result = when (tag) {
         0L -> { val amount = r.u64(); r.u64(); create(amount, r.key()) }
         1L -> takeover(true, r.key())
         2L -> transfer(r.u64(), 1)
         3L -> { r.key(); r.seed(); val amount = r.u64(); r.u64(); create(amount, r.key()) }
+        4L -> nonce("Advance Nonce")
+        5L -> { r.u64(); nonce("Withdraw From Nonce") }
+        6L -> { r.key(); nonce("Initialize Nonce") }
+        7L -> { r.key(); nonce("Authorize Nonce") }
         8L -> takeover(false, null, r.u64())
         9L -> { r.key(); r.seed(); val space = r.u64(); takeover(false, r.key(), space) }
         10L -> { r.key(); r.seed(); takeover(true, r.key()) }
         11L -> { val amount = r.u64(); r.seed(); r.key(); ix.key(1); transfer(amount, 2) }
+        12L -> nonce("Upgrade Nonce")
         else -> return null
     }
     if (tag == 9L || tag == 10L) ix.key(1)
@@ -130,4 +139,131 @@ internal fun decodeCompute(ix: Ix, @Suppress("UNUSED_PARAMETER") context: Decode
     }
     r.end()
     return action(DecodedActionComputeBudget(detail = detail))
+}
+
+private fun authorityChangeResult(ix: Ix, account: String?, role: String, to: String?): DecodeResult? =
+    account?.let {
+        unknownResult(ix, riskFlag(RiskCode.V_AUTHORITY_CHANGE, mapOf("account" to it, "role" to role, "to" to (to ?: "none"))))
+    }
+
+internal fun decodeLoader(ix: Ix, @Suppress("UNUSED_PARAMETER") context: DecodeContext): DecodeResult? {
+    val r = Cursor(decodeBase64(ix.dataB64))
+    val tag = r.u32()
+    val result = when (tag) {
+        4L, 7L -> authorityChangeResult(
+            ix,
+            ix.keys.getOrNull(0)?.pubkey?.value,
+            "program-upgrade-authority",
+            ix.keys.getOrNull(2)?.pubkey?.value,
+        )
+        5L -> ix.keys.getOrNull(3)?.pubkey?.value?.let { program ->
+            unknownResult(
+                ix,
+                riskFlag(
+                    RiskCode.V_AUTHORITY_CHANGE,
+                    mapOf(
+                        "programId" to ix.programId.value,
+                        "detail" to "Closes program $program. It stops working, and no program can be deployed at this address again.",
+                    ),
+                ),
+            )
+        }
+        else -> return null
+    }
+    r.end()
+    return result
+}
+
+private fun stakeAuthorizeRole(r: Cursor): String = when (r.u32()) {
+    0L -> "stake-staker"
+    1L -> "stake-withdrawer"
+    else -> throw IllegalArgumentException("Unknown StakeAuthorize role")
+}
+
+internal fun decodeStake(ix: Ix, @Suppress("UNUSED_PARAMETER") context: DecodeContext): DecodeResult? {
+    val r = Cursor(decodeBase64(ix.dataB64))
+    val tag = r.u32()
+    val result = when (tag) {
+        1L -> {
+            val newAuthority = r.key()
+            val role = stakeAuthorizeRole(r)
+            authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, role, newAuthority)
+        }
+        8L -> {
+            val newAuthority = r.key()
+            val role = stakeAuthorizeRole(r)
+            r.seed()
+            r.key()
+            authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, role, newAuthority)
+        }
+        10L -> {
+            val role = stakeAuthorizeRole(r)
+            val newAuthority = ix.keys.getOrNull(3)?.pubkey?.value
+            if (newAuthority != null) authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, role, newAuthority) else null
+        }
+        11L -> {
+            val role = stakeAuthorizeRole(r)
+            r.seed()
+            r.key()
+            val newAuthority = ix.keys.getOrNull(3)?.pubkey?.value
+            if (newAuthority != null) authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, role, newAuthority) else null
+        }
+        else -> return null
+    }
+    r.end()
+    return result
+}
+
+private fun voteAuthorizeIsWithdrawer(r: Cursor): Boolean = when (r.u32()) {
+    0L -> false
+    1L -> true
+    2L -> { r.take(48 + 96); false }
+    else -> throw IllegalArgumentException("Unknown VoteAuthorize role")
+}
+
+internal fun decodeVote(ix: Ix, @Suppress("UNUSED_PARAMETER") context: DecodeContext): DecodeResult? {
+    val r = Cursor(decodeBase64(ix.dataB64))
+    val tag = r.u32()
+    val result = when (tag) {
+        1L -> {
+            val newAuthority = r.key()
+            val isWithdrawer = voteAuthorizeIsWithdrawer(r)
+            if (isWithdrawer) authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, "vote-withdrawer", newAuthority) else null
+        }
+        7L -> {
+            val isWithdrawer = voteAuthorizeIsWithdrawer(r)
+            val newAuthority = ix.keys.getOrNull(3)?.pubkey?.value
+            if (isWithdrawer && newAuthority != null) {
+                authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, "vote-withdrawer", newAuthority)
+            } else null
+        }
+        10L -> {
+            val isWithdrawer = voteAuthorizeIsWithdrawer(r)
+            r.key()
+            r.seed()
+            val newAuthority = r.key()
+            if (isWithdrawer) authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, "vote-withdrawer", newAuthority) else null
+        }
+        11L -> {
+            val isWithdrawer = voteAuthorizeIsWithdrawer(r)
+            r.key()
+            r.seed()
+            val newAuthority = ix.keys.getOrNull(3)?.pubkey?.value
+            if (isWithdrawer && newAuthority != null) {
+                authorityChangeResult(ix, ix.keys.getOrNull(0)?.pubkey?.value, "vote-withdrawer", newAuthority)
+            } else null
+        }
+        17L -> {
+            val kind = r.u32()
+            require(kind == 0L || kind == 1L) { "Unknown CommissionKind $kind" }
+            val voteAccount = ix.keys.getOrNull(0)?.pubkey?.value
+            val collector = ix.keys.getOrNull(1)?.pubkey?.value
+            if (voteAccount != null && collector != null && collector != voteAccount) {
+                authorityChangeResult(ix, voteAccount, "vote-commission-collector", collector)
+            } else null
+        }
+        else -> return null
+    }
+    r.end()
+    return result
 }

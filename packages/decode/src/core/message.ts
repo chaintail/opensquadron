@@ -53,6 +53,12 @@ export function decompileStoredMessage(message: StoredMessage | Uint8Array, opti
       msg.numWritableNonSigners > staticCount - msg.numSigners) {
     throw new Error("Invalid stored-message header");
   }
+  const staticKeys = new Set<string>();
+  for (const key of msg.accountKeys) {
+    const b58 = key.toBase58();
+    if (staticKeys.has(b58)) throw new Error(`Duplicate static account key ${b58}`);
+    staticKeys.add(b58);
+  }
   const tables = new Map<string, AddressLookupTableAccount>();
   for (const table of options.lookupTables ?? []) {
     const key = table.key.toBase58();
@@ -61,8 +67,11 @@ export function decompileStoredMessage(message: StoredMessage | Uint8Array, opti
   }
   const writable: PublicKey[] = [];
   const readonly: PublicKey[] = [];
+  const seenLookups = new Set<string>();
   for (const lookup of msg.addressTableLookups) {
     const key = lookup.accountKey.toBase58();
+    if (seenLookups.has(key)) throw new Error(`Duplicate stored lookup table ${key}`);
+    seenLookups.add(key);
     const table = tables.get(key);
     if (!table) throw new Error(`Missing lookup table ${key}`);
     for (const [indexes, destination] of [[lookup.writableIndexes, writable], [lookup.readonlyIndexes, readonly]] as const) {
