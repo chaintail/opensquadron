@@ -1,0 +1,12 @@
+{
+  "result": "FAIL",
+  "command": [
+    "ops/run-box/android-gate.sh",
+    "/home/claude/code/opensquadron-wt/A-04b",
+    "A-04b"
+  ],
+  "exit_code": 1,
+  "duration_seconds": 69.996,
+  "log": "apps/android/chaincore/tx/create/evidence/android-gate-1.log",
+  "log_sha256": "e8728c4fb70f3b2c08c6195d08723b87b54c7ee4b4ccc760fd0da5f0327b5327"
+}

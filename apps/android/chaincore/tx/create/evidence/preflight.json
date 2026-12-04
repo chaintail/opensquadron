@@ -1,0 +1,11 @@
+{
+  "result": "PASS",
+  "command": [
+    "python3",
+    "apps/android/chaincore/tx/create/verify-source.py"
+  ],
+  "exit_code": 0,
+  "duration_seconds": 0.495,
+  "log": "apps/android/chaincore/tx/create/evidence/preflight.log",
+  "log_sha256": "981340dc6120e8d03dd0e056435d69d2a358c5f77f43da0705bca92a0b7f0652"
+}

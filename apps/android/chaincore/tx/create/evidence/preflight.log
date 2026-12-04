@@ -1,0 +1,1 @@
+PASS checks=44 message_vectors=5 remaining_tx=1 kotlin_tests_run=0 sha256=a69a2ccb52942080e528a16a50a871599805bba9f2b2c9a3280c64860e2c1165 duration=0.149s receipt=apps/android/chaincore/tx/create/evidence/source-preflight.json
