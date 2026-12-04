@@ -1,0 +1,38 @@
+name: Update pull request auto-merge
+description: Enable or disable GitHub auto-merge and merge queue entry according to fast-gate eligibility.
+
+inputs:
+  token:
+    description: Token with contents:write and pull-requests:write (MERGE_QUEUE_TOKEN or GITHUB_TOKEN).
+    required: true
+  pr_number:
+    description: Pull request number.
+    required: true
+  eligible:
+    description: "'true' when the PR is eligible for automatic merge-queue enqueueing."
+    required: true
+  reason:
+    description: Human-readable reason for the eligibility decision.
+    required: false
+    default: ""
+  paused:
+    description: Set to 'true' to pause auto-merge.
+    required: false
+    default: ""
+  merge_method:
+    description: Merge method (MERGE, SQUASH, or REBASE).
+    required: false
+    default: "MERGE"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ inputs.pr_number }}
+        AUTO_MERGE_ELIGIBLE: ${{ inputs.eligible }}
+        AUTO_MERGE_REASON: ${{ inputs.reason }}
+        AUTO_MERGE_PAUSED: ${{ inputs.paused }}
+        CI_MERGE_METHOD: ${{ inputs.merge_method }}
+      run: node "${GITHUB_ACTION_PATH}/auto-merge.mjs"

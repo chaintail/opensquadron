@@ -1,0 +1,150 @@
+# Fast gate and merge-queue auto-merge for OpenSquadron.
+#
+# Runs repository guards, affected-workspace typecheck and tests on pull requests,
+# merge queue batches, and pushes to main/release branches. Off-loop pull requests
+# targeting main that touch no frozen file automatically enable auto-merge and enter
+# the merge queue once the fast gate passes.
+#
+# Runner selection (named in one place in this workflow):
+#   Default: ubuntu-latest (free GitHub-hosted runner for public repositories).
+#   Override: set repository variable vars.CI_RUNNER to either a single runner label
+#   (e.g. self-hosted) or a JSON array of labels (e.g. ["self-hosted","linux","x64"]).
+#
+# Expected secrets (never commit secret values):
+#   secrets.GITHUB_TOKEN        Built-in token provided automatically by GitHub Actions.
+#   secrets.MERGE_QUEUE_TOKEN   Optional PAT or GitHub App token (contents:write,
+#                               pull-requests:write) if repo/org settings require a
+#                               non-GITHUB_TOKEN actor to trigger merge_group runs.
+#
+# Optional repository variables:
+#   vars.CI_RUNNER              Runner label or JSON array of runner labels.
+#   vars.AUTO_MERGE_PAUSED      Set to "true" to pause automatic merge-queue enqueueing.
+#   vars.CI_MERGE_METHOD        MERGE (default), SQUASH, or REBASE.
+name: fast
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+      - labeled
+      - unlabeled
+      - ready_for_review
+  merge_group:
+    types:
+      - checks_requested
+  push:
+    branches:
+      - main
+      - "release/**"
+  workflow_dispatch:
+    inputs:
+      run_all:
+        description: Run typecheck and tests across all workspaces
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: fast-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && github.event_name != 'merge_group' }}
+
+jobs:
+  fast:
+    name: fast
+    permissions:
+      contents: read
+      pull-requests: read
+    # Runner is named in this single place; auto-merge inherits needs.fast.outputs.runner.
+    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    outputs:
+      runner: ${{ steps.plan.outputs.runner }}
+      auto_merge_eligible: ${{ steps.plan.outputs.auto_merge_eligible }}
+      auto_merge_reason: ${{ steps.plan.outputs.auto_merge_reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Plan affected workspaces and merge policy
+        id: plan
+        uses: ./.github/actions/fast-gate
+        with:
+          runner: ${{ vars.CI_RUNNER }}
+          auto_merge_paused: ${{ vars.AUTO_MERGE_PAUSED }}
+          run_all: ${{ inputs.run_all }}
+
+      - name: Run repository guards
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GUARD_BASE_SHA: ${{ steps.plan.outputs.base_sha }}
+          GUARD_HEAD_SHA: ${{ steps.plan.outputs.head_sha }}
+          GUARD_TASK_ID: ${{ steps.plan.outputs.task_id }}
+        run: node .github/actions/fast-gate/run-guards.mjs
+
+      - name: Install workspace dependencies
+        if: steps.plan.outputs.needs_npm == 'true'
+        run: npm ci
+
+      - name: Typecheck and test affected workspaces
+        if: >-
+          steps.plan.outputs.needs_npm == 'true'
+          || steps.plan.outputs.run_guard_tests == 'true'
+          || steps.plan.outputs.run_verify_tests == 'true'
+          || steps.plan.outputs.run_ci_tests == 'true'
+        env:
+          AFFECTED_JSON: ${{ steps.plan.outputs.affected_json }}
+          RUN_GUARD_TESTS: ${{ steps.plan.outputs.run_guard_tests }}
+          RUN_VERIFY_TESTS: ${{ steps.plan.outputs.run_verify_tests }}
+          RUN_CI_TESTS: ${{ steps.plan.outputs.run_ci_tests }}
+        run: node .github/actions/fast-gate/run-affected.mjs
+
+  auto-merge:
+    name: auto-merge
+    needs:
+      - fast
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && !github.event.pull_request.draft
+      && (needs.fast.outputs.auto_merge_eligible == 'true' || github.event.pull_request.auto_merge != null)
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ${{ fromJSON(needs.fast.outputs.runner) }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Update pull request auto-merge state
+        env:
+          GITHUB_TOKEN: ${{ secrets.MERGE_QUEUE_TOKEN || secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          AUTO_MERGE_ELIGIBLE: ${{ needs.fast.outputs.auto_merge_eligible }}
+          AUTO_MERGE_REASON: ${{ needs.fast.outputs.auto_merge_reason }}
+          AUTO_MERGE_PAUSED: ${{ vars.AUTO_MERGE_PAUSED }}
+          CI_MERGE_METHOD: ${{ vars.CI_MERGE_METHOD || 'MERGE' }}
+        run: |
+          if [ ! -f .github/actions/merge-queue/auto-merge.mjs ]; then
+            echo "::notice::merge-queue helper is not on base branch ${GITHUB_BASE_REF} yet; skipping until F-04 merges."
+            exit 0
+          fi
+          node .github/actions/merge-queue/auto-merge.mjs
