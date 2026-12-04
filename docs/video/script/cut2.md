@@ -6,16 +6,16 @@ The four beats keep the timings of section 1.2. What can change between takes is
 
 ## Sources
 
-- **Amounts.** Every amount comes from `docs/video/demo-ledger.md` (the ledger), cited by row id. The video shows the Cut 2 rows: D-05 to D-08 on the demo squadron, or R-11 to R-14 on the rehearsal squadron.
+- **Amounts.** Every amount comes from `docs/video/demo-ledger.md` (the ledger), cited by row id. The video shows the Cut 2 rows: D-05 to D-08 on the demo squadron (N-05 and N-06 when swaps are cut), or R-11 to R-14 on the rehearsal squadron.
 - **Claims.** Every spoken or on-screen claim cites a proof file in `proof/`, the signing check in `packages/txcheck/README.md`, or a line of the fact check of 2026-12-04 (`research/facts.md` in the plan folder, cited as "facts, line N"). The claim table at the end lists each one with the task that writes its proof file.
 - **Words on screen.** The panel, drawer and swap screen render their words from the screen specs `docs/design/screens/cut23/S18-intelligence.md`, `S17-data-sources.md` and `S08-swap.md`, and decoded actions from `packages/decode/src/words/wording.json`. The script fixes the values shown, not those words.
 
 ## Which squadron
 
-The ledger section "Owner steps the demo rows need" says rows D-05 to D-09 have no owner step in plan section 7, and that until the Director adds one, the Cut 2 rows run on the rehearsal squadron only and the Cut 2 clips come from there. WEB-26 and QA-06a also run on the rehearsal squadron.
+The ledger section "Owner steps the demo rows need" gives rows D-05 to D-09 the owner step O-22 (a sitting with the Seeker and the desktop wallet, latest Wed 2026-12-09 14:00 ICT / Wed 02:00 ET). If O-22 does not happen, the Cut 2 clips come from the rehearsal squadron. WEB-26 and QA-06a also run on the rehearsal squadron.
 
-- **Rehearsal squadron (the take today).** Amounts from rows R-11 to R-14. Every beat carries a caption with the rehearsal squadron's name.
-- **Demo squadron.** Used only if a section 7 step for rows D-05 to D-08 is added and run before CP8 (Wed 2026-12-09 14:00 ICT / Wed 02:00 ET). Amounts from rows D-05 to D-08.
+- **Rehearsal squadron (the take when O-22 is missed).** Amounts from rows R-11 to R-14. Every beat carries a caption with the rehearsal squadron's name.
+- **Demo squadron.** Used when O-22 is run before CP8 (Wed 2026-12-09 14:00 ICT / Wed 02:00 ET). Amounts from rows D-05 to D-08, or N-05 and N-06 when swaps are cut (see "Takes").
 
 On both squadrons the phone signer is the Seeker key: the second voter of the demo squadron, and a voter of the rehearsal squadron through F-06c (`proof/rig-members.json`). In rows R-11 to R-14 Voter 2 votes and executes; when the Seeker key signs in its place, only the signer-fee column moves and the vault columns stay as the ledger shows.
 
@@ -29,7 +29,7 @@ On both squadrons the phone signer is the Seeker key: the second voter of the de
 | Minimum received | 63.765 USDC, 1.9% under the reference | 15.304 USDC, 1.9% under the reference | D-05, R-11 |
 | Slippage setting that produced it | 2% | 2% | D-05, R-11 |
 | Price tolerance of the squadron | 0.50% | 0.50% | plan section 1.2 (default of the one policy field) |
-| Verdict; what happens | Stop; the phone signer rejects; nothing executes | Stop; the phone signer rejects; nothing executes | D-05, R-11 |
+| Verdict; what happens | Stop; the phone signer rejects; nothing executes | Stop; the phone signer rejects; nothing executes | D-05, R-11, R-11b |
 | Re-proposed swap: proposal index | #5 | #11 | D-06, R-12 |
 | Received | 64.935 USDC for 0.50 SOL, minimum received 0.1% under the reference | 15.584 USDC for 0.12 SOL, minimum received 0.1% under the reference | D-06, R-12 |
 | Verdict; what happens | Pass; approved, executed after the 60 s lock | Pass; approved, executed after the 60 s lock | D-06, R-12; Basis, Time lock |
@@ -68,12 +68,12 @@ Word limits are the beat length times 2.6 words per second, rounded down, as in 
 
 | Situation (plan reference) | Change to the footage | Change to the voice |
 |---|---|---|
-| Rehearsal squadron (the take today; ledger, Owner steps the demo rows need) | Rehearsal amounts of the table above; every beat captioned with the rehearsal squadron's name | 0:38: "The hedge change is inside the limit. Paying 10 USDC to a new address gets Review: look twice." (18 words) |
+| Rehearsal squadron (the take when O-22 is missed; ledger, Owner steps the demo rows need) | Rehearsal amounts of the table above; every beat captioned with the rehearsal squadron's name | 0:38: "The hedge change is inside the limit. Paying 10 USDC to a new address gets Review: look twice." (18 words) |
 | Android intelligence panel ships (A-16, captures from A-24) | Phone beats show the OpenSquadron Android app | none |
 | Android intelligence panel left Cut 2 (Cut 2 cut line 2) | Phone beats show the web app at 390 px in Chrome on the Seeker; the Seed Vault signs through Mobile Wallet Adapter (the path WEB-24 tests) | none |
 | No Telegram alert (O-03e fallback) | 0:00 opens on S09 Proposals with the swap at the top of "Needs you" | none |
 | CoinMarketCap DEX liquidity left Cut 2 (Cut 2 cut line 4) | The "Pool depth" row shows CoinGecko as its source | none: the voice names no source for the pool |
-| Swaps left Cut 2 (Cut 2 cut line 3) | The video opens on the hedge and transfer checks of the 0:38 beat. The ledger has no rows for this case: D-07 resizes the short because D-06 sold SOL, and D-08's 40.00 USDC fits only after D-06's proceeds (16.344 USDC free before it). This take is recorded only after the ledger adds rows for it, and takes its amounts and voice from them | from those rows |
+| Swaps left Cut 2 (Cut 2 cut line 3) | The video opens on the hedge and transfer checks of the 0:38 beat. The demo squadron uses ledger rows N-05 and N-06 (Cut 2 without swaps): the hedge proposal is the trim of the short from 1.00 to 0.95 SOL, "0.05 SOL · $6.50", ratio 47.6% (proposal #4), and the transfer is 10.00 USDC to a new address, 3.1% of NAV (proposal #5), because 40.00 USDC does not fit the 16.344 USDC free without D-06's proceeds. The Stop swap of the first beat comes from the rehearsal squadron (R-11, R-11b, #10) and is captioned with its name | 0:38: "The hedge change, 0.05 SOL, is inside the limit. Paying 10 USDC to a new address gets Review: look twice." (20 words) |
 
 ## Recording notes
 
@@ -97,18 +97,18 @@ Word limits are the beat length times 2.6 words per second, rounded down, as in 
 | "1.9% under reference" | The panel's own words, "1.9% under market" | S18 spec, words list; the value is the ledger's |
 | 0:00 voice: "...lose almost two percent. Two independent price sources say so before anyone signs." | Keeps "almost 2%", names the two sources and the 0.5% limit, says "approves" | The swap's creator signs the create, so "before anyone signs" would be false; "approves" is what the panel precedes |
 | Voice only for the 0:00 beat | Voice for all four beats, each inside its word limit | The narration (O-12a) needs a line per beat |
-| Every proposal on the demo squadron | Footage from the rehearsal squadron, named as such, until a section 7 step covers D-05 to D-08 | Ledger, Owner steps the demo rows need |
+| Every proposal on the demo squadron | Footage from the demo squadron when O-22 runs, otherwise from the rehearsal squadron, named as such | Ledger, Owner steps the demo rows need |
 
 ## Claims and their sources
 
 | # | Claim (beat) | Source | Written by |
 |---|---|---|---|
-| 1 | The alert is real and names a swap proposal that needs approval (0:00) | `proof/cut2/swap/`: create signature of the Stop swap; phone capture of the alert | QA-06b |
+| 1 | The alert is real and names a swap proposal that needs approval (0:00) | `proof/cut2/swap/`: create signature of the Stop swap; phone capture of the alert (capture C2-STOP-PHONE, ledger R-11b, or D-05 on the demo squadron) | QA-06b, O-22 |
 | 2 | The proposal lets the swap lose almost 2%: minimum received 1.9% under the reference (0:00) | ledger D-05 or R-11; `proof/cut2/swap/` (the Stop verdict's inputs); INT-02 test: 1.9% at tolerance 0.5% gives `stop` | QA-06b, L-11, INT-02 |
 | 3 | The limit is 0.5% (0:00) | plan section 1.2: price tolerance, default 0.50%; the verdict inputs in `proof/cut2/swap/` carry the tolerance applied | QA-06b |
 | 4 | Two price sources, CoinMarketCap and CoinGecko, show it (0:00) | `proof/cut2/core/`: intelligence panel with live CoinMarketCap and CoinGecko references; `proof/gates/m1.json` and `proof/gates/m2.json` (the endpoints each key serves) | QA-06a, G-M1, G-M2 |
 | 5 | Approve stays locked until he confirms the warning (0:00) | WEB-16 Playwright test (the 1.9% case keeps hold-to-confirm locked until acknowledged); A-16 Roborazzi test for the Android take; QA-09b mutations | WEB-16, A-16, QA-09b |
-| 6 | He rejects it (0:00) | `proof/cut2/swap/`: reject signature; ledger D-05 or R-11 | QA-06b |
+| 6 | He rejects it (0:00) | `proof/cut2/swap/`: reject signature; the phone rejection C2-STOP-PHONE; ledger D-05 or R-11 and R-11b | QA-06b, O-22 |
 | 7 | Proposed again, the swap can lose only 0.1%; the check says Pass (0:20) | ledger D-06 or R-12; `proof/cut2/swap/`: the Pass verdict and its inputs; INT-02 test: 0.1% gives `pass` | QA-06b, INT-02 |
 | 8 | The market pool is far bigger than the trade (0:20) | `proof/cut2/swap/`: the pool depth input of the Pass verdict | QA-06b |
 | 9 | Before his key signs, the app checks the transaction is exactly what it showed him (0:20) | `packages/txcheck/README.md`: `verifyPrepared` compares the SHA-256 of the payload shown with the transaction and re-derives every Squads account before a key signs; web: `docs/security-review/core.md`; Android take: `docs/security-review/android.md` | SQ-08, QA-03a, QA-03b |

@@ -16,7 +16,7 @@ The video opens on CoinGecko data: its first frame is the Policy screen (S23) wi
 | What the screen shows | Value | Ledger |
 |---|---|---|
 | Vault 0 before the agent's sale | 1.3956 SOL, 56.279 USDC, 245.0 LT | D-14 (no change from D-13) |
-| Standing short before and after | 0.70 SOL on 43.40 USDC of collateral; hedge ratio 50.2%, inside the 0% to 75% band | D-13; Basis, Policy band |
+| Standing short before and after | 0.70 SOL on 43.40 USDC of collateral; hedge ratio 50.2%, inside the 0% to 75% band | D-13; Working policy values, Hedge ratio band |
 | NAV at the reference prices, before the sale | 305.60 USDC | End state, long-tail paragraph |
 | Long-tail share of NAV, before the sale | 8.0% | End state, long-tail paragraph |
 | Single-asset cap | set by the Cut 3 policy between 5.3% and 8.0%, so it shows a breach before the sale and a pass after tranche 1 | End state, long-tail paragraph |
@@ -32,6 +32,7 @@ The video opens on CoinGecko data: its first frame is the Policy screen (S23) wi
 | Long-tail share of NAV after tranche 1 | 5.3% (NAV 305.54 USDC) | End state, long-tail paragraph |
 | Tranche 2 (proposal #13) | sell 81.7 LT for 8.101 USDC; left Pending | D-17 |
 | Contractor payment (proposal #14) | 5.00 USDC; vault 0 from 64.380 to 59.380 USDC | D-18 |
+| Who creates and signs the payment | The agent key creates it (the press-and-hold sends the confirm code; the key is propose-only and pays the proposal rent and fee from its float); the Desktop wallet and the Seeker key approve; the Seeker key executes after the 60 s lock | D-18; plan section 3.8 |
 | Time lock | 60 s, threshold 2 | Basis, Time lock |
 
 - USD figures move with the SOL and long-tail prices at recording. The native amounts (SOL, USDC, LT, tranche count) are what the ledger fixes. The LT rows use the ledger's sizing price of 0.10 USDC and impact of 2.0%; when the ledger is rerun with the token G-LT1 chooses, the take uses the new D-10 to D-17 figures, and QA-11c checks the voice against them.
@@ -67,7 +68,8 @@ Word limits are the beat length times 2.6 words per second, rounded down, as in 
 | Situation (plan reference) | Change to the footage | Change to the voice |
 |---|---|---|
 | O-17 misses its latest moment (Sun 2026-12-13 10:00 ICT / Sat 22:00 ET): Cut 3 proof and video use the rehearsal squadron | Every beat on the rehearsal squadron, captioned with its name; amounts from the table below | none |
-| No owner step for D-18 by the recording (ledger, Owner steps the demo rows need) | 0:45 to 1:15 run on the rehearsal squadron (R-22, proposal #17), captioned with its name; the rest stays on the demo squadron | none; the amount is 5 USDC on both squadrons |
+| O-23 misses its latest moment (Mon 2026-12-14 14:00 ICT / Mon 02:00 ET; ledger, Owner steps the demo rows need) | 0:45 to 1:15 run on the rehearsal squadron (R-22, proposal #17), captioned with its name; the rest stays on the demo squadron | none; the amount is 5 USDC on both squadrons |
+| The Cut 2 swaps were not run on the demo squadron (O-22 ran without swaps, or did not run; ledger, Long-tail buy depends on the Cut 2 swap) | The demo vault gets its 245.0 LT by the second form of O-06b, so no swap proposal precedes the float. Amounts from rows N-07 to N-14 (O-22 ran without swaps) or M-05 to M-12 (no sitting): vault 0 before the agent's sale 1.8976 SOL, 16.344 USDC, 245.0 LT; standing short 0.95 SOL on 43.42 USDC, 50.1%; float proposal #6 (N) or #4 (M); tranche 1 #7 (N) or #6 (M), 64.380 becomes 24.445 USDC; tranche 2 #8 (N) or #7 (M); contractor payment #9 (N) or #8 (M), 24.445 to 19.445 USDC; long-tail share of NAV 7.4% before tranche 1 and 4.9% after (NAV 330.95 and 330.88 USDC), so the single-asset cap sits between 4.9% and 7.4% | none |
 | The run record quotes a different impact for one sale (another token, or a rerun ledger) | The run log as recorded | 0:20: the run record's figures for one sale, the cap and the tranche count, rounded to whole percent |
 | G-MCP1 fails or O-18 misses its moment: MCP shown in another MCP client in local mode | 0:45: that client, captioned with its name | "In ChatGPT" and "ChatGPT can only draft" name that client. The last sentence stays only if `proof/cut3/mcp/` or `proof/cut3/core/` records the proposal its press-and-hold created; otherwise the beat ends at "A person presses and holds to submit." (18 words) |
 | iOS leaves Cut 3 (its own cut line, plan section 6.15) | 1:15: Android only | "Tranche 2 waits for the signers. Android shows the agent and its reason. The phone decodes the transaction itself, from 2 separate Solana connections." (24 words) |
