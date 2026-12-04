@@ -1,0 +1,61 @@
+{
+  "base_head": "45194e2879f1f7e926d3122c648f897c986404ff",
+  "change_requests": [],
+  "checks": {
+    "branch": true,
+    "log_hashes_match": true,
+    "owned_paths_only": true,
+    "test_results": true,
+    "whitespace": true
+  },
+  "file_sha256": {
+    "packages/market/src/coingecko/NEXT-SESSION.md": "e1cc4592ac78dc92bc9c0f99698fb2b7befafa513f027fe51e6cc7a1fbc02e8c",
+    "packages/market/src/coingecko/README.md": "6737d0a8db01eaf51c9015233fb206508a1ce18d28750a4aa6cf987e82aed712",
+    "packages/market/src/coingecko/coingecko.test.ts": "d27d0c0585e6f5155b3fc6d1b6b5e60635a2f5bec6254edde46e806b57f94ebc",
+    "packages/market/src/coingecko/fixtures/history.json": "a1fee583915563374a240f12206357bf5784d5722de06bc4e1a7ed4b361646a8",
+    "packages/market/src/coingecko/fixtures/pools.json": "c94eaf990d8a92b9df5860ed7bc8b4238c71d729b4b855f53ae2285852945c9d",
+    "packages/market/src/coingecko/fixtures/prices-native.json": "b9125144e6f1cf3a0a97eab5f587e16c5cc6d7e808011a8ac6fa593b19a2fc82",
+    "packages/market/src/coingecko/fixtures/prices-token.json": "4b81a390ebc34e2a6e37062b66a96bcf92d7dee491490c924917e1db334782b7",
+    "packages/market/src/coingecko/fixtures/token-info.json": "4f02253b5fdd90650436948f34e31544f66e959339a55a683d93246702264636",
+    "packages/market/src/coingecko/index.ts": "6e1835fc9ba70a10779e0122b44eb2426d021fd175692ebacf17309f4a947979",
+    "packages/market/src/coingecko/smoke.ts": "c534acf770106d2d5c235db5375b58501a9f51f1b9db27e2ff26c7a8eaac41c9",
+    "packages/market/src/coingecko/wire.ts": "d759eec595f0b355a1c5f3495efe7f78bfc3d51201d43393ddcd4c763e236993"
+  },
+  "fixture_provenance": "Hand-written protocol fixtures derived from official endpoint shapes; not live captures.",
+  "live_check": "Not run: key provisioning and quota authorisation remain external dependencies.",
+  "network_transactions": 0,
+  "node": "v24.13.1",
+  "runs": [
+    {
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/market",
+        "test"
+      ],
+      "counts": {
+        "fail": 0,
+        "pass": 43,
+        "skipped": 0,
+        "tests": 43
+      },
+      "duration": 1.11,
+      "exit": 0,
+      "log": "/tmp/MKT-01-market-test.log",
+      "sha256": "b0dad5c315c58affe5add18b97c13c768ce3d4e37a2ed3141705918dc142b64c"
+    },
+    {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "counts": {},
+      "duration": 5.58,
+      "exit": 0,
+      "log": "/tmp/MKT-01-typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    }
+  ],
+  "task": "MKT-01"
+}
