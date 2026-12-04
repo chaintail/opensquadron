@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "tools/gates/s1/verify.mjs",
+    "--live"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "61494503fdf3fa60b691e96af4b685f38c2d32b24dae8aeea5f1662cf2a82d14",
+  "durationMs": 20643,
+  "log": "/home/claude/code/opensquadron-wt/G-S1/tools/gates/s1/receipts/acceptance.log"
+}

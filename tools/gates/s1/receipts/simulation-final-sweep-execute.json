@@ -1,0 +1,66 @@
+{
+  "context": {
+    "apiVersion": "4.4.2",
+    "slot": 477514639
+  },
+  "value": {
+    "accounts": [
+      {
+        "data": [
+          "",
+          "base64"
+        ],
+        "executable": false,
+        "lamports": 359424619,
+        "owner": "11111111111111111111111111111111",
+        "rentEpoch": 18446744073709552000,
+        "space": 0
+      }
+    ],
+    "err": null,
+    "fee": 7500,
+    "innerInstructions": null,
+    "loadedAccountsDataSize": 1471668,
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logs": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: VaultTransactionExecute",
+      "Program 11111111111111111111111111111111 invoke [2]",
+      "Program 11111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 19980 of 249700 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+    ],
+    "postBalances": [
+      359424619,
+      1493520,
+      4089400,
+      1,
+      12171440,
+      1488440,
+      1772920,
+      1
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      315681800,
+      1493520,
+      47839719,
+      1,
+      12171440,
+      1488440,
+      1772920,
+      1
+    ],
+    "preTokenBalances": [],
+    "replacementBlockhash": null,
+    "returnData": null,
+    "unitsConsumed": 20280
+  }
+}
