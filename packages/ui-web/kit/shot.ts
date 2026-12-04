@@ -1,7 +1,7 @@
 /**
  * Renders the two /kit pages (`kit`, and `parts` at /kit#parts) in Chrome at 1280 and 390 px, checks
  * the hold, the gate, the sheet, the tape, the new holds, the skeleton and the toast by hand-like
- * input, and compares each full-page capture to kit/baseline/<page>-<width>.png.
+ * input, and compares each full-page capture to kit/baseline/<page>-<width>-<theme>.png, day and night.
  *
  *   node packages/ui-web/kit/shot.ts --check            exit 1 on a difference or a failed check
  *   node packages/ui-web/kit/shot.ts --update           write baselines that changed; same-pixel ones stay as they are
@@ -24,11 +24,15 @@ interface Frame {
   width: number;
   height: number;
   mobile: boolean;
+  scheme: "light" | "dark";
 }
 
+/** Every width in both palettes: day follows a light system setting, night a dark one. */
 const FRAMES: Frame[] = [
-  { name: "1280", width: 1280, height: 800, mobile: false },
-  { name: "390", width: 390, height: 844, mobile: true },
+  { name: "1280-day", width: 1280, height: 800, mobile: false, scheme: "light" },
+  { name: "1280-night", width: 1280, height: 800, mobile: false, scheme: "dark" },
+  { name: "390-day", width: 390, height: 844, mobile: true, scheme: "light" },
+  { name: "390-night", width: 390, height: 844, mobile: true, scheme: "dark" },
 ];
 
 interface KitPage {
@@ -37,7 +41,7 @@ interface KitPage {
   ready: string;
 }
 
-/** The first page keeps its baselines (kit-<width>.png); the second page has its own. */
+/** Each page has its own baselines (kit-<width>-<theme>.png, parts-<width>-<theme>.png). */
 const PAGES: KitPage[] = [
   { name: "kit", hash: "", ready: '[data-testid="kit"]' },
   { name: "parts", hash: "#parts", ready: '[data-testid="kit-parts"]' },
@@ -59,7 +63,7 @@ async function open(browser: Browser, url: string, f: Frame, scale = 1, ready = 
     isMobile: f.mobile,
     hasTouch: f.mobile,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: f.scheme,
     timezoneId: "UTC",
     locale: "en-US",
   });
@@ -167,12 +171,10 @@ async function behaviour(page: Page, f: Frame): Promise<Check[]> {
   await page.waitForTimeout(400);
   add("sheet: Escape closes", !(await sheet.evaluate((d) => (d as HTMLDialogElement).open)));
 
-  const small = await page.locator(".os-btn--small").first().evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    const a = getComputedStyle(el, "::after");
-    return { visible: r.height, hit: parseFloat(a.height) };
-  });
-  add("small button: hit area 44 px", small.hit >= 44, `${small.visible} px visible, ${small.hit} px hit`);
+  const small = await page.locator(".os-btn--small").first().evaluate((el) => el.getBoundingClientRect().height);
+  add("small button: 48 px target", small >= 48, `${small} px`);
+  const ibtn = await page.locator(".os-iconbtn").first().evaluate((el) => el.getBoundingClientRect().width);
+  add("icon button: 48 px", Math.abs(ibtn - 48) < 0.5, `${ibtn} px`);
   return out;
 }
 
@@ -225,8 +227,16 @@ async function partsBehaviour(page: Page, f: Frame): Promise<Check[]> {
     await page.mouse.up();
     await page.waitForTimeout(250);
     add("cancel hold: early release returns", midway === "holding" && (await cancel.getAttribute("data-phase")) === "idle" && (await cancel.innerText()).includes("Hold to cancel"));
-    const colour = await cancel.evaluate((el) => getComputedStyle(el).borderTopColor === getComputedStyle(el).color);
-    add("cancel hold: stop outline in the text colour", colour);
+    const colour = await cancel.evaluate((el) => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--color-verdict-stop)";
+      document.body.append(probe);
+      const stop = getComputedStyle(probe).color;
+      probe.remove();
+      const label = el.querySelector(".os-hold__label") as Element;
+      return getComputedStyle(label).color === stop && getComputedStyle(el).boxShadow.includes(stop);
+    });
+    add("cancel hold: words and ring in the stop hue", colour);
   } else add("cancel hold present", false);
 
   const sk = await page.evaluate(() => {
@@ -241,8 +251,16 @@ async function partsBehaviour(page: Page, f: Frame): Promise<Check[]> {
   add("skeleton: loading area keeps the loaded height", Math.abs(sk.c - sk.d) < 0.5, `${sk.c.toFixed(1)} px and ${sk.d.toFixed(1)} px`);
 
   const strip = page.locator('[data-testid="parts-strip-3"]');
-  const sel = await strip.evaluate((el) => ({ current: el.getAttribute("aria-current"), border: getComputedStyle(el).borderTopColor, ink: getComputedStyle(el.querySelector(".os-strip__idx") as Element).color }));
-  add("strip: selected strip has the ink outline and aria-current", sel.current === "true" && sel.border === sel.ink, sel.border);
+  const sel = await strip.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.background = "var(--color-you-wash)";
+    document.body.append(probe);
+    const wash = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return { current: el.getAttribute("aria-current"), bg: getComputedStyle(el).backgroundColor, wash };
+  });
+  const wantWash = f.width >= 1100;
+  add("strip: selected row is aria-current, on the accent wash beside a detail", sel.current === "true" && (sel.bg === sel.wash) === wantWash, sel.bg);
   const ids = ["parts-strip-3-title", "parts-strip-3-amount", "parts-strip-3-end", "parts-strip-3-check", "parts-row-7Hq3", "parts-row-7Hq3-size"];
   const found = await Promise.all(ids.map((id) => page.locator(`[data-testid="${id}"]`).count()));
   add("test ids: strip slots, chip, table row and cell", found.every((n) => n === 1), ids.filter((_, i) => found[i] !== 1).join(", "));
@@ -254,7 +272,7 @@ async function partsBehaviour(page: Page, f: Frame): Promise<Check[]> {
     const w = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().width ?? -1;
     return { dialog: w("parts-dialog-width"), detail: w("parts-detail-width") };
   });
-  if (f.width >= 900) add("widths: dialog 520 px, detail column 780 px", Math.abs(widths.dialog - 520) < 0.5 && Math.abs(widths.detail - 780) < 0.5, `${widths.dialog} px, ${widths.detail} px`);
+  if (f.width >= 900) add("widths: dialog 560 px, detail column 780 px", Math.abs(widths.dialog - 560) < 0.5 && Math.abs(widths.detail - 780) < 0.5, `${widths.dialog} px, ${widths.detail} px`);
   else add("widths: both take the phone column", widths.dialog === widths.detail && widths.dialog < 390, `${widths.dialog} px`);
 
   await page.locator('[data-testid="parts-show-toast"]').click();

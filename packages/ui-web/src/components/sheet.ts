@@ -1,11 +1,14 @@
 /**
- * Sheet: a bottom sheet on phones, a centred dialog from 900 px (width `layout.dialogWidth`).
- * Built on the native modal dialog, so focus stays inside and returns to the opener on close.
+ * Sheet (Onyx `.sheet`): a bottom sheet on phones with a 24 px top radius and at most 92% of the
+ * height, a centred dialog from 720 px (`layout.tabletMin`) at most 560 px wide
+ * (`layout.readingMax`). Built on the native modal dialog, so focus stays inside and returns to the
+ * opener on close. The scrim is `color.scrim`.
  *
- * Motion: opacity leads by 40 ms, then a 24 px rise over `motion.sheetMs` (desktop: scale from
- * 0.96); exit is shorter, `motion.exitMs`, by a 12 px offset. On phones the grab handle drags the
- * sheet; release past a quarter of its height or faster than 0.5 px/ms closes it with the finger's
- * speed carried into the close, otherwise it settles back from where it is.
+ * Motion: on phones it rises from below over `motion.sheetMs` (300 ms) and falls over
+ * `motion.exitMs` (180 ms) on `motion.ease.exit`; the dialog scales from 0.98 with a 4% rise over
+ * `motion.dialogMs`, its fade leading. The grab handle drags the sheet; release past a quarter of
+ * its height or faster than 0.5 px/ms closes it with the finger's speed carried into the close,
+ * otherwise it settles back from where it is. Reduced motion keeps only the fade.
  */
 import { createElement as h, useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { IconButton } from "./button.ts";
@@ -34,7 +37,10 @@ export interface PointerEventLike {
   preventDefault(): void;
 }
 
-/** The sheet panel as drawn: grab handle (phones), head, heading and body. */
+/**
+ * The sheet panel as drawn (Onyx `.sheet`): the grab (phones), a head with the title in 600 20 px
+ * and a 48 px close button, the lead line, then the body.
+ */
 export function SheetSurface({ title, meta, heading, onClose, inline, onGrab, children, testId }: SheetSurfaceProps): ReactElement {
   return h(
     "div",
@@ -44,12 +50,11 @@ export function SheetSurface({ title, meta, heading, onClose, inline, onGrab, ch
       ? h(
           "div",
           { className: "os-sheet__head" },
-          title ? h("span", { className: "os-t-placard" }, title) : null,
-          meta ? h("span", { className: "os-sheet__meta" }, meta) : null,
+          h("h2", { className: "os-sheet__title" }, title ?? null, meta ? h("span", { className: "os-sheet__meta" }, meta) : null),
           onClose ? h(IconButton, { glyph: "close", label: "Close", onClick: onClose, className: "os-sheet__close" }) : null,
         )
       : null,
-    heading ? h("h2", { className: "os-sheet__title" }, keepUnits(heading)) : null,
+    heading ? h("p", { className: "os-sheet__lead" }, keepUnits(heading)) : null,
     h("div", { className: "os-sheet__body" }, children),
   );
 }
@@ -101,7 +106,7 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
       const t = setTimeout(() => {
         d.classList.remove("is-closing");
         d.close();
-      }, ms(d, "--motion-exit", 200) + 40);
+      }, ms(d, "--motion-exit", 180) + 20);
       return () => clearTimeout(t);
     }
     return undefined;
@@ -140,7 +145,7 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
       if (dy > height * 0.25 || velocity > 0.5) {
         const remaining = Math.max(0, height - dy);
         const duration = Math.min(250, Math.max(120, velocity > 0 ? remaining / velocity : 250));
-        panel.style.transition = `transform ${Math.round(duration)}ms cubic-bezier(.2,.7,.1,1), opacity ${Math.round(duration)}ms linear`;
+        panel.style.transition = `transform ${Math.round(duration)}ms var(--motion-ease-out), opacity ${Math.round(duration)}ms linear`;
         panel.style.transform = `translateY(${Math.round(height)}px)`;
         panel.style.opacity = "0";
         dragClosed.current = true;
@@ -149,7 +154,7 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
           close.current();
         }, duration);
       } else {
-        panel.style.transition = `transform ${ms(d, "--motion-normal", 250)}ms var(--motion-ease-out, cubic-bezier(.2,.7,.1,1))`;
+        panel.style.transition = `transform ${ms(d, "--motion-normal", 220)}ms var(--motion-ease-out)`;
         panel.style.transform = "translateY(0px)";
       }
     };

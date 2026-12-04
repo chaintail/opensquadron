@@ -1,7 +1,8 @@
 /**
- * Tags and chips with fixed text (docs/design/screens/cut1/README.md, "Tags and chips").
- * The keeper line is two tags side by side, "Request simulated" then "Fill by keeper": no
- * separator dots. Colour is never the only signal: every tag carries its word, verdict tags a glyph.
+ * Tags, chips, the segmented control, tabs and the checks grid (Onyx `.tag`, `.tag.prov`, `.seg`,
+ * `.tabs`, `.checks`). Tag texts are fixed (profile section 12, rule 4). The keeper pair is two tags
+ * side by side, "Request simulated" then "Fill by keeper": no separator dots. Colour is never the
+ * only signal: every tag carries its word, status tags a glyph, the agent a hatch.
  */
 import { createElement as h, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import type { Reading, Settlement, Source, UnixMs } from "@opensquadron/contracts";
@@ -9,22 +10,28 @@ import { age, countdown } from "../format/time.ts";
 import { NBSP } from "../format/number.ts";
 import { Glyph, type GlyphName } from "./glyph.ts";
 
+/**
+ * pass cleared wash, review caution wash, stop stop wash, machine the agent's hatch, you the accent
+ * wash, ink `surface.inset` (On-chain), muted a `line.emphasis` ring.
+ */
 export type TagTone = "pass" | "review" | "stop" | "machine" | "you" | "ink" | "muted";
+/** `dashed`: Policy (`line.strong`) and Experimental (amber); `solid`: Contradicted. */
+export type TagVariant = "dashed" | "solid";
 
 export const TAGS = {
-  onChain: { text: "On-chain", tone: "ink" },
-  policy: { text: "Policy", tone: "machine" },
+  onChain: { text: "On-chain", tone: "ink", glyph: "cube" },
+  policy: { text: "Policy", tone: "ink", variant: "dashed" },
   simulatedAsVault: { text: "Simulated as vault", tone: "pass" },
   notSimulated: { text: "Not simulated", tone: "review" },
-  contradicted: { text: "Contradicted", tone: "stop" },
-  requestSimulated: { text: "Request simulated", tone: "pass" },
-  fillByKeeper: { text: "Fill by keeper", tone: "ink" },
+  contradicted: { text: "Contradicted", tone: "stop", variant: "solid" },
+  requestSimulated: { text: "Request simulated", tone: "you", glyph: "clock" },
+  fillByKeeper: { text: "Fill by keeper", tone: "muted" },
   executeCheckPassed: { text: "Execute check passed", tone: "pass" },
   executeCheckFailed: { text: "Execute check failed", tone: "stop" },
-  experimental: { text: "Experimental", tone: "review" },
+  experimental: { text: "Experimental", tone: "review", variant: "dashed", glyph: "flask" },
   stale: { text: "Stale", tone: "muted" },
   agent: { text: "Agent", tone: "machine" },
-} as const satisfies Record<string, { text: string; tone: TagTone }>;
+} as const satisfies Record<string, { text: string; tone: TagTone; variant?: TagVariant; glyph?: GlyphName }>;
 
 export type TagId = keyof typeof TAGS;
 
@@ -32,26 +39,64 @@ const TONE_GLYPH: Partial<Record<TagTone, GlyphName>> = { pass: "check", review:
 
 /** A fixed tag by id. */
 export function Tag({ id, testId }: { id: TagId; testId?: string }): ReactElement {
-  const t = TAGS[id];
-  return ToneTag({ tone: t.tone, children: t.text, testId });
+  const t: { text: string; tone: TagTone; variant?: TagVariant; glyph?: GlyphName } = TAGS[id];
+  return ToneTag({ tone: t.tone, variant: t.variant, glyph: t.glyph, children: t.text, testId });
 }
 
 /** A tag in a tone with its own word, for words a screen spec lists (settlement states, roles). */
-export function ToneTag({ tone, children, glyph, testId }: { tone: TagTone; children?: ReactNode; glyph?: GlyphName | null; testId?: string }): ReactElement {
+export function ToneTag({ tone, variant, children, glyph, testId }: { tone: TagTone; variant?: TagVariant; children?: ReactNode; glyph?: GlyphName | null; testId?: string }): ReactElement {
   const g = glyph === null ? undefined : (glyph ?? TONE_GLYPH[tone]);
-  return h("span", { className: `os-tag os-tag--${tone}`, "data-testid": testId }, g ? h(Glyph, { name: g }) : null, children);
+  const cls = ["os-tag", `os-tag--${tone}`, variant && `os-tag--${variant}`].filter(Boolean).join(" ");
+  return h("span", { className: cls, "data-testid": testId }, g ? h(Glyph, { name: g }) : null, h("span", null, children));
 }
 
-/** The keeper pair, side by side. */
+/** The keeper pair, two tags side by side. */
 export function KeeperTags(): ReactElement {
   return h("span", { className: "os-tags" }, h(Tag, { id: "requestSimulated" }), h(Tag, { id: "fillByKeeper" }));
 }
 
 export type CheckTone = "pass" | "review" | "stop" | "none";
 
-/** A dot and a short word, for the foot of a flight strip ("Known address", "Price −0.4%"). */
+const CHECK_TAG: Record<CheckTone, TagTone> = { pass: "pass", review: "review", stop: "stop", none: "muted" };
+
+/** A check in a compact row, drawn as a tag ("Known address", "Price −0.4%"). */
 export function CheckChip({ tone = "pass", children, testId }: { tone?: CheckTone; children?: ReactNode; testId?: string }): ReactElement {
-  return h("span", { className: tone === "pass" ? "os-chk" : `os-chk os-chk--${tone}`, "data-testid": testId }, children);
+  const g = TONE_GLYPH[CHECK_TAG[tone]];
+  return h("span", { className: `os-chk os-chk--${tone} os-tag os-tag--${CHECK_TAG[tone]}`, "data-testid": testId }, g ? h(Glyph, { name: g }) : null, h("span", null, children));
+}
+
+export type CheckState = "pass" | "review" | "stop" | "keeper";
+
+export interface CheckItem {
+  key: string;
+  state: CheckState;
+  /** "Simulated as vault". */
+  label: ReactNode;
+  /** One short line under it: "Balances match". */
+  detail?: ReactNode;
+  testId?: string;
+}
+
+const CHECK_GLYPH: Record<CheckState, GlyphName> = { pass: "check", review: "bang", stop: "x", keeper: "clock" };
+
+/**
+ * The checks before you sign (Onyx `.checks`): a 24 px disc with a check, a warning or a cross,
+ * the check's name and a short line. Two columns on phones, four from 720 to 1099 px, two again
+ * from 1100 px beside the side column. "Fill by keeper" is the accent wash with a clock.
+ */
+export function Checks({ items, label = "Checks before you sign", testId }: { items: CheckItem[]; label?: string; testId?: string }): ReactElement {
+  return h(
+    "div",
+    { className: "os-checks", role: "list", "aria-label": label, "data-testid": testId },
+    ...items.map((c) =>
+      h(
+        "div",
+        { key: c.key, className: `os-check os-check--${c.state}`, role: "listitem", "data-testid": c.testId, "data-state": c.state },
+        h("span", { className: "os-check__disc", "aria-hidden": true }, h(Glyph, { name: CHECK_GLYPH[c.state] })),
+        h("span", { className: "os-check__text" }, h("span", { className: "os-check__label" }, c.label), c.detail ? h("span", { className: "os-check__detail" }, c.detail) : null),
+      ),
+    ),
+  );
 }
 
 export const SOURCE_NAMES: Record<Source, string> = {
@@ -65,15 +110,22 @@ export const SOURCE_NAMES: Record<Source, string> = {
 };
 
 /**
- * Provider and age, "Pyth 4 s". After the reading's freshness limit, or when the reading is marked
- * stale, it turns the review colour and adds "old": "Pyth 2 min old".
+ * Provider and age, "Pyth 4 s" (Onyx `.tag.prov`): the source in ink, its age secondary. After the
+ * reading's freshness limit, or when the reading is marked stale, it turns caution and adds "old".
  */
 export function SourceChip({ reading, now, freshMs, testId }: { reading: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">; now: UnixMs; freshMs: number; testId?: string }): ReactElement {
   const at = reading.sourceAt ?? reading.observedAt;
   const elapsed = Math.max(0, now - at);
   const old = reading.stale || elapsed > freshMs;
-  const text = `${SOURCE_NAMES[reading.source]}${NBSP}${age(elapsed)}${old ? `${NBSP}old` : ""}`;
-  return h("span", { className: old ? "os-src os-src--old" : "os-src", "data-testid": testId }, old ? h(Glyph, { name: "bang" }) : null, text);
+  const when = `${age(elapsed)}${old ? `${NBSP}old` : ""}`;
+  return h(
+    "span",
+    { className: old ? "os-src os-src--old" : "os-src", "data-testid": testId },
+    old ? h(Glyph, { name: "bang" }) : null,
+    h("b", null, SOURCE_NAMES[reading.source]),
+    h("span", { className: "os-sr" }, NBSP),
+    h("span", null, when),
+  );
 }
 
 /** Milliseconds until the next whole second of a countdown, so every chip ticks on the same beat. */
@@ -107,25 +159,67 @@ export function CountdownChip({ executableAt, now, testId }: { executableAt: Uni
 }
 
 const SETTLEMENT: Record<Settlement["state"], { text: string; tone: TagTone }> = {
-  pending: { text: "Waiting for keeper", tone: "muted" },
+  pending: { text: "Waiting for keeper", tone: "review" },
   filled: { text: "Filled", tone: "pass" },
   refundPending: { text: "Refund pending", tone: "review" },
   refunded: { text: "Refunded", tone: "muted" },
   failed: { text: "Failed", tone: "stop" },
 };
 
-/** Settlement state of a keeper request. The pass colour is for "Filled" only. */
+/** Settlement state of a keeper request. The cleared hue is for "Filled" only. */
 export function SettlementChip({ settlement, testId }: { settlement: Pick<Settlement, "state">; testId?: string }): ReactElement {
   const s = SETTLEMENT[settlement.state];
   return ToneTag({ tone: s.tone, children: s.text, glyph: settlement.state === "pending" ? "clock" : undefined, testId });
 }
 
-/** A filter chip, 36 px tall, pressed state shown in ink. */
+/** A range or filter button (Onyx `.rangebar button`): 44 px, `surface.inset` when pressed. */
 export function Chip({ pressed, onClick, count, children, testId }: { pressed?: boolean; onClick?: () => void; count?: number; children?: ReactNode; testId?: string }): ReactElement {
   return h(
     "button",
     { type: "button", className: "os-chip", "aria-pressed": pressed ?? false, onClick, "data-testid": testId },
     children,
     count === undefined ? null : h("span", { className: "os-n" }, String(count)),
+  );
+}
+
+export interface SegmentOption<V extends string> {
+  value: V;
+  label: ReactNode;
+  count?: number;
+  testId?: string;
+}
+
+/**
+ * Onyx's segmented control: a 14 px radius track on `surface.inset`, the chosen segment a 10 px
+ * thumb on `surface.field` with a `line.emphasis` ring. `compact` is 40 px with a 48 px hit area.
+ */
+export function Segmented<V extends string>({ options, value, onChange, label, compact, testId }: { options: SegmentOption<V>[]; value: V; onChange: (v: V) => void; label: string; compact?: boolean; testId?: string }): ReactElement {
+  return h(
+    "div",
+    { className: compact ? "os-seg os-seg--compact" : "os-seg", role: "radiogroup", "aria-label": label, "data-testid": testId },
+    ...options.map((o) =>
+      h(
+        "button",
+        { key: o.value, type: "button", role: "radio", "aria-checked": o.value === value, "data-testid": o.testId, onClick: () => onChange(o.value) },
+        o.label,
+        o.count === undefined ? null : h("span", { className: "os-n" }, String(o.count)),
+      ),
+    ),
+  );
+}
+
+/** Underline tabs for list tabs (Onyx `.tabs`): a 3 px accent bar under the current tab. */
+export function Tabs<V extends string>({ options, value, onChange, label, testId }: { options: SegmentOption<V>[]; value: V; onChange: (v: V) => void; label: string; testId?: string }): ReactElement {
+  return h(
+    "div",
+    { className: "os-tabs", role: "tablist", "aria-label": label, "data-testid": testId },
+    ...options.map((o) =>
+      h(
+        "button",
+        { key: o.value, type: "button", role: "tab", "aria-selected": o.value === value, "data-testid": o.testId, onClick: () => onChange(o.value) },
+        o.label,
+        o.count === undefined ? null : h("span", { className: "os-n" }, String(o.count)),
+      ),
+    ),
   );
 }

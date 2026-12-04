@@ -40,6 +40,7 @@ import {
   tokenAmount,
   usd,
   useToast,
+  TABLET,
   type TableProps,
 } from "../src/index.ts";
 import { Card, KEY, Label, Mark, Sec, SIG } from "./Kit.ts";
@@ -48,15 +49,15 @@ export const partsPageCss = String.raw`
 .k-glyphs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:${v("space.3")} ${v("space.2")};margin:0;padding:0;list-style:none}
 .k-glyphs li{display:flex;align-items:center;gap:${v("space.2")};min-width:0;color:${v("color.text.primary")}}
 .k-glyphs .os-glyph{width:${v("layout.icon")};height:${v("layout.icon")}}
-.k-glyphs span{font-family:${v("font.family.mono")};font-stretch:80%;font-size:11px;color:${v("color.text.muted")}}
+.k-glyphs span{font-family:${v("font.family.mono")};font-size:12px;color:${v("color.text.secondary")}}
 .k-width{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:${v("space.3")};height:${v("layout.controlHeight")};padding:0 ${v("space.3")};
-  border:1px dashed ${v("color.line.strong")};border-radius:${v("radius.sm")};background:${v("color.surface.sunken")};font-size:14px;font-weight:560}
-.k-width b{font-family:${v("font.family.mono")};font-stretch:80%;font-weight:450;font-size:12.5px;color:${v("color.text.secondary")};white-space:nowrap}
-.k-dialog{max-width:${v("layout.dialogWidth")};margin-inline:auto;width:100%}
+  outline:1px dashed ${v("color.line.strong")};outline-offset:-1px;border-radius:${v("radius.sm")};background:${v("color.surface.inset")};font-size:14px;font-weight:${v("font.weight.semibold")}}
+.k-width b{font-family:${v("font.family.mono")};font-weight:${v("font.weight.regular")};font-size:12.5px;color:${v("color.text.secondary")};white-space:nowrap}
+.k-dialog{max-width:${v("layout.readingMax")};margin-inline:auto;width:100%}
 .k-two{display:grid;grid-template-columns:minmax(0,1fr);gap:${v("space.3")}}
-@media (min-width:900px){.k-two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media ${TABLET}{.k-two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .k-out{display:flex;justify-content:space-between;gap:${v("space.3")};font-size:14px;color:${v("color.text.secondary")}}
-.k-out b{color:${v("color.text.primary")};font-weight:640;white-space:nowrap;font-variant-numeric:tabular-nums}
+.k-out b{color:${v("color.text.primary")};font-weight:${v("font.weight.bold")};white-space:nowrap;font-variant-numeric:${v("font.numeric")}}
 `;
 
 interface PositionRow {
@@ -383,7 +384,7 @@ export function Parts({ live = true }: { live?: boolean }): ReactElement {
           h(
             "div",
             { className: "k-stack" },
-            h("div", { className: "k-dialog", "data-testid": "parts-dialog-width" }, h("div", { className: "k-width" }, h("span", null, "Dialog"), h("b", null, "layout.dialogWidth 520 px"))),
+            h("div", { className: "k-dialog", "data-testid": "parts-dialog-width" }, h("div", { className: "k-width" }, h("span", null, "Dialog"), h("b", null, "layout.readingMax 560 px"))),
             h(DetailColumn, { testId: "parts-detail-width" }, h("div", { className: "k-width" }, h("span", null, "Detail column"), h("b", null, "layout.detailMax 780 px"))),
           ),
         ),

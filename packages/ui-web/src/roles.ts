@@ -1,64 +1,74 @@
 /**
- * Token roles the kit reads, by their names in docs/design/screens/cut1/README.md.
+ * Token roles the kit reads, by their names in docs/design/profile/DESIGN-PROFILE.md.
  *
  * A role maps to the CSS variable the token generators write (`color.you.wash` -> `--color-you-wash`,
- * `motion.sheetMs` -> `--motion-sheet`). Roles that are not in packages/ui-tokens yet carry the
- * reference entry's value as a fallback; the kit follows the token file as soon as the role lands.
+ * `motion.sheetMs` -> `--motion-sheet`). Token version 4 (Onyx) holds every role the kit reads, so
+ * nothing carries a fallback any more; `PENDING_ROLES` stays, empty, for code that still names it.
  */
 
-/** Roles not yet in tokens.json, with the reference entry's value. */
-export const PENDING_ROLES = {
-  "color.surface.sunken": "#EAE6DB",
-  "color.you.wash": "#E2E9F8",
-  "color.machine.wash": "#F5E2ED",
-  "color.verdict.passWash": "#DCEDE2",
-  "color.verdict.reviewWash": "#F6E7CA",
-  "color.verdict.stopWash": "#F7DDD6",
-  "layout.gutter": "16px",
-  "layout.gutterWide": "40px",
-  "layout.readingMax": "520px",
-  /** Desktop dialog and sign sheet width. Change request to D-01: not in tokens.json yet. */
-  "layout.dialogWidth": "520px",
-  /** Maximum width of a detail column (S10, the S11 page); reference `.qdetail .dwrap`. */
-  "layout.detailMax": "780px",
-  "layout.stripEdge": "6px",
-  "motion.sheetMs": "320ms",
-  "motion.exitMs": "200ms",
-  "motion.highlightMs": "900ms",
-  "motion.holdToConfirmLongMs": "2400ms",
-  "motion.ease.out": "cubic-bezier(.2,.7,.1,1)",
-  "motion.ease.inOut": "cubic-bezier(.65,0,.35,1)",
-} as const;
+/** Roles not yet in tokens.json, with a fallback. Empty since tokens version 4. */
+export const PENDING_ROLES = {} as const satisfies Record<string, string>;
 
-/** Roles the kit reads that tokens.json already holds. */
+/** Roles the kit reads; every one is in tokens.json. */
 export const PRESENT_ROLES = [
   "color.surface.base",
   "color.surface.raised",
   "color.surface.inset",
   "color.surface.overlay",
   "color.surface.glass",
+  "color.surface.sunken",
+  "color.surface.field",
   "color.line.subtle",
   "color.line.strong",
+  "color.line.emphasis",
   "color.line.tick",
+  "color.line.marker",
   "color.text.primary",
   "color.text.secondary",
   "color.text.muted",
   "color.text.inverse",
   "color.you.base",
+  "color.you.wash",
+  "color.you.text",
+  "color.you.strong",
+  "color.you.line",
   "color.machine.base",
+  "color.machine.wash",
+  "color.machine.hatch",
+  "color.cleared.base",
+  "color.cleared.surface",
+  "color.cleared.text",
+  "color.caution.base",
+  "color.caution.surface",
+  "color.caution.text",
+  "color.stop.base",
+  "color.stop.surface",
+  "color.stop.text",
   "color.verdict.pass",
+  "color.verdict.passWash",
   "color.verdict.review",
+  "color.verdict.reviewWash",
   "color.verdict.stop",
+  "color.verdict.stopWash",
   "color.pnl.up",
   "color.pnl.down",
+  "color.signer.signed",
+  "color.signer.open",
+  "color.signer.rejected",
   "color.focus",
+  "color.pressed",
+  "color.scrim",
+  "color.chart.area",
   "font.family.sans",
   "font.family.mono",
+  "font.family.brand",
   "font.numeric",
   "font.size.sm",
+  "font.weight.light",
   "font.weight.regular",
   "font.weight.medium",
   "font.weight.semibold",
+  "font.weight.bold",
   "space.1",
   "space.2",
   "space.3",
@@ -71,14 +81,25 @@ export const PRESENT_ROLES = [
   "radius.lg",
   "radius.pill",
   "radius.toast",
+  "radius.segment",
+  "radius.segmentThumb",
+  "radius.tag",
+  "radius.inner",
   "stroke.hairline",
   "stroke.emphasis",
   "stroke.focus",
+  "stroke.focusOffset",
   "stroke.indicator",
+  "stroke.icon",
+  "stroke.chart",
+  "stroke.signerOpen",
+  "stroke.arrowhead",
   "elevation.card",
   "elevation.lift",
+  "elevation.toast",
   "layout.controlHeight",
   "layout.controlHeightSmall",
+  "layout.holdHeight",
   "layout.chipHeight",
   "layout.tagHeight",
   "layout.touchTarget",
@@ -88,9 +109,57 @@ export const PRESENT_ROLES = [
   "layout.icon",
   "layout.iconSmall",
   "layout.iconButton",
+  "layout.avatar",
+  "layout.gutter",
+  "layout.gutterWide",
+  "layout.gutterTablet",
+  "layout.readingMax",
+  "layout.detailMax",
+  "layout.stripEdge",
+  "layout.cardPadding",
+  "layout.groupGap",
+  "layout.sectionGapPhone",
+  "layout.sectionHeadGap",
+  "motion.pressMs",
   "motion.fastMs",
+  "motion.hoverMs",
   "motion.normalMs",
+  "motion.sheetMs",
+  "motion.exitMs",
+  "motion.dialogMs",
+  "motion.scrimMs",
+  "motion.toastMs",
+  "motion.stampMs",
+  "motion.highlightMs",
   "motion.holdToConfirmMs",
+  "motion.holdToConfirmLongMs",
+  "motion.holdReleaseMs",
+  "motion.pressScale",
+  "motion.pressScaleIcon",
+  "motion.pressScaleChip",
+  "motion.pressScaleHold",
+  "motion.viewInMs",
+  "motion.viewOutMs",
+  "motion.viewInShift",
+  "motion.viewOutShift",
+  "motion.ease.out",
+  "motion.ease.inOut",
+  "motion.ease.exit",
+  "splash.dartRise",
+  "splash.dartFlyMs",
+  "splash.dart1DelayMs",
+  "splash.dart2DelayMs",
+  "splash.dart3DelayMs",
+  "splash.dart4DelayMs",
+  "splash.easeFly",
+  "formation.cell",
+  "formation.gap",
+  "formation.strokeOpen",
+  "formation.strokeYou",
+  "signer.cell",
+  "signer.gap",
+  "signer.height",
+  "signer.heightLarge",
 ] as const;
 
 export type PendingRole = keyof typeof PENDING_ROLES;
@@ -114,7 +183,7 @@ export function cssVar(role: string): string {
   return `--${[group ?? "", ...rest].map(kebab).join("-")}`;
 }
 
-/** `var(--role)`, with the entry's value as the fallback while the role is pending. */
+/** `var(--role)`. */
 export function v(role: Role): string {
   const fallback = (PENDING_ROLES as Record<string, string>)[role];
   return fallback === undefined ? `var(${cssVar(role)})` : `var(${cssVar(role)}, ${fallback})`;
@@ -123,36 +192,48 @@ export function v(role: Role): string {
 /** A type role: family, size, weight, width, line height, tracking and case. */
 export type TypeRole =
   | "display"
+  | "metric"
   | "title"
+  | "pageTitle"
+  | "detailTitle"
   | "figure"
+  | "value"
   | "heading"
   | "placard"
   | "body"
+  | "bodySmall"
   | "label"
   | "caption"
+  | "button"
+  | "buttonSmall"
+  | "tabLabel"
+  | "tableHead"
+  | "badge"
+  | "callsign"
   | "mono"
+  | "identifier"
+  | "monoData"
   | "monoSmall"
-  | "tag";
+  | "tag"
+  | "squadName"
+  | "memberLine"
+  | "memberName"
+  | "memberCount";
 
-/** Type roles not in tokens.json yet, with the entry's values. */
-export const PENDING_TYPE: Partial<Record<TypeRole, { family: "sans" | "mono"; size: string; weight: string; width: string; lineHeight: string; tracking: string; case: string }>> = {
-  title: { family: "sans", size: "28px", weight: "760", width: "122%", lineHeight: "1.05", tracking: "-0.012em", case: "none" },
-  mono: { family: "mono", size: "12.5px", weight: "380", width: "87.5%", lineHeight: "1.3", tracking: "-0.01em", case: "none" },
-};
+/** Type roles not in tokens.json. Empty since tokens version 4. */
+export const PENDING_TYPE: Partial<Record<TypeRole, { family: "sans" | "mono"; size: string; weight: string; width: string; lineHeight: string; tracking: string; case: string }>> = {};
 
 /** CSS declarations for a type role. */
 export function typeCss(role: TypeRole): string {
   const name = `--type-${kebab(role)}`;
-  const p = PENDING_TYPE[role];
-  const f = (prop: string, fallback?: string) => (fallback === undefined ? `var(${name}-${prop})` : `var(${name}-${prop}, ${fallback})`);
-  const family = p ? `var(--font-${p.family})` : undefined;
+  const f = (prop: string) => `var(${name}-${prop})`;
   return [
-    `font-family:${f("family", family)}`,
-    `font-size:${f("size", p?.size)}`,
-    `font-weight:${f("weight", p?.weight)}`,
-    `font-stretch:${f("width", p?.width)}`,
-    `line-height:${f("line-height", p?.lineHeight)}`,
-    `letter-spacing:${f("tracking", p?.tracking)}`,
-    `text-transform:${f("case", p?.case)}`,
+    `font-family:${f("family")}`,
+    `font-size:${f("size")}`,
+    `font-weight:${f("weight")}`,
+    `font-stretch:${f("width")}`,
+    `line-height:${f("line-height")}`,
+    `letter-spacing:${f("tracking")}`,
+    `text-transform:${f("case")}`,
   ].join(";");
 }

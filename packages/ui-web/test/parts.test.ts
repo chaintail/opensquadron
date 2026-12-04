@@ -88,19 +88,22 @@ test("steps: a mark per state, the current step marked for assistive technology"
   assert.match(out, /role="list" aria-label="Settlement"/);
   assert.equal((out.match(/role="listitem"/g) ?? []).length, 3);
   assert.match(out, /os-step--now" role="listitem" data-state="now" aria-current="step"/);
-  assert.match(out, /os-step__detail os-t-mono-small">Collateral back in Vault 0/);
+  assert.match(out, /os-step__detail">Collateral back in Vault 0/);
+  assert.match(out, /os-step--now"[^>]*><span class="os-step__mark" aria-hidden="true"><svg class="os-loader"/, "the running step flies Topaz's darts");
 });
 
-test("sending dots: every set lands on the same shared clock", () => {
-  assert.equal(DOTS_CYCLE_MS, 1000);
-  assert.equal(dotsEpoch(12_345), -345);
-  assert.equal(dotsEpoch(1_000), 0);
-  // A set created at c runs its animation T - c - epoch(c) ms at wall time T: the same phase for every c.
-  const phase = (T: number, c: number) => (((T - c - dotsEpoch(c)) % 1000) + 1000) % 1000;
+test("sending: Topaz's loader, every one on the same shared clock", () => {
+  assert.equal(DOTS_CYCLE_MS, 1240, "two dart flights (splash.dartFlyMs 620)");
+  assert.equal(dotsEpoch(12_345), -(12_345 % 1240));
+  assert.equal(dotsEpoch(1_240), 0);
+  // A loader created at c runs its animation T - c - epoch(c) ms at wall time T: the same phase for every c.
+  const phase = (T: number, c: number) => (((T - c - dotsEpoch(c)) % 1240) + 1240) % 1240;
   const T = 51_777;
-  for (const c of [50_000, 50_130, 51_001, 51_776]) assert.equal(phase(T, c), T % 1000);
-  assert.equal((html(h(SendingDots)).match(/<i /g) ?? []).length, 3);
-  assert.match(kitCss, /@media \(prefers-reduced-motion:no-preference\)\{\s*\.os-dots i\{animation/, "still under reduced motion");
+  for (const c of [50_000, 50_130, 51_001, 51_776]) assert.equal(phase(T, c), T % 1240);
+  const out = html(h(SendingDots));
+  assert.match(out, /class="os-loader os-dots"/);
+  assert.equal((out.match(/<path /g) ?? []).length, 4, "the four darts of the mark");
+  assert.match(kitCss, /@media \(prefers-reduced-motion:reduce\)\{[^@]*\.os-loader path\{animation:none;opacity:1\}/, "still under reduced motion");
 });
 
 test("holds: pass and outline stop faces, existing faces unchanged", () => {
@@ -180,7 +183,7 @@ test("strips, chips and table rows: selected state and test id slots", () => {
   assert.match(strip, /class="os-strip os-strip--you is-selected" href="\/s\/x\/proposals\/3" aria-current="true" data-testid="s09-row-3"/);
   assert.match(strip, /data-testid="s09-row-3-title"/);
   assert.match(strip, /data-testid="s09-row-3-amount"/);
-  assert.match(strip, /class="os-chk os-chk--stop" data-testid="s09-row-3-warning"/);
+  assert.match(strip, /class="os-chk os-chk--stop os-tag os-tag--stop" data-testid="s09-row-3-warning"/);
   const plain = html(h(FlightStrip, { state: "waiting", index: "#1", kind: "Send", title: "Send 1 SOL" }));
   assert.doesNotMatch(plain, /aria-current|is-selected|data-testid/, "nothing new without the props");
   type R = { a: string };
@@ -195,12 +198,12 @@ test("glyphs: the screens' glyphs are in the set, decorative by default", () => 
   }
 });
 
-test("layout roles: dialog width and detail column are two names read with fallbacks", () => {
-  assert.equal(v("layout.dialogWidth"), "var(--layout-dialog-width, 520px)");
-  assert.equal(v("layout.detailMax"), "var(--layout-detail-max, 780px)");
-  assert.ok("layout.dialogWidth" in PENDING_ROLES && "layout.detailMax" in PENDING_ROLES);
-  assert.match(kitCss, /\.os-sheet\[open\]\{inset:0;margin:auto;width:var\(--layout-dialog-width, 520px\)/);
-  assert.match(kitCss, /\.os-detail\{[^}]*max-width:var\(--layout-detail-max, 780px\)/);
+test("layout roles: the dialog is at most layout.readingMax wide, the detail column layout.detailMax", () => {
+  assert.equal(v("layout.readingMax"), "var(--layout-reading-max)");
+  assert.equal(v("layout.detailMax"), "var(--layout-detail-max)");
+  assert.equal(Object.keys(PENDING_ROLES).length, 0, "tokens version 4 holds every role");
+  assert.match(kitCss, /\.os-sheet\[open\]\{inset:0;margin:auto;width:min\(var\(--layout-reading-max\),calc\(100vw - 48px\)\)/);
+  assert.match(kitCss, /\.os-detail\{[^}]*max-width:var\(--layout-detail-max\)/);
   assert.match(html(h(DetailColumn, { testId: "s10" }, "x")), /class="os-detail" data-testid="s10"/);
 });
 

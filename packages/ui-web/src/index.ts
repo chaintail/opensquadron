@@ -3,7 +3,7 @@
  *
  * Other packages import this package by name, never by deep path.
  */
-export { kitCss } from "./styles.ts";
+export { DESKTOP, kitCss, NARROW, TABLET } from "./styles.ts";
 export { PENDING_ROLES, PRESENT_ROLES, cssVar, v as roleVar } from "./roles.ts";
 export type { Role, PendingRole, PresentRole, TypeRole } from "./roles.ts";
 
@@ -37,11 +37,13 @@ export { Button, IconButton } from "./components/button.ts";
 export type { ButtonProps, ButtonTone, IconButtonProps } from "./components/button.ts";
 export { AckGate, HoldFace, HoldToConfirm, NothingToSign } from "./components/hold.ts";
 export type { AckGateProps, HoldFaceProps, HoldPhase, HoldTone, HoldToConfirmProps, NothingReason } from "./components/hold.ts";
-export { CheckChip, Chip, CountdownChip, KeeperTags, SettlementChip, SOURCE_NAMES, SourceChip, Tag, TAGS, ToneTag } from "./components/tags.ts";
-export type { CheckTone, TagId, TagTone } from "./components/tags.ts";
-export { FlightStrip, Formation } from "./components/strip.ts";
+export { CheckChip, Checks, Chip, CountdownChip, KeeperTags, Segmented, SettlementChip, SOURCE_NAMES, SourceChip, Tabs, Tag, TAGS, ToneTag } from "./components/tags.ts";
+export type { CheckItem, CheckState, CheckTone, SegmentOption, TagId, TagTone, TagVariant } from "./components/tags.ts";
+export { FlightStrip, Formation, Quorum } from "./components/strip.ts";
 export type { FlightStripProps, FormationProps, StripSlotTestIds, StripState } from "./components/strip.ts";
-export { KeyText, LiveValue, Money, MoneyDisplay } from "./components/money.ts";
+export { Change, KeyText, LiveValue, Money, MoneyDisplay } from "./components/money.ts";
+export { Arrows, arrowPositions, Chevrons, Loader, LOADER_CYCLE_MS, loaderEpoch, Mark, MemberVic, vicPlaces, WordMark } from "./components/brand.ts";
+export type { ArrowState, VicMember } from "./components/brand.ts";
 export { Sheet, SheetSurface } from "./components/sheet.ts";
 export type { SheetProps, SheetSurfaceProps } from "./components/sheet.ts";
 export { Explain, ExplainCard } from "./components/explain.ts";
@@ -49,8 +51,8 @@ export type { ExplainProps } from "./components/explain.ts";
 export { AllocationBar, Gauge, MeterRows, PATTERNS, SectionHead, Sparkline, Table } from "./components/data.ts";
 export type { Column, MeterRow, Pattern, Segment, SparklineProps, TableProps } from "./components/data.ts";
 
-export { DOTS_CYCLE_MS, dotsEpoch, KeyLine, KvRows, ResultHead, SendingDots, SignatureRow, StatusBlock, Step, Steps } from "./components/rows.ts";
-export type { KvRow, SignatureRowProps, StatusTone, StepState } from "./components/rows.ts";
+export { Banner, DOTS_CYCLE_MS, dotsEpoch, EmptyState, KeyLine, KvRows, ResultHead, Seal, SendingDots, SetRow, SignatureRow, StatusBlock, Step, Steps } from "./components/rows.ts";
+export type { BannerTone, KvRow, SignatureRowProps, StatusTone, StepState } from "./components/rows.ts";
 export { Range, snapToDetent, Tape, tapePercent } from "./components/tape.ts";
 export type { RangeProps, TapeProps } from "./components/tape.ts";
 export { Dock, DockRow, Toast, TOAST_MS, useToast } from "./components/dock.ts";

@@ -97,11 +97,13 @@ test("flight strip: edge by state, at most three checks, units kept", () => {
   assert.doesNotMatch(text(out), /[·•]/);
 });
 
-test("formation draws one dart per voter and the gate", () => {
+test("formation draws one pip per voter, accent once signed, no gate line", () => {
   const out = html(h(Formation, { voters: 3, threshold: 2, approved: 2, rejected: 0 }));
-  assert.equal((out.match(/os-dart--/g) ?? []).length, 3);
+  assert.equal((out.match(/class="os-pip /g) ?? []).length, 3);
+  assert.equal((out.match(/os-pip--approved/g) ?? []).length, 2);
   assert.match(out, /os-form is-met/);
-  assert.equal((out.match(/os-form__gate/g) ?? []).length, 1);
+  assert.doesNotMatch(out, /os-form__gate/);
+  assert.match(text(out), /2 of 2/);
 });
 
 test("money, keys, sparkline, bars, table, sheet, explain", () => {

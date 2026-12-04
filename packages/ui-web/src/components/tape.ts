@@ -62,7 +62,7 @@ export function Tape({ value, onChange, onRelease, label, valueText, min = 0, ma
   const tape = h(
     "div",
     { className: settling ? "os-tape is-settling" : "os-tape", "data-testid": testId, "data-value": value, onTransitionEnd: () => setSettling(false) },
-    h("span", { className: "os-tape__track", "aria-hidden": true }, h("span", { className: "os-tape__fill os-p-hatch", style: { width: at } })),
+    h("span", { className: "os-tape__track", "aria-hidden": true }, h("span", { className: "os-tape__fill", style: { width: at } })),
     h("span", { className: "os-tape__ticks", "aria-hidden": true }),
     h("span", { className: "os-tape__mk", style: { left: at }, "aria-hidden": true }),
     h("input", {
