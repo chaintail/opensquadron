@@ -1,0 +1,26 @@
+import { createHash } from "node:crypto";
+import { AddressSchema, PushPayloadSchema, PushTypeSchema, U64Schema } from "@opensquadron/contracts";
+import type { Address, Notification, PushType, Severity } from "@opensquadron/contracts";
+import { describePush } from "@opensquadron/decode";
+
+export function notificationMessage(input: {
+  type: PushType; multisig: Address; index?: string; market?: string;
+  /** Stable source-event identity; required for repeatable health, policy and audit events. */
+  eventId: string; webOrigin: string; severity?: Severity;
+}) {
+  AddressSchema.parse(input.multisig); PushTypeSchema.parse(input.type);
+  if (input.index !== undefined) U64Schema.parse(input.index);
+  if (!input.eventId || input.eventId.length > 512) throw new Error("A bounded source event identity is required");
+  const origin = new URL(input.webOrigin);
+  if (origin.protocol !== "https:" || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
+    throw new Error("Notification links require an HTTPS origin");
+  }
+  const wording = describePush(input.type, { index: input.index, market: input.market });
+  const payload = PushPayloadSchema.parse({ type: input.type, multisig: input.multisig,
+    ...(input.index === undefined ? {} : { index: input.index }), title: wording.title, body: wording.lines.join("\n") });
+  const dedupeKey = createHash("sha256").update(JSON.stringify([input.multisig, input.index ?? null, input.type, input.eventId])).digest("hex");
+  const notification: Notification = { type: input.type, title: payload.title, body: payload.body,
+    severity: input.severity ?? "info", dedupeKey,
+    link: `${origin.origin}/s/${input.multisig}${input.index === undefined ? "" : `/p/${input.index}`}` };
+  return { payload, notification };
+}

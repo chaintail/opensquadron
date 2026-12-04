@@ -1,0 +1,37 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "main",
+    "--task",
+    "SRV-05"
+  ],
+  "exitCode": 1,
+  "counts": {},
+  "baseCommit": "638f6fabe3a3f719d293d890bf182eee979efb10",
+  "nodeVersion": "v24.13.1",
+  "durationSeconds": 0.725,
+  "log": "/tmp/SRV-05-guards-mb0vy3gf.log",
+  "logSha256": "aed145e2b9cd939d0635870d8236b7fa17de0352822ac41210d75b59d6569e6f",
+  "inputs": {
+    "apps/server/src/watcher/NEXT-SESSION.md": "791213e3c66b0d2b216d655c04ea5423252c28bc62d40311d495e967ead8bec4",
+    "apps/server/src/watcher/README.md": "a98e465a8dd7bb8dc7235f5abb7b8631c0b7dca9fd143ce88ef63727095977ed",
+    "apps/server/src/watcher/check-guards.py": "972d659579d24e0b65bec8e9a65412512458c624cb160fc09a0f640dec65789b",
+    "apps/server/src/watcher/index.ts": "28163f8580427be23b268d6ba0200363b0ebbdb77f7bf2263040b722cd58da08",
+    "apps/server/src/watcher/runtime.ts": "11b0fe05b79436c9dee85c15b6082b71754776300d7bdfeffcf9e8e1f3920fc4",
+    "apps/server/src/watcher/source.ts": "bc532743c4dcb17745116ce5e7a05171911cff70e2aceac9ead34e90de074218",
+    "apps/server/src/watcher/test-rpc.ts": "69cadbddf9fdc804cd6e8b92c4c729cec8d819c8e8b413e16fe8de6042812bce",
+    "apps/server/src/watcher/verify.py": "73c96f2bbfd99004e65492e6d038263ddd072d25aa26b7b997161f617bf52e57",
+    "apps/server/src/watcher/watcher.test.ts": "3ca17e50bb4e204778016d99cf92ed7d90f4273aa6457f9f9ba9345b8a34ce54",
+    "apps/server/src/watcher/watcher.ts": "1fa3dce53652e52f620a6aae36fe1728161b2284c7ca0872d07c431cfa5a72cf",
+    "apps/server/src/notify/README.md": "e04970d82027abdf82ce6f304150ad43fda7e5b8b30b5fd06c85a390da7e01d2",
+    "apps/server/src/notify/dispatch.ts": "8a40841c77dfdd29c1cb2bde5ce9eb283e5f2c0fc622588cf7fdefcc3eecbb34",
+    "apps/server/src/notify/index.ts": "ebfbfe38d25270de694e6d784f01cec87f14fec9d3b2e8434e13d96c995c8eae",
+    "apps/server/src/notify/message.ts": "a4b4b10bf3d21fa6b7b9b26228acfc0ae44e208a2932a9336d6bb416b96021d0",
+    "apps/server/src/notify/notify.test.ts": "eaaa485eadd4a6a07644b83d2c6a7300d7dd0a04a7bbf4da9fabe10532ce10ab",
+    "apps/server/src/notify/router.ts": "c4157c5578960d68569e6888239637ce655a3a31d1913580af07470e0dd9a727",
+    "apps/server/src/notify/sinks.ts": "43ffd791661a6df3568890051dce402c36b53d78838a1b273b465a1c83c9c128",
+    "apps/server/src/notify/store.ts": "c3fe7da8ea54c8006827f46e85055446f8ee3309cddd452b9ada63c14ffd27ed",
+    "package-lock.json": "b4a7594ec8f1ddc77a07b4c81766ebd997d635e4fe2cdfd9bb334536472d4e22"
+  }
+}
