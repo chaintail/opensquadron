@@ -92,6 +92,8 @@ export interface SparkGeometry {
   line: string;
   area: string;
   end: { x: number; y: number };
+  /** Every value's point, in order, for probing. */
+  points: { x: number; y: number }[];
   low: Exact;
   high: Exact;
 }
@@ -116,5 +118,5 @@ export function sparkGeometry(values: readonly Exact[], width: number, height: n
   const line = pts.map(([px, py], i) => `${i ? "L" : "M"}${px} ${py}`).join(" ");
   const area = `${line} L${r(width)} ${r(height)} L${pts[0]?.[0] ?? 0} ${r(height)}Z`;
   const last = pts[pts.length - 1] ?? [0, 0];
-  return { line, area, end: { x: last[0], y: last[1] }, low, high };
+  return { line, area, end: { x: last[0], y: last[1] }, points: pts.map(([px, py]) => ({ x: px, y: py })), low, high };
 }

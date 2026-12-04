@@ -86,66 +86,7 @@
     min-width: var(--layout-touch-target);
   }
 
-  /* Dialogs (Onyx .sheet): a sheet from the bottom edge on phones, a centred dialog from 720 px. */
-  .os-dialog {
-    margin: auto auto 0;
-    width: 100%;
-    max-width: none;
-    max-height: 92dvh;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: var(--color-surface-raised);
-    color: var(--color-text-primary);
-    box-shadow: var(--elevation-lift);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  @media (width >= 720px) {
-    .os-dialog {
-      margin: auto;
-      width: min(var(--layout-reading-max), 100vw - 48px);
-      max-height: min(86dvh, 820px);
-      border-radius: var(--radius-lg);
-      padding-bottom: 0;
-    }
-  }
-  .os-dialog::backdrop {
-    background: var(--color-scrim);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    /* Enter: the sheet rises from below over motion.sheetMs; from 720 px it scales from 0.98. */
-    .os-dialog[open] {
-      transition-property: opacity, translate, scale;
-      transition-duration: var(--motion-fast), var(--motion-sheet), var(--motion-dialog);
-      transition-timing-function: linear, var(--motion-ease-out), var(--motion-ease-out);
-    }
-    @starting-style {
-      .os-dialog[open] {
-        translate: 0 100%;
-      }
-    }
-    @media (width >= 720px) {
-      @starting-style {
-        .os-dialog[open] {
-          opacity: 0;
-          translate: 0 4%;
-          scale: 0.98;
-        }
-      }
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .os-dialog[open] {
-      transition-property: opacity;
-      transition-duration: var(--motion-fast);
-    }
-    @starting-style {
-      .os-dialog[open] {
-        opacity: 0;
-      }
-    }
-  }
+  /* Dialogs are the kit's Sheet (Dialog.tsx). */
 }
 
 /*
@@ -212,11 +153,16 @@
 .os-splash__mark path:nth-child(2) { animation-delay: var(--splash-dart2-delay); }
 .os-splash__mark path:nth-child(3) { animation-delay: var(--splash-dart3-delay); }
 .os-splash__mark path:nth-child(4) { animation-delay: var(--splash-dart4-delay); }
-/* The word mark sits in Topaz's line box (type.wordmarkSplash: 20 px at 1.45), drawn from the outlined asset. */
+/*
+ * The word mark sits in Topaz's line box: 20 px (type.wordmarkSplash) at Topaz's line height 1.45
+ * (docs/design/reference.html `.splash .wm`), so the stack is 84 + 22 + 29 px. The token's line
+ * height is 1 (a change request asks for 1.45); the outlined asset is drawn centred in the box.
+ */
 .os-splash__wm {
+  --os-splash-leading: 1.45;
   display: flex;
   align-items: center;
-  height: calc(var(--type-wordmark-splash-size) * var(--type-wordmark-splash-line-height));
+  height: calc(var(--type-wordmark-splash-size) * var(--os-splash-leading));
   font-size: var(--type-wordmark-splash-size);
   opacity: 0;
   animation: os-splash-fade var(--splash-wordmark-fade) var(--splash-ease-fade) var(--splash-wordmark-delay) forwards;
@@ -282,6 +228,7 @@
   align-items: center;
   gap: 8px;
   flex: none;
+  margin-left: auto;
 }
 .os-only-d {
   display: none !important;
@@ -289,7 +236,7 @@
 .os-main {
   display: block;
   box-sizing: border-box;
-  max-width: 1320px;
+  max-width: var(--layout-content-max);
   margin: 0 auto;
   padding: 4px var(--layout-gutter) calc(var(--layout-tab-bar) + 40px + env(safe-area-inset-bottom, 0px));
   outline: none;
@@ -345,7 +292,7 @@
   width: 60px;
   height: 32px;
   border-radius: 16px;
-  transition: transform 120ms var(--motion-ease-out), background-color var(--motion-fast) var(--motion-ease-out);
+  transition: transform var(--motion-press) var(--motion-ease-out), background-color var(--motion-fast) var(--motion-ease-out);
 }
 .os-tab .os-glyph {
   width: var(--layout-icon);
@@ -361,8 +308,12 @@
 .os-tab[aria-current="page"] .os-glyph {
   fill: var(--color-you-wash);
 }
+/* Press a tab: scale 0.94 and the pressed tint (profile section 8); the current tab keeps its wash. */
 .os-tab:active .os-tab__pill {
   transform: scale(var(--motion-press-scale-icon));
+}
+.os-tab:not([aria-current="page"]):active .os-tab__pill {
+  background: var(--color-pressed);
 }
 .os-tab__badge,
 .os-nav__badge {
@@ -446,6 +397,31 @@
 .os-memberline__gp {
   display: inline-flex;
   gap: 6px;
+}
+/*
+ * In the phone header the member line takes only the width left beside the identity: with larger
+ * text it wraps (the chevrons, the count and the wait each stay whole) instead of running under the
+ * key chip. The bar grows with it (min-height).
+ */
+.os-sqbtn__nm > .os-memberline {
+  display: block;
+  align-self: stretch;
+  min-width: 0;
+  white-space: normal;
+  line-height: var(--type-member-line-line-height);
+}
+.os-sqbtn__nm > .os-memberline > .os-chevs {
+  margin-right: var(--formation-line-gap);
+}
+.os-sqbtn__nm .os-memberline__gp {
+  display: inline;
+}
+.os-sqbtn__nm .os-memberline__gp > span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.os-sqbtn__nm .os-memberline__gp > span + span {
+  margin-left: 6px;
 }
 .os-sqbtn > .os-glyph {
   width: 16px;
@@ -636,7 +612,7 @@
   text-align: left;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 120ms;
+  transition: background-color var(--motion-fast);
 }
 .os-sqcard:hover {
   background: var(--color-surface-field);
@@ -695,7 +671,7 @@
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 120ms, color 120ms;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
 }
 .os-nav .os-glyph {
   width: 22px;
@@ -750,6 +726,10 @@
   height: 12px;
   border-radius: 50%;
   background: var(--color-cleared-base);
+}
+.os-hs--open {
+  background: none;
+  box-shadow: inset 0 0 0 var(--stroke-emphasis) var(--color-line-strong);
 }
 .os-hs--warn {
   border-radius: 0;

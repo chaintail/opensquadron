@@ -49,7 +49,7 @@ export type { SheetProps, SheetSurfaceProps } from "./components/sheet.ts";
 export { Explain, ExplainCard } from "./components/explain.ts";
 export type { ExplainProps } from "./components/explain.ts";
 export { AllocationBar, Gauge, MeterRows, PATTERNS, SectionHead, Sparkline, Table } from "./components/data.ts";
-export type { Column, MeterRow, Pattern, Segment, SparklineProps, TableProps } from "./components/data.ts";
+export type { Column, GaugeTick, MeterRow, Pattern, Segment, SparklineProps, TableProps } from "./components/data.ts";
 
 export { Banner, DOTS_CYCLE_MS, dotsEpoch, EmptyState, KeyLine, KvRows, ResultHead, Seal, SendingDots, SetRow, SignatureRow, StatusBlock, Step, Steps } from "./components/rows.ts";
 export type { BannerTone, KvRow, SignatureRowProps, StatusTone, StepState } from "./components/rows.ts";

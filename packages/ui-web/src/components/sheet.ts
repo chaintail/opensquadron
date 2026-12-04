@@ -179,7 +179,7 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
       },
       onAnimationEnd: (e: { target: EventTarget; animationName: string }) => {
         const d = dlg.current;
-        if (d && (e.animationName === "os-rise" || e.animationName === "os-scale-in") && !d.classList.contains("is-closing")) d.classList.add("is-settled");
+        if (d && (e.animationName === "os-sheet-rise" || e.animationName === "os-dialog-in") && !d.classList.contains("is-closing")) d.classList.add("is-settled");
       },
     },
     h(SheetSurface, { ...surface, onClose: dismissible ? onClose : undefined, onGrab }),

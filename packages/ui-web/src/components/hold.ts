@@ -3,7 +3,7 @@
  * `.guard` and `.holdhint`.
  *
  * The hold is 64 px (`layout.holdHeight`) on `surface.inset` with a `line.emphasis` ring and 10 px
- * ticks. Pressing grows an accent fill from the leading edge (darker ticks on it) over
+ * ticks. Pressing reveals an accent fill from the leading edge (darker ticks on it) over
  * `motion.holdToConfirmMs` (1150 ms; `motion.holdToConfirmLongMs` after an acknowledgement and for
  * reject); a second copy of the label, clipped to the fill, reads in `text.inverse`. Released
  * early, the fill drains from where it is at the fill time divided by 3.2 (`motion.holdReleaseMs`
@@ -61,7 +61,7 @@ export function HoldFace({ verb, object, phase = "idle", progress, danger, tone,
   return h(
     "button",
     { type: "button", className: holdClass(phase, danger, tone), disabled, "aria-label": l.accessible, "data-testid": testId, "data-phase": phase, style: { ["--os-p" as string]: p } },
-    h("span", { className: "os-hold__fill", style: progress === undefined ? undefined : { transform: `scaleX(${progress})` } }),
+    h("span", { className: "os-hold__fill" }),
     ...labels(text, phase),
   );
 }
@@ -84,6 +84,19 @@ export interface HoldToConfirmProps {
   testId?: string;
 }
 
+/** Onyx's haptics (`bindHold`): a tap at the press, a double pulse at completion. */
+const PRESS_BUZZ = 8;
+const DONE_BUZZ = [10, 40, 24];
+
+function buzz(pattern: number | number[]): void {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    /* no haptics on this device */
+  }
+}
+
 const NORMAL_MS = 1150;
 const LONG_MS = 2300;
 const RELEASE_MS = 359;
@@ -99,13 +112,9 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
   const isLong = long ?? verb === "reject";
   const l = holdLabels(verb, object, anyway);
 
-  /** Draws the fill and the clipped label at `k`, in the same frame. */
+  /** Draws the fill and the clipped label at `k`, in the same frame (both clip to `--os-p`). */
   const draw = (k: number) => {
-    const b = btn.current;
-    if (!b) return;
-    b.style.setProperty("--os-p", String(k));
-    const f = b.querySelector<HTMLElement>(".os-hold__fill");
-    if (f) f.style.transform = `scaleX(${k})`;
+    btn.current?.style.setProperty("--os-p", String(k));
   };
 
   const cancel = useCallback(() => {
@@ -136,6 +145,7 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
     const duration = parseDuration(css, isLong ? LONG_MS : NORMAL_MS);
     holding.current = true;
     setPhase("holding");
+    buzz(PRESS_BUZZ);
     const t0 = performance.now() - progress.current * duration;
     const step = (now: number) => {
       if (!holding.current) return;
@@ -145,13 +155,7 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
       if (k >= 1) {
         holding.current = false;
         setPhase("done");
-        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-          try {
-            navigator.vibrate(18);
-          } catch {
-            /* no haptics on this device */
-          }
-        }
+        buzz(DONE_BUZZ);
         confirm.current();
         return;
       }

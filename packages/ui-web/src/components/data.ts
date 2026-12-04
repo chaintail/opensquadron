@@ -79,6 +79,13 @@ export interface SparklineProps {
   axis?: [string, string];
   /** Width before the first measure. */
   initialWidth?: number;
+  /**
+   * Probing (Onyx `.navchart` scrub): a pointer or a finger on the line, or the arrow keys once it
+   * has focus, draws a dashed crosshair and a value tip on `surface.field`. On by default.
+   */
+  probe?: boolean;
+  /** The tip's words for point `i`; the exact value by default. */
+  tip?: (i: number) => ReactNode;
   testId?: string;
 }
 
@@ -86,10 +93,11 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 let hatchSeq = 0;
 
 /** Drawn to its measured width so the hatch and the end dot keep their shape. */
-export function Sparkline({ values, label, height = 48, area, grid, tone = "ink", axis, initialWidth = 320, testId }: SparklineProps): ReactElement {
+export function Sparkline({ values, label, height = 48, area, grid, tone = "ink", axis, initialWidth = 320, probe = true, tip, testId }: SparklineProps): ReactElement {
   const box = useRef<HTMLDivElement | null>(null);
   const [w, setW] = useState(initialWidth);
   const [hatch] = useState(() => `os-hatch-${++hatchSeq}`);
+  const [at, setAt] = useState<number | null>(null);
   useIsoLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -104,6 +112,36 @@ export function Sparkline({ values, label, height = 48, area, grid, tone = "ink"
     return () => ro.disconnect();
   }, []);
   const g = sparkGeometry(values, w, height, 5);
+  const n = values.length;
+  const live = probe && g !== null && n > 0;
+  const nearest = (clientX: number, target: Element): number => {
+    const r = target.getBoundingClientRect();
+    const k = r.width > 0 ? (clientX - r.left) / r.width : 1;
+    return Math.max(0, Math.min(n - 1, Math.round(k * (n - 1))));
+  };
+  const point = at === null ? null : (g?.points[at] ?? null);
+  const words = at === null ? null : tip ? tip(at) : values[at];
+  const handlers = live
+    ? {
+        tabIndex: 0,
+        onPointerDown: (e: { clientX: number; currentTarget: Element }) => setAt(nearest(e.clientX, e.currentTarget)),
+        onPointerMove: (e: { clientX: number; currentTarget: Element }) => setAt(nearest(e.clientX, e.currentTarget)),
+        onPointerLeave: () => setAt(null),
+        onPointerCancel: () => setAt(null),
+        onPointerUp: (e: { pointerType: string }) => {
+          if (e.pointerType !== "mouse") setAt(null);
+        },
+        onBlur: () => setAt(null),
+        onKeyDown: (e: { key: string; preventDefault(): void }) => {
+          const cur = at ?? n - 1;
+          const next = e.key === "ArrowLeft" ? cur - 1 : e.key === "ArrowRight" ? cur + 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+          if (e.key === "Escape") return setAt(null);
+          if (next === null) return;
+          e.preventDefault();
+          setAt(Math.max(0, Math.min(n - 1, next)));
+        },
+      }
+    : {};
   return h(
     "div",
     { className: tone === "ink" ? "os-spark" : `os-spark os-spark--${tone}`, "data-testid": testId },
@@ -112,14 +150,17 @@ export function Sparkline({ values, label, height = 48, area, grid, tone = "ink"
       { ref: box },
       h(
         "svg",
-        { viewBox: `0 0 ${w} ${height}`, height, role: "img", "aria-label": label, "data-hatch": hatch },
+        { viewBox: `0 0 ${w} ${height}`, height, role: "img", "aria-label": label, "data-hatch": hatch, className: live ? "is-probe" : undefined, ...handlers },
         grid ? [0.25, 0.5, 0.75].map((f) => h("line", { key: f, className: "os-spark__grid", x1: 0, x2: w, y1: height * f, y2: height * f })) : null,
         g && area ? h("path", { className: "os-spark__area", d: g.area }) : null,
         g ? h("path", { className: "os-spark__ln", d: g.line }) : null,
-        g ? h("circle", { className: "os-spark__end", cx: g.end.x, cy: g.end.y, r: 3 }) : null,
+        g && !point ? h("circle", { className: "os-spark__end", cx: g.end.x, cy: g.end.y, r: 3 }) : null,
+        point ? h("g", { className: "os-spark__cx" }, h("line", { x1: point.x, x2: point.x, y1: 0, y2: height }), h("circle", { cx: point.x, cy: point.y, r: 4 })) : null,
         g ? null : h("line", { className: "os-spark__grid", x1: 0, x2: w, y1: height / 2, y2: height / 2 }),
       ),
     ),
+    point ? h("div", { className: "os-spark__tip", "aria-hidden": true, style: { left: `${Math.max(60, Math.min(w - 60, point.x))}px`, top: `${point.y - 14}px` } }, words) : null,
+    live ? h("span", { className: "os-sr", "aria-live": "polite" }, words ?? "") : null,
     axis ? h("div", { className: "os-spark__axis", "aria-hidden": true }, h("span", null, axis[0]), h("span", null, axis[1])) : null,
   );
 }
@@ -203,11 +244,19 @@ export function MeterRows({ rows, testId }: { rows: MeterRow[]; testId?: string 
   );
 }
 
+export interface GaugeTick {
+  /** Where, in percent of the track. */
+  at: Exact;
+  /** "30%"; a tick with a label is a major tick. */
+  label?: string;
+}
+
 /**
  * A thin gauge: health, margin used, or a before and after pair. With `before`, the change between
- * the two is hatched (in the pass colour when it grew).
+ * the two is hatched (in the pass colour when it grew). With `scale`, it is graduated as Onyx's
+ * `.gauge .scale`: minor ticks in `line.strong`, labelled major ticks in `line.marker`.
  */
-export function Gauge({ value, before, tone = "ink", text, label, testId }: { value: Exact; before?: Exact; tone?: "ink" | "pass" | "review" | "stop"; text?: string; label: string; testId?: string }): ReactElement {
+export function Gauge({ value, before, tone = "ink", text, label, scale, testId }: { value: Exact; before?: Exact; tone?: "ink" | "pass" | "review" | "stop"; text?: string; label: string; scale?: GaugeTick[]; testId?: string }): ReactElement {
   const now = clampPercent(value);
   const parts: ReactElement[] = [];
   if (before === undefined) {
@@ -223,7 +272,22 @@ export function Gauge({ value, before, tone = "ink", text, label, testId }: { va
   return h(
     "span",
     { className: tone === "ink" ? "os-gauge" : `os-gauge os-gauge--${tone}`, "data-testid": testId, role: "img", "aria-label": label },
-    h("span", { className: "os-gauge__track" }, ...parts),
+    scale && scale.length > 0
+      ? h(
+          "span",
+          { className: "os-gauge__col" },
+          h("span", { className: "os-gauge__track" }, ...parts),
+          h(
+            "span",
+            { className: "os-gauge__scale", "aria-hidden": true },
+            ...scale.flatMap((t) => {
+              const left = `${clampPercent(t.at)}%`;
+              const tick = h("i", { key: `i${t.at}`, className: t.label ? "is-major" : undefined, style: { left } });
+              return t.label ? [tick, h("span", { key: `s${t.at}`, style: { left } }, t.label)] : [tick];
+            }),
+          ),
+        )
+      : h("span", { className: "os-gauge__track" }, ...parts),
     text ? h("span", { className: "os-gauge__val", "aria-hidden": true }, text) : null,
   );
 }

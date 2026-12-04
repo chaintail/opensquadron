@@ -103,7 +103,7 @@ export const partsCss = String.raw`
 /* ---------- hold tones: pass (execute) and outline stop (cancel) ---------- */
 .os-hold--pass .os-hold__fill{background:${posF}}
 .os-hold--outline-stop:not(.is-done){box-shadow:inset 0 0 0 ${hair} ${neg}}
-.os-hold--outline-stop:not(.is-done) .os-hold__label{color:${neg}}
+.os-hold--outline-stop:not(.is-done) .os-hold__label:not(.os-hold__label--on){color:${neg}}
 .os-hold--outline-stop .os-hold__fill{background:${negF}}
 .os-hold--outline-stop .os-hold__label--on{color:${v("color.text.inverse")}}
 
@@ -185,9 +185,9 @@ export const partsCss = String.raw`
 .os-sk--block{height:${v("layout.controlHeight")}}
 .os-sk--strip{height:calc(${v("layout.controlHeight")} * 2)}
 .os-skeleton{pointer-events:none}
-.os-skeleton :is(.os-strip__idx,.os-strip__title,.os-strip__amt,.os-strip__age,.os-t-placard,.os-tag,.os-src,.os-chk,.os-form__cnt,.os-key__text,.os-money,.os-display,.os-kv dd,.os-gauge__val,.os-vc__facts b,.os-vc__name b,.os-meter__val){
+.os-skeleton :is(.os-strip__me>*,.os-strip__title,.os-strip__amt,.os-t-placard,.os-tag,.os-src,.os-chk,.os-form__cnt,.os-key__text,.os-money,.os-display,.os-kv dd,.os-gauge__val,.os-vc__facts b,.os-vc__name b,.os-meter__val){
   color:transparent !important;background:${s3};border-radius:${v("radius.tag")};box-shadow:none;border-color:transparent;outline:0}
-.os-skeleton :is(.os-strip__idx,.os-strip__title,.os-strip__amt,.os-strip__age,.os-t-placard,.os-tag,.os-src,.os-chk,.os-form__cnt,.os-key__text,.os-money,.os-display,.os-kv dd,.os-gauge__val,.os-vc__facts b,.os-vc__name b,.os-meter__val) *{color:transparent !important;visibility:hidden}
+.os-skeleton :is(.os-strip__me>*,.os-strip__title,.os-strip__amt,.os-t-placard,.os-tag,.os-src,.os-chk,.os-form__cnt,.os-key__text,.os-money,.os-display,.os-kv dd,.os-gauge__val,.os-vc__facts b,.os-vc__name b,.os-meter__val) *{color:transparent !important;visibility:hidden}
 .os-skeleton :is(.os-glyph,.os-copy,.os-pips,.os-gauge__now){visibility:hidden}
 .os-skeleton .os-btn{color:transparent;background:${s3};box-shadow:none;opacity:1}
 
@@ -228,11 +228,10 @@ a.os-setrow:active,button.os-setrow:active{background:${pressed}}
 /* ---------- detail column ---------- */
 .os-detail{box-sizing:border-box;width:100%;max-width:${v("layout.detailMax")};margin-inline:auto}
 
+/* Reduced motion: the instant rule in styles.ts covers these; the seal and toast keep no movement. */
 @media (prefers-reduced-motion:reduce){
-  .os-res{animation-duration:${fast}}
   .os-seal--in .os-seal__disc{animation-name:os-fade-in}
   .os-toast{animation:os-fade-in ${fast} linear both}
-  .os-link:active,a.os-setrow:active,button.os-setrow:active{transform:none}
   .os-tape.is-settling .os-tape__mk,.os-tape.is-settling .os-tape__fill{transition:none}
 }
 `;

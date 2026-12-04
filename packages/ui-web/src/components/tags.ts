@@ -4,11 +4,13 @@
  * side by side, "Request simulated" then "Fill by keeper": no separator dots. Colour is never the
  * only signal: every tag carries its word, status tags a glyph, the agent a hatch.
  */
-import { createElement as h, useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { Reading, Settlement, Source, UnixMs } from "@opensquadron/contracts";
 import { age, countdown } from "../format/time.ts";
 import { NBSP } from "../format/number.ts";
 import { Glyph, type GlyphName } from "./glyph.ts";
+
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /**
  * pass cleared wash, review caution wash, stop stop wash, machine the agent's hatch, you the accent
@@ -187,20 +189,77 @@ export interface SegmentOption<V extends string> {
   label: ReactNode;
   count?: number;
   testId?: string;
+  /** Tabs only: the id of the panel this tab shows (`aria-controls`). */
+  controls?: string;
+}
+
+/** Arrow keys, Home and End move the choice among the options, as a radio group and a tab list do. */
+function moveKey<V extends string>(key: string, options: SegmentOption<V>[], value: V): V | null {
+  const i = options.findIndex((o) => o.value === value);
+  const n = options.length;
+  if (n === 0) return null;
+  const at = (k: number) => options[((k % n) + n) % n]?.value ?? null;
+  if (key === "ArrowRight" || key === "ArrowDown") return at(i + 1);
+  if (key === "ArrowLeft" || key === "ArrowUp") return at(i - 1);
+  if (key === "Home") return at(0);
+  if (key === "End") return at(n - 1);
+  return null;
+}
+
+/** Roving focus: only the chosen option (or the first, when none is chosen) is a tab stop. */
+function useRoving<V extends string>(options: SegmentOption<V>[], value: V, onChange: (v: V) => void) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const stop = options.some((o) => o.value === value) ? value : options[0]?.value;
+  const onKeyDown = (e: { key: string; preventDefault(): void }) => {
+    const next = moveKey(e.key, options, value);
+    if (next === null) return;
+    e.preventDefault();
+    if (next !== value) onChange(next);
+    const i = options.findIndex((o) => o.value === next);
+    box.current?.querySelectorAll<HTMLButtonElement>(":scope > button")[i]?.focus();
+  };
+  return { box, stop, onKeyDown };
 }
 
 /**
  * Onyx's segmented control: a 14 px radius track on `surface.inset`, the chosen segment a 10 px
- * thumb on `surface.field` with a `line.emphasis` ring. `compact` is 40 px with a 48 px hit area.
+ * thumb on `surface.field` with a `line.emphasis` ring that slides to the choice over
+ * `motion.normalMs` (profile section 8). `compact` is 40 px with a 48 px hit area. A radio group:
+ * arrows, Home and End move the choice; one tab stop.
  */
 export function Segmented<V extends string>({ options, value, onChange, label, compact, testId }: { options: SegmentOption<V>[]; value: V; onChange: (v: V) => void; label: string; compact?: boolean; testId?: string }): ReactElement {
+  const { box, stop, onKeyDown } = useRoving(options, value, onChange);
+  // The thumb is measured from the chosen button, so labels of any width keep it in place. Until
+  // it is measured (and with no script) the chosen button draws its own thumb.
+  useIsoLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const place = () => {
+      const on = el.querySelector<HTMLElement>(':scope > button[aria-checked="true"]');
+      if (!on) {
+        el.classList.remove("has-thumb");
+        return;
+      }
+      el.style.setProperty("--os-thumb-x", `${on.offsetLeft}px`);
+      el.style.setProperty("--os-thumb-w", `${on.offsetWidth}px`);
+      if (el.classList.contains("has-thumb")) return;
+      // First placement lands without sliding; later choices slide.
+      el.classList.add("has-thumb");
+      requestAnimationFrame(() => el.classList.add("is-live"));
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, options.length]);
   return h(
     "div",
-    { className: compact ? "os-seg os-seg--compact" : "os-seg", role: "radiogroup", "aria-label": label, "data-testid": testId },
+    { ref: box, className: compact ? "os-seg os-seg--compact" : "os-seg", role: "radiogroup", "aria-label": label, "data-testid": testId, onKeyDown },
     ...options.map((o) =>
       h(
         "button",
-        { key: o.value, type: "button", role: "radio", "aria-checked": o.value === value, "data-testid": o.testId, onClick: () => onChange(o.value) },
+        { key: o.value, type: "button", role: "radio", "aria-checked": o.value === value, tabIndex: o.value === stop ? 0 : -1, "data-testid": o.testId, onClick: () => onChange(o.value) },
         o.label,
         o.count === undefined ? null : h("span", { className: "os-n" }, String(o.count)),
       ),
@@ -208,15 +267,19 @@ export function Segmented<V extends string>({ options, value, onChange, label, c
   );
 }
 
-/** Underline tabs for list tabs (Onyx `.tabs`): a 3 px accent bar under the current tab. */
+/**
+ * Underline tabs for list tabs (Onyx `.tabs`): a 3 px accent bar under the current tab. A tab list:
+ * arrows, Home and End move the choice; one tab stop; `controls` links a tab to its panel.
+ */
 export function Tabs<V extends string>({ options, value, onChange, label, testId }: { options: SegmentOption<V>[]; value: V; onChange: (v: V) => void; label: string; testId?: string }): ReactElement {
+  const { box, stop, onKeyDown } = useRoving(options, value, onChange);
   return h(
     "div",
-    { className: "os-tabs", role: "tablist", "aria-label": label, "data-testid": testId },
+    { ref: box, className: "os-tabs", role: "tablist", "aria-label": label, "data-testid": testId, onKeyDown },
     ...options.map((o) =>
       h(
         "button",
-        { key: o.value, type: "button", role: "tab", "aria-selected": o.value === value, "data-testid": o.testId, onClick: () => onChange(o.value) },
+        { key: o.value, type: "button", role: "tab", "aria-selected": o.value === value, "aria-controls": o.controls, tabIndex: o.value === stop ? 0 : -1, "data-testid": o.testId, onClick: () => onChange(o.value) },
         o.label,
         o.count === undefined ? null : h("span", { className: "os-n" }, String(o.count)),
       ),

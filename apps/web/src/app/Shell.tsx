@@ -96,6 +96,8 @@ interface Squad {
   needsYou: number;
   /** The voting members, for the formation at the top of the Squadron screen. */
   vic: VicMember[];
+  /** The last read of the multisig account from both endpoints: done, failed, or not yet. */
+  read: "ok" | "failed" | "waiting";
 }
 
 function useSquad(): Squad | null {
@@ -118,6 +120,7 @@ function useSquad(): Squad | null {
     slot: s?.slot ?? null,
     needsYou,
     vic: s ? s.members.filter((m) => m.vote).map((m) => ({ key: m.key, label: m.key === me ? "You" : (m.label ?? shortAddress(m.key)), you: m.key === me })) : [],
+    read: snap.isError ? "failed" : s ? "ok" : "waiting",
   };
 }
 
@@ -191,11 +194,23 @@ function NavLink({ item, current, badge }: { item: NavItem; current: boolean; ba
   );
 }
 
+/**
+ * The network line: the health mark says only what a read observed. Green once the multisig
+ * account was read from both endpoints, a caution triangle when that read failed, an open ring
+ * before any read. Endpoint latencies are not measured by the read path, so none is shown.
+ */
+const NET_STATE = {
+  ok: { cls: "os-hs", label: "Last read from both endpoints succeeded" },
+  failed: { cls: "os-hs os-hs--warn", label: "Last read failed" },
+  waiting: { cls: "os-hs os-hs--open", label: "Not read yet" },
+} as const;
+
 function NetLine({ squad }: { squad: Squad | null }) {
   const { settings } = useSettings();
+  const state = NET_STATE[squad?.read ?? "waiting"];
   return (
     <div className="os-netline" data-testid="shell-network">
-      <span className="os-hs" role="img" aria-label="Healthy" />
+      <span className={state.cls} role="img" aria-label={state.label} data-state={squad?.read ?? "waiting"} />
       <b>{settings.network === "devnet" ? "Devnet" : "Mainnet"}</b>
       {squad?.slot ? <span>Slot {squad.slot.toLocaleString("en-US")}</span> : null}
     </div>
@@ -488,7 +503,6 @@ function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad |
       <div className="os-top__start os-only-d">
         <Crumb squad={squad} />
       </div>
-      <div style={{ flex: 1 }} />
       <div className="os-top__end">
         {desktop ? <Price enabled={squad !== null} /> : null}
         {desktop ? <ThemeButton /> : null}

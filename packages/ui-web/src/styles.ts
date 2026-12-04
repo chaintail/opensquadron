@@ -74,7 +74,7 @@ ${TYPE}
 .os-mark{display:block;flex:none;width:${v("layout.icon")};height:${v("layout.icon")};color:${tx1}}
 .os-wordmark{display:block;flex:none;font-size:var(--type-wordmark-size);color:${tx1}}
 .os-wordmark--splash{font-size:var(--type-wordmark-splash-size)}
-.os-loader{display:block;flex:none;width:16px;height:16px;color:currentColor;overflow:visible}
+.os-loader{display:block;flex:none;width:${v("layout.iconSmall")};height:${v("layout.iconSmall")};color:currentColor;overflow:visible}
 .os-loader path{opacity:0;animation:os-flyloop calc(${v("splash.dartFlyMs")} * 2) ${v("splash.easeFly")} infinite;
   animation-delay:calc(var(--os-epoch, 0ms) + var(--splash-dart1-delay))}
 .os-loader path:nth-child(2){animation-delay:calc(var(--os-epoch, 0ms) + var(--splash-dart2-delay))}
@@ -122,7 +122,7 @@ ${TYPE}
 .os-btn--primary{background:${acc};color:${inv}}
 .os-btn--secondary{background:${s3};color:${tx1}}
 .os-btn--line{box-shadow:inset 0 0 0 ${hair} ${line3};color:${tx1}}
-.os-btn--quiet{color:${acc};padding:0 12px;min-height:48px}
+.os-btn--quiet{color:${acc};padding:0 12px;min-height:${v("layout.controlHeightSmall")}}
 .os-btn--danger{box-shadow:inset 0 0 0 ${hair} ${neg};color:${neg}}
 .os-btn--pass{background:${posF};color:${inv}}
 @media (hover:hover) and (pointer:fine){
@@ -130,17 +130,17 @@ ${TYPE}
   .os-btn--secondary:hover:not(:disabled){background:${line2}}
   .os-btn--line:hover:not(:disabled),.os-btn--quiet:hover:not(:disabled),.os-btn--danger:hover:not(:disabled){background:${pressed}}
 }
-.os-btn--small{min-height:48px;padding:0 16px;${typeCss("buttonSmall")}}
+.os-btn--small{min-height:${v("layout.controlHeightSmall")};padding:0 16px;${typeCss("buttonSmall")}}
 .os-btn--small .os-glyph{width:18px;height:18px}
 .os-btn--wide{display:flex;width:100%}
 .os-iconbtn{position:relative;box-sizing:border-box;display:inline-grid;place-items:center;flex:none;width:${v("layout.iconButton")};height:${v("layout.iconButton")};margin:0;padding:0;border:0;
   border-radius:${v("radius.segment")};background:none;color:${tx1};cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
   transition:transform ${press} ${ease},background-color ${fast} ${ease}}
 .os-iconbtn .os-glyph{width:${v("layout.icon")};height:${v("layout.icon")}}
-.os-iconbtn:active{transform:scale(${v("motion.pressScaleIcon")});background:${pressed}}
-@media (hover:hover) and (pointer:fine){.os-iconbtn:hover{background:${pressed}}}
+.os-iconbtn:active:not(:disabled):not([aria-disabled=true]){transform:scale(${v("motion.pressScaleIcon")});background:${pressed}}
+@media (hover:hover) and (pointer:fine){.os-iconbtn:hover:not(:disabled):not([aria-disabled=true]){background:${pressed}}}
 .os-iconbtn:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:${v("stroke.focusOffset")}}
-.os-iconbtn:disabled{opacity:.42;cursor:not-allowed}
+.os-iconbtn:disabled,.os-iconbtn[aria-disabled=true]{opacity:.42;cursor:not-allowed}
 .os-row{display:flex;gap:12px;align-items:stretch}
 .os-row>.os-hold{flex:1}
 
@@ -150,7 +150,8 @@ ${TYPE}
   box-shadow:inset 0 0 0 ${hair} ${line2};transition:transform ${press} ${ease},opacity ${fast}}
 .os-hold:active:not(:disabled):not([aria-disabled=true]){transform:scale(${v("motion.pressScaleHold")})}
 .os-hold__ticks{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 9px,${line2} 9px 10px);pointer-events:none}
-.os-hold__fill{position:absolute;inset:0;background:${acc};transform-origin:0 50%;transform:scaleX(var(--os-p));pointer-events:none}
+/* The fill is revealed from the leading edge (clip), not stretched, so its ticks keep the 10 px pitch of the track. */
+.os-hold__fill{position:absolute;inset:0;background:${acc};clip-path:inset(0 calc(100% - var(--os-p) * 100%) 0 0);pointer-events:none}
 .os-hold__fill::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 9px,rgb(0 0 0/.2) 9px 10px)}
 .os-hold__label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 16px;
   font-family:var(--type-button-family);font-weight:var(--type-button-weight);font-size:17px;line-height:1;letter-spacing:var(--type-button-tracking);color:${tx1};white-space:nowrap;pointer-events:none}
@@ -158,7 +159,7 @@ ${TYPE}
 .os-hold__label--on{color:${inv};clip-path:inset(0 calc(100% - var(--os-p) * 100%) 0 0)}
 .os-hold__label--on [data-label]::after{content:attr(data-label)}
 .os-hold:disabled,.os-hold[aria-disabled=true]{opacity:.42;cursor:not-allowed}
-.os-hold.is-done .os-hold__fill{background:${posF};transform:none}
+.os-hold.is-done .os-hold__fill{background:${posF};clip-path:none}
 .os-hold.is-done .os-hold__label--on{clip-path:none}
 .os-hold--danger .os-hold__fill{background:${negF}}
 .os-hold:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:${v("stroke.focusOffset")}}
@@ -228,7 +229,13 @@ ${TYPE}
 .os-chips{display:flex;gap:4px;flex-wrap:wrap}
 
 /* segmented control (Onyx .seg) */
-.os-seg{display:flex;gap:2px;padding:4px;border-radius:${v("radius.segment")};background:${s3}}
+.os-seg{position:relative;display:flex;gap:2px;padding:4px;border-radius:${v("radius.segment")};background:${s3}}
+/* The thumb: measured from the chosen segment (Segmented), slides over motion.normalMs. */
+.os-seg::before{content:"";position:absolute;top:4px;bottom:4px;left:0;width:var(--os-thumb-w,0px);transform:translateX(var(--os-thumb-x,0px));border-radius:${v("radius.segmentThumb")};
+  background:${s2};box-shadow:0 0 0 ${hair} ${line2};opacity:0;pointer-events:none}
+.os-seg.has-thumb::before{opacity:1}
+.os-seg.is-live::before{transition:transform ${normal} ${ease},width ${normal} ${ease}}
+.os-seg.has-thumb button[aria-checked=true]{background:none;box-shadow:none}
 .os-seg button{position:relative;flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:${v("layout.chipHeight")};padding:0 14px;margin:0;border:0;
   border-radius:${v("radius.segmentThumb")};background:none;font-family:var(--type-button-family);font-weight:var(--type-button-weight);font-size:14px;line-height:1;color:${tx2};
   white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background-color ${fast} ${ease},color ${fast},transform ${press} ${ease}}
@@ -290,7 +297,8 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-strip:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:-2px;border-radius:${v("radius.md")}}
 .os-strip__ik{grid-row:1/span 3;position:relative;display:grid;place-items:center;width:40px;height:40px;margin-top:1px;border-radius:${v("radius.sm")};background:${s3};color:${tx1};overflow:hidden}
 .os-strip__ik .os-glyph{position:relative;width:22px;height:22px}
-.os-strip--agent .os-strip__ik::before{content:"";position:absolute;inset:0;background:${HATCH};opacity:.7}
+.os-strip--agent .os-strip__ik{background:${s2}}
+.os-strip--agent .os-strip__ik::before{content:"";position:absolute;inset:0;background:${HATCH}}
 .os-strip__title{min-width:0;font-family:var(--type-label-family);font-weight:${v("font.weight.semibold")};font-size:16px;line-height:1.3;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .os-strip__amt{${typeCss("value")};white-space:nowrap;text-align:right;font-variant-numeric:${v("font.numeric")}}
@@ -314,7 +322,7 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-money--down{color:${v("color.pnl.down")}}
 .os-display{display:inline-flex;align-items:baseline;white-space:nowrap;margin:0}
 .os-display__cur{font-weight:${v("font.weight.light")};color:${tx2};margin-right:2px}
-.os-display__cents{font-size:.5em;letter-spacing:0;vertical-align:.52em;align-self:flex-start;margin-top:.12em;margin-left:2px}
+.os-display__cents{color:${tx2};font-size:.5em;letter-spacing:0;vertical-align:.52em;align-self:flex-start;margin-top:.12em;margin-left:2px}
 .os-chg{display:inline-flex;align-items:center;gap:6px;font-family:var(--type-button-family);font-weight:${v("font.weight.bold")};font-size:15px;line-height:1;white-space:nowrap}
 .os-chg .os-glyph{width:12px;height:12px}
 .os-chg--up{color:${pos}}
@@ -331,16 +339,18 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-key--full{align-items:flex-start}
 .os-copy{position:relative;display:inline-grid;place-items:center;width:32px;height:32px;margin:-4px -6px -4px -4px;padding:0;border:0;border-radius:${v("radius.tag")};flex:none;
   background:none;color:${tx2};cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background-color ${fast} ${ease}}
-.os-copy::after{content:"";position:absolute;inset:-8px -4px}
+.os-copy::after{content:"";position:absolute;inset:-8px}
 .os-copy .os-glyph{width:14px;height:14px;opacity:.8}
 .os-copy:active{background:${pressed}}
 .os-copy.is-copied{color:${pos}}
 .os-copy:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:0}
 
 /* ---------- explain (Onyx .term and .pop) ---------- */
-.os-term{display:inline;margin:0;padding:0 0 1px;border:0;border-bottom:${v("stroke.emphasis")} dotted ${tx3};background:none;font:inherit;color:inherit;cursor:help;text-align:inherit;
+.os-term{position:relative;display:inline;margin:0;padding:0 0 1px;border:0;border-bottom:${v("stroke.emphasis")} dotted ${tx3};background:none;font:inherit;color:inherit;cursor:help;text-align:inherit;
   -webkit-tap-highlight-color:transparent}
 .os-term:active{background:${pressed}}
+/* The hit area reaches 48 px tall (layout.touchTarget) without moving the line; drawn size unchanged. */
+.os-term::after{content:"";position:absolute;left:-2px;right:-2px;top:50%;height:${v("layout.touchTarget")};transform:translateY(-50%)}
 .os-term:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:2px;border-radius:2px}
 .os-term[aria-expanded="true"]{border-bottom-color:${acc}}
 .os-explain{box-sizing:border-box;max-width:min(300px,calc(100vw - 32px));padding:12px 14px;margin:0;border:0;border-radius:${v("radius.sm")};
@@ -410,6 +420,12 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-spark__end{fill:currentColor}
 .os-spark--pass{color:${pos}}
 .os-spark--stop{color:${neg}}
+.os-spark svg.is-probe{touch-action:pan-y;cursor:crosshair}
+.os-spark svg.is-probe:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:${v("stroke.focusOffset")};border-radius:${v("radius.tag")}}
+.os-spark__cx line{stroke:${tx2};stroke-width:${hair};stroke-dasharray:2 3}
+.os-spark__cx circle{fill:${s0};stroke:currentColor;stroke-width:${v("stroke.chart")}}
+.os-spark__tip{position:absolute;z-index:2;transform:translate(-50%,-100%);padding:8px 10px;border-radius:${v("radius.segmentThumb")};background:${s2};box-shadow:${v("elevation.lift")};
+  font-family:var(--type-label-family);font-weight:${v("font.weight.semibold")};font-size:13px;line-height:1.3;color:${tx1};white-space:nowrap;pointer-events:none;font-variant-numeric:${v("font.numeric")}}
 .os-spark__axis{display:flex;justify-content:space-between;gap:8px;margin-top:6px;${typeCss("caption")};font-size:12px;line-height:1;color:${tx2}}
 
 /* ---------- bars (Onyx .bar, .gauge, .alloc) ---------- */
@@ -438,6 +454,13 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-gauge--stop .os-gauge__track i.os-gauge__now{background:${negF}}
 .os-gauge__track i.os-gauge__diff{background:${line3}}
 .os-gauge__track i.os-gauge__diff.is-up{background:${posF};opacity:.55}
+.os-gauge__col{flex:1;min-width:64px;display:flex;flex-direction:column;padding-top:2px}
+.os-gauge__col .os-gauge__track{flex:none;width:100%}
+.os-gauge__scale{position:relative;height:18px;margin-top:4px}
+.os-gauge__scale i{position:absolute;top:0;width:1px;height:6px;margin-left:-.5px;background:${line3}}
+.os-gauge__scale i.is-major{height:10px;background:${v("color.line.marker")}}
+.os-gauge__scale span{position:absolute;top:9px;transform:translateX(-50%);${typeCss("caption")};font-size:12px;line-height:1;color:${tx2};white-space:nowrap;font-variant-numeric:${v("font.numeric")}}
+.os-gauge:has(.os-gauge__col){align-items:flex-start}
 .os-gauge__val{${typeCss("caption")};line-height:1;color:${tx2};white-space:nowrap;font-variant-numeric:${v("font.numeric")}}
 
 /* ---------- section heads (Onyx .sec>h3 and .sh) ---------- */
@@ -475,11 +498,16 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 /* ---------- card ---------- */
 .os-card{box-sizing:border-box;background:${s1};border-radius:${v("radius.md")};box-shadow:${v("elevation.card")}}
 
+/*
+ * Reduced motion (profile section 8, Onyx's own rule): every animation and transition is instant,
+ * presses do not scale, and only the sheet keeps its fade.
+ */
 @media (prefers-reduced-motion:reduce){
+  *:not(.os-sheet__panel),*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;transition-delay:0s!important}
   .os-sheet[open] .os-sheet__panel,.os-sheet.is-closing .os-sheet__panel{animation-name:os-fade-in;animation-duration:${fast}}
   .os-sheet.is-closing .os-sheet__panel{animation-name:os-fade-out}
   .os-pip--new{animation-name:os-fade-in}
-  .os-btn:active:not(:disabled),.os-iconbtn:active,.os-chip:active,.os-seg button:active,.os-hold:active:not(:disabled),.os-guard:active{transform:none}
+  :is(.os-btn,.os-iconbtn,.os-chip,.os-seg button,.os-hold,.os-guard,.os-ack,.os-link,.os-setrow,.os-strip,.os-copy,.os-term):active{transform:none!important;scale:none!important}
   .os-explain[popover]:popover-open{animation-name:os-fade-in}
   .os-loader path{animation:none;opacity:1}
   .os-live--up,.os-live--down{animation:none}

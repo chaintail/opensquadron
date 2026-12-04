@@ -47,7 +47,7 @@ test("hold button: visible verb, accessible object, no tap action", () => {
   assert.match(out, /data-testid="s11-hold"/);
   assert.equal(text(out), "Hold to approve");
   assert.match(html(h(HoldFace, { verb: "approve", object: "proposal 3", phase: "done" })), /Opening wallet/);
-  assert.match(html(h(HoldFace, { verb: "approve", object: "proposal 3", phase: "holding", progress: 0.5 })), /scaleX\(0\.5\)[\s\S]*Keep holding/);
+  assert.match(html(h(HoldFace, { verb: "approve", object: "proposal 3", phase: "holding", progress: 0.5 })), /--os-p:0\.5[\s\S]*Keep holding/);
 });
 
 test("acknowledgement gate: disabled hold reading anyway until checked", () => {

@@ -484,11 +484,11 @@ export function Kit({ live = true }: { live?: boolean }): ReactElement {
             h(
               "div",
               { className: "k-stack-lg" },
-              h(Sparkline, { values: SERIES, label: "Treasury value over 30 days, from $1,201,450.12 to $1,284,319.53", height: 96, area: true, grid: true, axis: ["30 d", "now"] }),
+              h(Sparkline, { values: SERIES, label: "Treasury value over 30 days, from $1,201,450.12 to $1,284,319.53", height: 96, area: true, grid: true, axis: ["30 d", "now"], tip: (i: number) => usd(SERIES[i] ?? "0", "halfEven"), testId: "kit-spark" }),
               h(
                 "div",
                 { className: "k-row", style: { flexWrap: "nowrap" } },
-                h("div", { style: { flex: 1, minWidth: 0 } }, h(Sparkline, { values: SMALL, label: "SOL price over 10 days", height: 28, tone: "pass" })),
+                h("div", { style: { flex: 1, minWidth: 0 } }, h(Sparkline, { values: SMALL, label: "SOL price over 10 days", height: 28, tone: "pass", probe: false })),
                 h("b", { className: "os-num", style: { whiteSpace: "nowrap" } }, usd("199.6", "halfEven")),
               ),
             ),
@@ -526,6 +526,14 @@ export function Kit({ live = true }: { live?: boolean }): ReactElement {
                 { className: "k-stack" },
                 h(Gauge, { value: "72", tone: "pass", text: "72%", label: "Health 72%" }),
                 h(Gauge, { value: "64", before: "41", text: "41% to 64%", label: "Margin used from 41% to 64%" }),
+                h(Gauge, {
+                  value: "38",
+                  tone: "pass",
+                  text: "38%",
+                  label: "Exposure 38% of the 60% limit",
+                  scale: ["0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100"].map((at) => ({ at, label: Number(at) % 25 === 0 || at === "100" ? `${at}%` : undefined })),
+                  testId: "kit-gauge-scale",
+                }),
               ),
             ),
           ),
