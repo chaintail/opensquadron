@@ -74,6 +74,9 @@ for (const [name, document, reason] of [
   ['bad reason', { gate: 'G-J1', status: 'pass', reason: 600 }, /nonempty string/],
   ['empty reason', { gate: 'G-J1', status: 'pass', reason: ' ' }, /nonempty string/],
   ['mislabeled simulation', { gate: 'G-J1', status: 'pass', kind: 'simulation' }, /simulation evidence/],
+  ['uppercase failure', { gate: 'G-J1', status: 'FAIL' }, /: fail$/],
+  ['uppercase simulation', { gate: 'G-J1', status: 'PASS', kind: 'simulation' }, /simulation evidence/],
+  ['uppercase unknown', { gate: 'G-J1', status: 'PENDING' }, /expected status/],
 ] as const) {
   test(`gate evidence fails closed: ${name}`, async () => {
     const text = typeof document === 'string' || document === null ? document : JSON.stringify(document);
@@ -82,6 +85,13 @@ for (const [name, document, reason] of [
     assert(status.reasons.some((value) => reason.test(value)));
   });
 }
+
+test('an uppercase PASS, as the live gate files record it, permits a healthy adapter', async () => {
+  const venues = registry('phoenix', async () => JSON.stringify({ gate: 'G-X1b', status: 'PASS' }));
+  const status = await venues.status(input.ctx, 'phoenix', input.vault);
+  assert.equal(status.tradable, true);
+  assert.deepEqual(status.reasons, []);
+});
 
 test('unreadable evidence fails closed without disclosing the reader error', async () => {
   const status = await registry('jupiter', async () => { throw new Error('sensitive filesystem details'); }).status(input.ctx, 'jupiter');

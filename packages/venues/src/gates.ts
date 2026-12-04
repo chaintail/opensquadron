@@ -32,6 +32,7 @@ export async function gateReasons(id: VenueId, read: ReadGateFile): Promise<stri
     return [`${prefix}: gate evidence must be an object`];
   }
   const record = value as Record<string, unknown>;
+  if (typeof record.status === 'string') record.status = record.status.toLowerCase();
   if (record.gate !== gate) return [`${prefix}: gate identity does not match`];
   if (!['pass', 'fail', 'skipped'].includes(record.status as string)) {
     return [`${prefix}: expected status pass, fail or skipped`];
