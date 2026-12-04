@@ -36,6 +36,11 @@ jobs:
           npm -v
           node -v | grep -q '^v24\.' || { echo "expected Node 24, got $(node -v)"; exit 1; }
       - run: npm ci --no-audit --no-fund
+      # The web workspace tests launch Chromium through @playwright/test. The image has the
+      # browser's system libraries and Playwright 1.63's Chromium; the lockfile's Playwright
+      # wants its own build, which this downloads (as stock-app's gate.yml does).
+      - name: Playwright Chromium for the lockfile's Playwright
+        run: npx playwright install chromium
       - run: npm run typecheck
       - name: node scripts/verify.mjs --offline
         env:
