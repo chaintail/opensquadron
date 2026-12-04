@@ -7,8 +7,8 @@ Globs are relative to the repository root; `**` matches any depth. A token of th
 `scripts/guards/check-ownership` reads the block below: a pull request for a task may touch only files its globs match.
 
 ```
-F-01: package.json package-lock.json tsconfig.base.json AGENTS.md OWNERS.md LICENSE NOTICE docs/decisions/** scripts/owners.mjs .gitignore .nvmrc .npmrc
-F-02: packages/contracts/src/core/** packages/contracts/schema/core/** packages/contracts/fixtures/core/** packages/contracts/openapi.yaml
+F-01: package.json package-lock.json tsconfig.base.json AGENTS.md OWNERS.md LICENSE NOTICE docs/decisions/** scripts/owners.mjs .gitignore .nvmrc .npmrc apps/server/package.json apps/server/tsconfig.json apps/web/package.json apps/web/tsconfig.json packages/agent/package.json packages/agent/tsconfig.json packages/contracts/package.json packages/contracts/tsconfig.json packages/decode/package.json packages/decode/tsconfig.json packages/intel/package.json packages/intel/tsconfig.json packages/market/package.json packages/market/tsconfig.json packages/mcp/package.json packages/mcp/tsconfig.json packages/risk/package.json packages/risk/tsconfig.json packages/squads/package.json packages/squads/tsconfig.json packages/vectors/package.json packages/vectors/tsconfig.json packages/venue-jupiter/package.json packages/venue-jupiter/tsconfig.json packages/venue-percolator/package.json packages/venue-percolator/tsconfig.json packages/venue-phoenix/package.json packages/venue-phoenix/tsconfig.json packages/agent/src/index.ts packages/agent/src/server.ts packages/decode/src/index.ts packages/intel/src/index.ts packages/market/src/index.ts packages/mcp/src/index.ts packages/mcp/src/server.ts packages/risk/src/index.ts packages/squads/src/index.ts packages/vectors/src/index.ts packages/venue-jupiter/src/index.ts packages/venue-percolator/src/index.ts packages/venue-phoenix/src/index.ts
+F-02: packages/contracts/src/core/** packages/contracts/schema/core/** packages/contracts/fixtures/core/** packages/contracts/openapi.yaml packages/contracts/src/index.ts
 F-02b: packages/contracts/codegen/** apps/android/chaincore/model/**
 F-03: packages/vectors/src/squads/** packages/vectors/out/squads/**
 F-04: .github/workflows/fast.yml .github/workflows/cancel-stale.yml .github/actions/**
@@ -140,7 +140,7 @@ WEB-25: apps/web/src/features/mcp/**
 WEB-26: apps/web/integration/cut2/**
 WEB-27: apps/web/integration/cut3/**
 A-00: apps/android/chaincore/build.gradle.kts apps/android/chaincore/settings.gradle.kts apps/android/chaincore/testsupport/** .github/workflows/chaincore.yml
-A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/opensquadron/shell/** apps/android/app/src/debug/kotlin/opensquadron/fixture/** .github/workflows/android-debug.yml
+A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/opensquadron/shell/** apps/android/app/src/debug/kotlin/opensquadron/fixture/** .github/workflows/android-debug.yml apps/android/README.md
 A-21: apps/android/app/src/main/kotlin/opensquadron/ui/kit/**
 A-22: apps/android/app/src/main/kotlin/opensquadron/wallet/** apps/android/app/src/main/kotlin/opensquadron/auth/**
 A-23a: apps/android/app/src/main/kotlin/opensquadron/data/api/** apps/android/app/src/main/kotlin/opensquadron/data/fixture/**
@@ -169,7 +169,7 @@ A-19: apps/android/dappstore/config.yaml apps/android/dappstore/assets/**
 A-20: apps/android/chaincore/decode/phoenix/**
 A-24: apps/android/integration/cut23/**
 I-00: apps/ios/ChainCore/Package.swift apps/ios/ChainCore/Tests/Support/** apps/ios/ci/test.sh
-I-01: apps/ios/project.yml apps/ios/App/Shell/** apps/ios/App/Kit/**
+I-01: apps/ios/project.yml apps/ios/App/Shell/** apps/ios/App/Kit/** apps/ios/README.md
 I-10: apps/ios/ChainCore/Sources/Model/**
 I-02: apps/ios/ChainCore/Sources/Rpc/** apps/ios/ChainCore/Sources/Accounts/** apps/ios/ChainCore/Sources/Tx/** apps/ios/ChainCore/Sources/Core/**
 I-03: apps/ios/ChainCore/Sources/Decode/**
