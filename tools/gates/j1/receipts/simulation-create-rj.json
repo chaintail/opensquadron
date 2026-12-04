@@ -1,0 +1,64 @@
+{
+  "context": {
+    "apiVersion": "4.4.2",
+    "slot": 477489525
+  },
+  "value": {
+    "accounts": [
+      {
+        "data": [
+          "",
+          "base64"
+        ],
+        "executable": false,
+        "lamports": 359000000,
+        "owner": "11111111111111111111111111111111",
+        "rentEpoch": 18446744073709552000,
+        "space": 0
+      }
+    ],
+    "err": null,
+    "fee": 8000,
+    "innerInstructions": null,
+    "loadedAccountsDataSize": 1471132,
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logs": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: MultisigCreateV2",
+      "Program 11111111111111111111111111111111 invoke [2]",
+      "Program 11111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 17378 of 299700 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+    ],
+    "postBalances": [
+      359000000,
+      2951001101786,
+      1488440,
+      1,
+      12171440,
+      1893120,
+      1
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      360496440,
+      2951001101786,
+      0,
+      1,
+      12171440,
+      1893120,
+      1
+    ],
+    "preTokenBalances": [],
+    "replacementBlockhash": null,
+    "returnData": null,
+    "unitsConsumed": 17678
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "command": [
+    "npm",
+    "ci"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "durationMs": 10300,
+  "log": "tools/gates/j1/receipts/npm-ci.log",
+  "sha256": "c2a1f67047cb6197ed3fd5e92ecaf473e0d3e73adcb215f78651db0f12e63d47"
+}

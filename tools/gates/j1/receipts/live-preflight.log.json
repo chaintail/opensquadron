@@ -1,0 +1,14 @@
+{
+  "status": "FAIL",
+  "command": [
+    "node",
+    "tools/gates/j1/live.mjs",
+    "preflight"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "1e1f4ba187bd29120e9f3191be7ad50a55b44769ab8406ce27cc2073f07b5808",
+  "durationMs": 1827,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/live-preflight.log"
+}

@@ -1,0 +1,88 @@
+{
+  "views": [
+    {
+      "slot": 477489051,
+      "rows": [
+        {
+          "hash": "8dd31cf9e9cd2df357d9144030cab749738e977679c64ebed0befb11d86301a6",
+          "decision": {
+            "permissions": {
+              "allowSwap": true,
+              "allowAddLiquidity": true,
+              "allowRemoveLiquidity": true,
+              "allowIncreasePosition": true,
+              "allowDecreasePosition": true,
+              "allowCollateralWithdrawal": true,
+              "allowLiquidatePosition": true
+            },
+            "oracle": "FYq2BWQ1V5P1WFBqr3qB2Kb5yHVvSv7upzKodgQE5zXh"
+          }
+        },
+        {
+          "hash": "a59ae61eaa4071acc1dc495757893492a3323dd110da7af4d22a386ca112a7ee",
+          "decision": {
+            "permissions": {
+              "allowSwap": true,
+              "allowAddLiquidity": true,
+              "allowRemoveLiquidity": true,
+              "allowIncreasePosition": true,
+              "allowDecreasePosition": true,
+              "allowCollateralWithdrawal": true,
+              "allowLiquidatePosition": true
+            },
+            "oracle": "6Jp2xZUTWdDD2ZyUPRzeMdc6AFQ5K3pFgZxk2EijfjnM"
+          }
+        },
+        {
+          "hash": "236b2a75dc2e8db5a2bbb8d83423f9826ebaee514fdf8c61401cc127cf7b6ae8",
+          "decision": {
+            "lifetime": "45"
+          }
+        }
+      ]
+    },
+    {
+      "slot": 477489048,
+      "rows": [
+        {
+          "hash": "8dd31cf9e9cd2df357d9144030cab749738e977679c64ebed0befb11d86301a6",
+          "decision": {
+            "permissions": {
+              "allowSwap": true,
+              "allowAddLiquidity": true,
+              "allowRemoveLiquidity": true,
+              "allowIncreasePosition": true,
+              "allowDecreasePosition": true,
+              "allowCollateralWithdrawal": true,
+              "allowLiquidatePosition": true
+            },
+            "oracle": "FYq2BWQ1V5P1WFBqr3qB2Kb5yHVvSv7upzKodgQE5zXh"
+          }
+        },
+        {
+          "hash": "a59ae61eaa4071acc1dc495757893492a3323dd110da7af4d22a386ca112a7ee",
+          "decision": {
+            "permissions": {
+              "allowSwap": true,
+              "allowAddLiquidity": true,
+              "allowRemoveLiquidity": true,
+              "allowIncreasePosition": true,
+              "allowDecreasePosition": true,
+              "allowCollateralWithdrawal": true,
+              "allowLiquidatePosition": true
+            },
+            "oracle": "6Jp2xZUTWdDD2ZyUPRzeMdc6AFQ5K3pFgZxk2EijfjnM"
+          }
+        },
+        {
+          "hash": "236b2a75dc2e8db5a2bbb8d83423f9826ebaee514fdf8c61401cc127cf7b6ae8",
+          "decision": {
+            "lifetime": "45"
+          }
+        }
+      ]
+    }
+  ],
+  "stableDecisionFields": true,
+  "instrument": "Same frozen getMultipleAccounts driver, both finalized endpoints"
+}

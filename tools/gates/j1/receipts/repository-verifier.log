@@ -1,0 +1,5 @@
+
+> opensquadron@0.1.0 verify
+> node scripts/verify.mjs --live-only --proof-dir /tmp/g-j1-proof --receipt tools/gates/j1/receipts/repository-verifier.json
+
+FAIL checks=1/2 skipped=0 signatures=31 sha=50d57f6ed392d9fb9cb7098223e597663993d802846b2f6dc0a0b6b2d4fc70ab duration=6582ms receipt=/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/repository-verifier.json

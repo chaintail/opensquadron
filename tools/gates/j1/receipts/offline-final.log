@@ -1,0 +1,14 @@
+(node:3695371) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ caps count exact attributed outflows, return credits, and the next send (1.037605ms)
+✔ endpoint disagreement is a Stop including absent versus present accounts (0.268929ms)
+✔ local mainnet clone executes the exact request; measures rent and entirePosition encoding (208.187907ms)
+✔ keeper evidence requires exact instruction bytes and our request, not logs or missing accounts (1.483068ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 958.359178

@@ -1,0 +1,37 @@
+{
+  "instrument": "Two independent finalized RPCs, exact account bytes",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "slots": [
+    477489521,
+    477489519
+  ],
+  "rig": {
+    "lamports": "360496440",
+    "usdcRaw": "25000000"
+  },
+  "config": {
+    "address": "BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr",
+    "treasury": "5DH2e3cJmFpyi6mk65EGFediunm4ui6BiKNUNrhWtD1b",
+    "creationFeeLamports": "0"
+  },
+  "idlSha256": "9e29411850d443e990dfae93d9c1efcec8b2b8c8c816ef5821492204874b0484",
+  "rents": {
+    "0": "650240",
+    "165": "1488440",
+    "216": "1747520",
+    "312": "2235200"
+  },
+  "localRent": {
+    "instrument": "LiteSVM pinned mainnet binaries; request execution only, no keeper",
+    "positionBytes": 216,
+    "requestBytes": 312,
+    "escrowBytes": 165,
+    "positionLamports": "1747520",
+    "requestLamports": "2235200",
+    "escrowLamports": "1488440",
+    "requestName": "createIncreasePositionMarketRequest"
+  }
+}

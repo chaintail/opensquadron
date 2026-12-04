@@ -1,0 +1,534 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 80,
+      "detail": {
+        "files": [
+          {
+            "file": "j1.json",
+            "sha256": "156eb17256530e58bfef1bd9fd85bf58593db58f8d9d1673ecd9cfd28f5f8b95"
+          }
+        ],
+        "gates": 0,
+        "entries": [
+          {
+            "signature": "3Av3R35whuBV8LFWfVuFUgrYgMSCtBVJnytaybjQnUec9yvrecC8t31kqCeqYdoWdS8LjyimrRMWJbaJwdJDCdkV",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/create-rj/signature"
+          },
+          {
+            "signature": "4vhieRX5kAZLwp23kjXf8YmPXZwCY1T3A6DL8oCgHzndM9P2cH6kacobyeg2pNNtJDTatj4EBsuZBNzZZbfEaPWg",
+            "programId": "11111111111111111111111111111111",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/fund-rj/signature"
+          },
+          {
+            "signature": "23Ls2RohNdWfR7AzvX1f5vPL1FuMjXZktQS5M4us8QKH3vHxWgazHjhn64KBDMVnqrzdEEZ7iLxa3x793pBKCvbG",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/unfillable-prepare/signature"
+          },
+          {
+            "signature": "4YFMtNPMi3YCYWLf5EfxEVZcbFfDEtpzJbmvpnh6eNZFfBRs2TdzQgM7TaA3uoNR1ofcQARK19YT5YGJxxMduhnQ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/unfillable-execute/signature"
+          },
+          {
+            "signature": "36Un42YSwMB45A7L2rN7hX7rAWtwQbVAqXtJoVGwtZbmSR1NgCLPqt1fipYCBXfaTxeVXpLbMdyb7JtWRkW6WKyQ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/open-prepare/signature"
+          },
+          {
+            "signature": "2kvvj5J8mXX2HRMgywM4XmzRdfkWRGo7rfHMd2SphpyVUCw59usuFX47MBMoX4CpVxa7Nf4QTUJiBwZN9kDwyAe4",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/open-execute/signature"
+          },
+          {
+            "signature": "2cDv2Y7CQNxmRTKzzvt5VAVBX6hWyLr3uSpFCGFxjXdGfiptaWQ6cVYKEanYx1UVZBghJaPmoxzMTbFHKhCiqv8E",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/close-prepare/signature"
+          },
+          {
+            "signature": "uty1q3JbJTtBnsf8HR1aAdgznnK4gdQWBoZ5qy7oYgXTCKUfA9sdGdsn54HvvNcnCKTBHXEaP5YtMfhC5LBB1oC",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/close-execute/signature"
+          },
+          {
+            "signature": "375egb21dJFK1B1ze7s4uPLrNCbZqPz1ABKtFrSrZgyuNBcBPipiju59Amu9DSunKfh3ZVL7Y4UsQywG4S6xLE59",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/sweep-prepare/signature"
+          },
+          {
+            "signature": "27A6ayV7r7wGfAaSyL3LSRGyTGoxrX9EtGZ6BfYh67JVuz3LtbwBVBH9CNLrDC7gj3xqmWX6Xn59pPTnb3JszdDJ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/sweep-execute/signature"
+          },
+          {
+            "signature": "4831vU2CPJeYo8sRrNKrv3Sgcozuc4gN5tsJczGUmdGQYKZUwVSBzeHKYbFYUNtn4XE6LSK1bq58FMhh82PR1cAK",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-unfillable/signature"
+          },
+          {
+            "signature": "4StTsGQ8NwgULP1FCugwX5uFD3JoD6jmCHnUjp6Nb66N76TGZWth6Aiiamxj1ChRi4tp4rmQn4qpb9dVP4jQiQ9f",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-open/signature"
+          },
+          {
+            "signature": "57i3L9hzi5iCbekWPqxqGbi6J5gbdgcyJTruZkuyjzUNuZFteFbTFaw737Nth5KxJESfMyPPynnD7wQ2GEwopP6M",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-close/signature"
+          },
+          {
+            "signature": "w1mQ7iY19yc4dd2Ct5AQU6NJdEy1or7Mx493uq4wdsmAXgMcTwP4rawzySs6E9LVLsC1zTT6RZMw8sFjoz1PJh3",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-sweep/signature"
+          },
+          {
+            "signature": "65higD55YvHpJwzoVJyMxxUKz7PNkfAK6HofSPPothkRc6xEMLdjWpHASiEUW2PAVGzcd8hrshR89sJZNGKPg53G",
+            "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+            "signer": "H3dDE6K6uqBp5kBKctH6w8hzpV5eAmxUiqvcdHxuE9i4",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/requests/unfillable/keeperTransactions/0/signature"
+          },
+          {
+            "signature": "3KUuZjFLEoL2FjBBkvKFu4Y4BFveqNWK8F6RRhDKXARQ5t8b88gdhaYyF34WHjPuTsJbXZ5dRLm1CfLrnHcZoxD3",
+            "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+            "signer": "H3dDE6K6uqBp5kBKctH6w8hzpV5eAmxUiqvcdHxuE9i4",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/requests/open/keeperTransactions/0/signature"
+          },
+          {
+            "signature": "4B8f1sD2DCY2PoT6YCHo6emVQkshNdpVuSQrnZkXJVpPFbvEBsys3ANFrx69Q8XhEoX6CSsn3HFhiB77RpJow4Dn",
+            "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+            "signer": "H3dDE6K6uqBp5kBKctH6w8hzpV5eAmxUiqvcdHxuE9i4",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/requests/close/keeperTransactions/0/signature"
+          },
+          {
+            "signature": "3Av3R35whuBV8LFWfVuFUgrYgMSCtBVJnytaybjQnUec9yvrecC8t31kqCeqYdoWdS8LjyimrRMWJbaJwdJDCdkV",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/0/signature"
+          },
+          {
+            "signature": "4vhieRX5kAZLwp23kjXf8YmPXZwCY1T3A6DL8oCgHzndM9P2cH6kacobyeg2pNNtJDTatj4EBsuZBNzZZbfEaPWg",
+            "programId": "11111111111111111111111111111111",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/1/signature"
+          },
+          {
+            "signature": "23Ls2RohNdWfR7AzvX1f5vPL1FuMjXZktQS5M4us8QKH3vHxWgazHjhn64KBDMVnqrzdEEZ7iLxa3x793pBKCvbG",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/2/signature"
+          },
+          {
+            "signature": "4YFMtNPMi3YCYWLf5EfxEVZcbFfDEtpzJbmvpnh6eNZFfBRs2TdzQgM7TaA3uoNR1ofcQARK19YT5YGJxxMduhnQ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/3/signature"
+          },
+          {
+            "signature": "36Un42YSwMB45A7L2rN7hX7rAWtwQbVAqXtJoVGwtZbmSR1NgCLPqt1fipYCBXfaTxeVXpLbMdyb7JtWRkW6WKyQ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/4/signature"
+          },
+          {
+            "signature": "2kvvj5J8mXX2HRMgywM4XmzRdfkWRGo7rfHMd2SphpyVUCw59usuFX47MBMoX4CpVxa7Nf4QTUJiBwZN9kDwyAe4",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/5/signature"
+          },
+          {
+            "signature": "2cDv2Y7CQNxmRTKzzvt5VAVBX6hWyLr3uSpFCGFxjXdGfiptaWQ6cVYKEanYx1UVZBghJaPmoxzMTbFHKhCiqv8E",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/6/signature"
+          },
+          {
+            "signature": "uty1q3JbJTtBnsf8HR1aAdgznnK4gdQWBoZ5qy7oYgXTCKUfA9sdGdsn54HvvNcnCKTBHXEaP5YtMfhC5LBB1oC",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/7/signature"
+          },
+          {
+            "signature": "375egb21dJFK1B1ze7s4uPLrNCbZqPz1ABKtFrSrZgyuNBcBPipiju59Amu9DSunKfh3ZVL7Y4UsQywG4S6xLE59",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/8/signature"
+          },
+          {
+            "signature": "27A6ayV7r7wGfAaSyL3LSRGyTGoxrX9EtGZ6BfYh67JVuz3LtbwBVBH9CNLrDC7gj3xqmWX6Xn59pPTnb3JszdDJ",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/9/signature"
+          },
+          {
+            "signature": "4831vU2CPJeYo8sRrNKrv3Sgcozuc4gN5tsJczGUmdGQYKZUwVSBzeHKYbFYUNtn4XE6LSK1bq58FMhh82PR1cAK",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/10/signature"
+          },
+          {
+            "signature": "4StTsGQ8NwgULP1FCugwX5uFD3JoD6jmCHnUjp6Nb66N76TGZWth6Aiiamxj1ChRi4tp4rmQn4qpb9dVP4jQiQ9f",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/11/signature"
+          },
+          {
+            "signature": "57i3L9hzi5iCbekWPqxqGbi6J5gbdgcyJTruZkuyjzUNuZFteFbTFaw737Nth5KxJESfMyPPynnD7wQ2GEwopP6M",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/12/signature"
+          },
+          {
+            "signature": "w1mQ7iY19yc4dd2Ct5AQU6NJdEy1or7Mx493uq4wdsmAXgMcTwP4rawzySs6E9LVLsC1zTT6RZMw8sFjoz1PJh3",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "expectedError": null,
+            "location": "/tmp/g-j1-proof/j1.json#/transactions/13/signature"
+          }
+        ]
+      }
+    },
+    {
+      "name": "live-signatures",
+      "status": "PASS",
+      "durationMs": 1698,
+      "detail": {
+        "checked": 31
+      }
+    }
+  ],
+  "skipped": [],
+  "signatures": [
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/create-rj/signature",
+      "signature": "3Av3R35whuBV8LFWfVuFUgrYgMSCtBVJnytaybjQnUec9yvrecC8t31kqCeqYdoWdS8LjyimrRMWJbaJwdJDCdkV",
+      "status": "PASS",
+      "slot": 477489528,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/fund-rj/signature",
+      "signature": "4vhieRX5kAZLwp23kjXf8YmPXZwCY1T3A6DL8oCgHzndM9P2cH6kacobyeg2pNNtJDTatj4EBsuZBNzZZbfEaPWg",
+      "status": "PASS",
+      "slot": 477489559,
+      "error": null,
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/unfillable-prepare/signature",
+      "signature": "23Ls2RohNdWfR7AzvX1f5vPL1FuMjXZktQS5M4us8QKH3vHxWgazHjhn64KBDMVnqrzdEEZ7iLxa3x793pBKCvbG",
+      "status": "PASS",
+      "slot": 477489592,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/unfillable-execute/signature",
+      "signature": "4YFMtNPMi3YCYWLf5EfxEVZcbFfDEtpzJbmvpnh6eNZFfBRs2TdzQgM7TaA3uoNR1ofcQARK19YT5YGJxxMduhnQ",
+      "status": "PASS",
+      "slot": 477489623,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/open-prepare/signature",
+      "signature": "36Un42YSwMB45A7L2rN7hX7rAWtwQbVAqXtJoVGwtZbmSR1NgCLPqt1fipYCBXfaTxeVXpLbMdyb7JtWRkW6WKyQ",
+      "status": "PASS",
+      "slot": 477489671,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/open-execute/signature",
+      "signature": "2kvvj5J8mXX2HRMgywM4XmzRdfkWRGo7rfHMd2SphpyVUCw59usuFX47MBMoX4CpVxa7Nf4QTUJiBwZN9kDwyAe4",
+      "status": "PASS",
+      "slot": 477489703,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/close-prepare/signature",
+      "signature": "2cDv2Y7CQNxmRTKzzvt5VAVBX6hWyLr3uSpFCGFxjXdGfiptaWQ6cVYKEanYx1UVZBghJaPmoxzMTbFHKhCiqv8E",
+      "status": "PASS",
+      "slot": 477489767,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/close-execute/signature",
+      "signature": "uty1q3JbJTtBnsf8HR1aAdgznnK4gdQWBoZ5qy7oYgXTCKUfA9sdGdsn54HvvNcnCKTBHXEaP5YtMfhC5LBB1oC",
+      "status": "PASS",
+      "slot": 477489799,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/sweep-prepare/signature",
+      "signature": "375egb21dJFK1B1ze7s4uPLrNCbZqPz1ABKtFrSrZgyuNBcBPipiju59Amu9DSunKfh3ZVL7Y4UsQywG4S6xLE59",
+      "status": "PASS",
+      "slot": 477489861,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/sweep-execute/signature",
+      "signature": "27A6ayV7r7wGfAaSyL3LSRGyTGoxrX9EtGZ6BfYh67JVuz3LtbwBVBH9CNLrDC7gj3xqmWX6Xn59pPTnb3JszdDJ",
+      "status": "PASS",
+      "slot": 477489893,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-unfillable/signature",
+      "signature": "4831vU2CPJeYo8sRrNKrv3Sgcozuc4gN5tsJczGUmdGQYKZUwVSBzeHKYbFYUNtn4XE6LSK1bq58FMhh82PR1cAK",
+      "status": "PASS",
+      "slot": 477489925,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-open/signature",
+      "signature": "4StTsGQ8NwgULP1FCugwX5uFD3JoD6jmCHnUjp6Nb66N76TGZWth6Aiiamxj1ChRi4tp4rmQn4qpb9dVP4jQiQ9f",
+      "status": "PASS",
+      "slot": 477489954,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-close/signature",
+      "signature": "57i3L9hzi5iCbekWPqxqGbi6J5gbdgcyJTruZkuyjzUNuZFteFbTFaw737Nth5KxJESfMyPPynnD7wQ2GEwopP6M",
+      "status": "PASS",
+      "slot": 477489984,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/steps/reclaim-sweep/signature",
+      "signature": "w1mQ7iY19yc4dd2Ct5AQU6NJdEy1or7Mx493uq4wdsmAXgMcTwP4rawzySs6E9LVLsC1zTT6RZMw8sFjoz1PJh3",
+      "status": "PASS",
+      "slot": 477490014,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/requests/unfillable/keeperTransactions/0/signature",
+      "signature": "65higD55YvHpJwzoVJyMxxUKz7PNkfAK6HofSPPothkRc6xEMLdjWpHASiEUW2PAVGzcd8hrshR89sJZNGKPg53G",
+      "status": "PASS",
+      "slot": 477489625,
+      "error": null,
+      "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+      "signer": "H3dDE6K6uqBp5kBKctH6w8hzpV5eAmxUiqvcdHxuE9i4"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/requests/open/keeperTransactions/0/signature",
+      "signature": "3KUuZjFLEoL2FjBBkvKFu4Y4BFveqNWK8F6RRhDKXARQ5t8b88gdhaYyF34WHjPuTsJbXZ5dRLm1CfLrnHcZoxD3",
+      "status": "PASS",
+      "slot": 477489707,
+      "error": null,
+      "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+      "signer": "H3dDE6K6uqBp5kBKctH6w8hzpV5eAmxUiqvcdHxuE9i4"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/requests/close/keeperTransactions/0/signature",
+      "signature": "4B8f1sD2DCY2PoT6YCHo6emVQkshNdpVuSQrnZkXJVpPFbvEBsys3ANFrx69Q8XhEoX6CSsn3HFhiB77RpJow4Dn",
+      "status": "PASS",
+      "slot": 477489800,
+      "error": null,
+      "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+      "signer": "H3dDE6K6uqBp5kBKctH6w8hzpV5eAmxUiqvcdHxuE9i4"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/0/signature",
+      "signature": "3Av3R35whuBV8LFWfVuFUgrYgMSCtBVJnytaybjQnUec9yvrecC8t31kqCeqYdoWdS8LjyimrRMWJbaJwdJDCdkV",
+      "status": "PASS",
+      "slot": 477489528,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/1/signature",
+      "signature": "4vhieRX5kAZLwp23kjXf8YmPXZwCY1T3A6DL8oCgHzndM9P2cH6kacobyeg2pNNtJDTatj4EBsuZBNzZZbfEaPWg",
+      "status": "PASS",
+      "slot": 477489559,
+      "error": null,
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/2/signature",
+      "signature": "23Ls2RohNdWfR7AzvX1f5vPL1FuMjXZktQS5M4us8QKH3vHxWgazHjhn64KBDMVnqrzdEEZ7iLxa3x793pBKCvbG",
+      "status": "PASS",
+      "slot": 477489592,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/3/signature",
+      "signature": "4YFMtNPMi3YCYWLf5EfxEVZcbFfDEtpzJbmvpnh6eNZFfBRs2TdzQgM7TaA3uoNR1ofcQARK19YT5YGJxxMduhnQ",
+      "status": "PASS",
+      "slot": 477489623,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/4/signature",
+      "signature": "36Un42YSwMB45A7L2rN7hX7rAWtwQbVAqXtJoVGwtZbmSR1NgCLPqt1fipYCBXfaTxeVXpLbMdyb7JtWRkW6WKyQ",
+      "status": "PASS",
+      "slot": 477489671,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/5/signature",
+      "signature": "2kvvj5J8mXX2HRMgywM4XmzRdfkWRGo7rfHMd2SphpyVUCw59usuFX47MBMoX4CpVxa7Nf4QTUJiBwZN9kDwyAe4",
+      "status": "PASS",
+      "slot": 477489703,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/6/signature",
+      "signature": "2cDv2Y7CQNxmRTKzzvt5VAVBX6hWyLr3uSpFCGFxjXdGfiptaWQ6cVYKEanYx1UVZBghJaPmoxzMTbFHKhCiqv8E",
+      "status": "PASS",
+      "slot": 477489767,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/7/signature",
+      "signature": "uty1q3JbJTtBnsf8HR1aAdgznnK4gdQWBoZ5qy7oYgXTCKUfA9sdGdsn54HvvNcnCKTBHXEaP5YtMfhC5LBB1oC",
+      "status": "PASS",
+      "slot": 477489799,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/8/signature",
+      "signature": "375egb21dJFK1B1ze7s4uPLrNCbZqPz1ABKtFrSrZgyuNBcBPipiju59Amu9DSunKfh3ZVL7Y4UsQywG4S6xLE59",
+      "status": "PASS",
+      "slot": 477489861,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/9/signature",
+      "signature": "27A6ayV7r7wGfAaSyL3LSRGyTGoxrX9EtGZ6BfYh67JVuz3LtbwBVBH9CNLrDC7gj3xqmWX6Xn59pPTnb3JszdDJ",
+      "status": "PASS",
+      "slot": 477489893,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/10/signature",
+      "signature": "4831vU2CPJeYo8sRrNKrv3Sgcozuc4gN5tsJczGUmdGQYKZUwVSBzeHKYbFYUNtn4XE6LSK1bq58FMhh82PR1cAK",
+      "status": "PASS",
+      "slot": 477489925,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/11/signature",
+      "signature": "4StTsGQ8NwgULP1FCugwX5uFD3JoD6jmCHnUjp6Nb66N76TGZWth6Aiiamxj1ChRi4tp4rmQn4qpb9dVP4jQiQ9f",
+      "status": "PASS",
+      "slot": 477489954,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/12/signature",
+      "signature": "57i3L9hzi5iCbekWPqxqGbi6J5gbdgcyJTruZkuyjzUNuZFteFbTFaw737Nth5KxJESfMyPPynnD7wQ2GEwopP6M",
+      "status": "PASS",
+      "slot": 477489984,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    },
+    {
+      "location": "/tmp/g-j1-proof/j1.json#/transactions/13/signature",
+      "signature": "w1mQ7iY19yc4dd2Ct5AQU6NJdEy1or7Mx493uq4wdsmAXgMcTwP4rawzySs6E9LVLsC1zTT6RZMw8sFjoz1PJh3",
+      "status": "PASS",
+      "slot": 477490014,
+      "error": null,
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    }
+  ],
+  "mode": "live-only",
+  "head": "9af2f8c7fb6a957d8eec9dc91099c30ff5636c53",
+  "proofDirectory": "/tmp/g-j1-proof",
+  "rpcOrigin": "https://solana-rpc.publicnode.com",
+  "durationMs": 1801,
+  "status": "PASS"
+}

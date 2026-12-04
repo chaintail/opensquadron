@@ -1,0 +1,58 @@
+
+> @opensquadron/venue-jupiter@0.1.0 test
+> node --test
+
+(node:3581842) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ IDL equations: position long collateral=1000000000 (4.01625ms)
+✔ IDL equations: position long collateral=1000000 (0.812322ms)
+✔ IDL equations: position short collateral=1000000000 (0.300487ms)
+✔ IDL equations: position short collateral=1000000 (0.20623ms)
+✔ IDL equations: borrow linear (0.406072ms)
+✔ IDL equations: borrow jump-low (0.21262ms)
+✔ IDL equations: borrow jump-high (0.121668ms)
+✔ IDL equations: borrow debt (0.172868ms)
+✔ IDL equations: borrow zero-owned (0.122821ms)
+✔ base + linear impact fee rounds up at the micro-dollar boundary (1.484076ms)
+✔ fractional f32 impact powers use integer amounts and conservative rounding (3.181512ms)
+✔ rolling impact expires buckets across a minute boundary and caps additive fees (0.359828ms)
+✔ protocol amount conversions preserve values above Number.MAX_SAFE_INTEGER (0.717114ms)
+✔ zero positions and time at/before interest update accrue nothing (0.165978ms)
+✔ signed PnL truncates dust toward zero on either side, including above 2^53 (0.296971ms)
+✔ liquidation preserves individual floors, equality and zero clamping (0.477692ms)
+(node:3581844) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ pinned recording hashes match (14.523164ms)
+✔ decodes all six current custodies and the three 2024 vault-owned Position accounts (17.627386ms)
+✔ current decoder values agree with an independent on-chain IDL walker (18.231275ms)
+✔ reader returns contract-valid markets, negative borrow carry, and a short quote (81.821552ms)
+✔ historical zero positions are filtered without using unbounded program-account scans (20.520813ms)
+✔ every market exposes unknown minima and distinct long, USDC short and USDT short terms (19.331515ms)
+✔ side capacity uses configured long caps and remaining short caps, with collateral-specific permissions (8.575133ms)
+✔ projects an open vault-owned short in the contract shape (28.282951ms)
+✔ stale and future oracle readings disable markets and reject quotes (38.864823ms)
+✔ refuses exceeded caps, excess leverage, invalid amounts, and a zero price band (31.199122ms)
+✔ fails closed on missing custody, substituted account, invalid owner, corrupt discriminator, and truncation (7.254461ms)
+✔ validates Position PDA, owner, bump, pool and side before projecting (8.728792ms)
+✔ aggregate oracle mint mismatch is a hard read failure (9.031319ms)
+(node:3581845) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ src/write/test-support.ts (1639.48345ms)
+(node:3581847) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ open bytes and account flags equal the independent pinned Anchor IDL; decode round trips (75.2352ms)
+✔ full and partial closes match Anchor bytes and expose only values frozen in the instruction (24.57437ms)
+✔ native long collateral conversion stays exact and closes use the opposite price bound (14.812443ms)
+✔ decoder fails closed on malformed data, alternate accounts, hidden fields, and invalid flags (125.622334ms)
+✔ builders reject lossy precision, invalid bounds, and endpoint mismatches without a fallback read (21.125131ms)
+✔ production open runs through Squads; unfilled close returns real 6015 and preserves escrow (279.277472ms)
+✔ settlement tracks waiting, expiry, filled open, full/partial closes and refunded requests (51.557523ms)
+✔ settlement never treats absence, malformed accounts, stale reads, or failed execution as a fill (45.703989ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2679.901135

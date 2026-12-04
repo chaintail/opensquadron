@@ -1,0 +1,20 @@
+{
+  "status": "FAIL",
+  "command": [
+    "npm",
+    "run",
+    "verify",
+    "--",
+    "--live-only",
+    "--proof-dir",
+    "/tmp/g-j1-proof",
+    "--receipt",
+    "tools/gates/j1/receipts/repository-verifier.json"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "44915520799389db361de884b305286e4910ada3a7fc0e49dc3deca6809a44dd",
+  "durationMs": 7014,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/repository-verifier.log"
+}
