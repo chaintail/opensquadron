@@ -29,6 +29,53 @@ Settings, in addition to those above:
 is `not_checked` until a membership read completes. Thereafter it reports the last observed slot
 and read outcome; this endpoint does not probe RPC. Health does not expose the RPC URL or credentials.
 
+## Proposal notifications
+
+The served app owns one `createNotificationRuntime` on the shared SQLite connection. It starts
+only after the HTTP listener binds, polls subscribed squadrons immediately and then after each
+completed poll, and drains polling and notification sends before closing SQLite. `SIGINT` and
+`SIGTERM` use that awaited shutdown. Failed route discovery or listener binding closes the runtime
+and database without starting polling. Repeated starts and closes do not create additional timers.
+`createApp()` callers managing their own listener must call `start()` after binding and await `close()`.
+`startServer(config, { socketPath })` supports a Unix listener for offline tests or local deployment.
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | absent | Telegram bot credential from the host secret environment |
+| `FCM_SERVICE_ACCOUNT_JSON` | absent | Service account JSON containing `project_id`, `client_email` and an RSA `private_key` |
+| `HELIUS_RPC_URL` | `RPC_URL` | First watcher read endpoint |
+| `ORBITFLARE_RPC_URL` | absent | Second watcher read endpoint, with a different hostname |
+| `WATCHER_POLL_INTERVAL_MS` | `15000` | Time between completed polling cycles, from 1000 to 3600000 ms |
+
+When both notification credentials are absent or empty, the runtime is disabled: no polling,
+provider requests, notification tables or device routes are created. Configured notifications
+require two independent RPC hosts and an HTTPS `SIWS_ORIGIN`, which supplies proposal links.
+FCM tokens are obtained from Google's fixed OAuth endpoint using a service account JWT; the
+bounded token provider shares concurrent refreshes and refreshes one minute before expiry.
+No wallet key, signing operation, paid API or submitted chain transaction is involved.
+
+Core mounts the runtime's existing device router at `/v1` with the same database and configured
+channels. `POST /v1/devices` and `DELETE /v1/devices/:id` retain the notifier's session and membership
+checks. No separate device router or second runtime is constructed. The integration log's requested
+`src/routes/devices/index.ts` discovery adapter is a change request outside this task's permitted
+`src/core/**` paths; device registration works through the core mount in this change.
+Webhook and APNs environment configuration are outside this Telegram/FCM wiring task.
+
+The frozen health schema has no watcher field. Its existing `providers` array now includes
+`{ id: "proposal-watcher", kind: "rpc", ok, reason }`, describing the read-side polling service.
+Reasons are `disabled`, `ready` (constructed but not started), `running`, `poll_failed`,
+`delivery_failed`, `stopping` and `stopped`. Disabled is intentionally healthy. The most recent
+scheduled cycle determines running/failure state; provider error text, endpoint URLs, destinations
+and credentials are never included. A successful cycle records its completion time in `lastLiveAt`;
+this is watcher activity, not proof of a live chain read or physical device delivery.
+
+`notifications.test.ts` boots the real server over Unix sockets with local LiteSVM account bytes
+and fake provider sinks. It observes one new-proposal delivery, reopens the same SQLite database
+through a full server restart and proves no duplicate. It also covers an in-flight send at shutdown,
+disabled operation, listener refusal, failure health, authorized device registration, FCM-only startup
+and OAuth token signing/refresh. Live Telegram/FCM delivery remains unchecked without provider
+credentials and destinations; the offline tests establish composition and persistence only.
+
 ## Wallet sessions
 
 `POST /v1/session` accepts the frozen `SessionRequest`: `{ address, message, signature }`.

@@ -9,6 +9,8 @@ import { MembershipReader } from "./membership.ts";
 import type { MemberReader } from "./membership.ts";
 import { mountRoutes } from "./routes.ts";
 import { Store } from "./store.ts";
+import { configureNotifications } from "./notifications.ts";
+import type { NotificationOptions } from "./notifications.ts";
 
 export interface CoreServices {
   config: ServerConfig;
@@ -22,15 +24,19 @@ export interface AppOptions {
   fetcher?: typeof fetch;
   readMember?: MemberReader;
   health?: () => HealthResponse | Promise<HealthResponse>;
+  notifications?: NotificationOptions;
 }
 
 export async function createApp(config: ServerConfig, options: AppOptions = {}) {
   const now = options.now ?? Date.now;
   const store = new Store(config.databasePath);
+  let notifications: ReturnType<typeof configureNotifications> | undefined;
   try {
     const membership = new MembershipReader(config, options.fetcher, now);
     const auth = new Auth(config, store, options.readMember ?? membership.readMember, now);
     const core: CoreServices = { config, store, auth };
+    notifications = configureNotifications(core, options.notifications, options.fetcher, now);
+    const watcher = notifications;
     const app = express();
     app.disable("x-powered-by");
     // Proxies must not turn an untrusted X-Forwarded-For header into a rate-limit identity.
@@ -70,13 +76,21 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
     app.post("/v1/session", limit("session", config.sessionRateLimitMax));
     app.use(express.json({ limit: "16kb", strict: true }));
     app.get("/v1/health", async (_req, res) => {
-      res.json(options.health ? await options.health() : membership.health());
+      const health = options.health ? await options.health() : membership.health();
+      res.json({ ...health, providers: [...health.providers, watcher.health()] } satisfies HealthResponse);
     });
     app.post("/v1/session", (req, res) => { res.json(auth.exchange(req.body)); });
     const mountedRoutes = await mountRoutes(app, options.routesDirectory ?? fileURLToPath(new URL("../routes/", import.meta.url)), core);
+    if (watcher.runtime) app.use("/v1", watcher.runtime.router);
     app.use(notFound);
     app.use(errorHandler);
-    let closed = false;
-    return { app, core, mountedRoutes, close() { if (!closed) { closed = true; store.close(); } } };
-  } catch (error) { store.close(); throw error; }
+    let closing: Promise<void> | undefined;
+    return { app, core, mountedRoutes, notifications: watcher, start: () => watcher.start(),
+      close(): Promise<void> {
+        return closing ??= (async () => { try { await watcher.close(); } finally { store.close(); } })();
+      } };
+  } catch (error) {
+    try { await notifications?.close(); } finally { store.close(); }
+    throw error;
+  }
 }
