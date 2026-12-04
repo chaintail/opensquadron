@@ -204,17 +204,11 @@ test('parse-tag verifies git tag ancestry on main and release/* branches', () =>
   try {
     const git = (...args) =>
       execFileSync('git', ['-C', dir, ...args], {
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: 'Test Runner',
-          GIT_AUTHOR_EMAIL: 'test@opensquadron.invalid',
-          GIT_COMMITTER_NAME: 'Test Runner',
-          GIT_COMMITTER_EMAIL: 'test@opensquadron.invalid',
-        },
         stdio: 'pipe',
       });
 
     git('init', '-b', 'main');
+    git('config', 'user.name', 'guard-test'); git('config', 'user.email', 'guard-test@example.invalid');
     writeFileSync(join(dir, 'README.md'), 'init\n');
     git('add', 'README.md');
     git('commit', '-m', 'init');
