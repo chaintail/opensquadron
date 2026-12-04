@@ -2,10 +2,18 @@
 
 ChainCore is a dependency-free Swift package for iOS 16 and macOS 13, using
 Swift tools 5.9 or later. The exported library is `ChainCore`. XCTest runs on
-the macOS VM without an iPhone, signing identity, wallet, RPC or API key.
+the Mac build machine (`dev-mac`) without an iPhone, signing identity, wallet,
+RPC or API key.
 Python 3 is required by the receipt runner.
 
-From the repository root on the macOS VM, run:
+From do-box, the iOS gate copies a worktree to the Mac and runs the suite
+there (see `ops/dev-mac/README.md`):
+
+```sh
+ops/dev-mac/ios-gate.sh ~/code/opensquadron-wt/<task> <task>
+```
+
+From the repository root on the Mac, run:
 
 ```sh
 python3 apps/ios/ChainCore/Tests/Support/check.py preflight
@@ -35,7 +43,8 @@ Decode and Model. They have empty bodies; they assert no codec behavior.
 Five loader tests read the committed PDA oracle, decode every vector data
 file, preserve exact decimal strings, and exercise invalid paths, missing
 files, invalid JSON, missing roots and symlink escapes. The current full
-suite should discover 11 tests; this remains unverified until macOS runs it.
+suite runs 11 tests; the first compiled run on the Mac (Swift 6.2.1, Xcode
+26.1.1) passed all 11 through the iOS gate.
 
 `VectorLoader` belongs to the `ChainCoreTestSupport` target, which is not an
 exported product or a dependency of ChainCore. Tests import that module and
@@ -66,5 +75,6 @@ gate result. No chain call, transaction, app screen or signer is included.
 The committed source preflight receipt is `evidence/preflight.json`. It
 records 17 JSON vector files, 13 vector data sets containing 250 cases, five
 core fixture JSON files, six area harnesses, Bash syntax and ShellCheck.
-This is source evidence only. No Swift was compiled or executed on this host;
-the macOS acceptance remains open.
+This is source evidence only; the preflight never invokes Swift. The compiled
+run is the iOS gate on the Mac, whose log and `swift.json` receipt stay in the
+gate's run folder there.
