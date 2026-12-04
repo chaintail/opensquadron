@@ -149,7 +149,8 @@ try {
     return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body:
       JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { context: { slot: control.snapshot.slot }, value } }) });
   });
-  await page.goto(base);
+  // "/" is the landing screen; the shell shows the watched address at /watch.
+  await page.goto(`${base}/watch`);
   check(await page.evaluate(() => {
     const bytes = globalThis.Buffer.alloc(8);
     bytes.writeBigUInt64LE(18446744073709551615n);

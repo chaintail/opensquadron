@@ -159,6 +159,9 @@ function NotFound({ items }: { items: NavItem[] }) {
   );
 }
 
+/** Where the shell shows the watched address read from both endpoints (the release check opens it). */
+const WATCH_PATH = "/watch";
+
 function Start() {
   const { identity } = useIdentity();
   return (
@@ -190,6 +193,8 @@ function Page({ items }: { items: NavItem[] }) {
     return <ScreenBoundary resetKey={pathname}>{node}</ScreenBoundary>;
   }
   if (pathname === "/") return startHref ? null : <Start />;
+  // The verified watch-only read of the identity's address; "/" belongs to the landing screen.
+  if (pathname === WATCH_PATH) return <Start />;
   return <NotFound items={items} />;
 }
 
