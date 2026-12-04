@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+  "durationMs": 25230,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/typecheck.log"
+}

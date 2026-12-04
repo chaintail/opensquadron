@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "tools/gates/j1/handoff.mjs"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "a8780f46b12db28aa3f1520ee866f754af9be7cf2baff720f573e9a3925d8ad5",
+  "durationMs": 2570,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/handoff-final.log"
+}

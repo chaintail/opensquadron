@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "tools/gates/j1/finalize-evidence.mjs"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "b1d4c1aa647dcfc29ae65cfd1b0a0cc59bdcc5d222d4ee82e817b0d0fe21b706",
+  "durationMs": 1455,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/finalize-evidence.log"
+}

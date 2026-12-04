@@ -1,0 +1,10 @@
+{
+  "instrument": "LiteSVM pinned mainnet binaries; request execution only, no keeper",
+  "positionBytes": 216,
+  "requestBytes": 312,
+  "escrowBytes": 165,
+  "positionLamports": "1747520",
+  "requestLamports": "2235200",
+  "escrowLamports": "1488440",
+  "requestName": "createIncreasePositionMarketRequest"
+}

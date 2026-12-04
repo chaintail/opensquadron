@@ -1,0 +1,133 @@
+{
+  "status": "PASS",
+  "checks": [
+    {
+      "path": "tools/gates/j1/receipts/npm-ci.json",
+      "sha256": "be7e857845a0a2b5fed82bd7c0d16aac556f9626ca81ac5653e12eb82d521413"
+    },
+    {
+      "path": "tools/gates/j1/receipts/offline-final.log.json",
+      "sha256": "47e82cdc33d6d710392e7c8843022347221a7dd834d9267ab54914304a206438"
+    },
+    {
+      "path": "tools/gates/j1/receipts/workspace-tests.log.json",
+      "sha256": "92f88a16e0fecdcbed95d21cefa0b6f0f10c5c98c183823dc3065495bceb085e"
+    },
+    {
+      "path": "tools/gates/j1/receipts/typecheck.log.json",
+      "sha256": "9f140c6481443b6aacc62a74f044a26bb136137d825de17f9a547dce67265f8a"
+    },
+    {
+      "path": "tools/gates/j1/receipts/acceptance-final.log.json",
+      "sha256": "b6026b2efc98fe84b63dce76392b03cfb0e2581727d4ea42cb8e3e245e27105f"
+    },
+    {
+      "path": "tools/gates/j1/receipts/acceptance-offline-final.log.json",
+      "sha256": "66a12d112446e1e692178dc3de660756d53adc08ddb87f33cdd37b2e29c9002d"
+    },
+    {
+      "path": "tools/gates/j1/receipts/guards-final.log.json",
+      "sha256": "980d4e149f1ff362276a60454f6005e1747b7cffe851d771f6f09cd1ee5ea472"
+    },
+    {
+      "path": "tools/gates/j1/receipts/repository-verifier-control.log.json",
+      "sha256": "67c77b2faf5ba2ebdd90e47a444fadabc12d527de200a6458b45ff680dcff8f9"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "tools/gates/j1/core.mjs",
+      "sha256": "b87c94bee59340d4c471669692b17b15c5888878f27c02aba2f37c978167cc53"
+    },
+    {
+      "path": "tools/gates/j1/core.test.mjs",
+      "sha256": "28aba7348996c6e1f7862a3bcb33d40f40164edfe7c4d0d4015567b766675240"
+    },
+    {
+      "path": "tools/gates/j1/diagnose.mjs",
+      "sha256": "5c2d83cc41935510fd38f4a3f4117606bb710ef084c1a407aed9504f2b6cdcab"
+    },
+    {
+      "path": "tools/gates/j1/finalize-evidence.mjs",
+      "sha256": "445afc905f894135f3d9b7b16c880431a3bf475ade87a34c3ee11379fd0e4761"
+    },
+    {
+      "path": "tools/gates/j1/handoff.mjs",
+      "sha256": "f3441f4dfa79035ead553fe81319f5e11d977ec7be2224bed9496d91cb97a11d"
+    },
+    {
+      "path": "tools/gates/j1/job.mjs",
+      "sha256": "219d4ea673388b02b03d6d4c725500aa31a3281637d220eeba2caabb4e1e64b5"
+    },
+    {
+      "path": "tools/gates/j1/live.mjs",
+      "sha256": "f809cfb0cfe8ab0e9d9e8f09ee91d65e1e168c4d579cbd34a0e1ffa9e2dd4120"
+    },
+    {
+      "path": "tools/gates/j1/preflight.mjs",
+      "sha256": "24628188557b79e32b4057645f87be8218ce2216aa5a3def45756a3b164b7bbf"
+    },
+    {
+      "path": "tools/gates/j1/rpc.mjs",
+      "sha256": "129e5f014d3cd0add1fe0e5ab511ad96d16015e2a6f1ab50f7864ca5fac10fac"
+    },
+    {
+      "path": "tools/gates/j1/verify.mjs",
+      "sha256": "49c9145297b7637a1e8371f7e56d0d306a601647fb1fa2c1386ba8710e38d063"
+    }
+  ],
+  "proof": {
+    "path": "proof/gates/j1.json",
+    "sha256": "156eb17256530e58bfef1bd9fd85bf58593db58f8d9d1673ecd9cfd28f5f8b95"
+  },
+  "state": {
+    "path": "tools/gates/j1/state.json",
+    "sha256": "d79c55ab608bfec90f5ba9d457363bc474539ebd32b625405f802684645d4ec7"
+  },
+  "acceptance": {
+    "keeperIncrease": true,
+    "keeperDecrease": true,
+    "unfillableRefund": true,
+    "positionClosed": true,
+    "usdcSwept": true
+  },
+  "remainingAccounts": [
+    {
+      "address": "BEYZ1XfqVTJQSSqoRpTMCjc6qTZ8Gv8T3xtMu8SVNWFZ",
+      "role": "RJ multisig",
+      "lamports": "1488440",
+      "dataBytes": 165,
+      "programOwner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"
+    },
+    {
+      "address": "DR4J9TTGmb9hJxL6mnd773KHLk7VSLnhVNTui9qJoGBa",
+      "role": "vault rent floor",
+      "lamports": "650240",
+      "dataBytes": 0,
+      "programOwner": "11111111111111111111111111111111"
+    },
+    {
+      "address": "4D2B5SNokLk43gpDizjNNBQJqqfVD9VyskSpZgSQJVeV",
+      "role": "empty vault USDC ATA",
+      "lamports": "1488440",
+      "dataBytes": 165,
+      "programOwner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    {
+      "address": "DV3KL24TdKzvveYUHmS9rvwNa2ePS7UjF59HfBAXrk79",
+      "role": "closed Position",
+      "lamports": "1747520",
+      "dataBytes": 216,
+      "programOwner": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu"
+    }
+  ],
+  "spent": {
+    "sol": "5486640",
+    "usdc": "19545"
+  },
+  "openItems": {
+    "pendingTransaction": null,
+    "positionSizeUsdRaw": "0",
+    "requests": []
+  }
+}

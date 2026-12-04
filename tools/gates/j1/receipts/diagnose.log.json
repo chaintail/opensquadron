@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "tools/gates/j1/diagnose.mjs"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "ce5298f237accba6d64ac3ff7b9a9fb85fad2f03dc46a92944800a9fc7c7966b",
+  "durationMs": 2129,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/diagnose.log"
+}

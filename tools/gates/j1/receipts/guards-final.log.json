@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "scripts/guards/all",
+    "--base",
+    "HEAD",
+    "--task",
+    "G-J1"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "bdd5059e4daa5b78755e7d1a0ac0036bfb6cd437553c34d6e37de1040de18c28",
+  "durationMs": 5732,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/guards-final.log"
+}

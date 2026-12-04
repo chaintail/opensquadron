@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "command": [
+    "npm",
+    "run",
+    "verify",
+    "--",
+    "--live-only",
+    "--rpc",
+    "https://solana-rpc.publicnode.com",
+    "--proof-dir",
+    "/tmp/g-j1-proof",
+    "--receipt",
+    "tools/gates/j1/receipts/repository-verifier-control.json"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "05e8dd6e4998f1994a9a5fd660ffeda9e168ef61f8e3174981f87a56a2b11ac1",
+  "durationMs": 3276,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/repository-verifier-control.log"
+}

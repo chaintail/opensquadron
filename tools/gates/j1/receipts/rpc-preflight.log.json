@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "const endpoints=[\"https://api.mainnet-beta.solana.com\",\"https://solana-rpc.publicnode.com\"]; let ok=true;for(const endpoint of endpoints){try{const r=await fetch(endpoint,{method:\"POST\",headers:{\"content-type\":\"application/json\"},body:JSON.stringify({jsonrpc:\"2.0\",id:1,method:\"getAccountInfo\",params:[\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",{encoding:\"base64\",commitment:\"finalized\"}]}),signal:AbortSignal.timeout(20000)}); const b=await r.json();console.log(JSON.stringify({endpoint,http:r.status,response:b}));if(!r.ok||b.error)ok=false;}catch(e){console.log(JSON.stringify({endpoint,error:e.message}));ok=false;}}process.exitCode=ok?0:1;"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "35c2759258f72daae744ba0ccf6f2ac49f7ab993c980e71cc7d44d3b25e4d13b",
+  "durationMs": 638,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/rpc-preflight.log"
+}

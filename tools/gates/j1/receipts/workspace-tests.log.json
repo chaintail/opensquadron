@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/venue-jupiter",
+    "test"
+  ],
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "585ee25016e657c54f7abdaad922d52f6a9085c5418f633a1c2c4d0c8721f1d4",
+  "durationMs": 3597,
+  "log": "/home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/receipts/workspace-tests.log"
+}

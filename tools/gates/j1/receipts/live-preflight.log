@@ -1,0 +1,8 @@
+(node:3562073) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Error: ENDPOINT_MISMATCH: Stop
+    at assertSame (file:///home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/core.mjs:21:74)
+    at verified (file:///home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/rpc.mjs:17:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async price (file:///home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/live.mjs:55:18)
+    at async file:///home/claude/code/opensquadron-wt/G-J1/tools/gates/j1/live.mjs:152:26

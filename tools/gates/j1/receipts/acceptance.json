@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "instrument": "Pinned receipts and exact instruction decoding",
+  "proof": {
+    "path": "proof/gates/j1.json",
+    "sha256": "156eb17256530e58bfef1bd9fd85bf58593db58f8d9d1673ecd9cfd28f5f8b95"
+  },
+  "receipts": 60,
+  "transactions": 17,
+  "acceptance": {
+    "keeperIncrease": true,
+    "keeperDecrease": true,
+    "unfillableRefund": true,
+    "positionClosed": true,
+    "usdcSwept": true
+  }
+}
