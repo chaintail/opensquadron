@@ -1,0 +1,23 @@
+[
+  {
+    "transport": "node",
+    "status": 200,
+    "body": "{\"jsonrpc\":\"2.0\",\"result\":{\"context\":{\"apiVersion\":\"4.4.2\",\"slot\":477441434},\"value\":[{\"data\":[\"4HR5ukShT+yVedfNBJOv6i25qry1AfNzyaw21A+uqCsgIM0FzPXSFwAAAAAAAAAA"
+  },
+  {
+    "transport": "node",
+    "origin": "http://127.0.0.1:4173",
+    "status": 403,
+    "body": " {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 403,\"message\":\"Access forbidden\"}, \"id\": 1 } \r\n"
+  },
+  {
+    "transport": "node",
+    "origin": "https://app.squads.so",
+    "status": 403,
+    "body": " {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 403,\"message\":\"Access forbidden\"}, \"id\": 1 } \r\n"
+  },
+  {
+    "transport": "chrome",
+    "error": "TypeError: Failed to fetch"
+  }
+]

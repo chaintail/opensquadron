@@ -1,0 +1,51 @@
+{
+  "status": "FAIL",
+  "instrument": "release app / headless google-chrome / read-only RPC",
+  "mode": "mainnet",
+  "observedAt": "2026-12-04T16:28:42.111Z",
+  "multisig": "11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "passed": [
+    "release content: buffer-K_fqy7Gz.js",
+    "release content: index-CZbjNFu8.js",
+    "release content: mount-B-2UXV7V.js",
+    "release includes live provider",
+    "release excludes development data and server code"
+  ],
+  "failure": "locator.waitFor: Timeout 90000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByTestId('squadron-threshold') to be visible\u001b[22m\n\n    at /home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/release.check.ts:122:48",
+  "errors": [],
+  "requests": [
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com/",
+      "method": "getMultipleAccounts",
+      "status": 403
+    },
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com/",
+      "method": "getMultipleAccounts",
+      "status": 403
+    },
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com/",
+      "method": "getMultipleAccounts",
+      "status": 403
+    }
+  ],
+  "accounts": {},
+  "outputs": {
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/buffer-K_fqy7Gz.js": "63e5f9598cc35220dff47d5c0eda14f77ca3d6c8e87100fcc8e71435b78d6634",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/buffer-K_fqy7Gz.js.map": "ff43ccbb2a45c13d4da8a97d464c7d9e6795acefddd102a93921b5fa991b8b74",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/index-CHAUe_k7.css": "79692fafe0959c31fe1c161b409bac5169c4253fc84b82cfc2f777c41cadf216",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/index-CZbjNFu8.js": "afbe6200f72137bd0f6047b7fcf3a877ba63d26b03a4451f5c25206f9cacbada",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/index-CZbjNFu8.js.map": "25ceb2d1d5a3ce455c4ded8a5ae334abe9763dc2c7ab53c82b75767e807c4ea0",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/mount-B-2UXV7V.js": "0439641395aedd9386a948309ce789f264d7292ce88efa60dbbfcc3253197dac",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/mount-B-2UXV7V.js.map": "9af9fa834dc6079115998af83e09c6651bdf020e6b6c5f2e8f68f81434bdd874"
+  },
+  "cleanup": {
+    "browserClosed": true,
+    "serverClosed": true
+  }
+}

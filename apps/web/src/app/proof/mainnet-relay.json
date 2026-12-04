@@ -1,0 +1,120 @@
+{
+  "status": "PASS",
+  "instrument": "release app / headless google-chrome / read-only RPC",
+  "mode": "mainnet-relay",
+  "observedAt": "2026-12-04T16:36:47.965Z",
+  "multisig": "11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "browserEndpoints": [
+    "http://127.0.0.1:4173/v1/rpc",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "transport": "default public RPC via temporary read-only local relay; PublicNode direct from Chrome",
+  "passed": [
+    "release content: buffer-K_fqy7Gz.js",
+    "release content: index-CrT0CWFn.js",
+    "release content: mount-CkInEgID.js",
+    "release includes live provider",
+    "release excludes development data and server code",
+    "release contains one shared Buffer implementation",
+    "release sources match current shell inputs",
+    "browser Buffer preserves exact u64 bytes",
+    "mainnet account received from both independent hosts",
+    "mainnet account bytes match",
+    "threshold matches chain account",
+    "all members match chain account",
+    "watch mode without a wallet",
+    "settings store supplies both endpoints and optional server URL",
+    "390 px has no horizontal overflow",
+    "no browser errors ()"
+  ],
+  "errors": [],
+  "requests": [
+    {
+      "endpoint": "http://127.0.0.1:4173/v1/rpc",
+      "upstream": "https://api.mainnet-beta.solana.com",
+      "method": "getMultipleAccounts",
+      "status": 200,
+      "accountHash": "9a9b998ac0387c14b880db8bd71deb2eda30a5e89ccd3f40675a82e69c83e48c"
+    },
+    {
+      "endpoint": "https://solana-rpc.publicnode.com/",
+      "method": "getMultipleAccounts",
+      "status": 200,
+      "accountHash": "9a9b998ac0387c14b880db8bd71deb2eda30a5e89ccd3f40675a82e69c83e48c"
+    },
+    {
+      "endpoint": "http://127.0.0.1:4173/v1/rpc",
+      "upstream": "https://api.mainnet-beta.solana.com",
+      "method": "getProgramAccounts",
+      "status": 200
+    },
+    {
+      "endpoint": "http://127.0.0.1:4173/v1/rpc",
+      "upstream": "https://api.mainnet-beta.solana.com",
+      "method": "getMultipleAccounts",
+      "status": 200
+    },
+    {
+      "endpoint": "https://solana-rpc.publicnode.com/",
+      "method": "getMultipleAccounts",
+      "status": 200
+    }
+  ],
+  "accounts": {
+    "https://api.mainnet-beta.solana.com": {
+      "address": "11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s",
+      "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "lamports": "5565760",
+      "executable": false,
+      "dataB64": "4HR5ukShT+yVedfNBJOv6i25qry1AfNzyaw21A+uqCsgIM0FzPXSFwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAABwAAAAAAAAAFAAAAAAAAAAGMqUZFX5dJ67bpqd2TTt6yltwxfB5Q9qoRGnuA2aOVKv0DAAAAHTr2O7cJxuvUnuCAbp4QEHmvuDKOeLvaBuOd8bdv45oCTcurBZcY/WgFHkb/qp25ji+vEAog+QMoudZor+euU/IHaGFGh0uPj/Czxkibd9qe8xp+EBE/Eo17tKW6ca1EukMHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "slot": 477443310
+    },
+    "https://solana-rpc.publicnode.com": {
+      "address": "11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s",
+      "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "lamports": "5565760",
+      "executable": false,
+      "dataB64": "4HR5ukShT+yVedfNBJOv6i25qry1AfNzyaw21A+uqCsgIM0FzPXSFwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAABwAAAAAAAAAFAAAAAAAAAAGMqUZFX5dJ67bpqd2TTt6yltwxfB5Q9qoRGnuA2aOVKv0DAAAAHTr2O7cJxuvUnuCAbp4QEHmvuDKOeLvaBuOd8bdv45oCTcurBZcY/WgFHkb/qp25ji+vEAog+QMoudZor+euU/IHaGFGh0uPj/Czxkibd9qe8xp+EBE/Eo17tKW6ca1EukMHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "slot": 477443310
+    }
+  },
+  "inputs": {
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/main.tsx": "ebc159bc6fbce305250b903025ecd1188cb65cf373c995d6c38a0f340a47e34b",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/settings.ts": "21b65890a63a7c54197ebaed61137ce3affe6594f3a73c00f407d70df06598fb",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/SettingsProvider.tsx": "d91a54a8e5ea9b4d13c0bc170398a24bdf77dbb90510ccbb1926da37b84a2789",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/address.ts": "f6101d71e8f5eb9dd11bf910b314dffb18cee1b8bf2e2efe8439fd64190e1028",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/wallet.tsx": "a355dbe144f7ae759bfdb0307160459ab494da7dde2d25ac1b3dba3db95734de",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/identity.tsx": "a33129f0e8c7880a7ab6ebeee8dbdd37431f44300eb64dc145839ebc7d846e22",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/match.ts": "0053127ee68e5dc948874c11aaaa8b9db499ab325cfdc007dc4fd3732b6ce96d",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/router.tsx": "ce358b431025e9b24aa4c2d3df4ba8ab3850c11479ab8ca27eee9f2a5e164ac3",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/registry.ts": "cc3dd35fdd39dd231f7f4939ac520585d0cd880e6f5aa407e2c5681df57e6880",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/discover.ts": "e2c13bcf2c8cc074b6b9dda149d7c2a53a632c30d64f36ad2ee95ae7726372a4",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/Dialog.tsx": "e93a4063534882c138dffb3b951e4d6ef27e21cd28f7bc0716fb65c123ed1676",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/IdentityControl.tsx": "a06cf73708d8aeb7739ecdc98c57b8908ec937bb740521bb644973e266eb364e",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/ConnectionSettings.tsx": "e2a19fcc0cdb2f229e2bf023e0abf88ba483434927688aa712bcded4eee87d4e",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/WatchSquadron.tsx": "c2263e9c14af9f2b92344cc2859d5bce231feb43b4cf6f86deef81eceef21256",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/Shell.tsx": "dd1965575d147f3f16ad3a8f85c34a7340f7552c0fd7a820908a168799d37dac",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/venues.ts": "951dc93a8ef3eb67bcbaa564a2d792325375dd285cff61f4b0f839265f89eeeb",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/liveProvider.ts": "6ccddeb300ea9c74cda86e189a7bdeec74c967728109cca3c7aab0f340afe977",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/App.tsx": "87199313842c9c2e2985293ba1047414da2131dc31dd1a24690b76985c022305",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/src/app/mount.tsx": "b208e7ff1367938e09eaaf03cb30b06e006c6e816062b4350263151bef02aa8e"
+  },
+  "outputs": {
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/buffer-K_fqy7Gz.js": "63e5f9598cc35220dff47d5c0eda14f77ca3d6c8e87100fcc8e71435b78d6634",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/buffer-K_fqy7Gz.js.map": "ff43ccbb2a45c13d4da8a97d464c7d9e6795acefddd102a93921b5fa991b8b74",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/index-CHAUe_k7.css": "79692fafe0959c31fe1c161b409bac5169c4253fc84b82cfc2f777c41cadf216",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/index-CrT0CWFn.js": "a0fd03e595f4488ee6d317b9a3801cd0f042049c46a4559a0002a40227801f64",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/index-CrT0CWFn.js.map": "482539df461e1441f821cef13601e9317ca10531d7a63d496fe45296a0529054",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/mount-CkInEgID.js": "e9bf317766d88211019e7a1a3cca78b76aafa9b5ef739c49b0b1ac22ca1d9a00",
+    "/home/claude/code/opensquadron-wt/WEB-WIRE/apps/web/dist/assets/mount-CkInEgID.js.map": "a440f31f510bcc211e69b57d80bb3a2ad499b2712b120c41d85dc73ad19aeea7",
+    "/tmp/web-wire-evidence/release-mainnet-relay-390.png": "ebf2f49c940e828cc08d496162de87f2c58974c3a6b3e088af08376e12d2478c"
+  },
+  "cleanup": {
+    "browserClosed": true,
+    "serverClosed": true
+  }
+}

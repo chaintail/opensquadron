@@ -16,6 +16,9 @@ import { Link, navigate, useLocation, useMatch, usePageArrival, useStickyParams 
 import type { Route } from "./registry.ts";
 import { IdentityControl } from "./IdentityControl.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { ConnectionSettings } from "./ConnectionSettings.tsx";
+import { WatchSquadron } from "./WatchSquadron.tsx";
+import { useIdentity } from "./identity.tsx";
 
 const PRODUCT = "OpenSquadron";
 const TAB_LIMIT = 5;
@@ -146,10 +149,12 @@ function NotFound({ items }: { items: NavItem[] }) {
 }
 
 function Start() {
+  const { identity } = useIdentity();
   return (
     <div className="flex flex-col items-start gap-3 py-6">
       <h1 className="m-0 text-display font-semibold leading-tight">{PRODUCT}</h1>
       <p className="m-0 text-text-secondary">Connect a wallet or watch an address.</p>
+      {identity.mode === "watch" ? <WatchSquadron key={identity.key} address={identity.key} /> : null}
     </div>
   );
 }
@@ -196,7 +201,7 @@ export function Shell() {
           <Link to="/" className="os-target flex items-center text-md font-semibold whitespace-nowrap text-text-primary md:hidden">
             {PRODUCT}
           </Link>
-          <IdentityControl />
+          <div className="flex min-w-0 flex-wrap justify-end gap-2"><ConnectionSettings /><IdentityControl /></div>
         </header>
 
         <main ref={mainRef} tabIndex={-1} className="flex-1 px-4 pt-4 pb-6 md:px-6 md:pt-0">
