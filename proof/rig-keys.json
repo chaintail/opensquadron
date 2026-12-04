@@ -1,0 +1,13 @@
+{
+  "keys": [
+    {"role": "rig", "address": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"},
+    {"role": "rehearsal-voter-1", "address": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1"},
+    {"role": "rehearsal-voter-2", "address": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH"},
+    {"role": "demo-agent", "address": "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa"},
+    {"role": "test-agent", "address": "33p7BX4Z4egCjQX3PLK6mgxbjP6wtPVkpTuNoK3ybvHS"}
+  ],
+  "androidReleaseKeystore": {
+    "alias": "opensquadron",
+    "sha256": "C2:FA:B8:06:D5:0E:BA:6D:04:8A:37:B9:7C:D2:66:F2:A8:42:37:E4:A2:35:F8:B2:8C:A8:E6:D1:EE:26:F9:A4"
+  }
+}
