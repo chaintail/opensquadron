@@ -1,229 +1,256 @@
 {
-  "version": 1,
-  "updated": "2026-12-04",
-  "rule": "Builders work on each decision's default until the owner answers. An answer replaces the default and sets answered to true. Nothing from Folio, tx-guard or the partner connector is copied into this repository unless reuse.signedOff is true.",
-  "decisions": [
-    {
-      "id": 1,
-      "key": "repo",
-      "step": "O-01a",
-      "question": "Repo home, visibility and licence; publishing reused private code",
-      "default": {
-        "repo": "chaintail/opensquadron",
-        "visibility": "public",
-        "visibilityUntilAnswered": "private",
-        "license": "Apache-2.0",
-        "reuse": {
-          "signedOff": false,
-          "scope": [
-            "Folio Android shell: wallet bridge, components, biometric, push client, release workflow",
-            "tx-guard wire and guard modules",
-            "partner connector and widget build files"
-          ],
-          "condition": "Scrubbed of Folio and partner names and endpoints; published under Apache-2.0"
-        }
-      },
-      "recommendation": "Public chaintail/opensquadron from the first commit, Apache-2.0. Sign off the reuse, under that licence, of the generic Folio Android shell files, the tx-guard wire and guard modules, and the partner connector and widget build files, all scrubbed of Folio and partner names and endpoints.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 2,
-      "key": "appId",
-      "step": "O-01a",
-      "question": "App id and bundle id",
-      "default": {
-        "androidApplicationId": "com.chaintail.opensquadron",
-        "iosBundleId": "com.chaintail.opensquadron"
-      },
-      "recommendation": "com.chaintail.opensquadron for both. It cannot change after a dApp Store or App Store release.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 3,
-      "key": "treasuryCitation",
-      "step": "O-01b",
-      "question": "Citing the company treasury in the submissions",
-      "default": {
-        "cite": "company-operating-squadron",
-        "linkWatchOnlyView": true,
-        "mainTreasuryMoves": "only when the owner chooses"
-      },
-      "recommendation": "Use a company squadron that holds a small operating balance, cite its address and link its watch-only view. The main treasury moves in only when the owner chooses.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 4,
-      "key": "treasuryShape",
-      "step": "O-01b",
-      "question": "Shape of the company treasury",
-      "default": {
-        "threshold": 2,
-        "members": ["owner Seeker", "cofounder phone", "offline recovery key"],
-        "timeLockSeconds": 900,
-        "rentCollector": "vault 0"
-      },
-      "recommendation": "2 of 3: the owner's Seeker, the cofounder's phone and one offline recovery key; time lock 900 s; rent collector vault 0.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 5,
-      "key": "percolatorCut1",
-      "step": "O-01b",
-      "question": "Percolator in Cut 1",
-      "default": {
-        "openingVenue": "jupiter-perps",
-        "percolator": "live proof of 3 USDC if gate G-P0b passes, otherwise the panel only",
-        "percolatorWording": "a multisig-owned portfolio on Percolator, filled against our own counterparty while the public AMM refuses new inventory",
-        "proofAmountUsdc": "3"
-      },
-      "recommendation": "Jupiter Perps opens the video. If the bilateral path passes simulation (G-P0b), run the 3 USDC mainnet proof and show it with the wording above; otherwise show the panel only.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 6,
-      "key": "cofounder",
-      "step": "O-01b",
-      "question": "The cofounder: third voter on the demo squadron, and which phone",
-      "default": {
-        "joinsDemoSquadron": null,
-        "phone": null,
-        "ifIphone": "I-09 moves ahead of the ChatGPT cards in Cut 3",
-        "ifAndroid": "installs the same APK"
-      },
-      "recommendation": "Only the owner can answer; the plan proceeds without a third voter until he does.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 7,
-      "key": "realFunds",
-      "step": "O-01b",
-      "question": "Real funds on show",
-      "default": {
-        "rig": { "sol": "0.8", "usdc": "50" },
-        "demoVault": { "sol": "2", "usdc": "60", "longTailTokenUsdc": "25" },
-        "openShort": "one small SOL short at low leverage, open through the judging periods",
-        "companyTreasuryOnVenues": false,
-        "companyTreasuryOnPercolator": false
-      },
-      "recommendation": "Rig: 0.8 SOL and 50 USDC. Demo vault: 2 SOL and 60 USDC, plus about 25 USDC of one long-tail token for Cut 3; one small SOL short left open through the judging periods at low leverage. No company-treasury funds on any venue; never on Percolator.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 8,
-      "key": "meteredModel",
-      "step": "O-01b",
-      "question": "A metered model key for the agent",
-      "default": {
-        "mode": "rule",
-        "meteredKeyApproved": false,
-        "proposedCapUsdPerMonth": "20",
-        "provider": null
-      },
-      "recommendation": "Approve one key with a hard cap of $20 per month for the hosted demo agent; the default stays rule mode and nothing is billed without this approval. The owner chooses the provider.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 9,
-      "key": "threeHackathons",
-      "step": "O-01b",
-      "question": "Entering one project in three hackathons",
-      "default": {
-        "enter": ["solana-perps", "coinmarketcap", "coingecko-ai-agents"],
-        "discloseInEachDescription": true,
-        "askOrganisers": false
-      },
-      "recommendation": "Enter all three and say so in each description, each naming its own features. Post one short question to the CoinMarketCap and CoinGecko organisers only if the owner wants certainty.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 10,
-      "key": "visualDirection",
-      "step": "O-01b",
-      "question": "Visual direction",
-      "default": {
-        "theme": "flight-deck",
-        "confirmedOn": "docs/design/reference.html",
-        "redirectChanges": "packages/ui-tokens/tokens.json only"
-      },
-      "recommendation": "The dark flight deck theme, confirmed on reference.html (O-05b). A redirect to the light paper-and-ink look changes the token file only.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 11,
-      "key": "dappStoreFiling",
-      "step": "O-01b",
-      "question": "The dApp Store filing",
-      "default": {
-        "file": true,
-        "when": "right after the Cut 1 freeze, with the signed release",
-        "costRead": "O-15a"
-      },
-      "recommendation": "File right after the Cut 1 freeze with the signed release, so the Solana submission can say it was submitted to the Solana dApp Store. The filing mints an App NFT and costs SOL (amount read at O-15a).",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 12,
-      "key": "phoenixContact",
-      "step": "O-01b",
-      "question": "Contacting Phoenix (step O-21)",
-      "default": {
-        "send": true
-      },
-      "recommendation": "Send it. Phoenix judges the main track, and a working vault on Phoenix would be the strongest second venue.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 13,
-      "key": "iosSigning",
-      "step": "O-01b",
-      "question": "iOS signing route",
-      "default": {
-        "route": "wallet-deeplinks",
-        "wallets": ["phantom", "solflare"],
-        "inAppDeviceKey": "fallback only if G-I0 shows deeplinks cannot sign approvals, and only for squadrons where the owner adds that key himself"
-      },
-      "recommendation": "Wallet deeplinks (Phantom, Solflare) only. A Face ID protected device key inside the app is a fallback only if G-I0 shows deeplinks cannot sign approvals.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 14,
-      "key": "domain",
-      "step": "O-01b",
-      "question": "A domain",
-      "default": {
-        "host": "opensquadron.pages.dev",
-        "buyDomain": false
-      },
-      "recommendation": "Stay on opensquadron.pages.dev for the submissions; buy a domain only if the owner wants a public brand now.",
-      "answered": false,
-      "answer": null
-    },
-    {
-      "id": 15,
-      "key": "squadsCourtesyNote",
-      "step": "O-01b",
-      "question": "A courtesy note to Squads Labs",
-      "default": {
-        "send": "optional, after Cut 1",
-        "disclaimer": "Independent open-source project. Not affiliated with Squads Labs.",
-        "name": "OpenSquadron"
-      },
-      "recommendation": "Optional, after Cut 1. The app, README and store text carry the disclaimer. No permission is needed to ship; the name OpenSquadron stays.",
-      "answered": false,
-      "answer": null
+ "version": 1,
+ "updated": "2026-12-05",
+ "rule": "Builders work on each decision's default until the owner answers. An answer replaces the default and sets answered to true. Nothing from Folio, tx-guard or the partner connector is copied into this repository unless reuse.signedOff is true.",
+ "decisions": [
+  {
+   "id": 1,
+   "key": "repo",
+   "step": "O-01a",
+   "question": "Repo home, visibility and licence; publishing reused private code",
+   "default": {
+    "repo": "chaintail/opensquadron",
+    "visibility": "public",
+    "visibilityUntilAnswered": "private",
+    "license": "Apache-2.0",
+    "reuse": {
+     "signedOff": true,
+     "scope": [
+      "Folio Android shell: wallet bridge, components, biometric, push client, release workflow",
+      "tx-guard wire and guard modules",
+      "partner connector and widget build files"
+     ],
+     "condition": "Scrubbed of Folio and partner names and endpoints; published under Apache-2.0"
     }
-  ]
+   },
+   "recommendation": "Public chaintail/opensquadron from the first commit, Apache-2.0. Sign off the reuse, under that licence, of the generic Folio Android shell files, the tx-guard wire and guard modules, and the partner connector and widget build files, all scrubbed of Folio and partner names and endpoints.",
+   "answered": true,
+   "answer": {
+    "repo": "chaintail/opensquadron",
+    "visibility": "private until right before the first submission on 2026-12-08, then public",
+    "license": "Apache-2.0",
+    "reuse": {
+     "signedOff": true,
+     "scope": "as much as needed from Folio",
+     "condition": "Every copied file is cleaned of Folio names, addresses and endpoints before it is committed"
+    }
+   }
+  },
+  {
+   "id": 2,
+   "key": "appId",
+   "step": "O-01a",
+   "question": "App id and bundle id",
+   "default": {
+    "androidApplicationId": "com.chaintail.opensquadron",
+    "iosBundleId": "com.chaintail.opensquadron"
+   },
+   "recommendation": "com.chaintail.opensquadron for both. It cannot change after a dApp Store or App Store release.",
+   "answered": true,
+   "answer": "com.opensquadron.app"
+  },
+  {
+   "id": 3,
+   "key": "treasuryCitation",
+   "step": "O-01b",
+   "question": "Citing the company treasury in the submissions",
+   "default": {
+    "cite": "company-operating-squadron",
+    "linkWatchOnlyView": true,
+    "mainTreasuryMoves": "only when the owner chooses"
+   },
+   "recommendation": "Use a company squadron that holds a small operating balance, cite its address and link its watch-only view. The main treasury moves in only when the owner chooses.",
+   "answered": true,
+   "answer": "A company multisig with a small balance; its address is cited and linked in the submissions"
+  },
+  {
+   "id": 4,
+   "key": "treasuryShape",
+   "step": "O-01b",
+   "question": "Shape of the company treasury",
+   "default": {
+    "threshold": 2,
+    "members": [
+     "owner Seeker",
+     "cofounder phone",
+     "offline recovery key"
+    ],
+    "timeLockSeconds": 900,
+    "rentCollector": "vault 0"
+   },
+   "recommendation": "2 of 3: the owner's Seeker, the cofounder's phone and one offline recovery key; time lock 900 s; rent collector vault 0.",
+   "answered": true,
+   "answer": "The owner and cofounder set it up themselves; 2 of 4, possibly 3 of 6"
+  },
+  {
+   "id": 5,
+   "key": "percolatorCut1",
+   "step": "O-01b",
+   "question": "Percolator in Cut 1",
+   "default": {
+    "openingVenue": "jupiter-perps",
+    "percolator": "live proof of 3 USDC if gate G-P0b passes, otherwise the panel only",
+    "percolatorWording": "a multisig-owned portfolio on Percolator, filled against our own counterparty while the public AMM refuses new inventory",
+    "proofAmountUsdc": "3"
+   },
+   "recommendation": "Jupiter Perps opens the video. If the bilateral path passes simulation (G-P0b), run the 3 USDC mainnet proof and show it with the wording above; otherwise show the panel only.",
+   "answered": true,
+   "answer": "Jupiter Perps leads; Percolator leads instead if its market maker path becomes closable before 2026-12-08"
+  },
+  {
+   "id": 6,
+   "key": "cofounder",
+   "step": "O-01b",
+   "question": "The cofounder: third voter on the demo squadron, and which phone",
+   "default": {
+    "joinsDemoSquadron": null,
+    "phone": null,
+    "ifIphone": "I-09 moves ahead of the ChatGPT cards in Cut 3",
+    "ifAndroid": "installs the same APK"
+   },
+   "recommendation": "Only the owner can answer; the plan proceeds without a third voter until he does.",
+   "answered": true,
+   "answer": "The cofounder joins on an iPhone; the owner uses an iPhone daily too; Seekers are development phones"
+  },
+  {
+   "id": 7,
+   "key": "realFunds",
+   "step": "O-01b",
+   "question": "Real funds on show",
+   "default": {
+    "rig": {
+     "sol": "0.8",
+     "usdc": "50"
+    },
+    "demoVault": {
+     "sol": "2",
+     "usdc": "60",
+     "longTailTokenUsdc": "25"
+    },
+    "openShort": "one small SOL short at low leverage, open through the judging periods",
+    "companyTreasuryOnVenues": false,
+    "companyTreasuryOnPercolator": false
+   },
+   "recommendation": "Rig: 0.8 SOL and 50 USDC. Demo vault: 2 SOL and 60 USDC, plus about 25 USDC of one long-tail token for Cut 3; one small SOL short left open through the judging periods at low leverage. No company-treasury funds on any venue; never on Percolator.",
+   "answered": true,
+   "answer": "Rig key funded with 1 SOL and 50 USDC on 2026-12-05; demo treasury 2 SOL and 60 USDC by 2026-12-07"
+  },
+  {
+   "id": 8,
+   "key": "meteredModel",
+   "step": "O-01b",
+   "question": "A metered model key for the agent",
+   "default": {
+    "mode": "rule",
+    "meteredKeyApproved": false,
+    "proposedCapUsdPerMonth": "20",
+    "provider": null
+   },
+   "recommendation": "Approve one key with a hard cap of $20 per month for the hosted demo agent; the default stays rule mode and nothing is billed without this approval. The owner chooses the provider.",
+   "answered": true,
+   "answer": "Codex sign-in for the owner's own agent, plus any API key (OpenAI, OpenRouter, DeepSeek); paid test calls capped at 5 USD in total"
+  },
+  {
+   "id": 9,
+   "key": "threeHackathons",
+   "step": "O-01b",
+   "question": "Entering one project in three hackathons",
+   "default": {
+    "enter": [
+     "solana-perps",
+     "coinmarketcap",
+     "coingecko-ai-agents"
+    ],
+    "discloseInEachDescription": true,
+    "askOrganisers": false
+   },
+   "recommendation": "Enter all three and say so in each description, each naming its own features. Post one short question to the CoinMarketCap and CoinGecko organisers only if the owner wants certainty.",
+   "answered": false,
+   "answer": null
+  },
+  {
+   "id": 10,
+   "key": "visualDirection",
+   "step": "O-01b",
+   "question": "Visual direction",
+   "default": {
+    "theme": "flight-deck",
+    "confirmedOn": "docs/design/reference.html",
+    "redirectChanges": "packages/ui-tokens/tokens.json only"
+   },
+   "recommendation": "The dark flight deck theme, confirmed on reference.html (O-05b). A redirect to the light paper-and-ink look changes the token file only.",
+   "answered": true,
+   "answer": "Onyx as the base, with the Topaz logo, word mark and loading animation and the Garnet member count; a polish pass on Onyx"
+  },
+  {
+   "id": 11,
+   "key": "dappStoreFiling",
+   "step": "O-01b",
+   "question": "The dApp Store filing",
+   "default": {
+    "file": true,
+    "when": "right after the Cut 1 freeze, with the signed release",
+    "costRead": "O-15a"
+   },
+   "recommendation": "File right after the Cut 1 freeze with the signed release, so the Solana submission can say it was submitted to the Solana dApp Store. The filing mints an App NFT and costs SOL (amount read at O-15a).",
+   "answered": false,
+   "answer": null
+  },
+  {
+   "id": 12,
+   "key": "phoenixContact",
+   "step": "O-01b",
+   "question": "Contacting Phoenix (step O-21)",
+   "default": {
+    "send": true
+   },
+   "recommendation": "Send it. Phoenix judges the main track, and a working vault on Phoenix would be the strongest second venue.",
+   "answered": true,
+   "answer": "Test on mainnet now; the owner sends a short message to the Phoenix team"
+  },
+  {
+   "id": 13,
+   "key": "iosSigning",
+   "step": "O-01b",
+   "question": "iOS signing route",
+   "default": {
+    "route": "wallet-deeplinks",
+    "wallets": [
+     "phantom",
+     "solflare"
+    ],
+    "inAppDeviceKey": "fallback only if G-I0 shows deeplinks cannot sign approvals, and only for squadrons where the owner adds that key himself"
+   },
+   "recommendation": "Wallet deeplinks (Phantom, Solflare) only. A Face ID protected device key inside the app is a fallback only if G-I0 shows deeplinks cannot sign approvals.",
+   "answered": false,
+   "answer": null
+  },
+  {
+   "id": 14,
+   "key": "domain",
+   "step": "O-01b",
+   "question": "A domain",
+   "default": {
+    "host": "opensquadron.pages.dev",
+    "buyDomain": false
+   },
+   "recommendation": "Stay on opensquadron.pages.dev for the submissions; buy a domain only if the owner wants a public brand now.",
+   "answered": true,
+   "answer": "opensquadron.com: app, api and mcp subdomains behind a login until launch; a public landing page on the main address after the owner approves its preview"
+  },
+  {
+   "id": 15,
+   "key": "squadsCourtesyNote",
+   "step": "O-01b",
+   "question": "A courtesy note to Squads Labs",
+   "default": {
+    "send": "optional, after Cut 1",
+    "disclaimer": "Independent open-source project. Not affiliated with Squads Labs.",
+    "name": "OpenSquadron"
+   },
+   "recommendation": "Optional, after Cut 1. The app, README and store text carry the disclaimer. No permission is needed to ship; the name OpenSquadron stays.",
+   "answered": false,
+   "answer": null
+  }
+ ]
 }

@@ -223,7 +223,7 @@ L-09: docs/video/kit/**
 L-10a: tools/release/cut1/**
 L-10b: tools/release/cut2/**
 L-10c: tools/release/cut3/**
-L-11: docs/video/demo-ledger.md
+L-11: docs/video/demo-ledger.md docs/video/check_ledger.py
 L-12: proof/owner/**
 O-01a: owner:O-01a
 O-01b: owner:O-01b
