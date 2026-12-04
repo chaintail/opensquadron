@@ -1,5 +1,6 @@
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     `java-library`
@@ -26,8 +27,22 @@ val areas = listOf(
     "verify",
 )
 
+// Bytecode 17 from whichever JDK (17 or newer) runs Gradle: CI uses 17, the run-box gate 21.
+// A toolchain request would need that exact JDK installed or a download resolver.
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(17)
+}
+
 kotlin {
-    jvmToolchain(17)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.add("-Xjdk-release=17")
+    }
     sourceSets {
         main {
             kotlin.setSrcDirs(areas.map { "$it/src/main/kotlin" })
