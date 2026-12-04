@@ -75,4 +75,14 @@ export type Checks = [
   Assert<Same<S<"SessionResponseSchema">, C.SessionResponse>>,
   Assert<Same<S<"DeviceRegistrationSchema">, C.DeviceRegistration>>,
   Assert<Same<S<"ApiErrorSchema">, C.ApiError>>,
+  // v1.1
+  Assert<Same<S<"ReadingU64Schema">, C.Reading<C.U64>>>,
+  Assert<Same<S<"TokenBalanceSchema">, C.TokenBalance>>,
+  Assert<Same<S<"LookupTableSchema">, C.LookupTable>>,
+  Assert<Same<S<"BalanceDiffSchema">, C.BalanceDiff>>,
+  Assert<Same<S<"SimulationWithDiffsSchema">, C.SimulationWithDiffs>>,
+  Assert<Same<S<"PerpMinimumSchema">, C.PerpMinimum>>,
+  Assert<Same<S<"PerpMarketSideSchema">, C.PerpMarketSide>>,
+  Assert<Same<S<"TxRefusalCodeSchema">, C.TxRefusalCode>>,
+  Assert<Same<S<"TxRefusalSchema">, C.TxRefusal>>,
 ];

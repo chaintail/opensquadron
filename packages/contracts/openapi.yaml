@@ -591,6 +591,23 @@ components:
         - mint
         - decimals
       additionalProperties: false
+    BalanceDiff:
+      type: object
+      properties:
+        account:
+          $ref: "#/components/schemas/Address"
+        asset:
+          $ref: "#/components/schemas/AssetRef"
+        before:
+          $ref: "#/components/schemas/U64"
+        after:
+          $ref: "#/components/schemas/U64"
+      required:
+        - account
+        - asset
+        - before
+        - after
+      additionalProperties: false
     BuildEnv:
       type: object
       properties:
@@ -1488,6 +1505,38 @@ components:
         - jsonrpc
         - id
       additionalProperties: false
+    LookupTable:
+      type: object
+      properties:
+        address:
+          $ref: "#/components/schemas/Address"
+        authority:
+          anyOf:
+            - $ref: "#/components/schemas/Address"
+            - type: "null"
+        deactivationSlot:
+          $ref: "#/components/schemas/U64"
+        lastExtendedSlot:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        lastExtendedSlotStartIndex:
+          type: integer
+          minimum: 0
+          maximum: 255
+        addresses:
+          maxItems: 256
+          type: array
+          items:
+            $ref: "#/components/schemas/Address"
+      required:
+        - address
+        - authority
+        - deactivationSlot
+        - lastExtendedSlot
+        - lastExtendedSlotStartIndex
+        - addresses
+      additionalProperties: false
     Member:
       type: object
       properties:
@@ -1622,6 +1671,12 @@ components:
           $ref: "#/components/schemas/Exact"
         active:
           type: boolean
+        minCollateral:
+          $ref: "#/components/schemas/PerpMinimum"
+        sides:
+          type: array
+          items:
+            $ref: "#/components/schemas/PerpMarketSide"
       required:
         - venue
         - symbol
@@ -1633,6 +1688,60 @@ components:
         - maxLeverage
         - active
       additionalProperties: false
+    PerpMarketSide:
+      type: object
+      properties:
+        side:
+          $ref: "#/components/schemas/Side"
+        collateral:
+          $ref: "#/components/schemas/AssetRef"
+        feeBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        carryAprPct:
+          $ref: "#/components/schemas/ReadingExact"
+        maxSizeUsd:
+          $ref: "#/components/schemas/Exact"
+        maxSizeBasis:
+          type: string
+          enum:
+            - remaining
+            - configured
+        minCollateral:
+          $ref: "#/components/schemas/PerpMinimum"
+        active:
+          type: boolean
+      required:
+        - side
+        - collateral
+        - feeBps
+        - carryAprPct
+        - maxSizeUsd
+        - maxSizeBasis
+        - active
+      additionalProperties: false
+    PerpMinimum:
+      oneOf:
+        - type: object
+          properties:
+            state:
+              type: string
+              const: known
+            usd:
+              $ref: "#/components/schemas/Exact"
+          required:
+            - state
+            - usd
+          additionalProperties: false
+        - type: object
+          properties:
+            state:
+              type: string
+              const: unknown
+          required:
+            - state
+          additionalProperties: false
     PerpPosition:
       type: object
       properties:
@@ -2067,6 +2176,31 @@ components:
         - observedAt
         - stale
       additionalProperties: false
+    ReadingU64:
+      type: object
+      properties:
+        value:
+          $ref: "#/components/schemas/U64"
+        source:
+          $ref: "#/components/schemas/Source"
+        observedAt:
+          $ref: "#/components/schemas/UnixMs"
+        sourceAt:
+          $ref: "#/components/schemas/UnixMs"
+        slot:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        stale:
+          type: boolean
+        endpoint:
+          type: string
+      required:
+        - value
+        - source
+        - observedAt
+        - stale
+      additionalProperties: false
     RiskCode:
       type: string
       enum:
@@ -2389,6 +2523,19 @@ components:
         - logs
         - slot
       additionalProperties: false
+    SimulationWithDiffs:
+      type: object
+      properties:
+        simulation:
+          $ref: "#/components/schemas/SimulationResult"
+        diffs:
+          type: array
+          items:
+            $ref: "#/components/schemas/BalanceDiff"
+      required:
+        - simulation
+        - diffs
+      additionalProperties: false
     Source:
       type: string
       enum:
@@ -2608,6 +2755,26 @@ components:
         - changeUsd
         - changePct
       additionalProperties: false
+    TokenBalance:
+      type: object
+      properties:
+        account:
+          $ref: "#/components/schemas/Address"
+        mint:
+          $ref: "#/components/schemas/Address"
+        owner:
+          $ref: "#/components/schemas/Address"
+        tokenProgram:
+          $ref: "#/components/schemas/Address"
+        amount:
+          $ref: "#/components/schemas/ReadingU64"
+      required:
+        - account
+        - mint
+        - owner
+        - tokenProgram
+        - amount
+      additionalProperties: false
     TokenInfo:
       type: object
       properties:
@@ -2624,6 +2791,60 @@ components:
       required:
         - flags
       additionalProperties: false
+    TxRefusal:
+      type: object
+      properties:
+        code:
+          $ref: "#/components/schemas/TxRefusalCode"
+        message:
+          type: string
+        instruction:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        detail:
+          type: string
+      required:
+        - code
+        - message
+      additionalProperties: false
+    TxRefusalCode:
+      type: string
+      enum:
+        - malformed
+        - trailingBytes
+        - notCanonical
+        - unsupportedVersion
+        - tooLarge
+        - wrongFeePayer
+        - unexpectedSigner
+        - unexpectedSignature
+        - declarationMismatch
+        - instructionNotAllowed
+        - unknownSquadsInstruction
+        - squadsInstructionNotAllowed
+        - squadsInstructionOrder
+        - computeBudgetMismatch
+        - priorityFeeTooHigh
+        - preludeNotAllowed
+        - preludeTouchesSigner
+        - lookupTableNotAllowed
+        - wrongMultisig
+        - wrongTransactionIndex
+        - wrongPda
+        - wrongMember
+        - wrongAccount
+        - instructionDataMalformed
+        - innerMessageMalformed
+        - innerSignerNotVault
+        - signerInRemainingAccounts
+        - controlledMultisig
+        - agentPurposeForbidden
+        - agentVoteForbidden
+        - agentExecuteForbidden
+        - agentConfigForbidden
+        - agentInstructionForbidden
+        - agentInnerSquadsCall
     U64:
       type: string
       pattern: "^(0|[1-9][0-9]{0,19})$"

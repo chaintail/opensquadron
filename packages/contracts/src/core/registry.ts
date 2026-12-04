@@ -12,6 +12,7 @@ import * as market from "./market.ts";
 import * as panels from "./panels.ts";
 import * as rpc from "./rpc.ts";
 import * as squads from "./squads.ts";
+import * as txcheck from "./txcheck.ts";
 import * as venues from "./venues.ts";
 import * as wording from "./wording.ts";
 
@@ -58,6 +59,12 @@ export const CORE_SCHEMAS = {
   SimulationResult: rpc.SimulationResultSchema,
   SignatureStatus: rpc.SignatureStatusSchema,
   ReadVerifiedResult: rpc.ReadVerifiedResultSchema,
+  // rpc helpers (v1.1)
+  ReadingU64: rpc.ReadingU64Schema,
+  TokenBalance: rpc.TokenBalanceSchema,
+  LookupTable: rpc.LookupTableSchema,
+  BalanceDiff: rpc.BalanceDiffSchema,
+  SimulationWithDiffs: rpc.SimulationWithDiffsSchema,
   // venues
   PerpSymbol: venues.PerpSymbolSchema,
   BuildEnv: venues.BuildEnvSchema,
@@ -66,12 +73,17 @@ export const CORE_SCHEMAS = {
   VaultTxRef: venues.VaultTxRefSchema,
   VenueCapabilities: venues.VenueCapabilitiesSchema,
   PerpMarket: venues.PerpMarketSchema,
+  PerpMinimum: venues.PerpMinimumSchema,
+  PerpMarketSide: venues.PerpMarketSideSchema,
   HedgeRequest: venues.HedgeRequestSchema,
   PerpQuote: venues.PerpQuoteSchema,
   Settlement: venues.SettlementSchema,
   PerpPosition: venues.PerpPositionSchema,
   VenueStatus: venues.VenueStatusSchema,
   OnboardingBuild: venues.OnboardingBuildSchema,
+  // transaction check (v1.1)
+  TxRefusalCode: txcheck.TxRefusalCodeSchema,
+  TxRefusal: txcheck.TxRefusalSchema,
   // builders and compile
   CreateSquadronArgs: builders.CreateSquadronArgsSchema,
   CreateProposalArgs: builders.CreateProposalArgsSchema,

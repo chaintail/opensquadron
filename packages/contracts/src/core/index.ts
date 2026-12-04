@@ -1,5 +1,5 @@
 /**
- * @opensquadron/contracts / core (contracts-v1)
+ * @opensquadron/contracts / core (contracts-v1, with the additive v1.1 of `README.md`)
  *
  * TypeScript types of PLAN section 4.2 with their zod schemas, the detail-panel registry, the wording key
  * list, the data-hook names, the compile argument schemas and the bodies of the core HTTP API.
@@ -17,3 +17,4 @@ export * from "./wording.ts";
 export * from "./api.ts";
 export * from "./hooks.ts";
 export * from "./registry.ts";
+export * from "./txcheck.ts";

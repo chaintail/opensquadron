@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "BalanceDiff.json",
+  "title": "BalanceDiff",
+  "type": "object",
+  "properties": {
+    "account": {
+      "$ref": "Address.json"
+    },
+    "asset": {
+      "$ref": "AssetRef.json"
+    },
+    "before": {
+      "$ref": "U64.json"
+    },
+    "after": {
+      "$ref": "U64.json"
+    }
+  },
+  "required": [
+    "account",
+    "asset",
+    "before",
+    "after"
+  ],
+  "additionalProperties": false
+}

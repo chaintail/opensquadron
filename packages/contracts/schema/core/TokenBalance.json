@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "TokenBalance.json",
+  "title": "TokenBalance",
+  "type": "object",
+  "properties": {
+    "account": {
+      "$ref": "Address.json"
+    },
+    "mint": {
+      "$ref": "Address.json"
+    },
+    "owner": {
+      "$ref": "Address.json"
+    },
+    "tokenProgram": {
+      "$ref": "Address.json"
+    },
+    "amount": {
+      "$ref": "ReadingU64.json"
+    }
+  },
+  "required": [
+    "account",
+    "mint",
+    "owner",
+    "tokenProgram",
+    "amount"
+  ],
+  "additionalProperties": false
+}

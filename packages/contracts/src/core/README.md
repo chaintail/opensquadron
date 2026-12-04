@@ -9,7 +9,7 @@ The core contracts of OpenSquadron: the TypeScript types of PLAN section 4.2 wit
 | `src/core/base.ts` | `Address`, `Sig`, `Exact`, `U64`, `UnixMs`, `Source`, `VenueId`, `Reading`, `Ix`, `VerifiedRead` |
 | `src/core/decode.ts` | `AssetRef`, `DecodedAction`, `RiskCode`, `RiskFlag`, `ACTION_KINDS` |
 | `src/core/squads.ts` | `Member`, `SpendingLimitView`, `SquadronSnapshot`, `ProposalView`, `SimulationCheck`, `ConfigAction`, `PreparedTx` |
-| `src/core/rpc.ts` | `Rpc` and the data it returns |
+| `src/core/rpc.ts` | `Rpc` and the data it returns; `RpcHelpers` and `RpcClient` (v1.1) |
 | `src/core/venues.ts` | `PerpsVenue` and every venue shape, `Settlement`, `InnerPlan`, `OuterPrelude` |
 | `src/core/builders.ts` | `SquadsBuilders`, the builder argument types and `CompileRequest` |
 | `src/core/market.ts` | `MarketData`, `PoolLiquidity`, `CallLogEntry`, `Finding`, `PushType`, `PushPayload`, `NotificationSink` |
@@ -17,6 +17,7 @@ The core contracts of OpenSquadron: the TypeScript types of PLAN section 4.2 wit
 | `src/core/wording.ts` | `WORDING_KEYS` and `WordingTableSchema` for `packages/decode/src/words/wording.json` |
 | `src/core/hooks.ts` | `DataHooks` and `DATA_HOOKS`: the data-hook names with parameters and result types |
 | `src/core/api.ts` | HTTP bodies not declared in section 4.2: health, JSON-RPC, overview, risk, session, devices, errors |
+| `src/core/txcheck.ts` | `TX_REFUSAL_CODES`, `TxRefusal`, `VerifyOptions`, `TxCheckResult` and the verifier signatures (v1.1) |
 | `src/core/registry.ts` | `CORE_SCHEMAS`: every named schema; the single source for JSON Schema and OpenAPI names |
 | `schema/core/<Name>.json` | One JSON Schema (draft 2020-12) per name, referencing siblings by file name |
 | `schema/core/core.schema.json` | The same schemas bundled under `$defs` |
@@ -61,6 +62,19 @@ node packages/contracts/src/core/generate.ts --check
 12. **Data hooks.** Names are `use<Thing>`; Android uses the same names without the prefix as repository methods. `DATA_HOOKS` records each result as a schema name (`[]` list, `{}` map keyed by mint, `?` nullable) and the cut that first needs it.
 13. **Policy, agent and MCP routes** of section 4.3 are not in `openapi.yaml`; they belong to `openapi-agentic.yaml` with the agentic contracts.
 14. **Squadron shape of the fixture.** "2-of-3 with an Initiate-only agent" reads as three voting members with threshold 2, plus a fourth member, the agent, holding Initiate only. The agent cannot vote, so it does not count toward the three.
+
+## v1.1 additions
+
+Additive only: no existing name, field or fixture changed shape, and every v1 fixture parses as before. New fields are optional, so a v1 reader keeps working.
+
+1. **Transaction check** (`txcheck.ts`, requested by SQ-08). `TX_REFUSAL_CODES` and `TxRefusalCode`: the 34 codes of `packages/txcheck`, in its order, so the web, Android and iOS verifiers share them. `TxRefusal` (`code`, `message`, `instruction?`, `detail?`), `VerifyOptions`, `TxCheckResult<Checked>`, `CheckedTxSummary` (the fields every verifier reports), `TxRefusedErrorLike`, and the signatures `VerifyPrepared`, `AssertPrepared`, `CheckProposalOnly`, `AssertProposalOnly`, gathered in `TxVerifier`. `AGENT_TX_PURPOSES` lists the purposes an agent key may sign. Schemas: `TxRefusalCode`, `TxRefusal`. The sentence for each code stays in `packages/txcheck` as `TX_REFUSAL_MESSAGES`.
+2. **Unknown minimum** (requested by VEN-01). `PerpMarket.minCollateral?: PerpMinimum`, where `PerpMinimum` is `{ state: "known"; usd }` or `{ state: "unknown" }`. With `"unknown"`, `minCollateralUsd` is not a minimum and must not be shown as one. Without the field, readers treat `minCollateralUsd` as in v1.
+3. **Side and collateral terms** (requested by VEN-01). `PerpMarket.sides?: PerpMarketSide[]`: per side and collateral asset, the opening fee, the signed carry reading, the maximum size, `maxSizeBasis` (`remaining` counts current aggregate headroom; `configured` uses the configured cap because headroom is not available), an optional `minCollateral` and `active`. The top-level figures keep their v1 meaning.
+4. **RPC helpers** (requested by SOL-01). `RpcHelpers`: `getSolBalance`, `getTokenBalances`, `getLookupTable`, `simulateWithDiffs`, `getPriorityFee`, `confirm`, `sendAndConfirm`; `RpcClient` is `Rpc` plus `RpcHelpers`. Data shapes `ReadingU64`, `TokenBalance`, `LookupTable`, `BalanceDiff` (the `SimulationCheck.diffs` item), `SimulationWithDiffs`; `ConfirmOptions`; `AssociatedTokenAddress`; `TOKEN_PROGRAM_ID`, `TOKEN_2022_PROGRAM_ID`, `TOKEN_PROGRAM_IDS`.
+5. **Root exports** (requested by the web shell). `src/index.ts` names `DETAIL_PANEL_ORDER`, `DETAIL_PANEL_FOLDERS`, `orderPanels`, `DetailPanelIdSchema`, `DetailPanelInputSchema` and the types `DetailPanelId`, `DetailPanelInput` explicitly; `v1-1.test.ts` imports them by package name.
+6. **`U64Schema`** fails on a malformed string instead of throwing from `BigInt` (for example `"1.5"`). Its JSON Schema is unchanged.
+
+Generated files: nine new files in `schema/core/`, additions to `PerpMarket.json`, `core.schema.json` and the `openapi.yaml` components.
 
 ## Fixtures
 

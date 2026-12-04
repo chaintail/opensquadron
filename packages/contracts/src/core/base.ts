@@ -48,6 +48,7 @@ export const EXACT_PATTERN = "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$";
 /** Unsigned decimal integer of at most 20 digits (the u64 range is checked at parse time). */
 export const U64_PATTERN = "^(0|[1-9][0-9]{0,19})$";
 export const U64_MAX = 18446744073709551615n;
+const U64_REGEX = new RegExp(U64_PATTERN);
 export const HEX_PATTERN = "^([0-9a-f]{2})*$";
 export const SHA256_HEX_PATTERN = "^[0-9a-f]{64}$";
 
@@ -62,7 +63,8 @@ export const ExactSchema = z
 export const U64Schema = z
   .string()
   .regex(new RegExp(U64_PATTERN))
-  .refine((s) => BigInt(s) <= U64_MAX, { message: "above u64 range" })
+  // Only a string that passed the pattern reaches BigInt, so a malformed value fails instead of throwing.
+  .refine((s) => !U64_REGEX.test(s) || BigInt(s) <= U64_MAX, { message: "above u64 range" })
   .meta({ description: "Decimal integer string in the u64 range: raw token amounts, lamports, indexes" });
 export const UnixMsSchema = z.int().nonnegative().meta({ description: "Milliseconds since the Unix epoch" });
 export const SlotSchema = z.int().nonnegative();
