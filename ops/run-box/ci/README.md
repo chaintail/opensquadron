@@ -37,11 +37,9 @@ GARM runs as `garm.service` on run-box; its API is only on the Incus bridge
 | `osq-ci-garm` | `self-hosted, linux, x64, opensquadron-ci` | `folio-runner-20261007` | `osq-ci`: 2 CPUs of time (200ms/100ms), CPU priority 3, 4 GiB hard, pids 8192 | 0 | 4 | 15 min |
 | `osq-android-garm` | `self-hosted, linux, x64, opensquadron-android` | `folio-android-runner-20261007` | `osq-android`: 2 CPUs of time, CPU priority 3, 6 GiB hard, pids 16384 | 0 | 2 | 20 min |
 
-**Status 2026-12-04:** the repository entity and the two Incus profiles exist; the two scale sets
-do not yet. GitHub answers 404 to the App for this repository until the owner adds it to the App's
-installation (github.com/organizations/chaintail/settings/installations, `claude-do-runner-manager`,
-Configure, Repository access). Then, on run-box as `ops`
-(`/home/ops/osq-extra-specs.json` is a copy of stock-app set 7's extra specs):
+**Status 2026-12-04:** both scale sets exist and take jobs: `osq-ci-garm` (GARM id 12) and
+`osq-android-garm` (GARM id 13), on the repository entity above. To make them again (as `ops` on
+run-box; `/home/ops/osq-extra-specs.json` is a copy of stock-app set 7's extra specs):
 
 ```bash
 R=829f0292-a584-4663-a0cb-fa13d4cb5f1a
@@ -68,6 +66,20 @@ GiB). Raise `max` only after checking the host's memory with stock-app's sets bu
 
 The images belong to stock-app. If they are rebuilt under a new dated alias, point these sets at
 it: `garm-cli scaleset update <id> --image <alias>`, then `sudo systemctl restart garm.service`.
+
+## What every job that runs the repository checks needs
+
+Two things the runner smoke (`.github/workflows/runner-smoke.yml`) found; `fast.yml` and
+`runner-smoke.yml` carry both, and any new workflow that runs the checks or the web tests must too.
+
+1. **Full history for the guards.** `scripts/verify.mjs` runs the guards under `scripts/guards`,
+   which take a merge-base with main. The default checkout is depth 1 with no main ref, so five
+   guards fail. Check out with `actions/checkout` `fetch-depth: 0` and set `GUARD_BASE:
+   origin/main` on the steps that run `verify.mjs` or the guards.
+2. **The lockfile's Playwright Chromium.** Web workspace tests launch Chromium through
+   `@playwright/test` (1.65 in the lockfile); the runner image carries Playwright 1.63's browser.
+   Run `npx playwright install chromium` after `npm ci` and before any step that runs those
+   tests, as stock-app's `gate.yml` does.
 
 ## Known failure modes and their fixes
 
