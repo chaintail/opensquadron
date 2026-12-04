@@ -20,8 +20,8 @@ import { ChevronGlyph, EyeGlyph, GearGlyph } from "./glyphs.tsx";
 const buttonBase = "os-press os-target inline-flex items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap";
 const buttonQuiet = `${buttonBase} border border-line-strong text-text-primary hover:bg-surface-raised`;
 
-function WalletIcon({ src }: { src: string }) {
-  return <img src={src} alt="" width={24} height={24} className="h-5 w-5 shrink-0 rounded-sm outline outline-1 -outline-offset-1 outline-line-subtle" />;
+function WalletIcon({ src, className }: { src: string; className?: string }) {
+  return <img src={src} alt="" width={24} height={24} className={className ?? "h-5 w-5 shrink-0 rounded-sm outline outline-1 -outline-offset-1 outline-line-subtle"} />;
 }
 
 function WalletList({ onConnected }: { onConnected: () => void }) {
@@ -312,30 +312,33 @@ export function IdentitySheets({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * The identity button. Signed in or watching: Onyx's key chip, a 28 px disc (the wallet's icon, or
+ * the eye for watch only) and the short key in mono. Signed out: "Connect" on the accent.
+ */
 function IdentityButton({ onOpen }: { onOpen: () => void }) {
   const { identity } = useIdentity();
-  const face =
-    identity.mode === "none"
-      ? "border-line-strong text-text-primary hover:bg-surface-raised"
-      : "border-line-subtle bg-surface-raised text-text-primary hover:border-line-strong";
+  if (identity.mode === "none") {
+    return (
+      <button type="button" onClick={onOpen} className="os-connect" data-testid="identity-button">
+        Connect
+      </button>
+    );
+  }
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="os-press os-target inline-flex shrink-0 items-center justify-center"
-      data-testid="identity-button"
-    >
-      {/* The visible control is layout.controlHeightSmall tall; the hit area stays layout.touchTarget. */}
-      <span className={`inline-flex h-[var(--layout-control-height-small)] items-center gap-2 rounded-md border px-3 whitespace-nowrap ${face}`}>
-        {identity.mode === "none" ? <span className="os-t-label">Connect</span> : null}
-        {identity.mode === "wallet" ? <WalletIcon src={identity.walletIcon} /> : null}
-        {identity.mode === "watch" ? (
-          <>
-            <EyeGlyph className="h-5 w-5 shrink-0 text-text-secondary" />
-            <span className="sr-only">Watch only</span>
-          </>
-        ) : null}
-        {identity.mode !== "none" ? <span className="os-t-mono" title={identity.key}>{shortAddress(identity.key)}</span> : null}
+    <button type="button" onClick={onOpen} className="os-keychip" data-testid="identity-button">
+      {identity.mode === "wallet" ? (
+        <span className="os-av" aria-hidden="true">
+          <WalletIcon src={identity.walletIcon} className="" />
+        </span>
+      ) : (
+        <span className="os-av os-av--watch" aria-hidden="true">
+          <EyeGlyph className="os-glyph" />
+        </span>
+      )}
+      {identity.mode === "watch" ? <span className="sr-only">Watch only</span> : null}
+      <span className="os-keychip__key" title={identity.key}>
+        {shortAddress(identity.key)}
       </span>
     </button>
   );

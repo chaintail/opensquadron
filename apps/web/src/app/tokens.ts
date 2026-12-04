@@ -19,7 +19,13 @@
  * tokens.css: type.label.family "sans" -> var(--font-sans), type.tag.case "upper" -> uppercase.
  *
  * One value is derived rather than copied: Tailwind's `md` breakpoint is layout.desktopMin, so the
- * phone layout (app bar, tab bar) holds below 900 px and the rail layout starts there.
+ * phone layout (app bar, tab bar) holds below 1100 px and the sidebar layout starts there.
+ *
+ * Night is the palette on :root (`color-scheme: dark`). The `day` key of the token tree holds the day
+ * palette under the same role names; it is written after :root the way out/tokens.css writes it:
+ * for a light system setting unless the person chose night, and whenever they chose day
+ * (`data-theme` on the root element, set by the shell's theme control). Font faces become
+ * `@font-face` rules in tokens.css and are not custom properties here.
  */
 
 type TokenTree = { readonly [key: string]: TokenValue };
@@ -28,8 +34,10 @@ type TokenValue = string | number | TokenTree;
 export interface ThemeCss {
   /** A Tailwind `@theme` block. */
   theme: string;
-  /** Plain custom properties for tokens outside Tailwind's namespaces. */
+  /** Plain custom properties for tokens outside Tailwind's namespaces, then the day palette. */
   root: string;
+  /** The day palette's variables, name to value. */
+  day: Map<string, string>;
   /** Every variable written, name to value, for tests and checks. */
   vars: Map<string, string>;
 }
@@ -95,19 +103,46 @@ function walk(node: TokenTree, path: string[], out: (path: string[], value: stri
 
 export function tokensToThemeCss(tokens: TokenTree): ThemeCss {
   const theme: string[] = [];
-  const root: string[] = [];
+  const root: string[] = ["  color-scheme: dark;"];
   const vars = new Map<string, string>();
   walk(tokens, [], (path, value) => {
     if (path.length === 1 && (path[0] === "name" || path[0] === "version")) return;
+    if (path[0] === "day") return;
+    if (path[0] === "font" && path[1] === "face") return;
     const { name, css } = typeof value === "number" ? withUnit(path, value) : { name: path, css: cssValue(path, value) };
     const inTheme = themeName(name);
     const varName = inTheme ?? `--${name.map(kebab).join("-")}`;
     vars.set(varName, css);
     (inTheme ? theme : root).push(`  ${varName}: ${css};`);
   });
+  const day = new Map<string, string>();
+  const dayTree = tokens.day;
+  if (dayTree !== undefined && isTree(dayTree)) {
+    walk(dayTree, [], (path, value) => {
+      const { name, css } = typeof value === "number" ? withUnit(path, value) : { name: path, css: cssValue(path, value) };
+      const varName = themeName(name) ?? `--${name.map(kebab).join("-")}`;
+      if (!vars.has(varName)) throw new Error(`day.${path.join(".")} has no night role named ${varName}`);
+      day.set(varName, css);
+    });
+  }
+  const dayLines = (indent: string) => [`${indent}color-scheme: light;`, ...[...day].map(([k, v]) => `${indent}${k}: ${v};`)];
+  const dayCss =
+    day.size === 0
+      ? []
+      : [
+          "@media (prefers-color-scheme: light) {",
+          '  :root:not([data-theme="night"]) {',
+          ...dayLines("    "),
+          "  }",
+          "}",
+          ':root[data-theme="day"] {',
+          ...dayLines("  "),
+          "}",
+        ];
   return {
     theme: ["@theme static {", ...RESET.map((r) => `  ${r}: initial;`), ...theme, ...derived(tokens), "}"].join("\n"),
-    root: [":root {", ...root, "}"].join("\n"),
+    root: [":root {", ...root, "}", ...dayCss].join("\n"),
     vars,
+    day,
   };
 }

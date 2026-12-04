@@ -11,32 +11,17 @@
   min-width: 0;
 }
 
-/* ---------- head: the title shows on desktop; on phones the tab names the page ---------- */
+/* ---------- head: the page title at every width (Onyx .ph h1), the age tag beside it ---------- */
 .s21-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--spacing-3);
+  padding: 12px 0 0;
 }
 .s21-title {
   margin: 0;
   white-space: nowrap;
-}
-@media (max-width: 899.98px) {
-  .s21-head:not(:has(.os-tag)) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  .s21-head:has(.os-tag) .s21-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
 }
 
 /* ---------- metric row ---------- */

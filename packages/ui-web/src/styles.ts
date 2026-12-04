@@ -452,6 +452,26 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-sh__cnt.is-you{background:${acc};color:${inv}}
 .os-sh__act{flex:none}
 
+/* ---------- classes screens still name, drawn in Onyx's terms ---------- */
+/* The acknowledgement row a screen builds itself (a label around a checkbox): Onyx's guard. */
+.os-ack{position:relative;display:flex;gap:14px;align-items:flex-start;box-sizing:border-box;width:100%;min-height:56px;padding:14px;border-radius:${v("radius.segment")};
+  background:${v("color.verdict.reviewWash")};box-shadow:inset 0 0 0 ${hair} ${warn};color:${tx1};cursor:pointer;-webkit-tap-highlight-color:transparent;${typeCss("label")};text-wrap:pretty}
+.os-ack input{appearance:none;-webkit-appearance:none;display:grid;place-items:center;flex:none;width:28px;height:28px;margin:1px 0 0;border-radius:${v("radius.inner")};
+  box-shadow:inset 0 0 0 2px ${warn};background:transparent;cursor:pointer;transition:background-color 120ms}
+.os-ack input:checked{background:${warn}}
+.os-ack input:checked::after{content:"";width:10px;height:5px;border-left:2px solid ${s0};border-bottom:2px solid ${s0};transform:translateY(-1px) rotate(-45deg)}
+.os-ack input:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:${v("stroke.focusOffset")}}
+.os-ack:active{transform:scale(.99)}
+/* Fill patterns for screens that mark a share: solid, and Onyx's 135° hatch at 1 px every 5 px. */
+.os-p-solid{background:currentColor}
+.os-p-hatch{background:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 5px);box-shadow:inset 0 0 0 1px currentColor}
+.os-p-cross{background:repeating-linear-gradient(45deg,currentColor 0 1px,transparent 1px 5px),repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 5px);box-shadow:inset 0 0 0 1px currentColor}
+.os-p-dots{background:radial-gradient(currentColor 1px,transparent 1.3px) 0 0/5px 5px;box-shadow:inset 0 0 0 1px currentColor}
+.os-p-lines{background:repeating-linear-gradient(0deg,currentColor 0 1px,transparent 1px 4.5px);box-shadow:inset 0 0 0 1px currentColor}
+.os-p-open{background:transparent;box-shadow:inset 0 0 0 ${v("stroke.emphasis")} currentColor}
+/* A screen's own section rule: Onyx draws none. */
+.os-sec__ruler{display:none}
+
 /* ---------- card ---------- */
 .os-card{box-sizing:border-box;background:${s1};border-radius:${v("radius.md")};box-shadow:${v("elevation.card")}}
 

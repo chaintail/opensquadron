@@ -102,9 +102,18 @@ export function SignatureRow({ signature, explorer, testId, copyTestId, explorer
 
 // ---- key line ----
 
-/** "Signs with Solflare, key 5Fq2…Wd8K", centred under the hold, with the signing device's glyph. */
+/**
+ * "Signs with Solflare, key 5Fq2…Wd8K" under the hold (Onyx `.signl`): 13 px in `text.secondary`
+ * with the signing device's glyph (the wallet on a desktop key, the fingerprint on a phone's
+ * secure element), the key in mono.
+ */
 export function KeyLine({ wallet, keyText, device = "key", testId }: { wallet: string; keyText: string; device?: "key" | "phone"; testId?: string }): ReactElement {
-  return h("div", { className: "os-keyline os-t-mono-small", "data-testid": testId }, h(Glyph, { name: device }), h("span", null, `Signs with ${wallet}, key ${shortKey(keyText)}`));
+  return h(
+    "div",
+    { className: "os-keyline", "data-testid": testId },
+    h(Glyph, { name: device === "phone" ? "finger" : "wallet" }),
+    h("span", null, `Signs with ${wallet}, key `, h("span", { className: "os-key__text" }, shortKey(keyText))),
+  );
 }
 
 // ---- settlement steps ----

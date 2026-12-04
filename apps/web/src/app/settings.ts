@@ -18,6 +18,9 @@ import { checkEndpointPair } from "@opensquadron/solana";
 export type Network = "mainnet-beta" | "devnet";
 export type Explorer = "solscan" | "solana-explorer" | "solanafm";
 
+/** The palette: the system setting (the default), or day or night whatever the system says. */
+export type Theme = "system" | "day" | "night";
+
 export interface Settings {
   version: 1;
   network: Network;
@@ -28,6 +31,8 @@ export interface Settings {
   /** Second endpoint of the pair. Null means the server's `/v1/rpc` proxy. */
   rpcSecondary: string | null;
   explorer: Explorer;
+  /** Appearance (More, then Appearance; the theme button on desktop). Absent means "system". */
+  theme?: Theme;
 }
 
 export interface SettingsEnv {
@@ -37,6 +42,7 @@ export interface SettingsEnv {
 
 export const NETWORKS: readonly Network[] = ["mainnet-beta", "devnet"];
 export const EXPLORERS: readonly Explorer[] = ["solscan", "solana-explorer", "solanafm"];
+export const THEMES: readonly Theme[] = ["system", "day", "night"];
 
 export const PUBLIC_RPC: Readonly<Record<Network, string>> = {
   "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -124,7 +130,7 @@ export type SettingsPatch = Partial<Omit<Settings, "version">>;
 export type SettingsError =
   | { field: "serverUrl"; problem: "invalid" }
   | { field: "rpcPrimary" | "rpcSecondary"; problem: "invalid" | "sameHost" }
-  | { field: "network" | "explorer"; problem: "invalid" };
+  | { field: "network" | "explorer" | "theme"; problem: "invalid" };
 
 /** Applies a change. Returns the new settings, or the first field that is wrong. */
 export function applyPatch(current: Settings, patch: SettingsPatch): { ok: true; settings: Settings } | { ok: false; error: SettingsError } {
@@ -136,6 +142,11 @@ export function applyPatch(current: Settings, patch: SettingsPatch): { ok: true;
   if (patch.explorer !== undefined) {
     if (!EXPLORERS.includes(patch.explorer)) return { ok: false, error: { field: "explorer", problem: "invalid" } };
     next.explorer = patch.explorer;
+  }
+  if (patch.theme !== undefined) {
+    if (!THEMES.includes(patch.theme)) return { ok: false, error: { field: "theme", problem: "invalid" } };
+    if (patch.theme === "system") delete next.theme;
+    else next.theme = patch.theme;
   }
   if (patch.serverUrl !== undefined) {
     if (patch.serverUrl.trim() === "") next.serverUrl = "";
@@ -182,6 +193,7 @@ export function parseStored(raw: string | null, env: SettingsEnv): Settings {
   };
   if (typeof d.network === "string") tryPatch({ network: d.network as Network });
   if (typeof d.explorer === "string") tryPatch({ explorer: d.explorer as Explorer });
+  if (typeof d.theme === "string") tryPatch({ theme: d.theme as Theme });
   if (typeof d.serverUrl === "string") tryPatch({ serverUrl: d.serverUrl });
   if (typeof d.rpcPrimary === "string") tryPatch({ rpcPrimary: d.rpcPrimary });
   if (typeof d.rpcSecondary === "string") tryPatch({ rpcSecondary: d.rpcSecondary });

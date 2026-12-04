@@ -1,40 +1,46 @@
 /**
- * The frame around every screen.
+ * The frame around every screen, in Onyx's anatomy (docs/design/reference.html, `.app`, `.side`,
+ * `.top`, `.tabbar`) with Topaz's mark and word mark and Garnet's member count.
  *
- * Desktop (layout.desktopMin, 900 px, and wider): navigation in a column on the leading edge, the
- * identity control at the top of the page.
- * Phones (below 900 px): an app bar of layout.appbarHeight (56 px) on one line at every width down
- * to 320 px (the mark, the word mark from 381 px, the identity control), the page, and a tab bar
- * anchored to the bottom edge. The tab bar holds up to five entries; with more, the fifth is "More"
- * and opens the rest. A pushed screen (see pushed.tsx) swaps the app bar for a back bar and hides
- * the tab bar.
+ * Below 1100 px (layout.desktopMin): a top bar of layout.appBar (60 px) plus the safe area with the
+ * squadron button (the mark, the squadron's name and its member line) or, on a pushed screen, a back
+ * link; the key chip on the right. The tab bar (64 px) is anchored to the bottom edge: Overview,
+ * Assets, Proposals, Risk and More once a squadron is open; from 720 px it floats at 560 px.
+ * From 1100 px: the sidebar (272 px) with the brand, the squadron card, the grouped navigation and
+ * a foot with Settings, Proof and the network line; a 72 px top bar with the breadcrumb, the SOL
+ * price, the theme button and the key chip.
  *
- * The identity control is the header's only control. Connection settings open from its sheet.
- *
- * Navigation lists the feature folders whose route.tsx exports `nav`; nothing else. A screen that is
- * not merged has no folder and so no entry. An entry whose path needs a parameter (such as
- * `:multisig`) appears once that parameter is known from a visited page.
+ * Navigation lists the feature folders whose route.tsx exports `nav`; nothing else. An entry whose
+ * path needs a parameter (such as `:multisig`) appears once that parameter is known from a visited
+ * page. More (`/more`) lists what the tab bar leaves out, and the appearance control.
  */
-import { Component, createElement, isValidElement, useEffect, useMemo, useRef, useState } from "react";
+import { Component, createElement, isValidElement, useEffect, useMemo, useRef } from "react";
 import type { ErrorInfo, ReactNode } from "react";
+import { Chevrons, Glyph, IconButton, KitStyles, Mark, MemberVic, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
+import { usePrices, useProposals, useSquadron } from "../data/api/index.ts";
 import { navigation } from "./discover.ts";
 import { fillPath } from "./match.ts";
 import { Link, navigate, useLocation, useMatch, usePageArrival, useStickyParams } from "./router.tsx";
 import type { Route } from "./registry.ts";
+import type { VicMember } from "@opensquadron/ui-web";
 import { IdentityControl, IdentitySheets } from "./IdentityControl.tsx";
-import { Dialog } from "./Dialog.tsx";
 import { WatchSquadron } from "./WatchSquadron.tsx";
-import { Mark } from "./glyphs.tsx";
-import { BackBar, PushedProvider, useDesktop, usePushArrival, usePushedState } from "./pushed.tsx";
+import { PushedProvider, goBack, useDesktop, usePushArrival, usePushedState } from "./pushed.tsx";
 import type { PushedScreen } from "./pushed.tsx";
 import { useIdentity } from "./identity.tsx";
-import { KitStyles } from "@opensquadron/ui-web";
+import { useSettings } from "./SettingsProvider.tsx";
+import { shortAddress } from "./address.ts";
+import { iconOf, moreGroups, sideGroups, tabItems } from "./nav.ts";
+import { applyTheme, resolvePalette, systemPalette, syncThemeColor, watchSystem } from "./theme.ts";
+import type { Theme } from "./settings.ts";
 
 const PRODUCT = "OpenSquadron";
-const TAB_LIMIT = 5;
+/** The shell's own page: what the tab bar leaves out, and Appearance. */
+export const MORE_PATH = "/more";
 
 interface NavItem {
   route: Route;
+  feature: string;
   href: string;
   label: string;
 }
@@ -45,7 +51,7 @@ function useNavItems(): NavItem[] {
     const items: NavItem[] = [];
     for (const route of navigation) {
       const href = fillPath(route.segments, sticky);
-      if (href !== null) items.push({ route, href, label: route.nav?.label ?? route.title });
+      if (href !== null) items.push({ route, feature: route.feature, href, label: route.nav?.label ?? route.title });
     }
     return items;
   }, [sticky]);
@@ -55,63 +61,224 @@ function useCurrentFeature(): string | null {
   return useMatch()?.route.feature ?? null;
 }
 
-const navLink =
-  "os-press os-target flex items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-text-secondary hover:text-text-primary aria-[current=page]:bg-surface-raised aria-[current=page]:text-text-primary";
+// ---- the open squadron: name, member count, proposals that need you ----
 
-function SideNav({ items }: { items: NavItem[] }) {
-  const current = useCurrentFeature();
+const BOOK_KEY = "opensquadron.squadrons.v1";
+
+/** The name this device gave the squadron (S03's book), if any. */
+function bookName(multisig: string): string | null {
+  try {
+    const raw = window.localStorage.getItem(BOOK_KEY);
+    const names = raw ? (JSON.parse(raw) as { names?: Record<string, unknown> }).names : undefined;
+    const name = names?.[multisig];
+    return typeof name === "string" && name.trim() !== "" ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+function waitText(sec: number): string {
+  if (sec <= 0) return "No wait";
+  if (sec < 60) return `${sec} s wait`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min wait`;
+  if (sec < 86400) return `${Math.round(sec / 3600)} h wait`;
+  return `${Math.round(sec / 86400)} d wait`;
+}
+
+interface Squad {
+  multisig: string;
+  name: string;
+  voters: number;
+  threshold: number;
+  wait: string;
+  slot: number | null;
+  /** Active proposals still waiting for your vote (or every active one when no key is known). */
+  needsYou: number;
+  /** The voting members, for the formation at the top of the Squadron screen. */
+  vic: VicMember[];
+}
+
+function useSquad(): Squad | null {
+  const multisig = useStickyParams().multisig ?? null;
+  const enabled = multisig !== null;
+  const snap = useSquadron({ multisig: multisig ?? "" }, { enabled });
+  const props = useProposals({ multisig: multisig ?? "" }, { enabled });
+  const { identity } = useIdentity();
+  if (!multisig) return null;
+  const s = snap.data;
+  const me = identity.mode === "none" ? null : identity.key;
+  const active = (props.data ?? []).filter((p) => p.status === "active");
+  const needsYou = me ? active.filter((p) => !p.approved.includes(me) && !p.rejected.includes(me)).length : active.length;
+  return {
+    multisig,
+    name: bookName(multisig) ?? shortAddress(multisig),
+    voters: s ? s.members.filter((m) => m.vote).length : 0,
+    threshold: s?.threshold ?? 0,
+    wait: s ? waitText(s.timeLockSec) : "",
+    slot: s?.slot ?? null,
+    needsYou,
+    vic: s ? s.members.filter((m) => m.vote).map((m) => ({ key: m.key, label: m.key === me ? "You" : (m.label ?? shortAddress(m.key)), you: m.key === me })) : [],
+  };
+}
+
+/** Garnet's member line: one chevron per voter, the threshold filled, then "2 of 3" and the wait. */
+function MemberLine({ squad }: { squad: Squad }) {
+  if (squad.voters === 0) return <span className="os-memberline" />;
   return (
-    <nav aria-label="Main" className="flex flex-col gap-1">
-      {items.map((item) => (
-        <Link key={item.route.path} to={item.href} className={navLink} aria-current={item.route.feature === current ? "page" : undefined}>
-          {item.label}
-        </Link>
-      ))}
-    </nav>
+    <span className="os-memberline" data-testid="shell-member-line">
+      <Chevrons members={squad.voters} approve={squad.threshold} />
+      <span className="os-memberline__gp">
+        <span>
+          {squad.threshold} of {squad.voters}
+        </span>
+        <span>{squad.wait}</span>
+      </span>
+    </span>
   );
 }
 
-const tab =
-  "os-press os-target flex min-w-0 flex-1 items-center justify-center px-1 text-xs font-medium text-text-secondary aria-[current=page]:text-text-primary";
+function squadLabel(s: Squad): string {
+  return s.voters ? `${s.name}, ${s.threshold} of ${s.voters} to approve, ${s.wait}` : s.name;
+}
 
-function TabBar({ items, hidden }: { items: NavItem[]; hidden: boolean }) {
-  const current = useCurrentFeature();
-  const [moreOpen, setMoreOpen] = useState(false);
-  const overflow = items.length > TAB_LIMIT;
-  const shown = overflow ? items.slice(0, TAB_LIMIT - 1) : items;
-  const rest = overflow ? items.slice(TAB_LIMIT - 1) : [];
-  const restActive = rest.some((i) => i.route.feature === current);
-  if (items.length === 0) return null;
+// ---- theme ----
+
+/** Keeps the document on the chosen palette and the theme-color meta on its surface. */
+function useThemeSync(theme: Theme | undefined): void {
+  useEffect(() => {
+    applyTheme(theme);
+    return watchSystem(() => syncThemeColor());
+  }, [theme]);
+}
+
+function ThemeButton() {
+  const { settings, update } = useSettings();
+  const palette = resolvePalette(settings.theme, systemPalette());
+  const next = palette === "night" ? "day" : "night";
+  return <IconButton glyph={palette === "night" ? "sun" : "moon"} label={`Switch to ${next}`} onClick={() => update({ theme: next })} data-testid="shell-theme" />;
+}
+
+function Appearance() {
+  const { settings, update } = useSettings();
   return (
-    <nav
-      aria-label="Main"
-      hidden={hidden}
-      className="sticky bottom-0 z-10 flex border-t border-line-subtle bg-surface-base px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
-    >
-      {shown.map((item) => (
-        <Link key={item.route.path} to={item.href} className={tab} aria-current={item.route.feature === current ? "page" : undefined}>
-          <span className="truncate">{item.label}</span>
+    <Segmented<Theme>
+      label="Theme"
+      value={settings.theme ?? "system"}
+      onChange={(theme) => update({ theme })}
+      testId="more-theme"
+      options={[
+        { value: "night", label: "Night" },
+        { value: "day", label: "Day" },
+        { value: "system", label: "System" },
+      ]}
+    />
+  );
+}
+
+// ---- sidebar ----
+
+function NavLink({ item, current, badge }: { item: NavItem; current: boolean; badge?: number }) {
+  return (
+    <Link to={item.href} className="os-nav" aria-current={current ? "page" : undefined}>
+      <Glyph name={iconOf(item.feature)} />
+      <span>{item.label}</span>
+      {badge ? (
+        <span className="os-nav__badge" aria-label={`${badge} need you`}>
+          {badge}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+function NetLine({ squad }: { squad: Squad | null }) {
+  const { settings } = useSettings();
+  return (
+    <div className="os-netline" data-testid="shell-network">
+      <span className="os-hs" role="img" aria-label="Healthy" />
+      <b>{settings.network === "devnet" ? "Devnet" : "Mainnet"}</b>
+      {squad?.slot ? <span>Slot {squad.slot.toLocaleString("en-US")}</span> : null}
+    </div>
+  );
+}
+
+function SideNav({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
+  const current = useCurrentFeature();
+  const { groups, foot } = sideGroups(items);
+  return (
+    <aside className="os-side">
+      <Link to="/" className="os-side__brand" aria-label={PRODUCT}>
+        <Mark />
+        <WordMark />
+      </Link>
+      {squad ? (
+        <Link to="/squadrons" className="os-sqcard" aria-label={squadLabel(squad)} data-testid="shell-squadron">
+          <span className="os-sqcard__r1">
+            <b>{squad.name}</b>
+            <Glyph name="updown" />
+          </span>
+          <MemberLine squad={squad} />
         </Link>
-      ))}
-      {overflow ? (
-        <>
-          <button type="button" className={tab} aria-current={restActive ? "page" : undefined} onClick={() => setMoreOpen(true)}>
-            More
-          </button>
-          <Dialog open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
-            <div className="flex flex-col gap-1" onClick={() => setMoreOpen(false)}>
-              {rest.map((item) => (
-                <Link key={item.route.path} to={item.href} className={navLink} aria-current={item.route.feature === current ? "page" : undefined}>
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </Dialog>
-        </>
+      ) : null}
+      <nav aria-label="Main" style={{ display: "contents" }}>
+        {groups.map((g) => (
+          <div key={g.title} style={{ display: "contents" }}>
+            <div className="os-side__grp">{g.title}</div>
+            {g.items.map((item) => (
+              <NavLink key={item.route.path} item={item} current={item.feature === current} badge={item.feature === "proposals" ? squad?.needsYou : undefined} />
+            ))}
+          </div>
+        ))}
+        <div className="os-side__foot">
+          {foot.map((item) => (
+            <NavLink key={item.route.path} item={item} current={item.feature === current} />
+          ))}
+          <NetLine squad={squad} />
+        </div>
+      </nav>
+    </aside>
+  );
+}
+
+// ---- tab bar ----
+
+function TabBar({ items, hidden, squad }: { items: NavItem[]; hidden: boolean; squad: Squad | null }) {
+  const current = useCurrentFeature();
+  const { pathname } = useLocation();
+  const { tabs, rest } = tabItems(items);
+  if (items.length === 0) return null;
+  const onMore = pathname === MORE_PATH || rest.some((i) => i.feature === current);
+  return (
+    <nav aria-label="Main" hidden={hidden} className="os-tabbar">
+      {tabs.map((item) => {
+        const badge = item.feature === "proposals" ? squad?.needsYou : undefined;
+        return (
+          <Link key={item.route.path} to={item.href} className="os-tab" aria-current={item.feature === current ? "page" : undefined}>
+            <span className="os-tab__pill">
+              <Glyph name={iconOf(item.feature)} />
+            </span>
+            <span>{item.label}</span>
+            {badge ? (
+              <span className="os-tab__badge" aria-label={`${badge} need you`}>
+                {badge}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
+      {rest.length > 0 ? (
+        <Link to={MORE_PATH} className="os-tab" aria-current={onMore ? "page" : undefined} data-testid="tab-more">
+          <span className="os-tab__pill">
+            <Glyph name="more" />
+          </span>
+          <span>More</span>
+        </Link>
       ) : null}
     </nav>
   );
 }
+
+// ---- pages the shell owns ----
 
 class ScreenBoundary extends Component<{ children: ReactNode; resetKey: string }, { failed: boolean }> {
   override state = { failed: false };
@@ -127,15 +294,13 @@ class ScreenBoundary extends Component<{ children: ReactNode; resetKey: string }
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="flex flex-col items-start gap-3 py-6" role="alert">
-        <h1 className="m-0 text-xl font-semibold leading-tight">This screen stopped with an error</h1>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="os-press os-target rounded-md border border-line-strong px-4 text-sm font-medium"
-        >
-          Reload
-        </button>
+      <div className="os-empty" role="alert">
+        <p className="os-empty__title">This screen stopped with an error</p>
+        <div className="os-empty__act">
+          <button type="button" onClick={() => window.location.reload()} className="os-btn os-btn--secondary">
+            Reload
+          </button>
+        </div>
       </div>
     );
   }
@@ -145,15 +310,17 @@ function NotFound({ items }: { items: NavItem[] }) {
   const { pathname } = useLocation();
   const start = items[0];
   return (
-    <div className="flex flex-col items-start gap-3 py-6">
-      <h1 className="m-0 text-xl font-semibold leading-tight">Page not found</h1>
-      <p className="m-0 text-text-secondary">
-        Nothing opens at <code className="font-mono text-sm break-all">{pathname}</code>.
+    <div className="os-empty">
+      <h1 className="os-empty__title">Page not found</h1>
+      <p className="os-empty__text">
+        Nothing opens at <code className="os-t-mono">{pathname}</code>.
       </p>
       {start ? (
-        <Link to={start.href} className="os-press os-target inline-flex items-center rounded-md border border-line-strong px-4 text-sm font-medium">
-          Open {start.label}
-        </Link>
+        <div className="os-empty__act">
+          <Link to={start.href} className="os-btn os-btn--secondary">
+            Open {start.label}
+          </Link>
+        </div>
       ) : null}
     </div>
   );
@@ -165,15 +332,49 @@ const WATCH_PATH = "/watch";
 function Start() {
   const { identity } = useIdentity();
   return (
-    <div className="flex flex-col items-start gap-3 py-6">
-      <h1 className="m-0 text-display font-semibold leading-tight">{PRODUCT}</h1>
-      <p className="m-0 text-text-secondary">Connect a wallet or watch an address.</p>
+    <div className="os-ph">
+      <h1 className="os-t-page-title">{PRODUCT}</h1>
+      <p className="os-ph__sub">Connect a wallet or watch an address.</p>
       {identity.mode === "watch" ? <WatchSquadron key={identity.key} address={identity.key} /> : null}
     </div>
   );
 }
 
-function Page({ items }: { items: NavItem[] }) {
+function More({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
+  const groups = moreGroups(items);
+  return (
+    <div className="os-more" data-testid="more">
+      <div className="os-ph">
+        <h1 className="os-t-page-title">More</h1>
+        {squad ? <p className="os-ph__sub">{squad.name}</p> : null}
+      </div>
+      {groups.map((g) => (
+        <section key={g.title} aria-label={g.title}>
+          <SectionHead variant="list" title={g.title} />
+          <div className="os-card os-more__list">
+            {g.items.map((item) => (
+              <Link key={item.route.path} to={item.href} className="os-setrow" data-testid={`more-${item.feature}`}>
+                <span className="os-setrow__ico" aria-hidden="true">
+                  <Glyph name={iconOf(item.feature)} />
+                </span>
+                <span className="os-setrow__l">{item.label}</span>
+                <span className="os-setrow__r">
+                  <Glyph name="right" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
+      <section aria-label="Appearance">
+        <SectionHead variant="list" title="Appearance" />
+        <Appearance />
+      </section>
+    </div>
+  );
+}
+
+function Page({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
   const match = useMatch();
   const { pathname } = useLocation();
 
@@ -184,62 +385,115 @@ function Page({ items }: { items: NavItem[] }) {
   }, [startHref]);
 
   useEffect(() => {
-    document.title = match ? `${match.route.title} · ${PRODUCT}` : PRODUCT;
-  }, [match]);
+    // Sentence case, no separator dot: "Proposals, OpenSquadron".
+    const title = match ? match.route.title : pathname === MORE_PATH ? "More" : null;
+    document.title = title ? `${title}, ${PRODUCT}` : PRODUCT;
+  }, [match, pathname]);
 
   if (match) {
     const el = match.route.element;
     const node = isValidElement(el) || typeof el !== "function" ? el : createElement(el);
-    return <ScreenBoundary resetKey={pathname}>{node}</ScreenBoundary>;
+    // Garnet's formation heads the Squadron screen: the voters in a vic, the threshold filled.
+    const vic =
+      match.route.feature === "members" && squad && squad.vic.length > 0 ? (
+        <MemberVic
+          members={squad.vic}
+          approve={squad.threshold}
+          testId="shell-formation"
+          caption={squad.wait === "No wait" ? undefined : `${squad.wait} after approval`}
+        />
+      ) : null;
+    return (
+      <ScreenBoundary resetKey={pathname}>
+        {vic}
+        {node}
+      </ScreenBoundary>
+    );
   }
   if (pathname === "/") return startHref ? null : <Start />;
+  if (pathname === MORE_PATH) return <More items={items} squad={squad} />;
   // The verified watch-only read of the identity's address; "/" belongs to the landing screen.
   if (pathname === WATCH_PATH) return <Start />;
   return <NotFound items={items} />;
 }
 
-/** The product's word mark: "OPEN" light, "SQUADRON" heavy, as in the reference entry. */
-function WordMark({ className }: { className?: string }) {
+// ---- top bar ----
+
+function BackLink({ screen }: { screen: PushedScreen }) {
   return (
-    <span className={`whitespace-nowrap ${className ?? ""}`} aria-hidden="true">
-      <span className="os-wordmark-light">Open</span>
-      <span className="os-wordmark">Squadron</span>
+    <>
+      <button type="button" onClick={() => goBack(screen.back)} aria-label={`Back to ${screen.backLabel}`} className="os-back" data-testid="shell-back">
+        <Glyph name="back" />
+        <span className={`os-back__title${screen.mono ? " os-t-mono" : ""}`} data-testid="back-title">
+          {screen.title}
+        </span>
+      </button>
+    </>
+  );
+}
+
+function SquadronButton({ squad }: { squad: Squad | null }) {
+  if (!squad) {
+    return (
+      <Link to="/" className="os-sqbtn" aria-label={PRODUCT}>
+        <Mark />
+        <WordMark />
+      </Link>
+    );
+  }
+  return (
+    <Link to="/squadrons" className="os-sqbtn" aria-label={squadLabel(squad)} data-testid="shell-squadron-phone">
+      <Mark />
+      <span className="os-sqbtn__nm">
+        <b>{squad.name}</b>
+        <MemberLine squad={squad} />
+      </span>
+      <Glyph name="caret" />
+    </Link>
+  );
+}
+
+function Crumb({ squad }: { squad: Squad | null }) {
+  const match = useMatch();
+  const { pathname } = useLocation();
+  const page = match?.route.title ?? (pathname === MORE_PATH ? "More" : null);
+  return (
+    <div className="os-crumb" data-testid="shell-crumb">
+      {squad ? <span>{squad.name}</span> : null}
+      {squad && page ? <span className="os-crumb__sep">/</span> : null}
+      {page ? <b>{page}</b> : null}
+    </div>
+  );
+}
+
+function Price({ enabled }: { enabled: boolean }) {
+  const prices = usePrices({ mints: ["SOL"] }, { enabled });
+  const sol = prices.data?.SOL;
+  if (!sol) return null;
+  return (
+    <span className="os-price" data-testid="shell-price">
+      <span>
+        SOL <b>{usd(sol.value, "halfEven")}</b>
+      </span>
+      <SourceChip reading={sol} now={Date.now()} freshMs={60_000} />
     </span>
   );
 }
 
-/** True once the page has scrolled 4 px: the app bar's hairline shows only then. */
-function useScrolled(): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const read = () => setScrolled(window.scrollY > 4);
-    read();
-    window.addEventListener("scroll", read, { passive: true });
-    return () => window.removeEventListener("scroll", read);
-  }, []);
-  return scrolled;
-}
-
-function Header({ pushed }: { pushed: PushedScreen | null }) {
-  const scrolled = useScrolled();
+function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad | null }) {
+  const desktop = useDesktop();
   return (
-    <header
-      data-scrolled={scrolled || pushed !== null ? "" : undefined}
-      className="sticky top-0 z-10 box-border flex h-[calc(var(--layout-appbar-height)+env(safe-area-inset-top))] shrink-0 items-center gap-3 border-b border-transparent bg-surface-base ps-4 pe-3 pt-[env(safe-area-inset-top)] data-[scrolled]:border-line-subtle md:static md:h-auto md:justify-end md:border-b-0 md:px-6 md:pt-4"
-    >
-      {pushed ? (
-        <BackBar screen={pushed} />
-      ) : (
-        <>
-          <Link to="/" aria-label={PRODUCT} className="os-target flex min-w-0 items-center gap-2 text-text-primary md:hidden">
-            <Mark className="h-[var(--layout-icon)] w-[var(--layout-icon)] shrink-0" />
-            {/* layout.narrowMax (380 px) and below: the mark alone, so the identity control keeps its room. */}
-            <WordMark className="max-[380px]:hidden" />
-          </Link>
-          <span className="flex-1 md:hidden" />
-          <IdentityControl />
-        </>
-      )}
+    <header className="os-top" data-testid="app-header">
+      <div className="os-top__start os-only-p">{pushed ? <BackLink screen={pushed} /> : <SquadronButton squad={squad} />}</div>
+      <div className="os-top__start os-only-d">
+        <Crumb squad={squad} />
+      </div>
+      <div style={{ flex: 1 }} />
+      <div className="os-top__end">
+        {desktop ? <Price enabled={squad !== null} /> : null}
+        {desktop ? <ThemeButton /> : null}
+        {pushed && !desktop && pushed.trailing ? pushed.trailing : <IdentityControl />}
+      </div>
     </header>
   );
 }
@@ -253,27 +507,22 @@ export function Shell() {
   const { pathname } = useLocation();
   const shownPushed = desktop ? null : pushed;
   usePushArrival(shownPushed !== null, pathname);
+  const { settings } = useSettings();
+  useThemeSync(settings.theme);
+  const squad = useSquad();
 
   return (
     <PushedProvider api={api}>
       <IdentitySheets>
-        <div className="flex min-h-dvh flex-col md:flex-row">
+        <div className="os-app" data-pushed={shownPushed ? "" : undefined}>
           <KitStyles />
-          <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:gap-5 md:overflow-y-auto md:border-e md:border-line-subtle md:p-4">
-            <Link to="/" className="os-target flex items-center px-3 text-md font-semibold whitespace-nowrap text-text-primary">
-              {PRODUCT}
-            </Link>
-            <SideNav items={items} />
-          </aside>
-
-          <div className="flex min-w-0 flex-1 flex-col">
-            <Header pushed={shownPushed} />
-
-            <main ref={mainRef} tabIndex={-1} className="flex-1 px-4 pt-4 pb-6 md:px-6 md:pt-0">
-              <Page items={items} />
+          <SideNav items={items} squad={squad} />
+          <div className="os-col">
+            <TopBar pushed={shownPushed} squad={squad} />
+            <main ref={mainRef} tabIndex={-1} className="os-main">
+              <Page items={items} squad={squad} />
             </main>
-
-            <TabBar items={items} hidden={shownPushed !== null} />
+            <TabBar items={items} hidden={shownPushed !== null} squad={squad} />
           </div>
         </div>
       </IdentitySheets>

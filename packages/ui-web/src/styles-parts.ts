@@ -80,7 +80,8 @@ export const partsCss = String.raw`
 .os-link.is-copied,.os-link.is-copied .os-glyph{color:${pos}}
 
 /* ---------- key line (Onyx .signl) ---------- */
-.os-keyline{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;${typeCss("caption")};color:${tx2};white-space:nowrap;text-align:center}
+.os-keyline{display:flex;align-items:center;gap:8px;margin-top:10px;${typeCss("caption")};color:${tx2};white-space:nowrap}
+.os-keyline .os-key__text{font-size:12.5px}
 .os-keyline .os-glyph{width:18px;height:18px}
 
 /* ---------- sign and settlement steps (Onyx .step) ---------- */
@@ -210,7 +211,7 @@ export const partsCss = String.raw`
 .os-banner__text{margin:2px 0 0;font-family:var(--type-body-family);font-size:14px;line-height:1.45;color:${tx1};text-wrap:pretty}
 
 /* ---------- setting rows (Onyx .setrow) ---------- */
-.os-setrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;box-sizing:border-box;width:100%;min-height:64px;padding:12px 16px;margin:0;
+.os-setrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;box-sizing:border-box;width:100%;min-height:64px;padding:12px 16px;margin:0;
   border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none;-webkit-tap-highlight-color:transparent;transition:background-color ${fast} ${ease}}
 a.os-setrow,button.os-setrow{cursor:pointer}
 a.os-setrow:active,button.os-setrow:active{background:${pressed}}

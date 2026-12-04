@@ -8,8 +8,8 @@
  */
 import { roleVar as v } from "@opensquadron/ui-web";
 import { tokens } from "@opensquadron/ui-tokens";
-// The token stylesheet: its `@font-face` rules load Archivo and Martian Mono, which the shell does not
-// load yet (README.md, change requests). Its variables carry the same values as the app theme.
+// The token stylesheet: its `@font-face` rules load the faces in `font.face` (OS Sans, OS Mono and
+// Archivo for the word mark). Its variables carry the same values as the app theme.
 import "@opensquadron/ui-tokens/tokens.css";
 
 /** `layout.healthWidth` (proposed): the 120 px health column of the desktop table. */
