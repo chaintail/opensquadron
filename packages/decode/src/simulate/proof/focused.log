@@ -1,0 +1,66 @@
+TAP version 13
+# (node:2493653) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: decoded transfer agrees with the actual simulated balances; a disagreeing fixture is contradicted
+ok 1 - decoded transfer agrees with the actual simulated balances; a disagreeing fixture is contradicted
+  ---
+  duration_ms: 311.795084
+  type: 'test'
+  ...
+# Subtest: a lookup-loaded program id is hoisted and the envelope actually runs; venue prelude executes first
+ok 2 - a lookup-loaded program id is hoisted and the envelope actually runs; venue prelude executes first
+  ---
+  duration_ms: 161.410352
+  type: 'test'
+  ...
+# Subtest: the real Squads execute simulation maps the time lock to locked, then passes at the boundary
+ok 3 - the real Squads execute simulation maps the time lock to locked, then passes at the boundary
+  ---
+  duration_ms: 193.719906
+  type: 'test'
+  ...
+# Subtest: Jupiter open reports exact collateral in request escrow, never a filled position
+ok 4 - Jupiter open reports exact collateral in request escrow, never a filled position
+  ---
+  duration_ms: 188.338641
+  type: 'test'
+  ...
+# Subtest: numeric venue errors stay scoped to the originating program and keeper state
+ok 5 - numeric venue errors stay scoped to the originating program and keeper state
+  ---
+  duration_ms: 1.561573
+  type: 'test'
+  ...
+# Subtest: endpoint mismatches stop before simulation and remain fatal during baseline checks
+ok 6 - endpoint mismatches stop before simulation and remain fatal during baseline checks
+  ---
+  duration_ms: 122.003908
+  type: 'test'
+  ...
+# Subtest: missing, stale, malformed or changing simulation data cannot confirm and RPC failure has no diffs
+ok 7 - missing, stale, malformed or changing simulation data cannot confirm and RPC failure has no diffs
+  ---
+  duration_ms: 101.184467
+  type: 'test'
+  ...
+# Subtest: exact raw units aggregate repeated transfers above 2^53 without rounding
+ok 8 - exact raw units aggregate repeated transfers above 2^53 without rounding
+  ---
+  duration_ms: 0.739291
+  type: 'test'
+  ...
+# Subtest: unsupported actions stay unconfirmed and execute cannot be an inner simulation or another purpose
+ok 9 - unsupported actions stay unconfirmed and execute cannot be an inner simulation or another purpose
+  ---
+  duration_ms: 117.255078
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2471.944738
