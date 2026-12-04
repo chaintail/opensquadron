@@ -1,0 +1,52 @@
+{
+  "mode": "http-fixtures",
+  "cases": [
+    {
+      "id": "approve",
+      "pass": true,
+      "transactionSha256": [
+        "4ebcd8e3280665bab60ffc06f2d60f8892d8574f93a9811df77f2d7eee8b9b17"
+      ]
+    },
+    {
+      "id": "execute",
+      "pass": true,
+      "transactionSha256": [
+        "7db6c6c892d438f953ba848d6d47ccefc88d345fdf36c81094b10bf95d709ab0"
+      ]
+    },
+    {
+      "id": "execute-one-table",
+      "pass": true,
+      "transactionSha256": [
+        "7e0621a7debf51af2bedb43fefc9bd7e702a6b0569cb2367b84c27decd6e95c6"
+      ]
+    },
+    {
+      "id": "execute-two-tables",
+      "pass": true,
+      "transactionSha256": [
+        "59dbbd98cb7e017db30ab4a3c188cefddd1c648282499a09abaedd2abfeab692"
+      ]
+    },
+    {
+      "id": "pair",
+      "pass": true,
+      "transactionSha256": [
+        "4ebcd8e3280665bab60ffc06f2d60f8892d8574f93a9811df77f2d7eee8b9b17",
+        "29e472121e1307d27c41c2fe1b54a28e8ac07cd252bf1263822224c1d5818f16"
+      ]
+    },
+    {
+      "id": "create",
+      "pass": true,
+      "transactionSha256": [
+        "0da131c08b47f312c2a91998993cabf585e65580055ba7d38df354cb01395401"
+      ]
+    }
+  ],
+  "errors": [],
+  "invalidRequests": 8,
+  "pass": true,
+  "durationMs": 400
+}
