@@ -1,0 +1,83 @@
+{
+  "kind": "draft",
+  "draftId": "dr_9c9605f8b93993ee",
+  "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "vaultIndex": 0,
+  "request": {
+    "tool": "draft_transfer",
+    "args": {
+      "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "to": "GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP",
+      "amount": "5",
+      "memo": "Contractor invoice 2026-12"
+    }
+  },
+  "actions": [
+    {
+      "kind": "token.account.create",
+      "detail": "USDC account for GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP"
+    },
+    {
+      "kind": "transfer",
+      "asset": {
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "symbol": "USDC",
+        "decimals": 6
+      },
+      "from": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+      "to": "GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP",
+      "amount": "5"
+    },
+    {
+      "kind": "memo",
+      "detail": "Contractor invoice 2026-12"
+    }
+  ],
+  "verdict": "review",
+  "findings": [
+    {
+      "check": "recipient.novelty",
+      "verdict": "review",
+      "title": "First payment to this address",
+      "code": "NEW_RECIPIENT",
+      "inputs": {
+        "recipient": "GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP",
+        "priorPayments": "0",
+        "lookbackDays": "90"
+      },
+      "sources": []
+    }
+  ],
+  "simulation": {
+    "scope": "innerAsVault",
+    "verdict": "confirmed",
+    "unitsConsumed": 41250,
+    "diffs": [
+      {
+        "account": "83sBs37hB2AfnHKF7dBQLWFr3M6UtJRCgLweq8RcpuRL",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "before": "4200000000",
+        "after": "4195000000"
+      },
+      {
+        "account": "8FAuqwxJWFCkJNHmtjVy5iVwYByMWMUQLUYsRsSE3uMo",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "before": "0",
+        "after": "5000000"
+      }
+    ]
+  },
+  "submitWith": "agent",
+  "link": "https://opensquadron.pages.dev/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a/draft#d=eyJhcmdzIjp7ImFtb3VudCI6IjUiLCJtZW1vIjoiQ29udHJhY3RvciBpbnZvaWNlIDIwMjYtMTIiLCJtaW50IjoiRVBqRldkZDVBdWZxU1NxZU0ycU4xeHp5YmFwQzhHNHdFR0drWnd5VER0MXYiLCJtdWx0aXNpZyI6IkhTVlJqU1NaVUxHVURRNVQyTVdubzQ3Vm5OdmRYWldwOWhTcnZVZ25ETjdhIiwidG8iOiJHVWoxdDd5alJFeDFmV254b01MaFQ4TURYZHhyZjdSeWQ1a0VlWG5wdUFRUCJ9LCJ0b29sIjoiZHJhZnRfdHJhbnNmZXIifQ",
+  "expiresAt": 1796383500000,
+  "observedAt": 1796382900000
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SimulateHedgeInput.json",
+  "title": "SimulateHedgeInput",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "symbol": {
+      "$ref": "../core/PerpSymbol.json"
+    },
+    "targetHedgePct": {
+      "$ref": "../core/Exact.json"
+    },
+    "venue": {
+      "$ref": "../core/VenueId.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "symbol",
+    "targetHedgePct"
+  ],
+  "additionalProperties": false
+}

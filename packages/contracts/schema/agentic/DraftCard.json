@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DraftCard.json",
+  "title": "DraftCard",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "draft"
+    },
+    "draftId": {
+      "$ref": "DraftId.json"
+    },
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "vaultIndex": {
+      "$ref": "VaultIndex.json"
+    },
+    "request": {
+      "$ref": "DraftRequest.json"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/DecodedAction.json"
+      }
+    },
+    "verdict": {
+      "$ref": "../core/FindingVerdict.json"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/Finding.json"
+      }
+    },
+    "simulation": {
+      "$ref": "../core/SimulationCheck.json"
+    },
+    "submitWith": {
+      "type": "string",
+      "enum": [
+        "agent",
+        "wallet"
+      ]
+    },
+    "link": {
+      "type": "string",
+      "format": "uri"
+    },
+    "expiresAt": {
+      "$ref": "../core/UnixMs.json"
+    },
+    "observedAt": {
+      "$ref": "../core/UnixMs.json"
+    }
+  },
+  "required": [
+    "kind",
+    "draftId",
+    "multisig",
+    "vaultIndex",
+    "request",
+    "actions",
+    "verdict",
+    "findings",
+    "submitWith",
+    "link",
+    "expiresAt",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

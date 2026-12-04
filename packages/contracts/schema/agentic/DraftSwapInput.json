@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DraftSwapInput.json",
+  "title": "DraftSwapInput",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "vaultIndex": {
+      "$ref": "VaultIndex.json"
+    },
+    "sellMint": {
+      "$ref": "../core/AssetMint.json"
+    },
+    "buyMint": {
+      "$ref": "../core/AssetMint.json"
+    },
+    "sellAmount": {
+      "$ref": "../core/Exact.json"
+    },
+    "maxSlippageBps": {
+      "$ref": "Bps.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "sellMint",
+    "buyMint",
+    "sellAmount"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AnalyzeProposalInput.json",
+  "title": "AnalyzeProposalInput",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "index": {
+      "$ref": "../core/U64.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "index"
+  ],
+  "additionalProperties": false
+}

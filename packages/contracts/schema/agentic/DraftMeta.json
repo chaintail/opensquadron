@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DraftMeta.json",
+  "title": "DraftMeta",
+  "type": "object",
+  "properties": {
+    "opensquadron/confirmCode": {
+      "$ref": "ConfirmCode.json"
+    },
+    "opensquadron/draftId": {
+      "$ref": "DraftId.json"
+    },
+    "opensquadron/expiresAt": {
+      "$ref": "../core/UnixMs.json"
+    }
+  },
+  "required": [
+    "opensquadron/confirmCode",
+    "opensquadron/draftId",
+    "opensquadron/expiresAt"
+  ],
+  "additionalProperties": false
+}

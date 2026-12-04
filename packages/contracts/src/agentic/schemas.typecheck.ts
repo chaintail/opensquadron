@@ -1,0 +1,72 @@
+/**
+ * Compile-time proof that each agentic zod schema parses to exactly the declared TypeScript type.
+ * Checked by `npm -w @opensquadron/contracts run typecheck`; no runtime code.
+ */
+import type { z } from "zod";
+import type * as A from "./index.ts";
+
+type Same<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
+type Assert<T extends true> = T;
+type S<K extends keyof typeof A> = (typeof A)[K] extends z.ZodType ? z.infer<(typeof A)[K]> : never;
+
+export type Checks = [
+  Assert<Same<S<"AgentActionSchema">, A.AgentAction>>,
+  Assert<Same<S<"HedgeBandSchema">, A.HedgeBand>>,
+  Assert<Same<S<"PolicySchema">, A.Policy>>,
+  Assert<Same<S<"PolicyEvaluationSchema">, A.PolicyEvaluation>>,
+  Assert<Same<S<"NamedReadingSchema">, A.NamedReading>>,
+  Assert<Same<S<"AgentRunOptionSchema">, A.AgentRunOption>>,
+  Assert<Same<S<"AgentRunStatusSchema">, A.AgentRunStatus>>,
+  Assert<Same<S<"AgentRunChoiceSchema">, A.AgentRunChoice>>,
+  Assert<Same<S<"AgentRunRecordSchema">, A.AgentRunRecord>>,
+  Assert<Same<S<"LlmChoiceSchema">, A.LlmChoice>>,
+  Assert<Same<S<"LlmWriteKindSchema">, A.LlmWriteKind>>,
+  Assert<Same<S<"LlmProviderIdSchema">, A.LlmProviderId>>,
+  Assert<Same<S<"AgentDutySchema">, A.AgentDuty>>,
+  Assert<Same<S<"AgentStateSchema">, A.AgentState>>,
+  Assert<Same<S<"AgentModeSchema">, A.AgentMode>>,
+  Assert<Same<S<"AgentViewSchema">, A.AgentView>>,
+  Assert<Same<S<"AgentCreateRequestSchema">, A.AgentCreateRequest>>,
+  Assert<Same<S<"AgentCreatedSchema">, A.AgentCreated>>,
+  Assert<Same<S<"AgentPatchSchema">, A.AgentPatch>>,
+  Assert<Same<S<"WhyPanelInputSchema">, A.WhyPanelInput>>,
+  Assert<Same<S<"PerpOrderOpSchema">, A.PerpOrderOp>>,
+  Assert<Same<S<"MultisigInputSchema">, A.MultisigInput>>,
+  Assert<Same<S<"ListProposalsInputSchema">, A.ListProposalsInput>>,
+  Assert<Same<S<"AnalyzeProposalInputSchema">, A.AnalyzeProposalInput>>,
+  Assert<Same<S<"SimulateHedgeInputSchema">, A.SimulateHedgeInput>>,
+  Assert<Same<S<"DraftTransferInputSchema">, A.DraftTransferInput>>,
+  Assert<Same<S<"DraftSwapInputSchema">, A.DraftSwapInput>>,
+  Assert<Same<S<"DraftPerpOrderInputSchema">, A.DraftPerpOrderInput>>,
+  Assert<Same<S<"SubmitProposalInputSchema">, A.SubmitProposalInput>>,
+  Assert<Same<S<"DraftRequestSchema">, A.DraftRequest>>,
+  Assert<Same<S<"ListSquadronsResultSchema">, A.ListSquadronsResult>>,
+  Assert<Same<S<"PositionsResultSchema">, A.PositionsResult>>,
+  Assert<Same<S<"ExposureResultSchema">, A.ExposureResult>>,
+  Assert<Same<S<"ProposalListItemSchema">, A.ProposalListItem>>,
+  Assert<Same<S<"ProposalListResultSchema">, A.ProposalListResult>>,
+  Assert<Same<S<"PoliciesResultSchema">, A.PoliciesResult>>,
+  Assert<Same<S<"SubmitProposalResultSchema">, A.SubmitProposalResult>>,
+  Assert<Same<S<"DraftMetaSchema">, A.DraftMeta>>,
+  Assert<Same<S<"CardIdSchema">, A.CardId>>,
+  Assert<Same<S<"AttributionSchema">, A.Attribution>>,
+  Assert<Same<S<"AllocationLineSchema">, A.AllocationLine>>,
+  Assert<Same<S<"TreasuryCardSchema">, A.TreasuryCard>>,
+  Assert<Same<S<"ProposalCardSchema">, A.ProposalCard>>,
+  Assert<Same<S<"HedgePointSchema">, A.HedgePoint>>,
+  Assert<Same<S<"HedgeSimulationSchema">, A.HedgeSimulation>>,
+  Assert<Same<S<"RiskCardSchema">, A.RiskCard>>,
+  Assert<Same<S<"DraftCardSchema">, A.DraftCard>>,
+  Assert<Same<S<"CardDataSchema">, A.CardData>>,
+  Assert<Same<S<"ToolNameSchema">, A.ToolName>>,
+  Assert<Same<S<"ToolEntrySchema">, A.ToolEntry>>,
+  Assert<Same<S<"ToolContractSchema">, A.ToolContract>>,
+  Assert<Same<S<"McpScopeSchema">, A.McpScope>>,
+  Assert<Same<S<"McpPrincipalSchema">, A.McpPrincipal>>,
+  Assert<Same<S<"OAuthProtectedResourceMetadataSchema">, A.OAuthProtectedResourceMetadata>>,
+  Assert<Same<S<"OAuthAuthorizationServerMetadataSchema">, A.OAuthAuthorizationServerMetadata>>,
+  Assert<Same<S<"OAuthClientRegistrationRequestSchema">, A.OAuthClientRegistrationRequest>>,
+  Assert<Same<S<"OAuthClientRegistrationSchema">, A.OAuthClientRegistration>>,
+  Assert<Same<S<"OAuthTokenResponseSchema">, A.OAuthTokenResponse>>,
+  Assert<Same<S<"OAuthErrorSchema">, A.OAuthError>>,
+];

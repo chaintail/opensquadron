@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DraftRequest.json",
+  "title": "DraftRequest",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string",
+          "const": "draft_transfer"
+        },
+        "args": {
+          "$ref": "DraftTransferInput.json"
+        }
+      },
+      "required": [
+        "tool",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string",
+          "const": "draft_swap"
+        },
+        "args": {
+          "$ref": "DraftSwapInput.json"
+        }
+      },
+      "required": [
+        "tool",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string",
+          "const": "draft_perp_order"
+        },
+        "args": {
+          "$ref": "DraftPerpOrderInput.json"
+        }
+      },
+      "required": [
+        "tool",
+        "args"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

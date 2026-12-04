@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PageLimit.json",
+  "title": "PageLimit",
+  "type": "integer",
+  "minimum": 1,
+  "maximum": 100,
+  "description": "Most items to return"
+}

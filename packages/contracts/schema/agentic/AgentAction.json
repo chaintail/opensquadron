@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AgentAction.json",
+  "title": "AgentAction",
+  "type": "string",
+  "enum": [
+    "swap",
+    "hedge",
+    "alert"
+  ]
+}

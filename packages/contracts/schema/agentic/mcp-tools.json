@@ -1,0 +1,5812 @@
+{
+  "contract": "opensquadron-tools",
+  "tools": [
+    {
+      "name": "list_squadrons",
+      "title": "List squadrons",
+      "description": "Lists the Squads multisigs the signed-in key is a member of, with threshold, member count, NAV in USD and pending proposal count.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "squadrons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SquadronListItem"
+            }
+          }
+        },
+        "required": [
+          "squadrons"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "Severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warn",
+              "danger"
+            ]
+          },
+          "SquadronListItem": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "name": {
+                "type": "string"
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "memberCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "navUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "pendingCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "health": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "ok"
+                  },
+                  {
+                    "$ref": "#/$defs/Severity"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "multisig",
+              "threshold",
+              "memberCount",
+              "pendingCount",
+              "health"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "annotations": {
+        "title": "List squadrons",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Reading squadrons",
+        "openai/toolInvocation/invoked": "Squadrons read",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_treasury",
+      "title": "Get treasury",
+      "description": "Returns a squadron's NAV, liquid reserves, runway, allocation by asset, policy breaches and pending proposal count. Prices and pool depth come from CoinGecko with their source and age.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          }
+        },
+        "required": [
+          "multisig"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "treasury"
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "name": {
+            "type": "string"
+          },
+          "navUsd": {
+            "$ref": "#/$defs/Exact"
+          },
+          "liquidReservesUsd": {
+            "$ref": "#/$defs/Exact"
+          },
+          "monthlySpendUsd": {
+            "$ref": "#/$defs/Exact"
+          },
+          "runwayMonths": {
+            "$ref": "#/$defs/Exact"
+          },
+          "allocation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AllocationLine"
+            }
+          },
+          "breaches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PolicyEvaluation"
+            }
+          },
+          "pendingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "attribution": {
+            "$ref": "#/$defs/Attribution"
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "kind",
+          "multisig",
+          "navUsd",
+          "liquidReservesUsd",
+          "allocation",
+          "breaches",
+          "pendingCount",
+          "link",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AllocationLine": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string",
+                "minLength": 1
+              },
+              "valueUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "sharePct": {
+                "$ref": "#/$defs/Exact"
+              }
+            },
+            "required": [
+              "asset",
+              "valueUsd",
+              "sharePct"
+            ],
+            "additionalProperties": false
+          },
+          "Attribution": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": [
+              "text",
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "PolicyEvaluation": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "pattern": "^(runway|singleAsset|executionDiscount|providerSpread|poolImpact|hedgeBand|leverage|allowedPrograms|agentDailyProposals|threshold|timeLock|agentPermission|spendingLimit)(:[A-Za-z0-9._-]{1,64})?$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "breach"
+                ]
+              },
+              "current": {
+                "$ref": "#/$defs/Exact"
+              },
+              "limit": {
+                "$ref": "#/$defs/Exact"
+              },
+              "onChain": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "rule",
+              "state",
+              "current",
+              "limit",
+              "onChain"
+            ],
+            "additionalProperties": false
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Get treasury",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Reading the treasury",
+        "openai/toolInvocation/invoked": "Treasury read",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ],
+        "openai/outputTemplate": "ui://opensquadron/treasury.html"
+      }
+    },
+    {
+      "name": "get_positions",
+      "title": "Get positions",
+      "description": "Returns the perp positions the squadron's vaults hold at each venue: size, entry and mark price, collateral, unrealized PnL, liquidation price, leverage, health and settlement state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          }
+        },
+        "required": [
+          "multisig"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PerpPosition"
+            }
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "multisig",
+          "positions",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "PerpPosition": {
+            "type": "object",
+            "properties": {
+              "venue": {
+                "$ref": "#/$defs/VenueId"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "account": {
+                "$ref": "#/$defs/Address"
+              },
+              "owner": {
+                "$ref": "#/$defs/Address"
+              },
+              "sizeBase": {
+                "$ref": "#/$defs/Exact"
+              },
+              "notionalUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "entryPrice": {
+                "$ref": "#/$defs/Exact"
+              },
+              "markPrice": {
+                "$ref": "#/$defs/Exact"
+              },
+              "collateralUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "unrealizedPnlUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "liquidationPrice": {
+                "$ref": "#/$defs/Exact"
+              },
+              "leverage": {
+                "$ref": "#/$defs/Exact"
+              },
+              "health": {
+                "$ref": "#/$defs/Exact"
+              },
+              "pending": {
+                "$ref": "#/$defs/Settlement"
+              }
+            },
+            "required": [
+              "venue",
+              "symbol",
+              "side",
+              "account",
+              "owner",
+              "sizeBase",
+              "notionalUsd",
+              "entryPrice",
+              "markPrice",
+              "collateralUsd",
+              "unrealizedPnlUsd",
+              "liquidationPrice",
+              "leverage",
+              "health"
+            ],
+            "additionalProperties": false
+          },
+          "Settlement": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "filled"
+                  },
+                  "fillSig": {
+                    "$ref": "#/$defs/Sig"
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "pending"
+                  },
+                  "request": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "expiresAt": {
+                    "$ref": "#/$defs/UnixMs"
+                  }
+                },
+                "required": [
+                  "state",
+                  "request",
+                  "expiresAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "refundPending"
+                  },
+                  "request": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "state",
+                  "request"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "refunded"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "refundSig": {
+                    "$ref": "#/$defs/Sig"
+                  }
+                },
+                "required": [
+                  "state",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "failed"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "state",
+                  "code",
+                  "retryable"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "Sig": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{64,88}$",
+            "description": "Base58 transaction signature"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Get positions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Reading positions",
+        "openai/toolInvocation/invoked": "Positions read",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_exposure",
+      "title": "Get exposure",
+      "description": "Returns exposure per underlying asset: spot USD, signed perp USD, net and gross USD and share of NAV.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          }
+        },
+        "required": [
+          "multisig"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "navUsd": {
+            "$ref": "#/$defs/Exact"
+          },
+          "exposure": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ExposureLine"
+            }
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "multisig",
+          "navUsd",
+          "exposure",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "ExposureLine": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string"
+              },
+              "spotUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "perpUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "netUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "grossUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "navSharePct": {
+                "$ref": "#/$defs/Exact"
+              }
+            },
+            "required": [
+              "asset",
+              "spotUsd",
+              "perpUsd",
+              "netUsd",
+              "grossUsd",
+              "navSharePct"
+            ],
+            "additionalProperties": false
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Get exposure",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Reading exposure",
+        "openai/toolInvocation/invoked": "Exposure read",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_proposals",
+      "title": "List proposals",
+      "description": "Lists a squadron's proposals, newest first, with status, title, creator, whether the agent created it, approvals against the threshold and risk flags. Filter by status if given.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "status": {
+            "$ref": "#/$defs/ProposalStatus"
+          },
+          "limit": {
+            "$ref": "#/$defs/PageLimit"
+          }
+        },
+        "required": [
+          "multisig"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "PageLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Most items to return"
+          },
+          "ProposalStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "approved",
+              "rejected",
+              "executed",
+              "cancelled"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ProposalListItem"
+            }
+          }
+        },
+        "required": [
+          "multisig",
+          "proposals"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "ProposalListItem": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "$ref": "#/$defs/U64"
+              },
+              "status": {
+                "$ref": "#/$defs/ProposalStatus"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "vault",
+                  "config",
+                  "batch"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "creator": {
+                "$ref": "#/$defs/Address"
+              },
+              "byAgent": {
+                "type": "boolean"
+              },
+              "approvals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "flags": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/RiskCode"
+                }
+              },
+              "statusAt": {
+                "$ref": "#/$defs/UnixMs"
+              }
+            },
+            "required": [
+              "index",
+              "status",
+              "kind",
+              "title",
+              "creator",
+              "byAgent",
+              "approvals",
+              "threshold",
+              "flags",
+              "statusAt"
+            ],
+            "additionalProperties": false
+          },
+          "ProposalStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "approved",
+              "rejected",
+              "executed",
+              "cancelled"
+            ]
+          },
+          "RiskCode": {
+            "type": "string",
+            "enum": [
+              "VAULT_TAKEOVER",
+              "AUTHORITY_CHANGE",
+              "TOKEN_DELEGATE_OR_CLOSE",
+              "AGENT_CONFIG_PROPOSAL",
+              "ORPHANED_SPENDING_LIMIT",
+              "PRICE_TOLERANCE_EXCEEDED",
+              "PROVIDER_SPREAD_HIGH",
+              "DATA_STALE",
+              "UNKNOWN_PROGRAM",
+              "NEW_RECIPIENT",
+              "DUPLICATE_PAYMENT",
+              "TREASURY_SHARE_HIGH",
+              "SIMULATION_FAILED",
+              "SIMULATION_CONTRADICTED",
+              "ENDPOINT_MISMATCH",
+              "STALES_PENDING_PROPOSALS",
+              "POLICY_BREACH",
+              "TOKEN_SECURITY",
+              "PRICE_BAND_PASSED",
+              "NONCE_USE",
+              "HEALTH"
+            ]
+          },
+          "U64": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Decimal integer string in the u64 range: raw token amounts, lamports, indexes"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          }
+        }
+      },
+      "annotations": {
+        "title": "List proposals",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Reading proposals",
+        "openai/toolInvocation/invoked": "Proposals read",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "analyze_proposal",
+      "title": "Analyze proposal",
+      "description": "Decodes one proposal from chain and runs the intelligence checks: recipient history, price against the market, unknown programs, data freshness. Returns the decoded actions, risk flags, findings with their sources, the overall verdict and the approvals.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "index": {
+            "$ref": "#/$defs/U64"
+          }
+        },
+        "required": [
+          "multisig",
+          "index"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "U64": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Decimal integer string in the u64 range: raw token amounts, lamports, indexes"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "proposal"
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "index": {
+            "$ref": "#/$defs/U64"
+          },
+          "status": {
+            "$ref": "#/$defs/ProposalStatus"
+          },
+          "proposalKind": {
+            "type": "string",
+            "enum": [
+              "vault",
+              "config",
+              "batch"
+            ]
+          },
+          "creator": {
+            "$ref": "#/$defs/Address"
+          },
+          "byAgent": {
+            "type": "boolean"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DecodedAction"
+            }
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/RiskFlag"
+            }
+          },
+          "verdict": {
+            "$ref": "#/$defs/FindingVerdict"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Finding"
+            }
+          },
+          "approvals": {
+            "type": "object",
+            "properties": {
+              "approved": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rejected": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "approved",
+              "rejected",
+              "threshold"
+            ],
+            "additionalProperties": false
+          },
+          "executableAt": {
+            "$ref": "#/$defs/UnixMs"
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "kind",
+          "multisig",
+          "index",
+          "status",
+          "proposalKind",
+          "creator",
+          "byAgent",
+          "actions",
+          "flags",
+          "verdict",
+          "findings",
+          "approvals",
+          "link",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AssetMint": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Address"
+              },
+              {
+                "type": "string",
+                "const": "SOL"
+              }
+            ]
+          },
+          "AssetRef": {
+            "type": "object",
+            "properties": {
+              "mint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            "required": [
+              "mint",
+              "decimals"
+            ],
+            "additionalProperties": false
+          },
+          "ConfigOp": {
+            "type": "string",
+            "enum": [
+              "addMember",
+              "removeMember",
+              "changeThreshold",
+              "setTimeLock",
+              "setRentCollector",
+              "addSpendingLimit",
+              "removeSpendingLimit"
+            ]
+          },
+          "DecodedAction": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "transfer"
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "from": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "asset",
+                  "from",
+                  "to",
+                  "amount"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "swap"
+                  },
+                  "sell": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "buy": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "sellAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "minBuyAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "route": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "sell",
+                  "buy",
+                  "sellAmount",
+                  "minBuyAmount",
+                  "route"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "perp.open",
+                      "perp.close"
+                    ]
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "market": {
+                    "type": "string"
+                  },
+                  "side": {
+                    "$ref": "#/$defs/Side"
+                  },
+                  "sizeBase": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "sizeUsd": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "collateral": {
+                    "type": "object",
+                    "properties": {
+                      "asset": {
+                        "$ref": "#/$defs/AssetRef"
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/Exact"
+                      }
+                    },
+                    "required": [
+                      "asset",
+                      "amount"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "limitPrice": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "settle": {
+                    "$ref": "#/$defs/SettleMode"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "market",
+                  "side",
+                  "limitPrice",
+                  "settle",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.collateral"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "deposit",
+                      "withdraw"
+                    ]
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "direction",
+                  "asset",
+                  "amount",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.account"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "close"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "config"
+                  },
+                  "op": {
+                    "$ref": "#/$defs/ConfigOp"
+                  },
+                  "before": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "before",
+                  "after"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "token.authority"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "setAuthority",
+                      "closeAccount"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "system.takeover"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "assign",
+                      "allocate"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "account.create",
+                      "token.account.create",
+                      "compute.budget",
+                      "memo"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "detail"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "unknown"
+                  },
+                  "programId": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "accounts": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/IxKey"
+                    }
+                  },
+                  "dataHex": {
+                    "type": "string",
+                    "pattern": "^([0-9a-f]{2})*$",
+                    "description": "Lowercase hex bytes"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "programId",
+                  "accounts",
+                  "dataHex"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "Finding": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string"
+              },
+              "verdict": {
+                "$ref": "#/$defs/FindingVerdict"
+              },
+              "title": {
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/RiskCode"
+              },
+              "inputs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReadingString"
+                }
+              }
+            },
+            "required": [
+              "check",
+              "verdict",
+              "title",
+              "inputs",
+              "sources"
+            ],
+            "additionalProperties": false
+          },
+          "FindingVerdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "review",
+              "stop"
+            ]
+          },
+          "IxKey": {
+            "type": "object",
+            "properties": {
+              "pubkey": {
+                "$ref": "#/$defs/Address"
+              },
+              "isSigner": {
+                "type": "boolean"
+              },
+              "isWritable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pubkey",
+              "isSigner",
+              "isWritable"
+            ],
+            "additionalProperties": false
+          },
+          "ProposalStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "approved",
+              "rejected",
+              "executed",
+              "cancelled"
+            ]
+          },
+          "ReadingString": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/Source"
+              },
+              "observedAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "sourceAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "endpoint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "source",
+              "observedAt",
+              "stale"
+            ],
+            "additionalProperties": false
+          },
+          "RiskCode": {
+            "type": "string",
+            "enum": [
+              "VAULT_TAKEOVER",
+              "AUTHORITY_CHANGE",
+              "TOKEN_DELEGATE_OR_CLOSE",
+              "AGENT_CONFIG_PROPOSAL",
+              "ORPHANED_SPENDING_LIMIT",
+              "PRICE_TOLERANCE_EXCEEDED",
+              "PROVIDER_SPREAD_HIGH",
+              "DATA_STALE",
+              "UNKNOWN_PROGRAM",
+              "NEW_RECIPIENT",
+              "DUPLICATE_PAYMENT",
+              "TREASURY_SHARE_HIGH",
+              "SIMULATION_FAILED",
+              "SIMULATION_CONTRADICTED",
+              "ENDPOINT_MISMATCH",
+              "STALES_PENDING_PROPOSALS",
+              "POLICY_BREACH",
+              "TOKEN_SECURITY",
+              "PRICE_BAND_PASSED",
+              "NONCE_USE",
+              "HEALTH"
+            ]
+          },
+          "RiskFlag": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "$ref": "#/$defs/RiskCode"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              },
+              "enforcement": {
+                "type": "string",
+                "enum": [
+                  "onChain",
+                  "advisory"
+                ]
+              },
+              "evidence": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "code",
+              "severity",
+              "enforcement",
+              "evidence"
+            ],
+            "additionalProperties": false
+          },
+          "SettleMode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "keeper"
+            ]
+          },
+          "Severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warn",
+              "danger"
+            ]
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "Source": {
+            "type": "string",
+            "enum": [
+              "chain",
+              "coingecko",
+              "cmc",
+              "pyth",
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          },
+          "U64": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Decimal integer string in the u64 range: raw token amounts, lamports, indexes"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Analyze proposal",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Analyzing the proposal",
+        "openai/toolInvocation/invoked": "Proposal analyzed",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ],
+        "openai/outputTemplate": "ui://opensquadron/proposal.html"
+      }
+    },
+    {
+      "name": "get_policies",
+      "title": "Get policy",
+      "description": "Returns the squadron's member-signed treasury policy and the current evaluation of each rule. Rules the Squads program enforces are marked on-chain; the others are advisory.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          }
+        },
+        "required": [
+          "multisig"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "policy": {
+            "$ref": "#/$defs/Policy"
+          },
+          "evaluations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PolicyEvaluation"
+            }
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "multisig",
+          "evaluations",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AgentAction": {
+            "type": "string",
+            "enum": [
+              "swap",
+              "hedge",
+              "alert"
+            ]
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "HedgeBand": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "min": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "symbol",
+              "min",
+              "max"
+            ],
+            "additionalProperties": false,
+            "description": "Hedge band in whole percent of the symbol's spot exposure"
+          },
+          "Policy": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "SHA-256 of canonicalJson(policyBody), lowercase hex"
+              },
+              "monthlySpendUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "minRunwayMonths": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 120
+              },
+              "maxSingleAssetPct": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "maxExecutionDiscountBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "maxProviderSpreadBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "maxPoolImpactBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "hedgeBandPct": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/HedgeBand"
+                }
+              },
+              "maxLeverage": {
+                "$ref": "#/$defs/Exact"
+              },
+              "allowedPrograms": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Address"
+                }
+              },
+              "agent": {
+                "type": "object",
+                "properties": {
+                  "mayPropose": {
+                    "type": "boolean"
+                  },
+                  "maxProposalsPerDay": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "actions": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/AgentAction"
+                    }
+                  }
+                },
+                "required": [
+                  "mayPropose",
+                  "maxProposalsPerDay",
+                  "actions"
+                ],
+                "additionalProperties": false
+              },
+              "signedBy": {
+                "$ref": "#/$defs/Address"
+              },
+              "sig": {
+                "$ref": "#/$defs/Sig"
+              }
+            },
+            "required": [
+              "version",
+              "hash",
+              "monthlySpendUsd",
+              "minRunwayMonths",
+              "maxSingleAssetPct",
+              "maxExecutionDiscountBps",
+              "maxProviderSpreadBps",
+              "maxPoolImpactBps",
+              "hedgeBandPct",
+              "maxLeverage",
+              "agent",
+              "signedBy",
+              "sig"
+            ],
+            "additionalProperties": false
+          },
+          "PolicyEvaluation": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "pattern": "^(runway|singleAsset|executionDiscount|providerSpread|poolImpact|hedgeBand|leverage|allowedPrograms|agentDailyProposals|threshold|timeLock|agentPermission|spendingLimit)(:[A-Za-z0-9._-]{1,64})?$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "breach"
+                ]
+              },
+              "current": {
+                "$ref": "#/$defs/Exact"
+              },
+              "limit": {
+                "$ref": "#/$defs/Exact"
+              },
+              "onChain": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "rule",
+              "state",
+              "current",
+              "limit",
+              "onChain"
+            ],
+            "additionalProperties": false
+          },
+          "Sig": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{64,88}$",
+            "description": "Base58 transaction signature"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Get policy",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Reading the policy",
+        "openai/toolInvocation/invoked": "Policy read",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "check_compliance",
+      "title": "Check compliance",
+      "description": "Evaluates every policy rule against the treasury now and returns each check with its current value and limit, together with exposure per asset.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          }
+        },
+        "required": [
+          "multisig"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "risk"
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "evaluations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PolicyEvaluation"
+            }
+          },
+          "exposure": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ExposureLine"
+            }
+          },
+          "hedge": {
+            "$ref": "#/$defs/HedgeSimulation"
+          },
+          "attribution": {
+            "$ref": "#/$defs/Attribution"
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "kind",
+          "multisig",
+          "evaluations",
+          "exposure",
+          "link",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Attribution": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": [
+              "text",
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "ExposureLine": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string"
+              },
+              "spotUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "perpUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "netUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "grossUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "navSharePct": {
+                "$ref": "#/$defs/Exact"
+              }
+            },
+            "required": [
+              "asset",
+              "spotUsd",
+              "perpUsd",
+              "netUsd",
+              "grossUsd",
+              "navSharePct"
+            ],
+            "additionalProperties": false
+          },
+          "HedgePoint": {
+            "type": "object",
+            "properties": {
+              "spotUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "perpUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "netUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "hedgePct": {
+                "$ref": "#/$defs/Exact"
+              },
+              "inBand": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "spotUsd",
+              "perpUsd",
+              "netUsd",
+              "hedgePct"
+            ],
+            "additionalProperties": false
+          },
+          "HedgeSimulation": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "$ref": "#/$defs/PerpSymbol"
+              },
+              "venue": {
+                "$ref": "#/$defs/VenueId"
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "op": {
+                "$ref": "#/$defs/PerpOrderOp"
+              },
+              "notionalUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "feeUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "band": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              "before": {
+                "$ref": "#/$defs/HedgePoint"
+              },
+              "after": {
+                "$ref": "#/$defs/HedgePoint"
+              }
+            },
+            "required": [
+              "symbol",
+              "venue",
+              "side",
+              "op",
+              "notionalUsd",
+              "feeUsd",
+              "before",
+              "after"
+            ],
+            "additionalProperties": false
+          },
+          "PerpOrderOp": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close"
+            ]
+          },
+          "PerpSymbol": {
+            "type": "string",
+            "enum": [
+              "SOL",
+              "BTC",
+              "ETH"
+            ]
+          },
+          "PolicyEvaluation": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "pattern": "^(runway|singleAsset|executionDiscount|providerSpread|poolImpact|hedgeBand|leverage|allowedPrograms|agentDailyProposals|threshold|timeLock|agentPermission|spendingLimit)(:[A-Za-z0-9._-]{1,64})?$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "breach"
+                ]
+              },
+              "current": {
+                "$ref": "#/$defs/Exact"
+              },
+              "limit": {
+                "$ref": "#/$defs/Exact"
+              },
+              "onChain": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "rule",
+              "state",
+              "current",
+              "limit",
+              "onChain"
+            ],
+            "additionalProperties": false
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Check compliance",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Checking the policy",
+        "openai/toolInvocation/invoked": "Policy checked",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ],
+        "openai/outputTemplate": "ui://opensquadron/risk.html"
+      }
+    },
+    {
+      "name": "simulate_hedge",
+      "title": "Simulate hedge",
+      "description": "Shows the hedge change that would hold the target share of a symbol's spot exposure hedged, with exposure and policy checks before and after and the venue fee. Creates nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "symbol": {
+            "$ref": "#/$defs/PerpSymbol"
+          },
+          "targetHedgePct": {
+            "$ref": "#/$defs/Exact"
+          },
+          "venue": {
+            "$ref": "#/$defs/VenueId"
+          }
+        },
+        "required": [
+          "multisig",
+          "symbol",
+          "targetHedgePct"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "PerpSymbol": {
+            "type": "string",
+            "enum": [
+              "SOL",
+              "BTC",
+              "ETH"
+            ]
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "risk"
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "evaluations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PolicyEvaluation"
+            }
+          },
+          "exposure": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ExposureLine"
+            }
+          },
+          "hedge": {
+            "$ref": "#/$defs/HedgeSimulation"
+          },
+          "attribution": {
+            "$ref": "#/$defs/Attribution"
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "kind",
+          "multisig",
+          "evaluations",
+          "exposure",
+          "link",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Attribution": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": [
+              "text",
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "ExposureLine": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string"
+              },
+              "spotUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "perpUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "netUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "grossUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "navSharePct": {
+                "$ref": "#/$defs/Exact"
+              }
+            },
+            "required": [
+              "asset",
+              "spotUsd",
+              "perpUsd",
+              "netUsd",
+              "grossUsd",
+              "navSharePct"
+            ],
+            "additionalProperties": false
+          },
+          "HedgePoint": {
+            "type": "object",
+            "properties": {
+              "spotUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "perpUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "netUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "hedgePct": {
+                "$ref": "#/$defs/Exact"
+              },
+              "inBand": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "spotUsd",
+              "perpUsd",
+              "netUsd",
+              "hedgePct"
+            ],
+            "additionalProperties": false
+          },
+          "HedgeSimulation": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "$ref": "#/$defs/PerpSymbol"
+              },
+              "venue": {
+                "$ref": "#/$defs/VenueId"
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "op": {
+                "$ref": "#/$defs/PerpOrderOp"
+              },
+              "notionalUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "feeUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "band": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              "before": {
+                "$ref": "#/$defs/HedgePoint"
+              },
+              "after": {
+                "$ref": "#/$defs/HedgePoint"
+              }
+            },
+            "required": [
+              "symbol",
+              "venue",
+              "side",
+              "op",
+              "notionalUsd",
+              "feeUsd",
+              "before",
+              "after"
+            ],
+            "additionalProperties": false
+          },
+          "PerpOrderOp": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close"
+            ]
+          },
+          "PerpSymbol": {
+            "type": "string",
+            "enum": [
+              "SOL",
+              "BTC",
+              "ETH"
+            ]
+          },
+          "PolicyEvaluation": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "pattern": "^(runway|singleAsset|executionDiscount|providerSpread|poolImpact|hedgeBand|leverage|allowedPrograms|agentDailyProposals|threshold|timeLock|agentPermission|spendingLimit)(:[A-Za-z0-9._-]{1,64})?$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "breach"
+                ]
+              },
+              "current": {
+                "$ref": "#/$defs/Exact"
+              },
+              "limit": {
+                "$ref": "#/$defs/Exact"
+              },
+              "onChain": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "rule",
+              "state",
+              "current",
+              "limit",
+              "onChain"
+            ],
+            "additionalProperties": false
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "title": "Simulate hedge",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Simulating the hedge",
+        "openai/toolInvocation/invoked": "Hedge simulated",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ],
+        "openai/outputTemplate": "ui://opensquadron/risk.html"
+      }
+    },
+    {
+      "name": "draft_transfer",
+      "title": "Draft transfer",
+      "description": "Prepares a transfer from a squadron vault and returns it decoded, simulated and checked. Creates nothing on chain: a person submits it by holding to confirm in the card, and the signers then approve it in OpenSquadron.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "vaultIndex": {
+            "$ref": "#/$defs/VaultIndex"
+          },
+          "mint": {
+            "$ref": "#/$defs/AssetMint"
+          },
+          "to": {
+            "$ref": "#/$defs/Address"
+          },
+          "amount": {
+            "$ref": "#/$defs/Exact"
+          },
+          "memo": {
+            "$ref": "#/$defs/Memo"
+          }
+        },
+        "required": [
+          "multisig",
+          "mint",
+          "to",
+          "amount"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AssetMint": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Address"
+              },
+              {
+                "type": "string",
+                "const": "SOL"
+              }
+            ]
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "Memo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "VaultIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Vault index; 0 when absent"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "draft"
+          },
+          "draftId": {
+            "$ref": "#/$defs/DraftId"
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "vaultIndex": {
+            "$ref": "#/$defs/VaultIndex"
+          },
+          "request": {
+            "$ref": "#/$defs/DraftRequest"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DecodedAction"
+            }
+          },
+          "verdict": {
+            "$ref": "#/$defs/FindingVerdict"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Finding"
+            }
+          },
+          "simulation": {
+            "$ref": "#/$defs/SimulationCheck"
+          },
+          "submitWith": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "wallet"
+            ]
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiresAt": {
+            "$ref": "#/$defs/UnixMs"
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "kind",
+          "draftId",
+          "multisig",
+          "vaultIndex",
+          "request",
+          "actions",
+          "verdict",
+          "findings",
+          "submitWith",
+          "link",
+          "expiresAt",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AssetMint": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Address"
+              },
+              {
+                "type": "string",
+                "const": "SOL"
+              }
+            ]
+          },
+          "AssetRef": {
+            "type": "object",
+            "properties": {
+              "mint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            "required": [
+              "mint",
+              "decimals"
+            ],
+            "additionalProperties": false
+          },
+          "Bps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Basis points"
+          },
+          "ConfigOp": {
+            "type": "string",
+            "enum": [
+              "addMember",
+              "removeMember",
+              "changeThreshold",
+              "setTimeLock",
+              "setRentCollector",
+              "addSpendingLimit",
+              "removeSpendingLimit"
+            ]
+          },
+          "DecodedAction": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "transfer"
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "from": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "asset",
+                  "from",
+                  "to",
+                  "amount"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "swap"
+                  },
+                  "sell": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "buy": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "sellAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "minBuyAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "route": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "sell",
+                  "buy",
+                  "sellAmount",
+                  "minBuyAmount",
+                  "route"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "perp.open",
+                      "perp.close"
+                    ]
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "market": {
+                    "type": "string"
+                  },
+                  "side": {
+                    "$ref": "#/$defs/Side"
+                  },
+                  "sizeBase": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "sizeUsd": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "collateral": {
+                    "type": "object",
+                    "properties": {
+                      "asset": {
+                        "$ref": "#/$defs/AssetRef"
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/Exact"
+                      }
+                    },
+                    "required": [
+                      "asset",
+                      "amount"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "limitPrice": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "settle": {
+                    "$ref": "#/$defs/SettleMode"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "market",
+                  "side",
+                  "limitPrice",
+                  "settle",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.collateral"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "deposit",
+                      "withdraw"
+                    ]
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "direction",
+                  "asset",
+                  "amount",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.account"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "close"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "config"
+                  },
+                  "op": {
+                    "$ref": "#/$defs/ConfigOp"
+                  },
+                  "before": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "before",
+                  "after"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "token.authority"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "setAuthority",
+                      "closeAccount"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "system.takeover"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "assign",
+                      "allocate"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "account.create",
+                      "token.account.create",
+                      "compute.budget",
+                      "memo"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "detail"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "unknown"
+                  },
+                  "programId": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "accounts": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/IxKey"
+                    }
+                  },
+                  "dataHex": {
+                    "type": "string",
+                    "pattern": "^([0-9a-f]{2})*$",
+                    "description": "Lowercase hex bytes"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "programId",
+                  "accounts",
+                  "dataHex"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "DraftId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          },
+          "DraftPerpOrderInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "venue": {
+                "$ref": "#/$defs/VenueId"
+              },
+              "symbol": {
+                "$ref": "#/$defs/PerpSymbol"
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "op": {
+                "$ref": "#/$defs/PerpOrderOp"
+              },
+              "notionalUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "collateralUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "maxSlippageBps": {
+                "$ref": "#/$defs/Bps"
+              }
+            },
+            "required": [
+              "multisig",
+              "symbol",
+              "side",
+              "op",
+              "notionalUsd"
+            ],
+            "additionalProperties": false
+          },
+          "DraftRequest": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_transfer"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftTransferInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_swap"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftSwapInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_perp_order"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftPerpOrderInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "DraftSwapInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "sellMint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "buyMint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "sellAmount": {
+                "$ref": "#/$defs/Exact"
+              },
+              "maxSlippageBps": {
+                "$ref": "#/$defs/Bps"
+              }
+            },
+            "required": [
+              "multisig",
+              "sellMint",
+              "buyMint",
+              "sellAmount"
+            ],
+            "additionalProperties": false
+          },
+          "DraftTransferInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "mint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "to": {
+                "$ref": "#/$defs/Address"
+              },
+              "amount": {
+                "$ref": "#/$defs/Exact"
+              },
+              "memo": {
+                "$ref": "#/$defs/Memo"
+              }
+            },
+            "required": [
+              "multisig",
+              "mint",
+              "to",
+              "amount"
+            ],
+            "additionalProperties": false
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "Finding": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string"
+              },
+              "verdict": {
+                "$ref": "#/$defs/FindingVerdict"
+              },
+              "title": {
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/RiskCode"
+              },
+              "inputs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReadingString"
+                }
+              }
+            },
+            "required": [
+              "check",
+              "verdict",
+              "title",
+              "inputs",
+              "sources"
+            ],
+            "additionalProperties": false
+          },
+          "FindingVerdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "review",
+              "stop"
+            ]
+          },
+          "IxKey": {
+            "type": "object",
+            "properties": {
+              "pubkey": {
+                "$ref": "#/$defs/Address"
+              },
+              "isSigner": {
+                "type": "boolean"
+              },
+              "isWritable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pubkey",
+              "isSigner",
+              "isWritable"
+            ],
+            "additionalProperties": false
+          },
+          "Memo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "PerpOrderOp": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close"
+            ]
+          },
+          "PerpSymbol": {
+            "type": "string",
+            "enum": [
+              "SOL",
+              "BTC",
+              "ETH"
+            ]
+          },
+          "ReadingString": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/Source"
+              },
+              "observedAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "sourceAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "endpoint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "source",
+              "observedAt",
+              "stale"
+            ],
+            "additionalProperties": false
+          },
+          "RiskCode": {
+            "type": "string",
+            "enum": [
+              "VAULT_TAKEOVER",
+              "AUTHORITY_CHANGE",
+              "TOKEN_DELEGATE_OR_CLOSE",
+              "AGENT_CONFIG_PROPOSAL",
+              "ORPHANED_SPENDING_LIMIT",
+              "PRICE_TOLERANCE_EXCEEDED",
+              "PROVIDER_SPREAD_HIGH",
+              "DATA_STALE",
+              "UNKNOWN_PROGRAM",
+              "NEW_RECIPIENT",
+              "DUPLICATE_PAYMENT",
+              "TREASURY_SHARE_HIGH",
+              "SIMULATION_FAILED",
+              "SIMULATION_CONTRADICTED",
+              "ENDPOINT_MISMATCH",
+              "STALES_PENDING_PROPOSALS",
+              "POLICY_BREACH",
+              "TOKEN_SECURITY",
+              "PRICE_BAND_PASSED",
+              "NONCE_USE",
+              "HEALTH"
+            ]
+          },
+          "SettleMode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "keeper"
+            ]
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "SimReason": {
+            "type": "string",
+            "enum": [
+              "locked",
+              "notFilledYet",
+              "staleOracle",
+              "venueRefusesFill",
+              "priceBandPassed",
+              "insufficientFunds",
+              "programError"
+            ]
+          },
+          "SimulationCheck": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "innerAsVault",
+                  "execute"
+                ]
+              },
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "unconfirmed",
+                  "contradicted"
+                ]
+              },
+              "reason": {
+                "$ref": "#/$defs/SimReason"
+              },
+              "error": {
+                "type": "string"
+              },
+              "unitsConsumed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "diffs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "$ref": "#/$defs/Address"
+                    },
+                    "asset": {
+                      "$ref": "#/$defs/AssetRef"
+                    },
+                    "before": {
+                      "$ref": "#/$defs/U64"
+                    },
+                    "after": {
+                      "$ref": "#/$defs/U64"
+                    }
+                  },
+                  "required": [
+                    "account",
+                    "asset",
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "scope",
+              "verdict",
+              "diffs"
+            ],
+            "additionalProperties": false
+          },
+          "Source": {
+            "type": "string",
+            "enum": [
+              "chain",
+              "coingecko",
+              "cmc",
+              "pyth",
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          },
+          "U64": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Decimal integer string in the u64 range: raw token amounts, lamports, indexes"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "VaultIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Vault index; 0 when absent"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "resultMetaSchema": {
+        "type": "object",
+        "properties": {
+          "opensquadron/confirmCode": {
+            "$ref": "#/$defs/ConfirmCode"
+          },
+          "opensquadron/draftId": {
+            "$ref": "#/$defs/DraftId"
+          },
+          "opensquadron/expiresAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "opensquadron/confirmCode",
+          "opensquadron/draftId",
+          "opensquadron/expiresAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "ConfirmCode": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22,128}$"
+          },
+          "DraftId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Draft transfer",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Preparing the transfer",
+        "openai/toolInvocation/invoked": "Transfer ready to review",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ],
+        "openai/outputTemplate": "ui://opensquadron/draft.html"
+      }
+    },
+    {
+      "name": "draft_swap",
+      "title": "Draft swap",
+      "description": "Prepares a swap from a squadron vault, sized and routed, with the minimum received checked against the market price. Creates nothing on chain: a person submits it by holding to confirm in the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "vaultIndex": {
+            "$ref": "#/$defs/VaultIndex"
+          },
+          "sellMint": {
+            "$ref": "#/$defs/AssetMint"
+          },
+          "buyMint": {
+            "$ref": "#/$defs/AssetMint"
+          },
+          "sellAmount": {
+            "$ref": "#/$defs/Exact"
+          },
+          "maxSlippageBps": {
+            "$ref": "#/$defs/Bps"
+          }
+        },
+        "required": [
+          "multisig",
+          "sellMint",
+          "buyMint",
+          "sellAmount"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AssetMint": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Address"
+              },
+              {
+                "type": "string",
+                "const": "SOL"
+              }
+            ]
+          },
+          "Bps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Basis points"
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "VaultIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Vault index; 0 when absent"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "draft"
+          },
+          "draftId": {
+            "$ref": "#/$defs/DraftId"
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "vaultIndex": {
+            "$ref": "#/$defs/VaultIndex"
+          },
+          "request": {
+            "$ref": "#/$defs/DraftRequest"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DecodedAction"
+            }
+          },
+          "verdict": {
+            "$ref": "#/$defs/FindingVerdict"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Finding"
+            }
+          },
+          "simulation": {
+            "$ref": "#/$defs/SimulationCheck"
+          },
+          "submitWith": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "wallet"
+            ]
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiresAt": {
+            "$ref": "#/$defs/UnixMs"
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "kind",
+          "draftId",
+          "multisig",
+          "vaultIndex",
+          "request",
+          "actions",
+          "verdict",
+          "findings",
+          "submitWith",
+          "link",
+          "expiresAt",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AssetMint": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Address"
+              },
+              {
+                "type": "string",
+                "const": "SOL"
+              }
+            ]
+          },
+          "AssetRef": {
+            "type": "object",
+            "properties": {
+              "mint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            "required": [
+              "mint",
+              "decimals"
+            ],
+            "additionalProperties": false
+          },
+          "Bps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Basis points"
+          },
+          "ConfigOp": {
+            "type": "string",
+            "enum": [
+              "addMember",
+              "removeMember",
+              "changeThreshold",
+              "setTimeLock",
+              "setRentCollector",
+              "addSpendingLimit",
+              "removeSpendingLimit"
+            ]
+          },
+          "DecodedAction": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "transfer"
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "from": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "asset",
+                  "from",
+                  "to",
+                  "amount"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "swap"
+                  },
+                  "sell": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "buy": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "sellAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "minBuyAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "route": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "sell",
+                  "buy",
+                  "sellAmount",
+                  "minBuyAmount",
+                  "route"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "perp.open",
+                      "perp.close"
+                    ]
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "market": {
+                    "type": "string"
+                  },
+                  "side": {
+                    "$ref": "#/$defs/Side"
+                  },
+                  "sizeBase": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "sizeUsd": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "collateral": {
+                    "type": "object",
+                    "properties": {
+                      "asset": {
+                        "$ref": "#/$defs/AssetRef"
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/Exact"
+                      }
+                    },
+                    "required": [
+                      "asset",
+                      "amount"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "limitPrice": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "settle": {
+                    "$ref": "#/$defs/SettleMode"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "market",
+                  "side",
+                  "limitPrice",
+                  "settle",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.collateral"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "deposit",
+                      "withdraw"
+                    ]
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "direction",
+                  "asset",
+                  "amount",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.account"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "close"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "config"
+                  },
+                  "op": {
+                    "$ref": "#/$defs/ConfigOp"
+                  },
+                  "before": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "before",
+                  "after"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "token.authority"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "setAuthority",
+                      "closeAccount"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "system.takeover"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "assign",
+                      "allocate"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "account.create",
+                      "token.account.create",
+                      "compute.budget",
+                      "memo"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "detail"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "unknown"
+                  },
+                  "programId": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "accounts": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/IxKey"
+                    }
+                  },
+                  "dataHex": {
+                    "type": "string",
+                    "pattern": "^([0-9a-f]{2})*$",
+                    "description": "Lowercase hex bytes"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "programId",
+                  "accounts",
+                  "dataHex"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "DraftId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          },
+          "DraftPerpOrderInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "venue": {
+                "$ref": "#/$defs/VenueId"
+              },
+              "symbol": {
+                "$ref": "#/$defs/PerpSymbol"
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "op": {
+                "$ref": "#/$defs/PerpOrderOp"
+              },
+              "notionalUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "collateralUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "maxSlippageBps": {
+                "$ref": "#/$defs/Bps"
+              }
+            },
+            "required": [
+              "multisig",
+              "symbol",
+              "side",
+              "op",
+              "notionalUsd"
+            ],
+            "additionalProperties": false
+          },
+          "DraftRequest": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_transfer"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftTransferInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_swap"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftSwapInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_perp_order"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftPerpOrderInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "DraftSwapInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "sellMint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "buyMint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "sellAmount": {
+                "$ref": "#/$defs/Exact"
+              },
+              "maxSlippageBps": {
+                "$ref": "#/$defs/Bps"
+              }
+            },
+            "required": [
+              "multisig",
+              "sellMint",
+              "buyMint",
+              "sellAmount"
+            ],
+            "additionalProperties": false
+          },
+          "DraftTransferInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "mint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "to": {
+                "$ref": "#/$defs/Address"
+              },
+              "amount": {
+                "$ref": "#/$defs/Exact"
+              },
+              "memo": {
+                "$ref": "#/$defs/Memo"
+              }
+            },
+            "required": [
+              "multisig",
+              "mint",
+              "to",
+              "amount"
+            ],
+            "additionalProperties": false
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "Finding": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string"
+              },
+              "verdict": {
+                "$ref": "#/$defs/FindingVerdict"
+              },
+              "title": {
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/RiskCode"
+              },
+              "inputs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReadingString"
+                }
+              }
+            },
+            "required": [
+              "check",
+              "verdict",
+              "title",
+              "inputs",
+              "sources"
+            ],
+            "additionalProperties": false
+          },
+          "FindingVerdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "review",
+              "stop"
+            ]
+          },
+          "IxKey": {
+            "type": "object",
+            "properties": {
+              "pubkey": {
+                "$ref": "#/$defs/Address"
+              },
+              "isSigner": {
+                "type": "boolean"
+              },
+              "isWritable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pubkey",
+              "isSigner",
+              "isWritable"
+            ],
+            "additionalProperties": false
+          },
+          "Memo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "PerpOrderOp": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close"
+            ]
+          },
+          "PerpSymbol": {
+            "type": "string",
+            "enum": [
+              "SOL",
+              "BTC",
+              "ETH"
+            ]
+          },
+          "ReadingString": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/Source"
+              },
+              "observedAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "sourceAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "endpoint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "source",
+              "observedAt",
+              "stale"
+            ],
+            "additionalProperties": false
+          },
+          "RiskCode": {
+            "type": "string",
+            "enum": [
+              "VAULT_TAKEOVER",
+              "AUTHORITY_CHANGE",
+              "TOKEN_DELEGATE_OR_CLOSE",
+              "AGENT_CONFIG_PROPOSAL",
+              "ORPHANED_SPENDING_LIMIT",
+              "PRICE_TOLERANCE_EXCEEDED",
+              "PROVIDER_SPREAD_HIGH",
+              "DATA_STALE",
+              "UNKNOWN_PROGRAM",
+              "NEW_RECIPIENT",
+              "DUPLICATE_PAYMENT",
+              "TREASURY_SHARE_HIGH",
+              "SIMULATION_FAILED",
+              "SIMULATION_CONTRADICTED",
+              "ENDPOINT_MISMATCH",
+              "STALES_PENDING_PROPOSALS",
+              "POLICY_BREACH",
+              "TOKEN_SECURITY",
+              "PRICE_BAND_PASSED",
+              "NONCE_USE",
+              "HEALTH"
+            ]
+          },
+          "SettleMode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "keeper"
+            ]
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "SimReason": {
+            "type": "string",
+            "enum": [
+              "locked",
+              "notFilledYet",
+              "staleOracle",
+              "venueRefusesFill",
+              "priceBandPassed",
+              "insufficientFunds",
+              "programError"
+            ]
+          },
+          "SimulationCheck": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "innerAsVault",
+                  "execute"
+                ]
+              },
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "unconfirmed",
+                  "contradicted"
+                ]
+              },
+              "reason": {
+                "$ref": "#/$defs/SimReason"
+              },
+              "error": {
+                "type": "string"
+              },
+              "unitsConsumed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "diffs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "$ref": "#/$defs/Address"
+                    },
+                    "asset": {
+                      "$ref": "#/$defs/AssetRef"
+                    },
+                    "before": {
+                      "$ref": "#/$defs/U64"
+                    },
+                    "after": {
+                      "$ref": "#/$defs/U64"
+                    }
+                  },
+                  "required": [
+                    "account",
+                    "asset",
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "scope",
+              "verdict",
+              "diffs"
+            ],
+            "additionalProperties": false
+          },
+          "Source": {
+            "type": "string",
+            "enum": [
+              "chain",
+              "coingecko",
+              "cmc",
+              "pyth",
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          },
+          "U64": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Decimal integer string in the u64 range: raw token amounts, lamports, indexes"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "VaultIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Vault index; 0 when absent"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "resultMetaSchema": {
+        "type": "object",
+        "properties": {
+          "opensquadron/confirmCode": {
+            "$ref": "#/$defs/ConfirmCode"
+          },
+          "opensquadron/draftId": {
+            "$ref": "#/$defs/DraftId"
+          },
+          "opensquadron/expiresAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "opensquadron/confirmCode",
+          "opensquadron/draftId",
+          "opensquadron/expiresAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "ConfirmCode": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22,128}$"
+          },
+          "DraftId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Draft swap",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Preparing the swap",
+        "openai/toolInvocation/invoked": "Swap ready to review",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ],
+        "openai/outputTemplate": "ui://opensquadron/draft.html"
+      }
+    },
+    {
+      "name": "draft_perp_order",
+      "title": "Draft perp order",
+      "description": "Prepares a perp order that opens or closes a hedge for a squadron vault, with the limit price, fee and liquidation price. Creates nothing on chain: a person submits it by holding to confirm in the card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "vaultIndex": {
+            "$ref": "#/$defs/VaultIndex"
+          },
+          "venue": {
+            "$ref": "#/$defs/VenueId"
+          },
+          "symbol": {
+            "$ref": "#/$defs/PerpSymbol"
+          },
+          "side": {
+            "$ref": "#/$defs/Side"
+          },
+          "op": {
+            "$ref": "#/$defs/PerpOrderOp"
+          },
+          "notionalUsd": {
+            "$ref": "#/$defs/Exact"
+          },
+          "collateralUsd": {
+            "$ref": "#/$defs/Exact"
+          },
+          "maxSlippageBps": {
+            "$ref": "#/$defs/Bps"
+          }
+        },
+        "required": [
+          "multisig",
+          "symbol",
+          "side",
+          "op",
+          "notionalUsd"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Bps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Basis points"
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "PerpOrderOp": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close"
+            ]
+          },
+          "PerpSymbol": {
+            "type": "string",
+            "enum": [
+              "SOL",
+              "BTC",
+              "ETH"
+            ]
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "VaultIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Vault index; 0 when absent"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "draft"
+          },
+          "draftId": {
+            "$ref": "#/$defs/DraftId"
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "vaultIndex": {
+            "$ref": "#/$defs/VaultIndex"
+          },
+          "request": {
+            "$ref": "#/$defs/DraftRequest"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DecodedAction"
+            }
+          },
+          "verdict": {
+            "$ref": "#/$defs/FindingVerdict"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Finding"
+            }
+          },
+          "simulation": {
+            "$ref": "#/$defs/SimulationCheck"
+          },
+          "submitWith": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "wallet"
+            ]
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiresAt": {
+            "$ref": "#/$defs/UnixMs"
+          },
+          "observedAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "kind",
+          "draftId",
+          "multisig",
+          "vaultIndex",
+          "request",
+          "actions",
+          "verdict",
+          "findings",
+          "submitWith",
+          "link",
+          "expiresAt",
+          "observedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "AssetMint": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Address"
+              },
+              {
+                "type": "string",
+                "const": "SOL"
+              }
+            ]
+          },
+          "AssetRef": {
+            "type": "object",
+            "properties": {
+              "mint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            "required": [
+              "mint",
+              "decimals"
+            ],
+            "additionalProperties": false
+          },
+          "Bps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Basis points"
+          },
+          "ConfigOp": {
+            "type": "string",
+            "enum": [
+              "addMember",
+              "removeMember",
+              "changeThreshold",
+              "setTimeLock",
+              "setRentCollector",
+              "addSpendingLimit",
+              "removeSpendingLimit"
+            ]
+          },
+          "DecodedAction": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "transfer"
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "from": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "asset",
+                  "from",
+                  "to",
+                  "amount"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "swap"
+                  },
+                  "sell": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "buy": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "sellAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "minBuyAmount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "route": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "sell",
+                  "buy",
+                  "sellAmount",
+                  "minBuyAmount",
+                  "route"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "perp.open",
+                      "perp.close"
+                    ]
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "market": {
+                    "type": "string"
+                  },
+                  "side": {
+                    "$ref": "#/$defs/Side"
+                  },
+                  "sizeBase": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "sizeUsd": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "collateral": {
+                    "type": "object",
+                    "properties": {
+                      "asset": {
+                        "$ref": "#/$defs/AssetRef"
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/Exact"
+                      }
+                    },
+                    "required": [
+                      "asset",
+                      "amount"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "limitPrice": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "settle": {
+                    "$ref": "#/$defs/SettleMode"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "market",
+                  "side",
+                  "limitPrice",
+                  "settle",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.collateral"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "deposit",
+                      "withdraw"
+                    ]
+                  },
+                  "asset": {
+                    "$ref": "#/$defs/AssetRef"
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/Exact"
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "direction",
+                  "asset",
+                  "amount",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perp.account"
+                  },
+                  "venue": {
+                    "$ref": "#/$defs/VenueId"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "close"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "venue",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "config"
+                  },
+                  "op": {
+                    "$ref": "#/$defs/ConfigOp"
+                  },
+                  "before": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "before",
+                  "after"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "token.authority"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "setAuthority",
+                      "closeAccount"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "system.takeover"
+                  },
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "assign",
+                      "allocate"
+                    ]
+                  },
+                  "account": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Address"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "op",
+                  "account"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "account.create",
+                      "token.account.create",
+                      "compute.budget",
+                      "memo"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "detail"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "unknown"
+                  },
+                  "programId": {
+                    "$ref": "#/$defs/Address"
+                  },
+                  "accounts": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/IxKey"
+                    }
+                  },
+                  "dataHex": {
+                    "type": "string",
+                    "pattern": "^([0-9a-f]{2})*$",
+                    "description": "Lowercase hex bytes"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "programId",
+                  "accounts",
+                  "dataHex"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "DraftId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          },
+          "DraftPerpOrderInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "venue": {
+                "$ref": "#/$defs/VenueId"
+              },
+              "symbol": {
+                "$ref": "#/$defs/PerpSymbol"
+              },
+              "side": {
+                "$ref": "#/$defs/Side"
+              },
+              "op": {
+                "$ref": "#/$defs/PerpOrderOp"
+              },
+              "notionalUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "collateralUsd": {
+                "$ref": "#/$defs/Exact"
+              },
+              "maxSlippageBps": {
+                "$ref": "#/$defs/Bps"
+              }
+            },
+            "required": [
+              "multisig",
+              "symbol",
+              "side",
+              "op",
+              "notionalUsd"
+            ],
+            "additionalProperties": false
+          },
+          "DraftRequest": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_transfer"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftTransferInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_swap"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftSwapInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "const": "draft_perp_order"
+                  },
+                  "args": {
+                    "$ref": "#/$defs/DraftPerpOrderInput"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "args"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "DraftSwapInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "sellMint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "buyMint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "sellAmount": {
+                "$ref": "#/$defs/Exact"
+              },
+              "maxSlippageBps": {
+                "$ref": "#/$defs/Bps"
+              }
+            },
+            "required": [
+              "multisig",
+              "sellMint",
+              "buyMint",
+              "sellAmount"
+            ],
+            "additionalProperties": false
+          },
+          "DraftTransferInput": {
+            "type": "object",
+            "properties": {
+              "multisig": {
+                "$ref": "#/$defs/Address"
+              },
+              "vaultIndex": {
+                "$ref": "#/$defs/VaultIndex"
+              },
+              "mint": {
+                "$ref": "#/$defs/AssetMint"
+              },
+              "to": {
+                "$ref": "#/$defs/Address"
+              },
+              "amount": {
+                "$ref": "#/$defs/Exact"
+              },
+              "memo": {
+                "$ref": "#/$defs/Memo"
+              }
+            },
+            "required": [
+              "multisig",
+              "mint",
+              "to",
+              "amount"
+            ],
+            "additionalProperties": false
+          },
+          "Exact": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "description": "Exact decimal string, never a float. Money, prices and percentages."
+          },
+          "Finding": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string"
+              },
+              "verdict": {
+                "$ref": "#/$defs/FindingVerdict"
+              },
+              "title": {
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/RiskCode"
+              },
+              "inputs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReadingString"
+                }
+              }
+            },
+            "required": [
+              "check",
+              "verdict",
+              "title",
+              "inputs",
+              "sources"
+            ],
+            "additionalProperties": false
+          },
+          "FindingVerdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "review",
+              "stop"
+            ]
+          },
+          "IxKey": {
+            "type": "object",
+            "properties": {
+              "pubkey": {
+                "$ref": "#/$defs/Address"
+              },
+              "isSigner": {
+                "type": "boolean"
+              },
+              "isWritable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pubkey",
+              "isSigner",
+              "isWritable"
+            ],
+            "additionalProperties": false
+          },
+          "Memo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "PerpOrderOp": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close"
+            ]
+          },
+          "PerpSymbol": {
+            "type": "string",
+            "enum": [
+              "SOL",
+              "BTC",
+              "ETH"
+            ]
+          },
+          "ReadingString": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/Source"
+              },
+              "observedAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "sourceAt": {
+                "$ref": "#/$defs/UnixMs"
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "endpoint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "source",
+              "observedAt",
+              "stale"
+            ],
+            "additionalProperties": false
+          },
+          "RiskCode": {
+            "type": "string",
+            "enum": [
+              "VAULT_TAKEOVER",
+              "AUTHORITY_CHANGE",
+              "TOKEN_DELEGATE_OR_CLOSE",
+              "AGENT_CONFIG_PROPOSAL",
+              "ORPHANED_SPENDING_LIMIT",
+              "PRICE_TOLERANCE_EXCEEDED",
+              "PROVIDER_SPREAD_HIGH",
+              "DATA_STALE",
+              "UNKNOWN_PROGRAM",
+              "NEW_RECIPIENT",
+              "DUPLICATE_PAYMENT",
+              "TREASURY_SHARE_HIGH",
+              "SIMULATION_FAILED",
+              "SIMULATION_CONTRADICTED",
+              "ENDPOINT_MISMATCH",
+              "STALES_PENDING_PROPOSALS",
+              "POLICY_BREACH",
+              "TOKEN_SECURITY",
+              "PRICE_BAND_PASSED",
+              "NONCE_USE",
+              "HEALTH"
+            ]
+          },
+          "SettleMode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "keeper"
+            ]
+          },
+          "Side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ]
+          },
+          "SimReason": {
+            "type": "string",
+            "enum": [
+              "locked",
+              "notFilledYet",
+              "staleOracle",
+              "venueRefusesFill",
+              "priceBandPassed",
+              "insufficientFunds",
+              "programError"
+            ]
+          },
+          "SimulationCheck": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "innerAsVault",
+                  "execute"
+                ]
+              },
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "unconfirmed",
+                  "contradicted"
+                ]
+              },
+              "reason": {
+                "$ref": "#/$defs/SimReason"
+              },
+              "error": {
+                "type": "string"
+              },
+              "unitsConsumed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "diffs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "$ref": "#/$defs/Address"
+                    },
+                    "asset": {
+                      "$ref": "#/$defs/AssetRef"
+                    },
+                    "before": {
+                      "$ref": "#/$defs/U64"
+                    },
+                    "after": {
+                      "$ref": "#/$defs/U64"
+                    }
+                  },
+                  "required": [
+                    "account",
+                    "asset",
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "scope",
+              "verdict",
+              "diffs"
+            ],
+            "additionalProperties": false
+          },
+          "Source": {
+            "type": "string",
+            "enum": [
+              "chain",
+              "coingecko",
+              "cmc",
+              "pyth",
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          },
+          "U64": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Decimal integer string in the u64 range: raw token amounts, lamports, indexes"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "VaultIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Vault index; 0 when absent"
+          },
+          "VenueId": {
+            "type": "string",
+            "enum": [
+              "jupiter",
+              "percolator",
+              "phoenix"
+            ]
+          }
+        }
+      },
+      "resultMetaSchema": {
+        "type": "object",
+        "properties": {
+          "opensquadron/confirmCode": {
+            "$ref": "#/$defs/ConfirmCode"
+          },
+          "opensquadron/draftId": {
+            "$ref": "#/$defs/DraftId"
+          },
+          "opensquadron/expiresAt": {
+            "$ref": "#/$defs/UnixMs"
+          }
+        },
+        "required": [
+          "opensquadron/confirmCode",
+          "opensquadron/draftId",
+          "opensquadron/expiresAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "ConfirmCode": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22,128}$"
+          },
+          "DraftId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          },
+          "UnixMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the Unix epoch"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Draft perp order",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "public",
+        "openai/toolInvocation/invoking": "Preparing the order",
+        "openai/toolInvocation/invoked": "Order ready to review",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "read"
+            ]
+          }
+        ],
+        "openai/outputTemplate": "ui://opensquadron/draft.html"
+      }
+    },
+    {
+      "name": "submit_proposal",
+      "title": "Submit proposal",
+      "description": "Creates the proposal for a reviewed draft through the squadron's agent member, which can propose but never approve or execute. Called only by the draft card's hold to confirm, with its single-use confirm code.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "draftId": {
+            "$ref": "#/$defs/DraftId"
+          },
+          "confirmCode": {
+            "$ref": "#/$defs/ConfirmCode"
+          }
+        },
+        "required": [
+          "multisig",
+          "draftId",
+          "confirmCode"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "ConfirmCode": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22,128}$"
+          },
+          "DraftId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "openInApp"
+            ]
+          },
+          "multisig": {
+            "$ref": "#/$defs/Address"
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          },
+          "index": {
+            "$ref": "#/$defs/U64"
+          },
+          "sig": {
+            "$ref": "#/$defs/Sig"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "multisig",
+          "link"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Address": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+            "description": "Base58 public key"
+          },
+          "Sig": {
+            "type": "string",
+            "pattern": "^[1-9A-HJ-NP-Za-km-z]{64,88}$",
+            "description": "Base58 transaction signature"
+          },
+          "U64": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Decimal integer string in the u64 range: raw token amounts, lamports, indexes"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Submit proposal",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/visibility": "private",
+        "openai/toolInvocation/invoking": "Submitting the proposal",
+        "openai/toolInvocation/invoked": "Proposal submitted",
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "write"
+            ]
+          }
+        ],
+        "openai/widgetAccessible": true
+      }
+    }
+  ]
+}

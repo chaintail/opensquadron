@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ProposalListResult.json",
+  "title": "ProposalListResult",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "proposals": {
+      "type": "array",
+      "items": {
+        "$ref": "ProposalListItem.json"
+      }
+    }
+  },
+  "required": [
+    "multisig",
+    "proposals"
+  ],
+  "additionalProperties": false
+}

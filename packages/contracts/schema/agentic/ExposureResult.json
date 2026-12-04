@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ExposureResult.json",
+  "title": "ExposureResult",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "navUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "exposure": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/ExposureLine.json"
+      }
+    },
+    "observedAt": {
+      "$ref": "../core/UnixMs.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "navUsd",
+    "exposure",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

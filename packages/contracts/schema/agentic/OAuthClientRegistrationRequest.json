@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "OAuthClientRegistrationRequest.json",
+  "title": "OAuthClientRegistrationRequest",
+  "type": "object",
+  "properties": {
+    "redirect_uris": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uri"
+      }
+    },
+    "client_name": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "token_endpoint_auth_method": {
+      "type": "string",
+      "const": "none"
+    },
+    "grant_types": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "authorization_code",
+          "refresh_token"
+        ]
+      }
+    },
+    "response_types": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "const": "code"
+      }
+    },
+    "scope": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "redirect_uris"
+  ],
+  "additionalProperties": false
+}

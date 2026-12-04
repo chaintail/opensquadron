@@ -1,0 +1,127 @@
+{
+  "kind": "risk",
+  "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "evaluations": [
+    {
+      "rule": "runway",
+      "state": "pass",
+      "current": "3.5",
+      "limit": "3",
+      "onChain": false
+    },
+    {
+      "rule": "singleAsset:JUP",
+      "state": "pass",
+      "current": "14.59",
+      "limit": "40",
+      "onChain": false
+    },
+    {
+      "rule": "hedgeBand:SOL",
+      "state": "breach",
+      "current": "71.4",
+      "limit": "50",
+      "onChain": false
+    },
+    {
+      "rule": "hedgeBand:BTC",
+      "state": "pass",
+      "current": "0",
+      "limit": "0",
+      "onChain": false
+    },
+    {
+      "rule": "leverage",
+      "state": "pass",
+      "current": "2.01",
+      "limit": "3",
+      "onChain": false
+    },
+    {
+      "rule": "agentDailyProposals",
+      "state": "pass",
+      "current": "0",
+      "limit": "3",
+      "onChain": false
+    },
+    {
+      "rule": "threshold",
+      "state": "pass",
+      "current": "2",
+      "limit": "2",
+      "onChain": true
+    },
+    {
+      "rule": "timeLock",
+      "state": "pass",
+      "current": "600",
+      "limit": "600",
+      "onChain": true
+    },
+    {
+      "rule": "agentPermission",
+      "state": "pass",
+      "current": "1",
+      "limit": "1",
+      "onChain": true
+    }
+  ],
+  "exposure": [
+    {
+      "asset": "SOL",
+      "spotUsd": "691.00",
+      "perpUsd": "-493.374",
+      "netUsd": "197.626",
+      "grossUsd": "1184.374",
+      "navSharePct": "3.20"
+    },
+    {
+      "asset": "BTC",
+      "spotUsd": "0",
+      "perpUsd": "-241.25",
+      "netUsd": "-241.25",
+      "grossUsd": "241.25",
+      "navSharePct": "-3.90"
+    },
+    {
+      "asset": "JUP",
+      "spotUsd": "902.40",
+      "perpUsd": "0",
+      "netUsd": "902.40",
+      "grossUsd": "902.40",
+      "navSharePct": "14.59"
+    }
+  ],
+  "hedge": {
+    "symbol": "SOL",
+    "venue": "jupiter",
+    "side": "short",
+    "op": "close",
+    "notionalUsd": "241.85",
+    "feeUsd": "0.15",
+    "band": {
+      "min": 25,
+      "max": 50
+    },
+    "before": {
+      "spotUsd": "691.00",
+      "perpUsd": "-493.374",
+      "netUsd": "197.626",
+      "hedgePct": "71.4",
+      "inBand": false
+    },
+    "after": {
+      "spotUsd": "691.00",
+      "perpUsd": "-251.524",
+      "netUsd": "439.476",
+      "hedgePct": "36.4",
+      "inBand": true
+    }
+  },
+  "attribution": {
+    "text": "Price data by CoinGecko",
+    "url": "https://www.coingecko.com"
+  },
+  "link": "https://opensquadron.pages.dev/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "observedAt": 1796382900000
+}

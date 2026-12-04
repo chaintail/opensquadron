@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ToolName.json",
+  "title": "ToolName",
+  "type": "string",
+  "enum": [
+    "list_squadrons",
+    "get_treasury",
+    "get_positions",
+    "get_exposure",
+    "list_proposals",
+    "analyze_proposal",
+    "get_policies",
+    "check_compliance",
+    "simulate_hedge",
+    "draft_transfer",
+    "draft_swap",
+    "draft_perp_order",
+    "submit_proposal"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PoliciesResult.json",
+  "title": "PoliciesResult",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "policy": {
+      "$ref": "Policy.json"
+    },
+    "evaluations": {
+      "type": "array",
+      "items": {
+        "$ref": "PolicyEvaluation.json"
+      }
+    },
+    "observedAt": {
+      "$ref": "../core/UnixMs.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "evaluations",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

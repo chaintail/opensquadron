@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PositionsResult.json",
+  "title": "PositionsResult",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "positions": {
+      "type": "array",
+      "items": {
+        "$ref": "../core/PerpPosition.json"
+      }
+    },
+    "observedAt": {
+      "$ref": "../core/UnixMs.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "positions",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

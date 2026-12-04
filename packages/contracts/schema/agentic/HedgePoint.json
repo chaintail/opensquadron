@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "HedgePoint.json",
+  "title": "HedgePoint",
+  "type": "object",
+  "properties": {
+    "spotUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "perpUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "netUsd": {
+      "$ref": "../core/Exact.json"
+    },
+    "hedgePct": {
+      "$ref": "../core/Exact.json"
+    },
+    "inBand": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "spotUsd",
+    "perpUsd",
+    "netUsd",
+    "hedgePct"
+  ],
+  "additionalProperties": false
+}

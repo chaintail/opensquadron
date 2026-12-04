@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "McpPrincipal.json",
+  "title": "McpPrincipal",
+  "type": "object",
+  "properties": {
+    "key": {
+      "$ref": "../core/Address.json"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "$ref": "McpScope.json"
+      }
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "oauth",
+        "local"
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "scopes",
+    "mode"
+  ],
+  "additionalProperties": false
+}

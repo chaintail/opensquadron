@@ -1,0 +1,286 @@
+{
+  "runId": "run-20261204-1150",
+  "multisig": "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
+  "trigger": "watcher.position",
+  "at": 1796381400000,
+  "policyHash": "8d37dcec5c1baf3417222115cbe4856d91c4bf7febdd20f628a162313db657cf",
+  "inputsHash": "b983b9bf56d61cfdf6e58032821b6c6bd96a5893edf8d545585b7778a4677422",
+  "inputs": [
+    {
+      "value": "138.20",
+      "source": "coingecko",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381359000,
+      "stale": false,
+      "name": "price.SOL",
+      "endpoint": "/onchain/simple/networks/solana/token_price"
+    },
+    {
+      "value": "0.4512",
+      "source": "coingecko",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381359000,
+      "stale": false,
+      "name": "price.JUP",
+      "endpoint": "/onchain/simple/networks/solana/token_price"
+    },
+    {
+      "value": "1",
+      "source": "coingecko",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381359000,
+      "stale": false,
+      "name": "price.USDC",
+      "endpoint": "/onchain/simple/networks/solana/token_price"
+    },
+    {
+      "value": "5",
+      "source": "chain",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381397000,
+      "stale": false,
+      "name": "vault.0.SOL.amount",
+      "slot": 381245117
+    },
+    {
+      "value": "4200",
+      "source": "chain",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381397000,
+      "stale": false,
+      "name": "vault.0.USDC.amount",
+      "slot": 381245117
+    },
+    {
+      "value": "2000",
+      "source": "chain",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381397000,
+      "stale": false,
+      "name": "vault.0.JUP.amount",
+      "slot": 381245117
+    },
+    {
+      "value": "-483.70",
+      "source": "jupiter",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381397000,
+      "stale": false,
+      "name": "position.jupiter.SOL.notionalUsd",
+      "slot": 381245117
+    },
+    {
+      "value": "-9.674",
+      "source": "percolator",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381397000,
+      "stale": false,
+      "name": "position.percolator.SOL.notionalUsd",
+      "slot": 381245117
+    },
+    {
+      "value": "138.20",
+      "source": "pyth",
+      "observedAt": 1796381398000,
+      "sourceAt": 1796381399000,
+      "stale": false,
+      "name": "position.jupiter.SOL.markPrice",
+      "slot": 381245117
+    }
+  ],
+  "evaluations": [
+    {
+      "rule": "runway",
+      "state": "pass",
+      "current": "3.5",
+      "limit": "3",
+      "onChain": false
+    },
+    {
+      "rule": "singleAsset:JUP",
+      "state": "pass",
+      "current": "14.59",
+      "limit": "40",
+      "onChain": false
+    },
+    {
+      "rule": "hedgeBand:SOL",
+      "state": "breach",
+      "current": "71.4",
+      "limit": "50",
+      "onChain": false
+    },
+    {
+      "rule": "hedgeBand:BTC",
+      "state": "pass",
+      "current": "0",
+      "limit": "0",
+      "onChain": false
+    },
+    {
+      "rule": "leverage",
+      "state": "pass",
+      "current": "2.01",
+      "limit": "3",
+      "onChain": false
+    },
+    {
+      "rule": "agentDailyProposals",
+      "state": "pass",
+      "current": "0",
+      "limit": "3",
+      "onChain": false
+    },
+    {
+      "rule": "threshold",
+      "state": "pass",
+      "current": "2",
+      "limit": "2",
+      "onChain": true
+    },
+    {
+      "rule": "timeLock",
+      "state": "pass",
+      "current": "600",
+      "limit": "600",
+      "onChain": true
+    },
+    {
+      "rule": "agentPermission",
+      "state": "pass",
+      "current": "1",
+      "limit": "1",
+      "onChain": true
+    }
+  ],
+  "options": [
+    {
+      "id": "close-sol-short-50",
+      "summary": "Close 50% of the Jupiter SOL short (241.85 USD): SOL hedge 71.4% to 36.4%",
+      "plan": {
+        "vaultIndex": 0,
+        "instructions": [
+          {
+            "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+            "keys": [
+              {
+                "pubkey": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "6gHUtxQZnsKzmGfPQApvMRR4T6BfreftkdodgTBGhHjd",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "4TZor68QoCnzhoueutwz5snKksGQ9ixRFeSy38HMvktt",
+                "isSigner": false,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "uszPsvjmUZNLtAwXapJ7djc7LsJzZ7Jh"
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSigners": 0,
+        "actions": [
+          {
+            "kind": "perp.close",
+            "venue": "jupiter",
+            "market": "SOL-PERP",
+            "side": "short",
+            "sizeUsd": "241.85",
+            "limitPrice": "139.60",
+            "settle": "keeper",
+            "account": "Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F"
+          }
+        ],
+        "priceBand": {
+          "limitPrice": "139.60",
+          "referencePrice": "138.20",
+          "bandBps": 150
+        },
+        "memo": "agent:run-20261204-1150"
+      },
+      "effect": {
+        "hedgeBand:SOL": "36.4",
+        "closeUsd": "241.85"
+      }
+    },
+    {
+      "id": "close-sol-short-35",
+      "summary": "Close 35% of the Jupiter SOL short (169.295 USD): SOL hedge 71.4% to 46.9%",
+      "plan": {
+        "vaultIndex": 0,
+        "instructions": [
+          {
+            "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+            "keys": [
+              {
+                "pubkey": "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "5mwRVogiXgqK8V1C544VzVRtWJtGjJNeTjRkKo8gXJfk",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "4TZor68QoCnzhoueutwz5snKksGQ9ixRFeSy38HMvktt",
+                "isSigner": false,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "Ppe8Lo5j2I7zmCPQ2WqcmVap18LvqNWP"
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSigners": 0,
+        "actions": [
+          {
+            "kind": "perp.close",
+            "venue": "jupiter",
+            "market": "SOL-PERP",
+            "side": "short",
+            "sizeUsd": "169.295",
+            "limitPrice": "139.60",
+            "settle": "keeper",
+            "account": "Bv4ySC3Wh1PWGVGcSSzHnVcuaUK9BLA7AbH21mv1fa2F"
+          }
+        ],
+        "priceBand": {
+          "limitPrice": "139.60",
+          "referencePrice": "138.20",
+          "bandBps": 150
+        },
+        "memo": "agent:run-20261204-1150"
+      },
+      "effect": {
+        "hedgeBand:SOL": "46.9",
+        "closeUsd": "169.295"
+      }
+    }
+  ],
+  "chosen": {
+    "id": "close-sol-short-50",
+    "by": "rule",
+    "reason": "hedgeBand:SOL is 71.4%, above the 50% limit. Closing 241.85 USD of the Jupiter short brings it to 36.4%, inside the 25% to 50% band and nearest its midpoint."
+  },
+  "proposal": {
+    "index": "6",
+    "sig": "53b5HPboknBB48aaEr2Yx2wDixrdLukxG8WYfckXgHdcLSb1brFSpvfUGFhksXfNDmKjRWYMzomUiQak3NPMLheR"
+  },
+  "status": "proposed"
+}

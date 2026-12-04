@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SubmitProposalInput.json",
+  "title": "SubmitProposalInput",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "../core/Address.json"
+    },
+    "draftId": {
+      "$ref": "DraftId.json"
+    },
+    "confirmCode": {
+      "$ref": "ConfirmCode.json"
+    }
+  },
+  "required": [
+    "multisig",
+    "draftId",
+    "confirmCode"
+  ],
+  "additionalProperties": false
+}
