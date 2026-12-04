@@ -54,7 +54,7 @@ private struct NumberPanel: DetailPanel {
 }
 
 final class ShellTests: XCTestCase {
-    private let host = "opensquadron.pages.dev"
+    private let host = "app.opensquadron.com"
 
     private func layout() -> ShellLayout {
         ShellLayout(
@@ -77,9 +77,9 @@ final class ShellTests: XCTestCase {
 
     func testLinkForms() {
         XCTAssertEqual(ShellRoutes.linkPath(URL(string: "opensquadron://s/AbC/p/3")!, webHost: host), "/s/AbC/p/3")
-        XCTAssertEqual(ShellRoutes.linkPath(URL(string: "https://opensquadron.pages.dev/s/AbC/p/3")!, webHost: host), "/s/AbC/p/3")
+        XCTAssertEqual(ShellRoutes.linkPath(URL(string: "https://app.opensquadron.com/s/AbC/p/3")!, webHost: host), "/s/AbC/p/3")
         XCTAssertNil(ShellRoutes.linkPath(URL(string: "https://elsewhere.example/s/AbC/p/3")!, webHost: host))
-        XCTAssertNil(ShellRoutes.linkPath(URL(string: "http://opensquadron.pages.dev/s/AbC/p/3")!, webHost: host))
+        XCTAssertNil(ShellRoutes.linkPath(URL(string: "http://app.opensquadron.com/s/AbC/p/3")!, webHost: host))
     }
 
     func testLayoutSortsAndPlaces() {
@@ -119,7 +119,7 @@ final class ShellTests: XCTestCase {
         let nav = ShellNavigator(layout: layout())
         nav.open("settings")
         nav.open("squadrons")
-        XCTAssertTrue(nav.openLink(URL(string: "https://opensquadron.pages.dev/s/AbC/p/7")!))
+        XCTAssertTrue(nav.openLink(URL(string: "https://app.opensquadron.com/s/AbC/p/7")!))
         XCTAssertNil(nav.sheet)
         XCTAssertEqual(nav.selectedTab, "proposals")
         XCTAssertEqual(nav.paths["proposals"]?.map(\.id), ["proposal/AbC/7"])

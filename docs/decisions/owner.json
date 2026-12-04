@@ -47,7 +47,10 @@
    },
    "recommendation": "com.chaintail.opensquadron for both. It cannot change after a dApp Store or App Store release.",
    "answered": true,
-   "answer": "com.opensquadron.app"
+   "answer": {
+    "androidApplicationId": "com.opensquadron.app",
+    "iosBundleId": "com.opensquadron.app"
+   }
   },
   {
    "id": 3,
@@ -236,7 +239,14 @@
    },
    "recommendation": "Stay on opensquadron.pages.dev for the submissions; buy a domain only if the owner wants a public brand now.",
    "answered": true,
-   "answer": "opensquadron.com: app, api and mcp subdomains behind a login until launch; a public landing page on the main address after the owner approves its preview"
+   "answer": {
+    "host": "app.opensquadron.com",
+    "buyDomain": true,
+    "apex": "opensquadron.com",
+    "api": "api.opensquadron.com",
+    "mcp": "mcp.opensquadron.com",
+    "note": "opensquadron.com: app, api and mcp subdomains behind a login until launch; a public landing page on the main address after the owner approves its preview"
+   }
   },
   {
    "id": 15,

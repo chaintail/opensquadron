@@ -95,22 +95,12 @@ def panels(root: Path, order: list) -> list:
     return [found[i] for i in order if i in found]
 
 
-def decision_value(key: str):
-    """The owner's answer once given, otherwise the default."""
-    data = json.loads(OWNER.read_text(encoding="utf-8"))
-    for d in data.get("decisions", []):
-        if d.get("key") == key:
-            return d.get("answer") if d.get("answered") and d.get("answer") is not None else d.get("default")
-    raise Problem(f'docs/decisions/owner.json has no decision with key "{key}"')
-
-
 def decision(key: str) -> dict:
-    """The answer when it is an object, else the default object (as the Android build reads it)."""
+    """The owner's answer once given, otherwise the default; either is an object."""
     data = json.loads(OWNER.read_text(encoding="utf-8"))
     for d in data.get("decisions", []):
         if d.get("key") == key:
-            answer = d.get("answer") if d.get("answered") else None
-            value = answer if isinstance(answer, dict) else d.get("default")
+            value = d.get("answer") if d.get("answered") and d.get("answer") is not None else d.get("default")
             if not isinstance(value, dict):
                 raise Problem(f"docs/decisions/owner.json decision {key} has no object value")
             return value
@@ -157,10 +147,8 @@ def registry_text(root: Path = APP) -> str:
 
 
 def check_bundle_id() -> None:
-    # The owner may answer with one id for both apps (a string) or with an object naming each.
-    value = decision_value("appId")
-    want = value if isinstance(value, str) else value.get("iosBundleId") if isinstance(value, dict) else None
-    if not want:
+    want = decision("appId").get("iosBundleId")
+    if not isinstance(want, str) or not want:
         raise Problem("docs/decisions/owner.json decision appId names no iOS bundle id")
     text = PROJECT.read_text(encoding="utf-8")
     found = re.findall(r"PRODUCT_BUNDLE_IDENTIFIER:\s*([A-Za-z0-9.\-]+)", text)
