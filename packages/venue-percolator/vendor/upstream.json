@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/aeyakovenko/percolator-cli",
+  "commit": "dc6bdde6e36c1ac68134527104a52446e7625eac",
+  "sourceSha256": {
+    "src/lean/constants.ts": "a710d5b77451b42096a6d049900839118238b29a431e98cfd4af9a3ed6eb1236",
+    "src/lean/parsers.ts": "e6ef7e9899e96bc0fbfe9324290a7d5f5afa2c172b3995eeb6e99fb261542ab1",
+    "src/lean/liquidator.ts": "1230e61f895b69c62922ea5a81ca86992c60e1339012b5c13dee27ca7328f803"
+  }
+}

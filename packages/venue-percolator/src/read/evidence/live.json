@@ -1,0 +1,101 @@
+{
+  "observedAt": 1796395968246,
+  "instrument": "Read-only public mainnet RPC",
+  "endpoint": "https://api.mainnet-beta.solana.com/",
+  "slot": "477414286",
+  "markets": [
+    {
+      "symbol": "BTC",
+      "address": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+      "markAtoms": "51382210260",
+      "adlLong": "1000000000",
+      "adlShort": "994037760"
+    },
+    {
+      "symbol": "ETH",
+      "address": "74R9JRiAPgt1J7Aq9UVS2uhzY8hNds6J5tEjGwqAbB16",
+      "markAtoms": "1565713759",
+      "adlLong": "1000000000",
+      "adlShort": "999990000"
+    }
+  ],
+  "lp": {
+    "owner": "A3Mu2nQdjJXhJkuUDBbF2BdvgDs5KodNE9XsetXNMrCK",
+    "capitalAtoms": "1392359689",
+    "legs": [
+      {
+        "side": 2,
+        "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+        "rawBasis": "2200"
+      }
+    ]
+  },
+  "positions": [
+    {
+      "venue": "percolator",
+      "symbol": "BTC",
+      "side": "long",
+      "account": "9vtoSvrhv5vw7qt6oUdBw835B4pejrmbjWmie3uz2RMh",
+      "owner": "A3Mu2nQdjJXhJkuUDBbF2BdvgDs5KodNE9XsetXNMrCK",
+      "sizeBase": "0.003",
+      "notionalUsd": "154.146631",
+      "entryPrice": "52299.977593",
+      "markPrice": "51382.21026",
+      "collateralUsd": "1364.4142",
+      "unrealizedPnlUsd": "-2.753302",
+      "liquidationPrice": "0",
+      "leverage": "0.113190576407",
+      "health": "147.244293150309"
+    },
+    {
+      "venue": "percolator",
+      "symbol": "ETH",
+      "side": "short",
+      "account": "9vtoSvrhv5vw7qt6oUdBw835B4pejrmbjWmie3uz2RMh",
+      "owner": "A3Mu2nQdjJXhJkuUDBbF2BdvgDs5KodNE9XsetXNMrCK",
+      "sizeBase": "0.099999",
+      "notionalUsd": "156.569811",
+      "entryPrice": "1594.829293",
+      "markPrice": "1565.713759",
+      "collateralUsd": "1364.569099",
+      "unrealizedPnlUsd": "2.911524",
+      "liquidationPrice": "14353.534561",
+      "leverage": "0.114712432804",
+      "health": "145.290842988149"
+    },
+    {
+      "venue": "percolator",
+      "symbol": "BTC",
+      "side": "short",
+      "account": "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ",
+      "owner": "A3Mu2nQdjJXhJkuUDBbF2BdvgDs5KodNE9XsetXNMrCK",
+      "sizeBase": "0.002186",
+      "notionalUsd": "112.321512",
+      "entryPrice": "52299.971824",
+      "markPrice": "51382.21026",
+      "collateralUsd": "1399.217255",
+      "unrealizedPnlUsd": "2.007037",
+      "liquidationPrice": "652960.765179",
+      "leverage": "0.080159552358",
+      "health": "207.918650789823"
+    }
+  ],
+  "status": {
+    "ok": true,
+    "tradable": false,
+    "closePath": false,
+    "reasons": [
+      "The AMM refuses inventory-increasing closes while its market is ramping or paused.",
+      "Trading readiness requires deployment, feed and gate checks from the write adapter."
+    ],
+    "pins": {
+      "core": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+      "matcher": "D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7",
+      "adapter": "BTJX41YamU8Y74FCcUGMGbjxwamrc2artBUvViF9Tyoz",
+      "dex": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+      "amm": "WhYr5qxzNofkjywttnqFUTD7cbFSHXWqaEDHC2SWCcD",
+      "lp": "FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ"
+    }
+  },
+  "outcome": "PASS"
+}
