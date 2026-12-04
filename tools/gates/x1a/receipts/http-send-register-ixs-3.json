@@ -1,0 +1,25 @@
+{
+ "request": {
+  "method": "POST",
+  "url": "https://perp-api.phoenix.trade/v1/exchange/send-register-ixs",
+  "body": {
+   "transaction": "AjxxfC/oXmCC6uOO39oj67tqMOzIrvbfkgjnHQdYZ5aT+W95kuIW8uJkPge4LswLtESriWZk4MfluoTezHD5QAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAIBBQv+LY6f+BKi6WKNViFCReQGiNf9T01vQtfObnys1seaOc/zDIFWxDvM65Pk/V1hHzX1GbwfcFfwFv1+ppKeh0IumoXwIVOzr3/bcMPUvrojOek/WWDTDYfHBB+DVmCqcmxRQl5TOJrymFYAgy612dsFm2NWRYHoZo6m1n82evUpd/DEOSjoIa38jp5GFJoec1voPjH2H8hpD4XW7k4ivrRaFciqkj3jYQ+ZYS8797hkTDcMkPG77YkIZhf+pS5QjhPOcNb7Vo5D6/yWSpAVbDvpVjsIFwZ8q2lOvIPv3bN+huhXJsCytbz69maLfBuDafsByZhfzBZ/C0KZvx19HsKlHa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8pZeHu2QrCr8BjylGP7JcquEmoH3+Rv/2VFGqit5wg5rwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkghidinuPb0mSPwtBav5AakKOMM6h5IPPd8T1qudP44CBgcGBwgACQIKEkvz4KcBBTMgIAAAAAAAAAAAAAYIBgcIAQMCBAUYz6oRFTUjWJcGAAAAAAEBAQMBAgEEAQUBAA==",
+   "traderAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "txFeePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+   "maxPositions": 32,
+   "traderPdaIndex": 0,
+   "traderSubaccountIndex": 0
+  }
+ },
+ "response": {
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "date": "Fri, 04 Dec 2026 20:09:18 GMT",
+   "x-amz-cf-pop": "FRA56-P16",
+   "x-cache": "Miss from cloudfront"
+  },
+  "body": "{\"signature\":\"2D6F7Jc6STZMkok6sqbQ6FHd64HLWzbsQKauvNKdTBS781XNetaeMBEvpmUk9GR5Kq2JW9mpTP79Y7NmWdKJ1jQM\",\"traderPda\":\"BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts\",\"traderOnboarder\":\"EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z\",\"txFeePayer\":\"J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY\",\"maxPositions\":32,\"includeRegisterTrader\":true}"
+ },
+ "at": "2026-12-04T20:09:17.684Z"
+}

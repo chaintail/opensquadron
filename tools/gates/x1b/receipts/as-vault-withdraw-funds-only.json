@@ -1,0 +1,70 @@
+[
+ {
+  "endpoint": "https://api.mainnet-beta.solana.com",
+  "err": null,
+  "unitsConsumed": 21053,
+  "logsTail": [
+   "Program log: after settle funding",
+   "Program log: Withdraw request processed successfully: 5001468",
+   "Program log: Transferring 5001468 tokens from global vault",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 138 of 183201 compute units",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 181171 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 179544 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 21053 of 200000 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+  ],
+  "trader": {
+   "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "collateral": "0",
+   "flags": 62,
+   "positionsLen": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "lastDepositSlot": "477504407",
+   "dataSha256": "c69c93759f8811fe26a06e4e3ce472cbdd1d0ec2b40ad12970f3d46600c4068f"
+  },
+  "vaultUsdc": "0",
+  "vaultPhoenixToken": "5001468"
+ },
+ {
+  "endpoint": "https://solana-rpc.publicnode.com",
+  "err": null,
+  "unitsConsumed": 21053,
+  "logsTail": [
+   "Program log: after settle funding",
+   "Program log: Withdraw request processed successfully: 5001468",
+   "Program log: Transferring 5001468 tokens from global vault",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 138 of 183201 compute units",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 181171 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 179544 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 21053 of 200000 compute units",
+   "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success"
+  ],
+  "trader": {
+   "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "collateral": "0",
+   "flags": 62,
+   "positionsLen": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "lastDepositSlot": "477504407",
+   "dataSha256": "b6be7ece0819cd6d63e5cc0c8760adb99db3c8444667103b0c73e0afbec0802f"
+  },
+  "vaultUsdc": "0",
+  "vaultPhoenixToken": "5001468"
+ }
+]

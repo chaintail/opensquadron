@@ -1,0 +1,58 @@
+[
+ {
+  "endpoint": "https://api.mainnet-beta.solana.com",
+  "err": null,
+  "unitsConsumed": 344,
+  "logsTail": [
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 403000 compute units",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 402924 compute units",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+   "Program 11111111111111111111111111111111 invoke [1]",
+   "Program 11111111111111111111111111111111 success"
+  ],
+  "trader": {
+   "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "collateral": "0",
+   "flags": 62,
+   "positionsLen": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "lastDepositSlot": "477504407",
+   "dataSha256": "640902e458784a254bde0ee6069bab5445eef276691e608ac123baeba3df59b8"
+  },
+  "vaultUsdc": "0",
+  "vaultPhoenixToken": "0"
+ },
+ {
+  "endpoint": "https://solana-rpc.publicnode.com",
+  "err": null,
+  "unitsConsumed": 344,
+  "logsTail": [
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 403000 compute units",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 402924 compute units",
+   "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+   "Program 11111111111111111111111111111111 invoke [1]",
+   "Program 11111111111111111111111111111111 success"
+  ],
+  "trader": {
+   "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+   "collateral": "0",
+   "flags": 62,
+   "positionsLen": "0",
+   "solBaseLots": "0",
+   "solVirtualQuoteLots": "0",
+   "lastDepositSlot": "477504407",
+   "dataSha256": "640902e458784a254bde0ee6069bab5445eef276691e608ac123baeba3df59b8"
+  },
+  "vaultUsdc": "0",
+  "vaultPhoenixToken": "0"
+ }
+]
