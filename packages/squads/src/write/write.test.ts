@@ -11,7 +11,7 @@ import { PreparedTxSchema } from '@opensquadron/contracts';
 import { verifyPrepared } from '@opensquadron/txcheck';
 import { advance, makeSvm, setupMultisig, createVaultTransaction, requireSuccess, sendV0 } from '@opensquadron/testkit';
 import { createSquadsWriteBuilders } from '@opensquadron/squads';
-import { accountData, bufferAddress, ix, localRpc, plan, shown, submit, transfer, vaultMessage } from './support/chain.ts';
+import { accountData, bufferAddress, ix, localRpc, lookupTable, plan, shown, submit, transfer, vaultMessage } from './support/chain.ts';
 import { compile, wireSize } from './wire.ts';
 
 function fixture(timeLock = 0) {
@@ -46,10 +46,10 @@ test('testkit lifecycle: inline create, approve, measured execute, exact balance
     lookupTables: [], computeUnitLimit: 100_000, heapBytes: 65_536 } });
   PreparedTxSchema.parse(execution);
   assert.equal(execution.heapBytes, 65_536);
-  assert.equal(execution.computeUnitLimit, 100_000);
+  assert.equal(execution.computeUnitLimit, 300_000);
   assert.deepEqual(execution.preludePrograms, []);
   const wire = TransactionMessage.decompile(VersionedTransaction.deserialize(Buffer.from(execution.txB64, 'base64')).message);
-  assert.equal(wire.instructions[2]!.programId.toBase58(), squads.PROGRAM_ADDRESS);
+  assert.equal(wire.instructions[3]!.programId.toBase58(), squads.PROGRAM_ADDRESS);
   submit(f.svm, execution, [f.squad.member]);
   assert.equal(f.proposal().status.__kind, 'Executed');
   assert.equal(f.svm.getAccount(f.recipient)?.lamports, 1_000_000n);
@@ -154,11 +154,18 @@ test('lookup table is selected when inline does not fit, then used by real execu
   inner.lookupTables = [tableAddress.toBase58()];
   const txs = await f.builders.createProposal({ ...f.args, alsoApprove: true, plan: inner });
   assert.equal(txs.length, 1);
+  const payload = vaultMessage(f.squad.vaultPda, inner, [lookupTable(f.svm, tableAddress)]);
+  const checked = verifyPrepared(txs[0]!, f.args.creator, shown('vault.createAndApprove', f.args.multisig, 1n, payload));
+  assert.ok(checked.ok, checked.ok ? '' : JSON.stringify(checked.refusal));
   submit(f.svm, txs[0]!, [f.squad.member]);
   const [pda] = squads.getTransactionPda({ multisigPda: f.squad.multisigPda, index: 1n });
   const stored = squads.accounts.VaultTransaction.deserialize(f.svm.getAccount(pda)!.data)[0];
   assert.equal(stored.message.addressTableLookups.length, 1);
-  submit(f.svm, await f.builders.execute(f.execution), [f.squad.member]);
+  const execution = await f.builders.execute(f.execution);
+  const executed = verifyPrepared(execution, f.args.creator, shown('execute', f.args.multisig, 1n, payload),
+    { transactionAccount: accountData(f.svm, pda) });
+  assert.ok(executed.ok, executed.ok ? '' : JSON.stringify(executed.refusal));
+  submit(f.svm, execution, [f.squad.member]);
   for (const r of recipients) assert.equal(f.svm.getAccount(r)?.lamports, 1_000_000n);
 });
 

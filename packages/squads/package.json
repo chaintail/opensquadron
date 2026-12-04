@@ -22,6 +22,10 @@
   },
   "devDependencies": {
     "@opensquadron/testkit": "*",
+    "@opensquadron/txcheck": "*",
     "@opensquadron/vectors": "*"
+  },
+  "peerDependencies": {
+    "@opensquadron/txcheck": "*"
   }
 }

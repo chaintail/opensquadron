@@ -76,9 +76,9 @@ only with time lock zero. For a positive time lock, a verified Clock sysvar is
 compared against the verified approval timestamp. `TimeLockNotReleased.releaseTime`
 is an exact Unix-second string suitable for a countdown.
 
-Until the registry provides a trusted permissionless-program allow-list, every
-nonempty execute prelude is refused. Empty preludes still support compute/heap
-settings. Direct vote calls honor an `expectedTransactionHash` property when
+Execute preludes use the fixed `PRELUDE_PROGRAMS` exported by txcheck. Programs
+outside it and references to any signer or the connected member are refused.
+Empty preludes still support compute/heap settings. Direct vote calls honor an `expectedTransactionHash` property when
 present, but its public type and schema remain blocked by the frozen contract.
 The returned PreparedTx cannot yet declare an inner message hash. See
 [CHANGE-REQUESTS.md](./CHANGE-REQUESTS.md) for the exact remaining integration work.
@@ -93,12 +93,16 @@ to reach threshold and the member to have execute permission. Time-locked
 approvals and later execution are separate preparations.
 
 Execute contains compute budget, heap frame and `vault_transaction_execute`.
-Nonempty preludes remain blocked pending the registry allow-list in CR-3.
+Nonempty preludes must use txcheck's fixed allow-list; metadata lists exactly
+the accepted programs once each.
 Actual outer signers are recorded in `PreparedTx`; vault and ephemeral PDA
 signatures are supplied only by Squads CPI. The compute limit is the larger of 120% of simulated consumption
-and the prelude's requested minimum, capped at 1,400,000. A failed or missing
+the purpose-specific floor and the prelude's requested minimum, capped at 1,400,000. A failed or missing
 compute measurement stops preparation. Heap requests must be 32 to 256 KiB in
-1,024-byte increments. Execute simulation is never skipped.
+1,024-byte increments. Execute simulation is never skipped. Non-execute transactions omit heap
+requests. Exact priority fees are bounded by txcheck's default total-fee cap.
+See [FOLLOWUPS-CORE](./FOLLOWUPS-CORE.md) for the fee policy and residual
+contract requests.
 
 ## Verification
 
@@ -118,4 +122,5 @@ wallet behavior. No live submission or keyed API is part of this task.
 The frozen manifest already declares `buffer: "6.0.3"`. `bytes.ts` imports its
 browser implementation explicitly instead of requiring a global Node Buffer.
 The compatibility cast bridges its older declarations to the Node 24 byte types
-expected by the SDK. CR-4 requests the regression suite's txcheck devDependency.
+expected by the SDK. The manifest declares the regression suite's txcheck
+devDependency and the runtime policy peer dependency.

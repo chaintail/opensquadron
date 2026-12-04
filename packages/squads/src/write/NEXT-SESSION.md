@@ -1,3 +1,25 @@
+# FOLLOWUPS-CORE handoff
+
+Primary complete: in-scope builder changes pass root typecheck, Squads tests
+192/192, Solana tests 83/83 and offline verification 10/10 (contract-cr label
+supplied only to check-frozen). Local FOLLOWUPS-CORE commit is the handoff.
+Secondary complete: owner-specific residual requests are recorded in
+[FOLLOWUPS-CORE.md](./FOLLOWUPS-CORE.md) while checks run.
+
+No VM lease or shared build resource was needed. No task jobs remain running.
+Only local Node/LiteSVM checks were used. No network transactions, remote changes or push are authorized.
+
+Real dependencies left: contracts (inner message hash, public reviewed-account
+hash, independent expiry-height evidence, public fee overrides), server/signing
+UIs (proxy upstream and second-provider display), lockfile owner (manifest
+metadata). These are outside this task's edit paths. Next executable step after
+integration is the contracts batch, then expiry verification and UI wiring.
+
+Historical per-area NEXT-SESSION and proof files describe earlier commits; the
+FOLLOWUPS-CORE disposition supersedes their prelude/dependency/compute status.
+
+## Historical FIX-SQUADS handoff
+
 # FIX-SQUADS handoff
 
 Primary: signing-path builder fixes and offline regression proof for HIGH-1,

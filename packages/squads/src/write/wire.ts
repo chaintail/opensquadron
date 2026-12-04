@@ -4,12 +4,19 @@ import {
 } from '@solana/web3.js';
 import type { MessageV0 } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import type { AccountInfo, Address, Ix, PreparedTx, Rpc } from '@opensquadron/contracts';
+import { U64Schema } from '@opensquadron/contracts';
+import type { AccountInfo, Address, Ix, PreparedTx, PreparedTxPurpose, Rpc, RpcHelpers } from '@opensquadron/contracts';
+import { DEFAULT_MAX_PRIORITY_FEE_LAMPORTS } from '@opensquadron/txcheck';
 import { Buffer } from './bytes.ts';
 
 export const PACKET_BYTES = 1232;
 export const MAX_COMPUTE = 1_400_000;
 export const HEAP_BYTES = 262_144;
+/** Conservative offline policy floors, not claims of measured mainnet consumption. */
+export const COMPUTE_FLOORS: Readonly<Record<PreparedTxPurpose, number>> = {
+  'squadron.create': 200_000, 'proposal.create': 100_000, 'proposal.vote': 50_000,
+  'proposal.execute': 300_000, 'buffer.step': 50_000, 'accounts.close': 50_000,
+};
 
 export class SigningReadError extends Error {}
 export class SimulationFailure extends Error {}
@@ -69,22 +76,44 @@ export async function lookupTables(rpc: Rpc, addresses: Address[]): Promise<Addr
 }
 
 export function compile(payer: Address, blockhash: string, instructions: TransactionInstruction[],
-  tables: AddressLookupTableAccount[], units = MAX_COMPUTE, heap = HEAP_BYTES): MessageV0 {
+  tables: AddressLookupTableAccount[], units = MAX_COMPUTE, heap = 0, price = 0n): MessageV0 {
   return new TransactionMessage({ payerKey: new PublicKey(payer), recentBlockhash: blockhash,
     instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units }),
-      ComputeBudgetProgram.requestHeapFrame({ bytes: heap }), ...instructions],
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: price }),
+      ...(heap ? [ComputeBudgetProgram.requestHeapFrame({ bytes: heap })] : []), ...instructions],
   }).compileToV0Message(tables);
 }
 
 type Metadata = Pick<PreparedTx, 'purpose' | 'multisig' | 'transactionIndex' | 'feePayer' | 'squadsInstructions' | 'preludePrograms'>;
 
 export async function prepare(rpc: Rpc, metadata: Metadata, instructions: TransactionInstruction[],
-  tables: AddressLookupTableAccount[], options: { simulate?: boolean; heap?: number; minimumUnits?: number; deferredUnits?: number } = {}): Promise<PreparedTx> {
+  tables: AddressLookupTableAccount[], options: { simulate?: boolean; heap?: number; minimumUnits?: number; deferredUnits?: number;
+    priorityFeeMicroLamports?: string; maxPriorityFeeLamports?: bigint } = {}): Promise<PreparedTx> {
   const block = await rpc.getLatestBlockhash();
-  const heap = options.heap ?? HEAP_BYTES;
-  if (heap < 32_768 || heap > HEAP_BYTES || heap % 1024 !== 0) throw new Error('Heap frame must be 32 to 256 KiB in 1024-byte increments');
+  const executes = metadata.squadsInstructions.some(name => name === 'vault_transaction_execute' || name === 'config_transaction_execute');
+  const heap = options.heap ?? (executes ? HEAP_BYTES : 0);
+  if (!Number.isInteger(heap) || (heap !== 0 && (heap < 32_768 || heap > HEAP_BYTES || heap % 1024 !== 0))) {
+    throw new Error('Heap frame must be 32 to 256 KiB in 1024-byte increments');
+  }
+  const floor = Math.max(COMPUTE_FLOORS[metadata.purpose], executes ? COMPUTE_FLOORS['proposal.execute'] : 0, options.minimumUnits ?? 0);
+  if (!Number.isSafeInteger(floor) || floor < 1 || floor > MAX_COMPUTE) throw new Error('Invalid minimum compute units');
+  const cap = options.maxPriorityFeeLamports ?? DEFAULT_MAX_PRIORITY_FEE_LAMPORTS;
+  if (typeof cap !== 'bigint' || cap < 0n || cap > DEFAULT_MAX_PRIORITY_FEE_LAMPORTS) throw new Error('Invalid priority fee cap');
+  let suggested = 0n;
+  if (options.priorityFeeMicroLamports !== undefined) suggested = BigInt(U64Schema.parse(options.priorityFeeMicroLamports));
+  else if ('getPriorityFee' in rpc) {
+    if (typeof rpc.getPriorityFee !== 'function') throw new Error('Invalid priority fee helper');
+    const writable = [...new Set([metadata.feePayer, ...instructions.flatMap(ix => ix.keys.filter(k => k.isWritable).map(k => k.pubkey.toBase58()))])];
+    const reading = await (rpc as Rpc & Pick<RpcHelpers, 'getPriorityFee'>).getPriorityFee(writable.slice(0, 128));
+    suggested = BigInt(U64Schema.parse(reading.value));
+  }
+  const price = (units: number) => {
+    const maximum = cap * 1_000_000n / BigInt(units);
+    return suggested < maximum ? suggested : maximum;
+  };
   let units = options.simulate === false ? (options.deferredUnits ?? MAX_COMPUTE) : MAX_COMPUTE;
-  let message = compile(metadata.feePayer, block.blockhash, instructions, tables, units, heap);
+  if (!Number.isSafeInteger(units) || units < floor || units > MAX_COMPUTE) throw new Error('Invalid deferred compute units');
+  let message = compile(metadata.feePayer, block.blockhash, instructions, tables, units, heap, price(units));
   if (wireSize(message) > PACKET_BYTES) throw new Error('Transaction exceeds 1232-byte packet limit');
   if (options.simulate !== false) {
     const simulation = await rpc.simulate(Buffer.from(new VersionedTransaction(message).serialize()).toString('base64'),
@@ -94,10 +123,10 @@ export async function prepare(rpc: Rpc, metadata: Metadata, instructions: Transa
     if (used === undefined || !Number.isSafeInteger(used) || used < 1 || used > MAX_COMPUTE) {
       throw new Error('Simulation did not return a usable compute measurement');
     }
-    units = Math.min(MAX_COMPUTE, Math.max(Math.ceil(used * 1.2), options.minimumUnits ?? 0));
-    message = compile(metadata.feePayer, block.blockhash, instructions, tables, units, heap);
+    units = Math.min(MAX_COMPUTE, Math.max(Math.ceil(used * 1.2), floor));
+    message = compile(metadata.feePayer, block.blockhash, instructions, tables, units, heap, price(units));
   }
   const requiredSigners = message.staticAccountKeys.slice(0, message.header.numRequiredSignatures).map(k => k.toBase58());
   return { ...metadata, txB64: Buffer.from(new VersionedTransaction(message).serialize()).toString('base64'),
-    requiredSigners, computeUnitLimit: units, heapBytes: heap, lastValidBlockHeight: block.lastValidBlockHeight };
+    requiredSigners, computeUnitLimit: units, ...(heap ? { heapBytes: heap } : {}), lastValidBlockHeight: block.lastValidBlockHeight };
 }

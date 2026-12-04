@@ -1,8 +1,22 @@
 import { PublicKey } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import { InnerPlanSchema } from '@opensquadron/contracts';
-import type { InnerPlan } from '@opensquadron/contracts';
+import { HexSchema, InnerPlanSchema } from '@opensquadron/contracts';
+import type { AccountInfo, InnerPlan, VoteArgs } from '@opensquadron/contracts';
 import { Buffer } from './bytes.ts';
+
+/** Snapshot before the first await; the frozen VoteArgs schema drops this field. */
+export function reviewedTransactionHash(input: VoteArgs): string | undefined {
+  const hash = 'expectedTransactionHash' in input && input.expectedTransactionHash !== undefined
+    ? HexSchema.parse(input.expectedTransactionHash) : undefined;
+  if (hash !== undefined && hash.length !== 64) throw new Error('Expected transaction hash must be SHA-256');
+  return hash;
+}
+
+export async function assertTransactionHash(account: AccountInfo, expectedHash?: string): Promise<void> {
+  if (expectedHash === undefined) return;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(Buffer.from(account.dataB64, 'base64'))));
+  if (Buffer.from(digest).toString('hex') !== expectedHash) throw new Error('Reviewed transaction hash mismatch');
+}
 
 export class PlanChanged extends Error {
   readonly plan: InnerPlan;
