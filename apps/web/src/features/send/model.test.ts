@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ValuedBalance } from "@opensquadron/contracts";
+import { atReserve, cleanAmount, holdings, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
+
+const SOL = { mint: "SOL", symbol: "SOL", decimals: 9 } as const;
+const USDC = { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", decimals: 6 } as const;
+const vault = "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL";
+
+test("typed text keeps digits, one point, and the asset's places", () => {
+  assert.equal(cleanAmount("12,5", 6), "12.5");
+  assert.equal(cleanAmount("1.2.3", 6), "1.23");
+  assert.equal(cleanAmount(".5", 6), "0.5");
+  assert.equal(cleanAmount("0012", 6), "12");
+  assert.equal(cleanAmount("1.1234567", 6), "1.123456");
+  assert.equal(cleanAmount("1.5", 0), "15");
+  assert.equal(cleanAmount("abc", 6), "");
+});
+
+test("an amount is empty, zero, over, or ok against the balance", () => {
+  assert.deepEqual(readAmount("", "10"), { kind: "empty" });
+  assert.deepEqual(readAmount("0", "10"), { kind: "zero" });
+  assert.deepEqual(readAmount("0.000", "10"), { kind: "zero" });
+  assert.deepEqual(readAmount("10.000001", "10"), { kind: "over", value: "10.000001" });
+  assert.deepEqual(readAmount("10", "10"), { kind: "ok", value: "10" });
+  assert.deepEqual(readAmount("25.", "100"), { kind: "ok", value: "25" });
+});
+
+test("quick amounts round down; Max leaves the SOL reserve and no token reserve", () => {
+  assert.equal(quickAmount("25", "12230", USDC), "3057.5");
+  assert.equal(quickAmount("50", "0.000003", USDC), "0.000001");
+  assert.equal(quickAmount("max", "12230", USDC), "12230");
+  assert.equal(quickAmount("max", "7", SOL), "6.99910912");
+  assert.equal(quickAmount("max", "0.0005", SOL), "0");
+  assert.equal(atReserve("6.99910912", "7", SOL), true);
+  assert.equal(atReserve("6.9", "7", SOL), false);
+  assert.equal(atReserve("12230", "12230", USDC), false);
+});
+
+test("the preview rows are exact", () => {
+  const p = previewOf("25", "12230", USDC);
+  assert.deepEqual(p, { fee: "0.000005", rent: "0.0037", after: "12205", gets: "25", keepsReserve: null });
+  assert.equal(previewOf("6.99910912", "7", SOL, "1000").keepsReserve, "0.00089088");
+  assert.equal(previewOf("1", "7", SOL, "1000").fee, "0.000006");
+});
+
+test("recipient and usd value", () => {
+  assert.deepEqual(readRecipient(""), { kind: "empty" });
+  assert.deepEqual(readRecipient("nope"), { kind: "bad" });
+  assert.deepEqual(readRecipient(` ${vault} `), { kind: "ok", address: vault });
+  assert.equal(valueUsd("25", "1"), "25");
+  assert.equal(valueUsd("0.5", "138.2"), "69.1");
+  assert.equal(valueUsd("1", undefined), null);
+});
+
+test("suggestions match label or key start", () => {
+  const contacts = [
+    { label: "Treasurer", address: vault, from: "member" as const },
+    { label: "Payroll", address: "DYZrDF9yTNMUnRhJvv9nWxqvaYXbYMV2RJUZLgKNdzir", from: "book" as const },
+  ];
+  assert.equal(suggest(contacts, "").length, 2);
+  assert.deepEqual(suggest(contacts, "pay").map((c) => c.label), ["Payroll"]);
+  assert.deepEqual(suggest(contacts, "B2wZ").map((c) => c.label), ["Treasurer"]);
+});
+
+test("holdings list the vault's own assets by value", () => {
+  const rows: ValuedBalance[] = [
+    { holder: "vault", vaultIndex: 0, owner: vault, asset: SOL, amount: "7000000000", valueUsd: "967.4" },
+    { holder: "vault", vaultIndex: 0, owner: vault, asset: USDC, amount: "12230000000", valueUsd: "12230" },
+    { holder: "jupiter", vaultIndex: 0, owner: vault, asset: USDC, amount: "385050000", valueUsd: "385.05" },
+    { holder: "vault", vaultIndex: 1, owner: vault, asset: USDC, amount: "3000000000", valueUsd: "3000" },
+  ];
+  assert.deepEqual(holdings(rows, 0).map((h) => h.asset.symbol), ["USDC", "SOL"]);
+});
+
+test("an amount is shown with at least the asset's places and never fewer digits than it has", async () => {
+  const { shownAmount } = await import("./model.ts");
+  assert.equal(shownAmount("25", "USDC", 6), "25.00\u00a0USDC");
+  assert.equal(shownAmount("6.99910912", "SOL", 9), "6.99910912\u00a0SOL");
+  assert.equal(shownAmount("0.00089088", "SOL", 9), "0.00089088\u00a0SOL");
+  assert.equal(shownAmount("12205", "USDC", 6), "12,205.00\u00a0USDC");
+});
