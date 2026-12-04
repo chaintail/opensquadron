@@ -1,0 +1,14 @@
+{
+  "command": [
+    "node",
+    "scripts/verify.mjs",
+    "--offline",
+    "--receipt",
+    "/tmp/dec-fu/offline-detail.json"
+  ],
+  "exitCode": 0,
+  "sha256": "7bcdf7fa4198e73d0ddbb672e3c037afad0ba0084e661fb2530cdbd633ec9b40",
+  "log": "/tmp/dec-fu/offline.log",
+  "counts": [],
+  "duration": 215.59
+}

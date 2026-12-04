@@ -15,6 +15,7 @@ import { VOTE_PROGRAM_ID, decodeVoteInstruction } from "./describe/vote.ts";
 import type { DecodedCall, ProgramDecoder } from "./describe/types.ts";
 import { ByteReader } from "./describe/reader.ts";
 import { decodeBase64 } from "./bytes.ts";
+import { decodePercolator, PERCOLATOR_PROGRAM_ID } from "./percolator.ts";
 
 function key(ix: Ix, index: number): string {
   const value = ix.keys[index]?.pubkey;
@@ -171,6 +172,7 @@ const associatedToken: InstructionDecoder = (ix, context) => {
 
 export function createDecoderRegistry(): DecoderRegistry {
   const registry = new DecoderRegistry()
+    .register(PERCOLATOR_PROGRAM_ID, decodePercolator)
     .register(SYSTEM_PROGRAM_ID, system)
     .register(TOKEN_PROGRAM_ID.toBase58(), token)
     .register(TOKEN_2022_PROGRAM_ID.toBase58(), token)

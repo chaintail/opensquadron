@@ -1,0 +1,57 @@
+{
+  "instrument": "offline exact DecodedAction deep equality; no execution or fill claim",
+  "results": [
+    {
+      "family": "core",
+      "instrument": "@opensquadron/decode.decodeInstruction",
+      "total": 95,
+      "matched": 95,
+      "failures": [],
+      "inputs": {
+        "packages/vectors/out/decode-core/system.json": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc",
+        "packages/vectors/out/decode-core/token.json": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25",
+        "packages/vectors/out/decode-core/token-2022.json": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa",
+        "packages/vectors/out/decode-core/ata.json": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
+        "packages/vectors/out/decode-core/memo.json": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b",
+        "packages/vectors/out/decode-core/compute-budget.json": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9"
+      }
+    },
+    {
+      "family": "percolator",
+      "instrument": "@opensquadron/decode.decodeInstruction",
+      "total": 28,
+      "matched": 28,
+      "failures": [],
+      "inputs": {
+        "packages/vectors/out/decode-percolator/ix.json": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6"
+      }
+    },
+    {
+      "family": "jupiter",
+      "instrument": "@opensquadron/venue-jupiter.decode",
+      "total": 12,
+      "matched": 12,
+      "failures": [],
+      "inputs": {
+        "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8"
+      }
+    },
+    {
+      "family": "percolator",
+      "instrument": "@opensquadron/venue-percolator.decode (outside task scope)",
+      "total": 28,
+      "matched": 22,
+      "failures": [
+        "close_to_other_recipient",
+        "matcher_open_short",
+        "matcher_open_long",
+        "matcher_close_short",
+        "matcher_close_long",
+        "matcher_eth_precision"
+      ],
+      "inputs": {
+        "packages/vectors/out/decode-percolator/ix.json": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6"
+      }
+    }
+  ]
+}

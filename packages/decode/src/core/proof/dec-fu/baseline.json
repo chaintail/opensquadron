@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "/tmp/dec-fu/baseline.mjs"
+  ],
+  "exitCode": 0,
+  "sha256": "9170a7825228afa6f76815096e1d82ffa0bdd62d24050b7d0fbba227ccea30de",
+  "log": "/tmp/dec-fu/baseline.log",
+  "counts": [],
+  "duration": 1.68
+}

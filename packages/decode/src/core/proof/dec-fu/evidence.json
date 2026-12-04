@@ -1,0 +1,155 @@
+{
+  "format": "dec-fu-offline-evidence-v1",
+  "base": "7b140185e0b3f81c617a1bb19f484bacb732fdc2",
+  "status": "PASS",
+  "checks": {
+    "install": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/install.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/install.log",
+      "exitCode": 0
+    },
+    "baseline": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/baseline.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/baseline.log",
+      "exitCode": 0
+    },
+    "focused": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/focused.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/focused.log",
+      "exitCode": 0
+    },
+    "words-control": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/words-control.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/words-control.log",
+      "exitCode": 0
+    },
+    "followups": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/followups.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/followups.log",
+      "exitCode": 0
+    },
+    "typecheck": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/typecheck.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/typecheck.log",
+      "exitCode": 0
+    },
+    "decode-tests": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/decode-tests.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/decode-tests.log",
+      "exitCode": 0
+    },
+    "offline": {
+      "receipt": "packages/decode/src/core/proof/dec-fu/offline.json",
+      "archivedLog": "packages/decode/src/core/proof/dec-fu/offline.log",
+      "exitCode": 0
+    }
+  },
+  "results": [
+    {
+      "family": "core",
+      "instrument": "@opensquadron/decode.decodeInstruction",
+      "total": 95,
+      "matched": 95,
+      "failures": [],
+      "inputs": {
+        "packages/vectors/out/decode-core/system.json": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc",
+        "packages/vectors/out/decode-core/token.json": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25",
+        "packages/vectors/out/decode-core/token-2022.json": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa",
+        "packages/vectors/out/decode-core/ata.json": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
+        "packages/vectors/out/decode-core/memo.json": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b",
+        "packages/vectors/out/decode-core/compute-budget.json": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9"
+      }
+    },
+    {
+      "family": "percolator",
+      "instrument": "@opensquadron/decode.decodeInstruction",
+      "total": 28,
+      "matched": 28,
+      "failures": [],
+      "inputs": {
+        "packages/vectors/out/decode-percolator/ix.json": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6"
+      }
+    },
+    {
+      "family": "jupiter",
+      "instrument": "@opensquadron/venue-jupiter.decode",
+      "total": 12,
+      "matched": 12,
+      "failures": [],
+      "inputs": {
+        "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8"
+      }
+    },
+    {
+      "family": "percolator",
+      "instrument": "@opensquadron/venue-percolator.decode (outside task scope)",
+      "total": 28,
+      "matched": 22,
+      "failures": [
+        "close_to_other_recipient",
+        "matcher_open_short",
+        "matcher_open_long",
+        "matcher_close_short",
+        "matcher_close_long",
+        "matcher_eth_precision"
+      ],
+      "inputs": {
+        "packages/vectors/out/decode-percolator/ix.json": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6"
+      }
+    }
+  ],
+  "scope": "packages/decode/**",
+  "changeRequests": [
+    "packages/decode/src/core/CHANGE-REQUEST.md: separate Percolator venue entry point remains 22/28"
+  ],
+  "files": {
+    "package-lock.json": "90cb11c47b3787e1443bc8df95c3fe993cf1549543cdd5703ebd28cfac05c837",
+    "packages/contracts/src/core/decode.ts": "11d1459ddfdddb8503da230a23e14dc0dd103f5fffea1a3ff89e303ac61df00b",
+    "packages/decode/package.json": "e365e31703e7f378177a78ad746e20f0208544f5acc35ea57158bd60a4c8e3e1",
+    "packages/decode/src/core/CHANGE-REQUEST.md": "45f723115c8ec02ce09b27709d7f0b3f2665309badb8724c2c277748ff349464",
+    "packages/decode/src/core/FOLLOWUPS.md": "f7c81800e4cc3fb587fc56fdd2f6796e48265735693b7d1ad11dc9c03c44e10b",
+    "packages/decode/src/core/NEXT-SESSION.md": "ae4dfc3dd50966344ab26ecc8b3186778f1c03f65dc77f036efab5804fb61938",
+    "packages/decode/src/core/builtins.ts": "7106033f26904c563776c7bc42be46166e500e436501360f8e3f40a45f471fd1",
+    "packages/decode/src/core/describe/misc.ts": "a63166f00cb98ff9824221d811f45553fff9c7f30ce60d38d8943c98d224d957",
+    "packages/decode/src/core/percolator.ts": "18e32c0506cfc33da5de43a5af967d9d4d00a24d12f39f6f12711c3a97e6fd18",
+    "packages/decode/src/core/proof/dec-fu/baseline-source.txt": "c45de7dde5f5773d63a43bce7739364547f55a7798e0c560f3cda9ed12e8e765",
+    "packages/decode/src/core/proof/dec-fu/baseline.json": "b5619bc642286837c52d2a3cb0825ed7adb0a61bcef6748e39802a3b5a8adb2b",
+    "packages/decode/src/core/proof/dec-fu/baseline.log": "9170a7825228afa6f76815096e1d82ffa0bdd62d24050b7d0fbba227ccea30de",
+    "packages/decode/src/core/proof/dec-fu/decode-tests.json": "6cab3bfb4c47f688c5a1adf09e5a714532057442df3cdb21e5152e39acc89fb5",
+    "packages/decode/src/core/proof/dec-fu/decode-tests.log": "1e6ce626021d6efee690f6dd8294ab7320ef9c13767a37eb08ed7823a3917ada",
+    "packages/decode/src/core/proof/dec-fu/focused.json": "4d362e83f9e9e73e500e2cca1aac04fbcdc6bd2c747c654fdcecb1f78714c253",
+    "packages/decode/src/core/proof/dec-fu/focused.log": "e5966f21e4db638dd2d65793f5c48f851871c7cea7837a9ef78a870b59770bfe",
+    "packages/decode/src/core/proof/dec-fu/followups-results.json": "d3fd9f74b5fe8d158d4185f7719493d088573a1149f13865b724265ec494a01a",
+    "packages/decode/src/core/proof/dec-fu/followups-source.txt": "334e24d7b4d93a0563258604e38bd40a425f996c48a1ef40b15c636857ae519c",
+    "packages/decode/src/core/proof/dec-fu/followups.json": "2c4f22cb9023333bf82c4812670cc609506a2c09cd77a7587818393a798260f9",
+    "packages/decode/src/core/proof/dec-fu/followups.log": "137bd0734110b633d8c078f397bf77a4fc6328fffa69596cd8b600dea7cbc5e8",
+    "packages/decode/src/core/proof/dec-fu/install.json": "dc7d16951bd504a7a0131b0b2c760e73396840f29ece7d9d466df1d4016f4c31",
+    "packages/decode/src/core/proof/dec-fu/install.log": "a0e5c80f511de7c48ce868c6ef0b1b52f79470937e7a4899334449ad48973a6d",
+    "packages/decode/src/core/proof/dec-fu/offline-detail.json": "238af234c727a371f7fc66decc08b0941d618bbab863a07a7224522a581facf1",
+    "packages/decode/src/core/proof/dec-fu/offline.json": "25d7d32bc5b6e67ef7d43d8a53af2be398984f676c41c4169b3c5f71be945360",
+    "packages/decode/src/core/proof/dec-fu/offline.log": "7bcdf7fa4198e73d0ddbb672e3c037afad0ba0084e661fb2530cdbd633ec9b40",
+    "packages/decode/src/core/proof/dec-fu/runner-source.txt": "385e65b6c3ef31ece467291c7804c7d9f0c6eba49344306bbd47a3fa4af34987",
+    "packages/decode/src/core/proof/dec-fu/typecheck.json": "ec761db44621d8bc6366a317b6fadb7dbec54bb5d187db9ff58c69a65474c44c",
+    "packages/decode/src/core/proof/dec-fu/typecheck.log": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+    "packages/decode/src/core/proof/dec-fu/words-control.json": "de7e64b7d87510ded20a3cadf5d59f512513ed92d7b70b9d6e0499aa07dfec2b",
+    "packages/decode/src/core/proof/dec-fu/words-control.log": "1dde39999c6c965d073641eccf2b1d00b7005423f620dc7c7aa28e3450168722",
+    "packages/decode/src/core/vectors.test.ts": "a84875810b1c077a57973d00e5c29d695e5440cb1f564328f7334b0d7e1ea8a0",
+    "packages/vectors/out/decode-core/ata.json": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
+    "packages/vectors/out/decode-core/compute-budget.json": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9",
+    "packages/vectors/out/decode-core/manifest.json": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5",
+    "packages/vectors/out/decode-core/memo.json": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b",
+    "packages/vectors/out/decode-core/system.json": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc",
+    "packages/vectors/out/decode-core/token-2022.json": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa",
+    "packages/vectors/out/decode-core/token.json": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25",
+    "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8",
+    "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
+    "packages/vectors/out/decode-percolator/ix.json": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6",
+    "packages/vectors/out/decode-percolator/manifest.json": "84c613832725a090f395c7e66b9ac747d29b28c8a680729d045842aea4a2256e",
+    "packages/venue-jupiter/src/write/bytes.ts": "83a4469d117285ca371448e34086c7e35c32b67c7b9679a1257c97589339cc97",
+    "packages/venue-jupiter/src/write/decode.ts": "6e22d05ab6d10052b04633c5ad4202084af2c10d558e4df4afdca57a9e864edd",
+    "packages/venue-jupiter/src/write/wire.ts": "11244a4cc1b41069f9691ab913b280040cb8d93b67fe8e18f6bb8e3352818314",
+    "packages/venue-percolator/src/write/decode.ts": "86aa0e5b9cfd4d971a24340ca6fb891f4401ce60a367849f151cc88206c17105",
+    "packages/venue-percolator/src/write/wire.ts": "df3058d3257a9831bec847d923ab785ccbaf9f0f39a182c6fafe20801f93e176"
+  },
+  "claim": "Exact instruction decode and offline test results only; no network execution or fill claim."
+}

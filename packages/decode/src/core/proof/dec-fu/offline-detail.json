@@ -1,0 +1,223 @@
+{
+  "format": "opensquadron-verify-v1",
+  "checks": [
+    {
+      "name": "verifier-tests",
+      "command": [
+        "/home/claude/.local/share/fnm/node-versions/v24.13.1/installation/bin/node",
+        "--test",
+        "scripts/verify/files.test.mjs",
+        "scripts/verify/live.test.mjs",
+        "scripts/verify/cli.test.mjs",
+        "scripts/verify/runner.test.mjs"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 13895,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/verifier-tests.log",
+      "sha256": "8ae7931b857599f7aec3d1dbe6a1350cfa4525983c372948f3b8e27589491c24"
+    },
+    {
+      "name": "workspace-tests",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 119454,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/workspace-tests.log",
+      "sha256": "358bf74bc42640b4c7e8e87f2555eee4a9d550a192466cdac799a706d64e9ad6"
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 71958,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/typecheck.log",
+      "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    },
+    {
+      "name": "check-boundaries",
+      "command": [
+        "/home/claude/code/opensquadron-wt/DEC-FU/scripts/guards/check-boundaries"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 1196,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/check-boundaries.log",
+      "sha256": "7500811f4283c564e70943282347a1e6d09abea5608421c4d87fcf59ec03b298"
+    },
+    {
+      "name": "check-frozen",
+      "command": [
+        "/home/claude/code/opensquadron-wt/DEC-FU/scripts/guards/check-frozen"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 597,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/check-frozen.log",
+      "sha256": "435b62fc296cf3e75072f221b0388dc7c8129cd08f850dbbb5f7a380dfbf4b99"
+    },
+    {
+      "name": "check-ownership",
+      "command": [
+        "/home/claude/code/opensquadron-wt/DEC-FU/scripts/guards/check-ownership",
+        "--whole-tree"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 4896,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/check-ownership.log",
+      "sha256": "dc2725f3617f7d42fe23124c0b37881cb55fa473b163cfc1f6e743d122e7acc6"
+    },
+    {
+      "name": "secret-scan",
+      "command": [
+        "/home/claude/code/opensquadron-wt/DEC-FU/scripts/guards/secret-scan"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 697,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/secret-scan.log",
+      "sha256": "4ba7bda8d7ee8c86b92c0ed5e4a71537216a04e6eb9d4587e9bd2b0184def593"
+    },
+    {
+      "name": "text-gate",
+      "command": [
+        "/home/claude/code/opensquadron-wt/DEC-FU/scripts/guards/text-gate"
+      ],
+      "status": "PASS",
+      "code": 0,
+      "signal": null,
+      "durationMs": 1515,
+      "log": "/tmp/dec-fu/offline-detail.json.logs/text-gate.log",
+      "sha256": "c14d2804309386829d8149581bd0fd7d9580918fff4a005dbced7d850f8efadd"
+    },
+    {
+      "name": "vectors",
+      "status": "PASS",
+      "durationMs": 37,
+      "detail": {
+        "manifests": 4,
+        "cases": 250,
+        "files": [
+          {
+            "file": "decode-core/ata.json",
+            "sha256": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6"
+          },
+          {
+            "file": "decode-core/compute-budget.json",
+            "sha256": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9"
+          },
+          {
+            "file": "decode-core/manifest.json",
+            "sha256": "b3fe97e40360b368245a8f0373afa7d10570b82642cb463469a82d4810252bb5"
+          },
+          {
+            "file": "decode-core/memo.json",
+            "sha256": "610eb52cc064aa090e7e1ce4d0eeaf9ac38a0a110e761086d166989524eb1d1b"
+          },
+          {
+            "file": "decode-core/system.json",
+            "sha256": "953733948efb68202778e493ab10eae3ed92011250be6e71a660d38b6f401abc"
+          },
+          {
+            "file": "decode-core/token-2022.json",
+            "sha256": "f38385cfae855b010840d64190cf07f93a4a5145eb8a3eb0439352314c7092aa"
+          },
+          {
+            "file": "decode-core/token.json",
+            "sha256": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25"
+          },
+          {
+            "file": "decode-jupiter/ix.json",
+            "sha256": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8"
+          },
+          {
+            "file": "decode-jupiter/manifest.json",
+            "sha256": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e"
+          },
+          {
+            "file": "decode-percolator/ix.json",
+            "sha256": "d00a913e4a3584ec2db075c4e8308d29c7a02e3205b519789e78b4c33249b7c6"
+          },
+          {
+            "file": "decode-percolator/manifest.json",
+            "sha256": "84c613832725a090f395c7e66b9ac747d29b28c8a680729d045842aea4a2256e"
+          },
+          {
+            "file": "squads/accounts.json",
+            "sha256": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c"
+          },
+          {
+            "file": "squads/ix.json",
+            "sha256": "7483905a7d87b5f8cda659b0c983781efea6900d89369834af3e076d7b223e0d"
+          },
+          {
+            "file": "squads/manifest.json",
+            "sha256": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492"
+          },
+          {
+            "file": "squads/message.json",
+            "sha256": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7"
+          },
+          {
+            "file": "squads/pda.json",
+            "sha256": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5"
+          },
+          {
+            "file": "squads/tx.json",
+            "sha256": "d9abcd3fdd32c0ccac7e7a25b20fa08dd2fc8c09edddcee4dcdfb894f07ee5a0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "proof-and-gate-files",
+      "status": "PASS",
+      "durationMs": 27,
+      "detail": {
+        "files": [
+          {
+            "file": "gates/j0.json",
+            "sha256": "cc99f6e0d746ed7b62b68e0ba9ef0f494d5dd03fc000ee313626c1cff979a7c0"
+          },
+          {
+            "file": "gates/p0.json",
+            "sha256": "7877fca0b34b81a11bb74a9b70a9b806eaec5dc3b8b3771afc29245db82f5c2e"
+          },
+          {
+            "file": "gates/s0.json",
+            "sha256": "c35661c576ce4976c59c6eea3aadc766e363ba05ce96861760b72b25cf6a7928"
+          },
+          {
+            "file": "rig-keys.json",
+            "sha256": "4c75ee00d00a4d1188382e07cefb6a1c3b69bc6f19ec2ae381c151000ccd12f3"
+          }
+        ],
+        "gates": 3,
+        "entries": []
+      }
+    }
+  ],
+  "skipped": [],
+  "signatures": [],
+  "mode": "offline",
+  "head": "7b140185e0b3f81c617a1bb19f484bacb732fdc2",
+  "proofDirectory": "/home/claude/code/opensquadron-wt/DEC-FU/proof",
+  "durationMs": 214442,
+  "status": "PASS"
+}

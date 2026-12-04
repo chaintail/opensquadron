@@ -1,0 +1,16 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/decode/src/core/vectors.test.ts"
+  ],
+  "exitCode": 0,
+  "sha256": "e5966f21e4db638dd2d65793f5c48f851871c7cea7837a9ef78a870b59770bfe",
+  "log": "/tmp/dec-fu/focused.log",
+  "counts": [
+    "\u2139 tests 127",
+    "\u2139 pass 127",
+    "\u2139 fail 0"
+  ],
+  "duration": 1.05
+}

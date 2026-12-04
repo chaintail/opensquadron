@@ -1,0 +1,5 @@
+{"family":"core","total":95,"matched":92,"failures":["current_empty","current_treasury","current_unicode"]}
+{"family":"percolator","total":28,"matched":22,"failures":["close_to_other_recipient","matcher_open_short","matcher_open_long","matcher_close_short","matcher_close_long","matcher_eth_precision"]}
+{"family":"jupiter","total":12,"matched":12,"failures":[]}
+(node:976934) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

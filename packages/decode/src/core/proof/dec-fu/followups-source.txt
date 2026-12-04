@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const root=process.cwd();
+const {decodeInstruction}=await import(root+'/node_modules/@opensquadron/decode/src/index.ts');
+const jupiter=(await import(root+'/node_modules/@opensquadron/venue-jupiter/src/index.ts')).decode;
+const legacyPercolator=(await import(root+'/node_modules/@opensquadron/venue-percolator/src/index.ts')).decode;
+const results=[];
+for(const [family, instrument, decode, expected] of [
+ ['core','@opensquadron/decode.decodeInstruction',decodeInstruction,95],
+ ['percolator','@opensquadron/decode.decodeInstruction',decodeInstruction,28],
+ ['jupiter','@opensquadron/venue-jupiter.decode',jupiter,12],
+ ['percolator','@opensquadron/venue-percolator.decode (outside task scope)',legacyPercolator,22],
+]){
+ const files=family==='core'?['system','token','token-2022','ata','memo','compute-budget']:['ix'];
+ let total=0,matched=0;const failures=[],inputs={};
+ for(const file of files){
+  const path=`packages/vectors/out/decode-${family}/${file}.json`,bytes=readFileSync(path);
+  inputs[path]=createHash('sha256').update(bytes).digest('hex');
+  for(const c of JSON.parse(bytes).cases){
+   total++;const context=c.input.context;
+   const actual=decode(c.input.instruction??c.input,context?{assets:new Map(Object.entries(context.assets)),tokenAccounts:new Map(Object.entries(context.tokenAccounts))}:undefined);
+   try{assert.deepEqual('actions' in actual?actual.actions[0]:actual,family==='core'?c.expected[0]:c.expected);matched++;}catch{failures.push(c.name);}
+  }
+ }
+ results.push({family,instrument,total,matched,failures,inputs});assert.equal(matched,expected);
+}
+writeFileSync('/tmp/dec-fu/followups-results.json',JSON.stringify({instrument:'offline exact DecodedAction deep equality; no execution or fill claim',results},null,2)+'\n');
+console.log('PASS core=95/95 percolator-registry=28/28 jupiter-venue=12/12 legacy-percolator=22/28 (six gaps require venue-owner change)');

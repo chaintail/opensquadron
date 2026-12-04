@@ -1,0 +1,11 @@
+{
+  "command": [
+    "npm",
+    "ci"
+  ],
+  "exitCode": 0,
+  "sha256": "a0e5c80f511de7c48ce868c6ef0b1b52f79470937e7a4899334449ad48973a6d",
+  "log": "/tmp/dec-fu/install.log",
+  "counts": [],
+  "duration": 30.37
+}
