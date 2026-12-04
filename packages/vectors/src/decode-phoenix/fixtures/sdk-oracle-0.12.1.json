@@ -1,0 +1,2495 @@
+{
+  "format": "phoenix-sdk-oracle-v1",
+  "sdk": {
+    "package": "@ellipsis-labs/rise",
+    "version": "0.12.1",
+    "integrity": "sha512-iZW6ANrcOobKBOm9sxR4+UxNP/tkh/GuIVJQmZaNXM2OsmwQbCa4e6KLZUFzUaRQA5Tp+M2viU7V1UZHg1QkDw==",
+    "kitVersion": "8.6.0",
+    "kitIntegrity": "sha512-UaigU+LiTzkU237FxfiJhxufvEfb1J02djJOnGpSz1GAjZtbZ8oc4EkQ1bS4sHewSRyR9RUk6yhBb5bLHG0w4w=="
+  },
+  "mainnetProofCrossCheck": {
+    "x1aRegisterSha256": "90430703eba378544a3a072cb8bf91b2d79c2e9e9b7a3e08ddac536010aa08fd",
+    "x1bDepositExecuteSig": "5nM4PSeTX8ecjteiNuzi7Qv5pG7mjgzCCSUPgteKdaSjfjx4M7WGBZbbePcFScPesG7QhG3L5HGY2ygCf9pYLE57",
+    "x1bOpenExecuteSig": "2MfqfbMcDRAjiNcmYkcSWZohK6XUzjo3LTuDdebzVtTGQchFaS5ZJoUNZ3NLCHqndct1HDAivaU8favtaXJ619kt",
+    "x1bCloseExecuteSig": "ADSaXfo6EKnA3cUt29dUFrsDjzGBM11tW3myuzfxY1UsxqyoPUedUFLc4vhJcnQJcdF4NQh6Yz2ytNkHLm5WhBV",
+    "x1bWithdrawExecuteSig": "3a8dURE5sUuiHX1v7PJ7mJkaskSpq3A33KRp5LfQwu8ybE9zKodQ7JjqDBzVS5Wpd1FrAAA5wTFbd81uwecgeFjs"
+  },
+  "pdas": {
+    "logAuthority": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+    "globalConfig": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+    "globalVault": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+    "emberState": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+    "emberVault": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+    "traderPda": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+    "vaultUsdcAta": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+    "vaultPhxAta": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+    "splines": {
+      "SOL": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+      "BTC": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+      "ETH": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg"
+    },
+    "extraArenas": {
+      "gti1": "6J6enXnQFhbcn68ik9drxBuCHDgKqcor4YkfxoUFZetW",
+      "atb1": "FxhF55EvuHADEyUFCgpKBnTasy12fXEvAqXGeN5fV9aB"
+    }
+  },
+  "entries": [
+    {
+      "name": "create_phoenix_ata",
+      "builder": "buildCreateAssociatedTokenAccountIdempotentSync",
+      "params": {
+        "payer": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "mint": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+        "ata": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM"
+      },
+      "kitInstruction": {
+        "programAddress": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 3
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 0
+          },
+          {
+            "address": "11111111111111111111111111111111",
+            "role": 0
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "01",
+        "dataB64": "AQ=="
+      }
+    },
+    {
+      "name": "ember_deposit_five_usdc",
+      "builder": "buildEmberDepositIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "5000000"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "f223c68952e1f2b6404b4c0000000000",
+        "dataB64": "8iPGiVLh8rZAS0wAAAAAAA=="
+      }
+    },
+    {
+      "name": "ember_deposit_one_micro",
+      "builder": "buildEmberDepositIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "1"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "f223c68952e1f2b60100000000000000",
+        "dataB64": "8iPGiVLh8rYBAAAAAAAAAA=="
+      }
+    },
+    {
+      "name": "ember_deposit_above_2p53",
+      "builder": "buildEmberDepositIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "9007199254740993"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "f223c68952e1f2b60100000000002000",
+        "dataB64": "8iPGiVLh8rYBAAAAAAAgAA=="
+      }
+    },
+    {
+      "name": "ember_deposit_u64_max",
+      "builder": "buildEmberDepositIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "18446744073709551615"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "f223c68952e1f2b6ffffffffffffffff",
+        "dataB64": "8iPGiVLh8rb//////////w=="
+      }
+    },
+    {
+      "name": "deposit_funds_five_usdc",
+      "builder": "buildDepositFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "5000000",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          }
+        ],
+        "dataHex": "ca2734d33514fa58404b4c0000000000",
+        "dataB64": "yic00zUU+lhAS0wAAAAAAA=="
+      }
+    },
+    {
+      "name": "deposit_funds_one_micro",
+      "builder": "buildDepositFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "1",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          }
+        ],
+        "dataHex": "ca2734d33514fa580100000000000000",
+        "dataB64": "yic00zUU+lgBAAAAAAAAAA=="
+      }
+    },
+    {
+      "name": "deposit_funds_above_2p53",
+      "builder": "buildDepositFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "9007199254740993",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          }
+        ],
+        "dataHex": "ca2734d33514fa580100000000002000",
+        "dataB64": "yic00zUU+lgBAAAAAAAgAA=="
+      }
+    },
+    {
+      "name": "deposit_funds_u64_max",
+      "builder": "buildDepositFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "18446744073709551615",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          }
+        ],
+        "dataHex": "ca2734d33514fa58ffffffffffffffff",
+        "dataB64": "yic00zUU+lj//////////w=="
+      }
+    },
+    {
+      "name": "deposit_funds_multi_arena",
+      "builder": "buildDepositFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "5000000",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+          "6J6enXnQFhbcn68ik9drxBuCHDgKqcor4YkfxoUFZetW"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+          "FxhF55EvuHADEyUFCgpKBnTasy12fXEvAqXGeN5fV9aB"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "6J6enXnQFhbcn68ik9drxBuCHDgKqcor4YkfxoUFZetW",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "FxhF55EvuHADEyUFCgpKBnTasy12fXEvAqXGeN5fV9aB",
+            "role": 1
+          }
+        ],
+        "dataHex": "ca2734d33514fa58404b4c0000000000",
+        "dataB64": "yic00zUU+lhAS0wAAAAAAA=="
+      }
+    },
+    {
+      "name": "sol_short_open_x1b",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "SOL",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+        "side": "Ask",
+        "priceInTicks": "5972",
+        "numBaseLots": "1",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "1",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "1",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "role": 1
+          },
+          {
+            "address": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020101541700000000000001000000000000000001000000000000000100000000000000000001000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAQFUFwAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    },
+    {
+      "name": "sol_short_close_x1b",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "SOL",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+        "side": "Bid",
+        "priceInTicks": "6401",
+        "numBaseLots": "1",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "1",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "2",
+        "lastValidSlot": null,
+        "orderFlags": "ReduceOnly",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "role": 1
+          },
+          {
+            "address": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020001011900000000000001000000000000000001000000000000000100000000000000000002000000000000000000000000000000008000",
+        "dataB64": "WnbA/MBjJ5ECAAEBGQAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAgAA="
+      }
+    },
+    {
+      "name": "sol_long_open",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "SOL",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+        "side": "Bid",
+        "priceInTicks": "6637",
+        "numBaseLots": "25",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "25",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "10",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "role": 1
+          },
+          {
+            "address": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020001ed190000000000001900000000000000001900000000000000010000000000000000000a000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAAHtGQAAAAAAABkAAAAAAAAAABkAAAAAAAAAAQAAAAAAAAAAAAoAAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    },
+    {
+      "name": "sol_long_close",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "SOL",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+        "side": "Ask",
+        "priceInTicks": "6250",
+        "numBaseLots": "25",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "25",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "11",
+        "lastValidSlot": null,
+        "orderFlags": "ReduceOnly",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "role": 1
+          },
+          {
+            "address": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc06327910201016a180000000000001900000000000000001900000000000000010000000000000000000b000000000000000000000000000000008000",
+        "dataB64": "WnbA/MBjJ5ECAQFqGAAAAAAAABkAAAAAAAAAABkAAAAAAAAAAQAAAAAAAAAAAAsAAAAAAAAAAAAAAAAAAAAAgAA="
+      }
+    },
+    {
+      "name": "btc_short_open",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "BTC",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+        "splineCollection": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+        "side": "Ask",
+        "priceInTicks": "49000",
+        "numBaseLots": "10",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "10",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "12",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+            "role": 1
+          },
+          {
+            "address": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc063279102010168bf0000000000000a00000000000000000a00000000000000010000000000000000000c000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAQFovwAAAAAAAAoAAAAAAAAAAAoAAAAAAAAAAQAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    },
+    {
+      "name": "btc_short_close",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "BTC",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+        "splineCollection": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+        "side": "Bid",
+        "priceInTicks": "52000",
+        "numBaseLots": "10",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "10",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "13",
+        "lastValidSlot": null,
+        "orderFlags": "ReduceOnly",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+            "role": 1
+          },
+          {
+            "address": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc063279102000120cb0000000000000a00000000000000000a00000000000000010000000000000000000d000000000000000000000000000000008000",
+        "dataB64": "WnbA/MBjJ5ECAAEgywAAAAAAAAoAAAAAAAAAAAoAAAAAAAAAAQAAAAAAAAAAAA0AAAAAAAAAAAAAAAAAAAAAgAA="
+      }
+    },
+    {
+      "name": "btc_long_open",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "BTC",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+        "splineCollection": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+        "side": "Bid",
+        "priceInTicks": "52000",
+        "numBaseLots": "5",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "5",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "14",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+            "role": 1
+          },
+          {
+            "address": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc063279102000120cb0000000000000500000000000000000500000000000000010000000000000000000e000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAAEgywAAAAAAAAUAAAAAAAAAAAUAAAAAAAAAAQAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    },
+    {
+      "name": "btc_long_close",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "BTC",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+        "splineCollection": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+        "side": "Ask",
+        "priceInTicks": "49000",
+        "numBaseLots": "5",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "5",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "15",
+        "lastValidSlot": null,
+        "orderFlags": "ReduceOnly",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+            "role": 1
+          },
+          {
+            "address": "Dh9NrYjzzdvcYgFSbrkATQ1rPkPjDovXWnFVhfWmD2ZF",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc063279102010168bf0000000000000500000000000000000500000000000000010000000000000000000f000000000000000000000000000000008000",
+        "dataB64": "WnbA/MBjJ5ECAQFovwAAAAAAAAUAAAAAAAAAAAUAAAAAAAAAAQAAAAAAAAAAAA8AAAAAAAAAAAAAAAAAAAAAgAA="
+      }
+    },
+    {
+      "name": "eth_short_open",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "ETH",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+        "splineCollection": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+        "side": "Ask",
+        "priceInTicks": "15000",
+        "numBaseLots": "50",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "50",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "16",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+            "role": 1
+          },
+          {
+            "address": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020101983a00000000000032000000000000000032000000000000000100000000000000000010000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAQGYOgAAAAAAADIAAAAAAAAAADIAAAAAAAAAAQAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    },
+    {
+      "name": "eth_short_close",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "ETH",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+        "splineCollection": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+        "side": "Bid",
+        "priceInTicks": "16000",
+        "numBaseLots": "50",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "50",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "17",
+        "lastValidSlot": null,
+        "orderFlags": "ReduceOnly",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+            "role": 1
+          },
+          {
+            "address": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020001803e00000000000032000000000000000032000000000000000100000000000000000011000000000000000000000000000000008000",
+        "dataB64": "WnbA/MBjJ5ECAAGAPgAAAAAAADIAAAAAAAAAADIAAAAAAAAAAQAAAAAAAAAAABEAAAAAAAAAAAAAAAAAAAAAgAA="
+      }
+    },
+    {
+      "name": "eth_long_open",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "ETH",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+        "splineCollection": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+        "side": "Bid",
+        "priceInTicks": "16000",
+        "numBaseLots": "15",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "15",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "18",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+            "role": 1
+          },
+          {
+            "address": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020001803e0000000000000f00000000000000000f000000000000000100000000000000000012000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAAGAPgAAAAAAAA8AAAAAAAAAAA8AAAAAAAAAAQAAAAAAAAAAABIAAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    },
+    {
+      "name": "eth_long_close",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "ETH",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+        "splineCollection": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+        "side": "Ask",
+        "priceInTicks": "15000",
+        "numBaseLots": "15",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "15",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "19",
+        "lastValidSlot": null,
+        "orderFlags": "ReduceOnly",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88",
+            "role": 1
+          },
+          {
+            "address": "DN7uE4FBSs9Uy6V3GNvAbTdUMufY1hBkdy3JV1UfYdg",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020101983a0000000000000f00000000000000000f000000000000000100000000000000000013000000000000000000000000000000008000",
+        "dataB64": "WnbA/MBjJ5ECAQGYOgAAAAAAAA8AAAAAAAAAAA8AAAAAAAAAAQAAAAAAAAAAABMAAAAAAAAAAAAAAAAAAAAAgAA="
+      }
+    },
+    {
+      "name": "sol_market_order_above_2p53",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "SOL",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+        "side": "Ask",
+        "priceInTicks": "1000000000000",
+        "numBaseLots": "9007199254740993",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "1",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "CancelProvide",
+        "matchLimit": "100",
+        "clientOrderId": "36893488147419103239",
+        "lastValidSlot": "477505000",
+        "orderFlags": "None",
+        "cancelExisting": true,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "role": 1
+          },
+          {
+            "address": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc06327910201010010a5d4e800000001000000000020000001000000000000000100000000000000010164000000000000000700000000000000020000000000000001e825761c000000000001",
+        "dataB64": "WnbA/MBjJ5ECAQEAEKXU6AAAAAEAAAAAACAAAAEAAAAAAAAAAQAAAAAAAAABAWQAAAAAAAAABwAAAAAAAAACAAAAAAAAAAHoJXYcAAAAAAAB"
+      }
+    },
+    {
+      "name": "sol_market_order_unbounded_price",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "SOL",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+        "side": "Ask",
+        "priceInTicks": null,
+        "numBaseLots": "1",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "1",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "20",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "role": 1
+          },
+          {
+            "address": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc063279102010001000000000000000001000000000000000100000000000000000014000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAQABAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAUAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    },
+    {
+      "name": "sol_market_order_multi_arena",
+      "builder": "buildPlaceMarketOrderIx",
+      "params": {
+        "symbol": "SOL",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "orderbook": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "splineCollection": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+        "side": "Ask",
+        "priceInTicks": "5972",
+        "numBaseLots": "1",
+        "numQuoteLots": null,
+        "minBaseLotsToFill": "1",
+        "minQuoteLotsToFill": "1",
+        "selfTradeBehavior": "Abort",
+        "matchLimit": null,
+        "clientOrderId": "21",
+        "lastValidSlot": null,
+        "orderFlags": "None",
+        "cancelExisting": false,
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+          "6J6enXnQFhbcn68ik9drxBuCHDgKqcor4YkfxoUFZetW"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+          "FxhF55EvuHADEyUFCgpKBnTasy12fXEvAqXGeN5fV9aB"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "6J6enXnQFhbcn68ik9drxBuCHDgKqcor4YkfxoUFZetW",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "FxhF55EvuHADEyUFCgpKBnTasy12fXEvAqXGeN5fV9aB",
+            "role": 1
+          },
+          {
+            "address": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "role": 1
+          },
+          {
+            "address": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "role": 1
+          }
+        ],
+        "dataHex": "5a76c0fcc0632791020101541700000000000001000000000000000001000000000000000100000000000000000015000000000000000000000000000000000000",
+        "dataB64": "WnbA/MBjJ5ECAQFUFwAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAABUAAAAAAAAAAAAAAAAAAAAAAAA="
+      }
+    },
+    {
+      "name": "approve_ember_state_x1b",
+      "builder": "buildSplTokenApprove",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "tokenAccount": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+        "delegate": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+        "amount": "5001468"
+      },
+      "kitInstruction": {
+        "programAddress": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "accounts": [
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          }
+        ],
+        "dataHex": "04fc504c0000000000",
+        "dataB64": "BPxQTAAAAAAA"
+      }
+    },
+    {
+      "name": "approve_ember_state_u64_max",
+      "builder": "buildSplTokenApprove",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "tokenAccount": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+        "delegate": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+        "amount": "18446744073709551615"
+      },
+      "kitInstruction": {
+        "programAddress": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "accounts": [
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          }
+        ],
+        "dataHex": "04ffffffffffffffff",
+        "dataB64": "BP//////////"
+      }
+    },
+    {
+      "name": "approve_other_delegate",
+      "builder": "buildSplTokenApprove",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "tokenAccount": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+        "delegate": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+        "amount": "5001468"
+      },
+      "kitInstruction": {
+        "programAddress": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "accounts": [
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            "role": 0
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          }
+        ],
+        "dataHex": "04fc504c0000000000",
+        "dataB64": "BPxQTAAAAAAA"
+      }
+    },
+    {
+      "name": "approve_wrong_token_account",
+      "builder": "buildSplTokenApprove",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "tokenAccount": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+        "delegate": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+        "amount": "5001468"
+      },
+      "kitInstruction": {
+        "programAddress": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "accounts": [
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          }
+        ],
+        "dataHex": "04fc504c0000000000",
+        "dataB64": "BPxQTAAAAAAA"
+      }
+    },
+    {
+      "name": "withdraw_funds_x1b",
+      "builder": "buildWithdrawFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "5001468",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+            "role": 1
+          }
+        ],
+        "dataHex": "f1241d6fd01f68d9fc504c0000000000",
+        "dataB64": "8SQdb9AfaNn8UEwAAAAAAA=="
+      }
+    },
+    {
+      "name": "withdraw_funds_one_micro",
+      "builder": "buildWithdrawFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "1",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+            "role": 1
+          }
+        ],
+        "dataHex": "f1241d6fd01f68d90100000000000000",
+        "dataB64": "8SQdb9AfaNkBAAAAAAAAAA=="
+      }
+    },
+    {
+      "name": "withdraw_funds_above_2p53",
+      "builder": "buildWithdrawFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "9007199254740993",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+            "role": 1
+          }
+        ],
+        "dataHex": "f1241d6fd01f68d90100000000002000",
+        "dataB64": "8SQdb9AfaNkBAAAAAAAgAA=="
+      }
+    },
+    {
+      "name": "withdraw_funds_u64_max",
+      "builder": "buildWithdrawFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "18446744073709551615",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+            "role": 1
+          }
+        ],
+        "dataHex": "f1241d6fd01f68d9ffffffffffffffff",
+        "dataB64": "8SQdb9AfaNn//////////w=="
+      }
+    },
+    {
+      "name": "withdraw_funds_multi_arena",
+      "builder": "buildWithdrawFundsIx",
+      "params": {
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "amount": "5001468",
+        "globalTraderIndex": [
+          "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+          "6J6enXnQFhbcn68ik9drxBuCHDgKqcor4YkfxoUFZetW"
+        ],
+        "activeTraderBuffer": [
+          "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+          "FxhF55EvuHADEyUFCgpKBnTasy12fXEvAqXGeN5fV9aB"
+        ]
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 1
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "role": 1
+          },
+          {
+            "address": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          },
+          {
+            "address": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "role": 1
+          },
+          {
+            "address": "6J6enXnQFhbcn68ik9drxBuCHDgKqcor4YkfxoUFZetW",
+            "role": 1
+          },
+          {
+            "address": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "role": 1
+          },
+          {
+            "address": "FxhF55EvuHADEyUFCgpKBnTasy12fXEvAqXGeN5fV9aB",
+            "role": 1
+          },
+          {
+            "address": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+            "role": 1
+          }
+        ],
+        "dataHex": "f1241d6fd01f68d9fc504c0000000000",
+        "dataB64": "8SQdb9AfaNn8UEwAAAAAAA=="
+      }
+    },
+    {
+      "name": "ember_withdraw_x1b",
+      "builder": "buildEmberWithdrawIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "5001468"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "b712469c946da12201fc504c0000000000",
+        "dataB64": "txJGnJRtoSIB/FBMAAAAAAA="
+      }
+    },
+    {
+      "name": "ember_withdraw_one_micro",
+      "builder": "buildEmberWithdrawIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "1"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "b712469c946da122010100000000000000",
+        "dataB64": "txJGnJRtoSIBAQAAAAAAAAA="
+      }
+    },
+    {
+      "name": "ember_withdraw_above_2p53",
+      "builder": "buildEmberWithdrawIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "9007199254740993"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "b712469c946da122010100000000002000",
+        "dataB64": "txJGnJRtoSIBAQAAAAAAIAA="
+      }
+    },
+    {
+      "name": "ember_withdraw_u64_max",
+      "builder": "buildEmberWithdrawIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": "18446744073709551615"
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "b712469c946da12201ffffffffffffffff",
+        "dataB64": "txJGnJRtoSIB//////////8="
+      }
+    },
+    {
+      "name": "ember_withdraw_none",
+      "builder": "buildEmberWithdrawIxResolved",
+      "params": {
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "amount": null
+      },
+      "kitInstruction": {
+        "programAddress": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "accounts": [
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 2
+          },
+          {
+            "address": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "role": 0
+          },
+          {
+            "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "role": 0
+          },
+          {
+            "address": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "role": 1
+          },
+          {
+            "address": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "role": 1
+          },
+          {
+            "address": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "role": 1
+          },
+          {
+            "address": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "role": 1
+          },
+          {
+            "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "role": 0
+          }
+        ],
+        "dataHex": "b712469c946da12200",
+        "dataB64": "txJGnJRtoSIA"
+      }
+    },
+    {
+      "name": "register_trader_x1a",
+      "builder": "buildRegisterTraderIx",
+      "params": {
+        "payer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "trader": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "maxPositions": "32",
+        "traderPdaIndex": 0,
+        "traderSubaccountIndex": 0
+      },
+      "kitInstruction": {
+        "programAddress": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "accounts": [
+          {
+            "address": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "role": 0
+          },
+          {
+            "address": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "role": 0
+          },
+          {
+            "address": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "role": 0
+          },
+          {
+            "address": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+            "role": 3
+          },
+          {
+            "address": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "role": 0
+          },
+          {
+            "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "role": 1
+          },
+          {
+            "address": "11111111111111111111111111111111",
+            "role": 0
+          }
+        ],
+        "dataHex": "4bf3e0a70105332020000000000000000000",
+        "dataB64": "S/PgpwEFMyAgAAAAAAAAAAAA"
+      }
+    }
+  ]
+}
