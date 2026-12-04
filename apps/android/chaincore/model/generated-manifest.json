@@ -1,6 +1,6 @@
 {
   "generator": "packages/contracts/codegen/generate.mjs",
-  "schemas": 98,
+  "schemas": 112,
   "inputs": {
     "packages/contracts/codegen/generate.mjs": "20c7dae248b1fdb0d7b0f2ceab134b6dc7c31eb2f9c4607307fdf6d406d52767",
     "packages/contracts/codegen/kotlin.mjs": "52c4c4794564d0c1f759b4df53b91ccbe1bde01c08e469b7a1b2a7292bd39c30",
@@ -12,6 +12,14 @@
     "packages/contracts/schema/core/AssetMint.json": "3c4ebb46ae8be90fcf16672489b5fedbba4048b529789f7a37466f227ef1ec84",
     "packages/contracts/schema/core/AssetRef.json": "ef0ba82989f544ea2aae93358af649e77a708726517e0d7380ccf6fd23cd2c52",
     "packages/contracts/schema/core/BalanceDiff.json": "597a0cdfb5f8e9963f2b913fc7413fb4b9f998f91948d5facbbf5abdd778344e",
+    "packages/contracts/schema/core/Briefing.json": "7bf9c6f061da0dc469b0d93de5e7b87922d650412fa99a4ddeb6a710974f4235",
+    "packages/contracts/schema/core/BriefingAgentRow.json": "356876ee08aceae1c1b540d8a4d08675b0b3a7308c68551a564089addf73b873",
+    "packages/contracts/schema/core/BriefingBreach.json": "9bb1e85bb3a496ae62f581d48087699256b940efb57878920c9c2f25243fb487",
+    "packages/contracts/schema/core/BriefingChange.json": "8efc549ce506319bff4bbc9c4e994347f4c476569ee261745dc4e64d74a2d37a",
+    "packages/contracts/schema/core/BriefingLink.json": "2dfbcf163c9b1f6a1308f3c3a03d1afa4b1c2eae2810f939494f4778abbbc870",
+    "packages/contracts/schema/core/BriefingNav.json": "f753d8e5fdb9154b967ce16326882e8483cd6a4eb7379fa8dd67887852e59a7b",
+    "packages/contracts/schema/core/BriefingPending.json": "32f785a7e08c407b557152617652df50208499e6de5b7e9b80b270bf6e119498",
+    "packages/contracts/schema/core/BriefingSummary.json": "b718c98bf5f543ee47ee2e80b649e266302eeab35bcbaa0c67b5856c42cd3484",
     "packages/contracts/schema/core/BuildEnv.json": "59f02dfb42a380102f0f1ec806b421bcdf3a765779c3ed50625221839e0db91b",
     "packages/contracts/schema/core/CallLogEntry.json": "d69f0aabe6ff03c4043e37ee37e42502e8db924ef7d2f5a66bfc0ec8d54eceee",
     "packages/contracts/schema/core/CloseArgs.json": "53c61d8d7696d17e01a88691b7baa4df4db2322106b39d9ed00c7d24b8f0d8c3",
@@ -23,6 +31,7 @@
     "packages/contracts/schema/core/CreateProposalArgs.json": "13d1f6ffcb11ce9054f7ac21a55747dfb3cd7d903959c962f41a6608d16292b6",
     "packages/contracts/schema/core/CreateSquadronArgs.json": "e9efa1057be8e8edb6cb53a51670e97c1ab764b5382ee718d5c609d027807046",
     "packages/contracts/schema/core/DecodedAction.json": "d11bddc2ac90dbab34dda96d07e16bb351706b5e8cd6155cdbaea9f6d9b7c278",
+    "packages/contracts/schema/core/DecodedActionV13.json": "69f1cd556d741fdeceb7bd912fcef36e91a51cf41f1cb0978c1b9ca13006051d",
     "packages/contracts/schema/core/DetailPanelId.json": "aaefd4fe381d4984f8d480ec26423a914451777d5c4d62f19e4ce7f0f91752c2",
     "packages/contracts/schema/core/DetailPanelInput.json": "d35c600d3b5e4cb92a75869faf86b3f9c8cd00aaafeb14c6decd087d798f1fa8",
     "packages/contracts/schema/core/DeviceRegistered.json": "645c6ce2fb87d4e11643ab58c885cf3d52d8bb6eaf0c3affa7bd40a31e551f35",
@@ -48,12 +57,15 @@
     "packages/contracts/schema/core/NotificationChannel.json": "6b9f5f431aa3dcd293de687e15ac28bbae1a3c2ac98af248f0a789d26a09d598",
     "packages/contracts/schema/core/OnboardingBuild.json": "58191906e9615cecef9939d48ba00d58c2b28928c3d7b49e5b9cc64db9df78fd",
     "packages/contracts/schema/core/OuterPrelude.json": "33f6e60d288653402e49d1219d66cae86474089f4a623d55c4b4a0bc77978b34",
+    "packages/contracts/schema/core/PairedClient.json": "620efdaa0acda645f458624285b8f9928189e5c5a6f7b1beda0cd512e59974fe",
+    "packages/contracts/schema/core/PairedClientScope.json": "4f3b10d3051964e9667c210380be504337ac5554d05f619afbf2cc34789dd25e",
     "packages/contracts/schema/core/PerpMarket.json": "e0b3ce9aa2187d8a2c7f56da89bce9c87ef228d240bc7b47b2c5055c0451d712",
     "packages/contracts/schema/core/PerpMarketSide.json": "730ba5cd1624dffce0340d78c5643a4e032a24c43b5775c3d7e78c5388504ea8",
     "packages/contracts/schema/core/PerpMinimum.json": "7273ef13181bf70943d64440325aba05448bf734a51fe5e86064e45d0d77f3b4",
-    "packages/contracts/schema/core/PerpPosition.json": "9d95e349d8806904027c9625636b35697b7ee14ba1b9138cb67cbb7b117ee27b",
+    "packages/contracts/schema/core/PerpPosition.json": "9d7f223fb54d55e92193f3cef518b9951da1a32e550e6b499a3133459b86eae6",
     "packages/contracts/schema/core/PerpQuote.json": "198721ac3557dc0d8ad1d87652b3e7bfa2c5307cd86792508f82b1af6bdd9f48",
     "packages/contracts/schema/core/PerpSymbol.json": "b894fcf0c7453eb5f4770561fa1575bda1875994f800bc83f44cd05e1de4443c",
+    "packages/contracts/schema/core/PerpTradeAction.json": "5322b9a72fd78aed24f3d43cb695b0cd23584a51e41ab5fd9e50878de08cf1ed",
     "packages/contracts/schema/core/PoolLiquidity.json": "8a718fd9296c3c8b846047c44dafc15bf7d6369ba5d1d54c50c0933da6ede50b",
     "packages/contracts/schema/core/PreparedTx.json": "993729449f085cbee322ce76b10af70effb709cf0917fea8580de0ddbd7a1eb9",
     "packages/contracts/schema/core/PreparedTxPurpose.json": "eb05b0fa8e3ad1a161e09ecf747ae9a251c02f7c3e5e437f39871a501bfcad03",
@@ -77,6 +89,8 @@
     "packages/contracts/schema/core/Severity.json": "bc15bb42398fa0b569dab97115839a6bbce9ca05a2cfa52501a88d1aebbb5025",
     "packages/contracts/schema/core/Side.json": "db4a615282a256b6ad4638e331e65ed83405a5469c3027daa31d1b8a8d1b2d1c",
     "packages/contracts/schema/core/Sig.json": "110decfb766c0f0feef664c1b418783791e465418779de66d5a36c1431464332",
+    "packages/contracts/schema/core/SignAction.json": "5498f80e642c36445c77c3d229d090f05af2d1bcb5b032a22cc4c7327943b4fb",
+    "packages/contracts/schema/core/SignIntent.json": "157c522232b4e8e5aec8bbf7ae7c2e70e4b80c1f5c8092d2f42dcceaac69d499",
     "packages/contracts/schema/core/SignatureStatus.json": "4a23034329068c1bb200c03c6527c1799474af697831e0d6e0656506316e46d8",
     "packages/contracts/schema/core/SimReason.json": "f1e27503327e6489f04881eac0e7e249b2db504817d9f12f01876791e913af2f",
     "packages/contracts/schema/core/SimulationCheck.json": "987f4312eb0952793732b46d7749d0ad170983f5cebb96503688c8eb4a18c43c",
@@ -100,16 +114,16 @@
     "packages/contracts/schema/core/VenueCapabilities.json": "a39ea756646e6ac0ef45d07a2cd91860343d0d7ce6af5d5ebae40020a29c4d05",
     "packages/contracts/schema/core/VenueId.json": "cbf942e3c58ff4a9e1d2ccbf5c67f9e47fcd411b0f2ced44609253a3c4685ab5",
     "packages/contracts/schema/core/VenueStatus.json": "7c390c5f558c7fea04b728f22518eaf4ac025626110fe54eb5de03825904dbff",
-    "packages/contracts/schema/core/VerifiedRead.json": "fe4bb0578d618abafed3a21de16675dba57a48f6c4821328e17370ec79912ca9",
+    "packages/contracts/schema/core/VerifiedRead.json": "cbb754ce1963e75bfadde25eb61ffc2ca48eac64466103e15825b03b2793d53c",
     "packages/contracts/schema/core/VoteArgs.json": "09d9e539367f33fc826b52ac413e79ca133f4e25793591297ad0ba568200d66d",
     "packages/contracts/schema/core/WordingEntry.json": "302fb57e9614a42882bbf3b3fe000e51695e98ad408fcb80768422b3693f5ecd",
-    "packages/contracts/schema/core/WordingTable.json": "459b25b9ceae2dc7f597a96ac1cd2decc34e2158a8d1a7ae3e33e2d6ce650c81",
-    "packages/contracts/schema/core/core.schema.json": "0b29071626db3337d80a27b9dff31fe53135ff0ab3314ecb73897448817060f5"
+    "packages/contracts/schema/core/WordingTable.json": "6698525cb55cc469abfc8d14fb3b6efac83dde1562590d9842f2930bee8dcd33",
+    "packages/contracts/schema/core/core.schema.json": "0f189c48df2842fd16185e3acb4e35ca441deabb187327b714d56ac33a413cd8"
   },
   "outputs": {
-    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/GeneratedModels.kt": "6e6ea4439970ed10b5e2bc74ad76bc24cb4519aae7058f4d3ad96d50bed34ed7",
+    "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/GeneratedModels.kt": "d42de84b6a58385cf7c2c64e499878a3a2bb1925f94f8bd5e16a9245af9a6d0b",
     "apps/android/chaincore/model/src/main/kotlin/opensquadron/chaincore/model/CoreFixtureLoader.kt": "9a68984d1c7aeb37ec6f279e7c4fd93edbbd3e260ee34e36d0fdb11c434c0b7b",
     "apps/android/chaincore/model/src/test/kotlin/opensquadron/chaincore/model/GeneratedFixtureTest.kt": "9db51b526c0a1666004d012c282f253ca8b6ef901d91e1d0e73645f4cdcc58af",
-    "apps/android/chaincore/model/src/main/resources/opensquadron/chaincore/model/core.schema.json": "0b29071626db3337d80a27b9dff31fe53135ff0ab3314ecb73897448817060f5"
+    "apps/android/chaincore/model/src/main/resources/opensquadron/chaincore/model/core.schema.json": "0f189c48df2842fd16185e3acb4e35ca441deabb187327b714d56ac33a413cd8"
   }
 }

@@ -62,6 +62,223 @@ data class BalanceDiff(
 )
 
 @Serializable
+data class Briefing(
+    @SerialName("id") val `id`: String,
+    @SerialName("multisig") val `multisig`: Address,
+    @SerialName("at") val `at`: UnixMs,
+    @SerialName("previousAt") val `previousAt`: UnixMs?,
+    @SerialName("runId") val `runId`: String? = null,
+    @SerialName("nav") val `nav`: BriefingNav,
+    @SerialName("changes") val `changes`: List<BriefingChange>,
+    @SerialName("breaches") val `breaches`: List<BriefingBreach>,
+    @SerialName("pending") val `pending`: List<BriefingPending>,
+    @SerialName("agent") val `agent`: List<BriefingAgentRow>,
+    @SerialName("summary") val `summary`: BriefingSummary?
+)
+
+@Serializable
+enum class BriefingAgentRowStatus {
+    @SerialName("advised") V_advised,
+    @SerialName("proposed") V_proposed,
+    @SerialName("refused-by-guard") V_refused_by_guard,
+    @SerialName("error") V_error,
+    @SerialName("checked") V_checked
+}
+
+@Serializable
+data class BriefingAgentRow(
+    @SerialName("runId") val `runId`: String,
+    @SerialName("at") val `at`: UnixMs,
+    @SerialName("status") val `status`: BriefingAgentRowStatus,
+    @SerialName("transactionIndex") val `transactionIndex`: U64? = null,
+    @SerialName("verdict") val `verdict`: FindingVerdict? = null,
+    @SerialName("link") val `link`: BriefingLink
+)
+
+@Serializable
+data class BriefingBreach(
+    @SerialName("rule") val `rule`: String,
+    @SerialName("current") val `current`: Exact,
+    @SerialName("limit") val `limit`: Exact,
+    @SerialName("onChain") val `onChain`: Boolean,
+    @SerialName("link") val `link`: BriefingLink
+)
+
+@Serializable
+data class BriefingChangePrice(
+    @EncodeDefault
+    @SerialName("kind") override val `kind`: String = "price",
+    @SerialName("asset") val `asset`: AssetRef,
+    @SerialName("changePct") val `changePct`: Exact,
+    @SerialName("link") val `link`: BriefingLink
+) : BriefingChange {
+    init { require(`kind` == "price") }
+}
+
+@Serializable
+data class BriefingChangeBalance(
+    @EncodeDefault
+    @SerialName("kind") override val `kind`: String = "balance",
+    @SerialName("vaultIndex") val `vaultIndex`: Long,
+    @SerialName("asset") val `asset`: AssetRef,
+    @SerialName("amount") val `amount`: Exact,
+    @SerialName("link") val `link`: BriefingLink
+) : BriefingChange {
+    init { require(`kind` == "balance") }
+}
+
+@Serializable
+enum class BriefingChangePositionEvent {
+    @SerialName("opened") V_opened,
+    @SerialName("increased") V_increased,
+    @SerialName("reduced") V_reduced,
+    @SerialName("closed") V_closed,
+    @SerialName("liquidated") V_liquidated
+}
+
+@Serializable
+data class BriefingChangePosition(
+    @EncodeDefault
+    @SerialName("kind") override val `kind`: String = "position",
+    @SerialName("venue") val `venue`: VenueId,
+    @SerialName("symbol") val `symbol`: String,
+    @SerialName("side") val `side`: Side,
+    @SerialName("event") val `event`: BriefingChangePositionEvent,
+    @SerialName("link") val `link`: BriefingLink
+) : BriefingChange {
+    init { require(`kind` == "position") }
+}
+
+@Serializable
+data class BriefingChangeProposal(
+    @EncodeDefault
+    @SerialName("kind") override val `kind`: String = "proposal",
+    @SerialName("transactionIndex") val `transactionIndex`: U64,
+    @SerialName("status") val `status`: ProposalStatus,
+    @SerialName("link") val `link`: BriefingLink
+) : BriefingChange {
+    init { require(`kind` == "proposal") }
+}
+
+@Serializable(with = BriefingChangeSerializer::class)
+sealed interface BriefingChange { val `kind`: String }
+
+object BriefingChangeSerializer : JsonContentPolymorphicSerializer<BriefingChange>(BriefingChange::class) {
+    override fun selectDeserializer(element: JsonElement): DeserializationStrategy<BriefingChange> =
+        when (element.jsonObject["kind"]?.jsonPrimitive?.content) {
+            "price" -> BriefingChangePrice.serializer()
+            "balance" -> BriefingChangeBalance.serializer()
+            "position" -> BriefingChangePosition.serializer()
+            "proposal" -> BriefingChangeProposal.serializer()
+            else -> throw SerializationException("Unknown BriefingChange.kind")
+        }
+}
+
+@Serializable
+data class BriefingLinkAsset(
+    @EncodeDefault
+    @SerialName("to") override val `to`: String = "asset",
+    @SerialName("mint") val `mint`: AssetMint
+) : BriefingLink {
+    init { require(`to` == "asset") }
+}
+
+@Serializable
+data class BriefingLinkVault(
+    @EncodeDefault
+    @SerialName("to") override val `to`: String = "vault",
+    @SerialName("vaultIndex") val `vaultIndex`: Long
+) : BriefingLink {
+    init { require(`to` == "vault") }
+}
+
+@Serializable
+data class BriefingLinkProposal(
+    @EncodeDefault
+    @SerialName("to") override val `to`: String = "proposal",
+    @SerialName("transactionIndex") val `transactionIndex`: U64
+) : BriefingLink {
+    init { require(`to` == "proposal") }
+}
+
+@Serializable
+data class BriefingLinkPosition(
+    @EncodeDefault
+    @SerialName("to") override val `to`: String = "position",
+    @SerialName("venue") val `venue`: VenueId,
+    @SerialName("account") val `account`: Address
+) : BriefingLink {
+    init { require(`to` == "position") }
+}
+
+@Serializable
+data class BriefingLinkPolicy(
+    @EncodeDefault
+    @SerialName("to") override val `to`: String = "policy",
+    @SerialName("rule") val `rule`: String
+) : BriefingLink {
+    init { require(`to` == "policy") }
+}
+
+@Serializable
+data class BriefingLinkRun(
+    @EncodeDefault
+    @SerialName("to") override val `to`: String = "run",
+    @SerialName("runId") val `runId`: String
+) : BriefingLink {
+    init { require(`to` == "run") }
+}
+
+@Serializable(with = BriefingLinkSerializer::class)
+sealed interface BriefingLink { val `to`: String }
+
+object BriefingLinkSerializer : JsonContentPolymorphicSerializer<BriefingLink>(BriefingLink::class) {
+    override fun selectDeserializer(element: JsonElement): DeserializationStrategy<BriefingLink> =
+        when (element.jsonObject["to"]?.jsonPrimitive?.content) {
+            "asset" -> BriefingLinkAsset.serializer()
+            "vault" -> BriefingLinkVault.serializer()
+            "proposal" -> BriefingLinkProposal.serializer()
+            "position" -> BriefingLinkPosition.serializer()
+            "policy" -> BriefingLinkPolicy.serializer()
+            "run" -> BriefingLinkRun.serializer()
+            else -> throw SerializationException("Unknown BriefingLink.to")
+        }
+}
+
+@Serializable
+data class BriefingNav(
+    @SerialName("navUsd") val `navUsd`: Exact,
+    @SerialName("changeUsd") val `changeUsd`: Exact?,
+    @SerialName("runwayMonths") val `runwayMonths`: Exact? = null,
+    @SerialName("priceSources") val `priceSources`: List<Source>
+)
+
+@Serializable
+enum class BriefingPendingStatus {
+    @SerialName("active") V_active,
+    @SerialName("approved") V_approved
+}
+
+@Serializable
+data class BriefingPending(
+    @SerialName("transactionIndex") val `transactionIndex`: U64,
+    @SerialName("status") val `status`: BriefingPendingStatus,
+    @SerialName("link") val `link`: BriefingLink
+)
+
+@Serializable
+enum class BriefingSummaryWriter {
+    @SerialName("template") V_template,
+    @SerialName("model") V_model
+}
+
+@Serializable
+data class BriefingSummary(
+    @SerialName("text") val `text`: String,
+    @SerialName("writer") val `writer`: BriefingSummaryWriter
+)
+
+@Serializable
 data class BuildEnv(
     @SerialName("multisig") val `multisig`: Address,
     @SerialName("vault") val `vault`: Address,
@@ -525,6 +742,8 @@ object DecodedActionSerializer : JsonContentPolymorphicSerializer<DecodedAction>
         }
 }
 
+typealias DecodedActionV13 = JsonElement
+
 @Serializable
 enum class DetailPanelId {
     @SerialName("venue") V_venue,
@@ -750,6 +969,29 @@ data class OuterPrelude(
 )
 
 @Serializable
+enum class PairedClientMode {
+    @SerialName("oauth") V_oauth,
+    @SerialName("local") V_local
+}
+
+@Serializable
+data class PairedClient(
+    @SerialName("clientId") val `clientId`: String,
+    @SerialName("name") val `name`: String,
+    @SerialName("mode") val `mode`: PairedClientMode,
+    @SerialName("key") val `key`: Address,
+    @SerialName("scopes") val `scopes`: List<PairedClientScope>,
+    @SerialName("pairedAt") val `pairedAt`: UnixMs,
+    @SerialName("lastCallAt") val `lastCallAt`: UnixMs?
+)
+
+@Serializable
+enum class PairedClientScope {
+    @SerialName("read") V_read,
+    @SerialName("write") V_write
+}
+
+@Serializable
 data class PerpMarket(
     @SerialName("venue") val `venue`: VenueId,
     @SerialName("symbol") val `symbol`: PerpSymbol,
@@ -827,7 +1069,11 @@ data class PerpPosition(
     @SerialName("liquidationPrice") val `liquidationPrice`: Exact,
     @SerialName("leverage") val `leverage`: Exact,
     @SerialName("health") val `health`: Exact,
-    @SerialName("pending") val `pending`: Settlement? = null
+    @SerialName("pending") val `pending`: Settlement? = null,
+    @SerialName("collateralMint") val `collateralMint`: Address? = null,
+    @SerialName("accruedFeesUsd") val `accruedFeesUsd`: Exact? = null,
+    @SerialName("closeFeeUsd") val `closeFeeUsd`: Exact? = null,
+    @SerialName("equityUsd") val `equityUsd`: Exact? = null
 )
 
 @Serializable
@@ -850,6 +1096,31 @@ enum class PerpSymbol {
     @SerialName("BTC") V_BTC,
     @SerialName("ETH") V_ETH
 }
+
+@Serializable
+enum class PerpTradeActionDirection {
+    @SerialName("buy") V_buy,
+    @SerialName("sell") V_sell
+}
+
+@Serializable
+enum class PerpTradeActionMode {
+    @SerialName("netted") V_netted
+}
+
+@Serializable
+data class PerpTradeAction(
+    @SerialName("kind") val `kind`: String,
+    @SerialName("venue") val `venue`: VenueId,
+    @SerialName("market") val `market`: String,
+    @SerialName("account") val `account`: Address,
+    @SerialName("direction") val `direction`: PerpTradeActionDirection,
+    @SerialName("maxSizeBase") val `maxSizeBase`: Exact,
+    @SerialName("limitPrice") val `limitPrice`: Exact,
+    @SerialName("mode") val `mode`: PerpTradeActionMode,
+    @SerialName("counterparty") val `counterparty`: Address,
+    @SerialName("settle") val `settle`: SettleMode
+)
 
 @Serializable
 data class PoolLiquidity(
@@ -1187,6 +1458,32 @@ enum class Side {
 value class Sig(val value: String) {
     init { require(Regex("^[1-9A-HJ-NP-Za-km-z]{64,88}\$").matches(value)) { "Invalid Sig" } }
 }
+
+@Serializable
+enum class SignAction {
+    @SerialName("squadron.create") V_squadron_create,
+    @SerialName("vault.create") V_vault_create,
+    @SerialName("vault.createAndApprove") V_vault_createAndApprove,
+    @SerialName("config.create") V_config_create,
+    @SerialName("config.createAndApprove") V_config_createAndApprove,
+    @SerialName("buffer.write") V_buffer_write,
+    @SerialName("approve") V_approve,
+    @SerialName("reject") V_reject,
+    @SerialName("cancel") V_cancel,
+    @SerialName("approveAndExecute") V_approveAndExecute,
+    @SerialName("execute") V_execute,
+    @SerialName("close") V_close,
+    @SerialName("buffer.close") V_buffer_close
+}
+
+@Serializable
+data class SignIntent(
+    @SerialName("action") val `action`: SignAction,
+    @SerialName("multisig") val `multisig`: Address,
+    @SerialName("vaultIndex") val `vaultIndex`: Long?,
+    @SerialName("transactionIndex") val `transactionIndex`: U64?,
+    @SerialName("payloadHash") val `payloadHash`: String
+)
 
 @Serializable
 data class SignatureStatus(
@@ -1543,5 +1840,6 @@ data class WordingTable(
     @SerialName("push.position.health") val `push.position.health`: WordingEntry,
     @SerialName("push.agent.proposal") val `push.agent.proposal`: WordingEntry,
     @SerialName("push.policy.breach") val `push.policy.breach`: WordingEntry,
-    @SerialName("push.audit.verdict") val `push.audit.verdict`: WordingEntry
+    @SerialName("push.audit.verdict") val `push.audit.verdict`: WordingEntry,
+    @SerialName("perp.trade") val `perp.trade`: WordingEntry? = null
 )
