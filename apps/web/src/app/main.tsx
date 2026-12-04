@@ -1,22 +1,9 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { Buffer } from "buffer/index.js";
 import "./shell.css";
-import { App } from "./App.tsx";
-import { registerMobileWallet } from "./wallet.tsx";
-import type { DataProvider } from "../data/api/index.ts";
 
-registerMobileWallet();
+// Install the same browser implementation used by the SDKs before evaluating their modules.
+(globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
+const browserGlobals = globalThis as unknown as { process?: { env: Record<string, string> } };
+browserGlobals.process ??= { env: {} };
 
-// Development builds read the local data set; release builds get their provider from the live data layer.
-const dataProvider: DataProvider | undefined = import.meta.env.DEV
-  ? (await import("./devProvider.ts")).createDevProvider()
-  : undefined;
-
-const root = document.getElementById("root");
-if (!root) throw new Error("index.html has no #root element");
-
-createRoot(root).render(
-  <StrictMode>
-    <App dataProvider={dataProvider} />
-  </StrictMode>,
-);
+await import("./mount.tsx");

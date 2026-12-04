@@ -1,16 +1,17 @@
 /**
  * Providers, outermost first: settings (endpoints) > data cache > wallets and identity > router > shell.
  */
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SettingsProvider, useSettings } from "./SettingsProvider.tsx";
-import { IdentityProvider } from "./identity.tsx";
+import { IdentityProvider, useIdentity } from "./identity.tsx";
 import { RouterProvider } from "./router.tsx";
 import { routes } from "./discover.ts";
 import { Shell } from "./Shell.tsx";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
+import { createStartupProvider } from "./liveProvider.ts";
 
 function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -22,31 +23,31 @@ function createQueryClient(): QueryClient {
 
 /** Cached reads belong to the endpoints they came from: a change of endpoints drops them. */
 function DataCache({ children }: { children: ReactNode }) {
-  const { readEndpoint, settings } = useSettings();
   const [client] = useState(createQueryClient);
-  const key = `${settings.network}|${readEndpoint}|${settings.serverUrl}`;
-  const [seen, setSeen] = useState(key);
-  useEffect(() => {
-    if (key !== seen) {
-      client.clear();
-      setSeen(key);
-    }
-  }, [key, seen, client]);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-/** `dataProvider` is chosen once at startup; without one, the data hooks are not mounted. */
+function AppData({ dataProvider, children }: { dataProvider?: DataProvider; children: ReactNode }) {
+  const { settings } = useSettings();
+  const { identity } = useIdentity();
+  const watching = identity.mode === "watch" ? identity.key : null;
+  const key = JSON.stringify([settings.network, settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl, watching]);
+  const provider = useMemo(() => dataProvider ?? createStartupProvider(settings, watching),
+    [dataProvider, settings.network, settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl, watching]);
+  // Remount atomically: neither cached data nor a late response survives a connection change.
+  return <DataCache key={key}><DataProviderRoot provider={provider}>{children}</DataProviderRoot></DataCache>;
+}
+
+/** Release reads follow settings and watch identity; a development provider can be supplied. */
 export function App({ dataProvider }: { dataProvider?: DataProvider }) {
   const shell = (
-    <IdentityProvider>
       <RouterProvider routes={routes}>
         <Shell />
       </RouterProvider>
-    </IdentityProvider>
   );
   return (
     <SettingsProvider>
-      <DataCache>{dataProvider ? <DataProviderRoot provider={dataProvider}>{shell}</DataProviderRoot> : shell}</DataCache>
+      <IdentityProvider><AppData dataProvider={dataProvider}>{shell}</AppData></IdentityProvider>
     </SettingsProvider>
   );
 }

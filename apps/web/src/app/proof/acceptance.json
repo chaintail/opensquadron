@@ -1,0 +1,40 @@
+{
+  "status": "PASS",
+  "task": "WEB-WIRE",
+  "baseCommit": "7b140185e0b3f81c617a1bb19f484bacb732fdc2",
+  "checks": 7,
+  "followups": {
+    "1": "DONE: live release startup; development-only fixture import excluded; settings, watch-only membership and threshold; complete available adapters and conservative intelligence",
+    "2": "DONE: one shared Buffer installed before SDK evaluation; exact u64 codec exercised in Chrome",
+    "3": "PASS through temporary read-only relay and direct PublicNode against two independent public upstreams; direct default-RPC browser access FAIL (HTTP 403 with Origin)"
+  },
+  "changeRequests": [
+    "RPC/deployment: browser-accessible indexed primary or explicitly independent existing read proxy upstream",
+    "Contracts/venue equity: complete account equity, liquidity, margin and stress inputs for treasury risk",
+    "Signing integration: broader SQ-03 create/vote/execute/member-removal allowance-cleanup browser lifecycle is unproven"
+  ],
+  "frozenFilesChanged": false,
+  "transactionsSent": 0,
+  "paidApiCalls": 0,
+  "filesSha256": {
+    "apps/web/src/app/App.tsx": "87199313842c9c2e2985293ba1047414da2131dc31dd1a24690b76985c022305",
+    "apps/web/src/app/ConnectionSettings.tsx": "e2a19fcc0cdb2f229e2bf023e0abf88ba483434927688aa712bcded4eee87d4e",
+    "apps/web/src/app/NEXT-SESSION.md": "b304bd380b7b1d74a0ba38a18c892db693b98ed3b941319b274ca45a5c9fb3ba",
+    "apps/web/src/app/Shell.tsx": "dd1965575d147f3f16ad3a8f85c34a7340f7552c0fd7a820908a168799d37dac",
+    "apps/web/src/app/WatchSquadron.tsx": "c2263e9c14af9f2b92344cc2859d5bce231feb43b4cf6f86deef81eceef21256",
+    "apps/web/src/app/liveProvider.ts": "6ccddeb300ea9c74cda86e189a7bdeec74c967728109cca3c7aab0f340afe977",
+    "apps/web/src/app/main.tsx": "ebc159bc6fbce305250b903025ecd1188cb65cf373c995d6c38a0f340a47e34b",
+    "apps/web/src/app/mount.tsx": "b208e7ff1367938e09eaaf03cb30b06e006c6e816062b4350263151bef02aa8e",
+    "apps/web/src/app/proof/alternative-control.json": "00454386a345b987e82de651b91b971db1375ad89b74482e71b2ade7d8f1679f",
+    "apps/web/src/app/proof/checks.json": "5ead76733228ed75942b2e2258b57a8f5be6189fd5e9f598c7199136e1d613e9",
+    "apps/web/src/app/proof/direct-mainnet.json": "b4ec5683866d558cd6936a6a80ca3c3e5d3e733c5942dacd337cfdbe1f950505",
+    "apps/web/src/app/proof/mainnet-relay-390.png": "ebf2f49c940e828cc08d496162de87f2c58974c3a6b3e088af08376e12d2478c",
+    "apps/web/src/app/proof/mainnet-relay.json": "c50c59088aa0801ca0b5613f7b6a36b1ea934ddebbec8f145eeb79ccb9e46330",
+    "apps/web/src/app/proof/offline-390.png": "ebf2f49c940e828cc08d496162de87f2c58974c3a6b3e088af08376e12d2478c",
+    "apps/web/src/app/proof/offline-verifier.json": "f3089eec2799c09ceaec40b654ec7dcc8539d0b2ef8b93df4f91d9f5a8adf628",
+    "apps/web/src/app/proof/offline.json": "ca65fdd3e10ae3f492bed9c1824bdb4b9552e511189c41778f268f7bfe380bd7",
+    "apps/web/src/app/proof/origin-control.json": "23eeb1e5d1f3da3a2be391f184fc8c71c916910e44032b3cfe71db89c0528e4d",
+    "apps/web/src/app/release.check.ts": "863b6bd8eda38f0681e3842c892f6ffe0d09d0ef68caf15e63092d52bb5f7b35",
+    "apps/web/src/app/venues.ts": "951dc93a8ef3eb67bcbaa564a2d792325375dd285cff61f4b0f839265f89eeeb"
+  }
+}

@@ -1,0 +1,90 @@
+[
+  {
+    "command": [
+      "npm",
+      "ci"
+    ],
+    "status": "PASS",
+    "exit": 0,
+    "log": "/tmp/web-wire-evidence/npm-ci.log",
+    "sha256": "8f6a5446ed75bc4d349335a95626fddaec484e70c3e9f51ce9188a7126592787"
+  },
+  {
+    "status": "PASS",
+    "command": [
+      "npm",
+      "-w",
+      "@opensquadron/web",
+      "run",
+      "build"
+    ],
+    "exit": 0,
+    "sha256": "b7c85299e510553f3f739c27136cccb61c1cc382035adab7cd9bcaf69738eefa",
+    "duration": 8.42,
+    "log": "/tmp/web-wire-evidence/release-build.log"
+  },
+  {
+    "status": "PASS",
+    "command": [
+      "npm",
+      "run",
+      "typecheck"
+    ],
+    "exit": 0,
+    "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+    "duration": 50.81,
+    "log": "/tmp/web-wire-evidence/typecheck-final.log"
+  },
+  {
+    "status": "PASS",
+    "command": [
+      "npm",
+      "-w",
+      "@opensquadron/web",
+      "test"
+    ],
+    "exit": 0,
+    "sha256": "97fd77973800ae0a202ec4e7d20b9c118cf3262decb8e21ac82ffd20c3e8acb3",
+    "duration": 13.41,
+    "log": "/tmp/web-wire-evidence/web-tests-final.log"
+  },
+  {
+    "status": "PASS",
+    "command": [
+      "node",
+      "scripts/verify.mjs",
+      "--offline",
+      "--receipt",
+      "/tmp/web-wire-evidence/verify-final.json"
+    ],
+    "exit": 0,
+    "sha256": "6e8b4aefedf6f38ebfab2a88e355a00fd533062e1eca82e24d1d8b2b110cbfc3",
+    "duration": 136.24,
+    "log": "/tmp/web-wire-evidence/offline-verify-final.log"
+  },
+  {
+    "status": "PASS",
+    "command": [
+      "node",
+      "apps/web/src/app/release.check.ts",
+      "--offline"
+    ],
+    "exit": 0,
+    "sha256": "1b792b7d29f2a31eb754a9d776a7ca12a510a830a6a86d238848894d3caa11ba",
+    "duration": 13.94,
+    "log": "/tmp/web-wire-evidence/release-offline-final.log"
+  },
+  {
+    "status": "PASS",
+    "command": [
+      "node",
+      "apps/web/src/app/release.check.ts",
+      "--mainnet",
+      "--relay"
+    ],
+    "exit": 0,
+    "sha256": "efabbac70733be52efe8aa6af770dd5a82ae27161b8ab5286c2a1d8e644b0f23",
+    "duration": 12.65,
+    "log": "/tmp/web-wire-evidence/release-mainnet-relay-final.log"
+  }
+]

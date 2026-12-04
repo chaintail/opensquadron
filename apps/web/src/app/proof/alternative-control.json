@@ -1,0 +1,26 @@
+[
+  {
+    "endpoint": "https://solana.api.onfinality.io/public",
+    "method": "getMultipleAccounts",
+    "status": 429,
+    "body": "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32029,\"message\":\"Too Many Requests, Please apply an OnFinality API key or contact us to receive a higher rate limit\"},\"id\":1}"
+  },
+  {
+    "endpoint": "https://solana.api.onfinality.io/public",
+    "method": "getProgramAccounts",
+    "status": 429,
+    "body": "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32029,\"message\":\"Too Many Requests, Please apply an OnFinality API key or contact us to receive a higher rate limit\"},\"id\":1}"
+  },
+  {
+    "endpoint": "https://solana-rpc.publicnode.com",
+    "method": "getMultipleAccounts",
+    "status": 200,
+    "body": "{\"jsonrpc\":\"2.0\",\"result\":{\"context\":{\"apiVersion\":\"4.5.0-rc.1\",\"slot\":477441706},\"value\":[{\"data\":[\"4HR5ukShT+yVedfNBJOv6i25qry1AfNzyaw21A+uqCsgIM0FzPXSFwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAABwAAAAAAAAAFAAA"
+  },
+  {
+    "endpoint": "https://solana-rpc.publicnode.com",
+    "method": "getProgramAccounts",
+    "status": 403,
+    "body": "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"Indexed requests require a personal token. Get one at: https://www.allnodes.com/publicnode\"},\"id\":1}\n"
+  }
+]
