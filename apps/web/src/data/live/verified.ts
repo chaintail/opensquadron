@@ -1,0 +1,67 @@
+import type { AccountInfo, Address, ReadOptions, Rpc, VerifiedRead } from "@opensquadron/contracts";
+import { LiveDataError } from "./errors.ts";
+
+export const bytes = (b64: string) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+
+/** Validate the receipt as well as the payload. Never release mismatched account bytes. */
+export async function verified(rpc: Rpc, addresses: Address[], options: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read?: VerifiedRead }> {
+  if (addresses.length === 0) return { accounts: [], read: undefined };
+  // The keyless PublicNode endpoint accepts at most ten accounts per request.
+  if (addresses.length > 10) {
+    const accounts: (AccountInfo | null)[] = [];
+    let read: VerifiedRead | undefined;
+    for (let offset = 0; offset < addresses.length; offset += 10) {
+      const part = await verified(rpc, addresses.slice(offset, offset + 10), options);
+      if (read && read.endpoints.join("\n") !== part.read!.endpoints.join("\n")) {
+        throw new LiveDataError("ENDPOINT_MISMATCH", "Verification endpoints changed during the read");
+      }
+      accounts.push(...part.accounts);
+      read = { match: true, endpoints: part.read!.endpoints, accounts: [...(read?.accounts ?? []), ...part.read!.accounts] };
+    }
+    return { accounts, read };
+  }
+  const result = await rpc.readVerified(addresses, options);
+  const { read, accounts } = result;
+  if (!read.match || new URL(read.endpoints[0]).hostname === new URL(read.endpoints[1]).hostname) {
+    throw new LiveDataError("ENDPOINT_MISMATCH", "Stop: independent RPC endpoints did not match");
+  }
+  if (accounts.length !== addresses.length) throw new LiveDataError("INVALID_DATA", "Verified account count differs");
+  await Promise.all(accounts.map(async (info, index) => {
+    if (info && (info.address !== addresses[index] || info.slot < (options.minContextSlot ?? 0))) {
+      throw new LiveDataError("INVALID_DATA", "Verified account address or context differs");
+    }
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(info?.dataB64 ?? "")))]
+      .map(b => b.toString(16).padStart(2, "0")).join("");
+    if (!read.accounts.some(a => a.address === addresses[index] && a.dataHash === hash && (info ? a.slot === info.slot : true))) {
+      throw new LiveDataError("INVALID_DATA", "Verified account receipt differs");
+    }
+  }));
+  return result;
+}
+
+/** Query results discover addresses only. All account payloads are re-read and compared. */
+export function verifiedRpc(rpc: Rpc, signal: AbortSignal): Rpc {
+  const check = () => signal.throwIfAborted();
+  return {
+    endpoint: rpc.endpoint,
+    async getAccount(address, options) { check(); return (await verified(rpc, [address], options)).accounts[0] ?? null; },
+    async getAccounts(addresses, options) { check(); return (await verified(rpc, addresses, options)).accounts; },
+    async readVerified(addresses, options) {
+      check();
+      if (!addresses.length) throw new LiveDataError("INVALID_DATA", "Verification requires accounts");
+      const result = await verified(rpc, addresses, options);
+      return { accounts: result.accounts, read: result.read! };
+    },
+    async getProgramAccounts(program, filters, options) {
+      check();
+      const discovered = await rpc.getProgramAccounts(program, filters, options);
+      if (!discovered.length) return [];
+      const result = await verified(rpc, discovered.map(a => a.address), options);
+      return result.accounts.filter((a): a is AccountInfo => a !== null);
+    },
+    getLatestBlockhash: options => { check(); return rpc.getLatestBlockhash(options); },
+    simulate: () => { throw new LiveDataError("UNAVAILABLE", "Data reads do not simulate transactions"); },
+    send: () => { throw new LiveDataError("UNAVAILABLE", "Data reads do not send transactions"); },
+    getSignatureStatuses: signatures => { check(); return rpc.getSignatureStatuses(signatures); },
+  };
+}

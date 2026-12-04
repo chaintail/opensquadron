@@ -1,0 +1,144 @@
+{
+  "task": "WEB-02b",
+  "acceptance": "PASS",
+  "baseCommit": "293d35dda1046f7351796985932822ed8e3d7aa6",
+  "instruments": {
+    "hookContracts": {
+      "fixture": {
+        "passed": 18,
+        "total": 18
+      },
+      "live": {
+        "passed": 18,
+        "total": 18
+      }
+    },
+    "chromiumLiveHooks": {
+      "passed": 4,
+      "total": 4
+    },
+    "publicMainnetReads": {
+      "passed": 3,
+      "total": 3,
+      "transactionWrites": 0
+    }
+  },
+  "checks": [
+    {
+      "job": "npm-ci",
+      "command": [
+        "npm",
+        "ci"
+      ],
+      "status": "PASS",
+      "logSha256": "fc189db8fa34fa69c00d8f9765f4a444c14d27efdc835d6be2c5565bc712c5dc",
+      "durationSeconds": 14.21
+    },
+    {
+      "job": "web-test-final",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/web",
+        "test"
+      ],
+      "status": "PASS",
+      "logSha256": "79c11b1d4422fd34d5a8fc9be16a619301bca1531fab327c0d2370eccd26de8f",
+      "durationSeconds": 4.76
+    },
+    {
+      "job": "typecheck-head",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "status": "PASS",
+      "logSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+      "durationSeconds": 17.81
+    },
+    {
+      "job": "mainnet-head",
+      "command": [
+        "node",
+        "apps/web/src/data/live/mainnet.check.ts"
+      ],
+      "status": "PASS",
+      "logSha256": "1f2f666e6d496e35c87670d5d0a8e32ec2d290e569830d0f92641080602efe96",
+      "durationSeconds": 20.0
+    },
+    {
+      "job": "ownership",
+      "command": [
+        "node",
+        "scripts/guards/check-ownership",
+        "--task",
+        "WEB-02b"
+      ],
+      "status": "PASS",
+      "logSha256": "3273e5619d866fd76a5eb87d9ad80bec5afc87c75a7d40911b52e9e6f6e5058d",
+      "durationSeconds": 0.57
+    },
+    {
+      "job": "guards-final",
+      "command": [
+        "node",
+        "scripts/guards/all",
+        "--task",
+        "WEB-02b"
+      ],
+      "status": "FAIL",
+      "logSha256": "72ae3e7e20d3e8289993e02b185a662c92afc37d124288de0891d1357d5aec5e",
+      "durationSeconds": 1.75
+    }
+  ],
+  "sourcesSha256": {
+    "apps/web/src/data/live/balances.ts": "cf4770a6aca67489b378891e0fee690966f710f83c67e168942c975f0d64056c",
+    "apps/web/src/data/live/browser-probe.ts": "bafed4617337e33137624669ced104007a5cafb0f4d1868cda0040632e1e38a2",
+    "apps/web/src/data/live/browser.test.ts": "3458615cb03d8a116e4ada8461369ebd929ee8261a2cfab307751593a0368690",
+    "apps/web/src/data/live/errors.ts": "af7fcd53cfebe0c0813e6411b84059e4e3d81bcc6b3a1b16daba5a1dc007aac1",
+    "apps/web/src/data/live/index.ts": "4b3e457edbfbbb8e066709def4c2462f53b2374d4d89613a0353f7554c66b3bb",
+    "apps/web/src/data/live/mainnet.check.ts": "19380c6c0ee7b368e3718a7426b5fc75ee85e58cbb5c560f2d92030def03688a",
+    "apps/web/src/data/live/market.test.ts": "2cddd9077523843997bf2f475906e3b0d301be31e0bb1e48718d1ccf91fceebc",
+    "apps/web/src/data/live/market.ts": "d14e236cdd7d1ab24e7cd016275fca4fbe5daa49506688c9df21d9dfb6028d50",
+    "apps/web/src/data/live/metadata.test.ts": "6fcbd9bea38c77e7c851f444d94d25fc21a19483fb988b31f0f2641ad6d6740e",
+    "apps/web/src/data/live/metadata.ts": "ac0fba892f03b55001330f86cad2dff92e5c6bb379c801bd495f068ed61662c3",
+    "apps/web/src/data/live/portfolio.ts": "8633c0672de806d52e12366e7b351282a9f6911bf42e21a1cbec63ea236a86ff",
+    "apps/web/src/data/live/provider.test.ts": "7665e5532b3567de704d9d0a682d4aac6a008eb8951831a750c4a69d2e475a86",
+    "apps/web/src/data/live/provider.ts": "82831fb898af0a7399fa9e37b5cff470c480cb43d1dc807072382345613396d8",
+    "apps/web/src/data/live/runtime.ts": "8b428a3a0fc33f628e4a91a99054f7c049906969a7d840be568d9321b6d4c825",
+    "apps/web/src/data/live/testsupport/source.ts": "37b5af07e9aa4d38458c4a5d8a9345e3e290ca8baa76bb6488020f611c96def6",
+    "apps/web/src/data/live/verified.ts": "8c9360982db48cca2e581c308ba9f4647e8afb5d507b64e7d25fe59ca8e6a8a2"
+  },
+  "outputsSha256": {
+    "apps/web/src/data/live/proof/mainnet.json": "7b90f16b6c09fb324041da0b10d675c295921e4165e5c98232d7554fd853480d"
+  },
+  "changeRequests": [
+    {
+      "paths": [
+        "packages/market/src/index.ts",
+        "packages/market/package.json"
+      ],
+      "request": "Expose a browser-safe public market entry without server credential configuration; boundary guard currently fails via the CMC re-export."
+    },
+    {
+      "paths": [
+        "apps/web/src/app/main.tsx"
+      ],
+      "request": "Mount the live provider in production startup with configured independent endpoints, imported addresses and complete venue adapters."
+    },
+    {
+      "paths": [
+        "apps/web/package.json",
+        "package-lock.json"
+      ],
+      "request": "Declare buffer as a direct browser dependency at the frozen-manifest checkpoint."
+    }
+  ],
+  "integrationInputs": [
+    "Member discovery through SQ-05",
+    "Config actions through DEC-02 and batch expansion",
+    "Complete venue equity and treasury projections",
+    "Browser intelligence and execute signature suppliers"
+  ]
+}
