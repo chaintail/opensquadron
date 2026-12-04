@@ -1,0 +1,50 @@
+# Repository guards
+
+Run from the repository root with Node 24. These scripts use Git and Node built-ins; they do not access the network or send transactions. No workspace manifest changes are required.
+
+```sh
+scripts/guards/run-job /tmp/f08-acceptance -- node --test scripts/guards/guards.test.mjs
+scripts/guards/run-job /tmp/f08-pr -- scripts/guards/all --base origin/main --head HEAD --task F-08
+```
+
+Each executable also runs independently:
+
+| Command | Rejection codes |
+| --- | --- |
+| `check-ownership` | `OWNERSHIP_FOREIGN`, `OWNERSHIP_OVERLAP`, missing or unknown task |
+| `check-frozen` | `FROZEN_FILE` |
+| `check-boundaries` | `BOUNDARY_SERVER_IMPORT`, `BOUNDARY_CLIENT_SECRET`, `BOUNDARY_DEEP_IMPORT`, `BOUNDARY_RUNTIME_DEPENDENCY`, unchecked computed or absolute import |
+| `text-gate` | `TEXT_FOREIGN_BRAND`, `TEXT_FORBIDDEN_COPY`, `TEXT_RELEASE_FIXTURE`, packed or empty release output |
+| `secret-scan` | `SECRET_KEY_ARRAY_64`, private key, provider token, literal credential or credential URL |
+
+`all` runs all five. Exit status is 0 for a pass, 1 for policy violations and 2 for invalid inputs. Every diagnostic includes its instrument and path. Secret values are redacted. A Git reference that cannot be resolved fails the run.
+
+## Pull request inputs
+
+`--base REF` resolves the merge base against `--head REF` (HEAD by default). With `--head`, paths and contents come from that commit, regardless of the checkout. Without it, guards include tracked working changes and untracked files. Rename sources and destinations are both checked. Deleted files remain subject to ownership and frozen-file rules.
+
+The base defaults to `GUARD_BASE`, then `main`. The task defaults to `TASK_ID`, then the `task/<id>` branch name. CI should always supply the base, head and task explicitly from trusted pull request metadata, and fetch enough history to resolve the merge base. There is no network fetch inside a guard.
+
+Ownership permissions come from the base commit's `OWNERS.md`; editing the proposed ownership records cannot grant permission to the same pull request. Overlap checks cover both versions, across and within owners, including paths that do not yet exist. The supported glob language is literal characters, `*`, `?` and `**` as a whole path segment. Unsupported syntax fails closed. `owner:<id>` records name no path. These checks do not invent ownership exceptions for integration tasks; the steward must resolve such assignments in the task graph.
+
+Only `check-frozen` honors the exact `contract-cr` label. Pass each trusted label using `--label LABEL`; a branch name, source file or environment variable cannot supply approval. That label does not grant ownership or bypass another guard. Frozen paths include contracts, vector outputs, design tokens, root and workspace manifests, and the root lockfile.
+
+## Client boundaries and release output
+
+Boundary checks inspect imports, re-exports, literal dynamic imports and require calls throughout application and package source. Workspace paths must use their declared public exports. Type-only imports are allowed in packages without runtime dependencies; their manifests are checked too. Node test and build tools can use Node APIs. If client code imports a test tool, the client dependency walk checks that tool as well.
+
+The browser dependency walk starts at web production source and the agent/MCP public entries. It rejects server exports, server application paths, Node built-ins, server libraries and secret names, including indirect re-exports. Unchecked computed loads in client code are rejected; `import.meta.glob` registration remains supported. This is a source policy check, not a claim that a bundle has executed. The import lexer does not resolve arbitrary bundler plugins, custom aliases or code generated outside the inspected source.
+
+Product source rejects the prohibited prior-product names/hosts and unfinished-screen copy. Tests, recorded inputs and legal documentation remain available outside product source. A release check must also supply the actual outputs:
+
+```sh
+scripts/guards/run-job /tmp/f08-release -- scripts/guards/text-gate --base origin/main --head HEAD --release apps/web/dist
+```
+
+Repeat `--release PATH` for each output tree. Relative paths resolve from the inspected repository. Native APK/IPA and ZIP/GZIP outputs must be unpacked first; packed or empty outputs fail. The gate inspects UTF-8 and UTF-16 strings, fixture references and distinctive multisig/memo strings drawn from repository JSON fixtures, including minified copies. Do not claim a release was inspected when no `--release` path was supplied. Runtime-injected data and encrypted or otherwise transformed strings require separate release evidence.
+
+## Secret scanning and evidence
+
+The default secret scan checks the proposed changes and every commit since the base, including credentials deleted by a later commit. `--history` additionally checks every reachable commit, including the base. Detection covers literal 64-byte integer arrays, PEM private key headers, common provider tokens, named credential literals and credential URLs. The reviewed non-secret patterns in `secret-allowlist.json` are pinned by path, whole-file SHA-256 and finding code; changed files lose their exception. It is a deterministic heuristic scan; it does not claim detection of every possible credential encoding. Symlinks fail closed during source/output inspection.
+
+`run-job RECEIPT_PREFIX -- COMMAND ...` retains stdout/stderr in a log, writes command, exit code, counts, duration and SHA-256 into a JSON receipt, verifies the log hash and emits one summary line. When a job fails, inspect only the first error and its nearby lines. The offline acceptance suite creates isolated Git repositories and never uses a chain endpoint.

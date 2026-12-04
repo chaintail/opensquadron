@@ -1,0 +1,18 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a",
+  "duration_seconds": 5.121,
+  "log": "scripts/guards/evidence/typecheck.log",
+  "recorded_at": "2026-12-04T14:10:08.284425+00:00",
+  "original_receipt_sha256": "161bd780afb74b211c30db5b7b792b38af6e9db9f17eecc4f6599e31ab6e7838",
+  "source_log_sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+  "archive_transform": "Remove redundant trailing blank lines; original log hash retained in source_log_sha256."
+}

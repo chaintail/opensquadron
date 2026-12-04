@@ -1,0 +1,15 @@
+{
+  "command": [
+    "scripts/guards/secret-scan",
+    "--history"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "7ebcbf9a29de0570b96a26492814c58fa6625ec91118edf2025c49f823a14ea0",
+  "duration_seconds": 3.088,
+  "log": "scripts/guards/evidence/history.log",
+  "recorded_at": "2026-12-04T14:20:21.860519+00:00",
+  "original_receipt_sha256": "e2cd80ac507ca5f6bd158da8e3557d305a549a42d71fdf9068ab4020cb3db584"
+}

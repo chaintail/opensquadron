@@ -1,0 +1,43 @@
+✔ glob matching and intersection include unborn paths and zero-depth ** (3.776857ms)
+✔ clean owned pull request passes all five guards (417.536505ms)
+✔ acceptance: a foreign-file pull request is rejected distinctly (611.023029ms)
+✔ acceptance: a frozen-file pull request needs exact contract-cr label (887.238193ms)
+✔ all frozen classes include deleted files and workspace manifests (346.197216ms)
+✔ acceptance: server module imported by web is rejected distinctly (520.936412ms)
+✔ acceptance: a 64-byte key array is rejected without echoing its values (563.834391ms)
+✔ acceptance: overlapping OWNERS globs fail even without matching files (357.515897ms)
+✔ duplicate overlapping patterns within one owner are rejected (337.131867ms)
+✔ an edited OWNERS record cannot self-authorize a foreign path (329.782441ms)
+✔ a rename checks both source and destination ownership (365.389109ms)
+✔ --head reads committed contents rather than a clean or dirty checkout (747.640517ms)
+✔ type-only imports into pure packages pass, runtime imports fail (416.466685ms)
+✔ manifest runtime dependencies of pure packages are rejected (335.527817ms)
+✔ deep workspace imports and cross-package relative imports fail (469.395419ms)
+✔ browser dependency walk catches indirect server re-exports and secrets (535.158939ms)
+✔ agent public index cannot re-export its server entry (485.809143ms)
+✔ computed client loads fail; import.meta.glob is supported (509.879508ms)
+✔ static dynamic imports, require, escaped names and node builtins fail in browser (774.181223ms)
+✔ module extraction ignores comments/ordinary strings and recognizes inline type imports (1.966194ms)
+✔ foreign product branding and forbidden UI copy fail; tests and legal docs stay usable (536.263559ms)
+✔ release gate catches fixtures, foreign hosts, forbidden copy and packed archives (744.623204ms)
+✔ empty release output fails closed and missing refs cannot pass (421.398122ms)
+✔ symlinks are rejected instead of following files outside the repository (359.067154ms)
+✔ secret formats: typed, commented, hexadecimal, native arrays and serialized keys (4.396854ms)
+✔ a credential committed then deleted still fails the PR secret scan (767.898082ms)
+✔ full-history mode checks baseline secrets (516.695121ms)
+✔ minified release fixture identities are detected without fixture labels (347.18896ms)
+✔ Node-only test/config tools are allowed unless imported into the client (461.870571ms)
+✔ frozen edits retain their diagnostic even if a proposed manifest is invalid (392.557252ms)
+✔ server imports inside template interpolation cannot hide from the browser walk (394.870938ms)
+✔ existing non-secret exceptions cannot exempt changed files or a credential in another path (485.209407ms)
+✔ release copy checks permit an input placeholder property and reject its forbidden label (481.985812ms)
+✔ a URL before a key array cannot masquerade as a line comment (0.754686ms)
+✔ declared contract fixture export patterns support nested paths (375.949626ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15404.8855

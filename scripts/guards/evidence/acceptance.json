@@ -1,0 +1,18 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "scripts/guards/guards.test.mjs"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 35,
+    "pass": 35,
+    "fail": 0
+  },
+  "sha256": "0b829ed8580ed8ac8522d3f85f62fea516dbd729b9c5b82023097a6bb721b2e2",
+  "duration_seconds": 15.451,
+  "log": "scripts/guards/evidence/acceptance.log",
+  "recorded_at": "2026-12-04T14:20:18.715144+00:00",
+  "original_receipt_sha256": "497269124ecc29c036e7c34fcf657c5ac2eecbfde8035afe35d40fecbd2d23c3"
+}

@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Run a check without sending its log to the caller; retain a hashed receipt."""
+import datetime
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+if len(sys.argv) < 4 or sys.argv[2] != '--':
+    sys.exit('usage: scripts/guards/run-job RECEIPT_PREFIX -- COMMAND [ARG ...]')
+prefix = pathlib.Path(sys.argv[1])
+prefix.parent.mkdir(parents=True, exist_ok=True)
+log = prefix.with_suffix('.log')
+receipt = prefix.with_suffix('.json')
+start = time.monotonic()
+with log.open('wb') as stream:
+    result = subprocess.run(sys.argv[3:], stdout=stream, stderr=subprocess.STDOUT)
+data = log.read_bytes()
+sha = hashlib.sha256(data).hexdigest()
+counts = {}
+for line in data.decode('utf8', errors='replace').splitlines():
+    match = re.match(r'^[#ℹ]\s+(tests|pass|fail)\s+(\d+)\b', line)
+    if match:
+        key, value = match.groups()
+        counts[key] = counts.get(key, 0) + int(value)
+if not counts:
+    counts = {'jobs': 1}
+duration = round(time.monotonic() - start, 3)
+receipt.write_text(json.dumps(dict(command=sys.argv[3:], exit_code=result.returncode,
+    counts=counts, sha256=sha, duration_seconds=duration, log=str(log),
+    recorded_at=datetime.datetime.now(datetime.timezone.utc).isoformat()), indent=2) + '\n')
+match = hashlib.sha256(log.read_bytes()).hexdigest() == sha
+print(f'{"PASS" if result.returncode == 0 and match else "FAIL"} '
+      f'counts={json.dumps(counts, separators=(",", ":"))} sha={sha} '
+      f'duration={duration}s receipt={receipt} hash={"match" if match else "mismatch"}')
+sys.exit(result.returncode if match else 1)

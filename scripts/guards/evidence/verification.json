@@ -1,0 +1,99 @@
+{
+  "recorded_at": "2026-12-04T14:21:11.973019+00:00",
+  "base_commit": "45194e2879f1f7e926d3122c648f897c986404ff",
+  "acceptance": "PASS",
+  "repository_guards": "FAIL: existing ownership overlap",
+  "existing_blocker": {
+    "code": "OWNERSHIP_OVERLAP",
+    "owners": [
+      "A-19",
+      "L-05"
+    ],
+    "paths": [
+      "apps/android/dappstore/**",
+      "apps/android/dappstore/submission/**"
+    ],
+    "change_request": "Adjust task-graph ownership globs, then regenerate OWNERS.md. F-08 owns neither file."
+  },
+  "scope": "No network, transactions, release app build or paid API. CI wiring belongs to F-04. Workspace inputs unchanged; root checks reused.",
+  "implementation_sha256": {
+    "scripts/guards/NEXT-SESSION.md": "c71846dd7b3a249842b225c0a5cccaa827ab69e16659504a53aa1bca61841e7c",
+    "scripts/guards/README.md": "c53055aef7d3282da5f188a59a37e88856fa90a9a5e322858df3f061c561c4c6",
+    "scripts/guards/all": "0034bf4f9c76a8594897d6d5d845440dc671cbd0b37026500fb6f64bac4b9215",
+    "scripts/guards/boundaries.mjs": "66190fc777e16084af9def9018bf2b10a676e6d6b5b90003999ff7cd2174f257",
+    "scripts/guards/check-boundaries": "4158d431ea769631083eccdaf412aeeca7245399fe69e69f6666153f5d7d0a87",
+    "scripts/guards/check-frozen": "691e556995eabc422936648abfd25e2821e6018065e1d77169d719ef31b2c089",
+    "scripts/guards/check-ownership": "10ce0457cbccf7f5c37652c4f621ecb32fe9adb048dae9f0903e7c7f9fb03d27",
+    "scripts/guards/cli.mjs": "5e62cb75b46b9f2b4788b49b450cc705b23f546316f4608f1ba25c0a80ea219f",
+    "scripts/guards/content.mjs": "1cb3f5193e9c870924a809ae3dd06d49148071d3616385e015bf60fa5fdd6781",
+    "scripts/guards/context.mjs": "3ae4ba453d3e3d119d910c06205b8c8672265a44304c62b5ea45df1c6fd40f27",
+    "scripts/guards/globs.mjs": "ee0bd853cd05a52a3eef0a6d579aef76eba6c4533e89f1385581b6fcf78a43b4",
+    "scripts/guards/guards.test.mjs": "849620607403c8adda8a0b8fb5efa3ba52bcb215b5f5a78af8d4a7c4d7ba79ae",
+    "scripts/guards/modules.mjs": "b1dca8b04dc9bb610079d464498931e9e5ef257b6daca733ea8e2becca2bc024",
+    "scripts/guards/policy.mjs": "1e7558d0cee5c451b044f8031ce80bc55be266489e86e3db8a5da64af5be8edb",
+    "scripts/guards/run-job": "bded9d64055dc8e3651b21a9524b38fb33b301f7982b992cc97bd5af204f6fb0",
+    "scripts/guards/secret-allowlist.json": "5e22af3b5d85d01193f9dde35aafb155c5c963c9c08b91971d37e7de6effce98",
+    "scripts/guards/secret-scan": "63dccda361c869bf94e18a2afaf09b76a3a4f2b5cbd7229185a414bed596d3a9",
+    "scripts/guards/text-gate": "015e4dc2dd07f619e145af8a0fd9b66889b4db4048f169ed76daf7520f1f5917"
+  },
+  "receipts": [
+    {
+      "name": "acceptance",
+      "receipt": "scripts/guards/evidence/acceptance.json",
+      "sha256": "928e2abe2d4910b26c4190a20b32e1b334644c3504e33053ce7d378c7aafc7fa",
+      "exit_code": 0,
+      "counts": {
+        "tests": 35,
+        "pass": 35,
+        "fail": 0
+      }
+    },
+    {
+      "name": "history",
+      "receipt": "scripts/guards/evidence/history.json",
+      "sha256": "0bc11c2329d43d4f3e4dc706f05da09ada58f10fce118305827f9793b80df70d",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    {
+      "name": "repository-guards",
+      "receipt": "scripts/guards/evidence/repository-guards.json",
+      "sha256": "e39ba58fd8f0302aabe4ccf6682111f7d984ea23390f24c459d2b9ddf6a51519",
+      "exit_code": 1,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    {
+      "name": "typecheck",
+      "receipt": "scripts/guards/evidence/typecheck.json",
+      "sha256": "f3f052878ebf3ebcf09dbeeb1bff67a2225236eaedfd8e694e78c3a1b7a8f2ba",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    {
+      "name": "workspace-tests",
+      "receipt": "scripts/guards/evidence/workspace-tests.json",
+      "sha256": "b164f89dc98420505d45e2684d628a7ebc765cd051b0a15e45e1a36013d76e1f",
+      "exit_code": 0,
+      "counts": {
+        "tests": 44,
+        "pass": 44,
+        "fail": 0
+      }
+    },
+    {
+      "name": "install",
+      "receipt": "scripts/guards/evidence/install.json",
+      "sha256": "ad5db7d4854d566dc6ea595e1198c1eac966a7db9f977e5ecdfe4de86cc835fe",
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    }
+  ]
+}
