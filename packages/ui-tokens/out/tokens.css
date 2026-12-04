@@ -386,6 +386,7 @@
   --layout-tabbar-height: 64px;
   --layout-detail-max: 780px;
   --layout-reading-max: 520px;
+  --layout-dialog-width: 520px;
   --layout-queue-min: 360px;
   --layout-queue-max: 440px;
   --layout-column-gap: 24px;

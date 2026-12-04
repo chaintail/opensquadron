@@ -348,6 +348,7 @@ The screen specs name these by `layout.gutter`, `layout.gutterWide`, `layout.sid
 | `layout.tabbarHeight` | 64 px | `--layout-tabbar-height` |
 | `layout.detailMax` | 780 px | `--layout-detail-max` |
 | `layout.readingMax` | 520 px | `--layout-reading-max` |
+| `layout.dialogWidth` | 520 px | `--layout-dialog-width` |
 | `layout.queueMin` | 360 px | `--layout-queue-min` |
 | `layout.queueMax` | 440 px | `--layout-queue-max` |
 | `layout.columnGap` | 24 px | `--layout-column-gap` |

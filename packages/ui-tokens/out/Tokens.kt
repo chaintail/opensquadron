@@ -211,6 +211,7 @@ object OsLayout {
     val tabbarHeight = 64.dp
     val detailMax = 780.dp
     val readingMax = 520.dp
+    val dialogWidth = 520.dp
     val queueMin = 360.dp
     val queueMax = 440.dp
     val columnGap = 24.dp
