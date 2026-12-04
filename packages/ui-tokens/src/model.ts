@@ -100,6 +100,19 @@ export function argbLiteral(c: Rgba): string {
   return `0x${hex2(c.a)}${hex2(c.r)}${hex2(c.g)}${hex2(c.b)}`;
 }
 
+/** `fg` laid over an opaque `bg` by its alpha, as the screen shows it. */
+export function composite(fg: string, bg: string): string {
+  const f = parseColour(fg);
+  const b = parseColour(bg);
+  const a = f.a / 255;
+  const mix = (x: number, y: number) => Math.round(x * a + y * (1 - a));
+  return `#${[mix(f.r, b.r), mix(f.g, b.g), mix(f.b, b.b)].map(hex2).join("")}`;
+}
+
+export function isTranslucent(v: string): boolean {
+  return parseColour(v).a < 255;
+}
+
 export function relativeLuminance(c: Rgba): number {
   const lin = (n: number) => {
     const s = n / 255;
@@ -114,6 +127,50 @@ export function contrast(a: string, b: string): number {
   const lb = relativeLuminance(parseColour(b));
   const [hi, lo] = la > lb ? [la, lb] : [lb, la];
   return (hi + 0.05) / (lo + 0.05);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Themes
+//
+// The top-level `color` and `elevation` groups hold the night palette, which is also the palette
+// when the system states no preference (as on the Onyx page). `day` holds the day palette under the
+// same paths. Every colour role exists in both; elevation roles may differ.
+
+export type Theme = "night" | "day";
+export const THEMES: readonly Theme[] = ["night", "day"];
+/** Top-level key of the day overlay. */
+export const DAY = "day";
+/** Groups a theme may change. */
+export const THEMED_GROUPS = ["color", "elevation"] as const;
+
+/** The token tree as one theme sees it: the day overlay merged over the night groups. */
+export function themed(tokens: TokenTree, theme: Theme): TokenTree {
+  const { [DAY]: overlay, ...rest } = tokens;
+  if (theme === "night") return rest;
+  if (!isTree(overlay)) throw new Error("tokens.json has no day palette");
+  const out: Record<string, TokenValue> = { ...rest };
+  for (const group of THEMED_GROUPS) {
+    const base = rest[group];
+    const day = overlay[group];
+    if (isTree(base) && isTree(day)) out[group] = merge(base, day);
+  }
+  return out;
+}
+
+function merge(base: TokenTree, over: TokenTree): TokenTree {
+  const out: Record<string, TokenValue> = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    const b = base[k];
+    out[k] = isTree(v) && isTree(b) ? merge(b, v) : v;
+  }
+  return out;
+}
+
+/** Leaves of the day overlay, with paths as the base tree names them (`day.color.x` -> `color.x`). */
+export function dayLeaves(tokens: TokenTree): Leaf[] {
+  const overlay = tokens[DAY];
+  if (!isTree(overlay)) return [];
+  return leaves(overlay);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -183,8 +240,10 @@ export function num(n: number): string {
 // ---------------------------------------------------------------------------------------------
 // Type roles
 
+export type FontFamily = "sans" | "mono" | "brand";
+
 export interface TypeRole {
-  readonly family: "sans" | "mono";
+  readonly family: FontFamily;
   readonly size: number;
   readonly sizeDesktop?: number;
   readonly sizeNarrow?: number;
@@ -214,7 +273,7 @@ export function typeRoles(tokens: TokenTree): [string, TypeRole][] {
     };
     const opt = (k: string) => (raw[k] === undefined ? undefined : n(k));
     const family = str("family");
-    if (family !== "sans" && family !== "mono") throw new Error(`type.${name}.family must be sans or mono`);
+    if (family !== "sans" && family !== "mono" && family !== "brand") throw new Error(`type.${name}.family must be sans, mono or brand`);
     const width = unitNumber(str("width"), "%");
     const tracking = unitNumber(str("tracking"), "em");
     if (width === undefined) throw new Error(`type.${name}.width must be a percentage`);
@@ -233,6 +292,54 @@ export function typeRoles(tokens: TokenTree): [string, TypeRole][] {
       uppercase: kase === "upper",
     };
     return [name, role];
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Font faces
+//
+// `font.face.<family>` names the face, its width (`stretch`, one value or a range for a variable
+// face) and one file per weight: the key is the weight (or a range), the value the file's base
+// name; `<base>.woff2` serves the web and `<base>.ttf` the phones. `postScriptNames` maps a base
+// name to the PostScript name inside its file where the two differ (iOS registers fonts by it).
+
+export interface FaceFile {
+  readonly base: string;
+  /** The file's PostScript name (name table, id 6); the base name unless `postScriptNames` says otherwise. */
+  readonly postScriptName: string;
+  readonly weightMin: number;
+  readonly weightMax: number;
+}
+
+export interface Face {
+  readonly family: FontFamily;
+  readonly name: string;
+  readonly widthMin: number;
+  readonly widthMax: number;
+  readonly files: readonly FaceFile[];
+}
+
+export function faces(tokens: TokenTree): Face[] {
+  const face = at(tokens, ["font", "face"]);
+  if (!isTree(face)) return [];
+  return Object.entries(face).map(([family, f]) => {
+    if (family !== "sans" && family !== "mono" && family !== "brand") throw new Error(`font.face.${family} is not a family`);
+    if (!isTree(f)) throw new Error(`font.face.${family} must be an object`);
+    const files = f["files"];
+    if (!isTree(files)) throw new Error(`font.face.${family}.files must be an object`);
+    const [wMin = 100, wMax = wMin] = String(f["stretch"]).split(/\s+/).map((s) => Number(s.replace("%", "")));
+    const ps = f["postScriptNames"];
+    const psOf = (base: string) => (isTree(ps) && typeof ps[base] === "string" ? String(ps[base]) : base);
+    return {
+      family,
+      name: String(f["name"]),
+      widthMin: wMin,
+      widthMax: wMax,
+      files: Object.entries(files).map(([weights, base]) => {
+        const [lo = 400, hi = lo] = weights.split(/\s+/).map(Number);
+        return { base: String(base), postScriptName: psOf(String(base)), weightMin: lo, weightMax: hi };
+      }),
+    };
   });
 }
 

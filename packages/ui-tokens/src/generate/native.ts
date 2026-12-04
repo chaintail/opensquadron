@@ -19,7 +19,7 @@ export type NativeKind =
   | { readonly kind: "string"; readonly value: string };
 
 /** Top-level groups the native generators render through their own code. */
-export const SPECIAL = new Set(["name", "version", "type", "elevation"]);
+export const SPECIAL = new Set(["name", "version", "type", "elevation", "day"]);
 
 /** Leaves that only make sense on the web (CSS font stacks and font file descriptors). */
 export function webOnly(path: readonly string[]): boolean {
@@ -81,10 +81,12 @@ export function nest(group: string, list: readonly Leaf[]): Node {
   return root;
 }
 
-/** Android resource name for a font file: `MartianMono.ttf` -> `martian_mono`. */
+/** Android resource name for a font file: `OSSans-Light.ttf` -> `os_sans_light`, `MartianMono.ttf` -> `martian_mono`. */
 export function androidResourceName(file: string): string {
   return file
     .replace(/\.[a-z0-9]+$/i, "")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+    .replace(/[^A-Za-z0-9_]+/g, "_")
     .toLowerCase();
 }
