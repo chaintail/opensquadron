@@ -1,0 +1,89 @@
+{
+  "task": "SQ-01",
+  "status": "PASS",
+  "acceptance": {
+    "offlineTests": 85,
+    "accountVectors": 30,
+    "pdaVectors": 21,
+    "liveMainnetMultisigs": 3
+  },
+  "checks": [
+    {
+      "name": "squads-test",
+      "receiptSha256": "a2d62c28b27cb0ca77de3ca403a40f4e5d7ab707a01927392a687bb2afa59967",
+      "status": "PASS",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/squads",
+        "test"
+      ],
+      "exitCode": 0,
+      "counts": {
+        "tests": 85,
+        "pass": 85,
+        "fail": 0
+      },
+      "durationSec": 1.23,
+      "log": "/tmp/sq01-receipts/squads-test.log",
+      "logSha256": "aa47490b46e0758de65529c993f27f804159c7c7588e7d41df4b746075df3ec4"
+    },
+    {
+      "name": "root-typecheck",
+      "receiptSha256": "a862523ce773f8c22e888916a92d0516dfb5791d5642041e290fdea72f0aa55e",
+      "status": "PASS",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exitCode": 0,
+      "counts": {},
+      "durationSec": 5.62,
+      "log": "/tmp/sq01-receipts/root-typecheck.log",
+      "logSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556"
+    },
+    {
+      "name": "mainnet",
+      "receiptSha256": "0dd7ccb7a4026390baefc768a229d886b177c0ae2b35899a75da6c7ac80db194",
+      "status": "PASS",
+      "command": [
+        "node",
+        "packages/squads/src/read/smoke.ts",
+        "packages/squads/src/read/evidence/mainnet.json"
+      ],
+      "exitCode": 0,
+      "counts": {},
+      "durationSec": 4.03,
+      "log": "/tmp/sq01-receipts/mainnet.log",
+      "logSha256": "f327323ae7fa4595b1cfc77e67d6abe3b26d130125a8d4b890970f08e9d78057"
+    }
+  ],
+  "files": {
+    "packages/squads/src/read/NEXT-SESSION.md": "8610e946c617d63ff0e21f2e8861372641b03c405d61404f0d0fcd2bfd5a94bb",
+    "packages/squads/src/read/README.md": "db4f867c2f4a5829cd3075f36bf065965d3a0c9cdedd5654d10bf2a8bde371a6",
+    "packages/squads/src/read/accounts.ts": "c7f9c3501ec1fdd580ebcc1e2347f1fb59a70ea19b94abd1d576a4a2357a27cb",
+    "packages/squads/src/read/check.py": "3f8d06eb6efa3a6b1c07478bcc382de1e8f39fc71669416fbd814394a77b58d0",
+    "packages/squads/src/read/evidence/mainnet.json": "a0323ae381004eb5481e2246531fca984bded264a1f90f047e55d488931489b4",
+    "packages/squads/src/read/index.ts": "062c6fba24ddd2c471692924dd7b340f887d83e8cadd577a6f52715a4ccf92e6",
+    "packages/squads/src/read/load.ts": "0a22c5be31ffb2f2463dc8b7b49abf9ac2ab118be597e09a7bd6f5a560700133",
+    "packages/squads/src/read/pdas.ts": "d05d9a6ef04e7e927f44f18ace68b73c17f9c79e629736fe204bf8f89d39ccb6",
+    "packages/squads/src/read/read.test.ts": "bc41a7edde779b914dec903f7fbbb9ec6f842f2c67313a26701461ab67eb3720",
+    "packages/squads/src/read/smoke.ts": "469a1f7ed8b1e6fe096a17dfb3cca37949956dd828a2cbb8e89336db3c6972ef",
+    "packages/squads/src/read/status.ts": "11a4a9d4507df27759a300def3f52f0920a203aaba3cabe576f16e9a74bcb9eb"
+  },
+  "immutableInputs": {
+    "package-lock.json": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747",
+    "packages/squads/package.json": "0fc53b69837c34306e057d61ede9b7e42fc96f18ee1ebf2f74d7c048fa90eb01",
+    "packages/vectors/out/squads/accounts.json": "ccfc4681d5e35b2919f4dff581d5cff15c5208670b8301539c3a08a1046dcc3c",
+    "packages/vectors/out/squads/pda.json": "19ae26eb8ebbece676a02505b7e976f51d3e03222d09c2071f10f6be7b7951f5"
+  },
+  "mainnetReceipt": {
+    "path": "packages/squads/src/read/evidence/mainnet.json",
+    "sha256": "a0323ae381004eb5481e2246531fca984bded264a1f90f047e55d488931489b4"
+  },
+  "limits": [
+    "Mainnet smoke covers projected squadron reads; verified proposal integration requires SOL-01."
+  ],
+  "changeRequests": []
+}

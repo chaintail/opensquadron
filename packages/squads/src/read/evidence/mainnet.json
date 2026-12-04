@@ -1,0 +1,195 @@
+{
+  "instrument": "loadSquadron / keyless read-only mainnet RPC",
+  "observedAt": "2026-12-04T14:01:25.793Z",
+  "passed": 3,
+  "total": 3,
+  "failures": [],
+  "results": [
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com",
+      "snapshot": {
+        "multisig": "11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s",
+        "createKey": "B4VWKXo1x5uTgRR1saMcJWSz4Bok4P9src6134tN6uPL",
+        "configAuthority": null,
+        "threshold": 2,
+        "timeLockSec": 0,
+        "transactionIndex": "7",
+        "staleTransactionIndex": "5",
+        "rentCollector": "AU5nXSAaYyLdRHzF5ZCVeexETa3LJbpQRADJRAvrkRjX",
+        "members": [
+          {
+            "key": "2y6yE3CQv3gcDdkdefEdLmUK4rHFNWwEGZMZAc4AXH5K",
+            "initiate": false,
+            "vote": true,
+            "execute": false,
+            "kind": "human"
+          },
+          {
+            "key": "6EgX2qUX4y6XdQNDyaxd1mWExqym6u15tarXdpTyy5Pf",
+            "initiate": true,
+            "vote": true,
+            "execute": true,
+            "kind": "human"
+          },
+          {
+            "key": "82TS2cbriw925Qp2PD8h6HVYaWYAEyRN5mPGkbvZvep2",
+            "initiate": true,
+            "vote": true,
+            "execute": true,
+            "kind": "human"
+          }
+        ],
+        "vaults": [
+          {
+            "index": 0,
+            "address": "CHkCBLAL4vWedF8oCvqMJ5Z7HfBYCyLRFvZT8rcfqXdN"
+          }
+        ],
+        "spendingLimits": [
+          {
+            "address": "2fXysjUp2vTR9jUqXtBgj5miZexTrfaJN8jbBDFXwHYd",
+            "vaultIndex": 0,
+            "mint": "SOL",
+            "amount": "100000000",
+            "remaining": "70000000",
+            "period": "day",
+            "members": [
+              "AU5nXSAaYyLdRHzF5ZCVeexETa3LJbpQRADJRAvrkRjX"
+            ],
+            "destinations": [
+              "AU5nXSAaYyLdRHzF5ZCVeexETa3LJbpQRADJRAvrkRjX"
+            ]
+          }
+        ],
+        "slot": 477399893
+      },
+      "accounts": [
+        {
+          "address": "11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s",
+          "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "lamports": "5565760",
+          "executable": false,
+          "dataB64": "4HR5ukShT+yVedfNBJOv6i25qry1AfNzyaw21A+uqCsgIM0FzPXSFwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAABwAAAAAAAAAFAAAAAAAAAAGMqUZFX5dJ67bpqd2TTt6yltwxfB5Q9qoRGnuA2aOVKv0DAAAAHTr2O7cJxuvUnuCAbp4QEHmvuDKOeLvaBuOd8bdv45oCTcurBZcY/WgFHkb/qp25ji+vEAog+QMoudZor+euU/IHaGFGh0uPj/Czxkibd9qe8xp+EBE/Eo17tKW6ca1EukMHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "slot": 477399893
+        },
+        {
+          "address": "2fXysjUp2vTR9jUqXtBgj5miZexTrfaJN8jbBDFXwHYd",
+          "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "lamports": "2303760",
+          "executable": false,
+          "dataB64": "CskboNrD3pgAADIhtDV9vWM++Zg0K/ySq39ZdZsa1qipCZHE4BroOFo74H+DUsZ7nx5sQYB0mhRfEf98+jn7csi0Pd9dy1/RAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOH1BQAAAAABgB0sBAAAAACzztNnAAAAAPwBAAAAjKlGRV+XSeu26andk07espbcMXweUPaqERp7gNmjlSoBAAAAjKlGRV+XSeu26andk07espbcMXweUPaqERp7gNmjlSo=",
+          "slot": 477399894
+        }
+      ],
+      "accountHashes": [
+        {
+          "address": "11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s",
+          "sha256": "9a9b998ac0387c14b880db8bd71deb2eda30a5e89ccd3f40675a82e69c83e48c"
+        },
+        {
+          "address": "2fXysjUp2vTR9jUqXtBgj5miZexTrfaJN8jbBDFXwHYd",
+          "sha256": "dbee33cb3581c0fa5c3e6322dccf823695c5b23b1ab92826125d94c47e799046"
+        }
+      ]
+    },
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com",
+      "snapshot": {
+        "multisig": "11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS",
+        "createKey": "3pfjW9LxMx1F5nLTV8woeTbZaeaQehyN1ncxfvHy8T9g",
+        "configAuthority": null,
+        "threshold": 2,
+        "timeLockSec": 0,
+        "transactionIndex": "0",
+        "staleTransactionIndex": "0",
+        "rentCollector": "5qWya6UjwWnGVhdSBL3hyZ7B45jbk6Byt1hwd7ohEGXE",
+        "members": [
+          {
+            "key": "9W2YFdKA4rKtyR5xPSZB8YKbqrFLENcvDkc9439J3dLW",
+            "initiate": true,
+            "vote": true,
+            "execute": true,
+            "kind": "human"
+          },
+          {
+            "key": "F9geiLAzz9SfRafCiHT1Z51k4nbnw2Xwe6NDXuKPs5Sk",
+            "initiate": false,
+            "vote": true,
+            "execute": false,
+            "kind": "human"
+          }
+        ],
+        "vaults": [
+          {
+            "index": 0,
+            "address": "DNW7WjE2Cobaihps8V9EdfML8zPYpVavW34ioBfpFeSV"
+          }
+        ],
+        "spendingLimits": [],
+        "slot": 477399894
+      },
+      "accounts": [
+        {
+          "address": "11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS",
+          "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "lamports": "2268960",
+          "executable": false,
+          "dataB64": "4HR5ukShT+wp7XeaP17XuNzkvdDSaIb9b+5+Jf3gmWr1/gu08R6HdwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAFH3IUQgF1Zz+dcEMWYKiON1qlZ3+g8GoUXI4/EnhGKvfoCAAAAfk0ULoyYO0YHthohq13enlaJx07Zaog2S+FciSKhWtsH0j0YmQcR/V7vf3HrgulOQhdlIj2wu10J/mkudRPSZNUC",
+          "slot": 477399894
+        }
+      ],
+      "accountHashes": [
+        {
+          "address": "11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS",
+          "sha256": "321e215be84ba13bf6fd448026777cd3fc904b08c6fbeec6759d2dfaa58607f7"
+        }
+      ]
+    },
+    {
+      "endpoint": "https://api.mainnet-beta.solana.com",
+      "snapshot": {
+        "multisig": "12dEW8L9GqAXTkFKkz1wWRzFZCMmiPeYkX7Vg7FqFp2",
+        "createKey": "3FjjQtpH93huyRdvyD3vAEV1fg3EaGuHnALBQ5G4GsRR",
+        "configAuthority": null,
+        "threshold": 1,
+        "timeLockSec": 0,
+        "transactionIndex": "0",
+        "staleTransactionIndex": "0",
+        "rentCollector": null,
+        "members": [
+          {
+            "key": "2JvLzXomThTBMSj2YQY3wE21kiaSpwGyJ17nm9xiLMsE",
+            "initiate": true,
+            "vote": true,
+            "execute": true,
+            "kind": "human"
+          }
+        ],
+        "vaults": [
+          {
+            "index": 0,
+            "address": "3G3QtmjuD3A7EoLuszkQtHMPw49HfZwhNj2WkkY4maoz"
+          }
+        ],
+        "spendingLimits": [],
+        "slot": 477399895
+      },
+      "accounts": [
+        {
+          "address": "12dEW8L9GqAXTkFKkz1wWRzFZCMmiPeYkX7Vg7FqFp2",
+          "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "lamports": "2039280",
+          "executable": false,
+          "dataB64": "4HR5ukShT+whfdJQ8GbVGQa345x6WP09oIBhOkXh1tCfZNfhrco4+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AQAAABNy4LG510VgR25FteJvQURYuMVXkYR6qEbA00AHSREZBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "slot": 477399895
+        }
+      ],
+      "accountHashes": [
+        {
+          "address": "12dEW8L9GqAXTkFKkz1wWRzFZCMmiPeYkX7Vg7FqFp2",
+          "sha256": "7e53f04badd3cca38009f2f998f681d9d467fd8b8dc97d341130658b8f9eb96d"
+        }
+      ]
+    }
+  ]
+}
