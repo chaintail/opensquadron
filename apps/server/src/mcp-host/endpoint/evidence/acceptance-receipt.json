@@ -1,0 +1,53 @@
+{
+  "status": "PASS",
+  "instrument": "Receipt, affected-source and declared-output SHA-256 comparison",
+  "baseCommit": "cdc5c8f4bc4f6ddc9addc9496b2eaf75d55be7e3",
+  "checks": 71,
+  "counts": {
+    "mcp-test": {
+      "tests": 7,
+      "pass": 7,
+      "fail": 0,
+      "skipped": 0
+    },
+    "server-test": {
+      "tests": 135,
+      "pass": 135,
+      "fail": 0,
+      "skipped": 0
+    },
+    "typecheck": {},
+    "guards": {},
+    "live": {
+      "tools": 13,
+      "instruments": 2,
+      "rpc": 33
+    }
+  },
+  "receipts": {
+    "apps/server/src/mcp-host/endpoint/evidence/mcp-test.json": "cb22867cf119c286a0dbacc21ef54e2d9879c8bbe04ac9295bb99167edefc13a",
+    "apps/server/src/mcp-host/endpoint/evidence/server-test.json": "97998ca7d29ea5abb5978992e372b05a0b3b7bb58bd05efe213c3826a6bd1555",
+    "apps/server/src/mcp-host/endpoint/evidence/typecheck.json": "a94ba852454b7e82149040d8b4fc901f88724cf9d07c8c1fac8b2ab78eeed646",
+    "apps/server/src/mcp-host/endpoint/evidence/guards.json": "42c4866e875201b09287fade17bc2aad5643f092519d83fc206d0d78da3ca39a",
+    "apps/server/src/mcp-host/endpoint/evidence/live.json": "43fccc7e305f4c9614c82a81572498c9f6e785b9e390141a56aacac0013fb175"
+  },
+  "outputs": {
+    "apps/server/src/mcp-host/endpoint/evidence/live-mainnet.json": "6351000ffeac4803b8beb6ec8e76e417d41d1e0005c7243dc5f4ddf8cd9b6579"
+  },
+  "installation": {
+    "command": [
+      "npm",
+      "ci"
+    ],
+    "exit": 0,
+    "log": "/tmp/MCP-01-npm-ci.log",
+    "logSha256": "c37f50152efb92377c695dec7a99e7edbd9f3d30c094ac99d738b5865e8cb4a3"
+  },
+  "changeRequests": [
+    "Core owner: mount MCP and OAuth routers before final handlers/body parsing, then compose the remaining policy/intelligence/draft/agent services."
+  ],
+  "limitations": [
+    "Controlled local identity in the mainnet read instrument; no wallet login, card rendering, funded-position proof or chain write.",
+    "One repeat live call returned a bounded tool error; its exact upstream exception was not retained. Frozen replay and unchanged live driver subsequently passed."
+  ]
+}

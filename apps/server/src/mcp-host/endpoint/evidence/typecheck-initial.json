@@ -1,0 +1,19 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exit": 0,
+  "log": "/tmp/MCP-01-typecheck-initial.log",
+  "logSha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+  "inputs": {
+    "apps/server/src/mcp-host/endpoint/index.ts": "6bb3a6f1e790d18cf92fd24fd6459bcbe2cdca56c9ceff13366cb8daf6bd3d94",
+    "apps/server/src/mcp-host/endpoint/read.ts": "eebef26ef7a2899d40db4c501a0129f2c08317f7e1b584ae6e558ae9b959fc12",
+    "apps/server/src/mcp-host/endpoint/verify.py": "6103cd68e33800bb101144b422c2707e73d89409b43d432f223f352fc2981a92",
+    "packages/mcp/src/tools/index.ts": "03882a51304cfa6152414fc35fec8eb836392c6dfb4fa898dbaf054925eaa650",
+    "packages/mcp/src/tools/server.ts": "16afcb90f3a904ee0e34c0a1ccbb7013ecec618843c352a8560c9b9bec1be7ad"
+  },
+  "counts": {},
+  "durationSeconds": 21.768
+}
