@@ -1,0 +1,150 @@
+# Android debug build on a hosted runner.
+#
+# Builds the debug and the release APK, checks both (no foreign product names; fixtures only in
+# debug), uploads the debug APK, then shows that a new feature folder joins navigation with no
+# change under shell/.
+#
+# Gradle comes from gradle/actions/setup-gradle at the version in
+# apps/android/gradle/wrapper/gradle-wrapper.properties. android.useAndroidX is passed on the
+# command line because apps/android has no gradle.properties.
+#
+# Repository settings used:
+#   vars.OPENSQUADRON_SERVER_URL   server origin built into the app as BuildConfig.SERVER_URL (public)
+name: android-debug
+
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/android/**"
+      - "packages/ui-tokens/out/**"
+      - "packages/ui-tokens/fonts/**"
+      - "packages/ui-tokens/brand/android/**"
+      - "packages/contracts/fixtures/**"
+      - "packages/contracts/schema/core/DetailPanelId.json"
+      - "docs/decisions/owner.json"
+      - ".github/workflows/android-debug.yml"
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - "packages/ui-tokens/out/**"
+      - "packages/ui-tokens/fonts/**"
+      - "packages/ui-tokens/brand/android/**"
+      - "packages/contracts/fixtures/**"
+      - "packages/contracts/schema/core/DetailPanelId.json"
+      - "docs/decisions/owner.json"
+      - ".github/workflows/android-debug.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-debug-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_ARGS: >-
+    -p apps/android
+    -Pandroid.useAndroidX=true
+    -Dorg.gradle.jvmargs=-Xmx4g
+    --stacktrace
+  OPENSQUADRON_SERVER_URL: ${{ vars.OPENSQUADRON_SERVER_URL }}
+  APK_DEBUG: apps/android/app/build/outputs/apk/debug/app-debug.apk
+  APK_RELEASE: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+  # Names no APK may contain (owner.json: nothing from the earlier private projects).
+  FORBID: --forbid tryfolio --forbid privy
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Read the Gradle version
+        id: gradle
+        run: |
+          version=$(sed -n 's#^distributionUrl=.*/gradle-\(.*\)-bin\.zip$#\1#p' apps/android/gradle/wrapper/gradle-wrapper.properties)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.gradle.outputs.version }}
+
+      - name: Test the APK check
+        run: node --test apps/android/gradle/ci/check-apk.test.mjs
+
+      - name: Build debug and release
+        run: gradle $GRADLE_ARGS :app:assembleDebug :app:assembleRelease
+
+      - name: Check the debug APK
+        run: node apps/android/gradle/ci/check-apk.mjs --debug "$APK_DEBUG" $FORBID
+
+      - name: Check the release APK
+        run: node apps/android/gradle/ci/check-apk.mjs --release "$APK_RELEASE" $FORBID
+
+      - name: Name the debug APK
+        id: apk
+        run: |
+          name="opensquadron-debug-${GITHUB_SHA::7}.apk"
+          mkdir -p dist
+          cp "$APK_DEBUG" "dist/$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Debug APK"
+            echo ""
+            echo "| File | Size | SHA-256 |"
+            echo "|---|---|---|"
+            echo "| \`$name\` | $(stat -c %s "dist/$name") bytes | \`$(sha256sum "dist/$name" | cut -d' ' -f1)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: dist/${{ steps.apk.outputs.name }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: A new feature folder joins navigation
+        run: |
+          folder=apps/android/app/src/main/kotlin/opensquadron/feature/cicheck
+          test ! -e "$folder"
+          mkdir -p "$folder"
+          cat > "$folder/Feature.kt" <<'KOTLIN'
+          package opensquadron.feature.cicheck
+
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import opensquadron.shell.Feature
+          import opensquadron.shell.Placement
+          import opensquadron.shell.RouteArgs
+          import opensquadron.shell.ShellNavigator
+
+          object CiCheckFeature : Feature {
+              override val route = "cicheck"
+              override val title = "Check"
+              override val placement = Placement.Tab
+              override val screenId = "cicheck"
+
+              @Composable
+              override fun Screen(args: RouteArgs, nav: ShellNavigator) {
+                  Text(title)
+              }
+          }
+          KOTLIN
+          gradle $GRADLE_ARGS :app:compileDebugKotlin
+          grep -rl --include=ShellRegistry.kt 'opensquadron.feature.cicheck.CiCheckFeature' apps/android/app/build/generated
+          git diff --exit-code -- apps/android/app/src/main/kotlin/opensquadron/shell
+          test -z "$(git status --porcelain -- apps/android/app/src/main/kotlin/opensquadron/shell)"
+          echo "The cicheck folder is in ShellRegistry.features; shell/ is unchanged." >> "$GITHUB_STEP_SUMMARY"
