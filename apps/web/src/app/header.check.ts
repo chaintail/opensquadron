@@ -5,7 +5,7 @@
  * identity and while watching an address. At every width the header is one line: on phones it is
  * layout.appbarHeight tall, every control sits inside the window and is at least 44 px tall, and
  * nothing scrolls sideways. Connection settings open from the identity sheet. Text is set in the
- * look's faces (Archivo, Martian Mono), both faces are loaded, and loading shifts no layout.
+ * look's faces (OS Sans, OS Mono; Archivo draws only the word mark), both faces are loaded, and loading shifts no layout.
  */
 import { spawn } from "node:child_process";
 import { join } from "node:path";
@@ -80,7 +80,7 @@ async function fonts(page: Page): Promise<{ sans: string; mono: string; loaded: 
     for (const el of document.querySelectorAll<HTMLElement>("body *")) {
       if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) continue;
       const fam = first(getComputedStyle(el).fontFamily);
-      if (!["Archivo", "Martian Mono"].includes(fam)) serif++;
+      if (!["OS Sans", "OS Mono", "Archivo"].includes(fam)) serif++;
     }
     return { sans: first(getComputedStyle(label).fontFamily), mono, loaded, serif };
   });
@@ -122,8 +122,8 @@ async function main(): Promise<void> {
         }
         check(!box.sideScroll, `${at}: nothing scrolls sideways`);
         const f = await fonts(page).catch(() => ({ sans: "", mono: "", loaded: [] as string[], serif: -1 }));
-        check(f.sans === "Archivo" && f.mono === "Martian Mono", `${at}: type roles resolve to Archivo and Martian Mono (${f.sans}, ${f.mono})`);
-        check(f.loaded.includes("Archivo") && f.loaded.includes("Martian Mono"), `${at}: both faces loaded (${f.loaded.join(", ")})`);
+        check(f.sans === "OS Sans" && f.mono === "OS Mono", `${at}: type roles resolve to OS Sans and OS Mono (${f.sans}, ${f.mono})`);
+        check(f.loaded.includes("OS Sans") && f.loaded.includes("OS Mono"), `${at}: both faces loaded (${f.loaded.join(", ")})`);
         check(f.serif === 0, `${at}: no text outside the two faces (${f.serif})`);
         const shift = await layoutShift(page);
         check(shift === 0, `${at}: no layout shift while loading (${shift.toFixed(4)})`);

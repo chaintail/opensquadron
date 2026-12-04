@@ -492,7 +492,7 @@ function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad |
       <div className="os-top__end">
         {desktop ? <Price enabled={squad !== null} /> : null}
         {desktop ? <ThemeButton /> : null}
-        {pushed && !desktop && pushed.trailing ? pushed.trailing : <IdentityControl />}
+        {pushed && !desktop ? (pushed.trailing ?? null) : <IdentityControl />}
       </div>
     </header>
   );

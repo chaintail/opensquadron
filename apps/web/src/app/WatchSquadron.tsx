@@ -20,7 +20,7 @@ export function WatchSquadron({ address }: { address: string }) {
       <ul className="m-0 flex min-w-0 list-none flex-col gap-2 p-0" data-testid="squadron-members">
         {query.data.members.map(member => <li key={member.key} className="rounded-md border border-line-subtle p-3">
           <a href={explorerUrl(settings, "address", member.key)} className="font-mono text-sm break-all text-text-primary">{member.key}</a>
-          <p className="m-0 text-sm text-text-secondary">{[member.initiate && "Propose", member.vote && "Vote", member.execute && "Execute"].filter(Boolean).join(" · ") || "No permissions"}</p>
+          <p className="m-0 text-sm text-text-secondary">{[member.initiate && "Propose", member.vote && "Vote", member.execute && "Execute"].filter(Boolean).join(", ") || "No permissions"}</p>
         </li>)}
       </ul>
     </> : null}
