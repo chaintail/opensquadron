@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes the shell registry of the iOS app from its folders, and keeps the shell's assets in step
-with the token and brand files.
+"""Writes the shell registry of the iOS app from its folders, and keeps the shell's brand assets
+in step with packages/ui-tokens/brand.
 
     registry.py generate   run by xcodegen before it reads the folders (options.preGenCommand)
     registry.py check      run by the build: fails when the folders changed since xcodegen ran
@@ -12,7 +12,7 @@ generate writes, only when the content changed:
                                             (type <Id>Panel, id from DetailPanelId.json, in its order),
                                             and the https link host from docs/decisions/owner.json
   App/Shell/Assets.xcassets/AppIcon.appiconset/AppIcon.png   from packages/ui-tokens/brand
-  App/Shell/Assets.xcassets/LaunchPaper.colorset             from color.surface.base in Tokens.swift
+  App/Shell/Assets.xcassets/BrandMark.imageset/{mark,mark-night}.svg  from packages/ui-tokens/brand
 
 It also checks that project.yml's bundle id is the owner's iOS bundle id (decision "appId").
 Standard library only; nothing is deleted.
@@ -31,8 +31,10 @@ GENERATED = SHELL / "Generated" / "ShellRegistry.swift"
 ASSETS = SHELL / "Assets.xcassets"
 PANEL_IDS = REPO / "packages/contracts/schema/core/DetailPanelId.json"
 OWNER = REPO / "docs/decisions/owner.json"
-TOKENS = REPO / "packages/ui-tokens/out/Tokens.swift"
-BRAND_ICON = REPO / "packages/ui-tokens/brand/app-icon-1024.png"
+BRAND_DIR = REPO / "packages/ui-tokens/brand"
+BRAND_ICON = BRAND_DIR / "app-icon-1024.png"
+BRAND_MARK_LIGHT = BRAND_DIR / "mark.svg"
+BRAND_MARK_DARK = BRAND_DIR / "mark-night.svg"
 PROJECT = IOS / "project.yml"
 
 NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
@@ -165,17 +167,6 @@ def write_if_changed(path: Path, data: bytes) -> bool:
     return True
 
 
-def surface_base() -> tuple:
-    text = TOKENS.read_text(encoding="utf-8")
-    block = re.search(r"enum Surface \{(.*?)\n    \}", text, re.S)
-    if not block:
-        raise Problem("Tokens.swift has no OSColor.Surface")
-    m = re.search(r"static let base = Color\(\.sRGB, red: (\d+) / 255, green: (\d+) / 255, blue: (\d+) / 255", block.group(1))
-    if not m:
-        raise Problem("Tokens.swift has no OSColor.Surface.base")
-    return tuple(int(x) for x in m.groups())
-
-
 def json_bytes(value) -> bytes:
     return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
@@ -194,19 +185,25 @@ def sync_assets() -> list:
     }
     if write_if_changed(icon / "Contents.json", json_bytes(icon_contents)):
         changed.append("AppIcon.appiconset/Contents.json")
-    r, g, b = surface_base()
-    paper = {
-        "colors": [{
-            "color": {
-                "color-space": "srgb",
-                "components": {"alpha": "1.000", "red": f"0x{r:02X}", "green": f"0x{g:02X}", "blue": f"0x{b:02X}"},
+    mark = ASSETS / "BrandMark.imageset"
+    if write_if_changed(mark / "mark.svg", BRAND_MARK_LIGHT.read_bytes()):
+        changed.append("BrandMark.imageset/mark.svg")
+    if write_if_changed(mark / "mark-night.svg", BRAND_MARK_DARK.read_bytes()):
+        changed.append("BrandMark.imageset/mark-night.svg")
+    mark_contents = {
+        "images": [
+            {"filename": "mark.svg", "idiom": "universal"},
+            {
+                "appearances": [{"appearance": "luminosity", "value": "dark"}],
+                "filename": "mark-night.svg",
+                "idiom": "universal",
             },
-            "idiom": "universal",
-        }],
+        ],
+        "properties": {"preserves-vector-representation": True},
         **info,
     }
-    if write_if_changed(ASSETS / "LaunchPaper.colorset" / "Contents.json", json_bytes(paper)):
-        changed.append("LaunchPaper.colorset")
+    if write_if_changed(mark / "Contents.json", json_bytes(mark_contents)):
+        changed.append("BrandMark.imageset/Contents.json")
     return changed
 
 

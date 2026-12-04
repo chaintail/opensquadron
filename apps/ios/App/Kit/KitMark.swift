@@ -1,58 +1,52 @@
-import CoreText
 import SwiftUI
-import UIKit
 
-/// The mark: four darts in a diamond, drawn from the path data in `OSMark`.
+/// The brand mark loaded unaltered from `packages/ui-tokens/brand/` via the `BrandMark` asset.
+/// Automatically adapts between light (`mark.svg`) and dark (`mark-night.svg`) system appearances,
+/// or tints with `color` when a caller specifies one.
 public struct KitMark: View {
-    let color: Color
+    let color: Color?
 
-    public init(color: Color = OSColor.Text.primary) {
+    public init() {
+        self.color = nil
+    }
+
+    public init(color: Color) {
         self.color = color
     }
 
-    private static let darts: Path = {
-        var all = Path()
-        for d in [OSMark.Darts.north, OSMark.Darts.west, OSMark.Darts.east, OSMark.Darts.south] {
-            all.addPath(KitPathData.path(d))
-        }
-        return all
-    }()
-
     public var body: some View {
-        GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
-            let scale = side / KitPathData.viewBoxSide(OSMark.viewBox)
-            KitMark.darts
-                .applying(CGAffineTransform(scaleX: scale, y: scale))
-                .fill(color)
-                .offset(x: (geo.size.width - side) / 2, y: (geo.size.height - side) / 2)
+        Group {
+            if let color {
+                Image("BrandMark")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(color)
+            } else {
+                Image("BrandMark")
+                    .resizable()
+                    .scaledToFit()
+            }
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
     }
 }
 
-/// "OPEN" in the light wordmark role followed by "SQUADRON" in the heavy one, no space. A brand
-/// lockup: it keeps its size at every Dynamic Type size.
+/// Product name set in the stock system headline font.
 public struct KitWordmark: View {
     let color: Color
 
-    public init(color: Color = OSColor.Text.primary) {
+    public init(color: Color = .primary) {
         self.color = color
     }
 
     public var body: some View {
-        let light = OSType.wordmarkLight
-        let heavy = OSType.wordmark
-        let lightFont = KitType.uiFont(light, size: light.size)
-        let heavyFont = KitType.uiFont(heavy, size: heavy.size)
-        return (
-            Text("OPEN").font(Font(lightFont as CTFont)).tracking(light.size * CGFloat(light.trackingEm))
-                + Text("SQUADRON").font(Font(heavyFont as CTFont)).tracking(heavy.size * CGFloat(heavy.trackingEm))
-        )
-        .foregroundColor(color)
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityLabel("OpenSquadron")
+        Text("OpenSquadron")
+            .font(.headline)
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityLabel("OpenSquadron")
     }
 }

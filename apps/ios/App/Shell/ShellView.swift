@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The app frame: tabs (each a navigation stack), the navigation bar's squadron header and toolbar
-/// buttons, pushed screens, sheets and links. Every screen comes from the generated registry; the
-/// shell names none of them. With no tab screen in the build it shows the start surface.
+/// The app frame: stock `TabView` (each tab a `NavigationStack`), standard navigation bar titles
+/// and toolbars, pushed screens, system sheets and links. Every screen comes from the generated
+/// registry; the shell names none of them. With no tab screen in the build it shows `StartSurface`.
 struct ShellView: View {
     let layout: ShellLayout
     @StateObject private var nav: ShellNavigator
@@ -16,12 +16,10 @@ struct ShellView: View {
     var body: some View {
         GeometryReader { geo in
             content
-                .environment(\.kitNarrow, geo.size.width <= OSLayout.narrowMax)
+                .environment(\.kitNarrow, geo.size.width <= 375)
         }
-        .background(OSColor.Surface.base.ignoresSafeArea())
         .environmentObject(badges)
         .environmentObject(nav)
-        .tint(OSColor.Text.primary)
         .onOpenURL { url in _ = nav.openLink(url) }
         .kitSheet(item: $nav.sheet) { route in
             ShellScreen(route: route, layout: layout, nav: nav, inSheet: true)
@@ -41,12 +39,10 @@ struct ShellView: View {
                 ForEach(layout.tabs) { tab in
                     TabStack(tab: tab, layout: layout, nav: nav)
                         .tabItem {
-                            Label {
+                            if let glyph = tab.feature.glyph {
+                                Label(tab.feature.title, systemImage: glyph.systemName)
+                            } else {
                                 Text(tab.feature.title)
-                            } icon: {
-                                if let glyph = tab.feature.glyph {
-                                    Image(uiImage: glyph.templateImage(side: OSLayout.icon))
-                                }
                             }
                         }
                         .tag(tab.id)
@@ -58,7 +54,7 @@ struct ShellView: View {
     }
 }
 
-/// One tab: a navigation stack whose first screen is the tab's feature.
+/// One tab: a stock `NavigationStack` whose root screen is the tab's feature.
 private struct TabStack: View {
     let tab: ShellEntry
     let layout: ShellLayout
@@ -72,8 +68,8 @@ private struct TabStack: View {
                         if let header = layout.header {
                             header.anyHeader(nav)
                         } else {
-                            HStack(spacing: OSSpace.step2) {
-                                KitMark().frame(width: OSLayout.iconSmall, height: OSLayout.iconSmall)
+                            HStack(spacing: 6) {
+                                KitMark().frame(width: 20, height: 20)
                                 KitWordmark()
                             }
                             .accessibilityElement(children: .combine)
@@ -85,7 +81,7 @@ private struct TabStack: View {
                                 nav.open(item.feature.route)
                             } label: {
                                 if let glyph = item.feature.glyph {
-                                    KitGlyphView(glyph, size: OSLayout.icon)
+                                    Image(systemName: glyph.systemName)
                                 }
                             }
                             .accessibilityLabel(item.feature.title)
@@ -98,12 +94,10 @@ private struct TabStack: View {
                         .toolbar(.hidden, for: .tabBar)
                 }
         }
-        .toolbarBackground(OSColor.Surface.overlay, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
     }
 }
 
-/// One screen with the shell's frame around it: background, bar title, bar surface and test id.
+/// One screen framed with standard navigation title and accessibility identifier.
 private struct ShellScreen: View {
     let route: ShellRoute
     let layout: ShellLayout
@@ -115,31 +109,29 @@ private struct ShellScreen: View {
             let feature = entry.feature
             let screen = feature.anyScreen(route.args, nav)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(OSColor.Surface.base.ignoresSafeArea())
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(feature.screenId)
             if inSheet {
                 screen
             } else {
                 screen
-                    .navigationTitle(feature.placement == .tab ? "" : feature.barTitle(route.args))
+                    .navigationTitle(feature.barTitle(route.args))
                     .navigationBarTitleDisplayMode(.inline)
-                    .toolbarBackground(OSColor.Surface.overlay, for: .navigationBar)
             }
         }
     }
 }
 
-/// Shown only when the build has no tab screen: the mark centred at 40% of the safe height (as on
-/// Android), the word mark `space.3` under it.
+/// Shown when the build has no tab screen: the unaltered brand mark centred at 40% of the safe
+/// height on the system background, with the product name beneath it. No launch animation.
 struct StartSurface: View {
     /// Mark centre as a fraction of the safe height.
     static let markCentre: CGFloat = 0.4
 
     var body: some View {
         GeometryReader { geo in
-            let mark = OSLayout.icon * 2
-            VStack(spacing: OSSpace.step3) {
+            let mark: CGFloat = 56
+            VStack(spacing: 12) {
                 KitMark().frame(width: mark, height: mark)
                 KitWordmark()
             }
@@ -147,7 +139,7 @@ struct StartSurface: View {
             .padding(.top, max(0, geo.size.height * StartSurface.markCentre - mark / 2))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .background(OSColor.Surface.base.ignoresSafeArea())
+        .background(Color(.systemBackground).ignoresSafeArea())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("shell-start")
     }
