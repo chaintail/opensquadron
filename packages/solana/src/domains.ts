@@ -1,0 +1,29 @@
+import suffixData from './public-suffixes.json' with { type: 'json' };
+
+// ICANN boundaries keep private hosting platforms grouped under their operator's
+// registrable domain. This is domain separation, not proof of upstream ownership.
+const rules = new Set(suffixData.rules);
+
+export function verificationEndpoint(endpoint: string): { endpoint: string; domain: string } {
+  const url = new URL(endpoint);
+  const hostname = url.hostname.replace(/\.$/, '');
+  const ipv4 = /^(?:\d+\.){3}\d+$/.test(hostname);
+  const ipv6 = hostname.startsWith('[');
+  const loopback = hostname === 'localhost' || hostname === '[::1]' || (ipv4 && hostname.startsWith('127.'));
+  if (url.protocol !== 'https:' && !loopback) throw new Error('Signing RPC endpoints require HTTPS (except loopback)');
+  if (ipv4 || ipv6 || hostname === 'localhost') return { endpoint, domain: hostname };
+
+  const labels = hostname.split('.');
+  let suffixLength = 1; // PSL's implicit wildcard covers unknown TLDs.
+  for (let i = 0; i < labels.length; i++) {
+    const suffix = labels.slice(i).join('.');
+    if (rules.has(`!${suffix}`)) {
+      suffixLength = labels.length - i - 1;
+      break;
+    }
+    if (rules.has(suffix)) suffixLength = Math.max(suffixLength, labels.length - i);
+    if (i > 0 && rules.has(`*.${suffix}`)) suffixLength = Math.max(suffixLength, labels.length - i + 1);
+  }
+  if (labels.length <= suffixLength) throw new Error('Verification requires independent registrable RPC domains');
+  return { endpoint, domain: labels.slice(-suffixLength - 1).join('.') };
+}

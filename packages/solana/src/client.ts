@@ -3,7 +3,8 @@ import type {
   SendOptions, Sig, SignatureStatus, SimulateOptions, SimulationResult, U64, VerifiedRead,
 } from '@opensquadron/contracts';
 import { account, address, balanceDiffs, bytes, context, decodeLookupTable, hash, mintDecimals, sameAccount, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, tokenBalance } from './accounts.ts';
-import { Transport } from './transport.ts';
+import { EndpointUnavailableError, Transport } from './transport.ts';
+import { verificationEndpoint } from './domains.ts';
 import { array, base64, errorJson, natural, object, ProtocolError, string, u64 } from './wire.ts';
 
 type ClientOptions = ConstructorParameters<typeof Transport>[1] & { commitment?: Commitment };
@@ -59,22 +60,50 @@ export class SolanaRpc implements Rpc {
   }
   async readVerified(keys: Address[], o: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
     keys = [...keys];
-    const first = this.endpoint;
-    const host = (endpoint: string) => new URL(endpoint).hostname.replace(/\.$/, '');
-    const second = this.#transport.endpoints.find(endpoint => host(endpoint) !== host(first));
-    if (!second) throw new Error('Verification requires two independent RPC hosts');
     if (!keys.length) throw new Error('Verification requires accounts');
-    // Neither side may fail over into the other; endpoint failure cannot establish a match.
-    const [a, b] = await Promise.all([this.#accounts(keys, o, first), this.#accounts(keys, o, second)]);
-    const match = a.accounts.every((item, i) => sameAccount(item, b.accounts[i]!));
-    const read: VerifiedRead = {
-      match, endpoints: [first, second],
-      accounts: await Promise.all(a.accounts.map(async (item, i) => ({
-        address: keys[i]!, dataHash: await hash(item ? bytes(item.dataB64) : new Uint8Array()), slot: a.slots[i]!,
-      }))),
-    };
-    // A mismatch supplies evidence, but no account payload for a caller to accidentally use.
-    return { accounts: match ? a.accounts : [], read };
+    if (keys.length > 100) throw new Error('Verification supports at most 100 accounts per snapshot');
+    const config = { ...o, commitment: commitment(o.commitment ?? this.#commitment) };
+    options(config, this.#commitment);
+    keys.forEach(address);
+    if (config.commitment === 'processed') throw new Error('Signing commitment must be confirmed or finalized');
+    const candidates = this.#transport.endpoints.map(verificationEndpoint);
+    if (new Set(candidates.map(c => c.domain)).size < 2) throw new Error('Verification requires two independent RPC domains');
+    // Find a readable primary before selecting a pair. Once the second leg is
+    // selected neither leg can switch endpoint, including during reconciliation.
+    for (let i = 0; i < candidates.length; i++) {
+      const first = candidates[i]!;
+      const second = candidates.slice(i + 1).find(c => c.domain !== first.domain);
+      if (!second) break;
+      let a;
+      try { a = await this.#accounts(keys, config, first.endpoint); }
+      catch (error) {
+        if (error instanceof EndpointUnavailableError) continue;
+        throw error;
+      }
+      let b = await this.#accounts(keys, config, second.endpoint);
+      let match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
+      if (!match) {
+        const aligned = { ...config, minContextSlot: Math.max(...a.slots, ...b.slots) };
+        [a, b] = await Promise.all([
+          this.#accounts(keys, aligned, first.endpoint), this.#accounts(keys, aligned, second.endpoint),
+        ]);
+        match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
+      }
+      if (a.slots.some((slot, j) => Math.abs(slot - b.slots[j]!) > 150)) throw new Error('Verification slot gap exceeds 150');
+      const read: VerifiedRead = {
+        match, endpoints: [first.endpoint, second.endpoint],
+        accounts: await Promise.all(a.accounts.map(async (item, j) => {
+          const data = item ? bytes(item.dataB64) : new Uint8Array();
+          const tagged = new Uint8Array(data.length + 1);
+          tagged[0] = item ? 1 : 0;
+          tagged.set(data, 1);
+          return { address: keys[j]!, dataHash: await hash(tagged), slot: a.slots[j]! };
+        })),
+      };
+      // A mismatch supplies evidence, but no account payload for a caller to accidentally use.
+      return { accounts: match ? a.accounts : [], read };
+    }
+    throw new EndpointUnavailableError('RPC endpoints unavailable');
   }
   async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[], o: ReadOptions = {}): Promise<AccountInfo[]> {
     address(programId);
@@ -124,23 +153,22 @@ export class SolanaRpc implements Rpc {
     if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)) throw new ProtocolError('Invalid signature');
     return signature;
   }
+  async #signatureStatuses(signatures: Sig[], pinned?: string) {
+    const result = await this.#transport.call('getSignatureStatuses', [signatures, { searchTransactionHistory: true }], pinned);
+    const c = context(result.value);
+    const values = array(c.value);
+    if (values.length !== signatures.length) throw new ProtocolError('Signature count differs');
+    const statuses: (SignatureStatus | null)[] = values.map((item, j) => {
+      if (item === null) return null;
+      const row = object(item);
+      return { signature: signatures[j]!, slot: natural(row.slot), err: errorJson(row.err),
+        confirmationStatus: row.confirmationStatus === null ? null : commitment(row.confirmationStatus) };
+    });
+    return statuses;
+  }
   async getSignatureStatuses(signatures: Sig[]): Promise<(SignatureStatus | null)[]> {
-    if (!signatures.length) return [];
     const chunks: Promise<(SignatureStatus | null)[]>[] = [];
-    for (let i = 0; i < signatures.length; i += 256) {
-      const part = signatures.slice(i, i + 256);
-      chunks.push(this.#transport.call('getSignatureStatuses', [part, { searchTransactionHistory: true }]).then(result => {
-        const c = context(result.value);
-        const values = array(c.value);
-        if (values.length !== part.length) throw new ProtocolError('Signature count differs');
-        return values.map((item, j) => {
-          if (item === null) return null;
-          const row = object(item);
-          return { signature: part[j]!, slot: natural(row.slot), err: errorJson(row.err),
-            confirmationStatus: row.confirmationStatus === null ? null : commitment(row.confirmationStatus) };
-        });
-      }));
-    }
+    for (let i = 0; i < signatures.length; i += 256) chunks.push(this.#signatureStatuses(signatures.slice(i, i + 256)));
     return (await Promise.all(chunks)).flat();
   }
   async getSolBalance(key: Address, o: ReadOptions = {}): Promise<Reading<U64>> {
@@ -220,16 +248,22 @@ export class SolanaRpc implements Rpc {
   async confirm(signature: Sig, o: ConfirmOptions = {}): Promise<SignatureStatus> {
     const { desired, timeout, interval } = this.#confirmationOptions(o);
     const deadline = Date.now() + timeout;
+    let landed = false;
     // Polling is read-only and never rebroadcasts or re-signs a transaction.
     while (Date.now() < deadline) {
       const status = (await this.getSignatureStatuses([signature]))[0];
+      if (status) landed = true;
       if (status?.err) throw new Error(`Transaction failed: ${status.err}`);
       if (status?.confirmationStatus && ranks[status.confirmationStatus] >= ranks[desired]) return status;
       if (o.lastValidBlockHeight !== undefined) {
         const height = await this.#transport.call('getBlockHeight', [{ commitment: desired }]);
         if (natural(height.value) > o.lastValidBlockHeight) {
-          // A landed transaction can continue to finalize after its blockhash expires.
-          if (!status) throw new Error('Transaction blockhash expired');
+          // Check history after observing expiry, on the same endpoint as the height.
+          const latest = (await this.#signatureStatuses([signature], height.endpoint))[0];
+          if (latest) landed = true;
+          if (latest?.err) throw new Error(`Transaction failed: ${latest.err}`);
+          if (latest?.confirmationStatus && ranks[latest.confirmationStatus] >= ranks[desired]) return latest;
+          if (!landed) throw new Error('Transaction blockhash expired');
         }
       }
       await new Promise(resolve => setTimeout(resolve, Math.min(interval, Math.max(0, deadline - Date.now()))));

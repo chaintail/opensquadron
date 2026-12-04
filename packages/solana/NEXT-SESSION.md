@@ -1,24 +1,43 @@
-# SOL-01 handoff
+# FIX-RPC handoff
 
-Primary deliverable: the RPC client unblocks DEC-03 and signing-path consumers.
-Secondary deliverable: offline coverage, public ProgramConfig smoke and pinned
-validation receipts. No VM, lease, server, paid API or funded key is required.
+Primary deliverable: signing-path RPC hardening, complete within this package's
+scope. Secondary deliverable: regression evidence and owner change requests,
+complete. Branch: `task/FIX-RPC`. Only `packages/solana` changed. No remote, push,
+real transaction submission, paid API, funded key, VM or shared lease is used.
+No background process or lease remains owned by this lane.
 
-Implementation is complete. The final package acceptance reports 49 tests with
-zero failures, including altered-byte verification and no-submit validation of
-confirmation options. Final root typecheck, browser bundle and read-only public
-ProgramConfig smoke are recorded under proof/. Run
-`node packages/solana/scripts/verify-receipts.mjs` to compare source, dependency,
-log and output hashes. The verification receipt is proof/verified.json.
+Required gates passed before commit:
+- `npm ci` exited 0.
+- `npm -w @opensquadron/solana test`: 83/83, zero failures.
+- `npm run typecheck`: all workspaces exited 0.
+- `node scripts/verify.mjs --offline`: 10/10 checks, zero skipped.
+- Browser bundle: built with esbuild for browser ESM; compile evidence only.
 
-No background process or shared lease is owned by this task. The branch is
-`task/SOL-01`; no remote or push is authorized by the task brief. There is no
-funded transaction submission or signing capability in the acceptance harness.
+The 34 review/edge-case tests include 27 cases that fail against the unchanged
+original RPC implementation and seven controls that already pass. The original
+package test file passes 48/48 against that implementation. The final package
+suite includes those regressions and all existing tests. All requests use Fetch
+fixtures; this is not a live RPC or transaction-landing proof.
 
-Integration dependencies: the contracts owner adds the frozen root manifest's
-`smoke:rpc` entry and shared helper method contracts, as detailed in README.md.
-The direct command `node packages/solana/scripts/smoke-rpc.ts` already implements
-the read-only smoke. Signing-path independent review belongs to the merge-stage
-reviewers named in PLAN section 8.3. Local evidence claims no independent review.
-Next executable step after this local commit: owner integration of those
-contract requests and the named signing-path review.
+Final receipts are `proof/fix-rpc-*.json`; `proof/fix-rpc-inventory.json` pins
+receipt/log hashes, offline-verifier logs and the browser output. Run
+`node packages/solana/proof/fix-rpc-verify.mjs` from the repository root to compare
+current source, suffix data, dependencies, logs and outputs. The original
+SOL-01 receipts remain historical evidence for their earlier inputs.
+
+Open dependencies are precise owner changes in `CHANGE-REQUESTS.md`:
+1. Contracts: both verified slots and agreed commitment, plus tagged-hash wording
+   (LOW-1/LOW-4). The package checks both slots internally but the frozen shape
+   only exposes the first.
+2. Server and signing UIs: forbid the default upstream/public-provider collision
+   and show the actual second provider (MEDIUM-4). Domain separation does not
+   establish upstream independence behind unrelated proxies.
+3. Squads write/contracts: purpose-specific compute floors and independent
+   block-height/expiry validation (LOW-8).
+4. Squads write/contracts: bounded compute-unit price and conditional heap
+   (LOW-9).
+
+These dependencies do not block the local RPC fixes, but the corresponding
+review findings are not claimed fully closed. Next executable step: owner
+integration of this commit and the listed changes, then the signing-path review
+by the named merge-stage reviewers. No independent review is claimed here.

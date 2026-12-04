@@ -1,0 +1,49 @@
+{
+  "baselineHead": "293d35dda1046f7351796985932822ed8e3d7aa6",
+  "files": {
+    "packages/solana/proof/fix-rpc-before-inputs.json": "3136dc1e95d3fbd2edbf50c5cb5c12c4f0c2c1ef5727c61d5942c36f60790e55",
+    "packages/solana/proof/fix-rpc-before.json": "d3b0d08e717d9120e2d8da1420edae4a429e8c5a7217d561df09b3767bf21d44",
+    "packages/solana/proof/fix-rpc-before.log": "6a350dacc0061d8b7f8258128d6c6359b458f01558cfa046c419b0a9e12622a1",
+    "packages/solana/proof/fix-rpc-browser.json": "5030f10fa16b1315dc2ab61d429eef904b81a98ffb127c6cf194810f8d0e46fa",
+    "packages/solana/proof/fix-rpc-browser.log": "3952c36200f1e5b30e891fa488f932fee67e4f2c76f6c5b516d718c7063ca498",
+    "packages/solana/proof/fix-rpc-control.json": "647e49ba58d5d91ab4717b7e145578f6f0ce7b496912b97d587cfdae6258fe4a",
+    "packages/solana/proof/fix-rpc-control.log": "9bb7e49e1d4ef7c6b11842b499aeededa6b399cbaab7b5a13112a083e4d2a373",
+    "packages/solana/proof/fix-rpc-final-guards.json": "78becb393ec9945e1cf191c3dafe88d8dc5913c8ae33521904a098d4040893d1",
+    "packages/solana/proof/fix-rpc-final-guards.log": "ee1f8cfd83213ed469e95a32a1afaaf75d073ba7c6db3b84b1806bcfa6824a20",
+    "packages/solana/proof/fix-rpc-install.json": "9cc812cbbbebd496ffd046b87ec21cc5f2b9f518cf2f186b38ff5397a4c5ea82",
+    "packages/solana/proof/fix-rpc-install.log": "f64b81e78b4659fa4725058d3ddc78931fa5477f976c298966307f92dd429397",
+    "packages/solana/proof/fix-rpc-offline-details.json": "cab3021710465c5376074c35290267f9763102490d7fc83ea987b6139e2a5239",
+    "packages/solana/proof/fix-rpc-offline.json": "0a37bee49e683d92f115353779b685b0b3c4fddd5173f2629a135434486156fa",
+    "packages/solana/proof/fix-rpc-offline.log": "e12d1e3a0d2680bbbbc33fd399086ef498c6a239ffbba5eb36ffa46a252e229d",
+    "packages/solana/proof/fix-rpc-tests.json": "ae505eefc46763e9ce6023f90883e1ae7e8f717ea2d0df3e65e643367304f6dc",
+    "packages/solana/proof/fix-rpc-tests.log": "63bcfac251ac31f4933e2bf5871e0fb8db7ecaf48922457bc63585cefbf055bd",
+    "packages/solana/proof/fix-rpc-typecheck.json": "f10a6ddc7ae190c99c79a0dd25173963dd110bf433ac23b95664007f58d3d1f9",
+    "packages/solana/proof/fix-rpc-typecheck.log": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a",
+    "packages/solana/proof/fix-rpc-verify.mjs": "ad057cb5b1219d4a8d74014c3bc8cd9828ae2694676486c2c07ec27765d522d1",
+    "packages/solana/README.md": "bf7f5410ae3468b16c33690222617b1ca076311c3233175f01fade39002bae20",
+    "packages/solana/NEXT-SESSION.md": "ed22776ef97a6635930a2254b7e97b37f57195d7ba54edc5a875c286fa4622ca",
+    "packages/solana/CHANGE-REQUESTS.md": "673ee69ecf4e4671eb33d49d30e3735330d84702a2b442b2aed45bafc4e5c420"
+  },
+  "externalOutputs": {
+    "/tmp/fix-rpc-evidence/solana-browser.js": "f4fb9420fa08028560860b7735c22e4089261eeba011cac29141cfb6563fbda9",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/verifier-tests.log": "1d34f5588ebb7add30d67e65edf7968fa3cdd1bf828c744e81962a839bd03ba1",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/workspace-tests.log": "bae7198a99ca1f740e3edc9e5a2343dbd23b3a90a5314469a0471af864898835",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/typecheck.log": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/check-boundaries.log": "878e620d4e6020171523ab10ebf4df50e801c149ed36a4756036ac08acc7371f",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/check-frozen.log": "4ae491ae924ac99e3bd02469b0eead162904b371549f2df175871ade9a933e20",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/check-ownership.log": "255e2229aa70d92ba7c4c0b834a50e99298d5e04488190b7186473b121237ecc",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/secret-scan.log": "6e1d10e835329ae4afc4539f2c517e0226303840ac657d1e50a70d0cc5799c6d",
+    "/tmp/fix-rpc-evidence/offline-detail.json.logs/text-gate.log": "21215f5f31279ff4e066c89bdce75236b4049909adf09659b40b94ef36bed8e1"
+  },
+  "offlineChecks": 10,
+  "offlineSkipped": 0,
+  "baselineRegression": {
+    "total": 34,
+    "fail": 27,
+    "controlsPass": 7
+  },
+  "baselineOriginalSuite": {
+    "pass": 48,
+    "fail": 0
+  }
+}

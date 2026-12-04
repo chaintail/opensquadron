@@ -93,7 +93,7 @@ test('verified reads compare bytes at differing slots and hash the actual bytes'
   const { rpc, calls } = fixture(call => withContext([rawAccount(), null], call.endpoint === ENDPOINTS[0] ? 100 : 102));
   const result = await rpc.readVerified([A, B], { minContextSlot: 99, commitment: 'finalized' });
   assert.equal(result.read.match, true);
-  assert.equal(result.read.accounts[0]?.dataHash, createHash('sha256').update(Buffer.from([1, 2, 3])).digest('hex'));
+  assert.equal(result.read.accounts[0]?.dataHash, createHash('sha256').update(Buffer.from([1, 1, 2, 3])).digest('hex'));
   assert.deepEqual(result.read.endpoints, ENDPOINTS);
   assert.equal(result.read.accounts[1]?.slot, 100);
   assert.equal(result.accounts[1], null);
@@ -110,7 +110,7 @@ for (const [name, altered] of [
   assert.equal(result.read.match, false);
   assert.deepEqual(result.accounts, []);
   assert.equal(result.read.accounts.length, 1);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 });
 test('verified absent vs empty account is a mismatch', async () => {
   const { rpc } = fixture(call => withContext([call.endpoint === ENDPOINTS[0] ? null : rawAccount('')]));
@@ -128,12 +128,10 @@ test('verification rejects one host even with alternate paths, ports or query ke
   assert.equal(calls.length, 0);
   await assert.rejects(fixture(() => null).rpc.readVerified([]), /requires accounts/);
 });
-test('verification chunks both pinned reads without crossing providers', async () => {
+test('verification rejects multiple snapshots above 100 accounts', async () => {
   const { rpc, calls } = fixture(call => withContext(call.params[0].map(() => rawAccount())));
-  const result = await rpc.readVerified(Array.from({ length: 101 }, () => A));
-  assert.equal(result.read.match, true);
-  assert.equal(result.accounts.length, 101);
-  assert.equal(calls.length, 4);
+  await assert.rejects(rpc.readVerified(Array.from({ length: 101 }, () => A)), /100/);
+  assert.equal(calls.length, 0);
 });
 for (const [name, handler] of [
   ['truncated account list', () => withContext([])],
@@ -149,7 +147,7 @@ test('malformed JSON, ids and batch omissions fail closed', async () => {
   for (const text of ['{', '{"jsonrpc":"2.0","id":999,"result":null}', '[]']) {
     const { rpc, calls } = fixture(() => new Response(text));
     await assert.rejects(rpc.getAccount(A), ProtocolError);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
   }
   const { rpc } = fixture(() => new Response('[]'));
   await assert.rejects(Promise.all([rpc.getAccount(A), rpc.getAccount(B)]), ProtocolError);

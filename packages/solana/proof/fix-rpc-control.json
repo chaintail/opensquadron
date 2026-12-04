@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "packages/solana/test/rpc.test.ts"
+  ],
+  "exitCode": 0,
+  "sha256": "9bb7e49e1d4ef7c6b11842b499aeededa6b399cbaab7b5a13112a083e4d2a373",
+  "log": "/tmp/fix-rpc-evidence/regression-control.log",
+  "durationSeconds": 0.5,
+  "counts": "\u2139 tests 48;\u2139 pass 48;\u2139 fail 0;\u2139 cancelled 0;\u2139 skipped 0"
+}
