@@ -134,7 +134,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   10: (ix, r) => {
     const authority = readVoteAuthorize(r);
     const owner = r.pubkey();
-    const seed = r.string();
+    const seed = r.seed();
     const newAuthority = r.pubkey().toBase58();
     return call(
       ix,
@@ -152,7 +152,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   11: (ix, r) => {
     const authority = readVoteAuthorize(r);
     const owner = r.pubkey();
-    const seed = r.string();
+    const seed = r.seed();
     const newAuthority = accountAt(ix, 3);
     return call(
       ix,
@@ -232,11 +232,17 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
     ),
 };
 
+const CONSENSUS_VOTE_TAGS = new Set([2, 6, 8, 9, 12, 13, 14, 15]);
+
 export const decodeVoteInstruction: ProgramDecoder = (ix) => {
   try {
     const r = new ByteReader(decodeBase64(ix.dataB64));
-    const decode = decoders[r.u32()];
-    return decode ? decode(ix, r) : null;
+    const tag = r.u32();
+    const decode = decoders[tag];
+    if (!decode) return null;
+    const decoded = decode(ix, r);
+    if (!CONSENSUS_VOTE_TAGS.has(tag) && r.remaining !== 0) return null;
+    return decoded;
   } catch {
     return null;
   }
