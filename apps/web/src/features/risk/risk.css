@@ -1,0 +1,562 @@
+/*
+ * S21 Risk. Token roles only (packages/ui-tokens); the kit (packages/ui-web) draws the buttons, tags,
+ * gauge, meters, table and section heads. Media queries cannot read custom properties, so the
+ * breakpoints are written as the values of `layout.desktopMin` (900) and `layout.wideMin` (1181).
+ */
+
+.s21 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-section-gap-phone);
+  min-width: 0;
+}
+
+/* ---------- head: the title shows on desktop; on phones the tab names the page ---------- */
+.s21-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-3);
+}
+.s21-title {
+  margin: 0;
+  white-space: nowrap;
+}
+@media (max-width: 899.98px) {
+  .s21-head:not(:has(.os-tag)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .s21-head:has(.os-tag) .s21-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+
+/* ---------- metric row ---------- */
+.s21-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-2);
+}
+.s21-metric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+  padding: var(--spacing-3);
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-card);
+}
+.s21-metric--wide {
+  grid-column: 1 / -1;
+}
+.s21-metric .os-t-placard {
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.s21-metric__value {
+  display: block;
+  font-family: var(--type-metric-family);
+  font-size: var(--type-metric-size);
+  font-weight: var(--type-metric-weight);
+  font-stretch: var(--type-metric-width);
+  letter-spacing: var(--type-metric-tracking);
+  font-variant-numeric: var(--font-numeric);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  /* the line box stays at the role's height when a long value is fitted to the cell */
+  line-height: calc(var(--type-metric-size) * var(--type-metric-line-height));
+}
+.s21-metric .s21-metric__cap--keep {
+  white-space: normal;
+  overflow: visible;
+  /* the runway line keeps its height before there is a spend to describe */
+  min-height: calc(var(--type-caption-size) * var(--type-caption-line-height));
+}
+.s21-metric__cap {
+  display: block;
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  font-variant-numeric: var(--font-numeric);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* label and text button on one line; the button's hit area reaches past its text */
+.s21-metric__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.s21-metric__top .os-t-placard {
+  flex: 1;
+  min-width: 0;
+}
+.s21-metric__top .s21-link {
+  flex: none;
+}
+
+/* ---------- monthly spend editor ---------- */
+.s21-spend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+.s21-spend .os-t-placard {
+  color: var(--color-text-secondary);
+}
+.s21-spend__row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.s21-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-width: 0;
+  min-height: var(--layout-touch-target-ios);
+  padding: 0 var(--spacing-3);
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+}
+.s21-field:focus-within {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+.s21-field.is-invalid {
+  border-color: var(--color-verdict-stop);
+}
+.s21-field__cur,
+.s21-field input {
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  font-variant-numeric: var(--font-numeric);
+  color: var(--color-text-primary);
+}
+.s21-field__cur {
+  color: var(--color-text-muted);
+}
+.s21-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+}
+
+/* ---------- blocks and cards ---------- */
+.s21-cols {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-section-gap-phone);
+  min-width: 0;
+}
+.s21-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-section-gap-phone);
+  min-width: 0;
+}
+.s21-block {
+  min-width: 0;
+}
+.s21-card,
+.s21-exps {
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-card);
+}
+
+/* ---------- exposure ---------- */
+.s21-exps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.s21-exp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  padding: var(--spacing-3) var(--layout-card-padding);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  font-variant-numeric: var(--font-numeric);
+}
+.s21-exp + .s21-exp {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s21-exp__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+.s21-exp__asset {
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-line-height);
+  color: var(--color-text-primary);
+}
+.s21-exp__net {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--spacing-2);
+  min-width: 0;
+  line-height: var(--type-body-line-height);
+}
+.s21-exp__net > * {
+  white-space: nowrap;
+}
+.s21-exp__netlabel,
+.s21-exp__units {
+  font-size: var(--type-caption-size);
+  color: var(--color-text-muted);
+}
+.s21-exp__net b {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+.s21-exp__sub,
+.s21-exp__legs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-1) var(--spacing-3);
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.s21-exp__sub {
+  color: var(--color-text-muted);
+}
+.s21-exp__legs {
+  justify-content: flex-start;
+  min-height: var(--layout-touch-target-ios);
+}
+.s21-leg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+.s21-leg:first-child .os-sw {
+  color: var(--color-text-primary);
+}
+.s21-leg .os-sw {
+  color: var(--color-text-secondary);
+}
+.s21-exp__plan {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  min-height: var(--layout-touch-target-ios);
+}
+
+/* the bar: a centre line at zero, left negative, right positive, one scale for every asset */
+.s21-bar {
+  position: relative;
+  display: block;
+  height: var(--layout-icon-small);
+  margin: var(--spacing-2) 0 var(--spacing-1);
+  background: var(--color-surface-inset);
+  border-radius: var(--radius-sm);
+}
+.s21-bar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.s21-bar__spot {
+  color: var(--color-text-primary);
+}
+.s21-bar__perp {
+  color: var(--color-text-secondary);
+}
+.s21-bar__zero {
+  left: 50%;
+  top: calc(var(--spacing-1) * -1) !important;
+  bottom: calc(var(--spacing-1) * -1) !important;
+  border-left: var(--stroke-hairline) solid var(--color-line-strong);
+}
+.s21-bar__net {
+  top: calc(var(--spacing-1) * -1) !important;
+  bottom: calc(var(--spacing-1) * -1) !important;
+  margin-left: calc(var(--stroke-focus) / -2);
+  border-left: var(--stroke-focus) solid var(--color-text-primary);
+  /* a paper halo keeps the marker readable over the solid leg */
+  box-shadow: 0 0 0 var(--stroke-emphasis) var(--color-surface-raised);
+}
+
+.s21-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--type-label-family);
+  font-size: var(--type-body-small-size);
+  font-weight: var(--font-weight-semibold);
+  font-stretch: var(--font-width-condensed);
+  line-height: var(--type-label-line-height);
+  color: var(--color-text-primary);
+  text-decoration: none;
+  cursor: pointer;
+}
+.s21-link::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--spacing-2) * -1);
+  right: calc(var(--spacing-2) * -1);
+  top: 50%;
+  height: var(--layout-touch-target-ios);
+  transform: translateY(-50%);
+}
+.s21-link .os-glyph {
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+}
+.s21-link:active {
+  color: var(--color-you-base);
+}
+@media (hover: hover) {
+  .s21-link:hover {
+    color: var(--color-you-base);
+  }
+}
+
+/* empty: what shows here, how it fills */
+.s21-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  padding: var(--layout-card-padding);
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  font-family: var(--type-body-small-family);
+  font-size: var(--type-body-small-size);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+.s21-empty b {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+/* ---------- concentration ---------- */
+.s21-conc {
+  padding: var(--spacing-3) var(--layout-card-padding);
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-card);
+}
+.s21-review {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: var(--spacing-2) 0 0;
+  font-family: var(--type-body-small-family);
+  font-size: var(--type-body-small-size);
+  color: var(--color-text-secondary);
+}
+
+/* ---------- margin ---------- */
+.s21-margin {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--spacing-4);
+  min-height: var(--layout-touch-target-ios);
+  padding: var(--spacing-3) var(--layout-card-padding);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  color: var(--color-text-primary);
+}
+.s21-margin__gauge {
+  min-width: 0;
+}
+
+/* ---------- stress ---------- */
+.s21-stress {
+  padding: var(--spacing-3) var(--layout-card-padding);
+}
+.s21-stress .os-table td {
+  padding-top: var(--spacing-2);
+  padding-bottom: var(--spacing-2);
+  white-space: nowrap;
+}
+.s21-stress .os-table td small {
+  font-size: var(--type-caption-size);
+}
+
+/* ---------- error and stale: next to the values they concern ---------- */
+.s21-error {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--layout-card-padding);
+  background: var(--color-verdict-stop-wash);
+  border-radius: var(--radius-md);
+  font-family: var(--type-body-small-family);
+  font-size: var(--type-body-small-size);
+  line-height: var(--type-body-small-line-height);
+  font-variant-numeric: var(--font-numeric);
+  color: var(--color-text-secondary);
+}
+.s21-error__icon {
+  flex: none;
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+  color: var(--color-verdict-stop);
+}
+.s21-error__text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.s21-error__text b {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+.s21-error .os-btn {
+  flex: none;
+}
+
+/* ---------- skeleton: the real parts with their words hidden ---------- */
+.is-skel :is(.s21-sk, .os-t-placard, .os-table th) {
+  color: transparent !important;
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-sm);
+  border-color: transparent;
+  box-shadow: none;
+  text-decoration: none;
+}
+.is-skel .os-t-placard::before,
+.is-skel .s21-metric__value *,
+.is-skel .s21-sk * {
+  color: transparent !important;
+}
+.is-skel svg,
+.is-skel .os-sw {
+  visibility: hidden;
+}
+.is-skel .s21-bar > i {
+  display: none;
+}
+.is-skel .os-meter__track i {
+  display: none;
+}
+.is-skel :is(.os-meter span, .os-meter b, .os-gauge__val) {
+  color: transparent !important;
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-sm);
+}
+.is-skel .os-gauge__track i {
+  display: none;
+}
+.is-skel .os-btn {
+  color: transparent;
+  background: var(--color-surface-sunken);
+  border-color: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+.is-skel .os-sec__ruler {
+  opacity: 0.5;
+}
+
+/* ---------- desktop: rail layout, one content column from 900 px ---------- */
+@media (min-width: 900px) {
+  .s21 {
+    /* the shell pads by space.6; the page side padding is layout.gutterWide */
+    padding-inline: calc(var(--layout-gutter-wide) - var(--spacing-6));
+    max-width: var(--layout-content-max);
+    gap: var(--layout-section-gap-desktop);
+  }
+  /* the title sits one head gap above the metric row, not a section gap */
+  .s21-head {
+    margin-bottom: calc(var(--layout-section-head-gap) - var(--layout-section-gap-desktop));
+  }
+  .s21-metrics {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--spacing-3);
+  }
+  .s21-metric--wide {
+    grid-column: auto;
+  }
+  .s21-metric--edit {
+    grid-column: 1 / -1;
+  }
+  .s21-metric {
+    padding: var(--spacing-4);
+  }
+  .s21-metric__value {
+    font-size: var(--type-metric-size-desktop);
+    line-height: calc(var(--type-metric-size-desktop) * var(--type-metric-line-height));
+  }
+  .s21-cols,
+  .s21-col {
+    gap: var(--layout-section-gap-desktop);
+  }
+}
+
+/* ---------- wide: exposure 58%, margin and stress 42%, top aligned ---------- */
+@media (min-width: 1181px) {
+  .s21-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+    column-gap: var(--layout-column-gap);
+    align-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s21-link:active {
+    transform: none;
+  }
+}
+
+/* narrow phones (layout.narrowMax): long figures keep every digit */
+@media (max-width: 380px) {
+  .s21-stress {
+    padding-inline: var(--spacing-3);
+  }
+  .s21-stress .os-table {
+    font-size: var(--type-caption-size);
+  }
+  .s21-stress .os-table td {
+    padding-right: var(--spacing-2);
+  }
+}
