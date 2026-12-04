@@ -1,0 +1,17 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--base",
+    "main",
+    "--task",
+    "I-00"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "99a4875c60fdd85e5d9942d98de9c20180e6ea5aa39886157b23488a62b860da",
+  "duration_seconds": 1.269,
+  "log": "apps/ios/ChainCore/Tests/Support/evidence/repository-guards.log",
+  "recorded_at": "2026-12-04T17:34:15.046232+00:00"
+}
