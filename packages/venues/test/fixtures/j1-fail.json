@@ -1,0 +1,5 @@
+{
+  "gate": "G-J1",
+  "status": "fail",
+  "reason": "The keeper refused the vault request twice"
+}

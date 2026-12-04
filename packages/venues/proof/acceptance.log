@@ -1,0 +1,56 @@
+
+> @opensquadron/venues@0.1.0 test
+> node --test
+
+✔ PerpsVenue conformance: jupiter fake (keeper) (25.674213ms)
+✔ PerpsVenue conformance: percolator fake (sync) (3.82496ms)
+✔ PerpsVenue conformance: phoenix fake (sync) (1.354521ms)
+✔ PerpsVenue conformance: keeper settlement pending (1.471153ms)
+✔ PerpsVenue conformance: keeper settlement refundPending (1.04537ms)
+✔ PerpsVenue conformance: keeper settlement refunded (1.252872ms)
+✔ PerpsVenue conformance: keeper settlement failed (1.09069ms)
+✔ conformance rejects a builder claim that differs from the decoded instruction (3.5162ms)
+✔ conformance rejects floating point amounts at the adapter boundary (3.877893ms)
+✔ conformance rejects a decoder that throws on malformed input (1.413362ms)
+✔ conformance rejects positions owned by another vault (1.02ms)
+✔ conformance rejects keeper prelude instructions (0.959006ms)
+✔ test/conformance.ts (343.001969ms)
+✔ test/fake.ts (108.824513ms)
+✔ registry lists all ids in contract order and only registers supplied adapters (3.605059ms)
+✔ duplicate and unknown venue ids are rejected (1.769768ms)
+✔ failing gate file reports tradable false and the recorded reason (18.720965ms)
+✔ jupiter: only its live gate file is read and a pass permits a healthy adapter (0.766365ms)
+✔ percolator: only its live gate file is read and a pass permits a healthy adapter (0.331926ms)
+✔ phoenix: only its live gate file is read and a pass permits a healthy adapter (0.298966ms)
+✔ gate evidence fails closed: missing (0.297384ms)
+✔ gate evidence fails closed: broken JSON (0.217969ms)
+✔ gate evidence fails closed: null (0.302521ms)
+✔ gate evidence fails closed: array (0.543106ms)
+✔ gate evidence fails closed: wrong gate (0.295891ms)
+✔ gate evidence fails closed: simulation gate (0.338077ms)
+✔ gate evidence fails closed: status absent (0.287368ms)
+✔ gate evidence fails closed: status boolean (0.274188ms)
+✔ gate evidence fails closed: status unknown (0.189444ms)
+✔ gate evidence fails closed: skip (0.146007ms)
+✔ gate evidence fails closed: failure without detail (0.321742ms)
+✔ gate evidence fails closed: bad reason (0.17248ms)
+✔ gate evidence fails closed: empty reason (0.200021ms)
+✔ gate evidence fails closed: mislabeled simulation (0.169885ms)
+✔ unreadable evidence fails closed without disclosing the reader error (3.635446ms)
+✔ changing, deleting and corrupting a real gate file revoke a previous pass (25.715007ms)
+✔ passing gate does not override closed close path (0.658947ms)
+✔ passing gate does not override unhealthy pins (0.158907ms)
+✔ passing gate does not override adapter read-only (0.108831ms)
+✔ passing gate does not override onboarding false (0.071102ms)
+✔ passing gate does not override onboarding missing (0.05737ms)
+✔ passing registry wrappers preserve required and optional PerpsVenue methods and receivers (12.844579ms)
+✔ gate failure leaves market, position and quote reads available (0.331036ms)
+✔ adapter status errors propagate instead of manufacturing a healthy status (0.369175ms)
+ℹ tests 44
+ℹ suites 0
+ℹ pass 44
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 422.796789

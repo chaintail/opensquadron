@@ -1,0 +1,102 @@
+{
+  "task": "VEN-06",
+  "network_transactions": 0,
+  "scope": "Offline fake-venue conformance and gate-controlled read-path status; no live trading claim",
+  "baseline_guard_failures": [
+    "packages/market/src/coingecko/README.md",
+    "packages/market/src/coingecko/index.ts",
+    "packages/market/src/coingecko/smoke.ts"
+  ],
+  "checks": {
+    "acceptance": {
+      "exit_code": 0,
+      "counts": {
+        "tests": 44,
+        "pass": 44,
+        "fail": 0
+      }
+    },
+    "typecheck": {
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    "browser": {
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    "ownership": {
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    "frozen": {
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    "boundaries": {
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    "secrets": {
+      "exit_code": 0,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    "guards": {
+      "exit_code": 1,
+      "counts": {
+        "jobs": 1
+      }
+    },
+    "guards-control": {
+      "exit_code": 1,
+      "counts": {
+        "jobs": 1
+      }
+    }
+  },
+  "sha256": {
+    "packages/venues/CHANGE-REQUEST.md": "13edb33da6955c510d69e1e286126024ae43b5e079c7aa91c6d7026962e111ee",
+    "packages/venues/NEXT-SESSION.md": "ef09c2b535c3c04ce7dde4269f41537d00cff863655443cfe98d79e538d898c1",
+    "packages/venues/README.md": "16dcd0828564d1e6dd61ee35026c1cb95b5d7a94c7be1b83d9b111a02cd8b3fd",
+    "packages/venues/package.json": "2cfe7989e3602c041183bbda608db39a062a7e2570317d2d874975b773a3ca39",
+    "packages/venues/proof/acceptance.json": "d1fdc848450f4adabd15eff12e2e9c11ea71544847e0b2dc38fb6ddb83e7c3db",
+    "packages/venues/proof/acceptance.log": "d94725bcedfeabb4ecd3e582723a709b6dc814327807a54e1cd543cb94fc09c1",
+    "packages/venues/proof/boundaries.json": "c84fe1352c1bf0bfdbd83bb2d02eebd68732dc6e859fe8ea6538878279bfe2ef",
+    "packages/venues/proof/boundaries.log": "b859e5131094b92abc0e617508e10611636cb51a96c27bb3020961a1fb577103",
+    "packages/venues/proof/browser.json": "e1ff90464c7e567e2fe64f57c88545e176b70ab43a479598240cf25f11662030",
+    "packages/venues/proof/browser.log": "293b29e08360622c773c2b6d141c3c11ae17cb414529a0283277e02d981e4626",
+    "packages/venues/proof/frozen.json": "5c3931002c603c95df7797d2ca56f9847749fde16ea7551184f0b886d40a31bd",
+    "packages/venues/proof/frozen.log": "eb56620f3ec786fdda80dd103e3712d8b7c7c98e7543aadea85166e9ac4abaa3",
+    "packages/venues/proof/guards-control.json": "c56ef188ee35cc7e8ad9a66ad7acd9d5210c7d31c48e65935d4ba6ec4f7dee1c",
+    "packages/venues/proof/guards-control.log": "bdba20c000f6328c9a5e6bae7a93f42caffeca965e5e6942bac56380d46da114",
+    "packages/venues/proof/guards.json": "8eeedd8e67d2c1ec46077199599a1b83c84bbf6c6119f47843a5e6b60421fd5a",
+    "packages/venues/proof/guards.log": "615b8912f69f8b79b6cfc94cf1473dec2ad2a316140e65bb32b0221760d53858",
+    "packages/venues/proof/ownership.json": "4ca9c7c0e64ad13c454a48e4f987c08a74f34c7c77f538555b1d2fe1f75bbee4",
+    "packages/venues/proof/ownership.log": "7906c9922a7a4c27f4c461e408721028e1d4fe51f9ce415cce90439c7fa8a325",
+    "packages/venues/proof/secrets.json": "799fedb54d8b996e96f5fd60a5f9d4a88edc52d2f3e31364fe568a8c36ec05e8",
+    "packages/venues/proof/secrets.log": "3b69175e3e2fc5dbf95a67dd3b37527c0c5536c52e83b3b0ce730041008e7cd1",
+    "packages/venues/proof/typecheck.json": "cace12de5e2c172da1cf6339f0b5a6431f0bc75545f976ce7070e66e64703588",
+    "packages/venues/proof/typecheck.log": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+    "packages/venues/src/gates.ts": "734cfb37ad743360c86f74c85d6807f99283ab82997ca6cd3af36ab25c08fd64",
+    "packages/venues/src/index.ts": "c99ba6e8d3d2219615e8e057e88bb4ab8b9df0fb864009a74aceadca99556cb1",
+    "packages/venues/src/registry.ts": "29f7aecefb385292770f5a53dec07751ef29c5f472f308e0636e3733e4ba1de1",
+    "packages/venues/test/conformance.test.ts": "f207fc3709bbbf40ba7ecea2e52cbf277754dd9251b1955d016455eb4386df9f",
+    "packages/venues/test/conformance.ts": "d211807c87f60d2a0d6e3101330ecc7c2dd57674861f41daea349a834448f932",
+    "packages/venues/test/fake.ts": "4cff43cf492958b7305ef494f21d36a24946c248ff3380166c86c469df33cac8",
+    "packages/venues/test/fixtures/j1-fail.json": "d9ceb4ad92e0b806993ec84057fbfa56bbdfcb3e712138632dc920b58430591a",
+    "packages/venues/test/registry.test.ts": "63feebfe086093fff9934970066b84106326ec9992053afc772d3542664d2ccc",
+    "packages/venues/tools/evidence.mjs": "9a9bb98e2cdaae63521ce6716bc7da9f4e2017a7d475848dc2a919dddaca9e5c",
+    "packages/venues/tsconfig.json": "ccc5c1ec3c306a21985c7ba10a83ef1a2a2fd5c0d3268205197c38836882328d"
+  }
+}
