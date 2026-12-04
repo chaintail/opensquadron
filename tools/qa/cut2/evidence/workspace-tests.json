@@ -1,0 +1,25 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/intel",
+    "-w",
+    "@opensquadron/market",
+    "test"
+  ],
+  "status": "PASS",
+  "exitCode": 0,
+  "signal": null,
+  "counters": {
+    "tests": 143,
+    "pass": 143,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "log": "tools/qa/cut2/evidence/workspace-tests.log",
+  "logSha256": "e9edd5db27b4603b6d1469865f889dd7c3b1ac6ebacd12d995c0c1bf8d6f39d1",
+  "hashMatch": true,
+  "durationSeconds": 2.011562652
+}

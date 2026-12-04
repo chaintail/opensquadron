@@ -1,0 +1,349 @@
+{
+  "task": "QA-09b",
+  "status": "PASS",
+  "node": "v24.13.1",
+  "sourceHead": "cdc5c8f4bc4f6ddc9addc9496b2eaf75d55be7e3",
+  "sourceInputs": {
+    "packages/intel/src/checks/index.ts": "ce11cfe80cfdcf94038ea706961a0862c5710ce5920c7beee59d847aedd31fdc",
+    "packages/intel/src/checks/verification.json": "2f2715fcda79031c56e9a791f6147b03df27a2b8b1fe2fdcc55199301c2d0835",
+    "packages/intel/src/index.ts": "bac4e26ae884eca72e8878214e62dfdfb1cc3984a9df989101056307e57c3a04",
+    "packages/intel/src/market/checks.ts": "d23063fa7e50966787709bf186027658312d6ee7e2995bdd96c2292e1bf4b94b",
+    "packages/intel/src/market/decimal.ts": "6221bf56fa0aa62e6af7534a03c98f6a9d23c5cb04c85a724886fa537681f09e",
+    "packages/intel/src/market/index.ts": "bd47c88946cebccd6b5cfbab28741e8d7072f16b0ba2e9d059484604a7f09357",
+    "packages/intel/src/token/index.ts": "f247b2e102334b2c305d20905fadb29e26be9050563a72b20089ded832f744af",
+    "packages/market/src/cmc/index.ts": "eb01b7089f36ff5be298dc79b68f47dc69ccc50908e6fe607f4890c5f7c9e05e",
+    "packages/market/src/cmc/smoke.ts": "0369e557ca7722c1752b032931cfa5acb84372046e131c4b5330aa462157fab2",
+    "packages/market/src/cmc/verification.json": "22fc3bfdc034ee9eabf49d90fd658e63a997d6f92acd67a320c782cdba21a69f",
+    "packages/market/src/cmc/wire.ts": "443035cf610385557f30b65c9d4aeb3580d847a5684a219b263ef7c6c531c90a",
+    "packages/market/src/coingecko/index.ts": "6e1835fc9ba70a10779e0122b44eb2426d021fd175692ebacf17309f4a947979",
+    "packages/market/src/coingecko/smoke.ts": "c534acf770106d2d5c235db5375b58501a9f51f1b9db27e2ff26c7a8eaac41c9",
+    "packages/market/src/coingecko/verification.json": "d0aa5f3431e269b011ca927aa5622c9e46928ef6b46a34b07aee54fad34669c2",
+    "packages/market/src/coingecko/wire.ts": "d759eec595f0b355a1c5f3495efe7f78bfc3d51201d43393ddcd4c763e236993",
+    "packages/market/src/composite/calllog.ts": "d27812a521f1f1bee819c4e1e33867e02b5c4f6ab6ff5eeb28709d7551317f2d",
+    "packages/market/src/composite/decimal.ts": "562427ea7316abf0ef2b5935da521c3cd935db2180022b96c92c6e5bcded2962",
+    "packages/market/src/composite/index.ts": "332ebc6998009c9a1546b57bd925aefe207285a013c2509ad91e62535871969b",
+    "packages/market/src/composite/market.ts": "aa4e4439c104ff0b6c5f75fc85b7fc954996a3fcae843f1dc974ac70de325db1",
+    "packages/market/src/index.ts": "05eec4ff4a0e3048e52c92db7a15db1ae5ef8c004fda9a6f1f7b3ffd5a038285",
+    "packages/market/src/keyless/assets.ts": "1b927986eb38b0e12f0b28c9953b1d1dc24d01876f093b5975802eedea64b0bc",
+    "packages/market/src/keyless/decimal.ts": "7bf12716793871b6c383848e5c4677f68143b6f2f6e8cb8f4fd3d8dbf473024a",
+    "packages/market/src/keyless/index.ts": "70249067fb04ed081284b976a8a4a99c4fbc0a094b9447e51c14be9b9bca552a",
+    "packages/market/src/keyless/jupiter.ts": "67238a80013339df54c379e718a456c1671642a4a4cd5d2a35cbae561ec3547b",
+    "packages/market/src/keyless/prices.ts": "1800e9dfd705e89687a5eb8efb45e88b146e88fbb51e7a9a1ee9b224dfb8b145",
+    "packages/market/src/keyless/pyth.ts": "e07e6f79ebfbaea14744d5d0c13262c6a0aa54c519b9f4313028a867b4af9196",
+    "packages/contracts/src/agentic/agent.ts": "2b98393cd7c02b890bd0796fd432878fe9f7f7635dac64d1653b2c89227b8f17",
+    "packages/contracts/src/agentic/canonical.ts": "db2c1c5dc1b91976a849f4805edcf034a1fb5c025dba4a33bde0e32fd8f019f0",
+    "packages/contracts/src/agentic/cards.ts": "b1ff079a099418c49e9a284cead268a89771159b2ad103e511521d13a6acd8a3",
+    "packages/contracts/src/agentic/compile.ts": "faaaec7be61175f0883fc5de3b0920cdc938cd40c21aa571c1509198e764fed5",
+    "packages/contracts/src/agentic/contract.ts": "ef504dd5e6cab73b9025cad4a3f3ef71bbbb4ebf2ded2bf5909e8c2021ad4e30",
+    "packages/contracts/src/agentic/generate.ts": "47bc503919dc14010dee8bfd97e4bdc252894ef94935aadb513d79bebf969c40",
+    "packages/contracts/src/agentic/hooks.ts": "85ec7011b0b6dad556f2b57ff53e6b1c1743d227213c65b44cd91159f0cf477f",
+    "packages/contracts/src/agentic/index.ts": "96f6a8fa467617c2831e5c7e256f9fc29fefa01ce99214469bc72e79c81838bd",
+    "packages/contracts/src/agentic/jsonschema.ts": "5554d34cc4ee79336b13b17fe54162e4638ee45d4e153886717ef00396562381",
+    "packages/contracts/src/agentic/oauth.ts": "cb1998fec8aa595506dfa3e382273cf68d3d13bf61acfe3f6e3a6bf19f020feb",
+    "packages/contracts/src/agentic/openapi.ts": "504348e209c3b58f7cd9dd8883e1a408432c782d4096351d8e2dbfb1908bd5f1",
+    "packages/contracts/src/agentic/panels.ts": "06d54d2af98468055bfa25f6c223c65080e7ecca84268546f99f6e4180c22ef8",
+    "packages/contracts/src/agentic/policy.ts": "d1f7ca6b5e450e770318b6eebe2ec5321e3a5634e71a1828837659e0002b66f3",
+    "packages/contracts/src/agentic/registry.ts": "299470fbde90f7dda4ebbc02e630bc4f825e2acf1ec721d8dd505e5121ee62a1",
+    "packages/contracts/src/agentic/run.ts": "1032b58e7974e5d54cf7ea2dbc0ddd4eef8de0aaf38f1a47548cbeb56b8a87c7",
+    "packages/contracts/src/agentic/schemas.typecheck.ts": "254fd4b43e1b01b1c85e05b80a304f04241bf81b5c7a4e863546edc5e82212e6",
+    "packages/contracts/src/agentic/tools.ts": "2d1c791c8d6284aa471ffa56716263d1c41382173ebd0d33f08ea63ac3b6ac09",
+    "packages/contracts/src/core/api.ts": "e8280fe14077c0c43ce5fe3954315a719733d6498e15ae8154af0af70f9d9436",
+    "packages/contracts/src/core/base.ts": "1b2346ea8febc552b9921299edc3e69339a9d1c5282becced999702a9da7d081",
+    "packages/contracts/src/core/briefing.ts": "4e8e2f5a2ba92292369d24366ca3fee52c877d0cb30639ac2249c62891f50aac",
+    "packages/contracts/src/core/builders.ts": "8123b5020050a760cc0f88543872333277c263e4c1ac26628a87a95421285f3f",
+    "packages/contracts/src/core/clients.ts": "308be00fc547966df431b3e3a21950f612488c36c2c7bcaaad524caf6cf53715",
+    "packages/contracts/src/core/decode.ts": "fe87cca6356012bdcbd486ad4f6cc03d4ecb059c380fd6b1228c6d5c8d3a8405",
+    "packages/contracts/src/core/generate.ts": "791b9e58a4d304054468abcd146c45c469e5c35fd0380c6fc402ef32cabeb19c",
+    "packages/contracts/src/core/hooks.ts": "1061775912510498356e87ca7c50fa72dac5dad1439a623d23ea9f24fcdab815",
+    "packages/contracts/src/core/index.ts": "f19e22122d2b6c855e6e7c444d7f30b6ab274fc910116211d06f5f37133e9051",
+    "packages/contracts/src/core/jsonschema.ts": "444c6cb699d9a7e2da5d6802310d85b1dfed9590447fdf1551d1d3a19426454e",
+    "packages/contracts/src/core/market.ts": "5a0cdbb78eaeb8de2230be958ecd132fae872fb9c1ddd786821ff3df22207681",
+    "packages/contracts/src/core/openapi.ts": "2245e9a6745c6973cc0f0475cc8b108494c2486c3c493517bdd87e96c9d90eee",
+    "packages/contracts/src/core/panels.ts": "5a741a6943098e4134bbeca0cbed581a767638dc0c3142806118060a8ca2f062",
+    "packages/contracts/src/core/registry.ts": "3072f20aa72dcd425297d676f4cb63038e1424919bfb9f75cd89e86fe8372bb4",
+    "packages/contracts/src/core/rpc.ts": "6243bac641978eff09b87da09c7b447ebb9af56491f68ae26e0d1ccbc03a33d4",
+    "packages/contracts/src/core/schemas.typecheck.ts": "94248d5a8bf120adfa8c82f2bc1e35c7a696a21d01d353a2cbd9cf6f77dd62c1",
+    "packages/contracts/src/core/squads.ts": "6fcd380fbdc088a448c98963032e520d3d2d6faeaf8f51c02a903b8b260bea5c",
+    "packages/contracts/src/core/txcheck.ts": "e032f8e8f83a8df8ed8da300b581a702146a0f58aa8a4d0920910413968f694d",
+    "packages/contracts/src/core/venues.ts": "3b3df76ee4152d919a2ab2a0e63dc995a2c8c24995b0cdbec2a757b93b7177ca",
+    "packages/contracts/src/core/wording.ts": "4d79bca07299d794b6513b445da9b8c155fd6d2d7997c763510ab91ee6396a3d",
+    "packages/contracts/src/core/yaml.ts": "b8e07bed86a1374bb31faf3f2a1d001a12b4ffd4ca2dd644e0e1b6e306f53709",
+    "packages/contracts/src/index.ts": "b9d3e85d4804a6c009dd3cc78bc2c0a31c294220cee78520f17374747c1baaac",
+    "package-lock.json": "091217d4e0ecc937aa774b09fd793c14c8631179db092b760d58f635385aed87",
+    "packages/contracts/package.json": "3ff86af61df0b4474af455378b6c52b7626c8b1647e63335a29733c35f04a5fb",
+    "packages/intel/package.json": "48e06d31e7487a9285363fe6b030f78b4e4c2bf9d0d77d41ac9138e6b1fdd90a",
+    "packages/market/package.json": "87ac4f21e9c266814915e9ba00e8ed0e1274d84adff0f62b8656a3c3f1bafe4b"
+  },
+  "harnessInputs": {
+    "tools/qa/cut2/inject.mjs": "83b1f5f6de4215c3fc3ca3ad32e50640c0fc6eff61f14c0064df66721016e65f",
+    "tools/qa/cut2/job.mjs": "034b7ba7add2c3aeac5f17c9348f892a29c27c968cd9a57bd51e6060c926cd0c",
+    "tools/qa/cut2/market.test.ts": "ee04a8f12422001bb9f5c9f8597685ca5f67c58943758a64811cf4f70b9e2b3a",
+    "tools/qa/cut2/mutations.mjs": "b70154c8eff35d3487ca9eca8a37af923ee143faffd9cf86855b62a6a8ac2614",
+    "tools/qa/cut2/run.mjs": "069bcc087616255725aabb922bfec438ee227e4b6919ec50a29a56db86a7a92b",
+    "tools/qa/cut2/tsconfig.json": "836e087cfa02fd5a8a81fb7a1a720f48871ae6abf6ff7a9c80c5425e92f4fb4c"
+  },
+  "runs": [
+    {
+      "id": "baseline",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.466174043,
+      "log": "tools/qa/cut2/evidence/baseline.log",
+      "sha256": "c616f37859ebe0c132c75555c66d71a922ff21fce3bf967b0879be15568e3229",
+      "counters": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": []
+    },
+    {
+      "id": "discount-above-tolerance-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut2/inject.mjs",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 1,
+      "signal": null,
+      "durationSeconds": 0.66591851,
+      "log": "tools/qa/cut2/evidence/discount-above-tolerance-red.log",
+      "sha256": "2bce575f6dc735bf5297e4103835dbd8e2b5e254cb5a07e0853a66e461909a86",
+      "counters": {
+        "tests": 3,
+        "pass": 2,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "discount above tolerance: the frozen minimum must stop"
+      ],
+      "injection": [
+        {
+          "id": "discount-above-tolerance",
+          "target": "packages/intel/src/market/checks.ts",
+          "originalSha256": "d23063fa7e50966787709bf186027658312d6ee7e2995bdd96c2292e1bf4b94b",
+          "transformedSha256": "95caa43a547105422a39b553900868f733ff85d000f1892ee1e98de0c3153827",
+          "replacements": 1
+        }
+      ]
+    },
+    {
+      "id": "discount-above-tolerance-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.38290303900000006,
+      "log": "tools/qa/cut2/evidence/discount-above-tolerance-restored.log",
+      "sha256": "be964d593f7d9e0901150e278b8cbb17530174b03c8a4d50c841f96496548082",
+      "counters": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": []
+    },
+    {
+      "id": "provider-spread-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut2/inject.mjs",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 1,
+      "signal": null,
+      "durationSeconds": 0.4078776,
+      "log": "tools/qa/cut2/evidence/provider-spread-red.log",
+      "sha256": "a79cc15ce03db87fda4a8d3413911e51094f3c716158d969c3920761644d7036",
+      "counters": {
+        "tests": 3,
+        "pass": 2,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "provider spread: two prices two percent apart require review"
+      ],
+      "injection": [
+        {
+          "id": "provider-spread",
+          "target": "packages/market/src/composite/market.ts",
+          "originalSha256": "aa4e4439c104ff0b6c5f75fc85b7fc954996a3fcae843f1dc974ac70de325db1",
+          "transformedSha256": "9e4b58edd5fc5094079e787d187bb50f6a99d283f2ba28567e30a8b12b2a929b",
+          "replacements": 1
+        }
+      ]
+    },
+    {
+      "id": "provider-spread-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.34641938399999983,
+      "log": "tools/qa/cut2/evidence/provider-spread-restored.log",
+      "sha256": "34c06346d35e202db18d4f3f86209a3596ab07698625964c8672c33888d9a9c5",
+      "counters": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": []
+    },
+    {
+      "id": "stale-time-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut2/inject.mjs",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 1,
+      "signal": null,
+      "durationSeconds": 0.3863283819999997,
+      "log": "tools/qa/cut2/evidence/stale-time-red.log",
+      "sha256": "322f29663b590c8c9646df1b9824a58e448bcd7a48dd1bcf780fa31f32ee4908",
+      "counters": {
+        "tests": 3,
+        "pass": 2,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "stale time: an old source timestamp cannot become fresh on receipt"
+      ],
+      "injection": [
+        {
+          "id": "stale-time",
+          "target": "packages/market/src/composite/market.ts",
+          "originalSha256": "aa4e4439c104ff0b6c5f75fc85b7fc954996a3fcae843f1dc974ac70de325db1",
+          "transformedSha256": "2cb8b60b11e0671bbebf59ac90b2722f06eeb4361b92b70dd2ed52669b990fb2",
+          "replacements": 1
+        }
+      ]
+    },
+    {
+      "id": "stale-time-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.33777784299999986,
+      "log": "tools/qa/cut2/evidence/stale-time-restored.log",
+      "sha256": "57f86e9d8ca6e5479ea3d73a4f2d3fe4849485a2b402fdecb475f4ae145b31d8",
+      "counters": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": []
+    },
+    {
+      "id": "restored-final",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut2/market.test.ts"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "durationSeconds": 0.377331717,
+      "log": "tools/qa/cut2/evidence/restored-final.log",
+      "sha256": "1db2eb00b10c3ff14957aaa8a0cb02ec3230791510ca74c1fcff8d0cfc13f4d7",
+      "counters": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "injection": []
+    }
+  ],
+  "mutations": [
+    {
+      "id": "discount-above-tolerance",
+      "test": "discount above tolerance: the frozen minimum must stop",
+      "cause": "Compare a percent-scaled shortfall with a basis-point tolerance, accepting an unsafe minimum.",
+      "instrument": "checkSwapMinimum verdict, risk code, exact decimal thresholds and Finding schema",
+      "failure": "discount above tolerance: the frozen minimum must stop",
+      "killed": true,
+      "restored": true
+    },
+    {
+      "id": "provider-spread",
+      "test": "provider spread: two prices two percent apart require review",
+      "cause": "Suppress the measured gap between fresh providers, losing the intelligence Review.",
+      "instrument": "createCompositeMarket output and checkProviderSpread verdict, source provenance and Finding schema",
+      "failure": "provider spread: two prices two percent apart require review",
+      "killed": true,
+      "restored": true
+    },
+    {
+      "id": "stale-time",
+      "test": "stale time: an old source timestamp cannot become fresh on receipt",
+      "cause": "Use receipt time instead of the older source timestamp, treating an expired payload as fresh.",
+      "instrument": "fixed-clock source age and cached age boundaries, composite stale bits and downstream Finding",
+      "failure": "stale time: an old source timestamp cannot become fresh on receipt",
+      "killed": true,
+      "restored": true
+    }
+  ],
+  "cleanup": {
+    "diskUnchanged": true,
+    "injectedProcessesFinished": true
+  },
+  "durationSeconds": 3.410690857
+}

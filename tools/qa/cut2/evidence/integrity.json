@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "checks": 96,
+  "failures": [],
+  "receipts": {
+    "acceptance.json": "fd420b5bd5977bd4de3c749fdbb3b5ee901059f17af5c2c1b177964401f70911",
+    "npm-ci.json": "510fdea12341d030790524d328d4b2065165f42fe29389b41191bc80886d30d4",
+    "qa-typecheck.json": "43bc53c1daa4a66113ae1767bffb12a107d3fc4d008c1bf9d4ca9aeca5807fd0",
+    "workspace-tests.json": "e0a0dadb98bfb1e70265fe79f61ac7163e102ff3c30209fa3dcb71ee9016a421",
+    "typecheck.json": "3d1d1c654955008a96722da2a3aac01f982479ae981c5e652b28ecfc1cd6a005",
+    "guards.json": "9ff4bb5e1af618193d72308e516246a37b38de11f2598916172e5c531aff3f80"
+  },
+  "durationSeconds": 0.007
+}
