@@ -3,9 +3,6 @@
 # Runs exclusively on self-hosted CI runners ([self-hosted, linux, x64, opensquadron-ci]) for this
 # private repository. Never uses GitHub-hosted runners.
 #
-# Change request: install this file at `.github/workflows/web-e2e.yml` once QA-01 is integrated
-# (QA-01 owns `apps/web/e2e/**` only).
-#
 # Repository settings used by `scheduled-rehearsal-approve`:
 #   secrets.REHEARSAL_VOTER_KEY      Ed25519 keypair of one rehearsal voter from proof/rig.json
 #   vars.OPENSQUADRON_RPC_PRIMARY    optional override for primary mainnet RPC endpoint
@@ -45,6 +42,10 @@ on:
 permissions:
   contents: read
 
+# Guards resolve their base against the full history (every checkout uses fetch-depth 0).
+env:
+  GUARD_BASE: origin/main
+
 concurrency:
   group: web-e2e-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
@@ -56,6 +57,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -88,6 +91,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -122,6 +127,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

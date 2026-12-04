@@ -17,7 +17,7 @@ harness backed by `proof/rig.json` and proven offline against `@opensquadron/tes
 | `rehearsal/flow.ts` | Shared live-engine approve helper used by offline Node verification and scheduled rehearsal discovery |
 | `rehearsal/rehearsal.test.ts` | Offline `node --test` proof of `createLiveProvider` + `createLiveEngine` + `verifyPrepared` + Ed25519 sign + Squads v4 execution + mismatch fail-closed |
 | `suite.test.ts` | Offline checks for route coverage, selector integrity, and self-hosted CI workflow compliance |
-| `ci/web-e2e.yml` | Self-hosted GitHub Actions workflow (`[self-hosted, linux, x64, opensquadron-ci]`) for fixture E2E, offline testkit rehearsal, and scheduled mainnet rehearsal approve |
+| `.github/workflows/web-e2e.yml` (repository root) | Self-hosted GitHub Actions workflow (`[self-hosted, linux, x64, opensquadron-ci]`) for fixture E2E, offline testkit rehearsal, and scheduled mainnet rehearsal approve |
 
 ## Commands
 
@@ -34,10 +34,8 @@ npm -w @opensquadron/web run build
 npx --workspace @opensquadron/web playwright test -c e2e/playwright.rehearsal.config.ts
 ```
 
-## Integration change requests
+## Wiring outside `apps/web/e2e`
 
-Because `QA-01` owns `apps/web/e2e/**` only:
-
-1. Add `apps/web/playwright.config.ts` (`export { default } from "./e2e/playwright.config.ts";`) or update `apps/web/package.json` `"e2e"` to `playwright test -c e2e/playwright.config.ts`, and add `"@opensquadron/testkit": "*"` to `apps/web/package.json` `devDependencies`.
-2. Copy `apps/web/e2e/ci/web-e2e.yml` to `.github/workflows/web-e2e.yml`.
-3. Extend `ops/run-box/web-gate-remote.sh` to discover `apps/web/e2e/playwright.config.ts` as suite `e2e`.
+- `apps/web/package.json`: `e2e` runs `playwright test -c e2e/playwright.config.ts`; `@opensquadron/testkit` is a devDependency.
+- The workflow is `.github/workflows/web-e2e.yml`.
+- `ops/run-box/web-gate-remote.sh` runs `e2e/playwright.config.ts` as suite `e2e`.

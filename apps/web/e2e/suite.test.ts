@@ -2,7 +2,7 @@
  * Offline structural verification for QA-01:
  * - Every route in `FIXTURE_ROUTES` points to a real `apps/web/src/features/<name>/route.tsx`
  *   and its `rootTestId` exists in that feature's source tree.
- * - The CI workflow `apps/web/e2e/ci/web-e2e.yml` uses only self-hosted runners
+ * - The CI workflow `.github/workflows/web-e2e.yml` uses only self-hosted runners
  *   `[self-hosted, linux, x64, opensquadron-ci]`, runs `npm -w @opensquadron/web run e2e`,
  *   schedules the rehearsal approve job, and loads its voter key exclusively from a CI secret.
  */
@@ -50,7 +50,7 @@ test("FIXTURE_ROUTES maps every entry to a real feature route.tsx and rootTestId
 });
 
 test("CI workflow targets self-hosted runners only and wires fixture e2e plus scheduled rehearsal secret", () => {
-  const workflowPath = join(WEB_ROOT, "e2e/ci/web-e2e.yml");
+  const workflowPath = join(WEB_ROOT, "../../.github/workflows/web-e2e.yml");
   const yaml = readFileSync(workflowPath, "utf8");
 
   const runsOnLines = [...yaml.matchAll(/^\s*runs-on:\s*(.+)$/gm)].map((m) => m[1]!.trim());

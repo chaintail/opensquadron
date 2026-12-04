@@ -6,7 +6,7 @@ service, its pools or another project's folders.
 
 | file | runs on | does |
 |---|---|---|
-| `android-gate.sh <worktree> <name>` | do-box | rsyncs the Android sources and their inputs to `~/opensquadron-ci/<name>/src`, runs the box half, copies the log back to `~/claudes-world/tmp/opensquadron-ci/` and prints one `ANDROID-GATE PASS|FAIL chaincore=... app=... apptests=...` line |
+| `android-gate.sh <worktree> <name>` | do-box | rsyncs the Android sources and their inputs (including the QA-02 differential suite and corpus, `tools/proof/diff`) to `~/opensquadron-ci/<name>/src`, runs the box half, copies the log back to `~/claudes-world/tmp/opensquadron-ci/` and prints one `ANDROID-GATE PASS|FAIL chaincore=... app=... apptests=...` line |
 | `android-gate-remote.sh <name> <log>` | run-box | checks free disk, prepares the toolchain, takes the lock, runs chaincore `check`, `:app:assembleDebug` and `:app:testDebugUnitTest` |
 
 The box half is always the copy next to `android-gate.sh`, so worktrees of branches that do
@@ -66,7 +66,10 @@ WEB-GATE PASS|FAIL suites=<passed>/<total> tests=<passed>/<total> failed=<names>
 | `web-gate-remote.sh run <name> <log> [suite ...]` | run-box | takes a web gate slot, then in a CPU-capped scope: `npm ci`, the Playwright Chromium, typecheck and the suites |
 
 - `<name>`: letters, digits and hyphens. `<suite>`: a folder name under `apps/web/src/features/`
-  or `apps/web/src/panels/` (a panel named like a feature is `panel-<name>`), or `typecheck`.
+  or `apps/web/src/panels/` (a panel named like a feature is `panel-<name>`), `e2e` (the
+  consolidated fixture suite, `apps/web/e2e/playwright.config.ts`), `e2e-rehearsal` (a production
+  build, then the offline LiteSVM rehearsal approve, `apps/web/e2e/playwright.rehearsal.config.ts`),
+  or `typecheck`.
   With no suite: typecheck plus every suite found. An unknown name fails as that suite.
 - A suite is the folder's Playwright config (`*/tests/`, `*/e2e/` or `*/check/playwright*.config.ts`)
   and/or its node check script (`*/check/*.check.ts`, run with node; counted from its PASS/FAIL
