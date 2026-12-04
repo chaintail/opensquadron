@@ -44,15 +44,16 @@ export async function startServer(config: ServerConfig = loadConfig(), options: 
 }
 
 if (import.meta.main) {
-  try {
-    const runtime = await startServer();
+  // No top-level await here: route modules import this file, and a route loaded while this
+  // module still waits at the top level would wait for it in turn, so start-up never settles.
+  startServer().then((runtime) => {
     console.info("OpenSquadron server listening.");
     const shutdown = () => { void runtime.close().catch(() => { process.exitCode = 1; }); };
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);
-  } catch {
+  }, () => {
     // Configuration and provider errors can include credentials. Do not print their values or stack.
     console.error("OpenSquadron server failed to start. Check configuration, database permissions and port allocation.");
     process.exitCode = 1;
-  }
+  });
 }
