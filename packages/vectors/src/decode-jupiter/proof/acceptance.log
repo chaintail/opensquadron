@@ -1,0 +1,28 @@
+
+> @opensquadron/vectors@0.1.0 test
+> node --test
+
+(node:2468256) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ Jupiter corpus regenerates byte for byte offline (48.946407ms)
+✔ manifest pins the published IDL, Anchor version, file hash and case count (4.40171ms)
+✔ Anchor bytes equal independently serialized request layouts for every parameter (2.963318ms)
+✔ Anchor instruction factory reproduces all sixteen ordered account metas and data (20.675677ms)
+✔ all nine custody/operation cases have contract-valid expectations stated from parameters (3.146634ms)
+(node:2468258) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ all committed files reproduce byte for byte without RPC (81.979688ms)
+✔ manifest pins SDK capabilities, counts and every vector hash (6.203285ms)
+✔ every PDA matches its explicit seeds, bump and off-curve result (13.227602ms)
+✔ account bytes decode to the supplied parameters, consuming the entire account (4.335695ms)
+✔ instruction builders reproduce data and ordered metas, including buffer and cancel v2 (10.863968ms)
+✔ SmallVec and stored Borsh agree, including programs loaded from two lookup tables (4.916491ms)
+✔ full unsigned transactions retain exact legacy/v0 bytes and signer slots (22.97012ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 720.499682
