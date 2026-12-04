@@ -96,10 +96,25 @@ test.describe("S02 settings", () => {
     await expect(page.getByTestId("s02-rpc-result")).toHaveText("Endpoint 2 did not answer.");
   });
 
-  test("two hosts of one provider get the review line", async ({ page }, info) => {
+  test("two hosts of one provider are refused: a stored pair keeps only Endpoint 1", async ({ page }) => {
+    // One registrable domain is one operator; the signing read refuses such a pair, so Settings never holds one.
     await open(page, "/settings", { storage: { [SETTINGS]: settings({ rpcPrimary: "https://a.rpcpool.com", rpcSecondary: "https://b.rpcpool.com" }) } });
-    await expect(page.getByTestId("s02-rpc-result")).toHaveText("Both endpoints are the same provider. Use two providers.");
-    expect(await page.getByTestId("s02-rpc-result").evaluate((el) => getComputedStyle(el).color)).toBe("rgb(144, 84, 0)");
+    await expect(page.getByTestId("s02-rpc-1")).toContainText("a.rpcpool.com");
+    await expect(page.getByTestId("s02-rpc-2")).toContainText("None");
+    await expect(page.getByTestId("s02-rpc-result")).toHaveCount(0);
+  });
+
+  test("two hosts of one provider are refused: Save says to use two providers", async ({ page }, info) => {
+    await open(page, "/settings", { storage: { [SETTINGS]: settings({ rpcPrimary: "https://a.rpcpool.com" }) }, rpc: { "b.rpcpool.com": { slot: 318204551 } } });
+    await page.getByTestId("s02-rpc-2").click();
+    const url = page.getByTestId("s02-edit-url");
+    await url.fill("https://b.rpcpool.com");
+    await page.getByTestId("s02-edit-test").click();
+    await expect(page.getByTestId("s02-edit-result")).toHaveText(/^\d+ ms$/);
+    await page.getByTestId("s02-edit-save").click();
+    await expect(page.getByTestId("s02-edit-error")).toHaveText("Both endpoints are the same provider. Use two providers.");
+    await expect(page.getByTestId("s02-edit")).toBeVisible();
+    await page.waitForTimeout(450);
     await shot(page, `S02-${frame(info)}-day-same-provider`);
   });
 

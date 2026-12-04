@@ -126,7 +126,9 @@ jobs:
           gradle \
             -p apps/android \
             -Pandroid.useAndroidX=true \
-            -Dorg.gradle.jvmargs=-Xmx4g \
+            --no-daemon --console=plain --max-workers=2 \
+            -Dorg.gradle.jvmargs=-Xmx3g \
+            -Pkotlin.compiler.execution.strategy=in-process \
             --stacktrace \
             "-Popensquadron.versionName=$VERSION_NAME" \
             "-Popensquadron.versionCode=$VERSION_CODE" \

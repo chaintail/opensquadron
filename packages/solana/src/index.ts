@@ -5,4 +5,14 @@ export { CLOCK_SYSVAR, MAX_CLOCK_SECONDS_GAP, MAX_SLOT_GAP, clockAgreement } fro
 export type { Clock, ClockRead } from './clock.ts';
 export { checkEndpointPair } from './domains.ts';
 export type { EndpointPairCheck } from './domains.ts';
+export {
+  DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
+  DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
+  normalizePriorityFeeOptions,
+  clampPriorityFee,
+  TransactionExpiredError,
+  isTransactionExpiredError,
+  classifyConfirmationStatus,
+} from './fees.ts';
+export type { PriorityFeeOptions, ResolvedPriorityFeeOptions, ConfirmationClassification } from './fees.ts';
 export { RpcError, ProtocolError } from './wire.ts';

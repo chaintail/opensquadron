@@ -1,10 +1,12 @@
 import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionMessage } from '@solana/web3.js';
 import type { AddressLookupTableAccount, TransactionInstruction } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import { PRELUDE_PROGRAMS } from '@opensquadron/txcheck';
+import { DEFAULT_MAX_PRIORITY_FEE_LAMPORTS, PRELUDE_PROGRAMS } from '@opensquadron/txcheck';
+import { normalizePriorityFeeOptions } from '@opensquadron/solana';
 import { CreateProposalArgsSchema, ExecuteArgsSchema, InnerPlanSchema, VoteArgsSchema } from '@opensquadron/contracts';
 import type { BuildEnv, CreateProposalArgs, ExecuteArgs, InnerPlan, PreparedTx, Rpc, VoteArgs } from '@opensquadron/contracts';
 import { PACKET_BYTES, SimulationFailure, chainTime, compile, instruction, lookupTables, prepare, squadsBytes, verified, wireSize } from './wire.ts';
+import type { WriteBuilderOptions } from './wire.ts';
 import { Buffer } from './bytes.ts';
 import { PlanChanged, TimeLockNotReleased, assertTransactionHash, planAtIndex, requireInnerSigners, reviewedTransactionHash } from './safety.ts';
 
@@ -15,7 +17,26 @@ const MAX_ATTEMPTS = 3;
 export class WriteBuilders {
   readonly rpc: Rpc;
   readonly rebuildPlan?: (env: BuildEnv) => Promise<InnerPlan>;
-  constructor(rpc: Rpc, rebuildPlan?: (env: BuildEnv) => Promise<InnerPlan>) { this.rpc = rpc; this.rebuildPlan = rebuildPlan; }
+  readonly options?: WriteBuilderOptions;
+  constructor(rpc: Rpc, rebuildPlan?: (env: BuildEnv) => Promise<InnerPlan>, options?: WriteBuilderOptions) {
+    if (options?.priorityFee !== undefined) normalizePriorityFeeOptions(options.priorityFee);
+    if (options?.maxPriorityFeeLamports !== undefined
+      && (typeof options.maxPriorityFeeLamports !== 'bigint'
+        || options.maxPriorityFeeLamports < 0n
+        || options.maxPriorityFeeLamports > DEFAULT_MAX_PRIORITY_FEE_LAMPORTS)) {
+      throw new Error('Invalid priority fee cap');
+    }
+    this.rpc = rpc;
+    this.rebuildPlan = rebuildPlan;
+    this.options = options;
+  }
+
+  private feeOptions(): Pick<WriteBuilderOptions, 'priorityFee' | 'maxPriorityFeeLamports'> {
+    return {
+      ...(this.options?.priorityFee !== undefined ? { priorityFee: this.options.priorityFee } : {}),
+      ...(this.options?.maxPriorityFeeLamports !== undefined ? { maxPriorityFeeLamports: this.options.maxPriorityFeeLamports } : {}),
+    };
+  }
 
   private async state(multisig: string) {
     const [account] = await verified(this.rpc, [multisig]);
@@ -80,7 +101,7 @@ export class WriteBuilders {
       if (!fits() && tables.length) { alts = tables; instructions = buildInline(alts); }
       try {
         const result = fits()
-          ? [await prepare(this.rpc, metadata, instructions, [])]
+          ? [await prepare(this.rpc, metadata, instructions, [], this.feeOptions())]
           : await this.buffered(a, index, transaction, message, tables, tail, names);
         if (BigInt((await this.state(a.multisig)).transactionIndex.toString()) !== current) continue;
         return result;
@@ -126,7 +147,7 @@ export class WriteBuilders {
       result.push(await prepare(this.rpc, { purpose: 'buffer.step', multisig: a.multisig, transactionIndex: index.toString(),
         feePayer: a.creator, squadsInstructions: [first ? 'transaction_buffer_create' : 'transaction_buffer_extend'], preludePrograms: [] },
       // Distinct budgets prevent equal chunks sharing a signature with the same blockhash.
-      [build(length)], [], { simulate: first, deferredUnits: 1_400_000 - result.length }));
+      [build(length)], [], { ...this.feeOptions(), simulate: first, deferredUnits: 1_400_000 - result.length }));
       offset += length;
     }
     const create = squads.generated.createVaultTransactionCreateFromBufferInstruction({
@@ -137,7 +158,7 @@ export class WriteBuilders {
       transactionMessage: new Uint8Array(6), memo: a.plan.memo ?? null } });
     result.push(await prepare(this.rpc, { purpose: 'proposal.create', multisig: a.multisig, transactionIndex: index.toString(),
       feePayer: a.creator, squadsInstructions: ['vault_transaction_create_from_buffer', ...names.slice(1)], preludePrograms: [] },
-    [create, ...tail], [], { simulate: false }));
+    [create, ...tail], [], { ...this.feeOptions(), simulate: false }));
     return result.map((tx, i) => ({ ...tx, sequence: { step: i + 1, of: result.length } }));
   }
 
@@ -212,7 +233,7 @@ export class WriteBuilders {
       instructions.push(execution.ix); tables = execution.tables; names.push('vault_transaction_execute');
     }
     return prepare(this.rpc, { purpose: 'proposal.vote', multisig: a.multisig, transactionIndex: a.index,
-      feePayer: a.member, squadsInstructions: names, preludePrograms: [] }, instructions, tables);
+      feePayer: a.member, squadsInstructions: names, preludePrograms: [] }, instructions, tables, this.feeOptions());
   }
 
   async execute(input: ExecuteArgs): Promise<PreparedTx> {
@@ -234,6 +255,6 @@ export class WriteBuilders {
     return prepare(this.rpc, { purpose: 'proposal.execute', multisig: a.multisig, transactionIndex: a.index,
       feePayer: a.member, squadsInstructions: ['vault_transaction_execute'],
       preludePrograms: [...new Set(prelude.map(ix => ix.programId.toBase58()))] }, [...prelude, execution.ix], tables,
-    { heap: a.prelude?.heapBytes, minimumUnits: a.prelude?.computeUnitLimit });
+    { ...this.feeOptions(), heap: a.prelude?.heapBytes, minimumUnits: a.prelude?.computeUnitLimit });
   }
 }

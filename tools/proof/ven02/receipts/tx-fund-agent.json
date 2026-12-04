@@ -1,0 +1,67 @@
+{
+  "transaction": {
+    "signatures": [
+      "38mi2GZbgSadfSVC76vasth2U6nDb1rxE8ag4XrzgsVRPMYPALqG4TcPhoQA8mbfMycZU7nNxeSnnS7eC2doRjnD"
+    ],
+    "message": {
+      "header": {
+        "numRequiredSignatures": 1,
+        "numReadonlySignedAccounts": 0,
+        "numReadonlyUnsignedAccounts": 1
+      },
+      "accountKeys": [
+        "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa",
+        "11111111111111111111111111111111"
+      ],
+      "recentBlockhash": "72jQ6nJnvABuqPngr6N9WXuYqQvC8P9uceqjNknZepNo",
+      "instructions": [
+        {
+          "programIdIndex": 2,
+          "accounts": [
+            0,
+            1
+          ],
+          "data": "3Bxs3ztNaW5EjZkb",
+          "stackHeight": 1
+        }
+      ],
+      "addressTableLookups": []
+    }
+  },
+  "meta": {
+    "err": null,
+    "status": {
+      "Ok": null
+    },
+    "fee": 5000,
+    "preBalances": [
+      326927100,
+      0,
+      1
+    ],
+    "postBalances": [
+      306922100,
+      20000000,
+      1
+    ],
+    "innerInstructions": [],
+    "logMessages": [
+      "Program 11111111111111111111111111111111 invoke [1]",
+      "Program 11111111111111111111111111111111 success"
+    ],
+    "preTokenBalances": [],
+    "postTokenBalances": [],
+    "rewards": [],
+    "loadedAddresses": {
+      "writable": [],
+      "readonly": []
+    },
+    "computeUnitsConsumed": 150,
+    "costUnits": 1481
+  },
+  "version": 0,
+  "slot": 477536278,
+  "transactionIndex": 149,
+  "blockTime": 1796422180
+}

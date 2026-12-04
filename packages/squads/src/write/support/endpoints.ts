@@ -12,6 +12,8 @@ export interface PairOptions {
   secondAhead?: { slots: number; seconds: number };
   /** Replaces what one endpoint returns for one address. */
   override?: (endpoint: string, address: string, raw: Raw) => Raw;
+  /** Optional micro-lamports/CU fee returned by `getRecentPrioritizationFees` per endpoint. */
+  priorityFee?: (endpoint: string) => bigint;
 }
 
 export function pairedRpc(svm: Svm, o: PairOptions = {}): SolanaRpc {
@@ -34,7 +36,10 @@ export function pairedRpc(svm: Svm, o: PairOptions = {}): SolanaRpc {
     const context = { slot: slotOf(endpoint) };
     if (method === 'getMultipleAccounts') return { context, value: (params[0] as string[]).map(a => json(read(endpoint, a))) };
     if (method === 'getLatestBlockhash') return { context, value: { blockhash: svm.latestBlockhash(), lastValidBlockHeight: 999_999_999 } };
-    if (method === 'getRecentPrioritizationFees') return [{ slot: context.slot, prioritizationFee: 0 }];
+    if (method === 'getRecentPrioritizationFees') {
+      const fee = o.priorityFee ? o.priorityFee(endpoint) : 0n;
+      return [{ slot: context.slot, prioritizationFee: fee.toString() }];
+    }
     if (method === 'simulateTransaction') {
       svm.inner.setSigverify(false);
       try {
