@@ -1,0 +1,14 @@
+{
+  "command": [
+    "python3",
+    "apps/android/chaincore/tx/wire/verify-source.py"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "761f7b81032d529d2f46fb1f79f48fb24c99acaa7d264747c9e34528d279488c",
+  "duration_seconds": 0.062,
+  "log": "apps/android/chaincore/tx/wire/evidence/source-preflight.log",
+  "recorded_at": "2026-12-04T17:02:36.422225+00:00"
+}
