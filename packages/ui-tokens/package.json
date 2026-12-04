@@ -12,6 +12,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
+    "build": "node src/cli/build.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test"
   }
