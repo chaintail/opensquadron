@@ -1,0 +1,23 @@
+
+> @opensquadron/testkit@0.1.0 test
+> node --test
+
+(node:1003897) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ all seven artifacts match the pinned bytes and feature set (94.0232ms)
+✔ Percolator SBPF v3 core and matcher load with the recorded mainnet state (79.001471ms)
+✔ create, propose, approve and execute persist the real Squads lifecycle (73.808399ms)
+✔ Jupiter increase executes through Squads at invoke depth 4 and escrows exact USDC (90.885812ms)
+ℹ F07_PROOF {"instrument":"LiteSVM runtime invocation logs and post-execution account bytes","maxInvokeDepth":4,"jupiterInvokeDepth":2,"jupiterSubtreeDepth":4,"executeBytes":814,"unitsConsumed":"137890","vaultUsdc":"1000000","escrowUsdc":"10000000","positionOwnerMatchesVault":true,"positionSizeUsd":"0","stages":["create","propose","approve","execute"]}
+✔ execute respects the real Squads time lock and succeeds after advancing the local clock (70.145219ms)
+✔ a failed approval stops the lifecycle before execution (73.514061ms)
+✔ SVM accounts and token balances preserve u64 amounts above the safe numeric range (59.049309ms)
+✔ packet guard refuses an oversized transaction without executing it (64.284257ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1023.701764

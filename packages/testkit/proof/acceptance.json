@@ -1,0 +1,93 @@
+{
+  "task": "F-07",
+  "status": "PASS",
+  "node": "v24.13.1",
+  "fixtureManifestSha256": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf",
+  "checks": [
+    {
+      "status": "PASS",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/testkit",
+        "test"
+      ],
+      "exit": 0,
+      "durationSeconds": 1.3,
+      "sha256": "13eaf148b197ba3b12b044068825f6783b28f09008878f139e7583e059c27df5",
+      "counts": {
+        "tests": 8,
+        "pass": 8,
+        "fail": 0,
+        "skipped": 0
+      },
+      "observations": [
+        {
+          "instrument": "LiteSVM runtime invocation logs and post-execution account bytes",
+          "maxInvokeDepth": 4,
+          "jupiterInvokeDepth": 2,
+          "jupiterSubtreeDepth": 4,
+          "executeBytes": 814,
+          "unitsConsumed": "137890",
+          "vaultUsdc": "1000000",
+          "escrowUsdc": "10000000",
+          "positionOwnerMatchesVault": true,
+          "positionSizeUsd": "0",
+          "stages": [
+            "create",
+            "propose",
+            "approve",
+            "execute"
+          ]
+        }
+      ],
+      "log": "acceptance.log"
+    },
+    {
+      "status": "PASS",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/testkit",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "durationSeconds": 0.33,
+      "sha256": "47a7d0e0952f16e24c0530d88a11e3cc21e04e009a9a87447066dbb084162dad",
+      "counts": {},
+      "observations": [],
+      "log": "typecheck.log",
+      "rawLogSha256": "78a62beaac32a408843556b2f2df37d22e1c98ac384eae537d5802228029bfb0",
+      "logNormalization": "Removed trailing empty lines for repository whitespace rules; raw npm output hash retained."
+    }
+  ],
+  "inputs": {
+    "packages/testkit/src/addresses.ts": "624871b9ecb8698aab542596c986fb153557956281ddd3b8d1363d6bb967fdc1",
+    "packages/testkit/src/fixtures.ts": "189a2e11fd7231d451e470595f191d255bda457645ded7414215768f49759c16",
+    "packages/testkit/src/index.ts": "d261c7a1bec4d1ff3d028a9b3d04bf172f483e5685fce5bf94e95b540a1168ba",
+    "packages/testkit/src/squads.ts": "6ad458780d52b0715a9e2d687d973c26af42b7abd8ca3c8f2b2f7c388a6c24ea",
+    "packages/testkit/src/svm.ts": "40560fd675200d71c6ba64b6bcaebd161185ef05e9c9fee5d7fdb2f14ae33403",
+    "packages/testkit/src/tokens.ts": "ed28568659c20dcb5325aadd277e66062c490a1b43c058dac9ce53f7f86eaad4",
+    "packages/testkit/src/transactions.ts": "7664f452dfd99772dbc79c0b3df7c6fe19a5fca885bb51f9814584912218371d",
+    "packages/testkit/test/lifecycle.test.ts": "f7fcdcdfbe00fe855dc630cc2b1799c3d2856dfb74386154784120d41a5496b6",
+    "packages/testkit/support/jupiter.ts": "5ecc1784534e859472ba711ed5376d5f4a74fc301ded8da048bdb00b00ccaf5c",
+    "packages/testkit/fixtures/features.json": "543e48af9faa24a6fe986b7ced181cf9a0a849d86bb590ee53f097fb695b85a8",
+    "packages/testkit/fixtures/manifest.json": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf",
+    "packages/testkit/fixtures/programs/D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7.so": "8d590e6ec7d720855d0413a67832d8b1cda1aae968518141d9965d0326384f1e",
+    "packages/testkit/fixtures/programs/EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB.so": "02ec25aa994ffe962fceae93500a897fa251586c2102dd7417cbf1b01936284a",
+    "packages/testkit/fixtures/programs/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu.so": "b1d35ccd58b3e8a113612be100fbfe99cd50773ed6e098088498ae0c2f938b9d",
+    "packages/testkit/fixtures/programs/SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf.so": "dec8d3e0fae58c7c8f2416e5f67c25e673f047afd6dd2bba4a47e0b29a01d34c",
+    "packages/testkit/fixtures/snapshots/jupiter.json": "036c4536040c9128c53d8f3555291b5c6a027cdd4d840a651a5c860256dc4644",
+    "packages/testkit/fixtures/snapshots/percolator.json": "9f4bea2525bb9140b5dc7b774e1245dfa7804f2826663e61e558f53269131f0b",
+    "package-lock.json": "e679b79af4c395071868e63ceb969c4cff0a52f20738b81e4101f301617da747",
+    "tsconfig.base.json": "263e0bf60dd9d8599880227fb77fa93d62b2c6e5a2f1dc90ac6e7d4d0ac17073",
+    "packages/testkit/tsconfig.json": "ccc5c1ec3c306a21985c7ba10a83ef1a2a2fd5c0d3268205197c38836882328d",
+    "packages/testkit/package.json": "6804f66280e22fac6e231550e3761d1b3684b35734603025d35152e55cca1fdc"
+  },
+  "limits": [
+    "in-process execution against pinned recorded inputs",
+    "no live keeper settlement or device signing",
+    "Percolator loading only; no trading assertion"
+  ]
+}

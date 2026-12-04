@@ -1,6 +1,7 @@
-/**
- * @opensquadron/testkit: LiteSVM harness with mainnet program binaries, account snapshots and Squads lifecycle helpers.
- *
- * Other packages import this package by name, never by deep path.
- */
-export {};
+/** Offline, in-process chain fixtures. Import this package only from tests and proof rigs. */
+export * from './addresses.ts';
+export * from './fixtures.ts';
+export * from './svm.ts';
+export * from './transactions.ts';
+export * from './squads.ts';
+export * from './tokens.ts';
