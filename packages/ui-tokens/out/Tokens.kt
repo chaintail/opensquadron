@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 
 object OsTokens {
     const val name = "chart-paper"
-    const val version = 2
+    const val version = 3
 }
 
 enum class OsFontFamily { Sans, Mono }
@@ -40,6 +40,7 @@ object OsColor {
         val overlay = Color(0xFFFBFAF6)
         val inset = Color(0xFFE6E1D5)
         val secondary = Color(0xFFEAE6DB)
+        val sunken = Color(0xFFEAE6DB)
         val glass = Color(0xDBF1EEE6)
     }
     object Line {
@@ -61,12 +62,14 @@ object OsColor {
     }
     object You {
         val base = Color(0xFF1D58D2)
+        val wash = Color(0xFFE2E9F8)
         val surface = Color(0xFFE2E9F8)
         val text = Color(0xFF1D58D2)
         val strong = Color(0xFF123E9C)
     }
     object Machine {
         val base = Color(0xFFAE1E78)
+        val wash = Color(0xFFF5E2ED)
         val surface = Color(0xFFF5E2ED)
         val text = Color(0xFFAE1E78)
         val strong = Color(0xFF86145B)
@@ -87,9 +90,12 @@ object OsColor {
         val text = Color(0xFFBA2E1C)
     }
     object Verdict {
-        val pass = Color(0xFF147146)
+        val pass = Color(0xFF15784A)
+        val passWash = Color(0xFFDCEDE2)
         val review = Color(0xFF905400)
+        val reviewWash = Color(0xFFF6E7CA)
         val stop = Color(0xFFBA2E1C)
+        val stopWash = Color(0xFFF7DDD6)
     }
     object Pnl {
         val up = Color(0xFF147146)
@@ -192,12 +198,19 @@ object OsLayout {
     val wideMin = 1181.dp
     val gutterPhone = 16.dp
     val gutterDesktop = 40.dp
+    val gutter = 16.dp
+    val gutterWide = 40.dp
     val contentMax = 1320.dp
     val sidebar = 252.dp
+    val sideWidth = 252.dp
     val appBar = 56.dp
+    val appbarHeight = 56.dp
     val topBar = 60.dp
+    val topbarHeight = 60.dp
     val tabBar = 64.dp
+    val tabbarHeight = 64.dp
     val detailMax = 780.dp
+    val readingMax = 780.dp
     val queueMin = 360.dp
     val queueMax = 440.dp
     val columnGap = 24.dp
@@ -211,6 +224,7 @@ object OsLayout {
     val heroPaddingDesktop = 28.dp
     val controlHeight = 52.dp
     val controlHeightSmall = 38.dp
+    val stripEdge = 6.dp
     val chipHeight = 36.dp
     val tagHeight = 20.dp
     val iconButton = 40.dp
@@ -227,13 +241,21 @@ object OsMotion {
     const val hoverMs = 180
     const val normalMs = 250
     const val enterMs = 320
+    const val sheetMs = 320
+    const val exitMs = 250
+    const val highlightMs = 1000
     const val holdToConfirmMs = 1100
     const val holdToConfirmFlaggedMs = 2400
+    const val holdToConfirmLongMs = 2400
     const val holdReleaseMs = 250
     const val pressScale = 0.96f
     object Easing {
         val standard = CubicBezierEasing(0.2f, 0.7f, 0.1f, 1f)
         val press = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    }
+    object Ease {
+        val out = CubicBezierEasing(0.2f, 0.7f, 0.1f, 1f)
+        val inOut = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
     }
 }
 
@@ -310,6 +332,17 @@ object OsType {
         width = 112f,
         lineHeight = 1.05.em,
         tracking = (-0.02).em,
+        uppercase = false,
+    )
+    val title = OsTypeRole(
+        family = OsFontFamily.Sans,
+        size = 28.sp,
+        sizeDesktop = 40.sp,
+        sizeNarrow = 28.sp,
+        weight = 760,
+        width = 122f,
+        lineHeight = 1.05.em,
+        tracking = (-0.012).em,
         uppercase = false,
     )
     val pageTitle = OsTypeRole(
@@ -530,6 +563,17 @@ object OsType {
         width = 85f,
         lineHeight = 1.em,
         tracking = (-0.02).em,
+        uppercase = false,
+    )
+    val mono = OsTypeRole(
+        family = OsFontFamily.Mono,
+        size = 12.5.sp,
+        sizeDesktop = 12.5.sp,
+        sizeNarrow = 12.5.sp,
+        weight = 380,
+        width = 87.5f,
+        lineHeight = 1.3.em,
+        tracking = (-0.01).em,
         uppercase = false,
     )
     val identifier = OsTypeRole(

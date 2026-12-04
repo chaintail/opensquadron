@@ -24,7 +24,7 @@ holds, whether something waits on them, what the agent did, and whether a check 
 | Desktop frame (900 px and wider) | sidebar 252 px, content padding 40 px, content at most 1320 px | 0 | `layout.sidebar`, `layout.gutterDesktop`, `layout.contentMax` |
 | Rhythm | 8 px within a group, 24 px or more between groups, 30 px (phone) and 36 px (desktop) before a section placard | 0 | `layout.groupGap`, `layout.columnGap`, `layout.sectionGap*` |
 | Press feedback | visible in the first frame; scale 0.96 over 120 ms | 0 | `motion.pressScale`, `motion.pressMs` |
-| Hold to approve | 1100 ms of continuous fill; 2400 ms after an acknowledged warning | 0 | `motion.holdToConfirmMs`, `motion.holdToConfirmFlaggedMs` |
+| Hold to approve | 1100 ms of continuous fill; 2400 ms after an acknowledged warning | 0 | `motion.holdToConfirmMs`, `motion.holdToConfirmFlaggedMs` (`motion.holdToConfirmLongMs`) |
 | UI motion | 320 ms at most; values being read never move; theme and tab switches are instant | none above | `motion.*` |
 | Hues | one meaning each: ink fact, blue you, magenta the agent, green cleared, amber look twice, red stop | none | `color.*` |
 
@@ -41,6 +41,40 @@ A different direction changes token values only: edit `tokens.json`, run
 `node packages/ui-tokens/src/cli/assets.ts` (mark, icons, these tables). No screen code names a value.
 One theme ships through Cut 3 (plan decision 18): the paper palette. The entry's night palette is
 recorded in section 4.4 so that a later switch is a value change.
+
+### 2.1 Role names of the screen specs
+
+The Cut 1 screen specs (`docs/design/screens/cut1/README.md`) name roles by the entry's own words.
+Token version 3 adds every one of those names. Where an older role already held the same entry value,
+both names stay and carry the same value, so code written against either keeps working; screen code
+written from the specs uses the spec name.
+
+| Spec role | Entry value | Same value as |
+| --- | --- | --- |
+| `color.surface.sunken` | `--paper-2` `#EAE6DB` | `color.surface.secondary` |
+| `color.you.wash` | `--you-wash` `#E2E9F8` | `color.you.surface` |
+| `color.machine.wash` | `--mach-wash` `#F5E2ED` | `color.machine.surface` |
+| `color.verdict.pass` | `--ok` `#15784A` | `color.cleared.base` |
+| `color.verdict.passWash` | `--ok-wash` `#DCEDE2` | `color.cleared.surface` |
+| `color.verdict.reviewWash` | `--warn-wash` `#F6E7CA` | `color.caution.surface` |
+| `color.verdict.stopWash` | `--stop-wash` `#F7DDD6` | `color.stop.surface` |
+| `type.title` | page title, 28 px phone, 40 px desktop | `type.pageTitle` |
+| `type.mono` | addresses and signatures, 12.5 px mono | `type.identifier` |
+| `layout.gutter`, `layout.gutterWide` | `.view` padding 16 px and 40 px | `layout.gutterPhone`, `layout.gutterDesktop` |
+| `layout.sideWidth` | rail column 252 px | `layout.sidebar` |
+| `layout.topbarHeight`, `layout.appbarHeight`, `layout.tabbarHeight` | 60 px, `--appbar` 56 px, `--tabbar` 64 px | `layout.topBar`, `layout.appBar`, `layout.tabBar` |
+| `layout.readingMax` | detail column 780 px | `layout.detailMax` |
+| `layout.stripEdge` | strip edge column 6 px | `stroke.stripEdge` |
+| `motion.sheetMs` | `viewin .32s` | `motion.enterMs` |
+| `motion.exitMs` | `.25s`, the tab bar leaving and the hold fill returning | `motion.holdReleaseMs` |
+| `motion.highlightMs` | `1s`, the live-reading pulse (the entry has no value-change tint) | none |
+| `motion.holdToConfirmLongMs` | `data-ms="2400"` | `motion.holdToConfirmFlaggedMs` |
+| `motion.ease.out` | `--ease` `cubic-bezier(.2,.7,.1,1)` | `motion.easing.standard` |
+| `motion.ease.inOut` | `ease` on the entry's fades, `cubic-bezier(.25,.1,.25,1)` | none |
+
+The accent is `color.you.*` (blue, your turn); the token file has no other accent group. The specs'
+`color.focus` equals `color.you.base`. `color.verdict.pass` now holds the entry's green unchanged;
+section 4.3 says where green words take `color.cleared.text` instead.
 
 ## 3. Outputs
 
@@ -69,19 +103,21 @@ with a second cue: a word, a sign or a glyph shape.
 | Ink | `text.primary`, `icon.primary`, `signer.signed`, `pnl.down` | You, and facts read from the chain. Every number in ink is the network's own | Decoration |
 | Blue | `you.*`, `focus`, `signer.yourSlot` | Waiting on you: your signature slot, your next step, focus and selection | Status of anyone else |
 | Magenta | `machine.*` | The agent: its plans, computed targets and proposals. Magenta never signs | A signature, an approval or a button that signs |
-| Green | `cleared.*`, `verdict.pass`, `pnl.up`, `signer.cleared` | Cleared: checks passed, threshold met, executed; a gain | Brand or decoration |
-| Amber | `caution.*`, `verdict.review` | Look twice: something new or unusual that needs a human eye | Text on an amber fill |
-| Red | `stop.*`, `verdict.stop`, `signer.rejected` | Stop: a check failed; signing takes an extra, deliberate step | A loss (losses read in ink with the true minus sign and a down arrow) |
+| Green | `cleared.*`, `verdict.pass`, `verdict.passWash`, `pnl.up`, `signer.cleared` | Cleared: checks passed, threshold met, executed; a gain | Brand or decoration |
+| Amber | `caution.*`, `verdict.review`, `verdict.reviewWash` | Look twice: something new or unusual that needs a human eye | Text on an amber fill |
+| Red | `stop.*`, `verdict.stop`, `verdict.stopWash`, `signer.rejected` | Stop: a check failed; signing takes an extra, deliberate step | A loss (losses read in ink with the true minus sign and a down arrow) |
 
 Surfaces: `surface.base` is the paper page, `surface.raised` the sheet a card or strip is printed on,
 `surface.overlay` a sheet above the page (with `elevation.lift`), `surface.inset` a well (tapes,
-gauges, raw data), `surface.secondary` the sidebar, segmented controls and settled states,
+gauges, raw data), `surface.secondary` (spec name `surface.sunken`) the sidebar, segmented controls,
+settled states and the neutral block that replaces a locked hold button,
 `surface.glass` the translucent app bar, tab bar and action dock (blur 14 to 16 px, saturate 1.4).
 Lines: `line.subtle` rules and card borders, `line.strong` control borders and table heads,
 `line.tick` ruler ticks, `line.marker` registration marks and dashed reference lines.
 
 Each status hue has `base` (fill, icon, edge), `surface` (wash behind a panel or tag) and `text`
-(words in that hue). `text.inverse` is the only colour for words on an ink, blue, magenta, green or red
+(words in that hue). The specs call the washes `you.wash`, `machine.wash` and `verdict.passWash`,
+`verdict.reviewWash`, `verdict.stopWash`; each equals the matching `surface`. `text.inverse` is the only colour for words on an ink, blue, magenta, green or red
 fill. Amber fills carry an icon, never words.
 
 ### 4.2 Roles and measured contrast
@@ -91,32 +127,33 @@ Measured with the WCAG 2.2 formula against every surface the role is drawn on (r
 <!-- generated:colour -->
 | Role | Value | Needs | Lowest | Result | Measured against |
 | --- | --- | --- | --- | --- | --- |
-| `text.primary` | `#0E131D` | 4.5 (text) | 14.24 | pass | surface.base 16.03, surface.raised 17.80, surface.secondary 14.90, surface.inset 14.24, surface.overlay 17.80, you.surface 15.26, machine.surface 15.03, cleared.surface 15.27, caution.surface 15.22, stop.surface 14.40 |
-| `text.secondary` | `#434957` | 4.5 (text) | 6.91 | pass | surface.base 7.77, surface.raised 8.63, surface.secondary 7.22, surface.inset 6.91, surface.overlay 8.63, you.surface 7.40, machine.surface 7.29, cleared.surface 7.40, caution.surface 7.38, stop.surface 6.98 |
-| `text.muted` | `#5F636C` | 4.5 (text) | 4.61 | pass | surface.base 5.19, surface.raised 5.76, surface.secondary 4.82, surface.inset 4.61, surface.overlay 5.76 |
-| `text.inverse` | `#FBFAF6` | 4.5 (text) | 5.26 | pass | text.primary 17.80, you.base 5.95, machine.base 6.17, cleared.base 5.26, stop.base 5.52 |
-| `you.text` | `#1D58D2` | 4.5 (text) | 4.76 | pass | surface.base 5.36, surface.raised 5.95, surface.secondary 4.98, surface.inset 4.76, you.surface 5.10 |
-| `you.strong` | `#123E9C` | 4.5 (text) | 7.33 | pass | surface.base 8.25, surface.raised 9.16, surface.secondary 7.67, surface.inset 7.33, you.surface 7.85 |
-| `machine.text` | `#AE1E78` | 4.5 (text) | 4.94 | pass | surface.base 5.56, surface.raised 6.17, surface.secondary 5.17, surface.inset 4.94, machine.surface 5.21 |
-| `machine.strong` | `#86145B` | 4.5 (text) | 7.10 | pass | surface.base 7.99, surface.raised 8.87, surface.secondary 7.43, surface.inset 7.10, machine.surface 7.49 |
-| `cleared.text` | `#147146` | 4.5 (text) | 4.62 | pass | surface.base 5.20, surface.raised 5.77, surface.secondary 4.83, surface.inset 4.62, cleared.surface 4.95 |
-| `caution.text` | `#905400` | 4.5 (text) | 4.65 | pass | surface.base 5.24, surface.raised 5.82, surface.secondary 4.87, surface.inset 4.65, caution.surface 4.98 |
-| `stop.text` | `#BA2E1C` | 4.5 (text) | 4.60 | pass | surface.base 5.18, surface.raised 5.75, surface.secondary 4.81, surface.inset 4.60, stop.surface 4.65 |
-| `verdict.pass` | `#147146` | 4.5 (text) | 4.62 | pass | surface.base 5.20, surface.raised 5.77, surface.secondary 4.83, surface.inset 4.62 |
-| `verdict.review` | `#905400` | 4.5 (text) | 4.65 | pass | surface.base 5.24, surface.raised 5.82, surface.secondary 4.87, surface.inset 4.65 |
-| `verdict.stop` | `#BA2E1C` | 4.5 (text) | 4.60 | pass | surface.base 5.18, surface.raised 5.75, surface.secondary 4.81, surface.inset 4.60 |
-| `pnl.up` | `#147146` | 4.5 (text) | 4.62 | pass | surface.base 5.20, surface.raised 5.77, surface.secondary 4.83, surface.inset 4.62 |
-| `pnl.down` | `#0E131D` | 4.5 (text) | 14.24 | pass | surface.base 16.03, surface.raised 17.80, surface.secondary 14.90, surface.inset 14.24 |
-| `focus` | `#1D58D2` | 3 (graphic) | 4.76 | pass | surface.base 5.36, surface.raised 5.95, surface.secondary 4.98, surface.inset 4.76 |
-| `icon.primary` | `#0E131D` | 3 (graphic) | 14.24 | pass | surface.base 16.03, surface.raised 17.80, surface.secondary 14.90, surface.inset 14.24 |
-| `icon.secondary` | `#434957` | 3 (graphic) | 6.91 | pass | surface.base 7.77, surface.raised 8.63, surface.secondary 7.22, surface.inset 6.91 |
-| `icon.muted` | `#7A7F8A` | 3 (graphic) | 3.07 | pass | surface.base 3.46, surface.raised 3.84, surface.secondary 3.21, surface.inset 3.07 |
-| `line.marker` | `#7A7F8A` | 3 (graphic) | 3.07 | pass | surface.base 3.46, surface.raised 3.84, surface.secondary 3.21, surface.inset 3.07 |
-| `you.base` | `#1D58D2` | 3 (graphic) | 4.76 | pass | surface.base 5.36, surface.raised 5.95, surface.secondary 4.98, surface.inset 4.76 |
-| `machine.base` | `#AE1E78` | 3 (graphic) | 4.94 | pass | surface.base 5.56, surface.raised 6.17, surface.secondary 5.17, surface.inset 4.94 |
-| `cleared.base` | `#15784A` | 3 (graphic) | 4.21 | pass | surface.base 4.74, surface.raised 5.26, surface.secondary 4.41, surface.inset 4.21 |
-| `caution.base` | `#AD6500` | 3 (graphic) | 3.47 | pass | surface.base 3.90, surface.raised 4.33, surface.secondary 3.63, surface.inset 3.47 |
-| `stop.base` | `#BF2F1D` | 3 (graphic) | 4.42 | pass | surface.base 4.97, surface.raised 5.52, surface.secondary 4.62, surface.inset 4.42 |
+| `text.primary` | `#0E131D` | 4.5 (text) | 14.24 | pass | surface.base 16.03, surface.raised 17.80, surface.secondary 14.90, surface.sunken 14.90, surface.inset 14.24, surface.overlay 17.80, you.surface 15.26, you.wash 15.26, machine.surface 15.03, machine.wash 15.03, cleared.surface 15.27, verdict.passWash 15.27, caution.surface 15.22, verdict.reviewWash 15.22, stop.surface 14.40, verdict.stopWash 14.40 |
+| `text.secondary` | `#434957` | 4.5 (text) | 6.91 | pass | surface.base 7.77, surface.raised 8.63, surface.secondary 7.22, surface.sunken 7.22, surface.inset 6.91, surface.overlay 8.63, you.surface 7.40, you.wash 7.40, machine.surface 7.29, machine.wash 7.29, cleared.surface 7.40, verdict.passWash 7.40, caution.surface 7.38, verdict.reviewWash 7.38, stop.surface 6.98, verdict.stopWash 6.98 |
+| `text.muted` | `#5F636C` | 4.5 (text) | 4.61 | pass | surface.base 5.19, surface.raised 5.76, surface.secondary 4.82, surface.sunken 4.82, surface.inset 4.61, surface.overlay 5.76 |
+| `text.inverse` | `#FBFAF6` | 4.5 (text) | 5.26 | pass | text.primary 17.80, you.base 5.95, machine.base 6.17, cleared.base 5.26, verdict.pass 5.26, stop.base 5.52 |
+| `you.text` | `#1D58D2` | 4.5 (text) | 4.76 | pass | surface.base 5.36, surface.raised 5.95, surface.secondary 4.98, surface.sunken 4.98, surface.inset 4.76, you.surface 5.10, you.wash 5.10 |
+| `you.strong` | `#123E9C` | 4.5 (text) | 7.33 | pass | surface.base 8.25, surface.raised 9.16, surface.secondary 7.67, surface.sunken 7.67, surface.inset 7.33, you.surface 7.85, you.wash 7.85 |
+| `machine.text` | `#AE1E78` | 4.5 (text) | 4.94 | pass | surface.base 5.56, surface.raised 6.17, surface.secondary 5.17, surface.sunken 5.17, surface.inset 4.94, machine.surface 5.21, machine.wash 5.21 |
+| `machine.strong` | `#86145B` | 4.5 (text) | 7.10 | pass | surface.base 7.99, surface.raised 8.87, surface.secondary 7.43, surface.sunken 7.43, surface.inset 7.10, machine.surface 7.49, machine.wash 7.49 |
+| `cleared.text` | `#147146` | 4.5 (text) | 4.62 | pass | surface.base 5.20, surface.raised 5.77, surface.secondary 4.83, surface.sunken 4.83, surface.inset 4.62, cleared.surface 4.95 |
+| `caution.text` | `#905400` | 4.5 (text) | 4.65 | pass | surface.base 5.24, surface.raised 5.82, surface.secondary 4.87, surface.sunken 4.87, surface.inset 4.65, caution.surface 4.98 |
+| `stop.text` | `#BA2E1C` | 4.5 (text) | 4.60 | pass | surface.base 5.18, surface.raised 5.75, surface.secondary 4.81, surface.sunken 4.81, surface.inset 4.60, stop.surface 4.65 |
+| `verdict.pass` | `#15784A` | 4.5 (text) | 4.52 | pass | surface.base 4.74, surface.raised 5.26, surface.overlay 5.26, verdict.passWash 4.52 |
+| `verdict.pass` | `#15784A` | 3 (graphic) | 4.21 | pass | surface.secondary 4.41, surface.sunken 4.41, surface.inset 4.21 |
+| `verdict.review` | `#905400` | 4.5 (text) | 4.65 | pass | surface.base 5.24, surface.raised 5.82, surface.secondary 4.87, surface.sunken 4.87, surface.inset 4.65, verdict.reviewWash 4.98 |
+| `verdict.stop` | `#BA2E1C` | 4.5 (text) | 4.60 | pass | surface.base 5.18, surface.raised 5.75, surface.secondary 4.81, surface.sunken 4.81, surface.inset 4.60, verdict.stopWash 4.65 |
+| `pnl.up` | `#147146` | 4.5 (text) | 4.62 | pass | surface.base 5.20, surface.raised 5.77, surface.secondary 4.83, surface.sunken 4.83, surface.inset 4.62 |
+| `pnl.down` | `#0E131D` | 4.5 (text) | 14.24 | pass | surface.base 16.03, surface.raised 17.80, surface.secondary 14.90, surface.sunken 14.90, surface.inset 14.24 |
+| `focus` | `#1D58D2` | 3 (graphic) | 4.76 | pass | surface.base 5.36, surface.raised 5.95, surface.secondary 4.98, surface.sunken 4.98, surface.inset 4.76 |
+| `icon.primary` | `#0E131D` | 3 (graphic) | 14.24 | pass | surface.base 16.03, surface.raised 17.80, surface.secondary 14.90, surface.sunken 14.90, surface.inset 14.24 |
+| `icon.secondary` | `#434957` | 3 (graphic) | 6.91 | pass | surface.base 7.77, surface.raised 8.63, surface.secondary 7.22, surface.sunken 7.22, surface.inset 6.91 |
+| `icon.muted` | `#7A7F8A` | 3 (graphic) | 3.07 | pass | surface.base 3.46, surface.raised 3.84, surface.secondary 3.21, surface.sunken 3.21, surface.inset 3.07 |
+| `line.marker` | `#7A7F8A` | 3 (graphic) | 3.07 | pass | surface.base 3.46, surface.raised 3.84, surface.secondary 3.21, surface.sunken 3.21, surface.inset 3.07 |
+| `you.base` | `#1D58D2` | 3 (graphic) | 4.76 | pass | surface.base 5.36, surface.raised 5.95, surface.secondary 4.98, surface.sunken 4.98, surface.inset 4.76, you.wash 5.10 |
+| `machine.base` | `#AE1E78` | 3 (graphic) | 4.94 | pass | surface.base 5.56, surface.raised 6.17, surface.secondary 5.17, surface.sunken 5.17, surface.inset 4.94, machine.wash 5.21 |
+| `cleared.base` | `#15784A` | 3 (graphic) | 4.21 | pass | surface.base 4.74, surface.raised 5.26, surface.secondary 4.41, surface.sunken 4.41, surface.inset 4.21 |
+| `caution.base` | `#AD6500` | 3 (graphic) | 3.47 | pass | surface.base 3.90, surface.raised 4.33, surface.secondary 3.63, surface.sunken 3.63, surface.inset 3.47 |
+| `stop.base` | `#BF2F1D` | 3 (graphic) | 4.42 | pass | surface.base 4.97, surface.raised 5.52, surface.secondary 4.62, surface.sunken 4.62, surface.inset 4.42 |
 | `signer.signed` | `#0E131D` | 3 (graphic) | 16.03 | pass | surface.base 16.03, surface.raised 17.80 |
 | `signer.yourSlot` | `#1D58D2` | 3 (graphic) | 5.36 | pass | surface.base 5.36, surface.raised 5.95 |
 | `signer.rejected` | `#BF2F1D` | 3 (graphic) | 4.97 | pass | surface.base 4.97, surface.raised 5.52 |
@@ -140,10 +177,17 @@ until every pairing in 4.2 reaches 4.5:1.
 | Role | Entry value | Profile value | Why |
 | --- | --- | --- | --- |
 | `text.muted` | `#7A7F8A` (3.07 on `surface.inset`) | `#5F636C` | Small text needs 4.5:1; the entry value stays as `icon.muted` and `line.marker` |
-| `cleared.text`, `verdict.pass`, `pnl.up` | `#15784A` (4.21 on `surface.inset`) | `#147146` | Same rule |
+| `cleared.text`, `pnl.up` | `#15784A` (4.21 on `surface.inset`) | `#147146` | Same rule |
 | `caution.text`, `verdict.review` | `#AD6500` (3.70 on its wash) | `#905400` | Same rule |
 | `stop.text`, `verdict.stop` | `#BF2F1D` (4.46 on its wash) | `#BA2E1C` | Same rule |
 | `text.inverse` on red, magenta and blue fills | `#FFFFFF` in places | `#FBFAF6` | One inverse colour for every fill |
+
+`verdict.pass` keeps the entry's `#15784A` unchanged (token version 3, at the screen specs' request):
+it is the edge of a ready strip, the filled darts of a met threshold, the completed hold button and
+the words of a pass tag or verdict. As words it sits on `surface.base`, `surface.raised`,
+`surface.overlay` and its own wash, where it reaches 4.52:1 or more. On `surface.sunken`
+(`surface.secondary`) and `surface.inset` it measures 4.41 and 4.21, so there it is a mark only (3:1)
+and green words on those surfaces take `cleared.text`.
 
 ### 4.4 Night palette of the entry (recorded, not shipped)
 
@@ -185,6 +229,7 @@ Width is the variable font's width axis (`font-stretch`). All figures are tabula
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `type.display` | Archivo | 44, desktop 72, narrow 38 | 300 | 112% | 1 | -0.025 em | as written | The one number a screen answers: total holdings |
 | `type.metric` | Archivo | 24, desktop 30 | 340 | 112% | 1.05 | -0.02 em | as written | Figures in a metric strip (hedge coverage, exposure) |
+| `type.title` | Archivo | 28, desktop 40 | 760 | 122% | 1.05 | -0.012 em | as written | Page and proposal title in screen specs; the values of pageTitle |
 | `type.pageTitle` | Archivo | 28, desktop 40 | 760 | 122% | 1.05 | -0.012 em | as written | Screen title |
 | `type.detailTitle` | Archivo | 26, desktop 32 | 720 | 116% | 1.12 | -0.015 em | as written | Proposal title on the detail screen |
 | `type.figure` | Archivo | 20 | 640 | 110% | 1.2 | -0.01 em | as written | A key figure beside a chart or tape (price deviation) |
@@ -205,6 +250,7 @@ Width is the variable font's width axis (`font-stretch`). All figures are tabula
 | `type.wordmark` | Archivo | 14.5 | 800 | 125% | 1 | 0.03 em | upper | Wordmark, heavy half (SQUADRON) |
 | `type.wordmarkLight` | Archivo | 14.5 | 340 | 125% | 1 | 0.03 em | upper | Wordmark, light half (OPEN) |
 | `type.callsign` | Martian Mono | 12.5 | 600 | 85% | 1 | -0.02 em | as written | Proposal number on a flight strip |
+| `type.mono` | Martian Mono | 12.5 | 380 | 87.5% | 1.3 | -0.01 em | as written | Addresses, signatures, program ids, raw amounts, slots in screen specs; the values of identifier |
 | `type.identifier` | Martian Mono | 12.5 | 380 | 87.5% | 1.3 | -0.01 em | as written | Addresses, program ids, signatures, with copy |
 | `type.monoData` | Martian Mono | 12.5 | 450 | 80% | 1.3 | 0 em | as written | Exact amounts and facts in venue and position rows |
 | `type.monoField` | Martian Mono | 11.5 | 400 | 80% | 1.45 | 0 em | as written | Decoded instruction fields |
@@ -216,7 +262,8 @@ Width is the variable font's width axis (`font-stretch`). All figures are tabula
 
 ### 5.3 Rules
 
-- One `type.display` per screen. Headings descend: `pageTitle`, `detailTitle`, `heading`, `label`.
+- One `type.display` per screen. Headings descend: `pageTitle` (spec name `type.title`), `detailTitle`,
+  `heading`, `label`. The specs' `type.mono` is `type.identifier`.
 - Numbers: tabular lining figures everywhere, the true minus sign U+2212, money never truncated or
   wrapped (the layout makes room). Cents may be set at half size in `text.muted` beside the whole amount.
 - Identifiers a person compares before signing (addresses, program ids, signatures) use
@@ -241,6 +288,10 @@ from 900 to 1180 px the list and the detail take turns in one column. The action
 bordered card with `elevation.lift`, 16 px above the bottom.
 
 Narrow (380 px and below): `type.display` drops to 38 px; two-column legends become one.
+
+The screen specs name these by `layout.gutter`, `layout.gutterWide`, `layout.sideWidth`,
+`layout.topbarHeight`, `layout.appbarHeight`, `layout.tabbarHeight`, `layout.readingMax` and
+`layout.stripEdge`; section 2.1 pairs each with the older name of the same value.
 
 <!-- generated:layout -->
 | Token | Value | CSS variable |
@@ -284,12 +335,19 @@ Narrow (380 px and below): `type.display` drops to 38 px; two-column legends bec
 | `layout.wideMin` | 1181 px | `--layout-wide-min` |
 | `layout.gutterPhone` | 16 px | `--layout-gutter-phone` |
 | `layout.gutterDesktop` | 40 px | `--layout-gutter-desktop` |
+| `layout.gutter` | 16 px | `--layout-gutter` |
+| `layout.gutterWide` | 40 px | `--layout-gutter-wide` |
 | `layout.contentMax` | 1320 px | `--layout-content-max` |
 | `layout.sidebar` | 252 px | `--layout-sidebar` |
+| `layout.sideWidth` | 252 px | `--layout-side-width` |
 | `layout.appBar` | 56 px | `--layout-app-bar` |
+| `layout.appbarHeight` | 56 px | `--layout-appbar-height` |
 | `layout.topBar` | 60 px | `--layout-top-bar` |
+| `layout.topbarHeight` | 60 px | `--layout-topbar-height` |
 | `layout.tabBar` | 64 px | `--layout-tab-bar` |
+| `layout.tabbarHeight` | 64 px | `--layout-tabbar-height` |
 | `layout.detailMax` | 780 px | `--layout-detail-max` |
+| `layout.readingMax` | 780 px | `--layout-reading-max` |
 | `layout.queueMin` | 360 px | `--layout-queue-min` |
 | `layout.queueMax` | 440 px | `--layout-queue-max` |
 | `layout.columnGap` | 24 px | `--layout-column-gap` |
@@ -303,6 +361,7 @@ Narrow (380 px and below): `type.display` drops to 38 px; two-column legends bec
 | `layout.heroPaddingDesktop` | 28 px | `--layout-hero-padding-desktop` |
 | `layout.controlHeight` | 52 px | `--layout-control-height` |
 | `layout.controlHeightSmall` | 38 px | `--layout-control-height-small` |
+| `layout.stripEdge` | 6 px | `--layout-strip-edge` |
 | `layout.chipHeight` | 36 px | `--layout-chip-height` |
 | `layout.tagHeight` | 20 px | `--layout-tag-height` |
 | `layout.iconButton` | 40 px | `--layout-icon-button` |
@@ -320,7 +379,8 @@ outer token and take the next smaller inner one.
 ## 7. Surfaces, lines and elevation
 
 - A card is `surface.raised`, a 1 px `line.subtle` border, `radius.md` and `elevation.card`.
-- A flight strip is a card with `radius.sm` and a 6 px leading edge (`stroke.stripEdge`) in the
+- A flight strip is a card with `radius.sm` and a 6 px leading edge (`stroke.stripEdge`, spec name
+  `layout.stripEdge`) in the
   proposal's state: `line.strong` waiting, `you.base` needs you, `stop.base` flagged, `cleared.base`
   ready to execute; executed and rejected strips lose their sheet and shadow and show a dashed edge.
   Hover and selection lift it 1 px with `elevation.lift`; selection adds a 1 px ink ring.
@@ -338,13 +398,15 @@ outer token and take the next smaller inner one.
 | --- | --- | --- | --- | --- |
 | Press on any control | scale to `motion.pressScale`, released from where it is | `motion.pressMs` | `motion.easing.press` | Feedback in the first frame |
 | Hover lift of a strip | translate 1 px, shadow to `elevation.lift` | `motion.hoverMs` | `motion.easing.standard` | Shows what opens |
-| Hold to approve | fill grows left to right in `you.base` (ink on a red button) | `motion.holdToConfirmMs`; flagged `motion.holdToConfirmFlaggedMs` | linear progress | The press is a mechanism, not an ambush |
+| Hold to approve | fill grows left to right in `you.base` (ink on a red button) | `motion.holdToConfirmMs`; flagged `motion.holdToConfirmFlaggedMs` (spec name `motion.holdToConfirmLongMs`) | linear progress | The press is a mechanism, not an ambush |
 | Hold released early | fill returns from where it is | `motion.holdReleaseMs` | `motion.easing.standard` | Interruptible |
-| Sheet or detail enters | opacity leads, 6 px rise follows | opacity `motion.fastMs`, rise `motion.enterMs` | `motion.easing.standard` | Spatial continuity; never two equal durations |
+| Sheet or detail enters | opacity leads, 6 px rise follows | opacity `motion.fastMs`, rise `motion.enterMs` (spec name `motion.sheetMs`) | `motion.easing.standard` (spec name `motion.ease.out`) | Spatial continuity; never two equal durations |
+| Sheet or detail leaves | fade and fall | `motion.exitMs` | `motion.ease.out` | Exits are shorter than enters |
+| Movement between two resting places | translate | `motion.normalMs` | `motion.ease.inOut` | Starts and stops gently on screen |
 | Tab bar hides on a detail screen | translate down | `motion.normalMs` | `motion.easing.standard` | Room for the dock |
 | A new signature lands in a formation | dart rises into place | `motion.enterMs` | `motion.easing.standard` | State change |
 | Tab switch, theme switch, list navigation | none | 0 | none | Repeated many times a day |
-| Balances, prices, charts | none; a changed value may tint and fade over at most 1000 ms | at most 1000 ms | ease-out | Values being read never move |
+| Balances, prices, charts | none; a changed value may tint and fade | `motion.highlightMs` (1000 ms, the limit) | `motion.ease.out` | Values being read never move |
 
 Reduce motion replaces movement with opacity. Nothing animates on first render.
 
