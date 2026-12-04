@@ -1,0 +1,22 @@
+{
+  "command": [
+    "npm",
+    "test",
+    "-w",
+    "@opensquadron/policy",
+    "-w",
+    "@opensquadron/agent",
+    "-w",
+    "@opensquadron/squads"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 428,
+    "pass": 428,
+    "fail": 0
+  },
+  "sha256": "746999fa555371da13cf6866b3c9f55a9224ca41d8f8adcfd77181f52e32ac79",
+  "duration_seconds": 17.231,
+  "log": "tools/qa/cut3/evidence/workspace-tests.log",
+  "recorded_at": "2026-12-04T18:48:24.503692+00:00"
+}

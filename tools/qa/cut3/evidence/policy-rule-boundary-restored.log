@@ -1,0 +1,26 @@
+TAP version 13
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"600.000000000000000000","monthly":"100","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"599.999999999999999999","monthly":"100","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"600.000000000000000001","monthly":"100","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"599.000000000000000000","monthly":"100","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"601.000000000000000000","monthly":"100","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445958.000000000000000000","monthly":"9007199254740993","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445957.999999999999999999","monthly":"9007199254740993","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445958.000000000000000001","monthly":"9007199254740993","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445957.000000000000000000","monthly":"9007199254740993","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445959.000000000000000000","monthly":"9007199254740993","expected":"pass","actual":"pass"}
+# Subtest: policy rule boundary: exact runway floor passes and any deficit breaches
+ok 1 - policy rule boundary: exact runway floor passes and any deficit breaches
+  ---
+  duration_ms: 4.181613
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 207.977577

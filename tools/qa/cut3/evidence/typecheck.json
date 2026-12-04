@@ -1,0 +1,15 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "47a8bd6e2e85c38510df696028fae278c57b2d542831b8c2aef60a346f789556",
+  "duration_seconds": 38.336,
+  "log": "tools/qa/cut3/evidence/typecheck.log",
+  "recorded_at": "2026-12-04T18:48:45.632462+00:00"
+}

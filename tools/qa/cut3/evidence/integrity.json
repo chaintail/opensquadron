@@ -1,0 +1,14 @@
+{
+  "command": [
+    "node",
+    "tools/qa/cut3/verify.mjs"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "912121017957eae0f0331c9edae702092c44a20c27c592a69fefa96dd1bf6d79",
+  "duration_seconds": 0.049,
+  "log": "tools/qa/cut3/evidence/integrity.log",
+  "recorded_at": "2026-12-04T18:49:42.801750+00:00"
+}

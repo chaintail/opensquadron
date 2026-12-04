@@ -1,0 +1,43 @@
+TAP version 13
+# QA09C_MUTATION {"id":"orphaned-spending-limit","target":"packages/squads/src/config/actions.ts","originalSha256":"d70850fcc09df4845e40d03e10924283b0076cd0f99c65b3f092da0ccf6fbc51","transformedSha256":"4e1d7bf4fd0400ad24856dbc1dfe85b589ef00c27d0a130182a80e58a0878b0a","replacements":1}
+# (node:3050718) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# QA09C_OBSERVATION {"caseId":"orphaned-spending-limit","removedMemberAbsent":true,"namingAllowances":2,"survivingAllowances":2}
+# Subtest: orphaned spending limit: member removal revokes every naming allowance
+not ok 1 - orphaned spending limit: member removal revokes every naming allowance
+  ---
+  duration_ms: 1006.816849
+  type: 'test'
+  location: '/home/claude/code/opensquadron-wt/QA-09c/tools/qa/cut3/security.test.ts:8:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    QA09C_ORPHAN: removed key still has a spending allowance
+    + actual - expected
+    
+    + [
+    +   'Fxdq3KGtNiWTkhDMPCKVYNJPvsW7xxdiYJ639xz7cyoT',
+    +   'DJtbXnW9ZMHDUeVgasndHaCU8Y3Uqe8YGLiC5KjxHe51'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'Fxdq3KGtNiWTkhDMPCKVYNJPvsW7xxdiYJ639xz7cyoT'
+    1: 'DJtbXnW9ZMHDUeVgasndHaCU8Y3Uqe8YGLiC5KjxHe51'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/QA-09c/tools/qa/cut3/security.test.ts:20:10)
+    async Test.run (node:internal/test_runner/test:1110:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2232.718382

@@ -1,0 +1,56 @@
+TAP version 13
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"600.000000000000000000","monthly":"100","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"599.999999999999999999","monthly":"100","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"600.000000000000000001","monthly":"100","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"599.000000000000000000","monthly":"100","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"601.000000000000000000","monthly":"100","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445958.000000000000000000","monthly":"9007199254740993","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445957.999999999999999999","monthly":"9007199254740993","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445958.000000000000000001","monthly":"9007199254740993","expected":"pass","actual":"pass"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445957.000000000000000000","monthly":"9007199254740993","expected":"breach","actual":"breach"}
+# QA09C_OBSERVATION {"caseId":"policy-rule-boundary","reserves":"54043195528445959.000000000000000000","monthly":"9007199254740993","expected":"pass","actual":"pass"}
+# Subtest: policy rule boundary: exact runway floor passes and any deficit breaches
+ok 1 - policy rule boundary: exact runway floor passes and any deficit breaches
+  ---
+  duration_ms: 5.34574
+  type: 'test'
+  ...
+# QA09C_OBSERVATION {"caseId":"pool-impact-cap","cap":100,"raw":"1000","tranches":100,"withinCap":true}
+# QA09C_OBSERVATION {"caseId":"pool-impact-cap","cap":1,"raw":"10","tranches":10000,"withinCap":true}
+# QA09C_OBSERVATION {"caseId":"pool-impact-cap","cap":2500,"raw":"25000","tranches":4,"withinCap":true}
+# QA09C_OBSERVATION {"caseId":"pool-impact-cap","cap":4999,"raw":"50000","tranches":2,"withinCap":true}
+# QA09C_OBSERVATION {"caseId":"pool-impact-cap","cap":5000,"raw":"100000","tranches":1,"withinCap":true}
+# QA09C_OBSERVATION {"caseId":"pool-impact-cap","cap":5001,"raw":"100000","tranches":1,"withinCap":true}
+# QA09C_OBSERVATION {"caseId":"pool-impact-cap","cap":10000,"raw":"100000","tranches":1,"withinCap":true}
+# Subtest: pool-impact cap: each raw tranche stays within the signed policy cap
+ok 2 - pool-impact cap: each raw tranche stays within the signed policy cap
+  ---
+  duration_ms: 13.761038
+  type: 'test'
+  ...
+# (node:3049863) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# (node:3049876) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# QA09C_OBSERVATION {"caseId":"orphaned-spending-limit","removedMemberAbsent":true,"namingAllowances":2,"survivingAllowances":0}
+# Subtest: orphaned spending limit: member removal revokes every naming allowance
+ok 3 - orphaned spending limit: member removal revokes every naming allowance
+  ---
+  duration_ms: 679.886073
+  type: 'test'
+  ...
+# Subtest: orphaned spending limit: execute refuses an allowance added after review
+ok 4 - orphaned spending limit: execute refuses an allowance added after review
+  ---
+  duration_ms: 111.874326
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3081.592108

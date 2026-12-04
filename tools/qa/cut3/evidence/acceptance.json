@@ -1,0 +1,767 @@
+{
+  "task": "QA-09c",
+  "status": "PASS",
+  "node": "v24.13.1",
+  "sourceHead": "cdc5c8f4bc4f6ddc9addc9496b2eaf75d55be7e3",
+  "inputs": {
+    "packages/squads/src/config/actions.ts": "d70850fcc09df4845e40d03e10924283b0076cd0f99c65b3f092da0ccf6fbc51",
+    "packages/squads/src/config/builders.ts": "048664ae02cda010d9e3dc3af785bd200a74dbf868f66f6b756cecc9bf4c018a",
+    "packages/squads/src/config/index.ts": "6610aa09fae61ee73f734eff874573706c860ee8b53ed0ded7ebe9e30d30f6ad",
+    "packages/squads/src/config/state.ts": "82e37977a0205b4c76d07c014cef728c4e4347246e4865b2a69814b2d5110c1f",
+    "packages/squads/src/read/accounts.ts": "c7f9c3501ec1fdd580ebcc1e2347f1fb59a70ea19b94abd1d576a4a2357a27cb",
+    "packages/squads/src/read/index.ts": "062c6fba24ddd2c471692924dd7b340f887d83e8cadd577a6f52715a4ccf92e6",
+    "packages/squads/src/read/load.ts": "76ca43bf8126a9ce8887721f88f337b1a0b4ef9f5d4ae4ed495e47b96a0437b7",
+    "packages/squads/src/read/pdas.ts": "d05d9a6ef04e7e927f44f18ace68b73c17f9c79e629736fe204bf8f89d39ccb6",
+    "packages/squads/src/read/smoke.ts": "469a1f7ed8b1e6fe096a17dfb3cca37949956dd828a2cbb8e89336db3c6972ef",
+    "packages/squads/src/read/status.ts": "11a4a9d4507df27759a300def3f52f0920a203aaba3cabe576f16e9a74bcb9eb",
+    "packages/squads/src/write/builders.ts": "a7e42f009ac720cfdeba6eed14afc13ff8ef4f96045fbb8caf7e3fe3e09299db",
+    "packages/squads/src/write/bytes.ts": "42ff8234f0531724cf214b0d67c97c191f4152bf304223d7a31873cfe418fe02",
+    "packages/squads/src/write/index.ts": "e426af6e6acfe6455817cc7d7f1ef9d53510378589f186c442517dda4de771a8",
+    "packages/squads/src/write/safety.ts": "d138bf6606802c71cfedb913b52614f6745be7ef752c51f2fc316d0e9918d3cc",
+    "packages/squads/src/write/wire.ts": "1ae8530f0898da6bf30ac86b61a0ce44cfe75dd15e551ffacebba5d62655ec87",
+    "packages/policy/src/canonical.ts": "c4205e154fc38e9d30deaa10f8b8d835491c8eb7c00b94466b92c468d7d21c34",
+    "packages/policy/src/evaluate.ts": "6b1ab13a26bb97f2db48f3885a2d0a83cac6de32a970922a41789472584b022b",
+    "packages/policy/src/exact.ts": "860229d5fc56b51acbcf5ea4ef5e07162bab673f8a9b3564f9e47b242c1fff55",
+    "packages/policy/src/index.ts": "e20a928dfb75732d88a977970bdf8b25deaaada98f0ff1529ffbec7c246e7616",
+    "packages/policy/src/rules.ts": "d44769de6eb6cf58bcd069d23781c051f0b538206879f086170964c63586fb81",
+    "packages/policy/src/signature.ts": "cbd45058f1df8cae99802997f770b8181499fab0563e11e562b43d90fcca832c",
+    "packages/agent/src/tools/assess.ts": "34d561090f13342037a380309bf6752c103ea5192f0987dd31f3093c94a26131",
+    "packages/agent/src/tools/draft.ts": "b995bb04c57f6b0f51ab922fdb7a904d3c513391ddc0be727b639211e4bf73de",
+    "packages/agent/src/tools/env.ts": "55dd1c256661c661e0bde1cc19af0eadce616a4ab814db45e67b716e0cecd38a",
+    "packages/agent/src/tools/exact.ts": "ae62ef743c7e5e7748d286168f4fcfb1ed278b9c45d472a234403fb9f9262b31",
+    "packages/agent/src/tools/hedge.ts": "37aa297984a7538479151da20bdc03671b4d9a8bc119e73ba8f02f02ce0b0a83",
+    "packages/agent/src/tools/index.ts": "ae4d6e83cfee0beffd8306e33d9aad06b1113dea33da07d365f62522c7b93227",
+    "packages/agent/src/tools/live-check.ts": "9869df5a2c26323c8ec57f0a83e2beb90f3c7af61b72db6394d455907b561b3d",
+    "packages/agent/src/tools/message.ts": "89532f5615ac9af280a20000e4e0b3ab796101995da7d8edbf1eb73e1e19ed44",
+    "packages/agent/src/tools/options.ts": "51db9af6a49807d91bae8f5a804cdfaa2ece4e0d99d8d9b5b6e476a77ca69f64",
+    "packages/agent/src/tools/read.ts": "8d139b67791498f0c4a22b32d70373dce953e6f3b8f34ce292f8396319ddf180",
+    "packages/agent/src/tools/rebalance.ts": "3a685fc695aec3d945f2653d1e92bdd73e8fa11998bb14bb6afa24778017bac9",
+    "packages/agent/src/tools/server.ts": "5851673a7651fa99fe3c9fc95e2e982d25c49208a0057414e9faab36258f1721",
+    "packages/agent/src/tools/types.ts": "413a028d95e0ccc9fc4b18321a627012610b5950f9153eaeb81d79be87e99c81",
+    "packages/agent/src/tools/words.ts": "e9263a3b52aac74c04ba429b84b3c87607f79ac386c3c5faa71d1fa7c9c9a46d",
+    "packages/risk/src/exact/index.ts": "2a82c2d8d735efa67f7dd2066ec733b163121bfbd19da056f645e2a4165afad3",
+    "packages/risk/src/exact/lint-no-float.ts": "92e4af0c583375255da7fad525067b89c4b169d721c6f2996cf83c59cf5d2f52",
+    "packages/risk/src/nav/index.ts": "2a90590c298d9d08eee62603ed834f9c9592eac2fd4b65d3f9309cb52ffbfcc3",
+    "packages/risk/src/nav/verification.json": "ae6cbd7c10efb0b4ebe4e64621cffc71829add61f0c4e0ffea96ff269d226ec3",
+    "packages/risk/src/treasury/index.ts": "8db72851be279262a20d4a367efc29703a163d8557950330113de4b212480b1c",
+    "packages/testkit/src/addresses.ts": "624871b9ecb8698aab542596c986fb153557956281ddd3b8d1363d6bb967fdc1",
+    "packages/testkit/src/fixtures.ts": "189a2e11fd7231d451e470595f191d255bda457645ded7414215768f49759c16",
+    "packages/testkit/src/index.ts": "d261c7a1bec4d1ff3d028a9b3d04bf172f483e5685fce5bf94e95b540a1168ba",
+    "packages/testkit/src/squads.ts": "6ad458780d52b0715a9e2d687d973c26af42b7abd8ca3c8f2b2f7c388a6c24ea",
+    "packages/testkit/src/svm.ts": "40560fd675200d71c6ba64b6bcaebd161185ef05e9c9fee5d7fdb2f14ae33403",
+    "packages/testkit/src/tokens.ts": "ed28568659c20dcb5325aadd277e66062c490a1b43c058dac9ce53f7f86eaad4",
+    "packages/testkit/src/transactions.ts": "7664f452dfd99772dbc79c0b3df7c6fe19a5fca885bb51f9814584912218371d",
+    "tools/qa/cut3/fixtures.ts": "6df69e9115fa2c27f1c46cce27b43c0ede41c286ec421ef3f8a83be9d436777a",
+    "tools/qa/cut3/inject.mjs": "9923ed63e775ae324b36f4ea8b5cfc1bf091a12db52f596f641cfb6b5bd3060d",
+    "tools/qa/cut3/local-chain.ts": "72809a1957912f629c01106408705c5bcc7e48895fc17e00f3cc7c913c5f9b1e",
+    "tools/qa/cut3/mutations.mjs": "67b6f55beb8ec5a5d8fadbace1908737ec1335fd07a70dbd5ea3a75c60000519",
+    "tools/qa/cut3/run.mjs": "bad563c9302516f2c878fac11850aa633b34979b9ae0e902a050ec3b5ffe8114",
+    "tools/qa/cut3/tsconfig.json": "836e087cfa02fd5a8a81fb7a1a720f48871ae6abf6ff7a9c80c5425e92f4fb4c",
+    "tools/qa/cut3/verify.mjs": "a29af63121eb333d4ce138767a8e0240a47d09c4858edc7756af54076cf4fe59",
+    "packages/squads/package.json": "7dbb4df9e6d7878b6604d9cf710b564ac4ab80f6b57375b7df746f37a69aa543",
+    "packages/squads/src/index.ts": "5d6688a6667acdb28a956ab36e0f556c73de29e6675839f1e834a62d419d1bbd",
+    "packages/policy/package.json": "7e20fa53cef91ac06991d537f231599580a5698efb3a7f5ca07e3708a97bad5c",
+    "packages/agent/package.json": "7928ad0cc1c466b4cec45f006888e55b1ce5e6420c7b8797f796c504c894d70e",
+    "packages/agent/src/index.ts": "8cb8f80bd8d0216d32db232ef2928f719ee4af0caaf087c6b17653ca5035ab02",
+    "packages/risk/package.json": "fdc5d34fd008d0db5ed291402b5ab58d500793ef4efc13c93106b21a6db994b8",
+    "packages/risk/src/index.ts": "0b36f75c335d19c3861e3f2e7275dde9748ffc4acceb4f15063325b09b417194",
+    "packages/testkit/package.json": "6804f66280e22fac6e231550e3761d1b3684b35734603025d35152e55cca1fdc",
+    "packages/contracts/package.json": "3ff86af61df0b4474af455378b6c52b7626c8b1647e63335a29733c35f04a5fb",
+    "packages/contracts/src/index.ts": "b9d3e85d4804a6c009dd3cc78bc2c0a31c294220cee78520f17374747c1baaac",
+    "tools/qa/cut3/security.test.ts": "3f61786409e0483348cd110765ef148312ec50ee0e8fc355ba038d2cc7e7f0e9",
+    "tools/qa/cut3/boundary.test.ts": "fddbb4066485b37757f642dce27e745428e508f8ddf1cc1dc082a3ea9d1efa81",
+    "tools/qa/cut3/cap.test.ts": "c06801c3e663f93a81878eecc829223166abd303d66a398372d6ba2307f58165",
+    "package-lock.json": "091217d4e0ecc937aa774b09fd793c14c8631179db092b760d58f635385aed87",
+    "packages/contracts/fixtures/agentic/policy.json": "362af0605ae18edb01c4a40cdd39896633f136196f3b09be25d327ad82c429df",
+    "packages/contracts/fixtures/core/snapshot.json": "b6af796359ef93428c1bef5ac19367cefb55ef378e48b4aaf02d336006cabeb7",
+    "packages/testkit/fixtures/manifest.json": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf",
+    "packages/testkit/fixtures/features.json": "543e48af9faa24a6fe986b7ced181cf9a0a849d86bb590ee53f097fb695b85a8",
+    "packages/testkit/fixtures/snapshots/jupiter.json": "036c4536040c9128c53d8f3555291b5c6a027cdd4d840a651a5c860256dc4644",
+    "packages/testkit/fixtures/programs/SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf.so": "dec8d3e0fae58c7c8f2416e5f67c25e673f047afd6dd2bba4a47e0b29a01d34c"
+  },
+  "runs": [
+    {
+      "id": "baseline",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut3/security.test.ts",
+        "tools/qa/cut3/boundary.test.ts",
+        "tools/qa/cut3/cap.test.ts"
+      ],
+      "exit": 0,
+      "signal": null,
+      "durationSeconds": 3.147040658,
+      "counts": {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "log": "tools/qa/cut3/evidence/baseline.log",
+      "sha256": "051a235ff11d4e276ed418d6c56dc494b75b1ee360a0ecf148a25c11887410c3",
+      "injections": [],
+      "observations": [
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "600.000000000000000000",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "599.999999999999999999",
+          "monthly": "100",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "600.000000000000000001",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "599.000000000000000000",
+          "monthly": "100",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "601.000000000000000000",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445958.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445957.999999999999999999",
+          "monthly": "9007199254740993",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445958.000000000000000001",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445957.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445959.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 100,
+          "raw": "1000",
+          "tranches": 100,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 1,
+          "raw": "10",
+          "tranches": 10000,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 2500,
+          "raw": "25000",
+          "tranches": 4,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 4999,
+          "raw": "50000",
+          "tranches": 2,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 5000,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 5001,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 10000,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "orphaned-spending-limit",
+          "removedMemberAbsent": true,
+          "namingAllowances": 2,
+          "survivingAllowances": 0
+        }
+      ]
+    },
+    {
+      "id": "orphaned-spending-limit-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut3/inject.mjs",
+        "--test-name-pattern",
+        "^orphaned spending limit: member removal revokes every naming allowance$",
+        "tools/qa/cut3/security.test.ts"
+      ],
+      "exit": 1,
+      "signal": null,
+      "durationSeconds": 2.3628849630000004,
+      "counts": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "orphaned spending limit: member removal revokes every naming allowance"
+      ],
+      "log": "tools/qa/cut3/evidence/orphaned-spending-limit-red.log",
+      "sha256": "bd8833b2505a7dd61ec904dceec5d632da5c60902c6a88fffbc3c485bc2e485b",
+      "injections": [
+        {
+          "id": "orphaned-spending-limit",
+          "target": "packages/squads/src/config/actions.ts",
+          "originalSha256": "d70850fcc09df4845e40d03e10924283b0076cd0f99c65b3f092da0ccf6fbc51",
+          "transformedSha256": "4e1d7bf4fd0400ad24856dbc1dfe85b589ef00c27d0a130182a80e58a0878b0a",
+          "replacements": 1
+        }
+      ],
+      "observations": [
+        {
+          "caseId": "orphaned-spending-limit",
+          "removedMemberAbsent": true,
+          "namingAllowances": 2,
+          "survivingAllowances": 2
+        }
+      ]
+    },
+    {
+      "id": "orphaned-spending-limit-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern",
+        "^orphaned spending limit: member removal revokes every naming allowance$",
+        "tools/qa/cut3/security.test.ts"
+      ],
+      "exit": 0,
+      "signal": null,
+      "durationSeconds": 3.455655340000001,
+      "counts": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "log": "tools/qa/cut3/evidence/orphaned-spending-limit-restored.log",
+      "sha256": "a6e2faf5bde22c164052b7696164a3408696fadd8bbe2678600b12cc76d64212",
+      "injections": [],
+      "observations": [
+        {
+          "caseId": "orphaned-spending-limit",
+          "removedMemberAbsent": true,
+          "namingAllowances": 2,
+          "survivingAllowances": 0
+        }
+      ]
+    },
+    {
+      "id": "policy-rule-boundary-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut3/inject.mjs",
+        "--test-name-pattern",
+        "^policy rule boundary: exact runway floor passes and any deficit breaches$",
+        "tools/qa/cut3/boundary.test.ts"
+      ],
+      "exit": 1,
+      "signal": null,
+      "durationSeconds": 0.3529707479999997,
+      "counts": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "policy rule boundary: exact runway floor passes and any deficit breaches"
+      ],
+      "log": "tools/qa/cut3/evidence/policy-rule-boundary-red.log",
+      "sha256": "f7d4c471ee9376c264caeee0785976c10473c81be33402e11c177d5df0057abd",
+      "injections": [
+        {
+          "id": "policy-rule-boundary",
+          "target": "packages/policy/src/evaluate.ts",
+          "originalSha256": "6b1ab13a26bb97f2db48f3885a2d0a83cac6de32a970922a41789472584b022b",
+          "transformedSha256": "1b57693e2d33472e224cdc7626b1f23b45bd8045d2d9e1f5e0cd0fefd70212bd",
+          "replacements": 1
+        }
+      ],
+      "observations": [
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "600.000000000000000000",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "breach"
+        }
+      ]
+    },
+    {
+      "id": "policy-rule-boundary-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern",
+        "^policy rule boundary: exact runway floor passes and any deficit breaches$",
+        "tools/qa/cut3/boundary.test.ts"
+      ],
+      "exit": 0,
+      "signal": null,
+      "durationSeconds": 0.31802936999999837,
+      "counts": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "log": "tools/qa/cut3/evidence/policy-rule-boundary-restored.log",
+      "sha256": "ba63c2d8aa090e6eff9a3cd8e207d55b17db5e86da3fdab40a5d796a1929b5ab",
+      "injections": [],
+      "observations": [
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "600.000000000000000000",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "599.999999999999999999",
+          "monthly": "100",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "600.000000000000000001",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "599.000000000000000000",
+          "monthly": "100",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "601.000000000000000000",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445958.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445957.999999999999999999",
+          "monthly": "9007199254740993",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445958.000000000000000001",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445957.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445959.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        }
+      ]
+    },
+    {
+      "id": "pool-impact-cap-red",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--import",
+        "./tools/qa/cut3/inject.mjs",
+        "--test-name-pattern",
+        "^pool-impact cap: each raw tranche stays within the signed policy cap$",
+        "tools/qa/cut3/cap.test.ts"
+      ],
+      "exit": 1,
+      "signal": null,
+      "durationSeconds": 0.6526363209999999,
+      "counts": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [
+        "pool-impact cap: each raw tranche stays within the signed policy cap"
+      ],
+      "log": "tools/qa/cut3/evidence/pool-impact-cap-red.log",
+      "sha256": "b4bee11e88864427b84cf245507885ede98c5bf3226ae5d52586efd53dae1288",
+      "injections": [
+        {
+          "id": "pool-impact-cap",
+          "target": "packages/agent/src/tools/rebalance.ts",
+          "originalSha256": "3a685fc695aec3d945f2653d1e92bdd73e8fa11998bb14bb6afa24778017bac9",
+          "transformedSha256": "d6650ef949fa4d0dab03bebb976247e346dfb4ca2ff33ab0a549d01272a865fc",
+          "replacements": 1
+        }
+      ],
+      "observations": [
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 100,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": false
+        }
+      ]
+    },
+    {
+      "id": "pool-impact-cap-restored",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern",
+        "^pool-impact cap: each raw tranche stays within the signed policy cap$",
+        "tools/qa/cut3/cap.test.ts"
+      ],
+      "exit": 0,
+      "signal": null,
+      "durationSeconds": 0.619219341,
+      "counts": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "log": "tools/qa/cut3/evidence/pool-impact-cap-restored.log",
+      "sha256": "838fe95cef6d9335534147c355ec04ce76fab91c00f9231ddadf029e30a71c7f",
+      "injections": [],
+      "observations": [
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 100,
+          "raw": "1000",
+          "tranches": 100,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 1,
+          "raw": "10",
+          "tranches": 10000,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 2500,
+          "raw": "25000",
+          "tranches": 4,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 4999,
+          "raw": "50000",
+          "tranches": 2,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 5000,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 5001,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 10000,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        }
+      ]
+    },
+    {
+      "id": "restored-final",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "tools/qa/cut3/security.test.ts",
+        "tools/qa/cut3/boundary.test.ts",
+        "tools/qa/cut3/cap.test.ts"
+      ],
+      "exit": 0,
+      "signal": null,
+      "durationSeconds": 1.460653139,
+      "counts": {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "failures": [],
+      "log": "tools/qa/cut3/evidence/restored-final.log",
+      "sha256": "ab6054b396468efd785c0f999f4750e43ce197e6482791c7ae457c971c7e4de0",
+      "injections": [],
+      "observations": [
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "600.000000000000000000",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "599.999999999999999999",
+          "monthly": "100",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "600.000000000000000001",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "599.000000000000000000",
+          "monthly": "100",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "601.000000000000000000",
+          "monthly": "100",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445958.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445957.999999999999999999",
+          "monthly": "9007199254740993",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445958.000000000000000001",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445957.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "breach",
+          "actual": "breach"
+        },
+        {
+          "caseId": "policy-rule-boundary",
+          "reserves": "54043195528445959.000000000000000000",
+          "monthly": "9007199254740993",
+          "expected": "pass",
+          "actual": "pass"
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 100,
+          "raw": "1000",
+          "tranches": 100,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 1,
+          "raw": "10",
+          "tranches": 10000,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 2500,
+          "raw": "25000",
+          "tranches": 4,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 4999,
+          "raw": "50000",
+          "tranches": 2,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 5000,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 5001,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "pool-impact-cap",
+          "cap": 10000,
+          "raw": "100000",
+          "tranches": 1,
+          "withinCap": true
+        },
+        {
+          "caseId": "orphaned-spending-limit",
+          "removedMemberAbsent": true,
+          "namingAllowances": 2,
+          "survivingAllowances": 0
+        }
+      ]
+    }
+  ],
+  "mutations": [
+    {
+      "id": "orphaned-spending-limit",
+      "test": "orphaned spending limit: member removal revokes every naming allowance",
+      "instrument": "LiteSVM mainnet Squads binary; membership and spending-limit account readback after execute",
+      "killed": true,
+      "restored": true
+    },
+    {
+      "id": "policy-rule-boundary",
+      "test": "policy rule boundary: exact runway floor passes and any deficit breaches",
+      "instrument": "Public policy evaluator versus independent scaled-BigInt runway comparisons",
+      "killed": true,
+      "restored": true
+    },
+    {
+      "id": "pool-impact-cap",
+      "test": "pool-impact cap: each raw tranche stays within the signed policy cap",
+      "instrument": "Public agent sizer raw sell amount versus independent constant-product fraction",
+      "killed": true,
+      "restored": true
+    }
+  ],
+  "cleanup": {
+    "diskUnchanged": true,
+    "injectedProcessesFinished": true
+  },
+  "durationSeconds": 12.456783324
+}
