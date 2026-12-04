@@ -87,3 +87,12 @@ is removed.
 Status: declared in `packages/contracts/src/core/rpc.ts` at integration of batch 8 (`Clock`,
 `ClockRead`, `ClockSchema`, `ClockReadSchema`, `RpcHelpers.readClock`). Open: squads to type
 `readClock` through the contract and drop the feature detection.
+
+## CR-VEN02-1 — priority fee bounds and expiry classification (FIX-VEN02 CR-1)
+
+Owner: contracts (`packages/contracts/src/core/rpc.ts`).
+
+1. Add optional `PriorityFeeOptions` (`floorMicroLamports?: U64 | bigint; ceilingMicroLamports?: U64 | bigint`, defaults `10_000n` and `50_000n`) as an optional third parameter to `RpcHelpers.getPriorityFee(writableAccounts?, percentile?, options?)`.
+2. Document/declare `TransactionExpiredError` (`code: 'TX_EXPIRED'`, `safeToRebuild: true`, `resendAllowed: false`) and `ConfirmationClassification` returned by `classifyConfirmationStatus` so apps and tools can distinguish an unlanded expired transaction ("expired, safe to rebuild" with a fresh blockhash) from a landed execution failure without string-matching error text.
+
+Implemented additively behind optional parameters in `packages/solana/src/fees.ts` and `packages/solana/src/client.ts`; frozen `packages/contracts` is unchanged.

@@ -167,7 +167,7 @@ test('settlement tracks waiting, expiry, filled open, full/partial closes and re
 test('settlement never treats absence, malformed accounts, stale reads, or failed execution as a fill', async () => {
   const e = environment(), c = context(), plan = await buildOpen(c, quote(), e);
   const ref = {multisig:e.multisig, transactionIndex:'1', actions:plan.actions};
-  assert.deepEqual(await settlement(c, ref, 'late'), {state:'failed',code:'SETTLEMENT_UNOBSERVED',retryable:false});
+  assert.deepEqual(await settlement(c, ref, 'late'), {state:'failed',code:'SETTLEMENT_NOT_YET_OBSERVED',retryable:true});
   const observed = await tracking(true);
   observed.c.store.delete(observed.request);
   observed.c.store.set(observed.p.account, chainAccount(observed.p.account, await positionBytes(observed.e, '999', NOW / 1000 + 1)));
