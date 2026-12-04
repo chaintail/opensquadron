@@ -1,0 +1,1504 @@
+{
+  "format": "vectors-v1",
+  "generatedBy": "@sqds/multisig@2.1.4",
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "cases": [
+    {
+      "name": "multisig_rent_none",
+      "input": {
+        "accountType": "Multisig",
+        "address": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "e07479ba44a14fec48f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd012443537700000000000000000000000000000000000000000000000000000000000000000200000000000100000000002000010000000000000000ff0200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01607f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b06"
+      },
+      "expected": {
+        "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+        "configAuthority": "11111111111111111111111111111111",
+        "threshold": 2,
+        "timeLock": 0,
+        "transactionIndex": "9007199254740993",
+        "staleTransactionIndex": "1",
+        "rentCollector": null,
+        "bump": 255,
+        "members": [
+          {
+            "key": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+            "permissions": {
+              "mask": 7
+            }
+          },
+          {
+            "key": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+            "permissions": {
+              "mask": 6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "multisig_rent_some",
+      "input": {
+        "accountType": "Multisig",
+        "address": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "e07479ba44a14fec48f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd0124435377084b710d6114eaa12019ef1cb9ffe699892f836b29b5416fca130238102604cd0200100e00000100000000002000010000000000000001a501196062f39feefd1d42e05aadd08fd21aa8101425cf35fd641a28e434ac02ff0200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01607f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b06"
+      },
+      "expected": {
+        "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+        "configAuthority": "ZNyzDNdvSQJP6PfdzSDquvbX9EgW4QigWm1Qn5W6cTe",
+        "threshold": 2,
+        "timeLock": 3600,
+        "transactionIndex": "9007199254740993",
+        "staleTransactionIndex": "1",
+        "rentCollector": "C77F3mvcGp5Lriu7Lx9byrvimdB64iAveTPoqgJQjQ7B",
+        "bump": 255,
+        "members": [
+          {
+            "key": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+            "permissions": {
+              "mask": 7
+            }
+          },
+          {
+            "key": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+            "permissions": {
+              "mask": 6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "proposal_draft",
+      "input": {
+        "accountType": "Proposal",
+        "address": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d7010000000000200000ffffffffffffffffff000000000000000000000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "status": {
+          "__kind": "Draft",
+          "timestamp": "-1"
+        },
+        "bump": 255,
+        "approved": [],
+        "rejected": [],
+        "cancelled": []
+      }
+    },
+    {
+      "name": "proposal_active",
+      "input": {
+        "accountType": "Proposal",
+        "address": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d701000000000020000100f1536500000000ff000000000000000000000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "status": {
+          "__kind": "Active",
+          "timestamp": "1700000000"
+        },
+        "bump": 255,
+        "approved": [],
+        "rejected": [],
+        "cancelled": []
+      }
+    },
+    {
+      "name": "proposal_rejected",
+      "input": {
+        "accountType": "Proposal",
+        "address": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d701000000000020000201f1536500000000ff0000000001000000f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b00000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "status": {
+          "__kind": "Rejected",
+          "timestamp": "1700000001"
+        },
+        "bump": 255,
+        "approved": [],
+        "rejected": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "cancelled": []
+      }
+    },
+    {
+      "name": "proposal_approved",
+      "input": {
+        "accountType": "Proposal",
+        "address": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d701000000000020000302f1536500000000ff0200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b016f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b0000000000000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "status": {
+          "__kind": "Approved",
+          "timestamp": "1700000002"
+        },
+        "bump": 255,
+        "approved": [
+          "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "rejected": [],
+        "cancelled": []
+      }
+    },
+    {
+      "name": "proposal_executing",
+      "input": {
+        "accountType": "Proposal",
+        "address": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d7010000000000200004ff000000000000000000000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "status": {
+          "__kind": "Executing"
+        },
+        "bump": 255,
+        "approved": [],
+        "rejected": [],
+        "cancelled": []
+      }
+    },
+    {
+      "name": "proposal_executed",
+      "input": {
+        "accountType": "Proposal",
+        "address": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d701000000000020000503f1536500000000ff000000000000000000000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "status": {
+          "__kind": "Executed",
+          "timestamp": "1700000003"
+        },
+        "bump": 255,
+        "approved": [],
+        "rejected": [],
+        "cancelled": []
+      }
+    },
+    {
+      "name": "proposal_cancelled",
+      "input": {
+        "accountType": "Proposal",
+        "address": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d701000000000020000604f1536500000000ff00000000000000000200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b016f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "status": {
+          "__kind": "Cancelled",
+          "timestamp": "1700000004"
+        },
+        "bump": 255,
+        "approved": [],
+        "rejected": [],
+        "cancelled": [
+          "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ]
+      }
+    },
+    {
+      "name": "vault_transaction_transfer_no_lookup",
+      "input": {
+        "accountType": "VaultTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010101030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7000000000000000000000000000000000000000000000000000000000000000001000000020200000000010c00000002000000010000000000200000000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "vaultIndex": 0,
+        "vaultBump": 255,
+        "ephemeralSignerBumps": [],
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 1,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+            "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+            "11111111111111111111111111111111"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 2,
+              "accountIndexes": [
+                0,
+                1
+              ],
+              "data": [
+                2,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                32,
+                0
+              ]
+            }
+          ],
+          "addressTableLookups": []
+        }
+      }
+    },
+    {
+      "name": "vault_transaction_one_lookup_program_loaded",
+      "input": {
+        "accountType": "VaultTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430100000003040000000001040204010000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030100000077f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb020000000401020000000302"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "vaultIndex": 0,
+        "vaultBump": 255,
+        "ephemeralSignerBumps": [],
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 3,
+              "accountIndexes": [
+                0,
+                1,
+                4,
+                2
+              ],
+              "data": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114,
+                115,
+                116,
+                117,
+                118,
+                119,
+                120,
+                121,
+                122,
+                123,
+                124,
+                125,
+                126,
+                127,
+                128,
+                129,
+                130,
+                131,
+                132,
+                133,
+                134,
+                135,
+                136,
+                137,
+                138,
+                139,
+                140,
+                141,
+                142,
+                143,
+                144,
+                145,
+                146,
+                147,
+                148,
+                149,
+                150,
+                151,
+                152,
+                153,
+                154,
+                155,
+                156,
+                157,
+                158,
+                159,
+                160,
+                161,
+                162,
+                163,
+                164,
+                165,
+                166,
+                167,
+                168,
+                169,
+                170,
+                171,
+                172,
+                173,
+                174,
+                175,
+                176,
+                177,
+                178,
+                179,
+                180,
+                181,
+                182,
+                183,
+                184,
+                185,
+                186,
+                187,
+                188,
+                189,
+                190,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                197,
+                198,
+                199,
+                200,
+                201,
+                202,
+                203,
+                204,
+                205,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216,
+                217,
+                218,
+                219,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                226,
+                227,
+                228,
+                229,
+                230,
+                231,
+                232,
+                233,
+                234,
+                235,
+                236,
+                237,
+                238,
+                239,
+                240,
+                241,
+                242,
+                243,
+                244,
+                245,
+                246,
+                247,
+                248,
+                249,
+                250,
+                251,
+                252,
+                253,
+                254,
+                255,
+                0,
+                1,
+                2,
+                3
+              ]
+            }
+          ],
+          "addressTableLookups": [
+            {
+              "accountKey": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+              "writableIndexes": [
+                4,
+                1
+              ],
+              "readonlyIndexes": [
+                3,
+                2
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "vault_transaction_two_lookups_mixed",
+      "input": {
+        "accountType": "VaultTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430200000004040000000001050204010000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203060100000003030000000908070200000077f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb010000000102000000000224305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b1380200000000020100000001"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "vaultIndex": 0,
+        "vaultBump": 255,
+        "ephemeralSignerBumps": [],
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 4,
+              "accountIndexes": [
+                0,
+                1,
+                5,
+                2
+              ],
+              "data": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114,
+                115,
+                116,
+                117,
+                118,
+                119,
+                120,
+                121,
+                122,
+                123,
+                124,
+                125,
+                126,
+                127,
+                128,
+                129,
+                130,
+                131,
+                132,
+                133,
+                134,
+                135,
+                136,
+                137,
+                138,
+                139,
+                140,
+                141,
+                142,
+                143,
+                144,
+                145,
+                146,
+                147,
+                148,
+                149,
+                150,
+                151,
+                152,
+                153,
+                154,
+                155,
+                156,
+                157,
+                158,
+                159,
+                160,
+                161,
+                162,
+                163,
+                164,
+                165,
+                166,
+                167,
+                168,
+                169,
+                170,
+                171,
+                172,
+                173,
+                174,
+                175,
+                176,
+                177,
+                178,
+                179,
+                180,
+                181,
+                182,
+                183,
+                184,
+                185,
+                186,
+                187,
+                188,
+                189,
+                190,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                197,
+                198,
+                199,
+                200,
+                201,
+                202,
+                203,
+                204,
+                205,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216,
+                217,
+                218,
+                219,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                226,
+                227,
+                228,
+                229,
+                230,
+                231,
+                232,
+                233,
+                234,
+                235,
+                236,
+                237,
+                238,
+                239,
+                240,
+                241,
+                242,
+                243,
+                244,
+                245,
+                246,
+                247,
+                248,
+                249,
+                250,
+                251,
+                252,
+                253,
+                254,
+                255,
+                0,
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "programIdIndex": 6,
+              "accountIndexes": [
+                3
+              ],
+              "data": [
+                9,
+                8,
+                7
+              ]
+            }
+          ],
+          "addressTableLookups": [
+            {
+              "accountKey": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+              "writableIndexes": [
+                1
+              ],
+              "readonlyIndexes": [
+                0,
+                2
+              ]
+            },
+            {
+              "accountKey": "3SGTRAGWb84MmQnCKMw4vy6hpLwJZP7kJSCmo5RfPF2w",
+              "writableIndexes": [
+                0,
+                2
+              ],
+              "readonlyIndexes": [
+                1
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "vault_transaction_ephemeral_signer",
+      "input": {
+        "accountType": "VaultTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff01000000fc020200030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c297c873f931bc6d52776b678ab0c7f4dbb7f88563cbd26adf7b8429e90866fc0554d828c1e3678e009a226096734babff064edc8d5806a936939efdd92e023601000000020200000000010300000001020300000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "vaultIndex": 0,
+        "vaultBump": 255,
+        "ephemeralSignerBumps": [
+          252
+        ],
+        "message": {
+          "numSigners": 2,
+          "numWritableSigners": 2,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+            "E6cLCcRX6P1JhVJePk9uqkckrukWUzG3W5ip1r1xZ4gB",
+            "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 2,
+              "accountIndexes": [
+                0,
+                1
+              ],
+              "data": [
+                1,
+                2,
+                3
+              ]
+            }
+          ],
+          "addressTableLookups": []
+        }
+      }
+    },
+    {
+      "name": "vault_transaction_empty_message",
+      "input": {
+        "accountType": "VaultTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430000000000000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "vaultIndex": 0,
+        "vaultBump": 255,
+        "ephemeralSignerBumps": [],
+        "message": {
+          "numSigners": 1,
+          "numWritableSigners": 1,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE"
+          ],
+          "instructions": [],
+          "addressTableLookups": []
+        }
+      }
+    },
+    {
+      "name": "config_AddMember_0",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff010000000008835eff82e46b294fec1711c7d5da93a9004f771860ca1722c3c7ac5c9dbfcd01"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "AddMember",
+            "newMember": {
+              "key": "aESvADc5FaDUo8yZHGkEpAutoScRQ4nLKH2XTKxH34g",
+              "permissions": {
+                "mask": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "config_RemoveMember_1",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff0100000001f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "RemoveMember",
+            "oldMember": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+          }
+        ]
+      }
+    },
+    {
+      "name": "config_ChangeThreshold_2",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff01000000020100"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "ChangeThreshold",
+            "newThreshold": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "config_SetTimeLock_3",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff010000000380510100"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "SetTimeLock",
+            "newTimeLock": 86400
+          }
+        ]
+      }
+    },
+    {
+      "name": "config_AddSpendingLimit_4",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff010000000448f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd0124435377ff9a8a26b1dd0bf4edaa9d3a0d0926f66e562a57b1e15961a15fcb5e291f7ba0b8ffffffffffffffff0301000000f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b01000000c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "AddSpendingLimit",
+            "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+            "vaultIndex": 255,
+            "mint": "BQFy66vkDSfd7ZHGVHP7WqvPTgNPvaLHqbeuAABwxaAK",
+            "amount": "18446744073709551615",
+            "period": 3,
+            "members": [
+              "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+            ],
+            "destinations": [
+              "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "config_RemoveSpendingLimit_5",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff0100000005561452c4b47644c88c9ad0694034b6c233a02925b390d4ded93a7efeb14ae11d"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "RemoveSpendingLimit",
+            "spendingLimit": "6o236GfdaRQC5U4nTv4zYaVhFZyjyiAGoM4fSNTDQyq6"
+          }
+        ]
+      }
+    },
+    {
+      "name": "config_SetRentCollector_6",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff010000000601a501196062f39feefd1d42e05aadd08fd21aa8101425cf35fd641a28e434ac02"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "SetRentCollector",
+            "newRentCollector": "C77F3mvcGp5Lriu7Lx9byrvimdB64iAveTPoqgJQjQ7B"
+          }
+        ]
+      }
+    },
+    {
+      "name": "config_SetRentCollector_7",
+      "input": {
+        "accountType": "ConfigTransaction",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff010000000600"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "actions": [
+          {
+            "__kind": "SetRentCollector",
+            "newRentCollector": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "spending_limit_0",
+      "input": {
+        "accountType": "SpendingLimit",
+        "address": "6o236GfdaRQC5U4nTv4zYaVhFZyjyiAGoM4fSNTDQyq6",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "0ac91ba0dac3de98915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d748f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd0124435377ff9a8a26b1dd0bf4edaa9d3a0d0926f66e562a57b1e15961a15fcb5e291f7ba0b8ffffffffffffffff00010000000000200000f1536500000000fe01000000f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b00000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+        "vaultIndex": 255,
+        "mint": "BQFy66vkDSfd7ZHGVHP7WqvPTgNPvaLHqbeuAABwxaAK",
+        "amount": "18446744073709551615",
+        "period": 0,
+        "remainingAmount": "9007199254740993",
+        "lastReset": "1700000000",
+        "bump": 254,
+        "members": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "destinations": []
+      }
+    },
+    {
+      "name": "spending_limit_1",
+      "input": {
+        "accountType": "SpendingLimit",
+        "address": "6o236GfdaRQC5U4nTv4zYaVhFZyjyiAGoM4fSNTDQyq6",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "0ac91ba0dac3de98915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d748f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd0124435377ff9a8a26b1dd0bf4edaa9d3a0d0926f66e562a57b1e15961a15fcb5e291f7ba0b8ffffffffffffffff01010000000000200000f1536500000000fe01000000f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b01000000c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+        "vaultIndex": 255,
+        "mint": "BQFy66vkDSfd7ZHGVHP7WqvPTgNPvaLHqbeuAABwxaAK",
+        "amount": "18446744073709551615",
+        "period": 1,
+        "remainingAmount": "9007199254740993",
+        "lastReset": "1700000000",
+        "bump": 254,
+        "members": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "destinations": [
+          "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A"
+        ]
+      }
+    },
+    {
+      "name": "spending_limit_2",
+      "input": {
+        "accountType": "SpendingLimit",
+        "address": "6o236GfdaRQC5U4nTv4zYaVhFZyjyiAGoM4fSNTDQyq6",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "0ac91ba0dac3de98915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d748f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd0124435377ff9a8a26b1dd0bf4edaa9d3a0d0926f66e562a57b1e15961a15fcb5e291f7ba0b8ffffffffffffffff02010000000000200000f1536500000000fe01000000f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b01000000c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+        "vaultIndex": 255,
+        "mint": "BQFy66vkDSfd7ZHGVHP7WqvPTgNPvaLHqbeuAABwxaAK",
+        "amount": "18446744073709551615",
+        "period": 2,
+        "remainingAmount": "9007199254740993",
+        "lastReset": "1700000000",
+        "bump": 254,
+        "members": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "destinations": [
+          "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A"
+        ]
+      }
+    },
+    {
+      "name": "spending_limit_3",
+      "input": {
+        "accountType": "SpendingLimit",
+        "address": "6o236GfdaRQC5U4nTv4zYaVhFZyjyiAGoM4fSNTDQyq6",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "0ac91ba0dac3de98915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d748f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd0124435377ff9a8a26b1dd0bf4edaa9d3a0d0926f66e562a57b1e15961a15fcb5e291f7ba0b8ffffffffffffffff03010000000000200000f1536500000000fe01000000f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b01000000c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+        "vaultIndex": 255,
+        "mint": "BQFy66vkDSfd7ZHGVHP7WqvPTgNPvaLHqbeuAABwxaAK",
+        "amount": "18446744073709551615",
+        "period": 3,
+        "remainingAmount": "9007199254740993",
+        "lastReset": "1700000000",
+        "bump": 254,
+        "members": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "destinations": [
+          "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A"
+        ]
+      }
+    },
+    {
+      "name": "batch",
+      "input": {
+        "accountType": "Batch",
+        "address": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "9cc2462c1658892c915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff0200000001000000"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "index": "9007199254740993",
+        "bump": 255,
+        "vaultIndex": 0,
+        "vaultBump": 255,
+        "size": 2,
+        "executedTransactionIndex": 1
+      }
+    },
+    {
+      "name": "vault_batch_transaction",
+      "input": {
+        "accountType": "VaultBatchTransaction",
+        "address": "3deJA2VJCU4hHDezk55n76Gy7sVxRHCawHEpuKCbmXSx",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "c4792e240c13fc07fc01000000fc020200030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c297c873f931bc6d52776b678ab0c7f4dbb7f88563cbd26adf7b8429e90866fc0554d828c1e3678e009a226096734babff064edc8d5806a936939efdd92e023601000000020200000000010300000001020300000000"
+      },
+      "expected": {
+        "bump": 252,
+        "ephemeralSignerBumps": [
+          252
+        ],
+        "message": {
+          "numSigners": 2,
+          "numWritableSigners": 2,
+          "numWritableNonSigners": 0,
+          "accountKeys": [
+            "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+            "E6cLCcRX6P1JhVJePk9uqkckrukWUzG3W5ip1r1xZ4gB",
+            "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT"
+          ],
+          "instructions": [
+            {
+              "programIdIndex": 2,
+              "accountIndexes": [
+                0,
+                1
+              ],
+              "data": [
+                1,
+                2,
+                3
+              ]
+            }
+          ],
+          "addressTableLookups": []
+        }
+      }
+    },
+    {
+      "name": "transaction_buffer_partial",
+      "input": {
+        "accountType": "TransactionBuffer",
+        "address": "62rBFvGcqXNPMBtfCMnRoUEAaZJNSNrYmEqXPx8wZ3X6",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "5a2423db5de16e60915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b016ff00a412626f8f61e2a46b2d0cff11c00f41b6a7684b43c6662dc0ea93db1e6f74a96f0020000000020200031b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9"
+      },
+      "expected": {
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "bufferIndex": 255,
+        "vaultIndex": 0,
+        "finalBufferHash": [
+          164,
+          18,
+          98,
+          111,
+          143,
+          97,
+          226,
+          164,
+          107,
+          45,
+          12,
+          255,
+          17,
+          192,
+          15,
+          65,
+          182,
+          167,
+          104,
+          75,
+          67,
+          198,
+          102,
+          45,
+          192,
+          234,
+          147,
+          219,
+          30,
+          111,
+          116,
+          169
+        ],
+        "finalBufferSize": 111,
+        "buffer": [
+          2,
+          2,
+          0,
+          3,
+          27,
+          86,
+          124,
+          199,
+          162,
+          86,
+          244,
+          53,
+          172,
+          193,
+          237,
+          238,
+          41,
+          19,
+          233,
+          136,
+          21,
+          110,
+          150,
+          210,
+          244,
+          32,
+          50,
+          110,
+          166,
+          87,
+          125,
+          201
+        ]
+      }
+    },
+    {
+      "name": "program_config",
+      "input": {
+        "accountType": "ProgramConfig",
+        "address": "BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr",
+        "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "dataHex": "c4d25ae790958c3f084b710d6114eaa12019ef1cb9ffe699892f836b29b5416fca130238102604cd000000000000000032687f62592aa0d4b528d9d5ec8d2472ced3e27958bc192b5d8903f96badc49e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expected": {
+        "authority": "ZNyzDNdvSQJP6PfdzSDquvbX9EgW4QigWm1Qn5W6cTe",
+        "multisigCreationFee": "0",
+        "treasury": "4PmoabZHpx7UChLkH66s8gG8zMJqFSUdneH1LE2Q5vyB",
+        "reserved": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,487 @@
+{
+  "format": "vectors-v1",
+  "generatedBy": "@sqds/multisig@2.1.4",
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "cases": [
+    {
+      "name": "approve_legacy",
+      "input": {
+        "feePayer": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "member": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "instructions": [
+          {
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "accounts": [
+              {
+                "pubkey": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+                "isWritable": true,
+                "isSigner": true
+              },
+              {
+                "pubkey": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+                "isWritable": true,
+                "isSigner": false
+              }
+            ],
+            "dataHex": "9025a488bcd82af800"
+          }
+        ],
+        "lookupTables": []
+      },
+      "expected": {
+        "version": "legacy",
+        "wireHex": "010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000204f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df4915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d70681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d15010303020001099025a488bcd82af800",
+        "messageHex": "01000204f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df4915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d70681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d15010303020001099025a488bcd82af800",
+        "byteLength": 245,
+        "requiredSigners": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "signatures": [
+          "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      }
+    },
+    {
+      "name": "execute_v0_0_tables",
+      "input": {
+        "feePayer": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "member": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "vaultTransactionDataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010101030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7000000000000000000000000000000000000000000000000000000000000000001000000020200000000010c00000002000000010000000000200000000000",
+        "instructions": [
+          {
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "accounts": [
+              {
+                "pubkey": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+                "isWritable": false,
+                "isSigner": true
+              },
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "11111111111111111111111111111111",
+                "isWritable": false,
+                "isSigner": false
+              }
+            ],
+            "dataHex": "c208a15799a419ab"
+          }
+        ],
+        "lookupTables": []
+      },
+      "expected": {
+        "version": 0,
+        "wireHex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008001000408f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c70681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e0000000000000000000000000000000000000000000000000000000000000000eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d150104070501060002030708c208a15799a419ab00",
+        "messageHex": "8001000408f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c70681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e0000000000000000000000000000000000000000000000000000000000000000eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d150104070501060002030708c208a15799a419ab00",
+        "byteLength": 378,
+        "requiredSigners": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "signatures": [
+          "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      }
+    },
+    {
+      "name": "execute_v0_1_tables",
+      "input": {
+        "feePayer": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "member": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "vaultTransactionDataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430100000003040000000001040204010000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030100000077f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb020000000401020000000302",
+        "instructions": [
+          {
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "accounts": [
+              {
+                "pubkey": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+                "isWritable": false,
+                "isSigner": true
+              },
+              {
+                "pubkey": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+                "isWritable": false,
+                "isSigner": false
+              }
+            ],
+            "dataHex": "c208a15799a419ab"
+          }
+        ],
+        "lookupTables": [
+          {
+            "key": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+            "addresses": [
+              "JDfGbQSVKLfMoQactE9icsZh5YdWS4BkvuLbwjZmxvSe",
+              "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+              "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+              "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+              "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq"
+            ],
+            "authority": null,
+            "deactivationSlot": "18446744073709551615",
+            "lastExtendedSlot": 0,
+            "lastExtendedSlotStartIndex": 0
+          }
+        ]
+      },
+      "expected": {
+        "version": 0,
+        "wireHex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008001000407f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e77f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afbeee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d1501030a0401050006020708090a08c208a15799a419ab0177f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb020401020302",
+        "messageHex": "8001000407f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e77f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afbeee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d1501030a0401050006020708090a08c208a15799a419ab0177f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb020401020302",
+        "byteLength": 387,
+        "requiredSigners": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "signatures": [
+          "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      }
+    },
+    {
+      "name": "execute_v0_2_tables",
+      "input": {
+        "feePayer": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "member": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "vaultTransactionDataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010100010000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430200000004040000000001050204010000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00010203060100000003030000000908070200000077f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb010000000102000000000224305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b1380200000000020100000001",
+        "instructions": [
+          {
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "accounts": [
+              {
+                "pubkey": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+                "isWritable": false,
+                "isSigner": true
+              },
+              {
+                "pubkey": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "3SGTRAGWb84MmQnCKMw4vy6hpLwJZP7kJSCmo5RfPF2w",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "2SSNPRb3v1J26MsUvA8fQrqD4TECRVZpQqu1HMzq7Ttd",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "5YPr4UByfpGNNZNuyHsqqbe3uGa7b7MMSbZa4xciVHGE",
+                "isWritable": false,
+                "isSigner": false
+              }
+            ],
+            "dataHex": "c208a15799a419ab"
+          }
+        ],
+        "lookupTables": [
+          {
+            "key": "95HLPGep4wuRGrw8L93xQCsHGuxMF7LdbLdov1g2z7B8",
+            "addresses": [
+              "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+              "4SVDKmdsud9s2UniY1yG2dYRj3YiZUAJcVvcqqAXp6mq",
+              "AeHfLGqymbG2ENUiCbbWfPkwR56uxuupV9puJw2x2emU"
+            ],
+            "authority": null,
+            "deactivationSlot": "18446744073709551615",
+            "lastExtendedSlot": 0,
+            "lastExtendedSlotStartIndex": 0
+          },
+          {
+            "key": "3SGTRAGWb84MmQnCKMw4vy6hpLwJZP7kJSCmo5RfPF2w",
+            "addresses": [
+              "Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A",
+              "5YPr4UByfpGNNZNuyHsqqbe3uGa7b7MMSbZa4xciVHGE",
+              "2SSNPRb3v1J26MsUvA8fQrqD4TECRVZpQqu1HMzq7Ttd"
+            ],
+            "authority": null,
+            "deactivationSlot": "18446744073709551615",
+            "lastExtendedSlot": 0,
+            "lastExtendedSlotStartIndex": 0
+          }
+        ]
+      },
+      "expected": {
+        "version": 0,
+        "wireHex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008001000508f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e77f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb24305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b138eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d1501030d04010500060702080b0c090a0d08c208a15799a419ab0277f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb010102000224305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b1380200020101",
+        "messageHex": "8001000508f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a71430681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e77f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb24305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b138eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d1501030d04010500060702080b0c090a0d08c208a15799a419ab0277f649accda3281c7058769b9fe54615e5d8ff015a2b4ecf038b487f89315afb010102000224305e9f81181d3d0abd69319a0cd413dd60971b210a2242cb50ec224235b1380200020101",
+        "byteLength": 458,
+        "requiredSigners": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "signatures": [
+          "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      }
+    },
+    {
+      "name": "execute_v0_0_tables_ephemeral",
+      "input": {
+        "feePayer": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "transactionIndex": "9007199254740993",
+        "member": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+        "vaultTransactionDataHex": "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff01000000fc020200030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c297c873f931bc6d52776b678ab0c7f4dbb7f88563cbd26adf7b8429e90866fc0554d828c1e3678e009a226096734babff064edc8d5806a936939efdd92e023601000000020200000000010300000001020300000000",
+        "instructions": [
+          {
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "accounts": [
+              {
+                "pubkey": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "9LqPDYrsm5v7S4mwhw4YdzmHMdgN8KZcDfi1n9pMeanw",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "GMKDDMKJFLbyrQnnjDJMZk9CWzP7irnFgqn9UsfyoCy",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+                "isWritable": false,
+                "isSigner": true
+              },
+              {
+                "pubkey": "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "E6cLCcRX6P1JhVJePk9uqkckrukWUzG3W5ip1r1xZ4gB",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "Mp5NFK1DvvgQb2ceeNrafHnxGmL5Ez21QNPNB8TmfTT",
+                "isWritable": false,
+                "isSigner": false
+              }
+            ],
+            "dataHex": "c208a15799a419ab"
+          }
+        ],
+        "lookupTables": []
+      },
+      "expected": {
+        "version": 0,
+        "wireHex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008001000408f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c297c873f931bc6d52776b678ab0c7f4dbb7f88563cbd26adf7b8429e90866fc0681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e0554d828c1e3678e009a226096734babff064edc8d5806a936939efdd92e0236eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d150104070501060002030708c208a15799a419ab00",
+        "messageHex": "8001000408f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b7bf23cd7691e0630f600eb6d8829cbb14aa03916ad49084d8c352a8650775df41b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c297c873f931bc6d52776b678ab0c7f4dbb7f88563cbd26adf7b8429e90866fc0681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a8915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d703eeae6483c46f9a81cef62f9d1e0510455c0c9804f4ca5a43328d950cd6a74e0554d828c1e3678e009a226096734babff064edc8d5806a936939efdd92e0236eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d150104070501060002030708c208a15799a419ab00",
+        "byteLength": 378,
+        "requiredSigners": [
+          "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz"
+        ],
+        "signatures": [
+          "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      }
+    },
+    {
+      "name": "create_v0_with_create_key",
+      "input": {
+        "blockhash": "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA",
+        "treasury": "4PmoabZHpx7UChLkH66s8gG8zMJqFSUdneH1LE2Q5vyB",
+        "configAuthority": null,
+        "createKey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+        "creator": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+        "multisigPda": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+        "threshold": 2,
+        "members": [
+          {
+            "key": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+            "permissions": {
+              "mask": 7
+            }
+          },
+          {
+            "key": "HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz",
+            "permissions": {
+              "mask": 6
+            }
+          }
+        ],
+        "timeLock": 0,
+        "rentCollector": null,
+        "instructions": [
+          {
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "accounts": [
+              {
+                "pubkey": "BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr",
+                "isWritable": false,
+                "isSigner": false
+              },
+              {
+                "pubkey": "4PmoabZHpx7UChLkH66s8gG8zMJqFSUdneH1LE2Q5vyB",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+                "isWritable": true,
+                "isSigner": false
+              },
+              {
+                "pubkey": "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup",
+                "isWritable": false,
+                "isSigner": true
+              },
+              {
+                "pubkey": "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+                "isWritable": true,
+                "isSigner": true
+              },
+              {
+                "pubkey": "11111111111111111111111111111111",
+                "isWritable": false,
+                "isSigner": false
+              }
+            ],
+            "dataHex": "32ddc75d28f58be90002000200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01607f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b06000000000000"
+          }
+        ],
+        "lookupTables": []
+      },
+      "expected": {
+        "version": 0,
+        "wireHex": "020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000800201030739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01648f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd012443537732687f62592aa0d4b528d9d5ec8d2472ced3e27958bc192b5d8903f96badc49e915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d70681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a89b1ab9fe972fb2661c5e6d0c19b395ffd720852bf6e3e3805da8be866218cf4d0000000000000000000000000000000000000000000000000000000000000000eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d150104060502030100065732ddc75d28f58be90002000200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01607f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b0600000000000000",
+        "messageHex": "800201030739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01648f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd012443537732687f62592aa0d4b528d9d5ec8d2472ced3e27958bc192b5d8903f96badc49e915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d70681c4ce47e22368b8b1555ec887af092efc7efbb66ca3f52fbf68d4ac9cb7a89b1ab9fe972fb2661c5e6d0c19b395ffd720852bf6e3e3805da8be866218cf4d0000000000000000000000000000000000000000000000000000000000000000eee17e727805cc4fa49549d783a8832cbf9ac0cb4f09c86967ecc568bf2a6d150104060502030100065732ddc75d28f58be90002000200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01607f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b0600000000000000",
+        "byteLength": 488,
+        "requiredSigners": [
+          "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB",
+          "5upfBsjs9B1G8kg8NGgohnFBBE8q57ANFrVqeALV6fup"
+        ],
+        "signatures": [
+          "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      }
+    }
+  ]
+}
