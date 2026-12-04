@@ -1,6 +1,6 @@
 /**
  * Against a local market server: the call list is read over the wire from the real
- * `/v1/market/calls` route (e2e/local-server.check.ts, started by playwright.spec.config.ts) and the drawer
+ * `/v1/market/calls` route (e2e/local-server.ts, started by playwright.spec.config.ts) and the drawer
  * lists each CoinMarketCap endpoint the adapter called, with a call time. The provider's answers are
  * replayed from saved responses: no key, no call to any provider.
  */

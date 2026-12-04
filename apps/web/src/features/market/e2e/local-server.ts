@@ -7,7 +7,7 @@
  * CoinMarketCap endpoint the adapter uses is called once, so the call list has a row, a time, a
  * status and a latency for each.
  *
- *   node apps/web/src/features/market/e2e/local-server.check.ts --port 4191
+ *   node apps/web/src/features/market/e2e/local-server.ts --port 4191
  */
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -28,7 +28,8 @@ const BODIES: Record<string, string> = {
   "/v4/dex/pairs/quotes/latest": "pairs",
 };
 
-const port = Number(process.argv[process.argv.indexOf("--port") + 1] || 4191);
+const portFlag = process.argv.indexOf("--port");
+const port = portFlag >= 0 ? Number(process.argv[portFlag + 1]) : 4191;
 const log = createCallLog();
 // Each answer takes a short, different time, so latencies in the list are not all alike.
 let n = 0;
