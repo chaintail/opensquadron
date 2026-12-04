@@ -1,0 +1,16 @@
+{
+  "command": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "import { context, options } from \"./scripts/guards/context.mjs\";\nimport { textGate } from \"./scripts/guards/content.mjs\";\nconst ctx = context(options([\"--base\", \"main\", \"--task\", \"RISK-02\"]));\nconst files = ctx.files.filter(p => p.startsWith(\"packages/risk/src/hedge/\"));\nconst errors = textGate({ ...ctx, files });\nconsole.log(`${errors.length ? \"FAIL\" : \"PASS\"} owned-text files=${files.length} errors=${errors.length}`);\nif (errors.length) { console.error(errors.join(\"\\n\")); process.exitCode = 1; }\n"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "e3d0555c1aa6f5b780fbb90d97ea1cd8d6cf25affde1f5438145e7346113d3d8",
+  "duration_seconds": 0.088,
+  "log": "packages/risk/src/hedge/evidence/owned-text.log",
+  "recorded_at": "2026-12-04T14:39:36.676951+00:00"
+}

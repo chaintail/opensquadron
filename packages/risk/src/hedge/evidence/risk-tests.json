@@ -1,0 +1,12 @@
+{
+  "command": "npm -w @opensquadron/risk test",
+  "exit": 0,
+  "sha256": "7a96128ef350d776607a0b24fd8a911a8964015bcc14d326c8c3fe75a93e6c35",
+  "duration_seconds": 3.55,
+  "counts": [
+    "\u2139 tests 48",
+    "\u2139 pass 48",
+    "\u2139 fail 0"
+  ],
+  "log": "packages/risk/src/hedge/evidence/risk-tests.log"
+}

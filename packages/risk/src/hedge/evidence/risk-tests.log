@@ -1,0 +1,62 @@
+
+> @opensquadron/risk@0.1.0 test
+> node --test
+
+✔ exact arithmetic table: fractions, signs, cancellation and values above 2^53 (1.624241ms)
+✔ division table: named rounding in both directions and half-even ties (0.618443ms)
+✔ raw amount table: u64 boundaries, token decimals and explicit dust rounding (0.54481ms)
+✔ invalid exact values, raw amounts, precision and rounding fail closed (0.538789ms)
+✔ bounded exact identities and raw round trips (2.358246ms)
+context canceled
+context canceled
+✔ package-wide no-float rule: all production areas including future hedge and treasury (301.074284ms)
+✔ no-float rule rejects conversions, number arithmetic, noninteger literals and runtime dependencies (2679.257598ms)
+✔ no-float rule permits exact bigint arithmetic, type imports and integer metadata checks (121.029013ms)
+✔ hedge sizing: 0% of 6000 (10.841607ms)
+✔ hedge sizing: 50% of 6000 (6.123604ms)
+✔ hedge sizing: 100% of 6000 (0.399953ms)
+✔ hedge sizing: 100% of 0 (0.221253ms)
+✔ hedge sizing: 12.5% of 123.456789 (0.308562ms)
+✔ hedge sizing: 100% of 9007199254740993.123456789 (0.25684ms)
+✔ collateral rounds upward, including sub-unit requirements; leverage uses current equity (1.144984ms)
+✔ planner produces the frozen request shape and enforces size, leverage and minimum collateral (13.825577ms)
+✔ liquidation distance: short, mark 100, boundary 125 (0.613376ms)
+✔ liquidation distance: long, mark 100, boundary 75 (0.33427ms)
+✔ liquidation distance: short, mark 100, boundary 100 (0.123022ms)
+✔ liquidation distance: long, mark 100, boundary 100 (0.078242ms)
+✔ liquidation distance: short, mark 125, boundary 100 (0.084643ms)
+✔ liquidation distance: long, mark 75, boundary 100 (0.066082ms)
+✔ liquidation distance: long, mark 100, boundary 0 (0.055837ms)
+✔ signed carry: funding, short, 8% for 365 days (0.348373ms)
+✔ signed carry: funding, long, 8% for 365 days (0.126527ms)
+✔ signed carry: funding, short, -8% for 365 days (0.065602ms)
+✔ signed carry: funding, long, -8% for 365 days (0.063899ms)
+✔ signed carry: borrow, short, -8% for 365 days (0.15378ms)
+✔ signed carry: borrow, long, -8% for 365 days (0.085533ms)
+✔ signed carry: borrow, short, -3.65% for 1 days (0.085723ms)
+✔ signed carry: funding, short, 8% for 0 days (0.107047ms)
+✔ signed carry: funding, short, 0% for 365 days (0.30152ms)
+✔ signed carry: funding, short, 3.65% for 0.5 days (0.153479ms)
+✔ carry keeps large and tiny decimals exact and respects declared rounding (0.280317ms)
+✔ scenario strip: partial hedge reduces asset-move sensitivity without counting collateral as extra NAV (2.706049ms)
+✔ joint asset crash and stablecoin depeg includes venue collateral once through exposure (0.520391ms)
+✔ stress handles overhedges, offsetting legs, unknown moves, zero holdings and negative projected NAV (0.414056ms)
+✔ stress uses only own asset keys, including asset names that match object prototype properties (0.224721ms)
+✔ invalid arithmetic and inconsistent risk inputs fail explicitly (9.180979ms)
+✔ property: 100% hedge is flat to first order across 256 generated portfolios and 11 price moves (163.255715ms)
+✔ existing filled exposure and a new full hedge cancel while pending requests add no exposure (0.57764ms)
+✔ valuation table: native units, staked assets, large balances, zero and stale price provenance (1.965303ms)
+✔ NAV table: vault holdings plus venue equity, including losses; no position notional added (0.796481ms)
+✔ SOL beta map merges staking mints by USD return beta without applying redemption twice (1.773274ms)
+✔ gross and signed net exposure table: full hedge, overhedge, offsetting perps and shorts (0.534994ms)
+✔ mint identity prevents symbol spoofing; inherited mappings do not apply (0.205339ms)
+✔ pending requests do not alter a position's supplied filled exposure or count collateral twice (0.171267ms)
+✔ missing or invalid valuations and undefined NAV shares fail explicitly (0.626636ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 48
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3338.754714
