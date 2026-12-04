@@ -1,0 +1,15 @@
+{
+  "command": [
+    "scripts/guards/all",
+    "--task",
+    "A-02"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "25191c9b15825f4e1086ab1c3d2066d26eefe87fc70a6686435ce5a2c96b26c0",
+  "duration_seconds": 2.139,
+  "log": "apps/android/chaincore/rpc/evidence/repository-guards.log",
+  "recorded_at": "2026-12-04T17:02:10.735844+00:00"
+}

@@ -1,0 +1,16 @@
+{
+  "command": [
+    "python3",
+    "apps/android/chaincore/rpc/verify-source.py"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 85,
+    "pass": 85,
+    "fail": 0
+  },
+  "sha256": "50bfab7abce322cf06b396871d853a26c808f4dde94f9a693e9323b9284c6d39",
+  "duration_seconds": 0.07,
+  "log": "apps/android/chaincore/rpc/evidence/source-preflight.log",
+  "recorded_at": "2026-12-04T17:02:08.341977+00:00"
+}

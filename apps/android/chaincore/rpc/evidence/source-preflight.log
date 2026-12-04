@@ -1,0 +1,5 @@
+# tests 85
+# pass 85
+# fail 0
+planned_junit_tests=21 planned_dynamic_pda_cases=21
+inventory=apps/android/chaincore/rpc/evidence/source-inputs.json sha256=5a8cb79f0a158dacaf6965d54631a210767c29e1c76cce14e66d21976a74dd23 hash=match

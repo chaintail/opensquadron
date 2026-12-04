@@ -1,0 +1,269 @@
+package opensquadron.chaincore.rpc
+
+import java.net.URI
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.*
+
+/** A non-acknowledgeable signing Stop. Deliberately carries no account payload. */
+class VerificationMismatchException(val read: JsonObject) :
+    IllegalStateException("The RPC endpoints disagree. Signing stopped.")
+
+/**
+ * Contract JSON boundary until F-02b supplies the generated Kotlin models. Return shapes are
+ * AccountInfo, VerifiedRead, Blockhash, SimulationResult and SignatureStatus from contracts/core.
+ * No local copies of those model classes. This client never caches, redirects or switches providers.
+ */
+class SolanaRpc(
+    val endpoint: String,
+    private val verificationEndpoint: String? = null,
+    private val transport: RpcTransport = HttpRpcTransport(),
+    private val defaultCommitment: String = "confirmed",
+) {
+    private val primary = endpointUri(endpoint)
+    private val secondary = verificationEndpoint?.let { endpointUri(it) }
+    private val ids = AtomicLong(0)
+
+    init { commitment(defaultCommitment) }
+
+    private fun call(uri: URI, method: String, params: JsonArray): JsonElement {
+        val id = ids.incrementAndGet()
+        val request = buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            put("method", method)
+            put("params", params)
+        }
+        val reply = try { Json.parseToJsonElement(transport.post(uri, request.toString())).obj() }
+        catch (_: SerializationException) { throw RpcProtocolException("Invalid RPC JSON") }
+        if (reply["jsonrpc"] != JsonPrimitive("2.0") || reply["id"] != JsonPrimitive(id)) {
+            throw RpcProtocolException("RPC envelope does not match the request")
+        }
+        if (reply.containsKey("result") == reply.containsKey("error")) {
+            throw RpcProtocolException("RPC must return exactly one result or error")
+        }
+        if (reply.containsKey("error")) {
+            val error = reply.field("error").obj()
+            error.field("message").text()
+            val code = error.field("code") as? JsonPrimitive ?: throw RpcProtocolException("Invalid RPC error")
+            if (code.isString) throw RpcProtocolException("Invalid RPC error code")
+            throw RpcResponseException(code.longOrNull ?: throw RpcProtocolException("Invalid RPC error code"))
+        }
+        return reply.field("result")
+    }
+
+    private fun options(commitment: String, minContextSlot: Long?, base64: Boolean = false): JsonObject {
+        commitment(commitment)
+        require(minContextSlot == null || minContextSlot in 0..9007199254740991L)
+        return buildJsonObject {
+            put("commitment", commitment)
+            if (base64) put("encoding", "base64")
+            if (minContextSlot != null) put("minContextSlot", minContextSlot)
+        }
+    }
+
+    fun getAccount(address: String, commitment: String = defaultCommitment, minContextSlot: Long? = null): JsonObject? {
+        Base58.address(address)
+        val (slot, value) = context(call(primary, "getAccountInfo", JsonArray(listOf(
+            JsonPrimitive(address), options(commitment, minContextSlot, true),
+        ))), minContextSlot)
+        return account(value, address, slot).takeUnless { it == JsonNull }?.obj()
+    }
+
+    private fun snapshot(uri: URI, addresses: List<String>, config: JsonObject, minimum: Long?): Pair<Long, JsonArray> {
+        val (slot, values) = context(call(uri, "getMultipleAccounts", JsonArray(listOf(strings(addresses), config))), minimum)
+        val rows = values.array()
+        if (rows.size != addresses.size) throw RpcProtocolException("Account count differs")
+        return slot to JsonArray(rows.mapIndexed { i, row -> account(row, addresses[i], slot) })
+    }
+
+    /** Read-path convenience only; multiple chunks do not form one bank snapshot. */
+    fun getAccounts(addresses: List<String>, commitment: String = defaultCommitment, minContextSlot: Long? = null): JsonArray {
+        val keys = addresses.toList()
+        keys.forEach { Base58.address(it) }
+        val config = options(commitment, minContextSlot, true)
+        return JsonArray(keys.chunked(100).flatMap { snapshot(primary, it, config, minContextSlot).second })
+    }
+
+    /**
+     * Signing-path read. Both endpoints must answer for the entire batch. Any disagreement or
+     * unavailable endpoint stops the call; a caller cannot acknowledge it into success.
+     * Missing accounts compare equal only when absent at both endpoints.
+     */
+    fun readVerified(addresses: List<String>, commitment: String = defaultCommitment, minContextSlot: Long? = null): JsonObject {
+        val keys = addresses.toList()
+        require(keys.size in 1..100) { "Verification requires 1 to 100 accounts in one snapshot" }
+        keys.forEach { Base58.address(it) }
+        val other = secondary ?: throw IllegalStateException("Two independent RPC endpoints are required")
+        require(providerDomain(primary) != providerDomain(other)) { "Verification requires independent RPC domains" }
+        require(commitment in setOf("confirmed", "finalized")) { "Signing requires confirmed or finalized commitment" }
+        val config = options(commitment, minContextSlot, true)
+        val (firstSlot, first) = snapshot(primary, keys, config, minContextSlot)
+        val (secondSlot, second) = snapshot(other, keys, config, minContextSlot)
+        val match = keys.indices.all { sameAccount(first[it], second[it]) }
+        val read = buildJsonObject {
+            put("endpoints", strings(listOf(endpoint, verificationEndpoint!!)))
+            put("match", match)
+            put("accounts", JsonArray(keys.mapIndexed { i, key -> buildJsonObject {
+                put("address", key)
+                put("dataHash", sha256(if (first[i] == JsonNull) byteArrayOf() else
+                    decodeBase64(first[i].obj().field("dataB64").text())))
+                put("slot", firstSlot)
+            } }))
+        }
+        if (!match) throw VerificationMismatchException(read)
+        if (kotlin.math.abs(firstSlot - secondSlot) > 150) throw RpcProtocolException("Verification slot gap exceeds 150")
+        return buildJsonObject {
+            put("accounts", first)
+            put("read", read)
+        }
+    }
+
+    fun getProgramAccounts(
+        programId: String,
+        filters: JsonArray = JsonArray(emptyList()),
+        commitment: String = defaultCommitment,
+        minContextSlot: Long? = null,
+    ): JsonArray {
+        Base58.address(programId)
+        val rpcFilters = JsonArray(filters.map { filter ->
+            val row = filter.obj()
+            when (row.keys) {
+                setOf("dataSize") -> buildJsonObject { put("dataSize", row.field("dataSize").natural()) }
+                setOf("memcmp") -> {
+                    val memcmp = row.field("memcmp").obj()
+                    if (memcmp.keys != setOf("offset", "bytesB58")) throw RpcProtocolException("Invalid memcmp filter")
+                    val bytes = memcmp.field("bytesB58").text()
+                    require(Base58.decode(bytes).size in 1..128) { "Invalid memcmp size" }
+                    buildJsonObject { put("memcmp", buildJsonObject {
+                        put("offset", memcmp.field("offset").natural())
+                        put("bytes", bytes)
+                    }) }
+                }
+                else -> throw RpcProtocolException("Invalid program account filter")
+            }
+        })
+        val config = JsonObject(options(commitment, minContextSlot, true) + mapOf(
+            "withContext" to JsonPrimitive(true), "filters" to rpcFilters,
+        ))
+        val (slot, value) = context(call(primary, "getProgramAccounts", JsonArray(listOf(JsonPrimitive(programId), config))), minContextSlot)
+        val seen = mutableSetOf<String>()
+        return JsonArray(value.array().map { entry ->
+            val row = entry.obj()
+            val key = row.field("pubkey").address()
+            if (!seen.add(key)) throw RpcProtocolException("Duplicate program account")
+            val info = account(row.field("account"), key, slot).obj()
+            if (info.field("owner").text() != programId) throw RpcProtocolException("Program account has wrong owner")
+            info
+        })
+    }
+
+    fun getLatestBlockhash(commitment: String = defaultCommitment, minContextSlot: Long? = null): JsonObject {
+        val (slot, result) = context(call(primary, "getLatestBlockhash", JsonArray(listOf(options(commitment, minContextSlot)))), minContextSlot)
+        val value = result.obj()
+        return buildJsonObject {
+            put("blockhash", value.field("blockhash").address())
+            put("lastValidBlockHeight", value.field("lastValidBlockHeight").natural())
+            put("slot", slot)
+        }
+    }
+
+    fun simulate(
+        txB64: String,
+        sigVerify: Boolean,
+        replaceRecentBlockhash: Boolean,
+        accounts: List<String>? = null,
+        commitment: String = defaultCommitment,
+    ): JsonObject {
+        require(!(sigVerify && replaceRecentBlockhash)) { "Signature verification cannot replace the blockhash" }
+        val keys = accounts?.toList()
+        keys?.forEach { Base58.address(it) }
+        require(keys == null || keys.size <= 100)
+        transaction(txB64)
+        val config = buildJsonObject {
+            put("encoding", "base64")
+            put("commitment", commitment(commitment))
+            put("sigVerify", sigVerify)
+            put("replaceRecentBlockhash", replaceRecentBlockhash)
+            if (keys != null) put("accounts", buildJsonObject {
+                put("encoding", "base64")
+                put("addresses", strings(keys))
+            })
+        }
+        val (slot, result) = context(call(primary, "simulateTransaction", JsonArray(listOf(JsonPrimitive(txB64), config))), null)
+        val value = result.obj()
+        val logs = value.field("logs")
+        return buildJsonObject {
+            put("err", compactError(value.field("err")))
+            put("logs", if (logs == JsonNull) JsonArray(emptyList()) else JsonArray(logs.array().map { JsonPrimitive(it.text()) }))
+            put("slot", slot)
+            value["unitsConsumed"]?.let { put("unitsConsumed", it.natural()) }
+            value["accounts"]?.takeUnless { it == JsonNull }?.let { rows ->
+                if (keys == null || rows.array().size != keys.size) throw RpcProtocolException("Simulation account count differs")
+                put("accounts", JsonArray(rows.array().mapIndexed { i, row -> account(row, keys[i], slot) }))
+            }
+        }
+    }
+
+    fun getSignatureStatuses(signatures: List<String>): JsonArray {
+        val keys = signatures.toList()
+        keys.forEach { Base58.signature(it) }
+        return JsonArray(keys.chunked(256).flatMap { part ->
+            val (_, result) = context(call(primary, "getSignatureStatuses", JsonArray(listOf(strings(part),
+                buildJsonObject { put("searchTransactionHistory", true) }))), null)
+            val rows = result.array()
+            if (rows.size != part.size) throw RpcProtocolException("Signature count differs")
+            rows.mapIndexed { i, row ->
+                if (row == JsonNull) JsonNull else {
+                    val value = row.obj()
+                    val status = value.field("confirmationStatus")
+                    buildJsonObject {
+                        put("signature", part[i])
+                        put("slot", value.field("slot").natural())
+                        put("err", compactError(value.field("err")))
+                        put("confirmationStatus", if (status == JsonNull) JsonNull else JsonPrimitive(commitment(status.text())))
+                    }
+                }
+            }
+        })
+    }
+
+    /** Always verified: signing callers cannot accidentally fetch a single-provider lookup table. */
+    fun getLookupTable(address: String, commitment: String = defaultCommitment, minContextSlot: Long? = null): JsonObject? {
+        val row = readVerified(listOf(address), commitment, minContextSlot).field("accounts").array().single()
+        return if (row == JsonNull) null else LookupTables.decode(row.obj())
+    }
+
+    private fun transaction(txB64: String) {
+        require(decodeBase64(txB64).size in 1..1232) { "Transaction must contain 1 to 1232 bytes" }
+    }
+
+    companion object {
+        private fun commitment(value: String): String {
+            require(value in setOf("processed", "confirmed", "finalized")) { "Invalid commitment" }
+            return value
+        }
+
+        private fun endpointUri(value: String): URI {
+            val uri = URI(value)
+            require(uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null && uri.rawFragment == null) {
+                "RPC endpoints require HTTPS without user information or fragments"
+            }
+            providerDomain(uri)
+            return uri
+        }
+
+        /** Conservative grouping: multi-part public suffixes may reject otherwise independent pairs. */
+        private fun providerDomain(uri: URI): String {
+            val host = uri.host.lowercase().removeSuffix(".")
+            require(host.length <= 253 && !host.contains(':') && !host.all { it.isDigit() || it == '.' }) {
+                "RPC requires a DNS provider name"
+            }
+            val labels = host.split('.')
+            require(labels.size >= 2 && labels.all { Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?").matches(it) }) {
+                "Invalid RPC provider name"
+            }
+            return labels.takeLast(2).joinToString(".")
+        }
+    }
+}
