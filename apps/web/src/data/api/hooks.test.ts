@@ -1,0 +1,123 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium } from "@playwright/test";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { QueryClient } from "@tanstack/react-query";
+import { DATA_HOOK_NAMES } from "@opensquadron/contracts";
+import { createFixtureProvider, createFixtureData, FIXTURE_MULTISIG } from "../fixture/index.ts";
+import { fixtureParams } from "../fixture/cases.ts";
+import { dataQueryOptions } from "./query.ts";
+import { useSquadrons } from "./hooks.ts";
+
+test("cache identity covers provider, hook and every contract parameter", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
+  try {
+    const a = createFixtureProvider();
+    const changed = createFixtureData();
+    changed.snapshot.threshold = 3;
+    const b = createFixtureProvider(changed);
+    assert.equal((await client.fetchQuery(dataQueryOptions(a, "useSquadron", fixtureParams.useSquadron))).threshold, 2);
+    assert.equal((await client.fetchQuery(dataQueryOptions(b, "useSquadron", fixtureParams.useSquadron))).threshold, 3);
+    for (const name of DATA_HOOK_NAMES) {
+      assert.ok(await client.fetchQuery(dataQueryOptions(a, name, fixtureParams[name])) !== undefined);
+    }
+    const first = dataQueryOptions(a, "useProposal", { multisig: FIXTURE_MULTISIG, index: "4" });
+    const second = dataQueryOptions(a, "useProposal", { multisig: FIXTURE_MULTISIG, index: "5" });
+    assert.notDeepEqual(first.queryKey, second.queryKey);
+    assert.equal((await client.fetchQuery(first)).index, "4");
+    assert.equal((await client.fetchQuery(second)).index, "5");
+    const params = { multisig: FIXTURE_MULTISIG, index: "4" };
+    const detached = dataQueryOptions(a, "useProposal", params);
+    params.index = "5";
+    assert.equal((await client.fetchQuery(detached)).index, "4");
+  } finally { client.clear(); }
+});
+
+test("hooks require an explicitly selected data provider", () => {
+  function Probe() { useSquadrons(); return null; }
+  assert.throws(() => renderToString(createElement(Probe)), /DataProviderRoot/);
+});
+
+test("the production API entry bundles without fixtures or server modules", async () => {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("./index.ts", import.meta.url))],
+    bundle: true, write: false, format: "esm", platform: "browser", metafile: true,
+    define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
+  });
+  const inputs = Object.keys(bundle.metafile!.inputs);
+  assert.ok(inputs.length > 0);
+  assert.ok(inputs.every(path => !/[/\\](fixture|fixtures|server)[/\\]/.test(path)));
+});
+
+test("all contract hooks mount in React: loading, success, selection, errors, source changes and cancellation", async () => {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("./browser-check.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife", platform: "browser", define: { "process.env.NODE_ENV": '"production"' },
+    logLevel: "silent",
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", route => route.abort());
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    const waitStatus = async (status: string) => page.waitForFunction(({ status, count }) => {
+      const states = Object.values(window.web02a.states);
+      return states.length === count && states.every(s => s.status === status);
+    }, { status, count: DATA_HOOK_NAMES.length });
+
+    await page.evaluate(() => window.web02a.mount("waiting"));
+    await waitStatus("pending");
+    assert.equal(await page.evaluate(() => window.web02a.calls.waiting), 18);
+    await page.evaluate(() => window.web02a.release());
+    await waitStatus("success");
+    const loaded = await page.evaluate(() => window.web02a.states);
+    assert.equal(Object.keys(loaded).length, DATA_HOOK_NAMES.length);
+    assert.deepEqual(loaded.useProposals!.data, createFixtureData().proposals);
+    assert.deepEqual(loaded.useSquadron!.data, createFixtureData().snapshot);
+    assert.deepEqual(loaded.usePositions!.data, createFixtureData().positions);
+    assert.deepEqual(loaded.useSettlement!.data, createFixtureData().settlements["4"]);
+    assert.ok((loaded.useProposal!.data as { executeCheck: { reason: string } }).executeCheck.reason === "locked");
+
+    await page.evaluate(() => window.web02a.mount("fixture", {}, false));
+    await waitStatus("pending");
+    assert.equal(await page.evaluate(() => window.web02a.calls.fixture), 0);
+    assert.ok(await page.evaluate(() => Object.values(window.web02a.states).every(s => s.fetchStatus === "idle")));
+    await page.evaluate(() => window.web02a.mount("fixture"));
+    await waitStatus("success");
+
+    await page.evaluate(multisig => window.web02a.mount("fixture", { useProposal: { multisig, index: "7" }, useBalances: { multisig, vaultIndex: 1 } }), FIXTURE_MULTISIG);
+    await waitStatus("success");
+    assert.equal(await page.evaluate(() => (window.web02a.states.useProposal!.data as { index: string }).index), "7");
+    assert.ok(await page.evaluate(() => (window.web02a.states.useBalances!.data as { vaultIndex: number }[]).every(b => b.vaultIndex === 1)));
+
+    await page.evaluate(() => window.web02a.mount("changed"));
+    await waitStatus("success");
+    assert.equal(await page.evaluate(() => (window.web02a.states.useSquadron!.data as { threshold: number }).threshold), 3);
+    assert.equal(await page.evaluate(() => (window.web02a.states.useProposals!.data as { read: { match: boolean } }[])[0]!.read.match), false);
+    await page.evaluate(() => window.web02a.mount("failing"));
+    await waitStatus("error");
+    assert.ok(await page.evaluate(() => Object.values(window.web02a.states).every(s => s.error === "Read source unavailable" && s.data === undefined)));
+    await page.evaluate(() => window.web02a.mount("fixture"));
+    await waitStatus("success");
+    assert.equal(await page.evaluate(() => (window.web02a.states.useSquadron!.data as { threshold: number }).threshold), 2);
+    assert.deepEqual(errors, []);
+
+    // A new page provides a fresh, unreleased source for cancellation.
+    await page.close();
+    const cancelPage = await browser.newPage();
+    await cancelPage.route("**/*", route => route.abort());
+    await cancelPage.setContent('<div id="root"></div>');
+    await cancelPage.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    await cancelPage.evaluate(() => window.web02a.mount("waiting"));
+    await cancelPage.waitForFunction(() => window.web02a.calls.waiting === 18);
+    await cancelPage.evaluate(() => window.web02a.mount("fixture"));
+    await cancelPage.waitForFunction(() => window.web02a.aborted === 18);
+    assert.equal(await cancelPage.evaluate(() => window.web02a.aborted), 18);
+  } finally { await browser.close(); }
+});
