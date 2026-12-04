@@ -26,6 +26,7 @@ import type {
   PerpMarket,
   PreparedTx,
   RpcClient,
+  SignIntent,
   TxCheckResult,
   TxVerifier,
   VerifyOptions,
@@ -67,7 +68,7 @@ test("v1.1: refusal codes are unique, closed and carried by TxRefusal", () => {
   for (const p of AGENT_TX_PURPOSES) assert.ok((PREPARED_TX_PURPOSES as readonly string[]).includes(p));
 });
 
-test("v1.1: verifier signatures accept an implementation with a richer checked transaction", () => {
+test("v1.2: verifier signatures take the intent and accept an implementation with a richer checked transaction", () => {
   interface Richer {
     purpose: PreparedTx["purpose"];
     bytes: Uint8Array;
@@ -80,17 +81,24 @@ test("v1.1: verifier signatures accept an implementation with a richer checked t
     computeBudget: { priorityFeeLamports: string };
     message: unknown;
   }
-  const verify = (_p: PreparedTx, _k: Address, _o: VerifyOptions = {}): TxCheckResult<Richer> => ({
+  const verify = (_p: PreparedTx, _k: Address, _i: SignIntent, _o: VerifyOptions = {}): TxCheckResult<Richer> => ({
     ok: false,
     refusal: { code: "malformed", message: "m" },
   });
-  const guard = (_p: PreparedTx, _k: Address, _o: VerifyOptions = {}): Richer => {
+  const guard = (_p: PreparedTx, _k: Address, _i: SignIntent, _o: VerifyOptions = {}): Richer => {
     throw new Error("refused");
   };
   const asDefault: VerifyPrepared = verify;
   const guardDefault: AssertProposalOnly = guard;
   const all: TxVerifier = { verifyPrepared: verify, assertPrepared: guard, checkProposalOnly: verify, assertProposalOnly: guard };
-  const r = asDefault({} as PreparedTx, "11111111111111111111111111111111");
+  const intent: SignIntent = {
+    action: "approve",
+    multisig: "11111111111111111111111111111111",
+    vaultIndex: 0,
+    transactionIndex: "1",
+    payloadHash: "0".repeat(64),
+  };
+  const r = asDefault({} as PreparedTx, "11111111111111111111111111111111", intent);
   assert.equal(r.ok, false);
   assert.equal(typeof guardDefault, "function");
   assert.equal(all.verifyPrepared, verify);
