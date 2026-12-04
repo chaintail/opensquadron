@@ -56,8 +56,14 @@ jobs:
           for f in "$RUNNER_TEMP"/verify/receipt.json.logs/*.log; do
             name=$(basename "$f" .log)
             node -e 'process.exit(require(process.argv[1]).checks.some(c => c.name === process.argv[2] && c.status === "FAIL") ? 0 : 1)' "$r" "$name" || continue
-            echo "::group::$name (last 40 lines)"
-            tail -n 40 "$f"
+            first=$(grep -n -m1 -E '✖|^not ok|npm (error|ERR!)|Error:|ERR_' "$f" | cut -d: -f1 || true)
+            if [ -n "$first" ]; then
+              echo "::group::$name (from the first failure, line $first)"
+              sed -n "$(( first > 15 ? first - 15 : 1 )),$(( first + 45 ))p" "$f"
+              echo "::endgroup::"
+            fi
+            echo "::group::$name (last 15 lines)"
+            tail -n 15 "$f"
             echo "::endgroup::"
           done
 
