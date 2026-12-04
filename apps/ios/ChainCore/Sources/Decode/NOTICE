@@ -1,0 +1,7 @@
+Percolator Round-4 instruction decoder attribution
+
+The instruction wire layouts, opcodes, PDA seed ("dvlt") and account ordering are
+implemented from the public percolator-cli instruction definitions at commit
+dc6bdde6e36c1ac68134527104a52446e7625eac (Apache-2.0,
+https://github.com/aeyakovenko/percolator-cli), pinned in this repository by
+packages/vectors/out/decode-percolator/. No upstream source files are copied here.
