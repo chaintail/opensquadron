@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ProposalView.json",
+  "title": "ProposalView",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "index": {
+      "$ref": "U64.json"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "vault",
+        "config",
+        "batch"
+      ]
+    },
+    "status": {
+      "$ref": "ProposalStatus.json"
+    },
+    "stale": {
+      "type": "boolean"
+    },
+    "statusAt": {
+      "$ref": "UnixMs.json"
+    },
+    "executableAt": {
+      "$ref": "UnixMs.json"
+    },
+    "threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "rejectCutoff": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "approved": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "rejected": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "cancelled": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "creator": {
+      "$ref": "Address.json"
+    },
+    "vaultIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "memo": {
+      "type": "string"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "DecodedAction.json"
+      }
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "$ref": "RiskFlag.json"
+      }
+    },
+    "simulation": {
+      "$ref": "SimulationCheck.json"
+    },
+    "executeCheck": {
+      "$ref": "SimulationCheck.json"
+    },
+    "read": {
+      "$ref": "VerifiedRead.json"
+    },
+    "pdas": {
+      "type": "object",
+      "properties": {
+        "transaction": {
+          "$ref": "Address.json"
+        },
+        "proposal": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "transaction",
+        "proposal"
+      ],
+      "additionalProperties": false
+    },
+    "innerMessageB64": {
+      "type": "string",
+      "format": "base64",
+      "contentEncoding": "base64",
+      "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+    }
+  },
+  "required": [
+    "multisig",
+    "index",
+    "kind",
+    "status",
+    "stale",
+    "statusAt",
+    "threshold",
+    "rejectCutoff",
+    "approved",
+    "rejected",
+    "cancelled",
+    "creator",
+    "actions",
+    "flags",
+    "read",
+    "pdas"
+  ],
+  "additionalProperties": false
+}

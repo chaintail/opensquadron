@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "HealthResponse.json",
+  "title": "HealthResponse",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string"
+    },
+    "slot": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "ProviderStatus.json"
+      }
+    }
+  },
+  "required": [
+    "version",
+    "slot",
+    "providers"
+  ],
+  "additionalProperties": false
+}

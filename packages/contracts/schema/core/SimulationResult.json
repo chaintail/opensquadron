@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SimulationResult.json",
+  "title": "SimulationResult",
+  "type": "object",
+  "properties": {
+    "err": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "logs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unitsConsumed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "accounts": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "AccountInfo.json"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "slot": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "err",
+    "logs",
+    "slot"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DeviceRegistration.json",
+  "title": "DeviceRegistration",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "channel": {
+      "$ref": "NotificationChannel.json"
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "PushType.json"
+      }
+    }
+  },
+  "required": [
+    "multisig",
+    "channel",
+    "target",
+    "events"
+  ],
+  "additionalProperties": false
+}

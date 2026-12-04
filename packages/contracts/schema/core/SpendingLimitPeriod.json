@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SpendingLimitPeriod.json",
+  "title": "SpendingLimitPeriod",
+  "type": "string",
+  "enum": [
+    "oneTime",
+    "day",
+    "week",
+    "month"
+  ]
+}

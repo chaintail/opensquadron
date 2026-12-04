@@ -1,0 +1,67 @@
+# Contracts core (contracts-v1)
+
+The core contracts of OpenSquadron: the TypeScript types of PLAN section 4.2 with a zod schema for every data shape, JSON Schema generated from those schemas, the OpenAPI document for the core routes of section 4.3, the detail-panel registry, the wording key list, the data-hook names, the compile argument schemas and the core fixtures.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `src/core/base.ts` | `Address`, `Sig`, `Exact`, `U64`, `UnixMs`, `Source`, `VenueId`, `Reading`, `Ix`, `VerifiedRead` |
+| `src/core/decode.ts` | `AssetRef`, `DecodedAction`, `RiskCode`, `RiskFlag`, `ACTION_KINDS` |
+| `src/core/squads.ts` | `Member`, `SpendingLimitView`, `SquadronSnapshot`, `ProposalView`, `SimulationCheck`, `ConfigAction`, `PreparedTx` |
+| `src/core/rpc.ts` | `Rpc` and the data it returns |
+| `src/core/venues.ts` | `PerpsVenue` and every venue shape, `Settlement`, `InnerPlan`, `OuterPrelude` |
+| `src/core/builders.ts` | `SquadsBuilders`, the builder argument types and `CompileRequest` |
+| `src/core/market.ts` | `MarketData`, `PoolLiquidity`, `CallLogEntry`, `Finding`, `PushType`, `PushPayload`, `NotificationSink` |
+| `src/core/panels.ts` | `DetailPanelId`, `DETAIL_PANEL_ORDER`, `DetailPanelInput`, `orderPanels` |
+| `src/core/wording.ts` | `WORDING_KEYS` and `WordingTableSchema` for `packages/decode/src/words/wording.json` |
+| `src/core/hooks.ts` | `DataHooks` and `DATA_HOOKS`: the data-hook names with parameters and result types |
+| `src/core/api.ts` | HTTP bodies not declared in section 4.2: health, JSON-RPC, overview, risk, session, devices, errors |
+| `src/core/registry.ts` | `CORE_SCHEMAS`: every named schema; the single source for JSON Schema and OpenAPI names |
+| `schema/core/<Name>.json` | One JSON Schema (draft 2020-12) per name, referencing siblings by file name |
+| `schema/core/core.schema.json` | The same schemas bundled under `$defs` |
+| `openapi.yaml` | OpenAPI 3.1 for the core routes; components are the same JSON Schemas |
+| `fixtures/core/index.json` | Manifest: fixture file to schema name (`[]` marks a list) |
+
+Each schema in `schemas.typecheck.ts` is proved at compile time to parse to exactly its declared type.
+
+## Commands
+
+```
+npm -w @opensquadron/contracts test               # fixtures, generation check, registry tests
+npm -w @opensquadron/contracts run typecheck      # includes the schema-to-type identity checks
+node packages/contracts/src/core/generate.ts      # rewrite schema/core and openapi.yaml
+node packages/contracts/src/core/generate.ts --check
+```
+
+`schema/core/**` and `openapi.yaml` are generated; edit the zod schemas and run the generator. The test suite fails when a generated file is out of date.
+
+## Rules the schemas enforce
+
+- `Exact` is a signed decimal string without exponent, plus sign or leading zeros (`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`).
+- `U64` is an unsigned decimal integer string within the u64 range.
+- `Address` is base58 of 32 to 44 characters; `Sig` base58 of 64 to 88.
+- `UnixMs`, slots and counts are non-negative safe integers.
+- Objects are closed in JSON Schema (`additionalProperties: false`). zod parsing strips unknown keys, so an older reader keeps working after an additive change; the fixture tests compare the parse result with the input to catch undeclared keys.
+- `WordingTableSchema` is strict: a missing or an extra key fails.
+
+## Choices where section 4.2 or 4.3 leaves room
+
+1. **`DetailPanelInput.run`.** Section 4.2 types it as `AgentRunRecord`, which belongs to the agentic contracts (F-11, `contracts-agentic-v1`). Core must not wait for that tag, so `DetailPanelInput<Run = unknown>` takes the run type as a parameter and its schema accepts any `run`. The agentic contracts export `DetailPanelInput<AgentRunRecord>` for the `why` panel and validate `run` there.
+2. **`VenueId`** is declared in `base.ts` rather than with the venues, because decoded actions and venues both use it. It is exported under the same name.
+3. **`Reading<T>` in JSON Schema** is generic in TypeScript only. JSON Schema and generated models get the two concrete forms in use: `ReadingExact` (prices, carry) and `ReadingString` (finding sources).
+4. **`VerifiedRead.accounts[].dataHash`** is SHA-256 of the account data in lowercase hex, so web, Android and iOS produce comparable hashes.
+5. **`ConfigAction`** mirrors the seven Squads v4 config actions with field names from the program (`newMember`, `oldMember`, `newThreshold`, `newTimeLock`, `spendingLimit`, `newRentCollector`, and the `AddSpendingLimit` fields). The discriminator is `op`, with the same seven names as `DecodedAction` of kind `config`. A new member's permissions are the three booleans of `Member` instead of the bit mask; the SOL mint is `'SOL'` as in `SpendingLimitView`.
+6. **Compile route.** `POST /v1/compile` takes `{ kind, args }` where `kind` is a `SquadsBuilders` method name (`createSquadron`, `createProposal`, `createConfigProposal`, `vote`, `execute`, `close`) and `args` is that method's argument. It answers `PreparedTx[]`.
+7. **`Rpc`** declares `getAccount`, `getAccounts`, `readVerified`, `getProgramAccounts`, `getLatestBlockhash`, `simulate`, `send` and `getSignatureStatuses`. Lamports are `U64` strings; RPC errors are carried as compact JSON strings so every app can store and compare them.
+8. **Read models for phones** (overview, risk) are not spelled out in section 4.2. `SquadronOverview` and `RiskReport` carry the figures S05 and S21 name; exposure is per underlying asset with signed perp USD. Both routes take an optional `monthlySpendUsd` query for runway.
+9. **Session.** `POST /v1/session` takes the address, the exact signed Sign In With Solana message text and the base58 signature, and returns a bearer token with its expiry. Freshness and domain are read from the message itself; there is no separate nonce route in section 4.3.
+10. **Devices.** A registration names the squadron, the channel (`telegram`, `fcm`, `apns`, `webhook`), the target (push token, chat id or webhook URL) and the push types it wants.
+11. **Wording keys** are the fourteen action kinds plus one key per push type, written `push.<PushType>`, because section 4.5 takes push titles from the same table.
+12. **Data hooks.** Names are `use<Thing>`; Android uses the same names without the prefix as repository methods. `DATA_HOOKS` records each result as a schema name (`[]` list, `{}` map keyed by mint, `?` nullable) and the cut that first needs it.
+13. **Policy, agent and MCP routes** of section 4.3 are not in `openapi.yaml`; they belong to `openapi-agentic.yaml` with the agentic contracts.
+14. **Squadron shape of the fixture.** "2-of-3 with an Initiate-only agent" reads as three voting members with threshold 2, plus a fourth member, the agent, holding Initiate only. The agent cannot vote, so it does not count toward the three.
+
+## Fixtures
+
+`fixtures/core/` holds one squadron snapshot, eight proposals covering every `ProposalStatus` and every `DecodedAction` kind, three perp positions (a filled Jupiter short, a Jupiter short awaiting its keeper, a Percolator short) and six findings across the three verdicts. Addresses other than well-known program and mint ids are SHA-256 hashes of a label, so no key is known for them. Fixture strings never reach a release build.

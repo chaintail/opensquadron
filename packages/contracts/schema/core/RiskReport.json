@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "RiskReport.json",
+  "title": "RiskReport",
+  "type": "object",
+  "properties": {
+    "navUsd": {
+      "$ref": "Exact.json"
+    },
+    "liquidReservesUsd": {
+      "$ref": "Exact.json"
+    },
+    "monthlySpendUsd": {
+      "$ref": "Exact.json"
+    },
+    "runwayMonths": {
+      "$ref": "Exact.json"
+    },
+    "exposure": {
+      "type": "array",
+      "items": {
+        "$ref": "ExposureLine.json"
+      }
+    },
+    "concentration": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "string"
+          },
+          "sharePct": {
+            "$ref": "Exact.json"
+          }
+        },
+        "required": [
+          "asset",
+          "sharePct"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "leverage": {
+      "$ref": "Exact.json"
+    },
+    "marginUsePct": {
+      "$ref": "Exact.json"
+    },
+    "heldAtVenuesUsd": {
+      "$ref": "Exact.json"
+    },
+    "stress": {
+      "type": "array",
+      "items": {
+        "$ref": "StressRow.json"
+      }
+    },
+    "observedAt": {
+      "$ref": "UnixMs.json"
+    }
+  },
+  "required": [
+    "navUsd",
+    "liquidReservesUsd",
+    "exposure",
+    "concentration",
+    "leverage",
+    "marginUsePct",
+    "heldAtVenuesUsd",
+    "stress",
+    "observedAt"
+  ],
+  "additionalProperties": false
+}

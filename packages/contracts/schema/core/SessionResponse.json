@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "SessionResponse.json",
+  "title": "SessionResponse",
+  "type": "object",
+  "properties": {
+    "token": {
+      "type": "string",
+      "minLength": 1
+    },
+    "address": {
+      "$ref": "Address.json"
+    },
+    "expiresAt": {
+      "$ref": "UnixMs.json"
+    }
+  },
+  "required": [
+    "token",
+    "address",
+    "expiresAt"
+  ],
+  "additionalProperties": false
+}

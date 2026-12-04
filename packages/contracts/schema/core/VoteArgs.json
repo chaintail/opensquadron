@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "VoteArgs.json",
+  "title": "VoteArgs",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "index": {
+      "$ref": "U64.json"
+    },
+    "member": {
+      "$ref": "Address.json"
+    },
+    "vote": {
+      "type": "string",
+      "enum": [
+        "approve",
+        "reject",
+        "cancel"
+      ]
+    },
+    "andExecute": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "multisig",
+    "index",
+    "member",
+    "vote"
+  ],
+  "additionalProperties": false
+}

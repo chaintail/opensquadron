@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "HedgeRequest.json",
+  "title": "HedgeRequest",
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "$ref": "PerpSymbol.json"
+    },
+    "side": {
+      "$ref": "Side.json"
+    },
+    "notionalUsd": {
+      "$ref": "Exact.json"
+    },
+    "collateralUsd": {
+      "$ref": "Exact.json"
+    },
+    "maxSlippageBps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    }
+  },
+  "required": [
+    "symbol",
+    "side",
+    "notionalUsd",
+    "collateralUsd",
+    "maxSlippageBps"
+  ],
+  "additionalProperties": false
+}

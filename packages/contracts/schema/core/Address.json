@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Address.json",
+  "title": "Address",
+  "type": "string",
+  "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+  "description": "Base58 public key"
+}

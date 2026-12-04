@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PushPayload.json",
+  "title": "PushPayload",
+  "type": "object",
+  "properties": {
+    "type": {
+      "$ref": "PushType.json"
+    },
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "index": {
+      "$ref": "U64.json"
+    },
+    "title": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "multisig",
+    "title",
+    "body"
+  ],
+  "additionalProperties": false
+}

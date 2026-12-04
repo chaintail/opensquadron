@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "RiskCode.json",
+  "title": "RiskCode",
+  "type": "string",
+  "enum": [
+    "VAULT_TAKEOVER",
+    "AUTHORITY_CHANGE",
+    "TOKEN_DELEGATE_OR_CLOSE",
+    "AGENT_CONFIG_PROPOSAL",
+    "ORPHANED_SPENDING_LIMIT",
+    "PRICE_TOLERANCE_EXCEEDED",
+    "PROVIDER_SPREAD_HIGH",
+    "DATA_STALE",
+    "UNKNOWN_PROGRAM",
+    "NEW_RECIPIENT",
+    "DUPLICATE_PAYMENT",
+    "TREASURY_SHARE_HIGH",
+    "SIMULATION_FAILED",
+    "SIMULATION_CONTRADICTED",
+    "ENDPOINT_MISMATCH",
+    "STALES_PENDING_PROPOSALS",
+    "POLICY_BREACH",
+    "TOKEN_SECURITY",
+    "PRICE_BAND_PASSED",
+    "NONCE_USE",
+    "HEALTH"
+  ]
+}

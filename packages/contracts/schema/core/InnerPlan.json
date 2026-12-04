@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "InnerPlan.json",
+  "title": "InnerPlan",
+  "type": "object",
+  "properties": {
+    "vaultIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "instructions": {
+      "type": "array",
+      "items": {
+        "$ref": "Ix.json"
+      }
+    },
+    "lookupTables": {
+      "type": "array",
+      "items": {
+        "$ref": "Address.json"
+      }
+    },
+    "ephemeralSigners": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "DecodedAction.json"
+      }
+    },
+    "priceBand": {
+      "type": "object",
+      "properties": {
+        "limitPrice": {
+          "$ref": "Exact.json"
+        },
+        "referencePrice": {
+          "$ref": "Exact.json"
+        },
+        "bandBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "limitPrice",
+        "referencePrice",
+        "bandBps"
+      ],
+      "additionalProperties": false
+    },
+    "memo": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "vaultIndex",
+    "instructions",
+    "lookupTables",
+    "ephemeralSigners",
+    "actions"
+  ],
+  "additionalProperties": false
+}

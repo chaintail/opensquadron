@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "IxKey.json",
+  "title": "IxKey",
+  "type": "object",
+  "properties": {
+    "pubkey": {
+      "$ref": "Address.json"
+    },
+    "isSigner": {
+      "type": "boolean"
+    },
+    "isWritable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "pubkey",
+    "isSigner",
+    "isWritable"
+  ],
+  "additionalProperties": false
+}

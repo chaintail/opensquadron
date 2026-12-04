@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AccountInfo.json",
+  "title": "AccountInfo",
+  "type": "object",
+  "properties": {
+    "address": {
+      "$ref": "Address.json"
+    },
+    "owner": {
+      "$ref": "Address.json"
+    },
+    "lamports": {
+      "$ref": "U64.json"
+    },
+    "executable": {
+      "type": "boolean"
+    },
+    "dataB64": {
+      "type": "string",
+      "format": "base64",
+      "contentEncoding": "base64",
+      "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+    },
+    "slot": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "address",
+    "owner",
+    "lamports",
+    "executable",
+    "dataB64",
+    "slot"
+  ],
+  "additionalProperties": false
+}

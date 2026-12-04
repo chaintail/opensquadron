@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "VaultTxRef.json",
+  "title": "VaultTxRef",
+  "type": "object",
+  "properties": {
+    "multisig": {
+      "$ref": "Address.json"
+    },
+    "transactionIndex": {
+      "$ref": "U64.json"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "DecodedAction.json"
+      }
+    }
+  },
+  "required": [
+    "multisig",
+    "transactionIndex",
+    "actions"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ProposalStatus.json",
+  "title": "ProposalStatus",
+  "type": "string",
+  "enum": [
+    "draft",
+    "active",
+    "approved",
+    "rejected",
+    "executed",
+    "cancelled"
+  ]
+}

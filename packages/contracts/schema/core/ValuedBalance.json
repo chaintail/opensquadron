@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ValuedBalance.json",
+  "title": "ValuedBalance",
+  "type": "object",
+  "properties": {
+    "holder": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "vault"
+        },
+        {
+          "$ref": "VenueId.json"
+        }
+      ]
+    },
+    "vaultIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "owner": {
+      "$ref": "Address.json"
+    },
+    "asset": {
+      "$ref": "AssetRef.json"
+    },
+    "amount": {
+      "$ref": "U64.json"
+    },
+    "price": {
+      "$ref": "ReadingExact.json"
+    },
+    "valueUsd": {
+      "$ref": "Exact.json"
+    },
+    "sharePct": {
+      "$ref": "Exact.json"
+    },
+    "liquidityAdjustedUsd": {
+      "$ref": "Exact.json"
+    }
+  },
+  "required": [
+    "holder",
+    "vaultIndex",
+    "owner",
+    "asset",
+    "amount"
+  ],
+  "additionalProperties": false
+}

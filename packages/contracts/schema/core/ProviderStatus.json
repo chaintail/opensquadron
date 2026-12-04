@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ProviderStatus.json",
+  "title": "ProviderStatus",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "rpc",
+        "market"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "latencyMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "lastLiveAt": {
+      "$ref": "UnixMs.json"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "ok"
+  ],
+  "additionalProperties": false
+}

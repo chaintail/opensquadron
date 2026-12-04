@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DetailPanelInput.json",
+  "title": "DetailPanelInput",
+  "type": "object",
+  "properties": {
+    "proposal": {
+      "$ref": "ProposalView.json"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "Finding.json"
+      }
+    },
+    "run": {}
+  },
+  "required": [
+    "proposal"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ConfigAction.json",
+  "title": "ConfigAction",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "addMember"
+        },
+        "newMember": {
+          "$ref": "MemberPermissions.json"
+        }
+      },
+      "required": [
+        "op",
+        "newMember"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "removeMember"
+        },
+        "oldMember": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "op",
+        "oldMember"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "changeThreshold"
+        },
+        "newThreshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "op",
+        "newThreshold"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "setTimeLock"
+        },
+        "newTimeLock": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "op",
+        "newTimeLock"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "addSpendingLimit"
+        },
+        "createKey": {
+          "$ref": "Address.json"
+        },
+        "vaultIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "mint": {
+          "$ref": "AssetMint.json"
+        },
+        "amount": {
+          "$ref": "U64.json"
+        },
+        "period": {
+          "$ref": "SpendingLimitPeriod.json"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "Address.json"
+          }
+        },
+        "destinations": {
+          "type": "array",
+          "items": {
+            "$ref": "Address.json"
+          }
+        }
+      },
+      "required": [
+        "op",
+        "createKey",
+        "vaultIndex",
+        "mint",
+        "amount",
+        "period",
+        "members",
+        "destinations"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "removeSpendingLimit"
+        },
+        "spendingLimit": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "op",
+        "spendingLimit"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "setRentCollector"
+        },
+        "newRentCollector": {
+          "anyOf": [
+            {
+              "$ref": "Address.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "newRentCollector"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "VerifiedRead.json",
+  "title": "VerifiedRead",
+  "type": "object",
+  "properties": {
+    "accounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "$ref": "Address.json"
+          },
+          "dataHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 of the account data, lowercase hex"
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "address",
+          "dataHash",
+          "slot"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "endpoints": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "match": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "accounts",
+    "endpoints",
+    "match"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ReadingExact.json",
+  "title": "ReadingExact",
+  "type": "object",
+  "properties": {
+    "value": {
+      "$ref": "Exact.json"
+    },
+    "source": {
+      "$ref": "Source.json"
+    },
+    "observedAt": {
+      "$ref": "UnixMs.json"
+    },
+    "sourceAt": {
+      "$ref": "UnixMs.json"
+    },
+    "slot": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "stale": {
+      "type": "boolean"
+    },
+    "endpoint": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "value",
+    "source",
+    "observedAt",
+    "stale"
+  ],
+  "additionalProperties": false
+}

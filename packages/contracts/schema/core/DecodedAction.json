@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DecodedAction.json",
+  "title": "DecodedAction",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transfer"
+        },
+        "asset": {
+          "$ref": "AssetRef.json"
+        },
+        "from": {
+          "$ref": "Address.json"
+        },
+        "to": {
+          "$ref": "Address.json"
+        },
+        "amount": {
+          "$ref": "Exact.json"
+        }
+      },
+      "required": [
+        "kind",
+        "asset",
+        "from",
+        "to",
+        "amount"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "swap"
+        },
+        "sell": {
+          "$ref": "AssetRef.json"
+        },
+        "buy": {
+          "$ref": "AssetRef.json"
+        },
+        "sellAmount": {
+          "$ref": "Exact.json"
+        },
+        "minBuyAmount": {
+          "$ref": "Exact.json"
+        },
+        "route": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "sell",
+        "buy",
+        "sellAmount",
+        "minBuyAmount",
+        "route"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "perp.open",
+            "perp.close"
+          ]
+        },
+        "venue": {
+          "$ref": "VenueId.json"
+        },
+        "market": {
+          "type": "string"
+        },
+        "side": {
+          "$ref": "Side.json"
+        },
+        "sizeBase": {
+          "$ref": "Exact.json"
+        },
+        "sizeUsd": {
+          "$ref": "Exact.json"
+        },
+        "collateral": {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "$ref": "AssetRef.json"
+            },
+            "amount": {
+              "$ref": "Exact.json"
+            }
+          },
+          "required": [
+            "asset",
+            "amount"
+          ],
+          "additionalProperties": false
+        },
+        "limitPrice": {
+          "$ref": "Exact.json"
+        },
+        "settle": {
+          "$ref": "SettleMode.json"
+        },
+        "account": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "kind",
+        "venue",
+        "market",
+        "side",
+        "limitPrice",
+        "settle",
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "perp.collateral"
+        },
+        "venue": {
+          "$ref": "VenueId.json"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "deposit",
+            "withdraw"
+          ]
+        },
+        "asset": {
+          "$ref": "AssetRef.json"
+        },
+        "amount": {
+          "$ref": "Exact.json"
+        },
+        "account": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "kind",
+        "venue",
+        "direction",
+        "asset",
+        "amount",
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "perp.account"
+        },
+        "venue": {
+          "$ref": "VenueId.json"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "create",
+            "close"
+          ]
+        },
+        "account": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "kind",
+        "venue",
+        "op",
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "config"
+        },
+        "op": {
+          "$ref": "ConfigOp.json"
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "op",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "token.authority"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "setAuthority",
+            "closeAccount"
+          ]
+        },
+        "account": {
+          "$ref": "Address.json"
+        },
+        "to": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "kind",
+        "op",
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "system.takeover"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "assign",
+            "allocate"
+          ]
+        },
+        "account": {
+          "$ref": "Address.json"
+        },
+        "to": {
+          "$ref": "Address.json"
+        }
+      },
+      "required": [
+        "kind",
+        "op",
+        "account"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "account.create",
+            "token.account.create",
+            "compute.budget",
+            "memo"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "unknown"
+        },
+        "programId": {
+          "$ref": "Address.json"
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "IxKey.json"
+          }
+        },
+        "dataHex": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2})*$",
+          "description": "Lowercase hex bytes"
+        }
+      },
+      "required": [
+        "kind",
+        "programId",
+        "accounts",
+        "dataHex"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "Commitment.json",
+  "title": "Commitment",
+  "type": "string",
+  "enum": [
+    "processed",
+    "confirmed",
+    "finalized"
+  ]
+}

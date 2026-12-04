@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "AssetRef.json",
+  "title": "AssetRef",
+  "type": "object",
+  "properties": {
+    "mint": {
+      "$ref": "AssetMint.json"
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "decimals": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    }
+  },
+  "required": [
+    "mint",
+    "decimals"
+  ],
+  "additionalProperties": false
+}

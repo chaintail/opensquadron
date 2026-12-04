@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "WordingTable.json",
+  "title": "WordingTable",
+  "type": "object",
+  "properties": {
+    "transfer": {
+      "$ref": "WordingEntry.json"
+    },
+    "swap": {
+      "$ref": "WordingEntry.json"
+    },
+    "perp.open": {
+      "$ref": "WordingEntry.json"
+    },
+    "perp.close": {
+      "$ref": "WordingEntry.json"
+    },
+    "perp.collateral": {
+      "$ref": "WordingEntry.json"
+    },
+    "perp.account": {
+      "$ref": "WordingEntry.json"
+    },
+    "config": {
+      "$ref": "WordingEntry.json"
+    },
+    "token.authority": {
+      "$ref": "WordingEntry.json"
+    },
+    "system.takeover": {
+      "$ref": "WordingEntry.json"
+    },
+    "account.create": {
+      "$ref": "WordingEntry.json"
+    },
+    "token.account.create": {
+      "$ref": "WordingEntry.json"
+    },
+    "compute.budget": {
+      "$ref": "WordingEntry.json"
+    },
+    "memo": {
+      "$ref": "WordingEntry.json"
+    },
+    "unknown": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.proposal.new": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.proposal.approved": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.proposal.unlocked": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.proposal.executed": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.position.health": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.agent.proposal": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.policy.breach": {
+      "$ref": "WordingEntry.json"
+    },
+    "push.audit.verdict": {
+      "$ref": "WordingEntry.json"
+    }
+  },
+  "required": [
+    "transfer",
+    "swap",
+    "perp.open",
+    "perp.close",
+    "perp.collateral",
+    "perp.account",
+    "config",
+    "token.authority",
+    "system.takeover",
+    "account.create",
+    "token.account.create",
+    "compute.budget",
+    "memo",
+    "unknown",
+    "push.proposal.new",
+    "push.proposal.approved",
+    "push.proposal.unlocked",
+    "push.proposal.executed",
+    "push.position.health",
+    "push.agent.proposal",
+    "push.policy.breach",
+    "push.audit.verdict"
+  ],
+  "additionalProperties": false
+}

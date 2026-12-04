@@ -1,0 +1,6 @@
+{
+  "snapshot.json": "SquadronSnapshot",
+  "proposals.json": "ProposalView[]",
+  "positions.json": "PerpPosition[]",
+  "findings.json": "Finding[]"
+}

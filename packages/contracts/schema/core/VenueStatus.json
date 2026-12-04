@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "VenueStatus.json",
+  "title": "VenueStatus",
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "tradable": {
+      "type": "boolean"
+    },
+    "closePath": {
+      "type": "boolean"
+    },
+    "onboarded": {
+      "type": "boolean"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "pins": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "$ref": "Address.json"
+      }
+    }
+  },
+  "required": [
+    "ok",
+    "tradable",
+    "closePath",
+    "reasons",
+    "pins"
+  ],
+  "additionalProperties": false
+}

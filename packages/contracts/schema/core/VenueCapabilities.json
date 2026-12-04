@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "VenueCapabilities.json",
+  "title": "VenueCapabilities",
+  "type": "object",
+  "properties": {
+    "maturity": {
+      "type": "string",
+      "enum": [
+        "production",
+        "experimental"
+      ]
+    },
+    "settle": {
+      "$ref": "SettleMode.json"
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "$ref": "PerpSymbol.json"
+      }
+    },
+    "needsOnboarding": {
+      "type": "boolean"
+    },
+    "carryModel": {
+      "type": "string",
+      "enum": [
+        "funding",
+        "borrow"
+      ]
+    },
+    "collateralCapUsd": {
+      "$ref": "Exact.json"
+    }
+  },
+  "required": [
+    "maturity",
+    "settle",
+    "symbols",
+    "needsOnboarding",
+    "carryModel"
+  ],
+  "additionalProperties": false
+}
