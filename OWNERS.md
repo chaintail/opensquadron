@@ -165,7 +165,7 @@ A-15: apps/android/app/src/main/kotlin/opensquadron/feature/seeker/**
 A-16: apps/android/app/src/main/kotlin/opensquadron/panel/intel/** apps/android/app/src/main/kotlin/opensquadron/feature/intel/**
 A-17: apps/android/app/src/main/kotlin/opensquadron/feature/send/** apps/android/app/src/main/kotlin/opensquadron/feature/addressbook/**
 A-18: apps/android/app/src/main/kotlin/opensquadron/feature/agents/** apps/android/app/src/main/kotlin/opensquadron/panel/why/**
-A-19: apps/android/dappstore/**
+A-19: apps/android/dappstore/config.yaml apps/android/dappstore/assets/**
 A-20: apps/android/chaincore/decode/phoenix/**
 A-24: apps/android/integration/cut23/**
 I-00: apps/ios/ChainCore/Package.swift apps/ios/ChainCore/Tests/Support/** apps/ios/ci/test.sh
