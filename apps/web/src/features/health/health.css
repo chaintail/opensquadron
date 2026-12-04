@@ -1,0 +1,150 @@
+/*
+ * S13 Health. Token roles only (packages/ui-tokens); the kit draws tags, buttons, strips and the
+ * section head. One column, at most `layout.readingMax` wide on desktop.
+ *
+ * Bridge: the check mark is 20 px in the spec; no layout role names it yet (change request to the
+ * token owner: `layout.checkMark`). The one literal lives here until the role lands.
+ */
+
+.s13 {
+  --s13-mark: 20px;
+}
+.s13-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-section-gap-phone);
+  min-width: 0;
+  max-width: var(--layout-reading-max);
+}
+
+/* ---------- severity marks: circle pass, square look, diamond stop ---------- */
+.s13-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--s13-mark);
+  height: var(--s13-mark);
+  color: var(--color-text-inverse);
+}
+.s13-mark .os-glyph {
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+  /* the glyph is 16 px in a 20 px mark: a diamond leaves less room, so it shrinks by half */
+  scale: 0.75;
+}
+.s13-mark--pass {
+  background: var(--color-verdict-pass);
+  border-radius: 50%;
+}
+.s13-mark--review {
+  background: var(--color-verdict-review);
+  border-radius: var(--radius-sm);
+}
+.s13-mark--stop {
+  background: var(--color-verdict-stop);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.s13-mark--stop .os-glyph {
+  scale: 0.5;
+}
+
+/* ---------- summary bar ---------- */
+.s13-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--layout-card-padding);
+  border-radius: var(--radius-md);
+}
+.s13-summary--pass {
+  background: var(--color-verdict-pass-wash);
+}
+.s13-summary--review {
+  background: var(--color-verdict-review-wash);
+}
+.s13-summary--stop {
+  background: var(--color-verdict-stop-wash);
+}
+.s13-summary__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.s13-summary__head {
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: var(--font-numeric);
+  color: var(--color-text-primary);
+}
+.s13-summary__text .os-t-caption {
+  color: var(--color-text-secondary);
+  font-variant-numeric: var(--font-numeric);
+}
+
+/* ---------- preflight rows ---------- */
+.s13-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.s13-check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--spacing-3);
+  box-sizing: border-box;
+  min-height: var(--spacing-8);
+  padding: var(--spacing-3) var(--layout-card-padding);
+}
+.s13-check + .s13-check {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s13-check__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.s13-check__name {
+  color: var(--color-text-primary);
+}
+.s13-check__evidence {
+  color: var(--color-text-secondary);
+  font-variant-numeric: var(--font-numeric);
+  overflow-wrap: anywhere;
+}
+.s13-check__tag {
+  display: inline-flex;
+  align-items: center;
+  /* centre the tag on the first line of the row's name */
+  min-height: var(--s13-mark);
+}
+.s13-check .s13-mark {
+  margin-top: var(--spacing-1);
+}
+
+/* ---------- lingering ---------- */
+.s13-lingering .os-strips {
+  gap: var(--spacing-3);
+}
+
+/* ---------- skeleton ---------- */
+.is-skel .s13-mark {
+  background: var(--color-surface-sunken);
+  clip-path: none;
+}
+.is-skel .os-tag {
+  color: transparent;
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+}
+.is-skel .os-tag .os-glyph {
+  visibility: hidden;
+}
+.is-skel .s13-summary {
+  background: var(--color-surface-sunken);
+}
+.is-skel .s13-sk {
+  align-self: flex-start;
+}

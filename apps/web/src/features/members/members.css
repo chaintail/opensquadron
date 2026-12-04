@@ -1,0 +1,326 @@
+/*
+ * S12 Members. Token roles only (packages/ui-tokens); the kit draws tags, keys and the hatch.
+ * Phone: one column, the crew list first. Desktop from 900 px: 62% members and 38% settings.
+ */
+
+.s12-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-section-gap-phone);
+  min-width: 0;
+}
+.s12-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-section-gap-phone);
+  min-width: 0;
+}
+
+/* ---------- member rows ---------- */
+.s12-list,
+.s12-limits__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.s12-member {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--spacing-3);
+  row-gap: var(--spacing-3);
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--layout-touch-target);
+  padding: var(--spacing-4) var(--layout-card-padding);
+}
+.s12-member + .s12-member {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s12-avatar {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--layout-touch-target);
+  height: var(--layout-touch-target);
+  border-radius: 50%;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-primary);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  font-stretch: var(--type-label-width);
+}
+.s12-avatar--you {
+  background: var(--color-you-wash);
+  color: var(--color-you-base);
+}
+.s12-avatar--agent {
+  background: var(--color-machine-wash);
+  color: var(--color-machine-base);
+}
+.s12-avatar--agent .os-glyph {
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+}
+.s12-who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.s12-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.s12-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.s12-label--none {
+  color: var(--color-text-muted);
+}
+.s12-keyline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--spacing-4);
+  min-width: 0;
+}
+.s12-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* a 44 px hit area around a small text link */
+.s12-link::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--spacing-3)) calc(-1 * var(--spacing-2));
+}
+.s12-link:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+@media (hover: hover) {
+  .s12-link:hover {
+    color: var(--color-text-primary);
+  }
+}
+
+/* ---------- permission chips: on is ink with a check, off is outlined and hatched ---------- */
+.s12-chips {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.s12-chip {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  box-sizing: border-box;
+  height: calc(var(--layout-tag-height) + var(--spacing-2));
+  padding: 0 var(--spacing-3);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.s12-chip .os-glyph {
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+}
+.s12-chip.is-on {
+  background: var(--color-text-primary);
+  color: var(--color-text-inverse);
+}
+.s12-chip.is-off {
+  color: var(--color-text-muted);
+  box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line-strong);
+}
+.s12-chip__hatch {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  color: var(--color-line-subtle);
+  box-shadow: none;
+}
+.s12-agentline {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-machine-base);
+}
+
+/* ---------- card heads, settings ---------- */
+.s12-cardhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4) var(--layout-card-padding) var(--spacing-2);
+}
+.s12-cardhead h2 {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.s12-settings__rows {
+  margin: 0;
+  padding: 0 var(--layout-card-padding) var(--spacing-2);
+}
+.s12-setting {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-1) var(--spacing-3);
+  padding: var(--spacing-3) 0;
+}
+.s12-setting + .s12-setting {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s12-setting__label {
+  margin: 0;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.s12-setting__value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: var(--font-numeric);
+  color: var(--color-text-primary);
+}
+.s12-review {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 0 100%;
+  gap: var(--spacing-1);
+  margin: 0;
+  color: var(--color-verdict-review);
+}
+.s12-review .os-glyph {
+  flex: none;
+}
+
+/* ---------- narrow phones: the check on a permission goes, the fill still says on ---------- */
+@media (max-width: 380px) {
+  .s12-chip.is-on .os-glyph {
+    display: none;
+  }
+  .s12-chip {
+    padding: 0 var(--spacing-2);
+  }
+}
+
+/* ---------- spending limits ---------- */
+.s12-limit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  padding: var(--spacing-3) var(--layout-card-padding);
+}
+.s12-limit + .s12-limit {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s12-limit__top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-2);
+}
+.s12-limit__period {
+  color: var(--color-text-secondary);
+}
+.s12-limit__line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-1) var(--spacing-2);
+  color: var(--color-text-secondary);
+}
+.s12-limit__line .os-glyph {
+  flex: none;
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+}
+.s12-limit__any {
+  color: var(--color-verdict-review);
+}
+
+/* ---------- skeleton ---------- */
+.is-skel .os-key__text {
+  color: transparent;
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-sm);
+}
+.is-skel .os-copy,
+.is-skel .s12-link,
+.is-skel .s12-chip .os-glyph {
+  visibility: hidden;
+}
+.is-skel .s12-chip {
+  color: transparent;
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+}
+.is-skel .s12-chip__hatch {
+  display: none;
+}
+.is-skel .s12-avatar {
+  background: var(--color-surface-sunken);
+}
+.is-skel .os-tag {
+  color: transparent;
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+}
+.is-skel .os-tag .os-glyph {
+  visibility: hidden;
+}
+
+/* ---------- desktop: 62% members and 38% settings ---------- */
+@media (min-width: 900px) {
+  .s12-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
+    gap: var(--layout-column-gap);
+    align-items: start;
+  }
+  .s12-side {
+    gap: var(--layout-column-gap);
+  }
+  /* one line per member: name and key, then the three chips on the trailing edge */
+  .s12-member {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .s12-chips {
+    grid-column: auto;
+    flex-wrap: nowrap;
+  }
+  .s12-agentline {
+    grid-column: 2 / -1;
+    margin-top: calc(-1 * var(--spacing-1));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s12-link {
+    transition: none;
+  }
+}
