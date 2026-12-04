@@ -1,0 +1,68 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readTokens } from "../src/outputs.ts";
+import { toKotlin } from "../src/generate/kotlin.ts";
+import { toSwift } from "../src/generate/swift.ts";
+import { classify, androidResourceName } from "../src/generate/native.ts";
+import { argbLiteral, leaves, parseColour, parseShadow, typeRoles } from "../src/model.ts";
+
+const tokens = readTokens();
+const kt = toKotlin(tokens);
+const swift = toSwift(tokens);
+
+function balanced(src: string, open: string, close: string): boolean {
+  let depth = 0;
+  for (const ch of src) {
+    if (ch === open) depth++;
+    if (ch === close) depth--;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+test("Kotlin and Swift sources are balanced and carry no undefined values", () => {
+  for (const src of [kt, swift]) {
+    assert.ok(balanced(src, "{", "}"));
+    assert.ok(balanced(src, "(", ")"));
+    assert.doesNotMatch(src, /undefined|NaN|Infinity|\[object Object\]/);
+  }
+});
+
+test("every colour reaches Kotlin as ARGB and Swift as sRGB", () => {
+  for (const { path, value } of leaves(tokens)) {
+    if (classify({ path, value }).kind !== "colour") continue;
+    const c = parseColour(String(value));
+    assert.ok(kt.includes(`Color(${argbLiteral(c)})`), `${path.join(".")} in Kotlin`);
+    assert.ok(swift.includes(`red: ${c.r} / 255, green: ${c.g} / 255, blue: ${c.b} / 255`), `${path.join(".")} in Swift`);
+  }
+});
+
+test("every type role reaches both platforms", () => {
+  for (const [name] of typeRoles(tokens)) {
+    assert.match(kt, new RegExp(`val ${name} = OsTypeRole\\(`));
+    assert.match(swift, new RegExp(`public static let ${name} = OSTypeRole\\(`));
+  }
+});
+
+test("value forms are classified by shape and path", () => {
+  assert.equal(classify({ path: ["motion", "pressMs"], value: 120 }).kind, "durationMs");
+  assert.equal(classify({ path: ["layout", "gutterPhone"], value: 16 }).kind, "length");
+  assert.equal(classify({ path: ["font", "size", "md"], value: 15 }).kind, "textSize");
+  assert.equal(classify({ path: ["font", "width", "wide"], value: "112%" }).kind, "percent");
+  assert.equal(classify({ path: ["layout", "proseMax"], value: "60ch" }).kind, "chars");
+  assert.equal(classify({ path: ["motion", "easing", "standard"], value: "cubic-bezier(0.2, 0.7, 0.1, 1)" }).kind, "easing");
+  assert.equal(classify({ path: ["mark", "darts", "north"], value: "M32 5 42 25 32 20 22 25Z" }).kind, "string");
+  assert.equal(classify({ path: ["color", "surface", "glass"], value: "rgba(241,238,230,.86)" }).kind, "colour");
+  assert.equal(androidResourceName("MartianMono.ttf"), "martian_mono");
+});
+
+test("negative values keep their sign on both platforms", () => {
+  assert.match(kt, /tracking = \(-0\.025\)\.em/);
+  assert.match(kt, /\(-18\)\.dp/);
+  assert.match(swift, /trackingEm: -0\.025/);
+  assert.equal(parseShadow("0 10px 30px -18px rgba(14,19,29,.35)")[0]?.spread, -18);
+});
+
+test("reserved words are escaped", () => {
+  assert.match(swift, /public static let `open` = Color/);
+});
