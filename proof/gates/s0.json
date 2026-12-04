@@ -1,0 +1,78 @@
+{
+  "read_at_utc": "2026-12-04T12:23:34.964Z",
+  "candidates": [
+    {
+      "base": "https://quote-api.jup.ag/v6",
+      "quote_status": 0,
+      "body": "TypeError: fetch failed"
+    },
+    {
+      "base": "https://lite-api.jup.ag/swap/v1",
+      "quote_status": 200
+    },
+    {
+      "base": "https://api.jup.ag/swap/v1",
+      "quote_status": 200
+    }
+  ],
+  "user_pubkey": "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
+  "routes": {
+    "direct": {
+      "quote_status": 200,
+      "out_amount": "29928355",
+      "route_hops": 1,
+      "route_labels": [
+        "Byreal"
+      ],
+      "swap_instructions_status": 200,
+      "counts": {
+        "compute_budget": 1,
+        "setup": 0,
+        "swap": 1,
+        "cleanup": 1,
+        "other": 0,
+        "total": 3
+      },
+      "distinct_accounts": 23,
+      "address_lookup_tables": [
+        "CdASjXYwMVqf4PSq6j3uTrqDRKJoKEP6wtFLXhJYpUCi"
+      ]
+    },
+    "normal": {
+      "quote_status": 200,
+      "out_amount": "29931566",
+      "route_hops": 1,
+      "route_labels": [
+        "BisonFi"
+      ],
+      "swap_instructions_status": 200,
+      "counts": {
+        "compute_budget": 2,
+        "setup": 0,
+        "swap": 1,
+        "cleanup": 1,
+        "other": 0,
+        "total": 4
+      },
+      "distinct_accounts": 17,
+      "address_lookup_tables": [
+        "8BNMiq1CM4g3zZbhbWQHn27631FPAJLGMF2c52y3Vs5i"
+      ]
+    }
+  },
+  "rate_limit": {
+    "observed_headers": {
+      "x-ratelimit-remaining": "99",
+      "x-ratelimit-current": "1",
+      "x-ratelimit-reset": "1796387025"
+    },
+    "note": "limit = remaining + current (per window ending at reset epoch)",
+    "limit": 100
+  },
+  "host": "lite-api.jup.ag",
+  "quote_path": "/swap/v1/quote",
+  "swap_instructions_path": "/swap/v1/swap-instructions",
+  "key_needed": false,
+  "key_note": "requests sent without any x-api-key header returned 200",
+  "off_curve_user_accepted": true
+}
