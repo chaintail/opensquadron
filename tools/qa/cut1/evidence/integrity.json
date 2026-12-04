@@ -1,0 +1,14 @@
+{
+  "command": [
+    "python3",
+    "-"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "jobs": 1
+  },
+  "sha256": "679a612846972cec50abb0fa6f63436ee3e5d843a532e1291a01149f0c400ef2",
+  "duration_seconds": 0.05,
+  "log": "tools/qa/cut1/evidence/integrity.log",
+  "recorded_at": "2026-12-04T15:26:13.671972+00:00"
+}

@@ -1,0 +1,19 @@
+{
+  "command": [
+    "npm",
+    "test",
+    "--workspace=@opensquadron/risk",
+    "--workspace=@opensquadron/txcheck",
+    "--workspace=@opensquadron/decode"
+  ],
+  "exit_code": 0,
+  "counts": {
+    "tests": 133,
+    "pass": 133,
+    "fail": 0
+  },
+  "sha256": "fbba25f6de388dabbe1d9bc6d6855bbc36a3bfd0fd931dc83accdd1db64e0957",
+  "duration_seconds": 8.779,
+  "log": "tools/qa/cut1/evidence/workspace-tests.log",
+  "recorded_at": "2026-12-04T15:23:31.545021+00:00"
+}
