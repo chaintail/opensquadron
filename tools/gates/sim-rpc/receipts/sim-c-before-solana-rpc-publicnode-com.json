@@ -1,0 +1,112 @@
+{
+  "chainTime": {
+    "slot": 477513525,
+    "blockTime": 1796417289
+  },
+  "pre": {
+    "context": {
+      "apiVersion": "4.5.0-rc.1",
+      "slot": 477513525
+    },
+    "value": [
+      {
+        "data": [
+          "",
+          "base64"
+        ],
+        "executable": false,
+        "lamports": 4089400,
+        "owner": "11111111111111111111111111111111",
+        "rentEpoch": 18446744073709552000,
+        "space": 0
+      },
+      null
+    ]
+  },
+  "sim": {
+    "context": {
+      "apiVersion": "4.5.0-rc.1",
+      "slot": 477513525
+    },
+    "value": {
+      "accounts": [
+        null,
+        null
+      ],
+      "err": {
+        "InstructionError": [
+          1,
+          {
+            "Custom": 6021
+          }
+        ]
+      },
+      "fee": 5000,
+      "innerInstructions": null,
+      "loadedAccountsDataSize": 1471668,
+      "loadedAddresses": {
+        "readonly": [],
+        "writable": []
+      },
+      "logs": [
+        "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+        "Program ComputeBudget111111111111111111111111111111 success",
+        "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+        "Program log: Instruction: VaultTransactionExecute",
+        "Program log: AnchorError thrown in programs/squads_multisig_program/src/instructions/vault_transaction_execute.rs:70. Error Code: TimeLockNotReleased. Error Number: 6021. Error Message: Proposal time lock has not been released.",
+        "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 15790 of 199850 compute units",
+        "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf failed: custom program error: 0x1785"
+      ],
+      "postBalances": [
+        327082100,
+        1493520,
+        4089400,
+        0,
+        1,
+        12171440,
+        1488440,
+        1772920,
+        1
+      ],
+      "postTokenBalances": [],
+      "preBalances": [
+        327087100,
+        1493520,
+        4089400,
+        0,
+        1,
+        12171440,
+        1488440,
+        1772920,
+        1
+      ],
+      "preTokenBalances": [],
+      "replacementBlockhash": {
+        "blockhash": "Aqc9xD1Q9Fg9tDQy2JiWryHfgsoeFgDT3w62AihNsfdR",
+        "lastValidBlockHeight": 455524151
+      },
+      "returnData": null,
+      "unitsConsumed": 15940
+    }
+  },
+  "post": {
+    "context": {
+      "apiVersion": "4.5.0-rc.1",
+      "slot": 477513525
+    },
+    "value": [
+      {
+        "data": [
+          "",
+          "base64"
+        ],
+        "executable": false,
+        "lamports": 4089400,
+        "owner": "11111111111111111111111111111111",
+        "rentEpoch": 18446744073709552000,
+        "space": 0
+      },
+      null
+    ]
+  }
+}

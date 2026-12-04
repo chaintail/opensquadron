@@ -1,0 +1,115 @@
+{
+  "blockTime": 1796417333,
+  "meta": {
+    "computeUnitsConsumed": 23483,
+    "costUnits": 25470,
+    "err": null,
+    "fee": 8000,
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+      "Program ComputeBudget111111111111111111111111111111 success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: ProposalCancelV2",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 9865 of 299700 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+      "Program log: Instruction: VaultTransactionAccountsClose",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 13318 of 289835 compute units",
+      "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+    ],
+    "postBalances": [
+      328139540,
+      0,
+      0,
+      1,
+      12171440,
+      1488440,
+      1
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      324881100,
+      1493520,
+      1772920,
+      1,
+      12171440,
+      1488440,
+      1
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": 477513734,
+  "transaction": {
+    "message": {
+      "accountKeys": [
+        "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "7iguCx19vfh6dCcs4MR1MHJaKCRkZgyk53y4Lsu63qLJ",
+        "Dr52vaSAjnLv6V1KsHG2kQaykZuAgHAoyKeNj7Uj5J73",
+        "ComputeBudget111111111111111111111111111111",
+        "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+        "11111111111111111111111111111111"
+      ],
+      "addressTableLookups": [],
+      "header": {
+        "numReadonlySignedAccounts": 0,
+        "numReadonlyUnsignedAccounts": 4,
+        "numRequiredSignatures": 1
+      },
+      "instructions": [
+        {
+          "accounts": [],
+          "data": "Kq1GWK",
+          "programIdIndex": 3,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [],
+          "data": "3GAG5eogvTjV",
+          "programIdIndex": 3,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            5,
+            0,
+            1,
+            6
+          ],
+          "data": "3cTwrNzdbhMRZ",
+          "programIdIndex": 4,
+          "stackHeight": 1
+        },
+        {
+          "accounts": [
+            5,
+            1,
+            2,
+            0,
+            6
+          ],
+          "data": "ZqAWJrnYGa8",
+          "programIdIndex": 4,
+          "stackHeight": 1
+        }
+      ],
+      "recentBlockhash": "9MnQeffZVcbzMcJSbGxk7E9dJuAtKCrZKdWDQGZikCMj"
+    },
+    "signatures": [
+      "3qWfYEb3d7iwyTkWP72et1akjumpUxW6UcPGHbJrz9qqsxfRwiVPEfipW4S2vpFQ3413v4rtzQfbWgm8wTuvJhVV"
+    ]
+  },
+  "transactionIndex": 160,
+  "version": 0
+}
