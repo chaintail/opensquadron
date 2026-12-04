@@ -1,0 +1,16 @@
+{
+  "status": "FAIL",
+  "command": [
+    "npm",
+    "run",
+    "typecheck"
+  ],
+  "exit": 1,
+  "tests": 0,
+  "pass": 0,
+  "fail": 0,
+  "durationMs": 15487,
+  "log": "/home/claude/code/opensquadron-wt/SQ-07/packages/squads/src/close/proof/typecheck.log",
+  "logSha256": "c7cd74925c2299b5137e7a5def67a81fa46fa753ce7eed8b967c04266bd64284",
+  "rawLogSha256": "bcd5b6ddd83fae7d134a96059e9a32e86c33187eb15689c03fd9538a7f2035ad"
+}

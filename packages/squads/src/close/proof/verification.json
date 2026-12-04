@@ -1,0 +1,261 @@
+{
+  "task": "SQ-07",
+  "status": "PASS",
+  "baseCommit": "7b140185e0b3f81c617a1bb19f484bacb732fdc2",
+  "node": "v24.13.1",
+  "npmCi": {
+    "status": "PASS",
+    "command": "npm ci",
+    "log": "packages/squads/src/close/proof/install.log",
+    "sha256": "717152aebe0f421f13af2632fc5d4e4db5f4e772fe9611b2dc41d7f96dcc522d"
+  },
+  "instrument": "LiteSVM 1.6.3; pinned Squads mainnet program; local account reads and submissions only",
+  "stateMatrix": {
+    "passed": 28,
+    "total": 28
+  },
+  "checks": [
+    {
+      "path": "packages/squads/src/close/proof/acceptance-final.json",
+      "sha256": "bfff71eaf492ea4d6a34d00932bc177512f685ac6e0c8384a7c1af58ebd3f007",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "packages/squads/src/close/close.test.ts"
+      ],
+      "tests": 53,
+      "pass": 53,
+      "fail": 0
+    },
+    {
+      "path": "packages/squads/src/close/proof/workspace-tests.json",
+      "sha256": "3416eeb586fbdb836ccfd3f73881ce76de13092b4a17b91cff3149ff3f652f54",
+      "command": [
+        "npm",
+        "-w",
+        "@opensquadron/squads",
+        "test"
+      ],
+      "tests": 229,
+      "pass": 229,
+      "fail": 0
+    },
+    {
+      "path": "packages/squads/src/close/proof/typecheck-final.json",
+      "sha256": "aa42d34a1f11b18901bacbfe0a835b77ee036bc6b1f566a14c57e4752cb9870d",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "tests": 0,
+      "pass": 0,
+      "fail": 0
+    },
+    {
+      "path": "packages/squads/src/close/proof/guards.json",
+      "sha256": "5f1c8b67d73b830636f8af507eb94d2589551fa081947fd8f7164a6440bbfa70",
+      "command": [
+        "node",
+        "scripts/guards/all",
+        "--task",
+        "SQ-07"
+      ],
+      "tests": 0,
+      "pass": 0,
+      "fail": 0
+    },
+    {
+      "path": "packages/squads/src/close/proof/control.json",
+      "sha256": "66aa339f5e9aff85983d75d25827c7747e9957fc044277a5fc0a1958492b0cd2",
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "packages/squads/src/read/read.test.ts"
+      ],
+      "tests": 85,
+      "pass": 85,
+      "fail": 0
+    }
+  ],
+  "files": [
+    {
+      "path": "package-lock.json",
+      "sha256": "90cb11c47b3787e1443bc8df95c3fe993cf1549543cdd5703ebd28cfac05c837"
+    },
+    {
+      "path": "packages/contracts/src/core/builders.ts",
+      "sha256": "8123b5020050a760cc0f88543872333277c263e4c1ac26628a87a95421285f3f"
+    },
+    {
+      "path": "packages/contracts/src/core/rpc.ts",
+      "sha256": "6243bac641978eff09b87da09c7b447ebb9af56491f68ae26e0d1ccbc03a33d4"
+    },
+    {
+      "path": "packages/contracts/src/core/squads.ts",
+      "sha256": "6fcd380fbdc088a448c98963032e520d3d2d6faeaf8f51c02a903b8b260bea5c"
+    },
+    {
+      "path": "packages/squads/package.json",
+      "sha256": "714ac65dfd3fa3eb2621c930d82dcfa8ec755eb622588217399ceacd70c75e08"
+    },
+    {
+      "path": "packages/squads/src/close/NEXT-SESSION.md",
+      "sha256": "ee825fe18ccb52b9fbd024f9535ece20a6d1ab41b11e5e940ade1a6baa0dc8c7"
+    },
+    {
+      "path": "packages/squads/src/close/README.md",
+      "sha256": "5c991b89cdd60a245328fa454dc45ad01de6e2faf73458589af4aab29781ddf9"
+    },
+    {
+      "path": "packages/squads/src/close/builders.ts",
+      "sha256": "955d23ce8f910ae8f4f4b7882f17daef48e789ed260d81397fff284d86f270ba"
+    },
+    {
+      "path": "packages/squads/src/close/close.test.ts",
+      "sha256": "8f2add628c6aca98c94766c48495a126b85397be8fd3373b1e0bce6563bad3ac"
+    },
+    {
+      "path": "packages/squads/src/close/index.ts",
+      "sha256": "2cd5b43b607b06ee1fba14b1ac8bc0b11c9c59d035fe25e62f05101e01f0c582"
+    },
+    {
+      "path": "packages/squads/src/close/proof/acceptance-final.json",
+      "sha256": "bfff71eaf492ea4d6a34d00932bc177512f685ac6e0c8384a7c1af58ebd3f007"
+    },
+    {
+      "path": "packages/squads/src/close/proof/acceptance-final.log",
+      "sha256": "a9a946182bdf3bbdb709677b65ae904acc4449b9b6b16a1e0d0a29d7f67ee220"
+    },
+    {
+      "path": "packages/squads/src/close/proof/acceptance.json",
+      "sha256": "7b51e604efdfeac7550944297e489e02e29fb8aae5085abef42bc9a7c6b991e5"
+    },
+    {
+      "path": "packages/squads/src/close/proof/acceptance.log",
+      "sha256": "ca9e472a18881e0971784b8d913124798eb48004861218332b8e868870003a34"
+    },
+    {
+      "path": "packages/squads/src/close/proof/control.json",
+      "sha256": "66aa339f5e9aff85983d75d25827c7747e9957fc044277a5fc0a1958492b0cd2"
+    },
+    {
+      "path": "packages/squads/src/close/proof/control.log",
+      "sha256": "76eeca58e85dced8e26d64154110e28b20edaf11b5f83c28dd873136ee37ebb6"
+    },
+    {
+      "path": "packages/squads/src/close/proof/diff-check.json",
+      "sha256": "a6f7901e112efc0a4e63a9e5293287647184e9dc4015ba4c4b1b249c204ffbe9"
+    },
+    {
+      "path": "packages/squads/src/close/proof/diff-check.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "packages/squads/src/close/proof/evidence.mjs",
+      "sha256": "3817403fff3d9088aec7dc9edb47b52a9d71d9144e38703e70d8e656b30eb927"
+    },
+    {
+      "path": "packages/squads/src/close/proof/guards.json",
+      "sha256": "5f1c8b67d73b830636f8af507eb94d2589551fa081947fd8f7164a6440bbfa70"
+    },
+    {
+      "path": "packages/squads/src/close/proof/guards.log",
+      "sha256": "011979558feb25ff5abc6dc59e75ede610939942b5508a372584b8aed6b99945"
+    },
+    {
+      "path": "packages/squads/src/close/proof/install.log",
+      "sha256": "717152aebe0f421f13af2632fc5d4e4db5f4e772fe9611b2dc41d7f96dcc522d"
+    },
+    {
+      "path": "packages/squads/src/close/proof/run.mjs",
+      "sha256": "6cbfa7f021bdf1a245a2e915841e0f4cebb3fc6bd68f14bf2d9632736807f86a"
+    },
+    {
+      "path": "packages/squads/src/close/proof/typecheck-final.json",
+      "sha256": "aa42d34a1f11b18901bacbfe0a835b77ee036bc6b1f566a14c57e4752cb9870d"
+    },
+    {
+      "path": "packages/squads/src/close/proof/typecheck-final.log",
+      "sha256": "884efdbbbc177b80d9f6ac402562ce8110c741f66fbfcc1214a6a2d1ce107b5a"
+    },
+    {
+      "path": "packages/squads/src/close/proof/typecheck.json",
+      "sha256": "25dbbd84492cdea3569ab25554a502458c3524e354b9cc7d6c6e73e31038010e"
+    },
+    {
+      "path": "packages/squads/src/close/proof/typecheck.log",
+      "sha256": "c7cd74925c2299b5137e7a5def67a81fa46fa753ce7eed8b967c04266bd64284"
+    },
+    {
+      "path": "packages/squads/src/close/proof/workspace-tests.json",
+      "sha256": "3416eeb586fbdb836ccfd3f73881ce76de13092b4a17b91cff3149ff3f652f54"
+    },
+    {
+      "path": "packages/squads/src/close/proof/workspace-tests.log",
+      "sha256": "a56c33e1ef6e24103514619dbadca33d3fe3af034190961b6f1d50928621cc8c"
+    },
+    {
+      "path": "packages/squads/src/config/state.ts",
+      "sha256": "82e37977a0205b4c76d07c014cef728c4e4347246e4865b2a69814b2d5110c1f"
+    },
+    {
+      "path": "packages/squads/src/read/accounts.ts",
+      "sha256": "c7f9c3501ec1fdd580ebcc1e2347f1fb59a70ea19b94abd1d576a4a2357a27cb"
+    },
+    {
+      "path": "packages/squads/src/read/pdas.ts",
+      "sha256": "d05d9a6ef04e7e927f44f18ace68b73c17f9c79e629736fe204bf8f89d39ccb6"
+    },
+    {
+      "path": "packages/squads/src/write/bytes.ts",
+      "sha256": "42ff8234f0531724cf214b0d67c97c191f4152bf304223d7a31873cfe418fe02"
+    },
+    {
+      "path": "packages/squads/src/write/support/chain.ts",
+      "sha256": "9d6001b16b670a3679278eb469ec16aecc0d9014d4198fede5d65572826fafeb"
+    },
+    {
+      "path": "packages/squads/src/write/wire.ts",
+      "sha256": "b0e90cb582ba27b5814b1cfcd553c50eeb61e922a976056ed7da1c550313590d"
+    },
+    {
+      "path": "packages/testkit/fixtures/features.json",
+      "sha256": "543e48af9faa24a6fe986b7ced181cf9a0a849d86bb590ee53f097fb695b85a8"
+    },
+    {
+      "path": "packages/testkit/fixtures/manifest.json",
+      "sha256": "b40d366fb516ad503a0f6251936c92089d6e86a203a586807f0c0dd200d571bf"
+    },
+    {
+      "path": "packages/testkit/fixtures/programs/SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf.so",
+      "sha256": "dec8d3e0fae58c7c8f2416e5f67c25e673f047afd6dd2bba4a47e0b29a01d34c"
+    },
+    {
+      "path": "packages/testkit/fixtures/snapshots/jupiter.json",
+      "sha256": "036c4536040c9128c53d8f3555291b5c6a027cdd4d840a651a5c860256dc4644"
+    },
+    {
+      "path": "packages/testkit/src/fixtures.ts",
+      "sha256": "189a2e11fd7231d451e470595f191d255bda457645ded7414215768f49759c16"
+    },
+    {
+      "path": "packages/testkit/src/index.ts",
+      "sha256": "d261c7a1bec4d1ff3d028a9b3d04bf172f483e5685fce5bf94e95b540a1168ba"
+    },
+    {
+      "path": "packages/testkit/src/squads.ts",
+      "sha256": "6ad458780d52b0715a9e2d687d973c26af42b7abd8ca3c8f2b2f7c388a6c24ea"
+    },
+    {
+      "path": "packages/testkit/src/svm.ts",
+      "sha256": "40560fd675200d71c6ba64b6bcaebd161185ef05e9c9fee5d7fdb2f14ae33403"
+    },
+    {
+      "path": "packages/testkit/src/transactions.ts",
+      "sha256": "7664f452dfd99772dbc79c0b3df7c6fe19a5fca885bb51f9814584912218371d"
+    }
+  ]
+}

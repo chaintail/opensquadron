@@ -1,0 +1,522 @@
+TAP version 13
+# (node:1563746) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+# (Use `node --trace-deprecation ...` to show where the warning was created)
+# Subtest: accounts.json: multisig_rent_none
+ok 1 - accounts.json: multisig_rent_none
+  ---
+  duration_ms: 4.394669
+  type: 'test'
+  ...
+# Subtest: accounts.json: multisig_rent_some
+ok 2 - accounts.json: multisig_rent_some
+  ---
+  duration_ms: 1.217487
+  type: 'test'
+  ...
+# Subtest: accounts.json: proposal_draft
+ok 3 - accounts.json: proposal_draft
+  ---
+  duration_ms: 1.166318
+  type: 'test'
+  ...
+# Subtest: accounts.json: proposal_active
+ok 4 - accounts.json: proposal_active
+  ---
+  duration_ms: 0.461409
+  type: 'test'
+  ...
+# Subtest: accounts.json: proposal_rejected
+ok 5 - accounts.json: proposal_rejected
+  ---
+  duration_ms: 0.446364
+  type: 'test'
+  ...
+# Subtest: accounts.json: proposal_approved
+ok 6 - accounts.json: proposal_approved
+  ---
+  duration_ms: 0.384539
+  type: 'test'
+  ...
+# Subtest: accounts.json: proposal_executing
+ok 7 - accounts.json: proposal_executing
+  ---
+  duration_ms: 0.262229
+  type: 'test'
+  ...
+# Subtest: accounts.json: proposal_executed
+ok 8 - accounts.json: proposal_executed
+  ---
+  duration_ms: 0.194313
+  type: 'test'
+  ...
+# Subtest: accounts.json: proposal_cancelled
+ok 9 - accounts.json: proposal_cancelled
+  ---
+  duration_ms: 0.219272
+  type: 'test'
+  ...
+# Subtest: accounts.json: vault_transaction_transfer_no_lookup
+ok 10 - accounts.json: vault_transaction_transfer_no_lookup
+  ---
+  duration_ms: 0.586484
+  type: 'test'
+  ...
+# Subtest: accounts.json: vault_transaction_one_lookup_program_loaded
+ok 11 - accounts.json: vault_transaction_one_lookup_program_loaded
+  ---
+  duration_ms: 0.340962
+  type: 'test'
+  ...
+# Subtest: accounts.json: vault_transaction_two_lookups_mixed
+ok 12 - accounts.json: vault_transaction_two_lookups_mixed
+  ---
+  duration_ms: 0.28238
+  type: 'test'
+  ...
+# Subtest: accounts.json: vault_transaction_ephemeral_signer
+ok 13 - accounts.json: vault_transaction_ephemeral_signer
+  ---
+  duration_ms: 0.241396
+  type: 'test'
+  ...
+# Subtest: accounts.json: vault_transaction_empty_message
+ok 14 - accounts.json: vault_transaction_empty_message
+  ---
+  duration_ms: 0.142983
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_AddMember_0
+ok 15 - accounts.json: config_AddMember_0
+  ---
+  duration_ms: 0.268948
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_RemoveMember_1
+ok 16 - accounts.json: config_RemoveMember_1
+  ---
+  duration_ms: 0.176003
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_ChangeThreshold_2
+ok 17 - accounts.json: config_ChangeThreshold_2
+  ---
+  duration_ms: 0.171948
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_SetTimeLock_3
+ok 18 - accounts.json: config_SetTimeLock_3
+  ---
+  duration_ms: 0.151797
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_AddSpendingLimit_4
+ok 19 - accounts.json: config_AddSpendingLimit_4
+  ---
+  duration_ms: 0.391261
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_RemoveSpendingLimit_5
+ok 20 - accounts.json: config_RemoveSpendingLimit_5
+  ---
+  duration_ms: 0.17954
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_SetRentCollector_6
+ok 21 - accounts.json: config_SetRentCollector_6
+  ---
+  duration_ms: 0.19935
+  type: 'test'
+  ...
+# Subtest: accounts.json: config_SetRentCollector_7
+ok 22 - accounts.json: config_SetRentCollector_7
+  ---
+  duration_ms: 0.190377
+  type: 'test'
+  ...
+# Subtest: accounts.json: spending_limit_0
+ok 23 - accounts.json: spending_limit_0
+  ---
+  duration_ms: 0.354882
+  type: 'test'
+  ...
+# Subtest: accounts.json: spending_limit_1
+ok 24 - accounts.json: spending_limit_1
+  ---
+  duration_ms: 0.175703
+  type: 'test'
+  ...
+# Subtest: accounts.json: spending_limit_2
+ok 25 - accounts.json: spending_limit_2
+  ---
+  duration_ms: 0.158307
+  type: 'test'
+  ...
+# Subtest: accounts.json: spending_limit_3
+ok 26 - accounts.json: spending_limit_3
+  ---
+  duration_ms: 0.203778
+  type: 'test'
+  ...
+# Subtest: accounts.json: batch
+ok 27 - accounts.json: batch
+  ---
+  duration_ms: 0.200583
+  type: 'test'
+  ...
+# Subtest: accounts.json: vault_batch_transaction
+ok 28 - accounts.json: vault_batch_transaction
+  ---
+  duration_ms: 0.270121
+  type: 'test'
+  ...
+# Subtest: accounts.json: transaction_buffer_partial
+ok 29 - accounts.json: transaction_buffer_partial
+  ---
+  duration_ms: 0.193702
+  type: 'test'
+  ...
+# Subtest: accounts.json: program_config
+ok 30 - accounts.json: program_config
+  ---
+  duration_ms: 0.284825
+  type: 'test'
+  ...
+# Subtest: pda.json: program_config
+ok 31 - pda.json: program_config
+  ---
+  duration_ms: 2.518024
+  type: 'test'
+  ...
+# Subtest: pda.json: multisig
+ok 32 - pda.json: multisig
+  ---
+  duration_ms: 0.658336
+  type: 'test'
+  ...
+# Subtest: pda.json: vault_0
+ok 33 - pda.json: vault_0
+  ---
+  duration_ms: 0.72535
+  type: 'test'
+  ...
+# Subtest: pda.json: ephemeral_0
+ok 34 - pda.json: ephemeral_0
+  ---
+  duration_ms: 1.423619
+  type: 'test'
+  ...
+# Subtest: pda.json: vault_1
+ok 35 - pda.json: vault_1
+  ---
+  duration_ms: 0.966937
+  type: 'test'
+  ...
+# Subtest: pda.json: ephemeral_1
+ok 36 - pda.json: ephemeral_1
+  ---
+  duration_ms: 0.422669
+  type: 'test'
+  ...
+# Subtest: pda.json: vault_255
+ok 37 - pda.json: vault_255
+  ---
+  duration_ms: 0.326478
+  type: 'test'
+  ...
+# Subtest: pda.json: ephemeral_255
+ok 38 - pda.json: ephemeral_255
+  ---
+  duration_ms: 0.635751
+  type: 'test'
+  ...
+# Subtest: pda.json: transaction_0
+ok 39 - pda.json: transaction_0
+  ---
+  duration_ms: 1.080075
+  type: 'test'
+  ...
+# Subtest: pda.json: proposal_0
+ok 40 - pda.json: proposal_0
+  ---
+  duration_ms: 0.749618
+  type: 'test'
+  ...
+# Subtest: pda.json: transaction_1
+ok 41 - pda.json: transaction_1
+  ---
+  duration_ms: 0.547934
+  type: 'test'
+  ...
+# Subtest: pda.json: proposal_1
+ok 42 - pda.json: proposal_1
+  ---
+  duration_ms: 1.431952
+  type: 'test'
+  ...
+# Subtest: pda.json: transaction_9007199254740993
+ok 43 - pda.json: transaction_9007199254740993
+  ---
+  duration_ms: 0.347603
+  type: 'test'
+  ...
+# Subtest: pda.json: proposal_9007199254740993
+ok 44 - pda.json: proposal_9007199254740993
+  ---
+  duration_ms: 0.264331
+  type: 'test'
+  ...
+# Subtest: pda.json: transaction_18446744073709551615
+ok 45 - pda.json: transaction_18446744073709551615
+  ---
+  duration_ms: 0.341341
+  type: 'test'
+  ...
+# Subtest: pda.json: proposal_18446744073709551615
+ok 46 - pda.json: proposal_18446744073709551615
+  ---
+  duration_ms: 0.749508
+  type: 'test'
+  ...
+# Subtest: pda.json: batch_transaction_1
+ok 47 - pda.json: batch_transaction_1
+  ---
+  duration_ms: 1.12959
+  type: 'test'
+  ...
+# Subtest: pda.json: batch_transaction_4294967295
+ok 48 - pda.json: batch_transaction_4294967295
+  ---
+  duration_ms: 1.01361
+  type: 'test'
+  ...
+# Subtest: pda.json: buffer_255
+ok 49 - pda.json: buffer_255
+  ---
+  duration_ms: 0.42313
+  type: 'test'
+  ...
+# Subtest: pda.json: spending_limit
+ok 50 - pda.json: spending_limit
+  ---
+  duration_ms: 0.536787
+  type: 'test'
+  ...
+# Subtest: pda.json: multisig_custom_program
+ok 51 - pda.json: multisig_custom_program
+  ---
+  duration_ms: 0.503916
+  type: 'test'
+  ...
+# Subtest: decoders reject wrong owner, executable accounts, wrong discriminator and truncated data; accept padding
+ok 52 - decoders reject wrong owner, executable accounts, wrong discriminator and truncated data; accept padding
+  ---
+  duration_ms: 2.521611
+  type: 'test'
+  ...
+# Subtest: PDA boundaries reject noncanonical u64s, overflow and invalid u8/u32 indices
+ok 53 - PDA boundaries reject noncanonical u64s, overflow and invalid u8/u32 indices
+  ---
+  duration_ms: 0.406613
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent none, period 0, exact u64s and independent spending-limit membership
+ok 54 - loadSquadron: rent none, period 0, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 8.047221
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent none, period 1, exact u64s and independent spending-limit membership
+ok 55 - loadSquadron: rent none, period 1, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 2.748675
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent none, period 2, exact u64s and independent spending-limit membership
+ok 56 - loadSquadron: rent none, period 2, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 2.382462
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent none, period 3, exact u64s and independent spending-limit membership
+ok 57 - loadSquadron: rent none, period 3, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 2.098771
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent some, period 0, exact u64s and independent spending-limit membership
+ok 58 - loadSquadron: rent some, period 0, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 2.077128
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent some, period 1, exact u64s and independent spending-limit membership
+ok 59 - loadSquadron: rent some, period 1, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 5.760727
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent some, period 2, exact u64s and independent spending-limit membership
+ok 60 - loadSquadron: rent some, period 2, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 2.245579
+  type: 'test'
+  ...
+# Subtest: loadSquadron: rent some, period 3, exact u64s and independent spending-limit membership
+ok 61 - loadSquadron: rent some, period 3, exact u64s and independent spending-limit membership
+  ---
+  duration_ms: 1.860369
+  type: 'test'
+  ...
+# Subtest: SOL spending limits use SOL and removed members retain their allowance
+ok 62 - SOL spending limits use SOL and removed members retain their allowance
+  ---
+  duration_ms: 3.196911
+  type: 'test'
+  ...
+# Subtest: spending-limit discovery errors and invalid context fail without hiding allowances
+ok 63 - spending-limit discovery errors and invalid context fail without hiding allowances
+  ---
+  duration_ms: 1.467358
+  type: 'test'
+  ...
+# Subtest: status uses voters for reject cutoff, preserves chain status and applies stale boundary inclusively
+ok 64 - status uses voters for reject cutoff, preserves chain status and applies stale boundary inclusively
+  ---
+  duration_ms: 3.134475
+  type: 'test'
+  ...
+# Subtest: deprecated transient status and out-of-range timestamps fail explicitly at the contract boundary
+ok 65 - deprecated transient status and out-of-range timestamps fail explicitly at the contract boundary
+  ---
+  duration_ms: 1.692006
+  type: 'test'
+  ...
+# Subtest: loadProposals program query: descending pages, closed holes, all transaction kinds and verified receipts
+ok 66 - loadProposals program query: descending pages, closed holes, all transaction kinds and verified receipts
+  ---
+  duration_ms: 41.279382
+  type: 'test'
+  ...
+# Subtest: loadProposals index walk: descending pages, closed holes, all transaction kinds and verified receipts
+ok 67 - loadProposals index walk: descending pages, closed holes, all transaction kinds and verified receipts
+  ---
+  duration_ms: 14.638282
+  type: 'test'
+  ...
+# Subtest: large indexes remain exact in query ordering and fallback PDA walks
+ok 68 - large indexes remain exact in query ordering and fallback PDA walks
+  ---
+  duration_ms: 5.448601
+  type: 'test'
+  ...
+# Subtest: fallback does not stop at stale indexes and reports scan exhaustion
+ok 69 - fallback does not stop at stale indexes and reports scan exhaustion
+  ---
+  duration_ms: 48.659754
+  type: 'test'
+  ...
+# Subtest: empty query and zero transaction index are empty pages
+ok 70 - empty query and zero transaction index are empty pages
+  ---
+  duration_ms: 6.306388
+  type: 'test'
+  ...
+# Subtest: loadProposals stops on mismatch
+ok 71 - loadProposals stops on mismatch
+  ---
+  duration_ms: 1.773033
+  type: 'test'
+  ...
+# Subtest: loadProposals stops on sameEndpoints
+ok 72 - loadProposals stops on sameEndpoints
+  ---
+  duration_ms: 1.209264
+  type: 'test'
+  ...
+# Subtest: loadProposals stops on missingReceipt
+ok 73 - loadProposals stops on missingReceipt
+  ---
+  duration_ms: 1.851435
+  type: 'test'
+  ...
+# Subtest: loadProposals stops on wrongHash
+ok 74 - loadProposals stops on wrongHash
+  ---
+  duration_ms: 2.429627
+  type: 'test'
+  ...
+# Subtest: query data is discovery only; verified proposal data wins
+ok 75 - query data is discovery only; verified proposal data wins
+  ---
+  duration_ms: 6.07682
+  type: 'test'
+  ...
+# Subtest: new proposals created after the initial read are deferred to the next page refresh
+ok 76 - new proposals created after the initial read are deferred to the next page refresh
+  ---
+  duration_ms: 5.656885
+  type: 'test'
+  ...
+# Subtest: verified governance changes control threshold, staleness and execution eligibility
+ok 77 - verified governance changes control threshold, staleness and execution eligibility
+  ---
+  duration_ms: 6.112767
+  type: 'test'
+  ...
+# Subtest: verified pages stay within RPC limits across more than forty proposals
+ok 78 - verified pages stay within RPC limits across more than forty proposals
+  ---
+  duration_ms: 126.675666
+  type: 'test'
+  ...
+# Subtest: proposal closed after discovery is skipped and the page is filled from older proposals
+ok 79 - proposal closed after discovery is skipped and the page is filled from older proposals
+  ---
+  duration_ms: 7.535805
+  type: 'test'
+  ...
+# Subtest: malformed discovery data never triggers a fallback
+ok 80 - malformed discovery data never triggers a fallback
+  ---
+  duration_ms: 2.218818
+  type: 'test'
+  ...
+# Subtest: missing or unrelated transactions fail rather than creating incomplete signing views
+ok 81 - missing or unrelated transactions fail rather than creating incomplete signing views
+  ---
+  duration_ms: 6.127871
+  type: 'test'
+  ...
+# Subtest: page bounds fail before making any RPC request
+ok 82 - page bounds fail before making any RPC request
+  ---
+  duration_ms: 0.67381
+  type: 'test'
+  ...
+# Subtest: recorded mainnet replay: 11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s
+ok 83 - recorded mainnet replay: 11B3cVBhBAryMehSmUwKr3ogJ13Dxy6CGPRjSZ6sS6s
+  ---
+  duration_ms: 2.16908
+  type: 'test'
+  ...
+# Subtest: recorded mainnet replay: 11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS
+ok 84 - recorded mainnet replay: 11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS
+  ---
+  duration_ms: 1.698017
+  type: 'test'
+  ...
+# Subtest: recorded mainnet replay: 12dEW8L9GqAXTkFKkz1wWRzFZCMmiPeYkX7Vg7FqFp2
+ok 85 - recorded mainnet replay: 12dEW8L9GqAXTkFKkz1wWRzFZCMmiPeYkX7Vg7FqFp2
+  ---
+  duration_ms: 0.611903
+  type: 'test'
+  ...
+1..85
+# tests 85
+# suites 0
+# pass 85
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 933.691625

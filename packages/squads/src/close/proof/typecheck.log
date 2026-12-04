@@ -1,0 +1,107 @@
+
+> opensquadron@0.1.0 typecheck
+> npm run typecheck --workspaces --if-present
+
+
+> @opensquadron/agent@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/contracts@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/decode@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/intel@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/market@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/mcp@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/policy@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/risk@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/solana@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/squads@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+src/close/close.test.ts(193,55): error TS2345: Argument of type '{ multisig: PublicKey; transactionIndex: bigint | bignum; status: { __kind: 'Executing'; } | ({ __kind: "Active"; } & Omit<{ timestamp: bignum; }, "void">) | ... 4 more ... | ({ ...; } & Omit<...>); bump: number; approved: PublicKey[]; rejected: PublicKey[]; cancelled: PublicKey[]; }' is not assignable to parameter of type 'ProposalArgs'.
+  Types of property 'transactionIndex' are incompatible.
+    Type 'bigint | bignum' is not assignable to type 'bignum'.
+      Type 'bigint' is not assignable to type 'bignum'.
+src/close/close.test.ts(201,63): error TS2345: Argument of type '{ multisig: PublicKey; creator: PublicKey; bump: number; vaultIndex: number; vaultBump: number; ephemeralSignerBumps: Uint8Array<ArrayBufferLike>; message: VaultTransactionMessage; index: bigint; } | { ...; }' is not assignable to parameter of type 'VaultTransactionArgs'.
+  Type '{ multisig: PublicKey; creator: PublicKey; bump: number; vaultIndex: number; vaultBump: number; ephemeralSignerBumps: Uint8Array; message: squads.generated.VaultTransactionMessage; index: bigint; }' is not assignable to type 'VaultTransactionArgs'.
+    Types of property 'index' are incompatible.
+      Type 'bigint' is not assignable to type 'bignum'.
+npm error Lifecycle script `typecheck` failed with error:
+npm error code 1
+npm error path /home/claude/code/opensquadron-wt/SQ-07/packages/squads
+npm error workspace @opensquadron/squads@0.1.0
+npm error location /home/claude/code/opensquadron-wt/SQ-07/packages/squads
+npm error command failed
+npm error command sh -c tsc -p tsconfig.json
+
+
+> @opensquadron/swap@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/testkit@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/txcheck@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/ui-tokens@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/ui-web@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/vectors@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venue-jupiter@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venue-percolator@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venue-phoenix@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/venues@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/web@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @opensquadron/server@0.1.0 typecheck
+> tsc -p tsconfig.json

@@ -1,0 +1,80 @@
+(node:1555535) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ executed proposal closes and all rent lands in the collector (164.068291ms)
+▶ vault and config closure status matrix agrees with the deployed Squads program
+  ✔ vault absent current (39.916528ms)
+  ✔ vault Draft current (43.018381ms)
+  ✔ vault Active current (34.602026ms)
+  ✔ vault Approved current (38.412975ms)
+  ✔ vault Rejected current (34.802797ms)
+  ✔ vault Cancelled current (52.235486ms)
+  ✔ vault Executed current (45.176786ms)
+  ✔ vault absent stale (41.455476ms)
+  ✔ vault Draft stale (37.154705ms)
+  ✔ vault Active stale (35.133543ms)
+  ✔ vault Approved stale (39.543667ms)
+  ✔ vault Rejected stale (46.049005ms)
+  ✔ vault Cancelled stale (44.495423ms)
+  ✔ vault Executed stale (71.834591ms)
+  ✔ config absent current (35.466653ms)
+  ✔ config Draft current (44.166071ms)
+  ✔ config Active current (47.859105ms)
+  ✔ config Approved current (43.85789ms)
+  ✔ config Rejected current (43.253929ms)
+  ✔ config Cancelled current (45.342263ms)
+  ✔ config Executed current (31.249241ms)
+  ✔ config absent stale (37.57574ms)
+  ✔ config Draft stale (48.899026ms)
+  ✔ config Active stale (46.300316ms)
+  ✔ config Approved stale (64.271143ms)
+  ✔ config Rejected stale (54.400148ms)
+  ✔ config Cancelled stale (44.274579ms)
+  ✔ config Executed stale (48.500426ms)
+✔ vault and config closure status matrix agrees with the deployed Squads program (1247.165366ms)
+✔ rent reclamation disabled fails before building or simulating (31.972187ms)
+✔ a stale approved vault can still execute after close is refused (43.101271ms)
+✔ simulation failure returns no prepared transaction (50.531039ms)
+▶ endpoint mismatch, duplicate hosts, missing receipts and account substitution stop closure
+  ✔ mismatch (29.910665ms)
+  ✔ same endpoint (33.963029ms)
+  ✔ same host (33.081697ms)
+  ✔ missing hash (42.482056ms)
+  ✔ wrong hash (32.157737ms)
+  ✔ reordered (33.429428ms)
+  ✔ missing account (29.316389ms)
+✔ endpoint mismatch, duplicate hosts, missing receipts and account substitution stop closure (236.181154ms)
+▶ malformed envelopes and identities are rejected before simulation
+  ✔ owner (42.567399ms)
+  ✖ executable (27.843533ms)
+  ✔ discriminator (28.219679ms)
+  ✔ transaction index (32.875795ms)
+  ✔ transaction multisig (52.759582ms)
+  ✔ proposal index (29.496309ms)
+  ✔ proposal multisig (32.608039ms)
+  ✔ proposal bump (27.234083ms)
+  ✔ executing (31.714466ms)
+✖ malformed envelopes and identities are rejected before simulation (307.52482ms)
+✔ invalid index and address inputs cannot produce a signing request (35.830882ms)
+✔ the close method has the frozen contract signature (0.214223ms)
+ℹ tests 53
+ℹ suites 0
+ℹ pass 51
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2995.713678
+
+✖ failing tests:
+
+test at packages/squads/src/close/close.test.ts:182:13
+✖ executable (27.843533ms)
+  Error: Failed to set account: incorrect program id for instruction
+      at Svm.setAccount (file:///home/claude/code/opensquadron-wt/SQ-07/packages/testkit/src/svm.ts:52:16)
+      at TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/SQ-07/packages/squads/src/close/close.test.ts:205:13)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async TestContext.<anonymous> (file:///home/claude/code/opensquadron-wt/SQ-07/packages/squads/src/close/close.test.ts:182:5)
+      at async Test.run (node:internal/test_runner/test:1110:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:785:7) {
+    code: 'GenericFailure'
+  }

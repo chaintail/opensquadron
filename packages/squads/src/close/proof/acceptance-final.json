@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "command": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "packages/squads/src/close/close.test.ts"
+  ],
+  "exit": 0,
+  "tests": 53,
+  "pass": 53,
+  "fail": 0,
+  "durationMs": 3997,
+  "log": "/home/claude/code/opensquadron-wt/SQ-07/packages/squads/src/close/proof/acceptance-final.log",
+  "logSha256": "a9a946182bdf3bbdb709677b65ae904acc4449b9b6b16a1e0d0a29d7f67ee220"
+}
