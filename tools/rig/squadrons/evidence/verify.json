@@ -1,0 +1,16 @@
+{
+  "command": [
+    "npm",
+    "run",
+    "verify",
+    "--",
+    "--rpc",
+    "https://solana-rpc.publicnode.com",
+    "--receipt",
+    "tools/rig/squadrons/evidence/verification.json"
+  ],
+  "exit": 0,
+  "duration": 85.645,
+  "log": "tools/rig/squadrons/evidence/verify.log",
+  "sha256": "1d56f8bf7be60197675d18d750f43a50c10a6928e27aff1dd368566a9fa72520"
+}

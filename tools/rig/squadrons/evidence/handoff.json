@@ -1,0 +1,10 @@
+{
+  "command": [
+    "python3",
+    "-"
+  ],
+  "exit": 0,
+  "duration": 0.046,
+  "log": "tools/rig/squadrons/evidence/handoff.log",
+  "sha256": "c6a84fa2fe9d8548db7c6d78a07f69a21515057a730eec8d084c60e0ad158478"
+}

@@ -1,0 +1,33 @@
+{
+  "status": "PASS",
+  "transactions": 11,
+  "signatureAssertions": 14,
+  "verificationChecks": 11,
+  "files": {
+    "proof/rig.json": "2256012c75614ff01b4fb1a00b80888fde657bbc0aa71b28a0e0655c909c98f8",
+    "tools/rig/squadrons/.gitignore": "ae68c1aafe0f24b3f3c2e2823eb0ab1787501191dd773244f2d0d2843e33de55",
+    "tools/rig/squadrons/NEXT-SESSION.md": "bf8dceb36f79f142a80b24ecd311cbbd50eb56e11c9248f799b1487782614ff8",
+    "tools/rig/squadrons/README.md": "35daf0dcad8f22d4bd7b6c5d954b29ce5283b2cf75d7236af3dedda73d4ec189",
+    "tools/rig/squadrons/core.mjs": "172224801fc784f1c3942a85fbe933f0cd13b4b55e6509f815d84f6a4976ebc5",
+    "tools/rig/squadrons/evidence/create-final.json": "af90068397f7c3d31a1bafabc59fb112ce61043786dad005691f94fd7a793169",
+    "tools/rig/squadrons/evidence/create.json": "33d9a272d0340d3fd409bac202ffc9da78373f9f165a7485e92f85172fc29eea",
+    "tools/rig/squadrons/evidence/final-ownership.json": "f13918dec5ef7c55e03a9bfda4a16523107a18bc213b95b1c0c2c64b9913c635",
+    "tools/rig/squadrons/evidence/final-secrets.json": "749c27f1907a2c224c477055d62b93c06ac643938722c5577df242fcef601976",
+    "tools/rig/squadrons/evidence/inspect.json": "ad730ba591bb07bf67dc06de5409b8e3acc59973e8cb8382cbe15577ea1aa010",
+    "tools/rig/squadrons/evidence/ownership.json": "2dd36c78e3739770d28c95fd0a682d6c553fec33ca0887a620851d17a6761097",
+    "tools/rig/squadrons/evidence/readback.json": "2763ddb00d8a3d612d943b0f98f69288337e2508895f76f6cd04669df3004261",
+    "tools/rig/squadrons/evidence/rpc-check.json": "f365af78f286e97810dc233133deafccd946cbc431df8ebec957666636be2dbe",
+    "tools/rig/squadrons/evidence/rpc-control.json": "602bcf7637ba96d85fab67b91d326bffedd44209bb01a8f5dda32c09daaf43c9",
+    "tools/rig/squadrons/evidence/secret-scan.json": "658defd38c8158206115cbb76334fa427beaf558dc933ee75b3d81b418ca2a59",
+    "tools/rig/squadrons/evidence/tests.json": "6c9de7cc2131e302512246e6f27fe43cb1800e7549eec92ffb8021145e1e37ea",
+    "tools/rig/squadrons/evidence/typecheck.json": "b91eecb22f8e2fc8a0e14c923e208d605d9db3b722bf446620544ba37741fdf9",
+    "tools/rig/squadrons/evidence/verification.json": "89009741ed8f49cd757302f4cfdd89f9f519f14ee340f966c7b67b853586acfa",
+    "tools/rig/squadrons/evidence/verify.json": "158cd985b76c47a82b6dfbac2360a8a527f15a8c4c20e02dde1df9b14473e93a",
+    "tools/rig/squadrons/evidence/workspace-tests.json": "e894089b5807d8af947085c91193b63069f5c9b39017dc195229e8b626c62cc2",
+    "tools/rig/squadrons/journal.ndjson": "b1795fb9bc852de7f4af78006c0cf73bd870fb0eb3bdce04b7c675d543f0441e",
+    "tools/rig/squadrons/main.mjs": "e50536a32d115be0778bb3d061507e7f56b852e1e0ca5b723120ba777203e45e",
+    "tools/rig/squadrons/rig.test.mjs": "7189e9253afbb63687f5b7e9cc2f74eac653aa40a793004150e2c0244920367b",
+    "tools/rig/squadrons/run.py": "ef1b96b73b37c2c1bbec38ed946e0afc9c8b55261665837d01aed8fc9340edb3",
+    "tools/rig/squadrons/state.json": "e4d875d7489ced2f3f90b96914d234a58fc627dd52528c360b8d9a3ac5e61f38"
+  }
+}

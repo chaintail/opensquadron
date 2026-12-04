@@ -1,0 +1,450 @@
+{
+  "version": 1,
+  "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "initial": {
+    "lamports": "1000000000",
+    "usdc": "50000000",
+    "slots": [
+      477488430,
+      477488429
+    ]
+  },
+  "steps": [
+    {
+      "name": "create-R1",
+      "signature": "24FhfeYD5j6o2oJ7LbXYHtNAbU6Vj9ZW2aB6FoqSDaVvdUaCp4axHXNkfs68EmnunxhQXERwecDaicCCrc7ziMrZ",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488436,
+      "feeLamports": "10000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "1000000000",
+        "usdc": "50000000",
+        "slots": [
+          477488432,
+          477488431
+        ]
+      },
+      "after": {
+        "lamports": "998501560",
+        "usdc": "50000000",
+        "slots": [
+          477488447,
+          477488445
+        ]
+      },
+      "outflow": {
+        "lamports": "1498440",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 17822,
+        "slot": 477488433,
+        "wireSha256": "033458c05f5cfbaf4c4a502c7b0b5541d891a1768aff5ab41400164996028705"
+      },
+      "transactionSha256": "39ac3fb7e9e1a44950107ea8811c7683d98f2849f9abbe58aa3150c4b6722c6a"
+    },
+    {
+      "name": "create-R2",
+      "signature": "4FzKwkqNgPSFoN4TEEn4cby1bQppketqnp73SVf9S4XdvLcSF4Soo9MZYMabBpExacAVUgNoUubSgrPCQyJEKRJA",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488453,
+      "feeLamports": "10000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "998501560",
+        "usdc": "50000000",
+        "slots": [
+          477488449,
+          477488448
+        ]
+      },
+      "after": {
+        "lamports": "996835480",
+        "usdc": "50000000",
+        "slots": [
+          477488465,
+          477488464
+        ]
+      },
+      "outflow": {
+        "lamports": "1666080",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 17389,
+        "slot": 477488450,
+        "wireSha256": "9da77620322d4d11328a07a95a5b50cb9ba7df7070db9c70bd54dc7a175ca61c"
+      },
+      "transactionSha256": "7340d5ad75ad0804d709c94d7fa5a74e66ee3e5740d3eeb3a251ff372c8083f9"
+    },
+    {
+      "name": "create-rehearsal",
+      "signature": "3XxKf1AAwUWyKftk5bnkMeqqkVEuuTtto7mrJLawJcJXSfRHqoyvVjqLqjrqwcVSAhb7SVHGV9bkFLR48iWS4wRJ",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488471,
+      "feeLamports": "10000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "996835480",
+        "usdc": "50000000",
+        "slots": [
+          477488467,
+          477488465
+        ]
+      },
+      "after": {
+        "lamports": "995001760",
+        "usdc": "50000000",
+        "slots": [
+          477488486,
+          477488485
+        ]
+      },
+      "outflow": {
+        "lamports": "1833720",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 19439,
+        "slot": 477488468,
+        "wireSha256": "5ac2b80ec1751941ff62b73c5c1ad1c7a2ef01887dfb1091d3314121383682f2"
+      },
+      "transactionSha256": "60c95641603fa03c7a722c135aa61eb2e3a2ef1dbd242bb89ab71f6ab4c00b9d"
+    },
+    {
+      "name": "token-R1",
+      "signature": "5iihoBq2ycJ8hjvNpCHMrWB8VfDMVmudVQxC9dqVqyQVxK5iRmrnPz66hz6xzzRYrgEah883ZMZWi7tgy4FaqzXc",
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488491,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "995001760",
+        "usdc": "50000000",
+        "slots": [
+          477488487,
+          477488486
+        ]
+      },
+      "after": {
+        "lamports": "993508320",
+        "usdc": "50000000",
+        "slots": [
+          477488503,
+          477488501
+        ]
+      },
+      "outflow": {
+        "lamports": "1493440",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 13668,
+        "slot": 477488488,
+        "wireSha256": "3dd17c0e6981f60619a9d64c3ff30abe94e8072dcbd53136da814a504bce802c"
+      },
+      "transactionSha256": "34afe229640db3b2add3f035395429310dfdf41e55d895a14d4981db4cd2334c"
+    },
+    {
+      "name": "token-R2",
+      "signature": "4minWvmXbnAsidt2i7qEXZ9Gmk1w7ryJZvQJPGEZho19kyGwAcmVZj2as6VJgScGiRpdTSme1H9sVu7hyg14BYKR",
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488507,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "993508320",
+        "usdc": "50000000",
+        "slots": [
+          477488504,
+          477488503
+        ]
+      },
+      "after": {
+        "lamports": "992014880",
+        "usdc": "50000000",
+        "slots": [
+          477488515,
+          477488515
+        ]
+      },
+      "outflow": {
+        "lamports": "1493440",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 19668,
+        "slot": 477488505,
+        "wireSha256": "fc00d5c8140a8bc5e69ca0e57dae28fba0d1a024c4d4d77baacc7ef916d69740"
+      },
+      "transactionSha256": "44bb96fc5d18673ca9c2db6ae40133d82772281a0ce4c42be69b02486829d9bf"
+    },
+    {
+      "name": "token-rehearsal",
+      "signature": "2rUAHaLVEGW7SafRa3ZvA2rmpNtrvRu7Eg9vJ3Szub7jgEFYouFAxPj4CWCLshv8muScHGBvJAWdYpd4r6htdSTK",
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488520,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "992014880",
+        "usdc": "50000000",
+        "slots": [
+          477488516,
+          477488515
+        ]
+      },
+      "after": {
+        "lamports": "990521440",
+        "usdc": "50000000",
+        "slots": [
+          477488529,
+          477488528
+        ]
+      },
+      "outflow": {
+        "lamports": "1493440",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 13668,
+        "slot": 477488517,
+        "wireSha256": "f7fa46777e0baecb9109da338af950a69c8eb1bf8e69332f59dc10cf83eaa176"
+      },
+      "transactionSha256": "2bb7c934be668a07b54989b43f1a73e16b83e107a5638fa223f861cc2884c45c"
+    },
+    {
+      "name": "fund-rehearsal-sol",
+      "signature": "M3C7yjqfu4jVr4dhm6bAvMXPXLxR7DoegdqXTyzLugFg1BczzYGxJrwX7jyee81US7u6HCBx1toe8mrvboaLVZK",
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488545,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "990521440",
+        "usdc": "50000000",
+        "slots": [
+          477488541,
+          477488529
+        ]
+      },
+      "after": {
+        "lamports": "490516440",
+        "usdc": "50000000",
+        "slots": [
+          477488553,
+          477488552
+        ]
+      },
+      "outflow": {
+        "lamports": "500005000",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 300,
+        "slot": 477488542,
+        "wireSha256": "7ef9ebf4e3b9872bc33b94469cc787fb5b8995578b70c63f14b5518c7810a914"
+      },
+      "transactionSha256": "c853b960f436d69153dbbe1640c822b9e5e87530d42300b1304212aef01b672d"
+    },
+    {
+      "name": "fund-voter-1",
+      "signature": "5WH7dkcdUXRYCAgou3nGDSkmj3j4UAB2uookwZo9ETcFX864AGpcjJvGFFKmcBZxXFKPK7hTwhfezh38RPk6CGaA",
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488559,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "490516440",
+        "usdc": "50000000",
+        "slots": [
+          477488555,
+          477488552
+        ]
+      },
+      "after": {
+        "lamports": "410511440",
+        "usdc": "50000000",
+        "slots": [
+          477488572,
+          477488571
+        ]
+      },
+      "outflow": {
+        "lamports": "80005000",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 300,
+        "slot": 477488556,
+        "wireSha256": "f023d7e6204b5cdb874fb0c83c075cf9802ccbad99db02b6fe749d64fd7de844"
+      },
+      "transactionSha256": "173ab7173aa949d73afb2784e196dabdcf7ca9dae07b9a48b2ecdb47000ee56e"
+    },
+    {
+      "name": "fund-voter-2",
+      "signature": "3xDxfdDixP79JniR5dU1ankQrKxXd3TS42g4kpDDWvfKKgdEMtbqMGp7epUGTBhWWMXChpHXa8h8ghi4w62iRaUN",
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488577,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "410511440",
+        "usdc": "50000000",
+        "slots": [
+          477488573,
+          477488572
+        ]
+      },
+      "after": {
+        "lamports": "370506440",
+        "usdc": "50000000",
+        "slots": [
+          477488591,
+          477488590
+        ]
+      },
+      "outflow": {
+        "lamports": "40005000",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 300,
+        "slot": 477488574,
+        "wireSha256": "d9ec5e0a649158334b8729c280d63670fe86577a00ae77d2a94f6d502a7c1209"
+      },
+      "transactionSha256": "02a387c5457f1f00cd1a66fa3f5e222e38fd975344801e40cbd98fbd576d044c"
+    },
+    {
+      "name": "fund-test-agent",
+      "signature": "3JY3KFhwhuzbEAcdGqv5eiArKAcdLvyZSmY7PQHtwGixBYTArHRomY1K65gZHmVvWN4bAkwbF7bgDcRyqQwdUvac",
+      "programId": "11111111111111111111111111111111",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488595,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "370506440",
+        "usdc": "50000000",
+        "slots": [
+          477488592,
+          477488590
+        ]
+      },
+      "after": {
+        "lamports": "360501440",
+        "usdc": "50000000",
+        "slots": [
+          477488605,
+          477488604
+        ]
+      },
+      "outflow": {
+        "lamports": "10005000",
+        "usdc": "0"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 300,
+        "slot": 477488593,
+        "wireSha256": "980880eddf150b63a52701ae643bb9054e33ec381ba8578737790cc87dd9b5dd"
+      },
+      "transactionSha256": "11d09c65c7bfbcb5b54127bbb9f1369f7313ff44cec394e534aa70b7fed3b89d"
+    },
+    {
+      "name": "fund-rehearsal-usdc",
+      "signature": "3egssn4nWQM5vRmDxTTFVnXprPpgHmdyf8j9HNdybA4CK1GJJRFEwMKuA4HFsMsLmGkN1bRezcpwbg4fZpQDxgzc",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "slot": 477488609,
+      "feeLamports": "5000",
+      "priorityFeeLamports": "0",
+      "before": {
+        "lamports": "360501440",
+        "usdc": "50000000",
+        "slots": [
+          477488605,
+          477488604
+        ]
+      },
+      "after": {
+        "lamports": "360496440",
+        "usdc": "25000000",
+        "slots": [
+          477488624,
+          477488622
+        ]
+      },
+      "outflow": {
+        "lamports": "5000",
+        "usdc": "25000000"
+      },
+      "simulation": {
+        "error": null,
+        "unitsConsumed": 255,
+        "slot": 477488606,
+        "wireSha256": "25fbd18f014fe6058965581db03036a18a575022d9039a63c741819517ea738c"
+      },
+      "transactionSha256": "78be5824942501725916816ddba66612183f06dde244ee52f8309ce8fa7a420e"
+    }
+  ],
+  "addresses": [
+    {
+      "name": "R1",
+      "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+      "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "createKey": "7gwpVH2erdDdC4wNrWmEh6r7DbZYvYsLDiqCJJx6ZNWn"
+    },
+    {
+      "name": "R2",
+      "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+      "vault": "5RFD3sJ1DoYapZEq51p37U58ypRT5H9PZtmUaLq88mPm",
+      "createKey": "EUxhkFG2zJxhwdaLomhyoikKZhtWsUMdxQbztT5DX35N"
+    },
+    {
+      "name": "rehearsal",
+      "multisig": "87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt",
+      "vault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+      "createKey": "6cHwVtW76vSQjDc9MnDteZc4eE3KPng2qwwPiTtthVjr"
+    }
+  ],
+  "complete": true,
+  "final": {
+    "lamports": "360496440",
+    "usdc": "25000000",
+    "slots": [
+      477489035,
+      477489034
+    ]
+  }
+}

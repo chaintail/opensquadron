@@ -1,0 +1,12 @@
+{
+  "command": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "import {rpc,ENDPOINTS,readBoth} from \"./tools/rig/squadrons/core.mjs\"; import * as s from \"@sqds/multisig\"; const r=await readBoth(ENDPOINTS.map(rpc),[s.getProgramConfigPda({})[0]]); const [v]=s.accounts.ProgramConfig.deserialize(Buffer.from(r.accounts[0].data[0],\"base64\")); console.log(JSON.stringify({slots:r.slots,treasury:v.treasury.toBase58(),creationFee:v.multisigCreationFee.toString()}));"
+  ],
+  "exit": 0,
+  "duration": 0.963,
+  "log": "tools/rig/squadrons/evidence/rpc-check.log",
+  "sha256": "4a982a40df3fc1e53b40834ce8418212cafec902052742b122cdadf0bd1566d4"
+}

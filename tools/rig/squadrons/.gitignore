@@ -1,0 +1,4 @@
+.running
+*.next
+evidence/*.log
+evidence/*.json.logs/

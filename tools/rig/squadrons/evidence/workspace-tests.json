@@ -1,0 +1,12 @@
+{
+  "command": [
+    "npm",
+    "-w",
+    "@opensquadron/squads",
+    "test"
+  ],
+  "exit": 0,
+  "duration": 7.407,
+  "log": "tools/rig/squadrons/evidence/workspace-tests.log",
+  "sha256": "059e9a40c5d4556efad29288100c77b89fa861491cc8e2466f8fff9bc10ea033"
+}

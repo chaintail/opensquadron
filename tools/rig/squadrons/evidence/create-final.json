@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "tools/rig/squadrons/main.mjs",
+    "--create"
+  ],
+  "exit": 0,
+  "duration": 27.624,
+  "log": "tools/rig/squadrons/evidence/create-final.log",
+  "sha256": "fb5a3a0e9c3fc7428f2575a7a6b799999a318d68c15aa808a09b0098c977c2ba"
+}

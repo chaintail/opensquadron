@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "tools/rig/squadrons/rig.test.mjs"
+  ],
+  "exit": 0,
+  "duration": 2.788,
+  "log": "tools/rig/squadrons/evidence/tests.log",
+  "sha256": "00392fc7d1dfc2da58d1e68559de5652bbb0f375e173ca9bc36756ddaa7c25e8"
+}
