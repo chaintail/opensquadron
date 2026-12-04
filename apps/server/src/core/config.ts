@@ -1,13 +1,25 @@
-import { resolve } from "node:path";
 import { createPrivateKey } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { checkEndpointPair } from "@opensquadron/solana";
 import { z } from "zod";
 
-const integer = (fallback: number, max: number) => z.coerce.number().int().min(1).max(max).default(fallback);
+const emptyAsUndefined = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema);
+const integer = (fallback: number, max: number) =>
+  emptyAsUndefined(z.coerce.number().int().min(1).max(max).default(fallback));
 const httpUrl = z.url().refine((value) => {
   try { return ["https:", "http:"].includes(new URL(value).protocol); }
   catch { return false; }
 });
-const optionalSetting = (schema: z.ZodType<string>) => z.preprocess(value => value === "" ? undefined : value, schema.optional());
+const originUrl = httpUrl.refine((value) => {
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && !url.search && !url.hash && url.pathname === "/"
+      && (url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  } catch { return false; }
+}, "Must be an HTTPS origin (HTTP is allowed on loopback)");
+const optionalSetting = (schema: z.ZodType<string>) => emptyAsUndefined(schema.optional());
 const serviceAccount = z.string().transform((value, context) => {
   try {
     const account = z.object({
@@ -22,31 +34,64 @@ const serviceAccount = z.string().transform((value, context) => {
     return z.NEVER;
   }
 });
+type ServiceAccount = z.output<typeof serviceAccount>;
+
+const cookieKeysSchema = z.string().transform((value, context) => {
+  const keys = value.split(",").map((item) => item.trim()).filter(Boolean);
+  if (!keys.length || keys.some((key) => Buffer.byteLength(key) < 32)) {
+    context.addIssue({ code: "custom", message: "Each MCP cookie key must be at least 32 bytes" });
+    return z.NEVER;
+  }
+  return keys;
+});
+
+const MAX_SERVICE_ACCOUNT_BYTES = 64 * 1024;
+function loadServiceAccountFile(path: string): ServiceAccount {
+  try {
+    const info = statSync(path);
+    if (!info.isFile() || info.size <= 0 || info.size > MAX_SERVICE_ACCOUNT_BYTES) {
+      throw new Error("Invalid file");
+    }
+    return serviceAccount.parse(readFileSync(path, "utf8"));
+  } catch {
+    // File paths or contents can hold credentials. Only name the setting.
+    throw new Error("Invalid server configuration: FCM_SERVICE_ACCOUNT_FILE");
+  }
+}
+
+function hasIndependentRpcPair(urls: readonly string[]): boolean {
+  for (let i = 0; i < urls.length; i++) {
+    for (let j = i + 1; j < urls.length; j++) {
+      if (checkEndpointPair(urls[i]!, urls[j]!).ok) return true;
+    }
+  }
+  return false;
+}
+
 const environment = z.object({
-  HOST: z.string().min(1).default("127.0.0.1"),
+  HOST: emptyAsUndefined(z.string().min(1).default("127.0.0.1")),
   // The operator supplies the worktree's allocated port; core never picks another on conflict.
   PORT: z.coerce.number().int().min(1).max(65535),
-  DATABASE_PATH: z.string().min(1).default("state/opensquadron.sqlite"),
-  SIWS_ORIGIN: httpUrl.refine((value) => {
-    try {
-      const url = new URL(value);
-      return !url.username && !url.password && !url.search && !url.hash && url.pathname === "/"
-        && (url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
-    } catch { return false; }
-  }, "SIWS_ORIGIN must be an HTTPS origin (HTTP is allowed on loopback)"),
-  SIWS_CHAIN_ID: z.enum(["mainnet", "devnet", "testnet", "localnet"]).default("mainnet"),
+  DATABASE_PATH: emptyAsUndefined(z.string().min(1).default("state/opensquadron.sqlite")),
+  SIWS_ORIGIN: originUrl,
+  SIWS_CHAIN_ID: emptyAsUndefined(z.enum(["mainnet", "devnet", "testnet", "localnet"]).default("mainnet")),
   SESSION_TTL_MS: integer(86_400_000, 604_800_000),
   SIWS_MAX_AGE_MS: integer(300_000, 600_000),
-  RPC_URL: httpUrl.default("https://api.mainnet-beta.solana.com"),
+  RPC_URL: emptyAsUndefined(httpUrl.default("https://api.mainnet-beta.solana.com")),
   RPC_TIMEOUT_MS: integer(5_000, 60_000),
   RATE_LIMIT_WINDOW_MS: integer(60_000, 3_600_000),
   RATE_LIMIT_MAX: integer(120, 100_000),
   SESSION_RATE_LIMIT_MAX: integer(10, 1_000),
   TELEGRAM_BOT_TOKEN: optionalSetting(z.string().min(1).regex(/^\S+$/)),
-  FCM_SERVICE_ACCOUNT_JSON: z.preprocess(value => value === "" ? undefined : value, serviceAccount.optional()),
+  FCM_SERVICE_ACCOUNT_JSON: emptyAsUndefined(serviceAccount.optional()),
+  FCM_SERVICE_ACCOUNT_FILE: optionalSetting(z.string().min(1)),
   HELIUS_RPC_URL: optionalSetting(httpUrl),
   ORBITFLARE_RPC_URL: optionalSetting(httpUrl),
-  WATCHER_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(15_000),
+  READ_RPC_SECONDARY: optionalSetting(httpUrl),
+  WATCHER_POLL_INTERVAL_MS: emptyAsUndefined(z.coerce.number().int().min(1000).max(3_600_000).default(15_000)),
+  MCP_ISSUER: optionalSetting(originUrl),
+  MCP_COOKIE_KEYS: emptyAsUndefined(cookieKeysSchema.optional()),
+  MCP_TRUST_PROXY: emptyAsUndefined(z.enum(["true", "false"]).default("false")).transform((value) => value === "true"),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -56,26 +101,45 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     throw new Error(`Invalid server configuration: ${[...new Set(result.error.issues.map((i) => i.path.join(".")))].join(", ")}`);
   }
   const c = result.data;
-  const watcherRpcUrls = [c.HELIUS_RPC_URL ?? c.RPC_URL, c.ORBITFLARE_RPC_URL].filter((url): url is string => Boolean(url));
-  if ((c.TELEGRAM_BOT_TOKEN || c.FCM_SERVICE_ACCOUNT_JSON) && new URL(c.SIWS_ORIGIN).protocol !== "https:") {
+  if (c.FCM_SERVICE_ACCOUNT_JSON && c.FCM_SERVICE_ACCOUNT_FILE) {
+    throw new Error("Invalid server configuration: specify either FCM_SERVICE_ACCOUNT_JSON or FCM_SERVICE_ACCOUNT_FILE, not both");
+  }
+  const fcmServiceAccount = c.FCM_SERVICE_ACCOUNT_JSON
+    ?? (c.FCM_SERVICE_ACCOUNT_FILE ? loadServiceAccountFile(c.FCM_SERVICE_ACCOUNT_FILE) : undefined);
+
+  const explicitRpcUrl = typeof env.RPC_URL === "string" && env.RPC_URL !== "" ? c.RPC_URL : undefined;
+  const watcherRpcUrls = [...new Set([
+    c.HELIUS_RPC_URL ?? c.RPC_URL,
+    c.ORBITFLARE_RPC_URL,
+    c.READ_RPC_SECONDARY,
+    explicitRpcUrl,
+  ].filter((url): url is string => Boolean(url)))];
+
+  if ((c.TELEGRAM_BOT_TOKEN || fcmServiceAccount) && new URL(c.SIWS_ORIGIN).protocol !== "https:") {
     throw new Error("Invalid server configuration: SIWS_ORIGIN must use HTTPS for notification links");
   }
-  if ((c.TELEGRAM_BOT_TOKEN || c.FCM_SERVICE_ACCOUNT_JSON)
-    && new Set(watcherRpcUrls.map(url => new URL(url).hostname.toLowerCase().replace(/\.$/, ""))).size < 2) {
-    throw new Error("Invalid server configuration: watcher requires two independent RPC hosts (HELIUS_RPC_URL/RPC_URL and ORBITFLARE_RPC_URL)");
+  if ((c.TELEGRAM_BOT_TOKEN || fcmServiceAccount) && !hasIndependentRpcPair(watcherRpcUrls)) {
+    throw new Error("Invalid server configuration: watcher requires two independent RPC hosts (configure two endpoints from distinct providers such as HELIUS_RPC_URL/RPC_URL and ORBITFLARE_RPC_URL or READ_RPC_SECONDARY)");
   }
+  const siwsOrigin = new URL(c.SIWS_ORIGIN).origin;
+  const mcpIssuer = c.MCP_ISSUER ? new URL(c.MCP_ISSUER).origin : siwsOrigin;
   return Object.freeze({
     host: c.HOST, port: c.PORT,
     databasePath: c.DATABASE_PATH === ":memory:" ? c.DATABASE_PATH : resolve(c.DATABASE_PATH),
-    siwsOrigin: new URL(c.SIWS_ORIGIN).origin, siwsChainId: c.SIWS_CHAIN_ID,
+    siwsOrigin, siwsChainId: c.SIWS_CHAIN_ID,
     sessionTtlMs: c.SESSION_TTL_MS, siwsMaxAgeMs: c.SIWS_MAX_AGE_MS,
     rpcUrl: c.RPC_URL, rpcTimeoutMs: c.RPC_TIMEOUT_MS,
     rateLimitWindowMs: c.RATE_LIMIT_WINDOW_MS, rateLimitMax: c.RATE_LIMIT_MAX,
     sessionRateLimitMax: c.SESSION_RATE_LIMIT_MAX,
     notifications: Object.freeze({
       telegramBotToken: c.TELEGRAM_BOT_TOKEN,
-      fcmServiceAccount: c.FCM_SERVICE_ACCOUNT_JSON,
+      fcmServiceAccount,
       rpcUrls: watcherRpcUrls, intervalMs: c.WATCHER_POLL_INTERVAL_MS,
+    }),
+    mcp: Object.freeze({
+      issuer: mcpIssuer,
+      cookieKeys: c.MCP_COOKIE_KEYS ? Object.freeze([...c.MCP_COOKIE_KEYS]) : undefined,
+      trustProxy: c.MCP_TRUST_PROXY,
     }),
   });
 }

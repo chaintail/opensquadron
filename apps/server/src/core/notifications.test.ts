@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, verify } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -213,6 +213,145 @@ test("notification environment validates independent hosts and credentials witho
   }
   const fcm = config({ HELIUS_RPC_URL: "https://a.test", ORBITFLARE_RPC_URL: "https://b.test", FCM_SERVICE_ACCOUNT_JSON: JSON.stringify(account) });
   assert.equal(fcm.notifications.fcmServiceAccount?.project_id, account.project_id);
+});
+
+test("watcher accepts any second configured endpoint of a distinct provider and rejects same-provider subdomains", () => {
+  // Default RPC_URL (solana.com) + READ_RPC_SECONDARY (publicnode.com) satisfies the watcher rule without ORBITFLARE_RPC_URL.
+  const viaSecondary = config({ TELEGRAM_BOT_TOKEN: "tok", READ_RPC_SECONDARY: "https://solana-rpc.publicnode.com" });
+  assert.deepEqual(viaSecondary.notifications.rpcUrls, ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"]);
+
+  // HELIUS_RPC_URL + READ_RPC_SECONDARY satisfies the watcher rule without ORBITFLARE_RPC_URL.
+  const heliusAndSecondary = config({
+    TELEGRAM_BOT_TOKEN: "tok",
+    HELIUS_RPC_URL: "https://mainnet.helius-rpc.com/?api-key=k1",
+    READ_RPC_SECONDARY: "https://solana-rpc.publicnode.com",
+  });
+  assert.deepEqual(heliusAndSecondary.notifications.rpcUrls, [
+    "https://mainnet.helius-rpc.com/?api-key=k1",
+    "https://solana-rpc.publicnode.com",
+  ]);
+
+  // HELIUS_RPC_URL + explicit RPC_URL from another provider satisfies the watcher rule.
+  const heliusAndExplicitRpc = config({
+    TELEGRAM_BOT_TOKEN: "tok",
+    HELIUS_RPC_URL: "https://mainnet.helius-rpc.com/?api-key=k1",
+    RPC_URL: "https://api.mainnet-beta.solana.com",
+  });
+  assert.deepEqual(heliusAndExplicitRpc.notifications.rpcUrls, [
+    "https://mainnet.helius-rpc.com/?api-key=k1",
+    "https://api.mainnet-beta.solana.com",
+  ]);
+
+  // Two subdomains of the same registrable provider domain are rejected (checkEndpointPair domain comparison).
+  assert.throws(() => config({
+    TELEGRAM_BOT_TOKEN: "tok",
+    HELIUS_RPC_URL: "https://mainnet.helius-rpc.com/?api-key=k1",
+    READ_RPC_SECONDARY: "https://rpc.helius-rpc.com/?api-key=k2",
+  }), /two independent RPC hosts/);
+
+  assert.throws(() => config({
+    TELEGRAM_BOT_TOKEN: "tok",
+    RPC_URL: "https://api.mainnet-beta.solana.com",
+    READ_RPC_SECONDARY: "https://rpc.solana.com",
+  }), /two independent RPC hosts/);
+
+  // Plain HTTP non-loopback endpoints are rejected by the signing-pair rule.
+  assert.throws(() => config({
+    TELEGRAM_BOT_TOKEN: "tok",
+    RPC_URL: "http://a.test",
+    READ_RPC_SECONDARY: "http://b.test",
+  }), /two independent RPC hosts/);
+});
+
+test("FCM_SERVICE_ACCOUNT_FILE loads a service account from disk, rejects conflicts and never leaks file contents", async t => {
+  const dir = await directory(t);
+  const validPath = join(dir, "fcm.json");
+  await writeFile(validPath, JSON.stringify(account), { mode: 0o600 });
+
+  const fromFile = config({
+    READ_RPC_SECONDARY: "https://solana-rpc.publicnode.com",
+    FCM_SERVICE_ACCOUNT_FILE: validPath,
+  });
+  assert.equal(fromFile.notifications.fcmServiceAccount?.project_id, account.project_id);
+  assert.equal(fromFile.notifications.fcmServiceAccount?.client_email, account.client_email);
+
+  // Delivery works identically when configured via FCM_SERVICE_ACCOUNT_FILE.
+  const databasePath = join(dir, "server.sqlite");
+  const fixture = squadron(databasePath, "fcm");
+  const urls: string[] = [];
+  const fakeToken = randomBytes(24).toString("base64url");
+  const server = await startServer(config({
+    DATABASE_PATH: databasePath,
+    READ_RPC_SECONDARY: "https://solana-rpc.publicnode.com",
+    FCM_SERVICE_ACCOUNT_FILE: validPath,
+  }), {
+    socketPath: join(dir, "http.sock"), routesDirectory: join(dir, "routes"), notifications: { rpc: fixture.rpc },
+    fetcher: async (url) => {
+      urls.push(String(url));
+      if (String(url) === "https://oauth2.googleapis.com/token") {
+        return Response.json({ access_token: fakeToken, expires_in: 3600, token_type: "Bearer" });
+      }
+      return Response.json({ name: "projects/treasury-test/messages/offline-file-1" });
+    },
+  });
+  t.after(() => server.close());
+  await server.notifications.runtime!.watcher.drain(); await setImmediate();
+  assert.deepEqual(urls, ["https://oauth2.googleapis.com/token", "https://fcm.googleapis.com/v1/projects/treasury-test/messages:send"]);
+
+  // Specifying both inline JSON and file path fails cleanly.
+  assert.throws(() => config({
+    READ_RPC_SECONDARY: "https://solana-rpc.publicnode.com",
+    FCM_SERVICE_ACCOUNT_JSON: JSON.stringify(account),
+    FCM_SERVICE_ACCOUNT_FILE: validPath,
+  }), /FCM_SERVICE_ACCOUNT_JSON.*FCM_SERVICE_ACCOUNT_FILE/);
+
+  // Missing or invalid file fails naming only FCM_SERVICE_ACCOUNT_FILE without exposing secrets.
+  const badPath = join(dir, "bad-fcm.json");
+  await writeFile(badPath, JSON.stringify({ ...account, private_key: "sensitive-pem" }), { mode: 0o600 });
+  for (const candidate of [join(dir, "missing.json"), badPath, dir]) {
+    assert.throws(() => config({
+      READ_RPC_SECONDARY: "https://solana-rpc.publicnode.com",
+      FCM_SERVICE_ACCOUNT_FILE: candidate,
+    }), (error) => error instanceof Error && error.message.includes("FCM_SERVICE_ACCOUNT_FILE") && !error.message.includes("sensitive-pem"));
+  }
+});
+
+test("loadConfig accepts empty strings for every defaulted or optional setting while still rejecting empty required settings", () => {
+  const loaded = loadConfig({
+    HOST: "",
+    PORT: "27461",
+    DATABASE_PATH: "",
+    SIWS_ORIGIN: "https://app.opensquadron.com",
+    SIWS_CHAIN_ID: "",
+    SESSION_TTL_MS: "",
+    SIWS_MAX_AGE_MS: "",
+    RPC_URL: "",
+    RPC_TIMEOUT_MS: "",
+    RATE_LIMIT_WINDOW_MS: "",
+    RATE_LIMIT_MAX: "",
+    SESSION_RATE_LIMIT_MAX: "",
+    TELEGRAM_BOT_TOKEN: "",
+    FCM_SERVICE_ACCOUNT_JSON: "",
+    FCM_SERVICE_ACCOUNT_FILE: "",
+    HELIUS_RPC_URL: "",
+    ORBITFLARE_RPC_URL: "",
+    READ_RPC_SECONDARY: "",
+    WATCHER_POLL_INTERVAL_MS: "",
+    MCP_ISSUER: "",
+    MCP_COOKIE_KEYS: "",
+    MCP_TRUST_PROXY: "",
+  });
+  assert.equal(loaded.host, "127.0.0.1");
+  assert.equal(loaded.port, 27461);
+  assert.equal(loaded.siwsChainId, "mainnet");
+  assert.equal(loaded.rpcUrl, "https://api.mainnet-beta.solana.com");
+  assert.equal(loaded.sessionTtlMs, 86_400_000);
+  assert.equal(loaded.notifications.intervalMs, 15_000);
+  assert.equal(loaded.mcp.issuer, "https://app.opensquadron.com");
+  assert.equal(loaded.mcp.trustProxy, false);
+
+  assert.throws(() => loadConfig({ PORT: "", SIWS_ORIGIN: "https://app.opensquadron.com" }), /PORT/);
+  assert.throws(() => loadConfig({ PORT: "27461", SIWS_ORIGIN: "" }), /SIWS_ORIGIN/);
 });
 
 test("FCM OAuth provider signs, caches and refreshes a bounded token using the service account", async () => {

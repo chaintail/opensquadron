@@ -113,9 +113,14 @@ test("server.env.example documents every server variable with an empty value and
     "CMC_GATE_FILE",
     "COINGECKO_API_KEY",
     "COINGECKO_PLAN",
+    "COINGECKO_GATE_FILE",
     "TELEGRAM_BOT_TOKEN",
     "FCM_SERVICE_ACCOUNT_JSON",
+    "FCM_SERVICE_ACCOUNT_FILE",
     "WATCHER_POLL_INTERVAL_MS",
+    "MCP_ISSUER",
+    "MCP_COOKIE_KEYS",
+    "MCP_TRUST_PROXY",
     "AGENT_KEYS_DIR",
     "AGENT_KEY_SECRET",
     "OPENSQUADRON_LLM_PROVIDER",
@@ -194,7 +199,7 @@ test("health.sh verifies real server /v1/health locally and over TLS with Cloudf
   const { certPath, keyPath } = generateTlsMaterial(dir, "api.opensquadron.com");
   const expectedId = randomBytes(8).toString("hex");
   const expectedSecret = randomBytes(12).toString("hex");
-  let remoteMode: "require-access" | "redirect" | "html" = "require-access";
+  let remoteMode: "require-access" | "redirect" | "redirect-self" | "redirect-other" | "html" = "require-access";
   let seenId: string | undefined;
   let seenSecret: string | undefined;
 
@@ -205,6 +210,16 @@ test("health.sh verifies real server /v1/health locally and over TLS with Cloudf
       seenSecret = typeof req.headers["cf-access-client-secret"] === "string" ? req.headers["cf-access-client-secret"] : undefined;
       if (remoteMode === "redirect") {
         res.writeHead(302, { Location: "https://opensquadron.cloudflareaccess.com/cdn-cgi/access/login" });
+        res.end();
+        return;
+      }
+      if (remoteMode === "redirect-self") {
+        res.writeHead(302, { Location: "https://api.opensquadron.com/cdn-cgi/access/login?kid=test" });
+        res.end();
+        return;
+      }
+      if (remoteMode === "redirect-other") {
+        res.writeHead(302, { Location: "https://other.example/login" });
         res.end();
         return;
       }
@@ -272,7 +287,7 @@ test("health.sh verifies real server /v1/health locally and over TLS with Cloudf
     assert.equal(halfAuth.status, 1);
     assert.equal(halfAuth.stdout.trim(), "FAIL access_headers=incomplete");
 
-    // 5. Cloudflare Access 302 redirect -> one-line FAIL (redirects not followed).
+    // 5. Cloudflare Access 302 redirect -> one-line FAIL by default (redirects not followed).
     remoteMode = "redirect";
     const redirectFail = await runAsync(
       healthScript,
@@ -281,6 +296,45 @@ test("health.sh verifies real server /v1/health locally and over TLS with Cloudf
     );
     assert.equal(redirectFail.status, 1);
     assert.match(redirectFail.stdout.trim(), /^FAIL local=200 https:\/\/api\.opensquadron\.com\/v1\/health=302_access_or_auth$/);
+
+    // 5b. With --allow-access-redirect and no token, Access login redirects pass as protected_not_checked.
+    const redirectAllowed = await runAsync(
+      healthScript,
+      ["--allow-access-redirect", "--local-socket", localSock, "--remote-socket", remoteSock, "--cacert", certPath, "https://api.opensquadron.com"],
+      { PATH: process.env.PATH ?? "" },
+    );
+    assert.equal(redirectAllowed.status, 0, redirectAllowed.stdout + redirectAllowed.stderr);
+    assert.match(redirectAllowed.stdout.trim(), /^PASS local=200 https:\/\/api\.opensquadron\.com\/v1\/health=protected_not_checked version=0\.1\.0$/);
+
+    // 5c. Host-local Access login path also counts as Access login redirect without a token.
+    remoteMode = "redirect-self";
+    const redirectSelfAllowed = await runAsync(
+      healthScript,
+      ["--allow-access-redirect", "--local-socket", localSock, "--remote-socket", remoteSock, "--cacert", certPath, "https://api.opensquadron.com"],
+      { PATH: process.env.PATH ?? "" },
+    );
+    assert.equal(redirectSelfAllowed.status, 0);
+    assert.match(redirectSelfAllowed.stdout.trim(), /^PASS local=200 https:\/\/api\.opensquadron\.com\/v1\/health=protected_not_checked version=0\.1\.0$/);
+
+    // 5d. With a service token supplied, a 302 redirect to Access login STILL fails (token rejected).
+    remoteMode = "redirect";
+    const redirectWithTokenFail = await runAsync(
+      healthScript,
+      ["--allow-access-redirect", "--local-socket", localSock, "--remote-socket", remoteSock, "--cacert", certPath, "https://api.opensquadron.com"],
+      { PATH: process.env.PATH ?? "", CF_ACCESS_CLIENT_ID: expectedId, CF_ACCESS_CLIENT_SECRET: expectedSecret },
+    );
+    assert.equal(redirectWithTokenFail.status, 1);
+    assert.match(redirectWithTokenFail.stdout.trim(), /^FAIL local=200 https:\/\/api\.opensquadron\.com\/v1\/health=302_access_or_auth$/);
+
+    // 5e. A 302 redirect to a non-Access URL fails even with --allow-access-redirect.
+    remoteMode = "redirect-other";
+    const redirectOtherFail = await runAsync(
+      healthScript,
+      ["--allow-access-redirect", "--local-socket", localSock, "--remote-socket", remoteSock, "--cacert", certPath, "https://api.opensquadron.com"],
+      { PATH: process.env.PATH ?? "" },
+    );
+    assert.equal(redirectOtherFail.status, 1);
+    assert.match(redirectOtherFail.stdout.trim(), /^FAIL local=200 https:\/\/api\.opensquadron\.com\/v1\/health=302_access_or_auth$/);
 
     // 6. HTTP 200 HTML response instead of HealthResponse JSON -> one-line FAIL.
     remoteMode = "html";
@@ -304,31 +358,217 @@ test("health.sh verifies real server /v1/health locally and over TLS with Cloudf
   }
 });
 
-test("deploy.sh --check reports plan read-only without exposing env values", () => {
+test("deploy.sh --check reports fixed project name, old-container removal, --access-env and --doh without exposing values", () => {
   const dir = makeTempDir("osq-deploy-");
   const envFile = join(dir, "server.env");
+  const accessEnvFile = join(dir, "access.env");
   const dummyVal = randomBytes(12).toString("hex");
+  const accessId = randomBytes(8).toString("hex");
+  const accessSecret = randomBytes(12).toString("hex");
   writeFileSync(envFile, `SIWS_ORIGIN=https://app.opensquadron.com\nHELIUS_RPC_URL=https://rpc.example.invalid/${dummyVal}\n`, { mode: 0o600 });
   chmodSync(envFile, 0o600);
+  writeFileSync(accessEnvFile, `CF_ACCESS_CLIENT_ID=${accessId}\nCF_ACCESS_CLIENT_SECRET=${accessSecret}\n`, { mode: 0o600 });
+  chmodSync(accessEnvFile, 0o600);
 
   try {
-    const checkOk = spawnSync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], { encoding: "utf8" });
+    const checkOk = spawnSync(
+      join(OPS_DIR, "deploy.sh"),
+      ["--check", "--env-file", envFile, "--access-env", accessEnvFile, "--doh", "https://1.1.1.1/dns-query"],
+      { encoding: "utf8" },
+    );
     assert.equal(checkOk.status, 0, `deploy.sh --check failed: ${checkOk.stderr}`);
+    assert.match(checkOk.stdout, /project_name:\s+opensquadron-server/);
+    assert.match(checkOk.stdout, /container_name:\s+opensquadron-server/);
+    assert.match(checkOk.stdout, /docker stop opensquadron-server && docker rm opensquadron-server/);
     assert.match(checkOk.stdout, /listen_local:\s+127\.0\.0\.1:27461/);
     assert.match(checkOk.stdout, /env_file:.*status: ok/);
+    assert.match(checkOk.stdout, /access_env:.*status: ok/);
+    assert.match(checkOk.stdout, /doh_url:\s+https:\/\/1\.1\.1\.1\/dns-query/);
+    assert.match(checkOk.stdout, /--doh https:\/\/1\.1\.1\.1\/dns-query/);
     assert.match(checkOk.stdout, /api_host:\s+api\.opensquadron\.com/);
     assert.match(checkOk.stdout, /legacy_host:\s+sq-api\.claude\.do/);
     assert.match(checkOk.stdout, /tunnel_id:\s+00000000-0000-0000-0000-000000000000/);
     assert.ok(!checkOk.stdout.includes(dummyVal), "deploy.sh --check must never print values from server.env");
+    assert.ok(!checkOk.stdout.includes(accessId), "deploy.sh --check must never print CF_ACCESS_CLIENT_ID");
+    assert.ok(!checkOk.stdout.includes(accessSecret), "deploy.sh --check must never print CF_ACCESS_CLIENT_SECRET");
+
+    const checkNoAccess = spawnSync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    assert.equal(checkNoAccess.status, 0);
+    assert.match(checkNoAccess.stdout, /protected, not checked/);
+    assert.match(checkNoAccess.stdout, /--allow-access-redirect/);
 
     chmodSync(envFile, 0o644);
     const checkPerm = spawnSync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], { encoding: "utf8" });
     assert.equal(checkPerm.status, 0);
     assert.match(checkPerm.stdout, /status: mode_644_expected_600/);
 
+    chmodSync(accessEnvFile, 0o644);
+    const checkAccessPerm = spawnSync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile, "--access-env", accessEnvFile], { encoding: "utf8" });
+    assert.equal(checkAccessPerm.status, 0);
+    assert.match(checkAccessPerm.stdout, /access_env:.*status: mode_644_expected_600/);
+
+    const badDoh = spawnSync(join(OPS_DIR, "deploy.sh"), ["--check", "--doh", "http://1.1.1.1/dns-query"], { encoding: "utf8" });
+    assert.equal(badDoh.status, 2);
+
     const noArgs = spawnSync(join(OPS_DIR, "deploy.sh"), [], { encoding: "utf8" });
     assert.equal(noArgs.status, 2);
+
+    const deploySrc = readFileSync(join(OPS_DIR, "deploy.sh"), "utf8");
+    assert.ok(!/\brm\s+[^\n;#]*(?:\$|`)/.test(deploySrc), "deploy.sh must never invoke rm with a shell variable or substitution");
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("deploy.sh --apply removes an old-project container, passes --access-env and --doh, and treats Access redirects without a token as protected", async () => {
+  const dir = makeTempDir("osq-apply-");
+  const envFile = join(dir, "server.env");
+  const accessEnvFile = join(dir, "access.env");
+  const fakeBin = join(dir, "bin");
+  const dockerLog = join(dir, "docker.log");
+  const curlLog = join(dir, "curl.log");
+  const localSock = join(dir, "local.sock");
+  const remoteSock = join(dir, "remote.sock");
+  const expectedId = randomBytes(8).toString("hex");
+  const expectedSecret = randomBytes(12).toString("hex");
+
+  execFileSync("mkdir", ["-p", fakeBin]);
+  writeFileSync(envFile, "SIWS_ORIGIN=https://app.opensquadron.com\n", { mode: 0o600 });
+  chmodSync(envFile, 0o600);
+  writeFileSync(accessEnvFile, `CF_ACCESS_CLIENT_ID=${expectedId}\nCF_ACCESS_CLIENT_SECRET=${expectedSecret}\n`, { mode: 0o600 });
+  chmodSync(accessEnvFile, 0o600);
+
+  // Fake docker CLI records commands and simulates an existing container under FAKE_OLD_PROJECT.
+  const fakeDocker = join(fakeBin, "docker");
+  writeFileSync(
+    fakeDocker,
+    [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      `printf '%s\\n' "$*" >> ${JSON.stringify(dockerLog)}`,
+      'if [ "$1" = "compose" ] && [ "${2:-}" = "version" ]; then echo "Docker Compose version v2.29.0"; exit 0; fi',
+      'if [ "$1" = "container" ] && [ "${2:-}" = "inspect" ]; then',
+      '  if [ -z "${FAKE_EXISTING_PROJECT:-}" ]; then exit 1; fi',
+      '  if [ "${3:-}" = "-f" ]; then printf "%s\\n" "$FAKE_EXISTING_PROJECT"; fi',
+      "  exit 0",
+      "fi",
+      "exit 0",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  chmodSync(fakeDocker, 0o755);
+
+  const config = loadConfig({ PORT: "27461", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://app.opensquadron.com" });
+  const runtime = await startServer(config, { socketPath: localSock });
+  const { certPath, keyPath } = generateTlsMaterial(dir, "api.opensquadron.com");
+
+  let mode: "require-access" | "redirect" = "require-access";
+  let seenId: string | undefined;
+  let seenSecret: string | undefined;
+  const remoteServer = createHttpsServer({ cert: readFileSync(certPath), key: readFileSync(keyPath) }, (req, res) => {
+    seenId = typeof req.headers["cf-access-client-id"] === "string" ? req.headers["cf-access-client-id"] : undefined;
+    seenSecret = typeof req.headers["cf-access-client-secret"] === "string" ? req.headers["cf-access-client-secret"] : undefined;
+    if (mode === "redirect") {
+      res.writeHead(302, { Location: "https://opensquadron.cloudflareaccess.com/cdn-cgi/access/login" });
+      res.end();
+      return;
+    }
+    if (seenId !== expectedId || seenSecret !== expectedSecret) {
+      res.writeHead(403, { "Content-Type": "text/plain" });
+      res.end("Forbidden");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ version: "0.1.0", slot: null, providers: [] }));
+  });
+  await new Promise<void>((resolveListen, rejectListen) => {
+    remoteServer.once("error", rejectListen);
+    remoteServer.listen(remoteSock, () => resolveListen());
+  });
+
+  try {
+    // 1. Old Compose project "ops" is stopped and removed by fixed container name before compose up;
+    // --access-env authenticates the public health check without printing secrets.
+    const applyWithAccess = await runAsync(
+      join(OPS_DIR, "deploy.sh"),
+      ["--apply", "--no-pull", "--env-file", envFile, "--access-env", accessEnvFile, "--host", "api.opensquadron.com"],
+      {
+        PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+        FAKE_EXISTING_PROJECT: "ops",
+        OPENSQUADRON_LOCAL_SOCKET: localSock,
+        OPENSQUADRON_REMOTE_SOCKET: remoteSock,
+        OPENSQUADRON_HEALTH_CACERT: certPath,
+      },
+    );
+    assert.equal(applyWithAccess.status, 0, applyWithAccess.stdout + applyWithAccess.stderr);
+    assert.equal(seenId, expectedId);
+    assert.equal(seenSecret, expectedSecret);
+    assert.match(applyWithAccess.stdout, /PASS local=200 https:\/\/api\.opensquadron\.com\/v1\/health=200/);
+    assert.ok(!applyWithAccess.stdout.includes(expectedId) && !applyWithAccess.stderr.includes(expectedId));
+    assert.ok(!applyWithAccess.stdout.includes(expectedSecret) && !applyWithAccess.stderr.includes(expectedSecret));
+    const ops1 = readFileSync(dockerLog, "utf8").trim().split("\n");
+    const stopIdx = ops1.findIndex((l) => l === "stop opensquadron-server");
+    const rmIdx = ops1.findIndex((l) => l === "rm opensquadron-server");
+    const upIdx = ops1.findIndex((l) => l.includes(" up -d --remove-orphans"));
+    assert.ok(stopIdx >= 0 && rmIdx > stopIdx && upIdx > rmIdx, `unexpected docker order: ${ops1.join(" | ")}`);
+
+    // 2. Existing container already under project "opensquadron-server" is NOT removed;
+    // without --access-env, a Cloudflare Access 302 login redirect passes as "protected, not checked".
+    writeFileSync(dockerLog, "");
+    mode = "redirect";
+    const applyNoAccess = await runAsync(
+      join(OPS_DIR, "deploy.sh"),
+      ["--apply", "--no-pull", "--env-file", envFile, "--host", "api.opensquadron.com"],
+      {
+        PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+        FAKE_EXISTING_PROJECT: "opensquadron-server",
+        OPENSQUADRON_LOCAL_SOCKET: localSock,
+        OPENSQUADRON_REMOTE_SOCKET: remoteSock,
+        OPENSQUADRON_HEALTH_CACERT: certPath,
+      },
+    );
+    assert.equal(applyNoAccess.status, 0, applyNoAccess.stdout + applyNoAccess.stderr);
+    assert.match(applyNoAccess.stdout, /protected_not_checked/);
+    assert.match(applyNoAccess.stdout, /protected, not checked/);
+    const ops2 = readFileSync(dockerLog, "utf8");
+    assert.ok(!ops2.includes("rm opensquadron-server"), "must not remove container already under project opensquadron-server");
+
+    // 3. --doh is passed through from deploy.sh -> health.sh -> curl --doh-url.
+    const realCurl = execFileSync("which", ["curl"], { encoding: "utf8" }).trim();
+    const fakeCurl = join(fakeBin, "curl");
+    writeFileSync(
+      fakeCurl,
+      [
+        "#!/usr/bin/env bash",
+        `printf '%s\\n' "$*" >> ${JSON.stringify(curlLog)}`,
+        'args=()',
+        'while [ "$#" -gt 0 ]; do',
+        '  if [ "$1" = "--doh-url" ]; then shift 2; continue; fi',
+        '  args+=("$1"); shift',
+        "done",
+        `exec ${JSON.stringify(realCurl)} "\${args[@]}"`,
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    chmodSync(fakeCurl, 0o755);
+    const applyDoh = await runAsync(
+      join(OPS_DIR, "deploy.sh"),
+      ["--apply", "--no-pull", "--env-file", envFile, "--doh", "https://1.1.1.1/dns-query", "--host", "api.opensquadron.com"],
+      {
+        PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+        OPENSQUADRON_LOCAL_SOCKET: localSock,
+        OPENSQUADRON_REMOTE_SOCKET: remoteSock,
+        OPENSQUADRON_HEALTH_CACERT: certPath,
+      },
+    );
+    assert.equal(applyDoh.status, 0, applyDoh.stdout + applyDoh.stderr);
+    assert.match(readFileSync(curlLog, "utf8"), /--doh-url https:\/\/1\.1\.1\.1\/dns-query/);
+  } finally {
+    await new Promise<void>((resolveClose) => remoteServer.close(() => resolveClose()));
+    await runtime.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -347,8 +587,10 @@ test("compose, Caddy snippet, tunnel ingress, Dockerfile and deploy workflow mee
 
   // compose.yml
   const compose = parseYaml(join(OPS_DIR, "compose.yml")) as {
+    name?: string;
     services: {
       server: {
+        container_name: string;
         ports: string[];
         env_file: string[];
         read_only: boolean;
@@ -359,7 +601,9 @@ test("compose, Caddy snippet, tunnel ingress, Dockerfile and deploy workflow mee
       };
     };
   };
+  assert.equal(compose.name, "opensquadron-server");
   const svc = compose.services.server;
+  assert.equal(svc.container_name, "opensquadron-server");
   assert.equal(svc.build.context, "../../..");
   assert.equal(svc.build.dockerfile, "apps/server/ops/Dockerfile");
   assert.equal(svc.ports.length, 1);
