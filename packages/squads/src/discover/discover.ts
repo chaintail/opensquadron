@@ -6,7 +6,7 @@ import { discoveryPlan } from './gate.ts';
 import type { DiscoveryLimits, DiscoveryMethod, DiscoveryPlan } from './gate.ts';
 import { LAYOUTS, isMember, memberFilters } from './layout.ts';
 
-/** Signature history of one address, newest first. Implemented by the production client or a fixture. */
+/** Signature history of one address, newest first. Implemented by the production client or a recorded test double. */
 export interface DiscoveryHistory {
   signaturesFor(address: Address, o: { limit: number; before?: string }): Promise<{ signature: string; failed: boolean }[]>;
   /** Every account the transaction names, static keys and loaded table addresses; null when unavailable. */

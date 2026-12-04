@@ -2,7 +2,7 @@
  * Canonical JSON, byte for byte the form `@opensquadron/contracts/agentic` defines in `canonicalJson`.
  *
  * `policy` takes only types from `contracts` (no workspace runtime dependency), so the function is carried
- * here; `test/parity.test.ts` checks it gives the same bytes as the contracts function on every fixture.
+ * here; `test/parity.test.ts` checks it gives the same bytes as the contracts function on every recorded example.
  */
 export function canonicalJson(value: unknown): string {
   if (value === null) return "null";

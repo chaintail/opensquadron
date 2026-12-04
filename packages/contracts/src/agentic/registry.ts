@@ -1,6 +1,6 @@
 /**
- * Every named schema of the agentic contracts. JSON Schema files, the OpenAPI components, the fixture
- * manifest and the tool contract all read this list together with the core list, so a name means the same
+ * Every named schema of the agentic contracts. JSON Schema files, the OpenAPI components, the recorded
+ * example manifest and the tool contract all read this list together with the core list, so a name means the same
  * shape everywhere. No name here repeats a core name.
  */
 import type { z } from "zod";
