@@ -1,0 +1,65 @@
+
+> @opensquadron/solana@0.1.0 test
+> node --test
+
+(node:1766959) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ accounts preserve u64 JSON numbers, nulls, order and contexts (70.192779ms)
+✔ multiple-account limit 100, RPC batching and out-of-order responses (11.192532ms)
+✔ independent concurrent reads are batched in bounded groups (1.654369ms)
+✔ transient HTTP retries then provider failover carries provenance (10.56912ms)
+✔ network errors fail over (1.063748ms)
+✔ transient RPC retries only the failed batch member; HTTP 429 is retryable (10.521257ms)
+✔ deterministic RPC and HTTP errors never fall back (5.631146ms)
+✔ timeout aborts the request and fails over (8.094115ms)
+✔ verified reads compare bytes at differing slots and hash the actual bytes (12.169795ms)
+✔ verified bytes mismatch returns Stop evidence without account payloads (16.163629ms)
+✔ verified owner mismatch returns Stop evidence without account payloads (5.725432ms)
+✔ verified lamports mismatch returns Stop evidence without account payloads (5.44116ms)
+✔ verified executable mismatch returns Stop evidence without account payloads (5.420127ms)
+✔ verified missing account mismatch returns Stop evidence without account payloads (2.634055ms)
+✔ verified absent vs empty account is a mismatch (3.365905ms)
+✔ verification never fails over a failed side into its peer (1.733381ms)
+✔ verification rejects one host even with alternate paths, ports or query keys (0.614307ms)
+✔ verification chunks both pinned reads without crossing providers (13.091782ms)
+✔ verification rejects truncated account list (0.957632ms)
+✔ verification rejects stale context (0.842563ms)
+✔ verification rejects malformed base64 (0.622089ms)
+✔ verification rejects noncanonical u64 (0.541624ms)
+✔ verification rejects u64 overflow (0.472296ms)
+✔ malformed JSON, ids and batch omissions fail closed (1.037046ms)
+✔ program filters translate bytesB58 and preserve query context (0.669664ms)
+✔ blockhash returns safe heights and minContextSlot (0.386363ms)
+✔ legacy and Token-2022 balances include extensions and exact raw amounts (1.136142ms)
+✔ token reads reject a different owner and invalid Token-2022 account type (1.162542ms)
+✔ ATA derivation supports off-curve owners and separates token programs (3.304149ms)
+✔ lookup table read and verified decode validate owner and metadata (12.76946ms)
+✔ simulation flags, logs, units, post-state and compact error obey contracts (6.632265ms)
+✔ SOL and token simulation diffs use exact raw amounts and mint decimals (6.271343ms)
+✔ simulation account creation and closure produce zero-based SOL diffs (4.228901ms)
+✔ failed simulation produces no asserted balance diffs (0.752272ms)
+✔ missing or shortened successful simulation post-state is rejected (0.973937ms)
+✔ send and confirm polls history to desired commitment without rebroadcast (21.819565ms)
+✔ confirmation rejects transaction failure, expiry and timeout (11.821633ms)
+✔ a landed transaction may finalize after blockhash expiry (2.795606ms)
+✔ signature statuses chunk at 256 and preserve null positions (0.788879ms)
+✔ exact nearest-rank priority fee, zero fee, missing data and validation (1.258421ms)
+✔ endpoint and numeric option validation is local (0.213824ms)
+✔ preflight failures never retry or fail over a send (0.338476ms)
+✔ a send transport retry retains identical bytes and options (10.119571ms)
+✔ verification treats presence on only the second endpoint as a Stop (10.447871ms)
+✔ response u64 floats and exponent notation are rejected (1.297843ms)
+✔ unsafe slot numbers are rejected rather than rounded (2.219318ms)
+✔ token identity changes cannot be reported as a transfer diff (5.119799ms)
+✔ invalid confirmation options reject before a send can be submitted (0.379251ms)
+(node:1766966) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ test/support.ts (303.199983ms)
+ℹ tests 49
+ℹ suites 0
+ℹ pass 49
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 878.147213
