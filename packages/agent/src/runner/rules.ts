@@ -2,14 +2,32 @@
  * Pure runner rules: Initiate-only permission checks, breach-key extraction, restart-safe dedupe folding
  * over the append-only audit log, and UTC-day proposal cap accounting. Safe for browser bundles.
  */
-import type { Address, Member, SquadronSnapshot, U64, UnixMs } from "@opensquadron/contracts";
+import type { Address, Member, Sig, SquadronSnapshot, U64, UnixMs } from "@opensquadron/contracts";
 import type { AgentRunOption, AgentRunRecord, PolicyEvaluation } from "@opensquadron/contracts/agentic";
 import { PERMISSION_MASK } from "@opensquadron/contracts/agentic";
 import { permissionMask } from "@opensquadron/policy";
 import type {
-  AgentPermissionCheck, AgentPermissionRefusalCode, AuditEvent, BreachBlock, ObservedProposalState,
-  ProposalAttempt, ProposalChainState,
+  AgentPermissionCheck, AgentPermissionRefusalCode, AttemptResolution, AuditEvent, BlockHeightExpiryResult,
+  BlockHeightReading, BreachBlock, ClosedProposalDecisionInput, ClosedProposalOutcome, ObservedProposalState,
+  ProposalAttempt, ProposalChainState, UnresolvedAttemptEntry,
 } from "./types.ts";
+
+/** Maximum accounts passed in one `rpc.readVerified` snapshot (matches `SolanaRpc`'s 100-account cap, AG-15). */
+export const MAX_VERIFIED_READ_ACCOUNTS = 100;
+/** Solana consensus blockhash lifetime in blocks (`MAX_PROCESSING_AGE`, AG-14). */
+export const SOLANA_BLOCKHASH_VALIDITY_BLOCKS = 150;
+/** Extra blocks required past `lastValidBlockHeight` on both endpoints before releasing an attempt (AG-14). */
+export const EXPIRY_BLOCK_HEIGHT_MARGIN = 5;
+/** Maximum slot or block-height gap accepted between the two endpoints or against the verified slot (AG-14). */
+export const MAX_ENDPOINT_SLOT_GAP = 150;
+/** Minimum slots that must elapse after `attemptSlot` before a blockhash can plausibly expire (AG-14). */
+export const MIN_EXPIRY_SLOT_ADVANCE = 151;
+/** Default bounded age (15 minutes) after which an unknown unresolved attempt is released and flagged (AG-14). */
+export const DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS = 15 * 60 * 1000;
+/** Minimum configurable bounded age for unresolved attempts (1 minute). */
+export const MIN_UNRESOLVED_ATTEMPT_AGE_MS = 60_000;
+/** Maximum configurable bounded age for unresolved attempts (24 hours). */
+export const MAX_UNRESOLVED_ATTEMPT_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Raised when the agent member on chain is absent, lacks Initiate, or holds Vote, Execute or a spending limit. */
 export class AgentPermissionError extends Error {
@@ -119,26 +137,151 @@ export function countProposalsOnUtcDay(events: readonly AuditEvent[], at: UnixMs
   const attempts = new Map<string, ProposalAttempt>();
   const counted = new Set<string>();
   const closed = new Set<string>();
+  const releasedCollisions = new Set<string>();
 
   for (const event of events) {
     if (event.kind === "attempt") {
       attempts.set(event.runId, event);
       continue;
     }
+    if (event.attemptResolutions) {
+      for (const res of event.attemptResolutions) {
+        if (res.outcome === "released-collision") {
+          releasedCollisions.add(res.runId);
+          counted.delete(res.runId);
+        }
+      }
+    }
     closed.add(event.record.runId);
     const attempt = attempts.get(event.record.runId);
     if (event.record.status === "proposed" && utcDayOf(event.record.at) === day) {
       counted.add(event.record.runId);
-    } else if (event.resolution === "send-uncertain" && utcDayOf(attempt?.at ?? event.record.at) === day) {
+    } else if (
+      event.resolution === "send-uncertain"
+      && !releasedCollisions.has(event.record.runId)
+      && utcDayOf(attempt?.at ?? event.record.at) === day
+    ) {
       counted.add(event.record.runId);
     }
   }
   for (const [runId, attempt] of attempts) {
-    if (!closed.has(runId) && utcDayOf(attempt.at) === day) {
+    if (!closed.has(runId) && !releasedCollisions.has(runId) && utcDayOf(attempt.at) === day) {
       counted.add(runId);
     }
   }
   return counted.size;
+}
+
+/**
+ * Decides whether a confirmed-closed proposal account counts as `executed`, dead `stale`, or
+ * `rejected` (including `cancelled` and unproven closures) for breach-episode deduplication
+ * (AG-11, AG-13).
+ *
+ * Server caller contract (AG-11):
+ * - Pass `executeSig` (or wire `AgentRunnerCommonOptions.executeSignature`) ONLY with the signature
+ *   of a transaction confirmed on both RPC endpoints (`err === null`, `confirmed` or `finalized`)
+ *   that the server verified contains Squads v4 `vault_transaction_execute` for `(multisig, index)`
+ *   (matching `multisig`, `proposalPda(multisig, index)`, and `transactionPda(multisig, index)`).
+ * - Never pass a `proposal_cancel`, `proposal_reject`, or `vault_transaction_accounts_close`
+ *   signature as `executeSig`.
+ * - When `executeSig` is omitted or `null`, the rule falls back strictly to `observed`:
+ *   - `observed.status === "rejected"` or `"cancelled"` -> `"rejected"` (Squads v4 terminal;
+ *     never overridden even if a signature is supplied).
+ *   - `observed.status === "executed"` -> `"executed"`.
+ *   - `observed.stale && (observed.status === "draft" || observed.status === "active")` -> `"stale"`.
+ *   - `observed.status === "approved"`, `"active"`, `"draft"`, or `undefined` -> `"rejected"`,
+ *     because Squads v4 permits `Approved -> proposal_cancel -> Cancelled -> vault_transaction_accounts_close`
+ *     without ever executing (AG-13). Absence of the account alone never unblocks as executed.
+ */
+export function classifyClosedProposal(input: ClosedProposalDecisionInput): ClosedProposalOutcome {
+  const { observed, executeSig } = input;
+  if (observed?.status === "rejected" || observed?.status === "cancelled") {
+    return "rejected";
+  }
+  if (typeof executeSig === "string" && executeSig.length > 0) {
+    return "executed";
+  }
+  if (observed?.status === "executed") {
+    return "executed";
+  }
+  if (observed !== undefined && observed.stale && (observed.status === "draft" || observed.status === "active")) {
+    return "stale";
+  }
+  return "rejected";
+}
+
+function isNonNegativeSafeInt(n: number | undefined): n is number {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+}
+
+/**
+ * Checks whether a create transaction's blockhash has expired across two independent endpoints,
+ * enforcing slot plausibility invariants (AG-14):
+ * - On Solana, `blockHeight <= slot` always holds (skipped slots advance slot without advancing block height).
+ * - Both endpoints must agree on slot and block height within `MAX_ENDPOINT_SLOT_GAP` (150), and both
+ *   slots must agree with the two-endpoint verified multisig `verifiedSlot` within `MAX_ENDPOINT_SLOT_GAP`.
+ * - Expiry requires `min(bh1, bh2) > lastValidBlockHeight + EXPIRY_BLOCK_HEIGHT_MARGIN` (5 blocks).
+ * - When `attemptSlot` is recorded, at least `MIN_EXPIRY_SLOT_ADVANCE` (151) slots must have elapsed
+ *   since `attemptSlot` so a spoofed low `lastValidBlockHeight` at draft time cannot trigger early release.
+ */
+export function checkBlockHeightExpiry(args: {
+  primary: BlockHeightReading;
+  secondary: BlockHeightReading;
+  verifiedSlot: number;
+  lastValidBlockHeight: number;
+  attemptSlot?: number;
+}): BlockHeightExpiryResult {
+  const { primary, secondary, verifiedSlot, lastValidBlockHeight, attemptSlot } = args;
+  if (
+    !isNonNegativeSafeInt(primary.blockHeight)
+    || !isNonNegativeSafeInt(primary.slot)
+    || !isNonNegativeSafeInt(secondary.blockHeight)
+    || !isNonNegativeSafeInt(secondary.slot)
+    || !isNonNegativeSafeInt(verifiedSlot)
+    || !isNonNegativeSafeInt(lastValidBlockHeight)
+    || (attemptSlot !== undefined && !isNonNegativeSafeInt(attemptSlot))
+  ) {
+    return { state: "implausible", reason: "non-integer or negative block height or slot reading" };
+  }
+  if (primary.blockHeight > primary.slot || secondary.blockHeight > secondary.slot) {
+    return { state: "implausible", reason: "reported block height exceeds reported slot" };
+  }
+  if (
+    Math.abs(primary.slot - secondary.slot) > MAX_ENDPOINT_SLOT_GAP
+    || Math.abs(primary.blockHeight - secondary.blockHeight) > MAX_ENDPOINT_SLOT_GAP
+  ) {
+    return {
+      state: "implausible",
+      reason: `the two RPC endpoints disagree on slot or block height by more than ${MAX_ENDPOINT_SLOT_GAP}`,
+    };
+  }
+  if (
+    Math.abs(primary.slot - verifiedSlot) > MAX_ENDPOINT_SLOT_GAP
+    || Math.abs(secondary.slot - verifiedSlot) > MAX_ENDPOINT_SLOT_GAP
+  ) {
+    return {
+      state: "implausible",
+      reason: "RPC block-height slot disagrees with the two-endpoint verified multisig slot",
+    };
+  }
+  const minBlockHeight = Math.min(primary.blockHeight, secondary.blockHeight);
+  const minSlot = Math.min(primary.slot, secondary.slot);
+  const pastHeight = minBlockHeight > lastValidBlockHeight + EXPIRY_BLOCK_HEIGHT_MARGIN;
+  if (attemptSlot !== undefined) {
+    if (minSlot < attemptSlot) {
+      return { state: "implausible", reason: "observed slot regressed behind the attempt slot" };
+    }
+    if (pastHeight && minSlot < attemptSlot + MIN_EXPIRY_SLOT_ADVANCE) {
+      return {
+        state: "implausible",
+        reason: `block height claims expiry before ${MIN_EXPIRY_SLOT_ADVANCE} slots elapsed since the attempt slot`,
+      };
+    }
+  }
+  if (pastHeight) {
+    return { state: "expired", minBlockHeight, minSlot };
+  }
+  return { state: "not-expired", minBlockHeight, minSlot };
 }
 
 interface FoldedBreach {
@@ -146,22 +289,54 @@ interface FoldedBreach {
   runId: string;
   index: U64;
   policyHash: string;
+  at: UnixMs;
+  createSig?: Sig;
+  lastValidBlockHeight?: number;
+  attemptSlot?: number;
   passedAfter: boolean;
 }
 
-function isTerminalUnblockingObserved(observed: ObservedProposalState | undefined): boolean {
+function isTerminalObserved(observed: ObservedProposalState | undefined): boolean {
   if (!observed) return false;
-  if (observed.status === "executed") return true;
+  if (
+    observed.status === "executed"
+    || observed.status === "rejected"
+    || observed.status === "cancelled"
+  ) {
+    return true;
+  }
   return observed.stale && (observed.status === "draft" || observed.status === "active");
 }
 
-function foldEvents(events: readonly AuditEvent[]): {
+function recordObserved(map: Map<U64, ObservedProposalState>, next: ObservedProposalState): void {
+  const prev = map.get(next.index);
+  if (prev) {
+    // Never downgrade a Squads v4 terminal state (Executed, Rejected, Cancelled).
+    if (prev.status === "executed") {
+      if (!prev.executeSig && next.status === "executed" && next.executeSig) {
+        map.set(next.index, next);
+      }
+      return;
+    }
+    if (prev.status === "rejected" || prev.status === "cancelled") {
+      return;
+    }
+  }
+  map.set(next.index, next);
+}
+
+function foldEvents(
+  events: readonly AuditEvent[],
+  extraResolutions?: readonly AttemptResolution[],
+): {
   entriesByBreach: Map<string, FoldedBreach[]>;
   observedByIndex: Map<U64, ObservedProposalState>;
+  closedByStore: Set<U64>;
 } {
   const attempts = new Map<string, ProposalAttempt>();
   const entriesByBreach = new Map<string, FoldedBreach[]>();
   const observedByIndex = new Map<U64, ObservedProposalState>();
+  const closedByStore = new Set<U64>();
 
   const pushEntry = (breachKey: string, entry: FoldedBreach): void => {
     const list = entriesByBreach.get(breachKey);
@@ -177,6 +352,25 @@ function foldEvents(events: readonly AuditEvent[]): {
     if (list.length === 0) entriesByBreach.delete(breachKey);
   };
 
+  const applyResolution = (res: AttemptResolution): void => {
+    attempts.delete(res.runId);
+    for (const [breachKey, list] of entriesByBreach) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const entry = list[i]!;
+        if (entry.runId !== res.runId) continue;
+        if (entry.kind !== "attempt" && entry.kind !== "uncertain") continue;
+        if (res.outcome === "adopted") {
+          entry.kind = "proposed";
+          if (res.index !== "0") entry.index = res.index;
+          if (res.createSig) entry.createSig = res.createSig;
+        } else {
+          list.splice(i, 1);
+        }
+      }
+      if (list.length === 0) entriesByBreach.delete(breachKey);
+    }
+  };
+
   for (const event of events) {
     if (event.kind === "attempt") {
       attempts.set(event.runId, event);
@@ -185,6 +379,10 @@ function foldEvents(events: readonly AuditEvent[]): {
         runId: event.runId,
         index: event.transactionIndex,
         policyHash: event.policyHash,
+        at: event.at,
+        ...(event.createSig !== undefined ? { createSig: event.createSig } : {}),
+        ...(event.lastValidBlockHeight !== undefined ? { lastValidBlockHeight: event.lastValidBlockHeight } : {}),
+        ...(event.attemptSlot !== undefined ? { attemptSlot: event.attemptSlot } : {}),
         passedAfter: false,
       });
       continue;
@@ -192,7 +390,17 @@ function foldEvents(events: readonly AuditEvent[]): {
 
     if (event.observedProposals) {
       for (const obs of event.observedProposals) {
-        observedByIndex.set(obs.index, obs);
+        recordObserved(observedByIndex, obs);
+      }
+    }
+    if (event.closedProposals) {
+      for (const closedIdx of event.closedProposals) {
+        closedByStore.add(closedIdx);
+      }
+    }
+    if (event.attemptResolutions) {
+      for (const res of event.attemptResolutions) {
+        applyResolution(res);
       }
     }
 
@@ -208,9 +416,8 @@ function foldEvents(events: readonly AuditEvent[]): {
         const list = entriesByBreach.get(evaluation.rule);
         if (list) {
           for (const existing of list) {
-            if (existing.kind === "proposed") {
-              existing.passedAfter = true;
-            }
+            // Update passedAfter for proposed, attempt, and uncertain entries (AG-14).
+            existing.passedAfter = true;
           }
         }
       }
@@ -224,17 +431,26 @@ function foldEvents(events: readonly AuditEvent[]): {
           runId,
           index: event.record.proposal.index,
           policyHash: event.record.policyHash,
+          at: event.record.at,
+          createSig: event.record.proposal.sig,
           passedAfter: false,
         });
       }
     } else if (event.resolution === "send-uncertain") {
       const breachKey = event.breachKey ?? attempt?.breachKey ?? inferBreachKeyFromRecord(event.record);
       if (breachKey) {
+        const createSig = event.createSig ?? event.record.proposal?.sig ?? attempt?.createSig;
+        const lastValidBlockHeight = event.lastValidBlockHeight ?? attempt?.lastValidBlockHeight;
+        const attemptSlot = event.attemptSlot ?? attempt?.attemptSlot;
         pushEntry(breachKey, {
           kind: "uncertain",
           runId,
           index: event.record.proposal?.index ?? attempt?.transactionIndex ?? "0",
           policyHash: event.record.policyHash,
+          at: attempt?.at ?? event.record.at,
+          ...(createSig !== undefined ? { createSig } : {}),
+          ...(lastValidBlockHeight !== undefined ? { lastValidBlockHeight } : {}),
+          ...(attemptSlot !== undefined ? { attemptSlot } : {}),
           passedAfter: false,
         });
       }
@@ -243,21 +459,82 @@ function foldEvents(events: readonly AuditEvent[]): {
     // rpc.send: removing the pending `attempt` entry above restores all prior entries for the breach.
   }
 
-  return { entriesByBreach, observedByIndex };
+  if (extraResolutions) {
+    for (const res of extraResolutions) {
+      applyResolution(res);
+    }
+  }
+
+  return { entriesByBreach, observedByIndex, closedByStore };
 }
 
-/** Distinct non-zero proposal indexes still tracked across folded breach entries. */
+/**
+ * Distinct non-zero proposal indexes still requiring on-chain PDA verification across folded breach
+ * entries. Retires proposals proven terminal (`executed`, `rejected`, `cancelled`, dead-stale
+ * `draft`/`active`), proposals confirmed closed in the append-only store (`closedProposals`), and
+ * attempts already settled as released (AG-14, AG-15).
+ */
 export function trackedProposalIndexes(events: readonly AuditEvent[]): U64[] {
-  const { entriesByBreach, observedByIndex } = foldEvents(events);
+  const { entriesByBreach, observedByIndex, closedByStore } = foldEvents(events);
   const indexes = new Set<U64>();
   for (const entries of entriesByBreach.values()) {
     for (const entry of entries) {
       if (entry.index === "0") continue;
-      if (isTerminalUnblockingObserved(observedByIndex.get(entry.index))) continue;
+      if (isTerminalObserved(observedByIndex.get(entry.index))) continue;
+      if (closedByStore.has(entry.index)) continue;
       indexes.add(entry.index);
     }
   }
   return [...indexes];
+}
+
+/** Lists all currently unresolved `attempt` and `send-uncertain` entries from the append-only log (AG-14). */
+export function listUnresolvedAttempts(events: readonly AuditEvent[]): UnresolvedAttemptEntry[] {
+  const { entriesByBreach } = foldEvents(events);
+  const out: UnresolvedAttemptEntry[] = [];
+  for (const [breachKey, entries] of entriesByBreach) {
+    for (const entry of entries) {
+      if (entry.kind !== "attempt" && entry.kind !== "uncertain") continue;
+      out.push({
+        kind: entry.kind,
+        runId: entry.runId,
+        breachKey,
+        index: entry.index,
+        policyHash: entry.policyHash,
+        at: entry.at,
+        ...(entry.createSig !== undefined ? { createSig: entry.createSig } : {}),
+        ...(entry.lastValidBlockHeight !== undefined ? { lastValidBlockHeight: entry.lastValidBlockHeight } : {}),
+        ...(entry.attemptSlot !== undefined ? { attemptSlot: entry.attemptSlot } : {}),
+        passedAfter: entry.passedAfter,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns distinct non-zero indexes already confirmed closed in the store that still block an active
+ * breach episode under `policyHash` and could be unblocked by a caller-verified `executeSignature` (AG-11, AG-15).
+ */
+export function closedAwaitingExecuteSignature(events: readonly AuditEvent[], policyHash: string): U64[] {
+  const { entriesByBreach, observedByIndex, closedByStore } = foldEvents(events);
+  const indexes = new Set<U64>();
+  for (const entries of entriesByBreach.values()) {
+    for (const entry of entries) {
+      if (entry.index === "0") continue;
+      if (!closedByStore.has(entry.index)) continue;
+      if (isTerminalObserved(observedByIndex.get(entry.index))) continue;
+      if (entry.policyHash === policyHash && !entry.passedAfter) {
+        indexes.add(entry.index);
+      }
+    }
+  }
+  return [...indexes];
+}
+
+/** Map of the strongest observed on-chain state per proposal index in the append-only audit store. */
+export function observedProposalMap(events: readonly AuditEvent[]): Map<U64, ObservedProposalState> {
+  return foldEvents(events).observedByIndex;
 }
 
 function blockPriority(reason: BreachBlock["reason"]): number {
@@ -277,10 +554,16 @@ function blockPriority(reason: BreachBlock["reason"]): number {
  * - `stale` is terminal only for `draft` and `active` proposals (never for `approved`, `rejected`, or
  *   `cancelled`).
  * - A `rejected` or `cancelled` proposal (whether on chain, stale, or closed) suppresses repeat
- *   proposals for the same `(breachKey, policyHash)` episode until the rule passes or the policy changes.
- * - A closed proposal counts as executed only when the append-only audit store observed it reach
- *   `executed` or `approved` prior to closure, or when the execute transaction's signature status was
- *   confirmed on chain (`executedIndexes`) — never from the absence of the account alone.
+ *   proposals for the same `(breachKey, policyHash)` episode until the rule passes or the policy changes
+ *   (AG-3, AG-9, AG-13).
+ * - Closed proposals are classified via `classifyClosedProposal`: a caller-provided verified execute
+ *   signature (`executeSignatures` / `executedIndexes`) proves execution unless the store already
+ *   observed terminal `rejected` or `cancelled`; otherwise the decision falls back strictly to the
+ *   stored last observed state (`executed` or dead-stale `draft`/`active`). Absence alone or
+ *   last-observed `approved` NEVER unblocks as executed (AG-11, AG-13).
+ * - Unresolved `attempt`/`send-uncertain` entries respect `attemptResolutions`, lost collisions
+ *   (`chain.creator !== agentKey`), and rejected/cancelled/closed episode rules so they never
+ *   permanently brick a breach key (AG-14).
  */
 export function computeBlockedBreaches(
   events: readonly AuditEvent[],
@@ -291,8 +574,17 @@ export function computeBlockedBreaches(
     staleTransactionIndex?: U64;
     /** Indexes confirmed absent (closed) on chain via a two-endpoint PDA read. */
     closedIndexes?: ReadonlySet<U64> | readonly U64[];
-    /** Indexes whose execute transaction signature was confirmed on chain. */
+    /** Indexes whose execute transaction signature was confirmed on chain (AG-11). */
     executedIndexes?: ReadonlySet<U64> | readonly U64[];
+    /**
+     * Confirmed execute transaction signatures keyed by proposal index (AG-11).
+     * See `classifyClosedProposal` for the server verification contract.
+     */
+    executeSignatures?: ReadonlyMap<U64, Sig> | Readonly<Record<U64, Sig>>;
+    /** Agent public key; when set, an on-chain proposal at an attempt index by another creator is a lost collision. */
+    agentKey?: Address;
+    /** In-memory attempt resolutions computed during the current run before persistence (AG-14). */
+    attemptResolutions?: readonly AttemptResolution[];
   },
 ): Map<string, BreachBlock> {
   const chainMap = options.onChainProposals === undefined
@@ -300,18 +592,36 @@ export function computeBlockedBreaches(
     : options.onChainProposals instanceof Map
       ? options.onChainProposals
       : new Map((options.onChainProposals as readonly ProposalChainState[]).map((p) => [p.index, p]));
-  const closedSet: ReadonlySet<U64> = options.closedIndexes === undefined
-    ? new Set<U64>()
-    : options.closedIndexes instanceof Set
-      ? options.closedIndexes
-      : new Set(options.closedIndexes);
   const executedSet: ReadonlySet<U64> = options.executedIndexes === undefined
     ? new Set<U64>()
     : options.executedIndexes instanceof Set
       ? options.executedIndexes
       : new Set(options.executedIndexes);
+  const executeSigMap = new Map<U64, Sig>();
+  if (options.executeSignatures !== undefined) {
+    if (options.executeSignatures instanceof Map) {
+      for (const [k, v] of options.executeSignatures) {
+        if (v) executeSigMap.set(k, v);
+      }
+    } else {
+      for (const [k, v] of Object.entries(options.executeSignatures)) {
+        if (v) executeSigMap.set(k, v);
+      }
+    }
+  }
 
-  const { entriesByBreach, observedByIndex } = foldEvents(events);
+  const { entriesByBreach, observedByIndex, closedByStore } = foldEvents(events, options.attemptResolutions);
+  const closedSet = new Set<U64>(closedByStore);
+  if (options.closedIndexes !== undefined) {
+    for (const idx of options.closedIndexes) closedSet.add(idx);
+  }
+
+  const executeSigFor = (index: U64): Sig | undefined => {
+    const explicit = executeSigMap.get(index);
+    if (explicit) return explicit;
+    return executedSet.has(index) ? "confirmed" : undefined;
+  };
+
   const indexIsStale = (index: U64): boolean =>
     index !== "0"
     && options.staleTransactionIndex !== undefined
@@ -323,24 +633,34 @@ export function computeBlockedBreaches(
     const chainIsStale = chain !== undefined && (chain.stale || indexIsStale(entry.index));
     const chainIsDeadStale = chain !== undefined && chainIsStale && (chain.status === "draft" || chain.status === "active");
     const observedIsDeadStale = observed !== undefined && observed.stale && (observed.status === "draft" || observed.status === "active");
+    const episodeBlocked = entry.policyHash === options.policyHash && !entry.passedAfter;
 
     if (entry.kind === "attempt" || entry.kind === "uncertain") {
-      if (chain) {
+      if (chain !== undefined) {
+        if (options.agentKey !== undefined && chain.creator !== options.agentKey) {
+          return null;
+        }
         if (chain.status === "executed" || chainIsDeadStale) return null;
+        if (chain.status === "rejected" || chain.status === "cancelled") {
+          return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
+        }
         return { breachKey, reason: "interrupted-attempt", runId: entry.runId, index: entry.index };
       }
-      if (
-        executedSet.has(entry.index)
-        || observed?.status === "executed"
-        || observedIsDeadStale
-        || (closedSet.has(entry.index) && observed?.status === "approved")
-      ) {
+      if (observed?.status === "rejected" || observed?.status === "cancelled") {
+        return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
+      }
+      if (observed?.status === "executed" || observedIsDeadStale) {
         return null;
+      }
+      if (closedSet.has(entry.index)) {
+        const outcome = classifyClosedProposal({ observed, executeSig: executeSigFor(entry.index) });
+        if (outcome === "executed" || outcome === "stale") return null;
+        return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
       }
       return { breachKey, reason: "interrupted-attempt", runId: entry.runId, index: entry.index };
     }
 
-    // Completed `proposed` run:
+    // Completed `proposed` (or adopted) run:
     if (chainMap === undefined) {
       // No chain proposal lookup supplied: fail closed.
       return { breachKey, reason: "open-proposal", runId: entry.runId, index: entry.index };
@@ -349,21 +669,18 @@ export function computeBlockedBreaches(
       if (entry.index === "0") {
         return { breachKey, reason: "open-proposal", runId: entry.runId, index: entry.index };
       }
-      if (
-        executedSet.has(entry.index)
-        || observed?.status === "executed"
-        || observedIsDeadStale
-        || (closedSet.has(entry.index) && observed?.status === "approved")
-      ) {
+      if (observed?.status === "rejected" || observed?.status === "cancelled") {
+        return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
+      }
+      if (observed?.status === "executed" || observedIsDeadStale) {
         return null;
       }
-      if ((observed && (observed.status === "rejected" || observed.status === "cancelled")) || closedSet.has(entry.index)) {
-        if (entry.policyHash === options.policyHash && !entry.passedAfter) {
-          return { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index };
-        }
-        return null;
+      if (closedSet.has(entry.index)) {
+        const outcome = classifyClosedProposal({ observed, executeSig: executeSigFor(entry.index) });
+        if (outcome === "executed" || outcome === "stale") return null;
+        return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
       }
-      // Missing from the on-chain list with no proof it reached executed or dead-stale: fail closed.
+      // Missing from the on-chain list with no proof it closed or reached a terminal state: fail closed.
       return { breachKey, reason: "open-proposal", runId: entry.runId, index: entry.index };
     }
     if (chain.status === "executed" || chainIsDeadStale) return null;
@@ -372,10 +689,7 @@ export function computeBlockedBreaches(
       return { breachKey, reason: "open-proposal", runId: entry.runId, index: entry.index };
     }
     // Rejected or cancelled (regardless of stale): suppress repeat proposals for the same breach episode.
-    if (entry.policyHash === options.policyHash && !entry.passedAfter) {
-      return { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index };
-    }
-    return null;
+    return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
   };
 
   const blocked = new Map<string, BreachBlock>();

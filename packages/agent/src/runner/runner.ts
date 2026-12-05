@@ -4,8 +4,11 @@
  * journaling, proposal-only guard signing, index-collision retry and append-only `AgentRunRecord` logging.
  */
 import { createHash, randomBytes } from "node:crypto";
+import {
+  SigSchema,
+} from "@opensquadron/contracts";
 import type {
-  AccountInfo, Address, Rpc, Sig, SignatureStatus, SpendingLimitView, SquadronSnapshot, U64, UnixMs, VerifiedRead,
+  AccountInfo, Address, ReadOptions, Rpc, Sig, SignatureStatus, SpendingLimitView, SquadronSnapshot, U64, UnixMs, VerifiedRead,
 } from "@opensquadron/contracts";
 import {
   AgentRunRecordSchema, agentMemo, canonicalJson,
@@ -16,7 +19,7 @@ import type {
 import { breaches, checkPolicyThreshold } from "@opensquadron/policy";
 import { compare } from "@opensquadron/risk";
 import {
-  SQUADS_PROGRAM_ID, accountFilters, decodeSquadsAccount, loadProposals, proposalPda, proposalStatus,
+  SQUADS_PROGRAM_ID, accountFilters, decodeMultisig, decodeSquadsAccount, loadProposals, proposalPda, proposalStatus,
   spendingLimitView, squadronSnapshot,
 } from "@opensquadron/squads";
 import { isTxRefusedError, transactionPda } from "@opensquadron/txcheck";
@@ -30,12 +33,27 @@ import {
 import { draftProposal, readTransactionBuffer, signDraftStep } from "../tools/server.ts";
 import type { DraftStep } from "../tools/server.ts";
 import {
-  AgentPermissionError, assertInitiateOnlyMember, breachKeyForOption, computeBlockedBreaches,
-  countProposalsOnUtcDay, trackedProposalIndexes, withAgentMemberKind,
+  AgentPermissionError,
+  DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS,
+  MAX_UNRESOLVED_ATTEMPT_AGE_MS,
+  MAX_VERIFIED_READ_ACCOUNTS,
+  MIN_UNRESOLVED_ATTEMPT_AGE_MS,
+  SOLANA_BLOCKHASH_VALIDITY_BLOCKS,
+  assertInitiateOnlyMember,
+  breachKeyForOption,
+  checkBlockHeightExpiry,
+  closedAwaitingExecuteSignature,
+  computeBlockedBreaches,
+  countProposalsOnUtcDay,
+  listUnresolvedAttempts,
+  observedProposalMap,
+  trackedProposalIndexes,
+  withAgentMemberKind,
 } from "./rules.ts";
 import type {
-  AgentRunnerCommonOptions, AgentTrigger, ObservedProposalState, ProposalAttempt, ProposalChainState,
-  RefusedOptionSummary, RunnerScheduleHandle, RunnerStartOptions, RunResolution, WatcherTriggerEvent,
+  AgentRunnerCommonOptions, AgentTrigger, AttemptResolution, BlockHeightReading, ObservedProposalState,
+  ProposalAttempt, ProposalChainState, RefusedOptionSummary, RunnerScheduleHandle, RunnerStartOptions,
+  RunResolution, UnresolvedAttemptEntry, WatcherTriggerEvent,
 } from "./types.ts";
 
 /** Signs one drafted transaction step through the proposal-only guard. */
@@ -73,6 +91,19 @@ function errorMessage(error: unknown): string {
   return "Run step failed.";
 }
 
+function normalizeEndpoint(endpoint: string): string {
+  return endpoint.trim().replace(/\/+$/, "").toLowerCase();
+}
+
+function hasDistinctSecondaryRpc(rpc: Rpc, secondaryRpc?: Rpc): secondaryRpc is Rpc {
+  return Boolean(
+    secondaryRpc
+    && rpc.endpoint
+    && secondaryRpc.endpoint
+    && normalizeEndpoint(rpc.endpoint) !== normalizeEndpoint(secondaryRpc.endpoint),
+  );
+}
+
 function assertTwoEndpointRead(
   addresses: readonly Address[],
   result: { accounts: (AccountInfo | null)[]; read: VerifiedRead },
@@ -85,7 +116,7 @@ function assertTwoEndpointRead(
     || read.endpoints.length !== 2
     || !first
     || !second
-    || first.replace(/\/$/, "") === second.replace(/\/$/, "")
+    || normalizeEndpoint(first) === normalizeEndpoint(second)
   ) {
     throw new Error(`Refusing to start: the two RPC endpoints disagree on the ${subject}.`);
   }
@@ -106,6 +137,28 @@ function assertTwoEndpointRead(
       throw new Error(`Refusing to start: missing verified receipt for ${info.address}.`);
     }
   }
+}
+
+/**
+ * Reads `addresses` via two-endpoint `rpc.readVerified` in chunks of at most
+ * `MAX_VERIFIED_READ_ACCOUNTS` (100) accounts per request so `SolanaRpc`'s per-snapshot limit is
+ * never exceeded (AG-15). Verifies receipts and endpoint agreement on every chunk.
+ */
+export async function readVerifiedChunked(
+  rpc: Rpc,
+  addresses: readonly Address[],
+  options: ReadOptions = {},
+  subject = "accounts",
+): Promise<(AccountInfo | null)[]> {
+  if (addresses.length === 0) return [];
+  const out: (AccountInfo | null)[] = [];
+  for (let offset = 0; offset < addresses.length; offset += MAX_VERIFIED_READ_ACCOUNTS) {
+    const chunk = addresses.slice(offset, offset + MAX_VERIFIED_READ_ACCOUNTS);
+    const verified = await rpc.readVerified(chunk, options);
+    assertTwoEndpointRead(chunk, verified, subject);
+    out.push(...verified.accounts);
+  }
+  return out;
 }
 
 function mergeRefusedEvaluations(
@@ -155,18 +208,22 @@ export async function verifyOnChainAgentPermissions(
   let verifiedMultisig = info;
   const verifiedLimits: SpendingLimitView[] = [];
   if (limitAddresses.length > 0) {
-    const batch = [multisig, ...limitAddresses];
-    const verified = await rpc.readVerified(batch, readOpts);
-    assertTwoEndpointRead(batch, verified, "multisig and spending limit accounts");
-    const refreshedMultisig = verified.accounts[0];
-    if (!refreshedMultisig || refreshedMultisig.address !== multisig) {
-      throw new AgentPermissionError("AGENT_NOT_MEMBER", `Multisig account ${multisig} was not found on chain.`);
-    }
-    verifiedMultisig = refreshedMultisig;
-    for (let i = 0; i < limitAddresses.length; i++) {
-      const limitInfo = verified.accounts[i + 1];
-      if (!limitInfo) continue; // Both endpoints agreed this limit closed between discovery and verification.
-      verifiedLimits.push(spendingLimitView(limitInfo, multisig));
+    const perChunk = MAX_VERIFIED_READ_ACCOUNTS - 1;
+    for (let offset = 0; offset < limitAddresses.length; offset += perChunk) {
+      const limitChunk = limitAddresses.slice(offset, offset + perChunk);
+      const batch = [multisig, ...limitChunk];
+      const verified = await rpc.readVerified(batch, readOpts);
+      assertTwoEndpointRead(batch, verified, "multisig and spending limit accounts");
+      const refreshedMultisig = verified.accounts[0];
+      if (!refreshedMultisig || refreshedMultisig.address !== multisig) {
+        throw new AgentPermissionError("AGENT_NOT_MEMBER", `Multisig account ${multisig} was not found on chain.`);
+      }
+      verifiedMultisig = refreshedMultisig;
+      for (let i = 0; i < limitChunk.length; i++) {
+        const limitInfo = verified.accounts[i + 1];
+        if (!limitInfo) continue; // Both endpoints agreed this limit closed between discovery and verification.
+        verifiedLimits.push(spendingLimitView(limitInfo, multisig));
+      }
     }
   }
 
@@ -213,18 +270,318 @@ function isConfirmedSuccess(status: SignatureStatus | null | undefined): boolean
   );
 }
 
+function isConfirmedFailure(status: SignatureStatus | null | undefined): boolean {
+  return Boolean(
+    status
+    && status.err !== null
+    && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized"),
+  );
+}
+
 async function isExecuteSignatureConfirmed(rpc: Rpc, sig: Sig, secondaryRpc?: Rpc): Promise<boolean> {
+  if (!SigSchema.safeParse(sig).success) return false;
   try {
     const [primary] = await rpc.getSignatureStatuses([sig]);
     if (!isConfirmedSuccess(primary)) return false;
     if (secondaryRpc) {
+      if (!hasDistinctSecondaryRpc(rpc, secondaryRpc)) return false;
       const [secondary] = await secondaryRpc.getSignatureStatuses([sig]);
-      if (!isConfirmedSuccess(secondary)) return false;
+      if (!isConfirmedSuccess(secondary) || primary!.slot !== secondary!.slot) return false;
     }
     return true;
   } catch {
     return false;
   }
+}
+
+async function readBlockHeightFromEndpoint(
+  endpointRpc: Rpc,
+  getBlockHeight?: (rpc: Rpc) => Promise<BlockHeightReading>,
+): Promise<BlockHeightReading> {
+  if (getBlockHeight) return getBlockHeight(endpointRpc);
+  const latest = await endpointRpc.getLatestBlockhash({ commitment: "confirmed" });
+  if (
+    !Number.isSafeInteger(latest.lastValidBlockHeight)
+    || !Number.isSafeInteger(latest.slot)
+    || latest.lastValidBlockHeight < SOLANA_BLOCKHASH_VALIDITY_BLOCKS
+  ) {
+    return { blockHeight: -1, slot: latest.slot };
+  }
+  return {
+    blockHeight: latest.lastValidBlockHeight - SOLANA_BLOCKHASH_VALIDITY_BLOCKS,
+    slot: latest.slot,
+  };
+}
+
+async function resolveUnresolvedAttempt(args: {
+  entry: UnresolvedAttemptEntry;
+  rpc: Rpc;
+  secondaryRpc?: Rpc;
+  multisig: Address;
+  agentKey: Address;
+  effectiveSnapshot: SquadronSnapshot;
+  onChainProposals: readonly ProposalChainState[] | undefined;
+  observedByIndex: ReadonlyMap<U64, ObservedProposalState>;
+  at: UnixMs;
+  maxUnresolvedAttemptAgeMs: number;
+  getBlockHeight?: (rpc: Rpc) => Promise<BlockHeightReading>;
+}): Promise<{ resolution?: AttemptResolution; note?: string; flagged?: boolean }> {
+  const {
+    entry, rpc, secondaryRpc, multisig, agentKey, effectiveSnapshot, onChainProposals,
+    observedByIndex, at, maxUnresolvedAttemptAgeMs, getBlockHeight,
+  } = args;
+
+  // 1. If the proposal is already visible on chain, adopt it (if ours) or release it (if lost collision).
+  if (onChainProposals !== undefined && entry.index !== "0") {
+    const chain = onChainProposals.find((p) => p.index === entry.index);
+    if (chain !== undefined) {
+      if (chain.creator !== agentKey) {
+        return {
+          resolution: {
+            runId: entry.runId,
+            index: entry.index,
+            breachKey: entry.breachKey,
+            outcome: "released-collision",
+            reason: "Another member created the proposal at this transaction index.",
+            at,
+          },
+        };
+      }
+      return {
+        resolution: {
+          runId: entry.runId,
+          index: entry.index,
+          breachKey: entry.breachKey,
+          outcome: "adopted",
+          ...(entry.createSig !== undefined ? { createSig: entry.createSig } : {}),
+          reason: "Proposal found on chain created by the agent key.",
+          at,
+        },
+      };
+    }
+  }
+
+  let unknownReason: string | undefined;
+
+  // 2. When a create transaction signature is recorded, resolve from signature statuses on both endpoints.
+  if (entry.createSig !== undefined) {
+    if (!hasDistinctSecondaryRpc(rpc, secondaryRpc)) {
+      unknownReason = "cannot verify create transaction status across two independent RPC endpoints";
+    } else {
+      try {
+        const [primary] = await rpc.getSignatureStatuses([entry.createSig]);
+        const [secondary] = await secondaryRpc.getSignatureStatuses([entry.createSig]);
+        if (isConfirmedSuccess(primary) && isConfirmedSuccess(secondary) && primary!.slot === secondary!.slot) {
+          return {
+            resolution: {
+              runId: entry.runId,
+              index: entry.index,
+              breachKey: entry.breachKey,
+              outcome: "adopted",
+              createSig: entry.createSig,
+              reason: "Create transaction confirmed on both RPC endpoints.",
+              at,
+            },
+          };
+        }
+        if (isConfirmedFailure(primary) && isConfirmedFailure(secondary) && primary!.slot === secondary!.slot) {
+          return {
+            resolution: {
+              runId: entry.runId,
+              index: entry.index,
+              breachKey: entry.breachKey,
+              outcome: "released-failed",
+              createSig: entry.createSig,
+              reason: "Create transaction confirmed failed on both RPC endpoints.",
+              at,
+            },
+          };
+        }
+        if (primary !== null && primary !== undefined || secondary !== null && secondary !== undefined) {
+          unknownReason = "create transaction signature status is pending or disagrees across RPC endpoints";
+        } else if (entry.lastValidBlockHeight === undefined) {
+          unknownReason = "create transaction signature is unknown on both endpoints and no lastValidBlockHeight was recorded";
+        } else {
+          const [primaryBh, secondaryBh] = await Promise.all([
+            readBlockHeightFromEndpoint(rpc, getBlockHeight),
+            readBlockHeightFromEndpoint(secondaryRpc, getBlockHeight),
+          ]);
+          const expiry = checkBlockHeightExpiry({
+            primary: primaryBh,
+            secondary: secondaryBh,
+            verifiedSlot: effectiveSnapshot.slot,
+            lastValidBlockHeight: entry.lastValidBlockHeight,
+            ...(entry.attemptSlot !== undefined ? { attemptSlot: entry.attemptSlot } : {}),
+          });
+          if (expiry.state === "expired") {
+            // Re-check signature status on both endpoints after observing expiry to avoid a TOCTOU race.
+            const [rePrimary] = await rpc.getSignatureStatuses([entry.createSig]);
+            const [reSecondary] = await secondaryRpc.getSignatureStatuses([entry.createSig]);
+            if (isConfirmedSuccess(rePrimary) && isConfirmedSuccess(reSecondary) && rePrimary!.slot === reSecondary!.slot) {
+              return {
+                resolution: {
+                  runId: entry.runId,
+                  index: entry.index,
+                  breachKey: entry.breachKey,
+                  outcome: "adopted",
+                  createSig: entry.createSig,
+                  reason: "Create transaction confirmed on both RPC endpoints during expiry re-check.",
+                  at,
+                },
+              };
+            }
+            if (isConfirmedFailure(rePrimary) && isConfirmedFailure(reSecondary) && rePrimary!.slot === reSecondary!.slot) {
+              return {
+                resolution: {
+                  runId: entry.runId,
+                  index: entry.index,
+                  breachKey: entry.breachKey,
+                  outcome: "released-failed",
+                  createSig: entry.createSig,
+                  reason: "Create transaction confirmed failed on both RPC endpoints during expiry re-check.",
+                  at,
+                },
+              };
+            }
+            if ((rePrimary === null || rePrimary === undefined) && (reSecondary === null || reSecondary === undefined)) {
+              return {
+                resolution: {
+                  runId: entry.runId,
+                  index: entry.index,
+                  breachKey: entry.breachKey,
+                  outcome: "released-expired",
+                  createSig: entry.createSig,
+                  reason: `Create transaction unknown on both endpoints past lastValidBlockHeight (${entry.lastValidBlockHeight}) at block height ${expiry.minBlockHeight} (slot ${expiry.minSlot}).`,
+                  at,
+                },
+              };
+            }
+            unknownReason = "create transaction status changed or disagreed across endpoints on expiry re-check";
+          } else if (expiry.state === "implausible") {
+            unknownReason = `block-height expiry check failed slot plausibility (${expiry.reason})`;
+          } else {
+            unknownReason = `create transaction signature is unknown and block height ${expiry.minBlockHeight} has not passed lastValidBlockHeight ${entry.lastValidBlockHeight}`;
+          }
+        }
+      } catch {
+        unknownReason = "failed reading create transaction status from both RPC endpoints";
+      }
+    }
+  } else if (entry.index !== "0" && BigInt(entry.index) <= BigInt(effectiveSnapshot.transactionIndex)) {
+    // 3a. Bare attempt without createSig where multisig transactionIndex already reached entry.index.
+    const creator = await checkIndexCreator(rpc, multisig, entry.index);
+    if (creator !== null && creator !== agentKey) {
+      return {
+        resolution: {
+          runId: entry.runId,
+          index: entry.index,
+          breachKey: entry.breachKey,
+          outcome: "released-collision",
+          reason: "Another member created the transaction at this index.",
+          at,
+        },
+      };
+    }
+    if (creator === agentKey) {
+      return {
+        resolution: {
+          runId: entry.runId,
+          index: entry.index,
+          breachKey: entry.breachKey,
+          outcome: "adopted",
+          reason: "Transaction account at attempt index belongs to the agent key.",
+          at,
+        },
+      };
+    }
+    unknownReason = "multisig transaction index already advanced without a recorded create signature";
+  } else if (entry.index !== "0" && entry.lastValidBlockHeight !== undefined && hasDistinctSecondaryRpc(rpc, secondaryRpc)) {
+    // 3b. Bare attempt where two-endpoint multisig proves no transaction at entry.index ever landed.
+    try {
+      const [primaryBh, secondaryBh] = await Promise.all([
+        readBlockHeightFromEndpoint(rpc, getBlockHeight),
+        readBlockHeightFromEndpoint(secondaryRpc, getBlockHeight),
+      ]);
+      const expiry = checkBlockHeightExpiry({
+        primary: primaryBh,
+        secondary: secondaryBh,
+        verifiedSlot: effectiveSnapshot.slot,
+        lastValidBlockHeight: entry.lastValidBlockHeight,
+        ...(entry.attemptSlot !== undefined ? { attemptSlot: entry.attemptSlot } : {}),
+      });
+      if (expiry.state === "expired") {
+        // Re-verify multisig transactionIndex after observing expiry to prevent TOCTOU.
+        const [refreshed] = await readVerifiedChunked(
+          rpc,
+          [multisig],
+          { minContextSlot: effectiveSnapshot.slot },
+          "multisig account",
+        );
+        if (refreshed && BigInt(decodeMultisig(refreshed).transactionIndex.toString()) < BigInt(entry.index)) {
+          return {
+            resolution: {
+              runId: entry.runId,
+              index: entry.index,
+              breachKey: entry.breachKey,
+              outcome: "released-expired",
+              reason: `Attempt never landed on chain and expired past lastValidBlockHeight (${entry.lastValidBlockHeight}) at block height ${expiry.minBlockHeight} (slot ${expiry.minSlot}).`,
+              at,
+            },
+          };
+        }
+        unknownReason = "multisig transaction index advanced during expiry re-check";
+      } else if (expiry.state === "implausible") {
+        unknownReason = `block-height expiry check failed slot plausibility (${expiry.reason})`;
+      } else {
+        unknownReason = `attempt has not landed and block height ${expiry.minBlockHeight} has not passed lastValidBlockHeight ${entry.lastValidBlockHeight}`;
+      }
+    } catch {
+      unknownReason = "failed checking block-height expiry across both RPC endpoints";
+    }
+  } else {
+    unknownReason = "attempt has no recorded create signature and cannot verify expiry across two independent RPC endpoints";
+  }
+
+  // Never age-out a proposal already observed as terminal rejected/cancelled (preserves AG-13 episode block).
+  const observed = observedByIndex.get(entry.index);
+  if (observed?.status === "rejected" || observed?.status === "cancelled") {
+    return {
+      resolution: {
+        runId: entry.runId,
+        index: entry.index,
+        breachKey: entry.breachKey,
+        outcome: "adopted",
+        ...(entry.createSig !== undefined ? { createSig: entry.createSig } : {}),
+        reason: `Adopted attempt whose proposal was already observed ${observed.status}.`,
+        at,
+      },
+    };
+  }
+
+  // 4. Bounded age release with explicit flag when status remains unknown past maxUnresolvedAttemptAgeMs.
+  const ageMs = at - entry.at;
+  if (ageMs >= maxUnresolvedAttemptAgeMs && onChainProposals !== undefined) {
+    const reason = `Released aged-out unresolved attempt ${entry.runId} (index ${entry.index}, breach ${entry.breachKey}) after ${ageMs} ms without confirmed status (${unknownReason ?? "status unknown"}).`;
+    return {
+      resolution: {
+        runId: entry.runId,
+        index: entry.index,
+        breachKey: entry.breachKey,
+        outcome: "released-aged-out",
+        ...(entry.createSig !== undefined ? { createSig: entry.createSig } : {}),
+        flagged: true,
+        reason,
+        at,
+      },
+      note: `Flagged: ${reason}`,
+      flagged: true,
+    };
+  }
+
+  // Still unknown within bounded age: keep blocked and report clearly in the run record.
+  return {
+    note: `Unresolved attempt ${entry.runId} (index ${entry.index}, breach ${entry.breachKey}): ${unknownReason ?? "create transaction status unknown"}; keeping breach blocked.`,
+  };
 }
 
 async function readAllProposals(rpc: Rpc, multisig: Address, minContextSlot?: number): Promise<ProposalChainState[]> {
@@ -248,11 +605,11 @@ async function readAllProposals(rpc: Rpc, multisig: Address, minContextSlot?: nu
 async function checkIndexCreator(rpc: Rpc, multisig: Address, index: U64): Promise<Address | null> {
   try {
     const txAddr = transactionPda(multisig, BigInt(index));
-    const { accounts, read } = await rpc.readVerified([txAddr]);
-    if (!read.match || !accounts[0]) return null;
+    const [acc] = await readVerifiedChunked(rpc, [txAddr], {}, "transaction account");
+    if (!acc) return null;
     for (const kind of ["VaultTransaction", "ConfigTransaction", "Batch"] as const) {
       try {
-        return decodeSquadsAccount(accounts[0], kind).creator.toBase58();
+        return decodeSquadsAccount(acc, kind).creator.toBase58();
       } catch {
         // Try the next Squads transaction account type.
       }
@@ -269,15 +626,23 @@ export class AgentRunner {
   readonly #now: () => UnixMs;
   readonly #generateRunId: (now: UnixMs) => string;
   readonly #maxCollisionRetries: number;
+  readonly #maxUnresolvedAttemptAgeMs: number;
   #queue: Promise<unknown> = Promise.resolve();
   #scheduled = false;
 
   constructor(options: AgentRunnerOptions) {
+    const maxAge = options.maxUnresolvedAttemptAgeMs ?? DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS;
+    if (!Number.isSafeInteger(maxAge) || maxAge < MIN_UNRESOLVED_ATTEMPT_AGE_MS || maxAge > MAX_UNRESOLVED_ATTEMPT_AGE_MS) {
+      throw new RangeError(
+        `maxUnresolvedAttemptAgeMs must be a safe integer between ${MIN_UNRESOLVED_ATTEMPT_AGE_MS} and ${MAX_UNRESOLVED_ATTEMPT_AGE_MS}`,
+      );
+    }
     this.#options = options;
     this.#llm = (options.llm as NamedLlmProvider | undefined) ?? createRuleProvider();
     this.#now = options.now ?? Date.now;
     this.#generateRunId = options.generateRunId ?? makeRunId;
     this.#maxCollisionRetries = options.maxCollisionRetries ?? 2;
+    this.#maxUnresolvedAttemptAgeMs = maxAge;
   }
 
   get multisig(): Address {
@@ -425,8 +790,12 @@ export class AgentRunner {
     const events = await store.readEvents(multisig);
     const proposalsToday = countProposalsOnUtcDay(events, at);
     const trackedIndexes = trackedProposalIndexes(events);
+    const priorObserved = observedProposalMap(events);
+    const unresolvedEntries = listUnresolvedAttempts(events);
+    const unresolvedIndexes = new Set(unresolvedEntries.map((u) => u.index));
     let onChainProposals: ProposalChainState[] | undefined;
     const closedIndexes = new Set<U64>();
+    const newlyClosedProposals: U64[] = [];
     try {
       onChainProposals = opts.proposals
         ? await opts.proposals(effectiveSnapshot)
@@ -435,23 +804,32 @@ export class AgentRunner {
       // Fail closed: leaving onChainProposals undefined treats previously proposed breaches as still open.
       onChainProposals = undefined;
     }
-    // Cross-check EVERY tracked proposal omitted from discovery directly via two-endpoint PDA read
-    // (including indexes <= staleTransactionIndex, because approved vault proposals stay executable
-    // when stale and rejected proposals stay rejected) so GPA omission never unblocks an open proposal
-    // and closed accounts are distinguished from missing reads.
+    // Cross-check EVERY tracked proposal omitted from discovery directly via chunked two-endpoint
+    // PDA reads (at most 100 accounts per readVerified call, AG-15), including indexes <=
+    // staleTransactionIndex (AG-9), so GPA omission never unblocks an open proposal and confirmed
+    // closed accounts are recorded and retired from future PDA polls.
     if (!opts.proposals && onChainProposals !== undefined && trackedIndexes.length > 0) {
       const seen = new Set(onChainProposals.map((p) => p.index));
       const missing = trackedIndexes.filter((idx) => !seen.has(idx));
       if (missing.length > 0) {
         try {
           const pdas = missing.map((idx) => proposalPda(multisig, idx));
-          const verifiedMissing = await rpc.readVerified(pdas, { minContextSlot: effectiveSnapshot.slot });
-          assertTwoEndpointRead(pdas, verifiedMissing, "tracked proposal accounts");
+          const verifiedAccounts = await readVerifiedChunked(
+            rpc,
+            pdas,
+            { minContextSlot: effectiveSnapshot.slot },
+            "tracked proposal accounts",
+          );
+          const multisigTxIndex = BigInt(effectiveSnapshot.transactionIndex);
           for (let i = 0; i < missing.length; i++) {
             const idx = missing[i]!;
-            const acc = verifiedMissing.accounts[i];
+            const acc = verifiedAccounts[i];
             if (!acc) {
-              closedIndexes.add(idx);
+              // Only mark as closed when the multisig transactionIndex confirms idx was actually created.
+              if (BigInt(idx) <= multisigTxIndex) {
+                closedIndexes.add(idx);
+                newlyClosedProposals.push(idx);
+              }
               continue;
             }
             const decoded = decodeSquadsAccount(acc, "Proposal");
@@ -459,21 +837,60 @@ export class AgentRunner {
               throw new Error(`Proposal PDA mismatch for index ${idx}.`);
             }
             const st = proposalStatus(decoded, effectiveSnapshot, "vault");
-            onChainProposals.push({ index: idx, status: st.status, stale: st.stale, creator: agentKey });
+            let creator = agentKey;
+            if (unresolvedIndexes.has(idx)) {
+              const verifiedCreator = await checkIndexCreator(rpc, multisig, idx);
+              if (verifiedCreator !== null) creator = verifiedCreator;
+            }
+            onChainProposals.push({ index: idx, status: st.status, stale: st.stale, creator });
           }
         } catch {
           // Fail closed: leave missing indexes out of closedIndexes so they remain blocked.
         }
       }
     }
-    const executedIndexes = new Set<U64>();
+
+    // Reconcile unresolved `attempt` / `send-uncertain` entries from both endpoints (AG-14).
+    const attemptResolutions: AttemptResolution[] = [];
+    const attemptNotes: string[] = [];
+    const flaggedAttemptNotes: string[] = [];
+    for (const entry of unresolvedEntries) {
+      const settled = await resolveUnresolvedAttempt({
+        entry,
+        rpc,
+        ...(opts.secondaryRpc ? { secondaryRpc: opts.secondaryRpc } : {}),
+        multisig,
+        agentKey,
+        effectiveSnapshot,
+        onChainProposals,
+        observedByIndex: priorObserved,
+        at,
+        maxUnresolvedAttemptAgeMs: this.#maxUnresolvedAttemptAgeMs,
+        ...(opts.getBlockHeight ? { getBlockHeight: opts.getBlockHeight } : {}),
+      });
+      if (settled.resolution) attemptResolutions.push(settled.resolution);
+      if (settled.note) {
+        attemptNotes.push(settled.note);
+        if (settled.flagged) flaggedAttemptNotes.push(settled.note);
+      }
+    }
+
+    const executeSignatures = new Map<U64, Sig>();
     const observedProposals: ObservedProposalState[] = [];
-    if (closedIndexes.size > 0 && opts.executeSignature) {
-      for (const idx of closedIndexes) {
+    if (opts.executeSignature) {
+      const candidates = new Set<U64>([
+        ...closedIndexes,
+        ...closedAwaitingExecuteSignature(events, policy.hash),
+      ]);
+      for (const idx of candidates) {
+        const prior = priorObserved.get(idx);
+        if (prior?.status === "rejected" || prior?.status === "cancelled" || prior?.status === "executed") {
+          continue;
+        }
         try {
           const execSig = await opts.executeSignature(idx);
           if (execSig && await isExecuteSignatureConfirmed(rpc, execSig, opts.secondaryRpc)) {
-            executedIndexes.add(idx);
+            executeSignatures.set(idx, execSig);
             observedProposals.push({
               index: idx,
               status: "executed",
@@ -506,8 +923,10 @@ export class AgentRunner {
       policyHash: policy.hash,
       onChainProposals,
       staleTransactionIndex: effectiveSnapshot.staleTransactionIndex,
+      agentKey,
       ...(closedIndexes.size > 0 ? { closedIndexes } : {}),
-      ...(executedIndexes.size > 0 ? { executedIndexes } : {}),
+      ...(executeSignatures.size > 0 ? { executeSignatures } : {}),
+      ...(attemptResolutions.length > 0 ? { attemptResolutions } : {}),
     });
 
     // 4. Read CoinGecko prices and pools and run deterministic tools (PLAN section 3.7 steps 2-4).
@@ -528,11 +947,14 @@ export class AgentRunner {
     });
     const inputsHash = computeInputsHash(tools.inputs);
     const refusedOptions: RefusedOptionSummary[] = (tools.refused ?? []).map((r) => ({ id: r.id, reason: r.reason }));
+    const uniqueClosed = [...new Set(newlyClosedProposals)];
     const eventMeta = (extraRefused: readonly RefusedOptionSummary[] = []) => {
       const allRefused = [...refusedOptions, ...extraRefused];
       return {
         ...(allRefused.length > 0 ? { refusedOptions: allRefused } : {}),
         ...(observedProposals.length > 0 ? { observedProposals } : {}),
+        ...(uniqueClosed.length > 0 ? { closedProposals: uniqueClosed } : {}),
+        ...(attemptResolutions.length > 0 ? { attemptResolutions } : {}),
       };
     };
 
@@ -550,8 +972,8 @@ export class AgentRunner {
       const refusedSummary = optionsList.length === 0 && allRefused.length > 0
         ? `Refused options by policy: ${allRefused.map((r) => `${r.id} (${r.reason})`).join("; ")}`
         : undefined;
-      const advisoryNote = [thresholdWaitingReason, refusedSummary]
-        .filter((part): part is string => part !== undefined)
+      const advisoryNote = [thresholdWaitingReason, refusedSummary, ...attemptNotes]
+        .filter((part): part is string => part !== undefined && part.length > 0)
         .join(" ");
       const record = AgentRunRecordSchema.parse({
         runId,
@@ -568,7 +990,12 @@ export class AgentRunner {
       });
       await store.appendRun({ kind: "run", record, resolution: "advised", ...eventMeta(extraRefused) });
       const openBreaches = breaches(evaluations);
-      if (alertOnBreach && openBreaches.length > 0 && policy.agent.actions.includes("alert")) {
+      if (
+        alertOnBreach
+        && policyApproval.state === "approved"
+        && openBreaches.length > 0
+        && policy.agent.actions.includes("alert")
+      ) {
         await this.#notify({
           type: "policy.breach",
           multisig,
@@ -582,11 +1009,11 @@ export class AgentRunner {
     };
 
     if (tools.status === "advised" || tools.options.length === 0) {
-      return recordAdvised([], true);
+      return recordAdvised([], policyApproval.state === "approved");
     }
 
     if (policyApproval.state === "waitingForSignatures") {
-      return recordAdvised(tools.options, true);
+      return recordAdvised(tools.options, false);
     }
 
     if (!policy.agent.mayPropose) {
@@ -669,8 +1096,11 @@ export class AgentRunner {
     }
 
     // Crash-safety barrier: append the attempt BEFORE signing or sending. If the process stops mid-way
-    // from here on, the next run reads this unresolved attempt from the append-only log and refuses to
-    // emit a second proposal for `breachKey`.
+    // from here on, the next run reads this unresolved attempt from the append-only log and resolves
+    // it from both RPC endpoints (or releases and flags it after the bounded age).
+    const createStep = draft.steps.at(-1)!;
+    const attemptLastValidBlockHeight = createStep.prepared.lastValidBlockHeight;
+    const attemptSlot = effectiveSnapshot.slot;
     const attempt: ProposalAttempt = {
       kind: "attempt",
       runId,
@@ -681,6 +1111,8 @@ export class AgentRunner {
       policyHash: policy.hash,
       inputsHash,
       at,
+      lastValidBlockHeight: attemptLastValidBlockHeight,
+      attemptSlot,
     };
     await store.appendAttempt(attempt);
     await opts.hooks?.afterAttemptPersisted?.(attempt);
@@ -688,12 +1120,23 @@ export class AgentRunner {
     // 7. Sign each step through the proposal-only guard and submit in order.
     let sentAny = false;
     let finalSig: Sig | undefined;
+    let createStepSig: Sig | undefined;
+    let createStepLastValidBlockHeight = attemptLastValidBlockHeight;
     try {
-      for (const step of draft.steps) {
+      for (let i = 0; i < draft.steps.length; i++) {
+        const step = draft.steps[i]!;
+        const isCreateStep = i === draft.steps.length - 1;
         const bufferBytes = step.buffer !== undefined ? await readTransactionBuffer(rpc, step.buffer) : undefined;
         const signed = await opts.signStep(step, bufferBytes);
+        if (isCreateStep) {
+          createStepSig = signed.signature;
+          createStepLastValidBlockHeight = step.prepared.lastValidBlockHeight;
+        }
         sentAny = true;
         const sig = await rpc.send(signed.txB64, { skipPreflight: false });
+        if (isCreateStep) {
+          createStepSig = sig;
+        }
         await confirmSignature(rpc, sig, {
           timeoutMs: opts.confirmTimeoutMs,
           pollMs: opts.confirmPollMs,
@@ -747,7 +1190,7 @@ export class AgentRunner {
         }
       }
 
-      // Fail closed: keep `breachKey` blocked because a transaction may have landed on chain.
+      // Fail closed: keep `breachKey` blocked and persist create signature + block height for AG-14 resolution.
       const record = AgentRunRecordSchema.parse({
         runId,
         multisig,
@@ -762,7 +1205,16 @@ export class AgentRunner {
         status: "error",
         error: msg,
       });
-      await store.appendRun({ kind: "run", record, breachKey, resolution: "send-uncertain", ...eventMeta() });
+      await store.appendRun({
+        kind: "run",
+        record,
+        breachKey,
+        resolution: "send-uncertain",
+        ...(createStepSig !== undefined ? { createSig: createStepSig } : {}),
+        lastValidBlockHeight: createStepLastValidBlockHeight,
+        attemptSlot,
+        ...eventMeta(),
+      });
       return record;
     }
 
@@ -781,7 +1233,16 @@ export class AgentRunner {
         status: "error",
         error: "Proposal submission produced no transaction signature.",
       });
-      await store.appendRun({ kind: "run", record, breachKey, resolution: "send-uncertain", ...eventMeta() });
+      await store.appendRun({
+        kind: "run",
+        record,
+        breachKey,
+        resolution: "send-uncertain",
+        ...(createStepSig !== undefined ? { createSig: createStepSig } : {}),
+        lastValidBlockHeight: createStepLastValidBlockHeight,
+        attemptSlot,
+        ...eventMeta(),
+      });
       return record;
     }
 
@@ -791,6 +1252,7 @@ export class AgentRunner {
     const recordedOptions = tools.options.map((option) =>
       option.id === chosenOption.id ? { ...option, plan: { ...option.plan, memo: agentMemo(runId) } } : option,
     );
+    const flaggedNote = flaggedAttemptNotes.join(" ");
     const record = AgentRunRecordSchema.parse({
       runId,
       multisig,
@@ -804,6 +1266,7 @@ export class AgentRunner {
       chosen,
       proposal: { index: draft.transactionIndex, sig: finalSig },
       status: "proposed",
+      ...(flaggedNote.length > 0 ? { error: flaggedNote } : {}),
     });
     await store.appendRun({ kind: "run", record, breachKey, resolution: "proposed", ...eventMeta() });
 
