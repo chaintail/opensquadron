@@ -6,9 +6,12 @@ import { registerMobileWallet } from "./wallet.tsx";
 registerMobileWallet();
 
 // Vite removes this import and its entire data graph from release builds.
-const dev = import.meta.env.DEV ? await import("./devProvider.ts") : undefined;
-const dataProvider = dev?.createDevProvider();
-const agentRuns = dev?.createDevAgentRuns();
+const dataProvider = import.meta.env.DEV
+  ? (await import("./devProvider.ts")).createDevProvider()
+  : undefined;
+const agentRuns = import.meta.env.DEV
+  ? (await import("./devAgentRuns.ts")).createDevAgentRuns()
+  : undefined;
 
 export function mount(): void {
   const root = document.getElementById("root");
