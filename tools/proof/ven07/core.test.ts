@@ -279,11 +279,13 @@ test('Phoenix deposit, open, close, withdraw decode cleanly and render wording; 
     };
     const compact = compileVaultMessage(plan, R1.vault);
     assert.ok(compact.length > 0 && compact.length < 850, `${name} compact size ${compact.length}`);
-    // Raw decode without compiled-flag normalization fails due to Squads payerKey writable promotion (CR against venue-phoenix decode.ts)
+    // Raw decode without compiled-flag normalization: the Phoenix decoder accepts the privileges a
+    // compiled Squads message promotes (payerKey = vault writable signer), so it decodes clean too.
     const rawRoundTrip = decodeVaultPayload(compact);
-    assert.ok(rawRoundTrip.flags.some((f) => f.code === 'UNKNOWN_PROGRAM'), `${name} expected raw compiled mismatch`);
+    assert.deepEqual(rawRoundTrip.flags, [], `${name} raw compiled decode`);
     const roundTrip = decodeVaultPayload(compact, [], undefined, R1.vault);
-    assert.equal(roundTrip.compiledFlagNormalizationApplied, true);
+    // Nothing to normalize: the raw decode above is already clean.
+    assert.equal(roundTrip.compiledFlagNormalizationApplied, false);
     assert.deepEqual(roundTrip.flags, []);
   }
   // Tampered delegate must STILL raise TOKEN_DELEGATE_OR_CLOSE after Squads compilation + normalization
