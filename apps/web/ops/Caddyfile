@@ -1,0 +1,104 @@
+# OpenSquadron web container Caddyfile.
+#
+# Listens strictly on loopback 127.0.0.1:27462 (admin API and auto-HTTPS off)
+# behind the Cloudflare Tunnel and Cloudflare Access login on
+# app.opensquadron.com. Serves the static Vite bundle from /srv and proxies
+# every /v1 API route to the local API server on 127.0.0.1:27461 so browser
+# API requests stay same-origin under one Access session cookie.
+#
+# Security headers mirror apps/web/public/_headers verbatim.
+# Default browser connect targets in code: same origin ('self'), public Solana
+# RPC endpoints (https://api.mainnet-beta.solana.com, https://api.devnet.solana.com),
+# keyless price/venue HTTPS endpoints, and user-configured HTTPS or loopback RPCs.
+
+{
+	admin off
+	auto_https off
+}
+
+http://:27462 {
+	bind 127.0.0.1
+	root * /srv
+	encode zstd gzip
+
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:* http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+		-Server
+	}
+
+	handle /healthz {
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "no-store"
+		respond "ok" 200
+	}
+
+	@api path /v1 /v1/*
+	handle @api {
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy 127.0.0.1:27461 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 20s
+			}
+		}
+	}
+
+	handle /_headers {
+		respond 404
+	}
+
+	handle /assets/* {
+		@asset_file file
+		handle @asset_file {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			respond 404
+		}
+	}
+
+	handle /.well-known/* {
+		@assetlinks path /.well-known/assetlinks.json
+		header @assetlinks {
+			Content-Type "application/json"
+			Access-Control-Allow-Origin "*"
+			Cache-Control "public, max-age=300"
+		}
+		@well_known_file file
+		handle @well_known_file {
+			file_server
+		}
+		handle {
+			respond 404
+		}
+	}
+
+	@static_file file
+	handle @static_file {
+		@index path / /index.html
+		header @index Cache-Control "no-cache"
+		file_server
+	}
+
+	@non_app_file path_regexp \.(?:js|mjs|cjs|css|map|json|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|txt|xml|wasm|pdf|zip|gz|env|ya?ml|php|bak|sql|sh)$
+	handle @non_app_file {
+		respond 404
+	}
+
+	handle {
+		route {
+			rewrite * /index.html
+			header Cache-Control "no-cache"
+			file_server
+		}
+	}
+}

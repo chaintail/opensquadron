@@ -1,0 +1,53 @@
+# OpenSquadron web deployment definition.
+# Uses host networking so the Caddy reverse proxy can reach the already-running
+# API container bound to host loopback 127.0.0.1:27461 without altering that
+# container or its networks. Caddy binds strictly to 127.0.0.1:27462 with its
+# admin API and automatic HTTPS disabled.
+
+name: opensquadron-web
+
+services:
+  web:
+    build:
+      context: ../../..
+      dockerfile: apps/web/ops/Dockerfile
+      args:
+        VITE_SERVER_URL: ${VITE_SERVER_URL:-https://app.opensquadron.com}
+        VITE_LANDING_SQUADRON: ${VITE_LANDING_SQUADRON:-}
+        VITE_REPO_URL: ${VITE_REPO_URL:-}
+        VITE_APK_URL: ${VITE_APK_URL:-}
+        ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}
+    image: opensquadron-web:local
+    container_name: opensquadron-web
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-T",
+          "4",
+          "--spider",
+          "http://127.0.0.1:27462/healthz",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
