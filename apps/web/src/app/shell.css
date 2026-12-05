@@ -223,6 +223,14 @@
   align-items: center;
   min-width: 0;
 }
+/* With no squadron open the start is the mark and the whole word mark, which never shrink: where
+   the identity control does not fit beside them (320 px), it moves to a row of its own. */
+@media (width < 1100px) {
+  .os-top--brand {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+}
 .os-top__end {
   display: flex;
   align-items: center;

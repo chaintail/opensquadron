@@ -483,7 +483,7 @@ function Price({ enabled }: { enabled: boolean }) {
 function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad | null }) {
   const desktop = useDesktop();
   return (
-    <header className="os-top" data-testid="app-header">
+    <header className={!pushed && !squad ? "os-top os-top--brand" : "os-top"} data-testid="app-header">
       <div className="os-top__start os-only-p">{pushed ? <BackLink screen={pushed} /> : <SquadronButton squad={squad} />}</div>
       <div className="os-top__start os-only-d">
         <Crumb squad={squad} />

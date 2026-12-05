@@ -180,6 +180,37 @@ test.describe("fixture user flows", () => {
     harness.assertClean();
   });
 
+  for (const identity of ["none", "wallet", "watch"] as const) {
+    test(`320 px top bar with no squadron open: the word mark never meets the identity control (${identity})`, async ({ page }, info) => {
+      test.skip(!isPhone(info), "Phone-width layout check");
+      await page.setViewportSize({ width: 320, height: 640 });
+      const harness = await bootFixturePage(page, { identity });
+      const header = page.getByTestId("app-header");
+      for (const path of ["/", "/create"]) {
+        await page.goto(path);
+        const start = header.locator(".os-top__start.os-only-p > *").first();
+        const end = header.locator(".os-top__end > *").first();
+        await expect(start).toBeVisible();
+        await expect(end).toBeVisible();
+        if (identity === "none") await expect(end).toHaveText("Connect");
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        const a = (await start.boundingBox())!;
+        const b = (await end.boundingBox())!;
+        const apart = a.x + a.width <= b.x + 0.5 || a.y + a.height <= b.y + 0.5;
+        expect(apart, `${path}: start ${JSON.stringify(a)} meets end ${JSON.stringify(b)}`).toBe(true);
+        for (const box of [a, b]) expect(box.x + box.width, `${path}: inside 320 px`).toBeLessThanOrEqual(320.5);
+        // The whole word mark stays: no mark-only header.
+        if (path === "/") {
+          const word = header.locator(".os-top__start.os-only-p .os-wordmark");
+          await expect(word).toBeVisible();
+          expect((await word.boundingBox())!.width).toBeGreaterThan(100);
+        }
+        await assertNoHorizontalOverflow(page);
+      }
+      harness.assertClean();
+    });
+  }
+
   test("390 px shell navigation and touch targets on key operational screens", async ({ page }, info) => {
     test.skip(!isPhone(info), "Phone-width layout check");
     const harness = await bootFixturePage(page, { identity: "wallet" });
