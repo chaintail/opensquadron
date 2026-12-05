@@ -9,6 +9,7 @@ import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contr
 import { Button, CountdownChip, Glyph, KeyLine, KeyText, NothingToSign, SettlementChip, Tag } from "@opensquadron/ui-web";
 import { navigate } from "../../app/index.ts";
 import { useSettlement } from "../../data/api/index.ts";
+import { isExecuteCheckBehind } from "./executeCheck.ts";
 import { useExecuteCheck, useTabbarLift } from "./hooks.ts";
 import { dockState, isKeeper, signHref } from "./model.ts";
 import type { SignAction, Viewer } from "./model.ts";
@@ -37,7 +38,7 @@ export function Dock({ p, snapshot, viewer, walletName, now }: { p: ProposalView
   const first = dockState(p, snapshot, viewer, now);
   const check = useExecuteCheck(p, viewer.canSign ? viewer.key : null, first.kind === "ready" && !p.executeCheck);
   const state = check ? dockState({ ...p, executeCheck: check }, snapshot, viewer, now) : first;
-  const checking = first.kind === "ready" && !p.executeCheck && !check && viewer.canSign;
+  const checking = first.kind === "ready" && !p.executeCheck && (!check || isExecuteCheckBehind(check)) && viewer.canSign;
   if (state.kind === "none") return null;
   const go = (action: SignAction) => navigate(signHref(p.multisig, p.index, action));
   const keyLine = walletName && viewer.key ? (

@@ -9,17 +9,17 @@ import { createHash } from "node:crypto";
 import { Keypair, PublicKey, TransactionMessage } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";
 import type { AccountInfo, Address, ProgramAccountFilter, ReadOptions, Rpc, SimulationResult, VerifiedRead } from "@opensquadron/contracts";
-import { TransactionExpiredError } from "@opensquadron/solana";
+import { RpcError, SolanaRpc, TransactionExpiredError } from "@opensquadron/solana";
 import type { ClockRead } from "@opensquadron/solana";
 import { multisigPda, proposalPda, spendingLimitPda, squadronSnapshot, transactionPda, vaultPda } from "@opensquadron/squads";
 import { decodeTransactionAccount, encodeVaultMessage } from "@opensquadron/txcheck";
 import { decodeBase58 } from "../../app/address.ts";
-import { createSignEngine } from "./engine.ts";
+import { createSignEngine, DEFAULT_CONFIRM_TIMEOUT_MS, DEFAULT_RESEND_INTERVAL_MS, LIVE_EXPIRY_POLL_INTERVAL_MS } from "./engine.ts";
 import type { SigningRead, SigningRpc } from "./engine.ts";
 import { writeClock, writeMultisig, writeProposal, writeVaultTransaction } from "./fixture/accounts.ts";
 import { decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { decode as decodePercolator } from "@opensquadron/venue-percolator";
-import { livePayloadDecoder, livePrelude, venuesOf } from "./live.ts";
+import { createLiveEngine, livePayloadDecoder, livePrelude, venuesOf } from "./live.ts";
 import type { SigningVenue } from "./live.ts";
 import { blockFor, needsAck } from "./model.ts";
 
@@ -574,4 +574,302 @@ test("an execute asks the venue that owns a raw venue action for its prelude (fi
   assert.deepEqual(asked, ["percolator"]);
   // A raw instruction of a program no venue claims asks no venue.
   assert.deepEqual(venuesOf([{ kind: "unknown", programId: key(), accounts: [], dataHex: "01" }], venues), []);
+});
+
+test("FIX-SEND: two-endpoint SolanaRpc pair resolves to expired once lastValidBlockHeight passes on both endpoints", async () => {
+  const sig = "3".repeat(88);
+  let heightA = 1_000;
+  let heightB = 1_000;
+  let slotA = 1_200;
+  let slotB = 1_200;
+  let statusCalls = 0;
+
+  const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const isA = url.startsWith(A);
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    const handleOne = (req: { id: number; method: string }) => {
+      if (req.method === "getSignatureStatuses") {
+        statusCalls += 1;
+        if (statusCalls >= 4) {
+          heightA = 1_055;
+          heightB = 1_055;
+          slotA = 1_260;
+          slotB = 1_260;
+        }
+        return { jsonrpc: "2.0", id: req.id, result: { context: { slot: isA ? slotA : slotB }, value: [null] } };
+      }
+      if (req.method === "getEpochInfo") {
+        return {
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            absoluteSlot: isA ? slotA : slotB,
+            blockHeight: isA ? heightA : heightB,
+            epoch: 900,
+            slotIndex: 100,
+            slotsInEpoch: 432_000,
+          },
+        };
+      }
+      if (req.method === "sendTransaction") {
+        return { jsonrpc: "2.0", id: req.id, result: sig };
+      }
+      throw new Error(`Unexpected RPC method: ${req.method}`);
+    };
+    const payload = Array.isArray(body) ? body.map(handleOne) : handleOne(body);
+    return new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  const rpc = new SolanaRpc([A, B], { fetch: mockFetch, retries: 0, batchSize: 1 });
+  const readers = [
+    new SolanaRpc([A], { fetch: mockFetch, retries: 0, batchSize: 1 }),
+    new SolanaRpc([B], { fetch: mockFetch, retries: 0, batchSize: 1 }),
+  ] as const;
+  const engine = createSignEngine({
+    rpc,
+    decode: livePayloadDecoder,
+    readers,
+    confirmTimeoutMs: 250,
+    pollIntervalMs: 10,
+  });
+
+  const decision = await engine.decideSignature!(sig, 1_050);
+  assert.equal(decision.state, "expired");
+});
+
+test("FIX-SEND: createLiveEngine sends to primary and secondary, re-sends identical bytes until confirmed, ignores/counts resend errors, and stops on confirm", async () => {
+  assert.equal(DEFAULT_RESEND_INTERVAL_MS, 2_000);
+  assert.equal(DEFAULT_CONFIRM_TIMEOUT_MS, 120_000);
+  assert.equal(LIVE_EXPIRY_POLL_INTERVAL_MS, 4_000);
+
+  const sig = "4".repeat(88);
+  const signedB64 = Buffer.from("signed-wire-bytes-v1").toString("base64");
+  const sentPrimary: string[] = [];
+  const sentSecondary: string[] = [];
+  let primarySendAttempt = 0;
+  let secondarySendAttempt = 0;
+  let confirmed = false;
+
+  const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const isA = url.startsWith(A);
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    const handleOne = (req: { id: number; method: string; params?: unknown[] }) => {
+      if (req.method === "sendTransaction") {
+        const tx = String(req.params?.[0] ?? "");
+        if (isA) {
+          primarySendAttempt += 1;
+          sentPrimary.push(tx);
+          if (primarySendAttempt === 2) {
+            return { jsonrpc: "2.0", id: req.id, error: { code: -32005, message: "Node is behind" } };
+          }
+          if (primarySendAttempt >= 3) confirmed = true;
+        } else {
+          secondarySendAttempt += 1;
+          sentSecondary.push(tx);
+          if (secondarySendAttempt === 2) {
+            return { status: 503 };
+          }
+        }
+        return { jsonrpc: "2.0", id: req.id, result: sig };
+      }
+      if (req.method === "getSignatureStatuses") {
+        return {
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            context: { slot: SLOT },
+            value: [confirmed ? { slot: SLOT, confirmations: 1, err: null, confirmationStatus: "confirmed" } : null],
+          },
+        };
+      }
+      if (req.method === "getEpochInfo") {
+        return {
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { absoluteSlot: SLOT, blockHeight: 1_000, epoch: 900, slotIndex: 100, slotsInEpoch: 432_000 },
+        };
+      }
+      throw new Error(`Unexpected RPC method: ${req.method}`);
+    };
+    const out = handleOne(body);
+    if ("status" in out) return new Response("unavailable", { status: out.status });
+    return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  const engine = createLiveEngine([A, B], {
+    fetch: mockFetch,
+    resendIntervalMs: 15,
+    pollIntervalMs: 10,
+    expiryPollIntervalMs: 20,
+    confirmTimeoutMs: 500,
+  });
+
+  const firstSig = await engine.send(signedB64);
+  assert.equal(firstSig, sig);
+  const decision = await engine.decideSignature!(sig, 1_050, { signedB64 });
+  assert.equal(decision.state, "confirmed");
+  assert.ok(sentPrimary.length >= 3, `expected >= 3 primary sends, got ${sentPrimary.length}`);
+  assert.ok(sentSecondary.length >= 3, `expected >= 3 secondary sends, got ${sentSecondary.length}`);
+  assert.ok(sentPrimary.every((b) => b === signedB64), "primary must always receive identical signed bytes");
+  assert.ok(sentSecondary.every((b) => b === signedB64), "secondary must always receive identical signed bytes");
+  assert.ok((decision.broadcast?.resendErrors ?? 0) >= 2, `expected ignored resend errors counted, got ${decision.broadcast?.resendErrors}`);
+
+  // Confirm rebroadcast stops cleanly once decided.
+  const countAfterDecision = sentPrimary.length + sentSecondary.length;
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(sentPrimary.length + sentSecondary.length, countAfterDecision);
+});
+
+test("FIX-SEND: createLiveEngine handles secondary refusing sendTransaction, primary failing while secondary accepts, and all-fail first round", async () => {
+  const sig = "5".repeat(88);
+  const signedB64 = Buffer.from("signed-wire-bytes-v2").toString("base64");
+
+  // Case 1: secondary returns -32601 (Method not allowed) -> first send succeeds, secondary skipped on subsequent re-sends.
+  {
+    let primarySends = 0;
+    let secondarySends = 0;
+    const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const isA = url.startsWith(A);
+      const req = JSON.parse(String(init?.body ?? "{}"));
+      if (req.method === "sendTransaction") {
+        if (isA) {
+          primarySends += 1;
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: sig }), { status: 200 });
+        }
+        secondarySends += 1;
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: "Method not allowed" } }), { status: 200 });
+      }
+      if (req.method === "getSignatureStatuses") {
+        const landed = primarySends >= 3;
+        return new Response(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { context: { slot: SLOT }, value: [landed ? { slot: SLOT, confirmations: 1, err: null, confirmationStatus: "confirmed" } : null] },
+        }), { status: 200 });
+      }
+      if (req.method === "getEpochInfo") {
+        return new Response(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { absoluteSlot: SLOT, blockHeight: 1_000, epoch: 900, slotIndex: 100, slotsInEpoch: 432_000 },
+        }), { status: 200 });
+      }
+      throw new Error(`Unexpected ${req.method}`);
+    }) as typeof fetch;
+
+    const engine = createLiveEngine([A, B], {
+      fetch: mockFetch,
+      resendIntervalMs: 12,
+      pollIntervalMs: 8,
+      expiryPollIntervalMs: 16,
+      confirmTimeoutMs: 400,
+    });
+    assert.equal(await engine.send(signedB64), sig);
+    const dec = await engine.decideSignature!(sig, 1_050, { signedB64 });
+    assert.equal(dec.state, "confirmed");
+    assert.ok(primarySends >= 3);
+    assert.equal(secondarySends, 1, "secondary refusing sendTransaction must not be spammed on re-sends");
+    assert.equal(dec.broadcast?.secondaryUnsupported, true);
+  }
+
+  // Case 2: primary refuses (-32002) while secondary accepts -> NOT a failure.
+  {
+    const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const isA = url.startsWith(A);
+      const req = JSON.parse(String(init?.body ?? "{}"));
+      if (req.method === "sendTransaction") {
+        if (isA) {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { code: -32002, message: "Simulation failed" } }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: sig }), { status: 200 });
+      }
+      throw new Error(`Unexpected ${req.method}`);
+    }) as typeof fetch;
+
+    const engine = createLiveEngine([A, B], { fetch: mockFetch });
+    assert.equal(await engine.send(signedB64), sig);
+  }
+
+  // Case 3: primary returns -32002 AND secondary refuses sendTransaction (-32601) -> throws primary RpcError(-32002).
+  {
+    const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const isA = url.startsWith(A);
+      const req = JSON.parse(String(init?.body ?? "{}"));
+      if (req.method === "sendTransaction") {
+        if (isA) {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { code: -32002, message: "Transaction simulation failed: custom error" } }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: "Method not allowed" } }), { status: 200 });
+      }
+      throw new Error(`Unexpected ${req.method}`);
+    }) as typeof fetch;
+
+    const engine = createLiveEngine([A, B], { fetch: mockFetch });
+    await assert.rejects(
+      engine.send(signedB64),
+      (e: unknown) => e instanceof RpcError && e.code === -32002,
+    );
+  }
+});
+
+test("FIX-SEND: two-endpoint expiry never triggers when only one endpoint passes lastValidBlockHeight or when boundary history recheck confirms", async () => {
+  const sig = "6".repeat(88);
+
+  // Only endpoint A passes lastValidBlockHeight while B is still at 1040 -> must stay undecided.
+  {
+    const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const isA = url.startsWith(A);
+      const req = JSON.parse(String(init?.body ?? "{}"));
+      if (req.method === "getSignatureStatuses") {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { context: { slot: SLOT }, value: [null] } }), { status: 200 });
+      }
+      if (req.method === "getEpochInfo") {
+        return new Response(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { absoluteSlot: SLOT, blockHeight: isA ? 1_060 : 1_040, epoch: 900, slotIndex: 100, slotsInEpoch: 432_000 },
+        }), { status: 200 });
+      }
+      throw new Error(`Unexpected ${req.method}`);
+    }) as typeof fetch;
+
+    const engine = createLiveEngine([A, B], { fetch: mockFetch, pollIntervalMs: 10, expiryPollIntervalMs: 15, confirmTimeoutMs: 70 });
+    assert.equal((await engine.decideSignature!(sig, 1_050)).state, "undecided");
+  }
+
+  // Both pass lastValidBlockHeight, then the mandatory post-expiry history recheck finds confirmed -> must return confirmed!
+  {
+    let epochChecked = false;
+    const mockFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const req = JSON.parse(String(init?.body ?? "{}"));
+      if (req.method === "getSignatureStatuses") {
+        return new Response(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            context: { slot: SLOT },
+            value: [epochChecked ? { slot: SLOT, confirmations: 1, err: null, confirmationStatus: "confirmed" } : null],
+          },
+        }), { status: 200 });
+      }
+      if (req.method === "getEpochInfo") {
+        epochChecked = true;
+        return new Response(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { absoluteSlot: SLOT, blockHeight: 1_060, epoch: 900, slotIndex: 100, slotsInEpoch: 432_000 },
+        }), { status: 200 });
+      }
+      throw new Error(`Unexpected ${req.method}`);
+    }) as typeof fetch;
+
+    const engine = createLiveEngine([A, B], { fetch: mockFetch, pollIntervalMs: 10, expiryPollIntervalMs: 15, confirmTimeoutMs: 200 });
+    assert.equal((await engine.decideSignature!(sig, 1_050)).state, "confirmed");
+  }
 });

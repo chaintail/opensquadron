@@ -1,5 +1,10 @@
 /** RPC implementation; all shared RPC and account types come from contracts. */
-export { SolanaRpc } from './client.ts';
+export {
+  DEFAULT_SLOT_BEHIND_DELAYS_MS,
+  DEFAULT_SLOT_BEHIND_MAX_WAIT_MS,
+  SolanaRpc,
+} from './client.ts';
+export type { VerifiedReadOptions, VerifiedSignatureHistoryOptions } from './client.ts';
 export { associatedTokenAddress, decodeLookupTable, signingLookupTable, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from './accounts.ts';
 export { CLOCK_SYSVAR, MAX_CLOCK_SECONDS_GAP, MAX_SLOT_GAP, clockAgreement } from './clock.ts';
 export type { Clock, ClockRead } from './clock.ts';
@@ -34,4 +39,11 @@ export type {
   ResolvedPriorityFeeOptions,
   TransactionExpiredDetails,
 } from './fees.ts';
-export { RpcError, ProtocolError } from './wire.ts';
+export {
+  ContextSlotBehindError,
+  EndpointBehindError,
+  isEndpointBehindError,
+  RpcError,
+  ProtocolError,
+} from './wire.ts';
+export type { EndpointBehindDetails } from './wire.ts';

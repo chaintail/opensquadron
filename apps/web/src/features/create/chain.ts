@@ -7,17 +7,29 @@
  * release bundle. The app entry sets up Buffer and process once; this file adds no second setup.
  */
 import { useEffect, useMemo, useState } from "react";
+import type { Rpc } from "@opensquadron/contracts";
 import { SolanaRpc } from "@opensquadron/solana";
 import { useSettings } from "../../app/index.ts";
+import { createBroadcastPair } from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import type { DeviceRpc } from "./engine.ts";
 
-export type ChainState = { status: "pending" } | { status: "needsPair" } | { status: "ready"; rpc: DeviceRpc };
+export type ChainState =
+  | { status: "pending" }
+  | { status: "needsPair" }
+  | { status: "ready"; rpc: DeviceRpc; endpoints?: readonly [Rpc, Rpc]; broadcast?: BroadcastPairClients };
 
 export function useChain(key: string | null): ChainState {
   const { pair } = useSettings();
   const device = useMemo<ChainState>(() => {
     if (!pair.ok) return { status: "needsPair" };
-    return { status: "ready", rpc: new SolanaRpc([...pair.pair]) as unknown as DeviceRpc };
+    const broadcast = createBroadcastPair(pair.pair);
+    return {
+      status: "ready",
+      rpc: new SolanaRpc([...pair.pair]) as unknown as DeviceRpc,
+      endpoints: broadcast.endpoints,
+      broadcast,
+    };
   }, [pair]);
 
   const [dev, setDev] = useState<ChainState>({ status: "pending" });

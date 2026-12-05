@@ -79,6 +79,25 @@ export const AttemptResolutionSchema = z.strictObject({
   at: UnixMsSchema,
 });
 
+export const ExecuteLookupAddressCursorSchema = z.strictObject({
+  primaryBefore: SigSchema.optional(),
+  secondaryBefore: SigSchema.optional(),
+  primaryDone: z.boolean(),
+  secondaryDone: z.boolean(),
+});
+
+export const ExecuteLookupCursorSchema = z.strictObject({
+  index: U64Schema,
+  proposal: ExecuteLookupAddressCursorSchema,
+  transaction: ExecuteLookupAddressCursorSchema,
+  sawReject: z.boolean().optional(),
+  sawCancel: z.boolean().optional(),
+  scannedSignatures: z.int().nonnegative().optional(),
+  undecidedAttempts: z.int().nonnegative().optional(),
+  reported: z.boolean().optional(),
+  lastReason: z.string().min(1).max(500).optional(),
+});
+
 export const StoredRunEventSchema = z.strictObject({
   kind: z.literal("run"),
   record: AgentRunRecordSchema,
@@ -91,6 +110,8 @@ export const StoredRunEventSchema = z.strictObject({
   lastValidBlockHeight: z.int().nonnegative().optional(),
   attemptSlot: z.int().nonnegative().optional(),
   attemptResolutions: z.array(AttemptResolutionSchema).optional(),
+  executeLookupCursors: z.array(ExecuteLookupCursorSchema).optional(),
+  unfinishedLookups: z.array(U64Schema).optional(),
 });
 
 export const AuditEventSchema = z.discriminatedUnion("kind", [ProposalAttemptSchema, StoredRunEventSchema]);

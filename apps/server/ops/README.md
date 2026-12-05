@@ -47,7 +47,10 @@ Set at least `SIWS_ORIGIN=https://app.opensquadron.com` and any provider keys ne
 for your deployment (`HELIUS_RPC_URL`, `ORBITFLARE_RPC_URL`, `READ_RPC_SECONDARY`,
 `CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `TELEGRAM_BOT_TOKEN`,
 `FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`, `MCP_ISSUER`,
-`MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`). Optional server-wiring settings are
+`MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`, `AGENT_SQUADRONS`). `AGENT_SQUADRONS` is a
+comma-separated list of unique base58 multisig addresses served by the hosted agent
+(when empty or unset, the agent host serves no squadrons, even with `AGENT_KEY_SECRET`
+set, and unlisted squadrons receive `404 AGENT_NOT_OFFERED`). Optional server-wiring settings are
 `TRUSTED_PROXY_PEER` (single IP literal of the local Cloudflare tunnel or reverse
 proxy peer so rate limiting reads `CF-Connecting-IP` only from that peer),
 `AGENT_BRIEFINGS_DIR` (mode 0700 directory for append-only squadron briefings,

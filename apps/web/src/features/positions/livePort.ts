@@ -9,7 +9,8 @@
  * `proposal_approve` in one transaction. `verifyPrepared` checks it against the intent of the draft
  * on screen, the checked vault message is decoded again and must be the draft's close, and only
  * then does the wallet see the bytes. The wallet's answer must carry the same message and the fee
- * payer's signature; it is sent to the primary endpoint and confirmed until its blockhash expires.
+ * payer's signature; it is broadcast through the shared web broadcaster until confirmed, failed on
+ * chain, or proven expired on both endpoints.
  */
 import "./nodeGlobals.ts";
 import type { Address, Ctx, PerpPosition, Rpc, SignIntent, SquadronSnapshot } from "@opensquadron/contracts";
@@ -18,13 +19,20 @@ import { SolanaRpc } from "@opensquadron/solana";
 import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import { JUPITER_PROGRAM_ID, buildClose, decode } from "@opensquadron/venue-jupiter";
 import { VersionedTransaction } from "@solana/web3.js";
+import {
+  BROADCAST_EXPIRED_MESSAGE,
+  broadcastTransaction,
+  bytesToBase64,
+  createBroadcastPair,
+  extractSignature,
+} from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients, BroadcastResult } from "../../data/live/broadcast.ts";
 import { compileVaultMessage } from "../hedge/engine/build.ts";
-import { confirmSent, payerSigned, sameMessage } from "../sign/intent.ts";
+import { payerSigned, sameMessage } from "../sign/intent.ts";
 import { buildCloseDraft, checkCarriedClose, checkDraftUnchanged, CloseError, closeFailure, CLOSE_FRACTION, CLOSE_SLIPPAGE_BPS } from "./close.ts";
-import type { CloseDraft, ClosePort, ClosePortDeps, CloseVenue } from "./close.ts";
+import type { CloseDraft, ClosePort, ClosePortDeps, CloseSubmitOptions, CloseVenue, PendingClose } from "./close.ts";
 
 const JUPITER: CloseVenue = { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode };
-const CONFIRM_POLL = { ms: 1000, polls: 60 };
 
 function rpcFor(deps: ClosePortDeps): Rpc {
   if (deps.rpc) return deps.rpc;
@@ -32,10 +40,10 @@ function rpcFor(deps: ClosePortDeps): Rpc {
   return new SolanaRpc([...deps.pair.pair]);
 }
 
-function toB64(bytes: Uint8Array): string {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
+function broadcastPairFor(deps: ClosePortDeps): BroadcastPairClients | undefined {
+  if (deps.broadcast) return deps.broadcast;
+  if (!deps.rpc && deps.pair.ok) return createBroadcastPair(deps.pair.pair);
+  return undefined;
 }
 
 /** The multisig as both endpoints hold it now: the next index and the time lock come from here. */
@@ -48,11 +56,64 @@ async function freshSquadron(rpc: Rpc, multisig: Address): Promise<SquadronSnaps
   return squadronSnapshot(info, []);
 }
 
-/** Builds, checks and signs one close. Exported for tests; the screen uses `createClosePort`. */
-export async function submitClose(deps: ClosePortDeps, draft: CloseDraft, creator: Address): Promise<{ index: string }> {
+function handleBroadcastResult(
+  result: BroadcastResult,
+  draft: CloseDraft,
+  signedB64: string,
+  lastValidBlockHeight: number,
+): { index: string } {
+  switch (result.state) {
+    case "confirmed":
+      return { index: draft.env.transactionIndex };
+    case "notSent":
+      throw new CloseError({ kind: "error", message: result.message });
+    case "failed":
+      throw new CloseError({ kind: "error", message: `The transaction failed: ${result.err}` });
+    case "expired":
+      throw new CloseError({ kind: "error", message: BROADCAST_EXPIRED_MESSAGE });
+    case "cancelled":
+      throw new CloseError({ kind: "cancelled" });
+    case "undecided":
+      throw new CloseError({
+        kind: "undecided",
+        pending: { draft, signedB64, signature: result.signature, lastValidBlockHeight },
+        message: result.message,
+      });
+  }
+}
+
+/** Keeps watching an already-signed undecided close transaction without re-signing. */
+export async function watchPendingClose(
+  deps: ClosePortDeps,
+  pending: PendingClose,
+  signal?: AbortSignal,
+): Promise<{ index: string }> {
+  const rpc = rpcFor(deps);
+  const broadcastPair = broadcastPairFor(deps);
+  const result = await broadcastTransaction({
+    rpc,
+    ...(broadcastPair ? { endpoints: broadcastPair.endpoints, checkBlockhashExpiry: broadcastPair.checkBlockhashExpiry } : {}),
+    ...deps.broadcastOptions,
+    signed: pending.signedB64,
+    signature: pending.signature,
+    lastValidBlockHeight: pending.lastValidBlockHeight,
+    resumeOnly: true,
+    ...(signal ? { signal } : {}),
+  });
+  return handleBroadcastResult(result, pending.draft, pending.signedB64, pending.lastValidBlockHeight);
+}
+
+/** Builds, checks, signs and broadcasts one close. Exported for tests; the screen uses `createClosePort`. */
+export async function submitClose(
+  deps: ClosePortDeps,
+  draft: CloseDraft,
+  creator: Address,
+  options: CloseSubmitOptions = {},
+): Promise<{ index: string }> {
   const sign = deps.signTransaction;
   if (!sign) throw new Error("No wallet to sign with");
   const rpc = rpcFor(deps);
+  const broadcastPair = broadcastPairFor(deps);
   const ctx: Ctx = { rpc, now: Date.now() };
   // The intent comes from the draft on screen, never from the prepared transaction.
   const intent: SignIntent = {
@@ -90,9 +151,21 @@ export async function submitClose(deps: ClosePortDeps, draft: CloseDraft, creato
   if (!sameMessage(checked, signed) || !payerSigned(signed)) {
     throw new CloseError({ kind: "refused", message: "The wallet changed the transaction message." });
   }
-  const sig = await rpc.send(toB64(signed), { maxRetries: 0 });
-  await confirmSent(rpc, sig, lastValidBlockHeight, CONFIRM_POLL);
-  return { index: draft.env.transactionIndex };
+  const signedB64 = bytesToBase64(signed);
+  const signature = extractSignature(signed);
+  if (signature) {
+    options.onSigned?.({ draft, signedB64, signature, lastValidBlockHeight });
+  }
+  const broadcastResult = await broadcastTransaction({
+    rpc,
+    ...(broadcastPair ? { endpoints: broadcastPair.endpoints, checkBlockhashExpiry: broadcastPair.checkBlockhashExpiry } : {}),
+    ...deps.broadcastOptions,
+    signed,
+    ...(signature ? { signature } : {}),
+    lastValidBlockHeight,
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  return handleBroadcastResult(broadcastResult, draft, signedB64, lastValidBlockHeight);
 }
 
 export function createClosePort(deps: ClosePortDeps): ClosePort {
@@ -109,6 +182,7 @@ export function createClosePort(deps: ClosePortDeps): ClosePort {
         throw new CloseError(closeFailure(e));
       }
     },
-    submit: (draft, creator) => submitClose(deps, draft, creator),
+    submit: (draft, creator, options) => submitClose(deps, draft, creator, options),
+    watchPending: (pending, signal) => watchPendingClose(deps, pending, signal),
   };
 }

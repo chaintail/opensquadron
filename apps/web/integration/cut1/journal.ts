@@ -49,6 +49,8 @@ export interface JournalStep {
   readonly proposalIndex?: U64;
   readonly messageHash?: string;
   readonly signature?: Sig;
+  readonly lastValidBlockHeight?: number;
+  readonly supersededSignatures?: readonly Sig[];
   readonly slot?: number;
   readonly signer?: Address;
   readonly decodedSummary?: string;
@@ -243,6 +245,46 @@ export function planStepResume(run: JournalRunRecord, key: string): ResumeDecisi
   return { action: "execute" };
 }
 
+function mergeSuperseded(existing: readonly Sig[] | undefined, extra?: Sig): readonly Sig[] | undefined {
+  const list = existing ? [...existing] : [];
+  if (extra && !list.includes(extra)) list.push(extra);
+  return list.length > 0 ? list : undefined;
+}
+
+/**
+ * Moves a proven-dead failed signature into `supersededSignatures` before retrying the step.
+ * Preserves full audit history while ensuring the superseded signature is never treated as active
+ * or counted as a proof signature.
+ */
+export function supersedeFailedSignature(
+  path: string | null,
+  journal: IntegrationJournal,
+  run: JournalRunRecord,
+  key: string,
+  supersededSignature: Sig,
+  reason: string,
+  secrets: readonly string[] = [],
+): JournalStep {
+  const now = new Date().toISOString();
+  const prev = run.steps[key];
+  const superseded = mergeSuperseded(prev?.supersededSignatures, supersededSignature);
+  const step: JournalStep = {
+    step: key,
+    status: "failed",
+    ...(prev?.proposalIndex ? { proposalIndex: prev.proposalIndex } : {}),
+    ...(prev?.signer ? { signer: prev.signer } : {}),
+    ...(prev?.decodedSummary ? { decodedSummary: prev.decodedSummary } : {}),
+    ...(superseded ? { supersededSignatures: superseded } : {}),
+    detail: reason,
+    startedAt: prev?.startedAt ?? now,
+    updatedAt: now,
+    ...(prev?.error ? { error: prev.error } : {}),
+  };
+  run.steps[key] = step;
+  if (path) saveJournalAtomic(path, journal, secrets);
+  return step;
+}
+
 /** Writes the step as `pending_sign` BEFORE the wallet signs. */
 export function recordStepBeforeSign(
   path: string | null,
@@ -252,6 +294,8 @@ export function recordStepBeforeSign(
   info: {
     proposalIndex?: U64;
     messageHash?: string;
+    lastValidBlockHeight?: number;
+    supersededSignature?: Sig;
     signer?: Address;
     decodedSummary?: string;
     detail?: string;
@@ -260,11 +304,17 @@ export function recordStepBeforeSign(
 ): JournalStep {
   const now = new Date().toISOString();
   const prev = run.steps[key];
+  const superseded = mergeSuperseded(
+    prev?.supersededSignatures,
+    info.supersededSignature ?? (prev?.status === "failed" ? prev.signature : undefined),
+  );
   const step: JournalStep = {
     step: key,
     status: "pending_sign",
     ...(info.proposalIndex !== undefined ? { proposalIndex: info.proposalIndex } : prev?.proposalIndex ? { proposalIndex: prev.proposalIndex } : {}),
     ...(info.messageHash !== undefined ? { messageHash: info.messageHash } : prev?.messageHash ? { messageHash: prev.messageHash } : {}),
+    ...(info.lastValidBlockHeight !== undefined ? { lastValidBlockHeight: info.lastValidBlockHeight } : {}),
+    ...(superseded ? { supersededSignatures: superseded } : {}),
     ...(info.signer !== undefined ? { signer: info.signer } : prev?.signer ? { signer: prev.signer } : {}),
     ...(info.decodedSummary !== undefined ? { decodedSummary: info.decodedSummary } : prev?.decodedSummary ? { decodedSummary: prev.decodedSummary } : {}),
     ...(info.detail !== undefined ? { detail: info.detail } : {}),
@@ -286,6 +336,7 @@ export function recordStepSigned(
     proposalIndex?: U64;
     messageHash: string;
     signature: Sig;
+    lastValidBlockHeight?: number;
     signer: Address;
     decodedSummary?: string;
   },
@@ -293,12 +344,16 @@ export function recordStepSigned(
 ): JournalStep {
   const now = new Date().toISOString();
   const prev = run.steps[key];
+  const lvbh = info.lastValidBlockHeight ?? prev?.lastValidBlockHeight;
+  const superseded = mergeSuperseded(prev?.supersededSignatures);
   const step: JournalStep = {
     step: key,
     status: "signed",
     ...(info.proposalIndex !== undefined ? { proposalIndex: info.proposalIndex } : prev?.proposalIndex ? { proposalIndex: prev.proposalIndex } : {}),
     messageHash: info.messageHash,
     signature: info.signature,
+    ...(lvbh !== undefined ? { lastValidBlockHeight: lvbh } : {}),
+    ...(superseded ? { supersededSignatures: superseded } : {}),
     signer: info.signer,
     ...(info.decodedSummary !== undefined ? { decodedSummary: info.decodedSummary } : prev?.decodedSummary ? { decodedSummary: prev.decodedSummary } : {}),
     startedAt: prev?.startedAt ?? now,
@@ -320,6 +375,8 @@ export function recordStepConfirmed(
     proposalIndex?: U64;
     messageHash?: string;
     signature?: Sig;
+    lastValidBlockHeight?: number;
+    supersededSignature?: Sig;
     slot?: number;
     signer?: Address;
     decodedSummary?: string;
@@ -329,12 +386,16 @@ export function recordStepConfirmed(
 ): JournalStep {
   const now = new Date().toISOString();
   const prev = run.steps[key];
+  const lvbh = info.lastValidBlockHeight ?? prev?.lastValidBlockHeight;
+  const superseded = mergeSuperseded(prev?.supersededSignatures, info.supersededSignature);
   const step: JournalStep = {
     step: key,
     status: info.status ?? "confirmed",
     ...(info.proposalIndex !== undefined ? { proposalIndex: info.proposalIndex } : prev?.proposalIndex ? { proposalIndex: prev.proposalIndex } : {}),
     ...(info.messageHash !== undefined ? { messageHash: info.messageHash } : prev?.messageHash ? { messageHash: prev.messageHash } : {}),
     ...(info.signature !== undefined ? { signature: info.signature } : prev?.signature ? { signature: prev.signature } : {}),
+    ...(lvbh !== undefined ? { lastValidBlockHeight: lvbh } : {}),
+    ...(superseded ? { supersededSignatures: superseded } : {}),
     ...(info.slot !== undefined ? { slot: info.slot } : prev?.slot !== undefined ? { slot: prev.slot } : {}),
     ...(info.signer !== undefined ? { signer: info.signer } : prev?.signer ? { signer: prev.signer } : {}),
     ...(info.decodedSummary !== undefined ? { decodedSummary: info.decodedSummary } : prev?.decodedSummary ? { decodedSummary: prev.decodedSummary } : {}),
@@ -359,12 +420,15 @@ export function recordStepFailed(
 ): JournalStep {
   const now = new Date().toISOString();
   const prev = run.steps[key];
+  const superseded = mergeSuperseded(prev?.supersededSignatures);
   const step: JournalStep = {
     step: key,
     status,
     ...(prev?.proposalIndex ? { proposalIndex: prev.proposalIndex } : {}),
     ...(prev?.messageHash ? { messageHash: prev.messageHash } : {}),
     ...(prev?.signature ? { signature: prev.signature } : {}),
+    ...(prev?.lastValidBlockHeight !== undefined ? { lastValidBlockHeight: prev.lastValidBlockHeight } : {}),
+    ...(superseded ? { supersededSignatures: superseded } : {}),
     ...(prev?.slot !== undefined ? { slot: prev.slot } : {}),
     ...(prev?.signer ? { signer: prev.signer } : {}),
     ...(prev?.decodedSummary ? { decodedSummary: prev.decodedSummary } : {}),
@@ -390,7 +454,10 @@ export function ownedProposalIndexes(journal: IntegrationJournal): Set<U64> {
   return out;
 }
 
-/** Collects every distinct recorded transaction signature in chronological run/step order. */
+/**
+ * Collects every distinct confirmed proof transaction signature in chronological run/step order.
+ * Failed/refused attempts and `supersededSignatures` are never counted as proof signatures.
+ */
 export function collectSignatures(journal: IntegrationJournal): {
   readonly step: string;
   readonly proposalIndex?: U64;
@@ -398,6 +465,12 @@ export function collectSignatures(journal: IntegrationJournal): {
   readonly slot?: number;
   readonly signer?: Address;
 }[] {
+  const superseded = new Set<string>();
+  for (const run of journal.runs) {
+    for (const step of Object.values(run.steps)) {
+      for (const old of step.supersededSignatures ?? []) superseded.add(old);
+    }
+  }
   const seen = new Set<string>();
   const out: {
     readonly step: string;
@@ -408,7 +481,8 @@ export function collectSignatures(journal: IntegrationJournal): {
   }[] = [];
   for (const run of journal.runs) {
     for (const step of Object.values(run.steps)) {
-      if (!step.signature || seen.has(step.signature)) continue;
+      if (step.status !== "confirmed" && step.status !== "skipped_bundled") continue;
+      if (!step.signature || seen.has(step.signature) || superseded.has(step.signature)) continue;
       seen.add(step.signature);
       out.push({
         step: step.step,

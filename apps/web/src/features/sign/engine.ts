@@ -17,8 +17,19 @@ import type {
   AccountInfo, Address, DecodedAction, OuterPrelude, PreparedTx, ProposalStatus, ReadOptions, Rpc, RiskFlag, Sig, SignatureStatus,
   SpendingLimitView, SquadronSnapshot, U64,
 } from "@opensquadron/contracts";
-import { isTransactionExpiredError, signingLookupTable } from "@opensquadron/solana";
-import type { ClockRead } from "@opensquadron/solana";
+import { signingLookupTable } from "@opensquadron/solana";
+import type { BlockhashExpiryDecision, ClockRead } from "@opensquadron/solana";
+import {
+  BROADCAST_CONFIRM_TIMEOUT_MS,
+  BROADCAST_EXPIRY_POLL_INTERVAL_MS,
+  BROADCAST_POLL_INTERVAL_MS,
+  BROADCAST_RESEND_INTERVAL_MS,
+  BROADCAST_RPC_TIMEOUT_MS,
+  combineEndpointDecisions,
+  createBroadcaster,
+  MAX_EXPIRY_HEIGHT_GAP,
+} from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients, BroadcastStats as SharedBroadcastStats } from "../../data/live/broadcast.ts";
 import {
   createSquadsConfigBuilders,
   createSquadsWriteBuilders,
@@ -116,25 +127,66 @@ export class PrepareError extends Error {
 }
 
 /** Maximum block-height or slot gap allowed between both endpoints when agreeing on expiry. */
-export const MAX_EXPIRY_HEIGHT_GAP = 150;
+export { MAX_EXPIRY_HEIGHT_GAP };
+
+/**
+ * Bounded interval between re-sends of the identical signed transaction bytes while awaiting
+ * confirmation. Solana leaders hold 4 consecutive slots (~1.6 s), so 2 s targets a fresh leader
+ * window on each attempt while staying well below RPC proxy and public endpoint rate limits.
+ */
+export const DEFAULT_RESEND_INTERVAL_MS = BROADCAST_RESEND_INTERVAL_MS;
+
+/**
+ * Default confirmation ceiling across both endpoints (120 s). A Solana blockhash lasts ~150 blocks
+ * (~60–90 s normally, up to ~110 s under skip-rate variance), so 120 s allows the two-endpoint
+ * expiry rule to observe `lastValidBlockHeight` passing rather than timing out prematurely.
+ */
+export const DEFAULT_CONFIRM_TIMEOUT_MS = BROADCAST_CONFIRM_TIMEOUT_MS;
+
+/** Default poll interval for live two-endpoint signature status checks (2 s). */
+export const LIVE_POLL_INTERVAL_MS = BROADCAST_POLL_INTERVAL_MS;
+
+/** Default interval between live two-endpoint block-height expiry checks (4 s). */
+export const LIVE_EXPIRY_POLL_INTERVAL_MS = BROADCAST_EXPIRY_POLL_INTERVAL_MS;
+
+/** Per-request timeout for live broadcast and signature/expiry status checks (8 s). */
+export const LIVE_SEND_POLL_RPC_TIMEOUT_MS = BROADCAST_RPC_TIMEOUT_MS;
+
+export interface BroadcastStats {
+  /** Number of re-send rounds attempted while awaiting confirmation (after the first send). */
+  resendRounds: number;
+  /** Number of individual endpoint re-send attempts accepted after the first send. */
+  resendAccepted: number;
+  /** Number of re-send errors ignored after the first send (counted, never shown). */
+  resendErrors: number;
+  /** True when the secondary endpoint refused `sendTransaction` as unsupported and was skipped thereafter. */
+  secondaryUnsupported: boolean;
+}
+
+export interface DecideSignatureOptions {
+  /** Identical signed wire transaction bytes (base64) to re-send at `resendIntervalMs` until decided. */
+  signedB64?: string;
+  /** Cancellation signal when the signing view goes away. */
+  signal?: AbortSignal;
+}
 
 export type SignatureDecision =
-  | { state: "confirmed"; status: SignatureStatus }
-  | { state: "failed"; status: SignatureStatus }
-  | { state: "expired"; blockHeight?: number; slot?: number }
-  | { state: "undecided"; message: string };
+  | { state: "confirmed"; status: SignatureStatus; broadcast?: BroadcastStats }
+  | { state: "failed"; status: SignatureStatus; broadcast?: BroadcastStats }
+  | { state: "expired"; blockHeight?: number; slot?: number; broadcast?: BroadcastStats }
+  | { state: "undecided"; message: string; broadcast?: BroadcastStats };
 
 export interface SignEngine {
   /** A fresh two-endpoint read of one proposal. */
   read(multisig: Address, index: U64): Promise<SigningRead | EndpointMismatch>;
   /** Builds the transaction for an action on this device. Never signs or sends. */
   prepare(action: SheetAction, read: SigningRead, member: Address): Promise<PreparedTx>;
-  /** Sends signed bytes through the read-path RPC. */
+  /** Sends signed bytes to the primary endpoint and, when it accepts `sendTransaction`, to the secondary. */
   send(signedB64: string): Promise<Sig>;
-  /** Polls until confirmed, failed, or the blockhash expires. Never rebroadcasts. */
+  /** Polls until confirmed, failed, or the blockhash expires; re-sending identical signed bytes runs alongside `decideSignature`. */
   confirm(signature: Sig, lastValidBlockHeight: number): Promise<SignatureStatus>;
-  /** Decides signature status from both endpoints: confirmed, failed, expired, or still undecided. */
-  decideSignature?(signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision>;
+  /** Decides signature status from both endpoints: confirmed, failed, expired, or still undecided. Re-sends `options.signedB64` at a bounded interval until decided. */
+  decideSignature?(signature: Sig, lastValidBlockHeight: number, options?: DecideSignatureOptions): Promise<SignatureDecision>;
 }
 
 function bytes(info: AccountInfo): Uint8Array {
@@ -153,16 +205,28 @@ export interface EngineOptions {
    * signature status checks. A config proposal is decoded and built only with them.
    */
   readers?: readonly [Rpc, Rpc];
+  /** Optional dedicated single-attempt status readers per endpoint for bounded confirmation polling. */
+  statusReaders?: readonly [Rpc, Rpc];
+  /** Optional shared broadcaster pair clients (`createBroadcastPair`) for live two-endpoint sends and expiry checks. */
+  broadcastPair?: BroadcastPairClients;
+  /** Optional two-endpoint blockhash expiry checker; defaults to `rpc.checkBlockhashExpiry` when present. */
+  checkBlockhashExpiry?: (lastValidBlockHeight: number) => Promise<BlockhashExpiryDecision>;
   /** The permissionless outer prelude a venue needs before `vault_transaction_execute`, if any. */
   prelude?: (read: SigningRead) => Promise<OuterPrelude | undefined>;
-  /** Broadcast transport; defaults to `rpc.send(signedB64, { maxRetries: 0 })`. */
+  /** Primary single-attempt broadcast transport; defaults to the shared broadcaster over `broadcastPair` or `rpc`. */
   send?: (signedB64: string) => Promise<Sig>;
+  /** Secondary single-attempt broadcast transport; tried alongside primary when it accepts `sendTransaction`. */
+  sendSecondary?: (signedB64: string) => Promise<Sig>;
   /** Confirmation; defaults to polling signature statuses. */
   confirm?: (signature: Sig, lastValidBlockHeight: number) => Promise<SignatureStatus>;
-  /** Max time to poll signature statuses before returning `undecided`. Defaults to 60 s. */
+  /** Max time to poll signature statuses before returning `undecided`. Defaults to 120 s. */
   confirmTimeoutMs?: number;
-  /** Interval between signature status polls. Defaults to 500 ms. */
+  /** Interval between signature status polls. Defaults to 500 ms (live engine uses 2 s). */
   pollIntervalMs?: number;
+  /** Interval between two-endpoint block-height expiry checks. Defaults to `pollIntervalMs * 2`. */
+  expiryPollIntervalMs?: number;
+  /** Interval between re-sends of identical signed bytes while awaiting confirmation. Defaults to 2 s. */
+  resendIntervalMs?: number;
   now?: () => number;
 }
 
@@ -180,72 +244,55 @@ export function isEndpointDisagreement(e: unknown): boolean {
 
 /** Combines signature-status outcomes from both independent endpoints; any disagreement, implausible height, or pending side stays undecided. */
 export function combineSignatureDecisions(a: SignatureDecision, b: SignatureDecision): SignatureDecision {
-  if (a.state === "confirmed" && b.state === "confirmed") return a;
-  if (a.state === "failed" && b.state === "failed") return a;
-  if (a.state === "expired" && b.state === "expired") {
-    if (a.blockHeight !== undefined || b.blockHeight !== undefined) {
-      if (
-        !Number.isSafeInteger(a.blockHeight) ||
-        !Number.isSafeInteger(b.blockHeight) ||
-        (a.blockHeight as number) < 0 ||
-        (b.blockHeight as number) < 0
-      ) {
-        return { state: "undecided", message: "Could not verify block height on both endpoints. Check status before trying again." };
-      }
-      if (Math.abs((a.blockHeight as number) - (b.blockHeight as number)) > MAX_EXPIRY_HEIGHT_GAP) {
-        return { state: "undecided", message: "The two endpoints disagree on the current block height. Check status before trying again." };
-      }
-    }
-    if (a.slot !== undefined || b.slot !== undefined) {
-      if (
-        !Number.isSafeInteger(a.slot) ||
-        !Number.isSafeInteger(b.slot) ||
-        (a.slot as number) < 0 ||
-        (b.slot as number) < 0
-      ) {
-        return { state: "undecided", message: "Could not verify current slot on both endpoints. Check status before trying again." };
-      }
-      if (Math.abs((a.slot as number) - (b.slot as number)) > MAX_EXPIRY_HEIGHT_GAP) {
-        return { state: "undecided", message: "The two endpoints disagree on the current slot. Check status before trying again." };
-      }
-      if (
-        ((a.slot as number) > 0 && a.blockHeight !== undefined && a.blockHeight >= (a.slot as number)) ||
-        ((b.slot as number) > 0 && b.blockHeight !== undefined && b.blockHeight >= (b.slot as number))
-      ) {
-        return { state: "undecided", message: "Reported block height is not plausible for the current slot. Check status before trying again." };
-      }
-    }
-    return {
-      state: "expired",
-      ...(a.blockHeight !== undefined && b.blockHeight !== undefined ? { blockHeight: Math.min(a.blockHeight, b.blockHeight) } : {}),
-      ...(a.slot !== undefined && b.slot !== undefined ? { slot: Math.min(a.slot, b.slot) } : {}),
-    };
-  }
-  if (a.state !== "undecided" && b.state !== "undecided") {
-    return { state: "undecided", message: "The two endpoints disagree on this transaction's status. Check again before taking action." };
-  }
-  return { state: "undecided", message: "Could not confirm this transaction on both endpoints yet. Check status before trying again." };
+  return combineEndpointDecisions(a, b);
 }
 
-type ConfirmableRpc = Rpc & {
-  confirm(signature: Sig, o?: { lastValidBlockHeight?: number; timeoutMs?: number; pollIntervalMs?: number }): Promise<SignatureStatus>;
-};
-
-function isConfirmable(rpc: Rpc): rpc is ConfirmableRpc {
-  return typeof (rpc as Partial<ConfirmableRpc>).confirm === "function";
+function toSignBroadcastStats(stats: SharedBroadcastStats): BroadcastStats {
+  return {
+    resendRounds: stats.resendRounds,
+    resendAccepted: stats.resendAccepted,
+    resendErrors: stats.resendErrors,
+    secondaryUnsupported: stats.secondaryUnsupported,
+  };
 }
 
 export function createSignEngine({
   rpc,
   decode,
   readers,
+  statusReaders,
+  broadcastPair,
+  checkBlockhashExpiry,
   prelude,
   send,
+  sendSecondary,
   confirm,
-  confirmTimeoutMs = 60_000,
+  confirmTimeoutMs = DEFAULT_CONFIRM_TIMEOUT_MS,
   pollIntervalMs = 500,
+  expiryPollIntervalMs = pollIntervalMs * 2,
+  resendIntervalMs = DEFAULT_RESEND_INTERVAL_MS,
   now = Date.now,
 }: EngineOptions): SignEngine {
+  const broadcaster = createBroadcaster({
+    rpc,
+    ...(broadcastPair ? { endpoints: broadcastPair.endpoints } : {}),
+    ...(statusReaders ? { statusReaders } : broadcastPair ? { statusReaders: broadcastPair.endpoints } : readers ? { statusReaders: readers } : {}),
+    ...(checkBlockhashExpiry ? { checkBlockhashExpiry } : broadcastPair ? { checkBlockhashExpiry: broadcastPair.checkBlockhashExpiry } : {}),
+    ...(send ? { sendPrimary: (signedB64) => send(signedB64) } : {}),
+    ...(sendSecondary ? { sendSecondary: (signedB64) => sendSecondary(signedB64) } : {}),
+    ...(confirm ? { confirm } : {}),
+    confirmTimeoutMs,
+    pollIntervalMs,
+    expiryPollIntervalMs,
+    resendIntervalMs,
+    now,
+  });
+
+  async function broadcastFirstRound(signedB64: string): Promise<Sig> {
+    const first = await broadcaster.sendFirstRound(signedB64);
+    if (first.accepted && first.signature !== undefined) return first.signature;
+    throw first.error ?? new Error(first.message ?? "Not sent");
+  }
   async function read(multisig: Address, index: U64): Promise<SigningRead | EndpointMismatch> {
     try {
       return await readOnce(multisig, index);
@@ -363,108 +410,49 @@ export function createSignEngine({
     throw new Error("Confirmation timed out");
   }
 
-  async function verifyExpiredPlausibility(
-    reader: Rpc,
+  async function decideSignature(
     signature: Sig,
     lastValidBlockHeight: number,
-    error: { signature: Sig; lastValidBlockHeight: number; blockHeight: number },
+    options?: DecideSignatureOptions,
   ): Promise<SignatureDecision> {
-    if (
-      error.signature !== signature ||
-      error.lastValidBlockHeight !== lastValidBlockHeight ||
-      !Number.isSafeInteger(error.blockHeight) ||
-      error.blockHeight <= lastValidBlockHeight
-    ) {
-      return { state: "undecided", message: "Reported expiry could not be verified. Check status before trying again." };
+    const result = await broadcaster.decide(signature, lastValidBlockHeight, {
+      ...(options?.signedB64 !== undefined ? { signed: options.signedB64 } : {}),
+      ...(options?.signal !== undefined ? { signal: options.signal } : {}),
+    });
+    const broadcast = options?.signedB64 !== undefined ? toSignBroadcastStats(result.stats) : undefined;
+    switch (result.state) {
+      case "confirmed":
+        return broadcast ? { state: "confirmed", status: result.status, broadcast } : { state: "confirmed", status: result.status };
+      case "failed":
+        return broadcast ? { state: "failed", status: result.status, broadcast } : { state: "failed", status: result.status };
+      case "expired":
+        return {
+          state: "expired",
+          ...(result.blockHeight !== undefined ? { blockHeight: result.blockHeight } : {}),
+          ...(result.slot !== undefined ? { slot: result.slot } : {}),
+          ...(broadcast ? { broadcast } : {}),
+        };
+      case "undecided":
+        return broadcast ? { state: "undecided", message: result.message, broadcast } : { state: "undecided", message: result.message };
+      case "cancelled":
+        return {
+          state: "undecided",
+          message: "Could not confirm this transaction on both endpoints yet. Check status before trying again.",
+          ...(broadcast ? { broadcast } : {}),
+        };
+      case "notSent":
+        return {
+          state: "undecided",
+          message: result.message,
+          ...(broadcast ? { broadcast } : {}),
+        };
     }
-    let latest;
-    try {
-      latest = await reader.getLatestBlockhash();
-    } catch {
-      return { state: "undecided", message: "Could not verify current slot for expiry. Check status before trying again." };
-    }
-    if (!Number.isSafeInteger(latest.slot) || latest.slot < 0) {
-      return { state: "undecided", message: "Could not verify current slot for expiry. Check status before trying again." };
-    }
-    // Reject endpoints returning slot as blockHeight (or blockHeight above slot).
-    if (latest.slot > 0 && error.blockHeight >= latest.slot) {
-      return { state: "undecided", message: "Reported block height is not plausible for the current slot. Check status before trying again." };
-    }
-    return { state: "expired", blockHeight: error.blockHeight, slot: latest.slot };
-  }
-
-  async function decideOnEndpoint(reader: Rpc, signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision> {
-    if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight < 0) {
-      return { state: "undecided", message: "Invalid block height expiry bound." };
-    }
-    if (isConfirmable(reader)) {
-      try {
-        const status = await reader.confirm(signature, { lastValidBlockHeight, timeoutMs: confirmTimeoutMs, pollIntervalMs });
-        if (status.err) return { state: "failed", status };
-        if (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized") return { state: "confirmed", status };
-        return { state: "undecided", message: "Transaction status is not yet confirmed." };
-      } catch (e) {
-        if (isTransactionExpiredError(e)) {
-          return verifyExpiredPlausibility(reader, signature, lastValidBlockHeight, e);
-        }
-        const text = message(e);
-        if (/^Transaction failed:/i.test(text)) {
-          return { state: "failed", status: { signature, slot: 0, confirmationStatus: "confirmed", err: text.replace(/^Transaction failed:\s*/i, "") } };
-        }
-        return { state: "undecided", message: text };
-      }
-    }
-    const deadline = now() + confirmTimeoutMs;
-    try {
-      for (;;) {
-        const [status] = await reader.getSignatureStatuses([signature]);
-        if (status?.err) return { state: "failed", status };
-        if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")) {
-          return { state: "confirmed", status };
-        }
-        if (now() >= deadline) return { state: "undecided", message: "Confirmation timed out" };
-        await new Promise((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, Math.max(0, deadline - now()))));
-      }
-    } catch (e) {
-      return { state: "undecided", message: message(e) };
-    }
-  }
-
-  async function decideSignature(signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision> {
-    if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight < 0) {
-      return { state: "undecided", message: "Invalid block height expiry bound." };
-    }
-    if (readers) {
-      const [first, second] = await Promise.all([
-        decideOnEndpoint(readers[0], signature, lastValidBlockHeight),
-        decideOnEndpoint(readers[1], signature, lastValidBlockHeight),
-      ]);
-      return combineSignatureDecisions(first, second);
-    }
-    if (confirm) {
-      try {
-        const status = await confirm(signature, lastValidBlockHeight);
-        if (status.err) return { state: "failed", status };
-        if (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized") return { state: "confirmed", status };
-        return { state: "undecided", message: "Transaction status is not yet confirmed." };
-      } catch (e) {
-        if (isTransactionExpiredError(e)) {
-          return verifyExpiredPlausibility(rpc, signature, lastValidBlockHeight, e);
-        }
-        const text = message(e);
-        if (/^Transaction failed:/i.test(text)) {
-          return { state: "failed", status: { signature, slot: 0, confirmationStatus: "confirmed", err: text.replace(/^Transaction failed:\s*/i, "") } };
-        }
-        return { state: "undecided", message: text };
-      }
-    }
-    return decideOnEndpoint(rpc, signature, lastValidBlockHeight);
   }
 
   return {
     read,
     prepare,
-    send: send ?? ((signedB64) => rpc.send(signedB64, { maxRetries: 0 })),
+    send: broadcastFirstRound,
     confirm: confirm ?? poll,
     decideSignature,
   };

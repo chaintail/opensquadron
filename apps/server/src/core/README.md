@@ -24,6 +24,7 @@ Settings, in addition to those above:
 | `RATE_LIMIT_WINDOW_MS` | `60000` | Request window |
 | `RATE_LIMIT_MAX` | `120` | Requests per direct peer in a window |
 | `SESSION_RATE_LIMIT_MAX` | `10` | Additional limit on session exchanges |
+| `AGENT_SQUADRONS` | empty | Comma-separated unique base58 multisig addresses served by the hosted agent (empty serves none; unlisted addresses get `404 AGENT_NOT_OFFERED`) |
 
 `GET /v1/health` returns the contracts `HealthResponse`. The slot is null and the provider status
 is `not_checked` until a membership read completes. Thereafter it reports the last observed slot

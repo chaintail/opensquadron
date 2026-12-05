@@ -1,6 +1,9 @@
 export { createLiveProvider, listingEndpointsFor, NO_INDEXED_RPC_HOSTS, orderEndpointsForDiscovery } from "./provider.ts";
 export type { LiveProviderOptions } from "./provider.ts";
-export { LiveDataError } from "./errors.ts";
+export { isEndpointBehindError, isNotFoundError, LiveDataError } from "./errors.ts";
+export { BEHIND_RECHECK_DELAYS_MS, BEHIND_SLOW_RECHECK_MS, behindRecheckDelayMs, watchBehindRecheck } from "./behind.ts";
+export type { BehindRecheckOptions, BehindRecheckPage } from "./behind.ts";
+export { useBehindRecheck } from "./useBehindRecheck.ts";
 export type { LiveRpc } from "./balances.ts";
 export type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
 export { createConfiguredLiveProvider, findExecutionSignature, liveTreasuryProjection, liveVenueBalances } from "./startup.ts";

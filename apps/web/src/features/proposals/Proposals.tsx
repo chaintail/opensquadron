@@ -9,9 +9,10 @@ import type { ProposalView } from "@opensquadron/contracts";
 import { Button, EmptyState, Glyph, KitStyles, Tabs } from "@opensquadron/ui-web";
 import { navigate, useLocation, useParams } from "../../app/index.ts";
 import { useProposals, useSquadron } from "../../data/api/index.ts";
+import { useBehindRecheck } from "../../data/live/index.ts";
 import { ProposalDetail } from "./Detail.tsx";
 import { useMedia, useNow, useViewer } from "./hooks.ts";
-import { byIndexDesc, dayHeader, detailHref, inTab, isWatchOnly, kindWord, needsYou, proposalsHref, TABS, voters } from "./model.ts";
+import { byIndexDesc, classifyProposalListReads, dayHeader, detailHref, inTab, isWatchOnly, kindWord, needsYou, proposalsHref, TABS, voters } from "./model.ts";
 import type { Tab } from "./model.ts";
 import { ProposalStrip, StripSkeleton } from "./Strip.tsx";
 import { DESK, ProposalsStyles, WIDE } from "./styles.ts";
@@ -96,8 +97,20 @@ export function ProposalsScreen() {
   const pushed = index !== undefined && !wide;
   const setTab = (t: Tab) => navigate(index !== undefined && wide ? detailHref(multisig, index, t) : proposalsHref(multisig, t), { replace: true });
   const retry = () => void Promise.all([squad.refetch(), list.refetch()]);
-  const failed = squad.isError || list.isError;
-  const loading = !snapshot || !proposals;
+  const readState = classifyProposalListReads({
+    hasSnapshot: Boolean(snapshot),
+    hasProposals: Boolean(proposals),
+    squadError: squad.isError ? squad.error : null,
+    listError: list.isError ? list.error : null,
+  });
+  useBehindRecheck(readState.autoRecheck, () => {
+    const jobs: Promise<unknown>[] = [];
+    if (readState.squadBehind) jobs.push(squad.refetch());
+    if (readState.listBehind) jobs.push(list.refetch());
+    return Promise.all(jobs);
+  });
+  const failed = readState.failed;
+  const loading = readState.loading || !snapshot || !proposals;
 
   const detail = selected !== undefined ? (
     <div className="pp-detail">

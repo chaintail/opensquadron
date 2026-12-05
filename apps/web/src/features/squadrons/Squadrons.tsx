@@ -4,11 +4,13 @@ import { Button, Sheet, Tag } from "@opensquadron/ui-web";
 import { useIdentity, useStickyParams } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useSquadrons } from "../../data/api/index.ts";
+import { useBehindRecheck } from "../../data/live/index.ts";
 import { Field, Head, List, Notice, Page, QrCode, RosterSkeleton, StaleBanner } from "../connect/bridge/ui.tsx";
 import { AddSheet } from "./AddSheet.tsx";
-import { archiveSquadron, addSquadron, openSquadron, renameSquadron, restoreSquadron, roster, seedBook, squadronLink } from "./book.ts";
+import { archiveSquadron, addSquadron, confirmPendingSquadron, openSquadron, pendingSquadronOf, renameSquadron, restoreSquadron, roster, seedBook, squadronLink } from "./book.ts";
 import { ExtraRow, Row, toRowModel } from "./Rows.tsx";
 import type { RowModel } from "./Rows.tsx";
+import { classifySquadronsList } from "./state.ts";
 import { useBook } from "./useBook.ts";
 
 type Action = { kind: "menu" | "rename" | "qr"; multisig: string } | null;
@@ -25,7 +27,9 @@ export function Squadrons() {
 
   const listed = listing.data ?? [];
   useEffect(() => {
-    if (listing.isSuccess) change((b) => seedBook(b, listing.data.map((i) => i.multisig)));
+    if (!listing.isSuccess) return;
+    const keys = listing.data.map((i) => i.multisig);
+    change((b) => keys.reduce(confirmPendingSquadron, seedBook(b, keys)));
   }, [listing.isSuccess, listing.data, change]);
 
   const { active, archived } = roster(book, listed.map((i) => i.multisig));
@@ -33,6 +37,7 @@ export function Squadrons() {
   const currentKey = sticky.multisig ?? book.current;
   const open = (multisig: string) => change((b) => openSquadron(b, multisig));
   const menu = (multisig: string) => setAction({ kind: "menu", multisig });
+  const confirmPending = (multisig: string) => change((b) => confirmPendingSquadron(b, multisig));
 
   const renderRow = (multisig: string, isArchived: boolean) => {
     const item = byKey.get(multisig);
@@ -42,7 +47,7 @@ export function Squadrons() {
       const model: RowModel = toRowModel(item, given);
       return <Row key={multisig} row={model} {...common} />;
     }
-    return <ExtraRow key={multisig} multisig={multisig} given={given} {...common} />;
+    return <ExtraRow key={multisig} multisig={multisig} given={given} pending={pendingSquadronOf(book, multisig)} onConfirmed={confirmPending} {...common} />;
   };
 
   const nameOf = (multisig: string) => book.names[multisig] ?? byKey.get(multisig)?.name;
@@ -50,9 +55,12 @@ export function Squadrons() {
   const targetName = target === undefined ? "" : (nameOf(target) ?? shortAddress(target));
   const targetArchived = target !== undefined && archived.includes(target);
 
-  const loading = listing.isPending && book.added.length === 0;
-  const failed = listing.isError && listed.length === 0 && active.length === 0 && archived.length === 0;
-  const empty = !loading && !failed && active.length === 0 && archived.length === 0;
+  const hasRows = listed.length > 0 || active.length > 0 || archived.length > 0;
+  const listState = classifySquadronsList({ isPending: listing.isPending, isError: listing.isError, error: listing.error, hasRows });
+  useBehindRecheck(listState.autoRecheck, () => listing.refetch());
+  const loading = listState.kind === "loading";
+  const failed = listState.kind === "error";
+  const empty = listState.kind === "empty";
   const addButton = (
     <Button tone="primary" testId="s03-add" onClick={() => setAdding(true)}>Add squadron</Button>
   );
@@ -73,7 +81,7 @@ export function Squadrons() {
     <Page testId="s03">
       <Head title="Squadrons" action={empty ? null : addButton} />
 
-      {listing.isError && !failed ? (
+      {listState.kind === "stale" ? (
         <StaleBanner onRetry={() => void listing.refetch()} testId="s03-stale">
           <Tag id="stale" /> Squadrons did not refresh.
         </StaleBanner>

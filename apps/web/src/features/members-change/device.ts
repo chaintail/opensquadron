@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { SolanaRpc } from "@opensquadron/solana";
 import { useSettings } from "../../app/index.ts";
+import { createBroadcastPair } from "../../data/live/broadcast.ts";
 import { EndpointMismatchError, readState } from "./engine.ts";
 import type { Device, DeviceRpc, Known } from "./engine.ts";
 
@@ -23,7 +24,12 @@ export function useDevice(args: { multisig: Address; snapshot: SquadronSnapshot 
     const [a, b] = pair.pair;
     return {
       status: "ready",
-      device: { rpc: new SolanaRpc([a, b]) as unknown as DeviceRpc, readers: [new SolanaRpc([a]), new SolanaRpc([b])], multisig: args.multisig },
+      device: {
+        rpc: new SolanaRpc([a, b]) as unknown as DeviceRpc,
+        readers: [new SolanaRpc([a]), new SolanaRpc([b])],
+        broadcast: createBroadcastPair([a, b]),
+        multisig: args.multisig,
+      },
     };
   }, [pair, args.multisig]);
 

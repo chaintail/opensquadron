@@ -30,7 +30,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { Address, DecodedAction, Exact, Sig, U64 } from "@opensquadron/contracts";
 import { compare, divide, fromRaw } from "@opensquadron/risk";
 import { loadProposals, loadSquadron } from "@opensquadron/squads";
-import { decodeTransactionAccount } from "@opensquadron/txcheck";
+import { decodeTransactionAccount, parseTransaction } from "@opensquadron/txcheck";
 import { createDecoderRegistry, decodeStoredMessage } from "@opensquadron/decode";
 import { decode as decodeJupiter, JUPITER_PROGRAM_ID } from "@opensquadron/venue-jupiter";
 import {
@@ -43,15 +43,18 @@ import {
 } from "./caps.ts";
 import {
   captureKeeperBaseline,
+  createCut1EndpointPair,
   createCut1Rpc,
+  createResumeChainClient,
   readChainGroundTruth,
   readVerifiedBalances,
   readVerifiedTransactionAccount,
+  reconcileStepOnResume,
   runLivePostflight,
   runLivePreflight,
   waitForKeeperSettlement,
 } from "./chain.ts";
-import type { ChainGroundTruth } from "./chain.ts";
+import type { ChainGroundTruth, ResumeChainClient } from "./chain.ts";
 import {
   ConfigError,
   DEFAULT_RPC_SECONDARY,
@@ -77,6 +80,7 @@ import {
   recordStepSigned,
   saveJournalAtomic,
   stepKey,
+  supersedeFailedSignature,
 } from "./journal.ts";
 import type { CycleStepName, IntegrationJournal, JournalRunRecord } from "./journal.ts";
 import {
@@ -92,6 +96,7 @@ import type {
   RecordedWalletRequest,
   WalletBehavior,
 } from "./wallet-guard.ts";
+import { runCreateDryMode, runCreateLiveMode } from "./create/walk.ts";
 
 export interface SiteDefect {
   readonly screen: string;
@@ -155,12 +160,45 @@ export interface DriverReport {
   readonly finishedAt: string;
 }
 
+/**
+ * Wait timeout for the sign sheet result (`s11-result`) and create confirmation.
+ * Strictly longer than the sign engine's two-endpoint expiry/confirmation ceiling
+ * (120 s confirmation cap + up to 16 s final two-endpoint expiry/history check = 136 s).
+ */
+export const SHEET_RESULT_TIMEOUT_MS = 150_000;
+
+/** Extracts `(blockhash, lastValidBlockHeight)` entries from a single or batched JSON-RPC response body. */
+export function extractBlockhashHeightsFromResponse(bodyText: string): Array<{ blockhash: string; lastValidBlockHeight: number }> {
+  if (!bodyText.includes("lastValidBlockHeight")) return [];
+  try {
+    const parsed = JSON.parse(bodyText) as unknown;
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    const out: Array<{ blockhash: string; lastValidBlockHeight: number }> = [];
+    for (const item of items) {
+      const val = (item as { result?: { value?: { blockhash?: unknown; lastValidBlockHeight?: unknown } } } | null)?.result?.value;
+      if (
+        val &&
+        typeof val.blockhash === "string" &&
+        typeof val.lastValidBlockHeight === "number" &&
+        Number.isSafeInteger(val.lastValidBlockHeight) &&
+        val.lastValidBlockHeight >= 0
+      ) {
+        out.push({ blockhash: val.blockhash, lastValidBlockHeight: val.lastValidBlockHeight });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 interface PageSession {
   readonly context: BrowserContext;
   readonly page: Page;
   readonly wallet: GuardedWalletHandle;
   setScreen(name: string): void;
   rpcProxyStats(): RpcProxyStats;
+  lastValidBlockHeightFor(blockhash: string): number | undefined;
   close(): Promise<void>;
 }
 
@@ -208,6 +246,7 @@ async function createSession(
   });
 
   let currentScreen = "boot";
+  const blockhashHeights = new Map<string, number>();
   const proxyPath = `${config.baseOrigin}/v1/rpc`;
   let totalHttpRequests = 0;
   let totalRpcCalls = 0;
@@ -308,6 +347,9 @@ async function createSession(
     if (req.method() === "POST" && (url.includes("/v1/rpc") || url.includes("solana"))) {
       try {
         const text = await res.text();
+        for (const entry of extractBlockhashHeightsFromResponse(text)) {
+          blockhashHeights.set(entry.blockhash, entry.lastValidBlockHeight);
+        }
         if (text.includes('"error"')) {
           const snippet = redactText(text.replace(/\s+/g, " ").trim().slice(0, 220), secrets);
           defects.push({
@@ -316,6 +358,15 @@ async function createSession(
             request: `POST ${url}`,
             message: `JSON-RPC error (HTTP ${status}): ${snippet}`,
           });
+        }
+      } catch {
+        // ignore unreadable response bodies
+      }
+    } else if (req.method() === "POST") {
+      try {
+        const text = await res.text();
+        for (const entry of extractBlockhashHeightsFromResponse(text)) {
+          blockhashHeights.set(entry.blockhash, entry.lastValidBlockHeight);
         }
       } catch {
         // ignore unreadable response bodies
@@ -351,6 +402,9 @@ async function createSession(
           ]),
         ),
       };
+    },
+    lastValidBlockHeightFor(blockhash: string): number | undefined {
+      return blockhashHeights.get(blockhash);
     },
     async close() {
       await context.close();
@@ -1342,10 +1396,25 @@ function decodeTxAccountPrimaryAction(txAccountBytes: Uint8Array): Extract<Decod
   return primary;
 }
 
+async function waitS11Result(page: Page, expectedWord: string): Promise<void> {
+  const result = page.getByTestId("s11-result");
+  await result.waitFor({ state: "visible", timeout: SHEET_RESULT_TIMEOUT_MS });
+  const text = normalizeSpace(await result.textContent());
+  if (!text.toLowerCase().includes(expectedWord.toLowerCase())) {
+    const errLine =
+      (await page.getByTestId("s11-error-line").count()) > 0
+        ? normalizeSpace(await page.getByTestId("s11-error-line").textContent())
+        : "";
+    throw new Error(`Sign sheet resolved to "${text}"${errLine ? `: ${errLine}` : ""}`);
+  }
+}
+
 async function runLiveSignStep(params: {
   readonly browser: Browser;
   readonly config: DriverConfig;
   readonly rpc: ReturnType<typeof createCut1Rpc>;
+  readonly resumeChain: ResumeChainClient;
+  readonly resumed: boolean;
   readonly journal: IntegrationJournal;
   readonly run: JournalRunRecord;
   readonly stepName: CycleStepName;
@@ -1360,41 +1429,66 @@ async function runLiveSignStep(params: {
   readonly secrets: readonly string[];
 }): Promise<{ readonly signature: Sig; readonly slot: number; readonly proposalIndex: U64 }> {
   const key = stepKey(params.run.runIndex, params.stepName);
-  const decision = planStepResume(params.run, key);
+  const reconciled = await reconcileStepOnResume({
+    run: params.run,
+    stepName: params.stepName,
+    stepKey: key,
+    resumed: params.resumed,
+    multisig: params.config.multisig,
+    proposalIndex: params.expected.proposalIndex,
+    signer: params.expected.signer,
+    chain: params.resumeChain,
+  });
 
-  if (decision.action === "skip") {
-    if (!decision.step.signature) {
-      throw new Error(`Journal step ${key} is marked ${decision.step.status} without a signature`);
+  if (reconciled.action === "skip") {
+    if (!reconciled.step.signature) {
+      throw new Error(`Journal step ${key} is marked ${reconciled.step.status} without a signature`);
     }
     return {
-      signature: decision.step.signature,
-      slot: decision.step.slot ?? 0,
-      proposalIndex: decision.step.proposalIndex ?? params.expected.proposalIndex,
+      signature: reconciled.step.signature,
+      slot: reconciled.step.slot ?? 0,
+      proposalIndex: reconciled.step.proposalIndex ?? params.expected.proposalIndex,
     };
   }
 
-  if (decision.action === "reconcile") {
-    const prev = decision.step;
-    if (prev.signature) {
-      const status = await params.rpc.confirm(prev.signature, { commitment: "confirmed", timeoutMs: 25_000 }).catch(() => null);
-      if (status && status.err === null) {
-        recordStepConfirmed(
-          params.config.journalPath,
-          params.journal,
-          params.run,
-          key,
-          { signature: prev.signature, slot: status.slot, proposalIndex: prev.proposalIndex ?? params.expected.proposalIndex },
-          params.secrets,
-        );
-        return {
-          signature: prev.signature,
-          slot: status.slot,
-          proposalIndex: prev.proposalIndex ?? params.expected.proposalIndex,
-        };
-      }
-    }
-    throw new Error(
-      `AMBIGUOUS_PENDING_STEP: Journal step ${key} crashed in state "${prev.status}" (sig=${prev.signature ?? "none"}, proposal=#${prev.proposalIndex ?? "?"}). Inspect chain state before resuming so no transaction is sent twice.`,
+  if (reconciled.action === "confirmed") {
+    logLine(`live: resumed ${key} confirmed on chain without sending: ${reconciled.detail}`, params.secrets);
+    recordStepConfirmed(
+      params.config.journalPath,
+      params.journal,
+      params.run,
+      key,
+      {
+        signature: reconciled.signature,
+        slot: reconciled.slot,
+        proposalIndex: reconciled.proposalIndex,
+        signer: params.expected.signer,
+        detail: reconciled.detail,
+        ...(reconciled.supersededSignature ? { supersededSignature: reconciled.supersededSignature } : {}),
+      },
+      params.secrets,
+    );
+    return {
+      signature: reconciled.signature,
+      slot: reconciled.slot,
+      proposalIndex: reconciled.proposalIndex,
+    };
+  }
+
+  if (reconciled.action === "stop") {
+    throw new Error(`${reconciled.code}: ${reconciled.reason}`);
+  }
+
+  if (reconciled.action === "retry") {
+    logLine(`live: retrying ${key} after proving prior signature expired: ${reconciled.reason}`, params.secrets);
+    supersedeFailedSignature(
+      params.config.journalPath,
+      params.journal,
+      params.run,
+      key,
+      reconciled.supersededSignature,
+      reconciled.reason,
+      params.secrets,
     );
   }
 
@@ -1421,6 +1515,24 @@ async function runLiveSignStep(params: {
 
   let capturedSig: Sig | null = null;
   let capturedProposalIndex: U64 = params.expected.proposalIndex;
+  let capturedLastValidBlockHeight: number | undefined;
+  let sessionRef: PageSession | null = null;
+
+  const resolveLastValidBlockHeight = async (wireBytes: Uint8Array): Promise<number | undefined> => {
+    try {
+      const parsed = parseTransaction(wireBytes);
+      const observed = sessionRef?.lastValidBlockHeightFor(parsed.message.recentBlockhash);
+      if (observed !== undefined) return observed;
+    } catch {
+      // Fall through to conservative RPC blockhash lookup.
+    }
+    try {
+      const latest = await params.rpc.getLatestBlockhash({ commitment: "confirmed" });
+      return latest.lastValidBlockHeight;
+    } catch {
+      return undefined;
+    }
+  };
 
   const session = await createSession(
     params.browser,
@@ -1428,8 +1540,9 @@ async function runLiveSignStep(params: {
     {
       kind: "live-guarded",
       signer: params.signerKeypair,
-      beforeSign: (verified) => {
+      beforeSign: async (verified) => {
         capturedProposalIndex = verified.proposalIndex;
+        capturedLastValidBlockHeight = await resolveLastValidBlockHeight(verified.checked.bytes);
         const summary = verified.wording.map((w) => w.title).join("; ");
         recordStepBeforeSign(
           params.config.journalPath,
@@ -1439,6 +1552,7 @@ async function runLiveSignStep(params: {
           {
             proposalIndex: verified.proposalIndex,
             messageHash: verified.messageHash,
+            ...(capturedLastValidBlockHeight !== undefined ? { lastValidBlockHeight: capturedLastValidBlockHeight } : {}),
             signer: verified.feePayer,
             decodedSummary: summary,
           },
@@ -1456,6 +1570,7 @@ async function runLiveSignStep(params: {
             proposalIndex: verified.proposalIndex,
             messageHash: verified.messageHash,
             signature,
+            ...(capturedLastValidBlockHeight !== undefined ? { lastValidBlockHeight: capturedLastValidBlockHeight } : {}),
             signer: verified.feePayer,
           },
           params.secrets,
@@ -1467,6 +1582,7 @@ async function runLiveSignStep(params: {
     params.sendTxRequests,
     params.secrets,
   );
+  sessionRef = session;
 
   session.wallet.setExpected(params.expected);
   session.setScreen(key);
@@ -1479,7 +1595,11 @@ async function runLiveSignStep(params: {
     if (!capturedSig) {
       throw new Error(`Step ${key} completed UI flow without producing a verified wallet signature`);
     }
-    const status = await params.rpc.confirm(capturedSig, { commitment: "confirmed", timeoutMs: 60_000 });
+    const status = await params.rpc.confirm(capturedSig, {
+      commitment: "confirmed",
+      timeoutMs: SHEET_RESULT_TIMEOUT_MS,
+      ...(capturedLastValidBlockHeight !== undefined ? { lastValidBlockHeight: capturedLastValidBlockHeight } : {}),
+    });
     if (status.err !== null) {
       throw new Error(`Transaction ${capturedSig} failed on chain: ${JSON.stringify(status.err)}`);
     }
@@ -1491,6 +1611,7 @@ async function runLiveSignStep(params: {
       {
         proposalIndex: capturedProposalIndex,
         signature: capturedSig,
+        ...(capturedLastValidBlockHeight !== undefined ? { lastValidBlockHeight: capturedLastValidBlockHeight } : {}),
         slot: status.slot,
         signer: params.signerKeypair.publicKey.toBase58(),
       },
@@ -1548,7 +1669,9 @@ async function runLiveMode(
     );
   }
 
-  const rpc = createCut1Rpc(config.rpcPrimary, config.rpcSecondary, config.accessHeaders, config.baseOrigin);
+  const rpcPair = createCut1EndpointPair(config.rpcPrimary, config.rpcSecondary, config.accessHeaders, config.baseOrigin);
+  const rpc = rpcPair.paired;
+  const resumeChain = createResumeChainClient(rpcPair);
   const initialSnap = await loadSquadron(rpc, config.multisig);
   const vault = initialSnap.vaults.find((v) => v.index === 0)?.address;
   if (!vault) throw new Error(`Squadron ${config.multisig} has no vault 0`);
@@ -1614,6 +1737,8 @@ async function runLiveMode(
         browser,
         config,
         rpc,
+        resumeChain,
+        resumed,
         journal,
         run,
         stepName: "open.create",
@@ -1643,7 +1768,7 @@ async function runLiveMode(
           await holdConfirmButton(page, "s20-hold", { timeoutMs: config.stepTimeoutMs });
         },
         waitConfirmedUi: async (page) => {
-          await page.getByTestId("s20-toast").waitFor({ state: "visible", timeout: 60_000 });
+          await page.getByTestId("s20-toast").waitFor({ state: "visible", timeout: SHEET_RESULT_TIMEOUT_MS });
         },
         defects,
         sendTxRequests,
@@ -1683,6 +1808,8 @@ async function runLiveMode(
           browser,
           config,
           rpc,
+          resumeChain,
+          resumed,
           journal,
           run,
           stepName: "open.approve1",
@@ -1709,7 +1836,7 @@ async function runLiveMode(
             await holdConfirmButton(page, "s11-hold", { timeoutMs: config.stepTimeoutMs });
           },
           waitConfirmedUi: async (page) => {
-            await page.getByTestId("s11-result").waitFor({ state: "visible", timeout: 60_000 });
+            await waitS11Result(page, "Approved");
           },
           defects,
           sendTxRequests,
@@ -1724,6 +1851,8 @@ async function runLiveMode(
         browser,
         config,
         rpc,
+        resumeChain,
+        resumed,
         journal,
         run,
         stepName: "open.approve2",
@@ -1750,7 +1879,7 @@ async function runLiveMode(
           await holdConfirmButton(page, "s11-hold", { timeoutMs: config.stepTimeoutMs });
         },
         waitConfirmedUi: async (page) => {
-          await page.getByTestId("s11-result").waitFor({ state: "visible", timeout: 60_000 });
+          await waitS11Result(page, "Approved");
         },
         defects,
         sendTxRequests,
@@ -1787,6 +1916,8 @@ async function runLiveMode(
         browser,
         config,
         rpc,
+        resumeChain,
+        resumed,
         journal,
         run,
         stepName: "open.execute",
@@ -1813,7 +1944,7 @@ async function runLiveMode(
           await holdConfirmButton(page, "s11-hold", { timeoutMs: config.stepTimeoutMs });
         },
         waitConfirmedUi: async (page) => {
-          await page.getByTestId("s11-result").waitFor({ state: "visible", timeout: 60_000 });
+          await waitS11Result(page, "Executed");
         },
         defects,
         sendTxRequests,
@@ -1876,6 +2007,8 @@ async function runLiveMode(
         browser,
         config,
         rpc,
+        resumeChain,
+        resumed,
         journal,
         run,
         stepName: "close.create",
@@ -1903,7 +2036,7 @@ async function runLiveMode(
           await holdConfirmButton(page, "s19-close-hold", { timeoutMs: config.stepTimeoutMs });
         },
         waitConfirmedUi: async (page) => {
-          await page.waitForURL(new RegExp(`/s/${config.multisig}/proposals/${closeIdxExpected}`), { timeout: 60_000 });
+          await page.waitForURL(new RegExp(`/s/${config.multisig}/proposals/${closeIdxExpected}`), { timeout: SHEET_RESULT_TIMEOUT_MS });
         },
         defects,
         sendTxRequests,
@@ -1941,6 +2074,8 @@ async function runLiveMode(
           browser,
           config,
           rpc,
+          resumeChain,
+          resumed,
           journal,
           run,
           stepName: "close.approve1",
@@ -1967,7 +2102,7 @@ async function runLiveMode(
             await holdConfirmButton(page, "s11-hold", { timeoutMs: config.stepTimeoutMs });
           },
           waitConfirmedUi: async (page) => {
-            await page.getByTestId("s11-result").waitFor({ state: "visible", timeout: 60_000 });
+            await waitS11Result(page, "Approved");
           },
           defects,
           sendTxRequests,
@@ -1981,6 +2116,8 @@ async function runLiveMode(
         browser,
         config,
         rpc,
+        resumeChain,
+        resumed,
         journal,
         run,
         stepName: "close.approve2",
@@ -2007,7 +2144,7 @@ async function runLiveMode(
           await holdConfirmButton(page, "s11-hold", { timeoutMs: config.stepTimeoutMs });
         },
         waitConfirmedUi: async (page) => {
-          await page.getByTestId("s11-result").waitFor({ state: "visible", timeout: 60_000 });
+          await waitS11Result(page, "Approved");
         },
         defects,
         sendTxRequests,
@@ -2042,6 +2179,8 @@ async function runLiveMode(
         browser,
         config,
         rpc,
+        resumeChain,
+        resumed,
         journal,
         run,
         stepName: "close.execute",
@@ -2068,7 +2207,7 @@ async function runLiveMode(
           await holdConfirmButton(page, "s11-hold", { timeoutMs: config.stepTimeoutMs });
         },
         waitConfirmedUi: async (page) => {
-          await page.getByTestId("s11-result").waitFor({ state: "visible", timeout: 60_000 });
+          await waitS11Result(page, "Executed");
         },
         defects,
         sendTxRequests,
@@ -2194,6 +2333,10 @@ export async function runDriver(config: DriverConfig): Promise<DriverReport> {
       report = await runReadMode(browser, config, secrets);
     } else if (config.mode === "dry") {
       report = await runDryMode(browser, config, secrets);
+    } else if (config.mode === "create-dry") {
+      report = await runCreateDryMode(browser, config, secrets);
+    } else if (config.mode === "create-live") {
+      report = await runCreateLiveMode(browser, config, secrets);
     } else {
       report = await runLiveMode(browser, config, secrets);
     }

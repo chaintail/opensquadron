@@ -678,18 +678,30 @@ class SubmitSignedActionUseCase(
                                 pendingSigner = signer,
                             )
                         }
-                        confirmAndFinalize(active, pending, isKeeperExecute, baseline)
+                        confirmAndFinalize(active, pending, isKeeperExecute, baseline, signedBytes = signedBytes)
                     }
-                    is SendResult.Failure -> SubmitSignOutcome.Failed(
-                        headline = "Check proposal",
-                        message = SignRules.TRANSACTION_UNKNOWN_MESSAGE,
-                        signature = expectedSig,
-                        retryable = true,
-                        unsettled = true,
-                        walletSessionOccurred = true,
-                        pendingOutcome = PendingSendOutcome.Unknown,
-                        pendingSigner = signer,
-                    )
+                    is SendResult.Failure -> if (sendResult.definiteRefusal) {
+                        clearPendingBestEffort(pending)
+                        SubmitSignOutcome.Failed(
+                            headline = "Not sent",
+                            message = sendResult.message,
+                            signature = null,
+                            retryable = true,
+                            unsettled = false,
+                            walletSessionOccurred = true,
+                        )
+                    } else {
+                        SubmitSignOutcome.Failed(
+                            headline = "Check proposal",
+                            message = SignRules.TRANSACTION_UNKNOWN_MESSAGE,
+                            signature = expectedSig,
+                            retryable = true,
+                            unsettled = true,
+                            walletSessionOccurred = true,
+                            pendingOutcome = PendingSendOutcome.Unknown,
+                            pendingSigner = signer,
+                        )
+                    }
                 }
             }
 
@@ -1105,10 +1117,11 @@ class SubmitSignedActionUseCase(
         pending: PendingSubmission,
         isKeeperExecute: Boolean,
         baseline: SettlementBaseline?,
+        signedBytes: ByteArray? = null,
     ): SubmitSignOutcome {
         val signature = pending.signature
         val confirmed = try {
-            gateway.confirmSignature(signature, pending.lastValidBlockHeight)
+            gateway.confirmSignature(signature, pending.lastValidBlockHeight, signedBytes)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

@@ -23,6 +23,7 @@ In a batch, refused items get that error in place and the rest go upstream as on
 | `RPC_PROXY_TIMEOUT_MS` | Per provider deadline, default 15000 |
 | `RPC_PROXY_RATE_MAX` | Read requests per peer per core rate window, default 240 |
 | `RPC_PROXY_SEND_RATE_MAX` | `sendTransaction` and `simulateTransaction` per peer per window, default 20 |
+| `RPC_PROXY_TX_RESEND_MAX` | Re-sends per signed `sendTransaction` (by first signature) within 150 s exempt from the send limit, default 60 |
 
 URLs must be HTTPS (HTTP on loopback). Invalid settings fail startup and name only the variable.
 

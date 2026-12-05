@@ -5,14 +5,73 @@ export function parseWire(body: string): unknown {
 }
 
 export class ProtocolError extends Error {}
+export class ContextSlotBehindError extends ProtocolError {
+  readonly observedSlot: number;
+  readonly minContextSlot: number;
+  constructor(observedSlot: number, minContextSlot: number) {
+    super('RPC context precedes minContextSlot');
+    this.name = 'ContextSlotBehindError';
+    this.observedSlot = observedSlot;
+    this.minContextSlot = minContextSlot;
+  }
+}
 export class RpcError extends Error {
   readonly code: number;
   readonly retryable: boolean;
-  constructor(code: number, message: string) {
+  readonly contextSlot: number | undefined;
+  constructor(code: number, message: string, contextSlot?: number) {
     super(`RPC ${code}: ${message}`);
     this.code = code;
     this.retryable = [-32004, -32005, -32007, -32009, -32014, -32016].includes(code);
+    this.contextSlot = contextSlot;
   }
+}
+
+export interface EndpointBehindDetails {
+  endpoint: string;
+  minContextSlot: number;
+  observedSlot?: number;
+  slotsBehind?: number;
+  attempts: number;
+  elapsedMs: number;
+  cause?: unknown;
+}
+
+function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host || endpoint;
+  } catch {
+    return endpoint;
+  }
+}
+
+export class EndpointBehindError extends Error {
+  readonly code = 'ENDPOINT_BEHIND' as const;
+  readonly endpoint: string;
+  readonly minContextSlot: number;
+  readonly observedSlot: number | undefined;
+  readonly slotsBehind: number | undefined;
+  readonly attempts: number;
+  readonly elapsedMs: number;
+  constructor(details: EndpointBehindDetails) {
+    const host = endpointHost(details.endpoint);
+    const message = details.slotsBehind !== undefined && details.observedSlot !== undefined
+      ? `RPC endpoint ${host} is behind by ${details.slotsBehind} ${details.slotsBehind === 1 ? 'slot' : 'slots'} (context slot ${details.observedSlot}, required ${details.minContextSlot})`
+      : `RPC endpoint ${host} is behind required context slot ${details.minContextSlot}`;
+    super(message, details.cause !== undefined ? { cause: details.cause } : undefined);
+    this.name = 'EndpointBehindError';
+    this.endpoint = details.endpoint;
+    this.minContextSlot = details.minContextSlot;
+    this.observedSlot = details.observedSlot;
+    this.slotsBehind = details.slotsBehind;
+    this.attempts = details.attempts;
+    this.elapsedMs = details.elapsedMs;
+  }
+}
+
+export function isEndpointBehindError(error: unknown): error is EndpointBehindError {
+  return error instanceof EndpointBehindError
+    || (error instanceof Error && (error as { code?: unknown }).code === 'ENDPOINT_BEHIND');
 }
 export function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ProtocolError('Expected object');

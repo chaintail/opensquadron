@@ -6,7 +6,7 @@
  * "Close" writes a `perp.close` proposal: built by the venue adapter, decoded again on this device,
  * shown in a sheet, created and approved with a hold. Watching an address hides "Close".
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Exact, PerpPosition, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
 import {
@@ -15,8 +15,8 @@ import {
 import { useWallet } from "@solana/wallet-adapter-react";
 import { IdentityControl, Link, explorerUrl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { usePositions, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
-import { closeFailure } from "./close.ts";
-import type { CloseDraft, CloseFailure, ClosePort, ClosePortDeps } from "./close.ts";
+import { CloseError, closeFailure } from "./close.ts";
+import type { CloseDraft, CloseFailure, ClosePort, ClosePortDeps, PendingClose } from "./close.ts";
 import { buildVenues, closePathOpen, VENUE_NAMES } from "./model.ts";
 import type { Metric, RowView, VenueView } from "./model.ts";
 import { positionsCss } from "./styles.ts";
@@ -112,6 +112,7 @@ function FailureNote({ failure, testId }: { failure: CloseFailure; testId: strin
       </div>
     );
   }
+  if (failure.kind === "cancelled") return null;
   return (
     <span className="s19-fail" role="alert" data-testid={testId}>
       <ToneTag tone="stop">Failed</ToneTag>
@@ -150,10 +151,21 @@ function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: b
   );
 }
 
-function CloseSheet({ api, onDismiss, onConfirm }: { api: CloseApi; onDismiss: () => void; onConfirm: (draft: CloseDraft) => void }) {
+function CloseSheet({
+  api,
+  onDismiss,
+  onConfirm,
+  onWatch,
+}: {
+  api: CloseApi;
+  onDismiss: () => void;
+  onConfirm: (draft: CloseDraft) => void;
+  onWatch: (pending: PendingClose) => void;
+}) {
   const { identity, canSign } = useIdentity();
   const s = api.state && "draft" in api.state ? api.state : null;
   const words = s ? s.draft.words : null;
+  const undecided = s?.phase === "submitFailed" && s.failure.kind === "undecided" ? s.failure.pending : null;
   return (
     <Sheet open={s !== null} onClose={onDismiss} dismissible={s?.phase !== "submitting"} label="Close" title="Close" heading={words?.title} testId="s19-close-sheet">
       {s && words ? (
@@ -168,7 +180,11 @@ function CloseSheet({ api, onDismiss, onConfirm }: { api: CloseApi; onDismiss: (
             <Tag id="fillByKeeper" />
           </span>
           {s.phase === "submitFailed" ? <FailureNote failure={s.failure} testId="s19-close-failure" /> : null}
-          {s.phase === "submitFailed" && s.failure.kind !== "error" ? null : canSign ? (
+          {undecided ? (
+            <Button wide onClick={() => onWatch(undecided)} testId="s19-close-retry">
+              Try again
+            </Button>
+          ) : s.phase === "submitFailed" && s.failure.kind !== "error" ? null : canSign ? (
             <HoldToConfirm key={s.attempt} verb="approve" object={`proposal ${s.draft.env.transactionIndex}`} onConfirm={() => onConfirm(s.draft)} disabled={s.phase === "submitting"} testId="s19-close-hold" />
           ) : identity.mode === "none" ? (
             <IdentityControl />
@@ -455,32 +471,115 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   );
 
   const [close, setClose] = useState<CloseState | null>(null);
+  const [pendingByAccount, setPendingByAccount] = useState<Record<string, PendingClose>>({});
+  const submitAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => { submitAbort.current?.abort(); }, []);
+  const clearPending = useCallback((account: string) => {
+    setPendingByAccount((prev) => {
+      if (!(account in prev)) return prev;
+      const next = { ...prev };
+      delete next[account];
+      return next;
+    });
+  }, []);
   const snapshot: SquadronSnapshot | undefined = squadron.data;
+  const watchPending = useCallback(
+    (pending: PendingClose) => {
+      if (!port?.watchPending) return;
+      const account = pending.draft.position.account;
+      submitAbort.current?.abort();
+      const abort = new AbortController();
+      submitAbort.current = abort;
+      setClose((s) => ({
+        account,
+        phase: "submitting",
+        draft: pending.draft,
+        attempt: s && "attempt" in s ? s.attempt : 0,
+      }));
+      port.watchPending(pending, abort.signal).then(
+        ({ index }) => {
+          if (abort.signal.aborted) return;
+          clearPending(account);
+          setClose(null);
+          navigate(`/s/${pending.draft.env.multisig}/proposals/${index}`);
+        },
+        (e: unknown) => {
+          if (abort.signal.aborted) return;
+          const failure = closeFailure(e);
+          if (failure.kind === "cancelled") return;
+          if (failure.kind === "undecided") {
+            setPendingByAccount((prev) => ({ ...prev, [account]: failure.pending }));
+          } else {
+            clearPending(account);
+          }
+          setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1, failure } : s));
+        },
+      );
+    },
+    [port, clearPending],
+  );
   const start = useCallback(
     (row: RowView) => {
       if (!port || !snapshot) return;
+      const existing = pendingByAccount[row.account];
+      if (existing && port.watchPending) {
+        watchPending(existing);
+        return;
+      }
       setClose({ account: row.account, phase: "building" });
       port.build(row.position, snapshot).then(
         (draft) => setClose({ account: row.account, phase: "ready", draft, attempt: 0 }),
         (e: unknown) => setClose({ account: row.account, phase: "failed", failure: closeFailure(e) }),
       );
     },
-    [port, snapshot],
+    [port, snapshot, pendingByAccount, watchPending],
   );
   const confirm = useCallback(
     (draft: CloseDraft) => {
       if (!port || identity.mode !== "wallet") return;
+      const account = draft.position.account;
+      submitAbort.current?.abort();
+      const abort = new AbortController();
+      submitAbort.current = abort;
+      let signedPending: PendingClose | null = null;
       setClose((s) => (s && "draft" in s ? { ...s, phase: "submitting" } : s));
-      port.submit(draft, identity.key).then(
+      port.submit(draft, identity.key, {
+        signal: abort.signal,
+        onSigned: (pending) => {
+          signedPending = pending;
+          setPendingByAccount((prev) => ({ ...prev, [account]: pending }));
+        },
+      }).then(
         ({ index }) => {
+          if (abort.signal.aborted) return;
+          clearPending(account);
           setClose(null);
           navigate(`/s/${draft.env.multisig}/proposals/${index}`);
         },
-        (e: unknown) => setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1, failure: closeFailure(e) } : s)),
+        (e: unknown) => {
+          if (abort.signal.aborted) return;
+          const failure = closeFailure(e);
+          if (failure.kind === "cancelled") return;
+          const resolved: CloseFailure =
+            failure.kind === "undecided" ? failure
+            : signedPending && !(e instanceof CloseError)
+              ? { kind: "undecided", pending: signedPending, message: failure.kind === "error" ? failure.message : "Could not confirm this transaction on both endpoints yet. Check status before trying again." }
+              : failure;
+          if (resolved.kind === "undecided") {
+            setPendingByAccount((prev) => ({ ...prev, [account]: resolved.pending }));
+          } else {
+            clearPending(account);
+          }
+          setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1, failure: resolved } : s));
+        },
       );
     },
-    [port, identity],
+    [port, identity, clearPending],
   );
+  const dismiss = useCallback(() => {
+    submitAbort.current?.abort();
+    setClose(null);
+  }, []);
   const api: CloseApi = { state: close, start: identity.mode === "watch" || !port || !snapshot ? null : start };
 
   let body: ReactNode;
@@ -505,7 +604,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
         <p className="os-t-body os-muted">Positions the vaults hold at perps venues.</p>
       </header>
       {body}
-      <CloseSheet api={api} onDismiss={() => setClose(null)} onConfirm={confirm} />
+      <CloseSheet api={api} onDismiss={dismiss} onConfirm={confirm} onWatch={watchPending} />
     </div>
   );
 }

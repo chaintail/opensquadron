@@ -14,10 +14,11 @@
  *
  * No server is in this path; the RPC is the device's own pair. A refusal is always shown.
  */
-import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, PerpPosition, PerpsVenue, Rpc, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
+import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, PerpPosition, PerpsVenue, Rpc, Sig, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
 import { createDecoderRegistry, decodeInstructions, decodeStoredMessage, describe } from "@opensquadron/decode";
 import { transactionPda } from "@opensquadron/squads";
 import type { VersionedTransaction } from "@solana/web3.js";
+import type { BroadcastPairClients, BroadcasterConfig } from "../../data/live/broadcast.ts";
 import { checkCloseActions } from "./model.ts";
 
 /** Upper bound on the close price move the request accepts: 1%. */
@@ -70,16 +71,30 @@ export function decodePlan(plan: Pick<InnerPlan, "instructions">, venue: Pick<Cl
   return decodeInstructions(plan.instructions, {}, registryFor(venue)).actions;
 }
 
+/** An already-signed close proposal held until confirmed, failed, or proven expired on both endpoints. */
+export interface PendingClose {
+  readonly draft: CloseDraft;
+  readonly signedB64: string;
+  readonly signature: Sig;
+  readonly lastValidBlockHeight: number;
+}
+
 /** Why a close stopped, as the sheet shows it. Endpoints and refusals are Stops; nothing is signed. */
 export type CloseFailure =
   | { kind: "endpoints" }
   | { kind: "refused"; message: string }
+  | { kind: "undecided"; pending: PendingClose; message: string }
+  | { kind: "cancelled" }
   | { kind: "error"; message: string };
 
 export class CloseError extends Error {
   readonly failure: CloseFailure;
   constructor(failure: CloseFailure) {
-    super(failure.kind === "endpoints" ? "Endpoints disagree. Nothing to sign." : failure.message);
+    super(
+      failure.kind === "endpoints" ? "Endpoints disagree. Nothing to sign."
+      : failure.kind === "cancelled" ? "Cancelled"
+      : failure.message,
+    );
     this.name = "CloseError";
     this.failure = failure;
   }
@@ -133,12 +148,21 @@ export function checkDraftUnchanged(plan: InnerPlan, draft: CloseDraft, venue: P
   }
 }
 
+export interface CloseSubmitOptions {
+  /** Cancellation signal when the Close sheet closes or unmounts. */
+  readonly signal?: AbortSignal;
+  /** Called immediately after the wallet returns verified signed bytes, before broadcast completes. */
+  readonly onSigned?: (pending: PendingClose) => void;
+}
+
 /** What the screen needs from a close source: the venues it can build at, build, and submit. */
 export interface ClosePort {
   venues: readonly VenueId[];
   build(position: PerpPosition, snapshot: SquadronSnapshot): Promise<CloseDraft>;
   /** Creates and approves the proposal with the connected wallet; resolves with its index. */
-  submit(draft: CloseDraft, creator: Address): Promise<{ index: string }>;
+  submit(draft: CloseDraft, creator: Address, options?: CloseSubmitOptions): Promise<{ index: string }>;
+  /** Keeps watching an already-signed undecided close without re-signing or sending a second proposal. */
+  watchPending?(pending: PendingClose, signal?: AbortSignal): Promise<{ index: string }>;
 }
 
 export interface ClosePortDeps {
@@ -146,6 +170,10 @@ export interface ClosePortDeps {
   pair: { ok: true; pair: readonly [string, string] } | { ok: false };
   /** The device's two-endpoint client; built from `pair` when absent. */
   rpc?: Rpc;
+  /** Optional two-endpoint broadcaster pair; built from `pair` when absent. */
+  broadcast?: BroadcastPairClients;
+  /** Optional broadcaster timing overrides (used by tests). */
+  broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
   /** The connected wallet's signer; absent when nothing can sign. */
   signTransaction?: ((tx: VersionedTransaction) => Promise<VersionedTransaction>) | undefined;
 }

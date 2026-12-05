@@ -8,6 +8,8 @@ export {
   ATTEMPT_RESOLUTION_OUTCOMES,
   AttemptResolutionSchema,
   AuditEventSchema,
+  ExecuteLookupAddressCursorSchema,
+  ExecuteLookupCursorSchema,
   FileAuditStore,
   MemoryAuditStore,
   ObservedProposalStateSchema,
@@ -27,4 +29,4 @@ export {
   signerFromAgentSigner,
   verifyOnChainAgentPermissions,
 } from "./runner.ts";
-export type { AgentRunnerOptions, DraftStepSigner } from "./runner.ts";
+export type { AgentRunnerOptions, AgentRunnerRunOptions, DraftStepSigner } from "./runner.ts";

@@ -498,27 +498,39 @@ export function SignSheet(props: SignSheetProps) {
     const sealStates: ArrowState[] | undefined = formation
       ? Array.from({ length: Math.max(1, formation.voters.length) }, (_, i) => (i < formation.approved.length ? "on" : "off"))
       : undefined;
+    const refreshing = phase.refreshing === true && !after;
+    const refreshingLine = (
+      <span className="os-t-caption os-faint" role="status" data-testid="s11-refreshing">
+        <Tag id="stale" />
+      </span>
+    );
     body = (
       <div className="sg-stack">
         {keeper ? (
           <ResultHead tone="pass" word={RESULT_WORD[action]} testId="s11-result">
-            {summary ? <span className="os-t-caption os-faint">{summary}</span> : null}
+            {refreshing ? (
+              refreshingLine
+            ) : summary ? (
+              <span className="os-t-caption os-faint">{summary}</span>
+            ) : null}
           </ResultHead>
         ) : (
           <Seal
             word={RESULT_WORD[action]}
             tone={action === "reject" || action === "cancel" ? "stop" : undefined}
-            art={formation && action === "approve" ? <Arrows n={Math.max(1, formation.voters.length)} size={64} states={sealStates} /> : undefined}
+            art={!refreshing && formation && action === "approve" ? <Arrows n={Math.max(1, formation.voters.length)} size={64} states={sealStates} /> : undefined}
             hint={
               executableAt !== undefined && after && after.timeLockSec > 0 ? (
                 <CountdownChip executableAt={executableAt} testId="s11-countdown" />
-              ) : !formation && summary ? (
+              ) : !refreshing && !formation && summary ? (
                 summary
               ) : undefined
             }
             testId="s11-result"
           >
-            {formation ? (
+            {refreshing ? (
+              refreshingLine
+            ) : formation ? (
               <Formation
                 voters={formation.voters.length}
                 threshold={formation.threshold}

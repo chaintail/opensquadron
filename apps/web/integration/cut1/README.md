@@ -141,3 +141,21 @@ Re-run the exact same live command with the same `--journal` filename:
 | `AMBIGUOUS_PENDING_STEP` | Previous run exited while a signature was in flight | Inspect the proposal index on chain; confirm whether it landed before resuming |
 | `JOURNAL_ALREADY_COMPLETED` | `--journal` points to a finished pass | Supply a new `--journal` name for a fresh pass |
 | `DRY_RUN_REFUSE_SIGN` | Expected refusal in `--mode dry` after local decode verification passed | Normal outcome for `--mode dry` |
+
+## Create Squadron Modes (`create/`)
+
+- **`--mode create-dry`** (no secret keys, zero signatures): walks S03 -> S04 -> 2-member / threshold 2 / 60 s lock / Vault 0 -> SignSheet -> `solana:signTransaction`, decodes the wire transaction with `@opensquadron/txcheck`, `@opensquadron/decode`, and `@opensquadron/squads`, checks two-endpoint `ProgramConfig`, rent, blockhash, and screen figures, refuses to sign, and checks "not signed" + retry.
+- **`--mode create-live`** (real funds, operator-only, one create per journal): requires `--i-understand-real-funds`, `--max-lamports` (default `10000000`, hard ceiling `20000000`), `--create-member <pubkey>`, `--journal <file>`, and `OSQ_MEMBER1_KEY_FILE`. After landing, verifies the new `Multisig` account on two endpoints and checks S03 list + S05 overview.
+
+```bash
+set -a
+. /home/claude/.secrets/opensquadron/access-service-token.env
+set +a
+OSQ_MEMBER1_KEY_FILE=/home/ops/.secrets/opensquadron/rehearsal-voter-1.json \
+ops/run-box/web-int.sh /home/claude/code/opensquadron-wt/CREATE-LIVE create-live \
+  --mode create-live \
+  --i-understand-real-funds \
+  --create-member EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH \
+  --max-lamports 10000000 \
+  --journal create-live-1.json
+```

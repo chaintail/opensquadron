@@ -10,19 +10,22 @@
  * the builder returns the create key's public key, so the intent can name the address before the build.
  */
 import { VersionedTransaction } from "@solana/web3.js";
-import type { Address, CreateSquadronArgs, PreparedTx, Rpc, SignatureStatus, SignIntent } from "@opensquadron/contracts";
+import type { Address, CreateSquadronArgs, PreparedTx, ReadOptions, Rpc, SignatureStatus, SignIntent } from "@opensquadron/contracts";
+import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { EndpointMismatchError } from "@opensquadron/decode";
 import { rawToExact } from "@opensquadron/ui-web";
 import { createSquadsCreateBuilders } from "@opensquadron/squads";
 import { programConfigPda, SQUADS_PROGRAM_ID, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
+import { isEndpointBehindError } from "../../data/live/index.ts";
 import { multisigOf, shownHash } from "./model.ts";
 
 export { EndpointMismatchError };
 
-/** The device's `Rpc` plus the confirmation helper `packages/solana` adds. */
+/** The device's `Rpc` plus confirmation and two-endpoint expiry helpers `packages/solana` adds. */
 export type DeviceRpc = Rpc & {
   confirm(signature: string, o?: { lastValidBlockHeight?: number; timeoutMs?: number }): Promise<SignatureStatus>;
+  checkBlockhashExpiry?(lastValidBlockHeight: number, o?: ReadOptions): Promise<BlockhashExpiryDecision>;
 };
 
 export class CreateStop extends Error {
@@ -132,9 +135,15 @@ export async function prepareCreation(rpc: Rpc, args: CreateSquadronArgs): Promi
   try {
     prepared = await createSquadsCreateBuilders(rpc).createSquadron(args);
   } catch (error) {
-    if (error instanceof EndpointMismatchError) throw error;
+    if (error instanceof EndpointMismatchError || isEndpointBehindError(error)) throw error;
     const text = error instanceof Error ? error.message : "";
-    if (/Insufficient funds/.test(text)) throw new CreateStop("unfunded", text);
+    if (
+      (error instanceof Error && error.name === "SigningReadError") ||
+      /Signing read mismatch|two independent endpoints must agree/i.test(text)
+    ) {
+      throw new EndpointMismatchError();
+    }
+    if (/Insufficient funds|creator account/i.test(text)) throw new CreateStop("unfunded", text);
     if (/1232-byte/.test(text)) throw new CreateStop("tooLarge", text);
     throw new CreateStop("failed", text);
   }

@@ -15,6 +15,8 @@ import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@open
 import { createSquadsWriteBuilders, SigningReadError, squadronSnapshot } from "@opensquadron/squads";
 import { encodeVaultMessage, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
+import { broadcastTransaction } from "../../data/live/broadcast.ts";
+import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../data/live/broadcast.ts";
 
 export { EndpointMismatchError };
 
@@ -291,6 +293,39 @@ export function sameMessage(prepared: PreparedTx, signed: VersionedTransaction):
 
 export function toBase64(tx: VersionedTransaction): string {
   return b64(tx.serialize());
+}
+
+/** An already-signed send proposal held until confirmed, failed, or proven expired on both endpoints. */
+export interface PendingSend {
+  readonly value: Prepared;
+  readonly signedB64: string;
+  readonly signature: string;
+}
+
+export interface BroadcastTransferOptions {
+  readonly rpc: DeviceRpc;
+  readonly broadcast?: BroadcastPairClients;
+  readonly broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
+  readonly signedB64: string;
+  readonly signature?: string;
+  readonly lastValidBlockHeight: number;
+  readonly resumeOnly?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/** Broadcasts (or resumes watching) a signed send proposal through the shared web broadcaster. */
+export function broadcastPreparedTransfer(options: BroadcastTransferOptions): Promise<BroadcastResult> {
+  const { rpc, broadcast, broadcastOptions, signedB64, signature, lastValidBlockHeight, resumeOnly = false, signal } = options;
+  return broadcastTransaction({
+    rpc,
+    ...(broadcast ? { endpoints: broadcast.endpoints, checkBlockhashExpiry: broadcast.checkBlockhashExpiry } : {}),
+    ...broadcastOptions,
+    signed: signedB64,
+    ...(signature ? { signature } : {}),
+    lastValidBlockHeight,
+    resumeOnly,
+    ...(signal ? { signal } : {}),
+  });
 }
 
 /**

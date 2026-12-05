@@ -13,7 +13,8 @@ import {
 import type { StripState } from "@opensquadron/ui-web";
 import { explorerUrl, IdentityControl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposal, useSettlement, useSquadron } from "../../data/api/index.ts";
-import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, settlesByKeeper, summaryOf } from "./model.ts";
+import { useBehindRecheck } from "../../data/live/index.ts";
+import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
 import type { SheetAction } from "./engine.ts";
 import { SignStyles, Skeleton, StatusBlock } from "./parts.tsx";
 import { SignSheet } from "./SignSheet.tsx";
@@ -233,6 +234,20 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
   const settling = keeper && (!s || s.state === "pending" || s.state === "refundPending");
   const { refetch: refetchSettlement } = settlement;
   const { refetch: refetchProposal } = proposal;
+  const { refetch: refetchSquadron } = squadron;
+  const readState = classifySignPageReads({
+    hasProposal: Boolean(p),
+    hasSquadron: Boolean(squadron.data),
+    proposalError: proposal.isError ? proposal.error : null,
+    squadronError: squadron.isError ? squadron.error : null,
+  });
+  const recheckBehind = useCallback(async () => {
+    await Promise.all([
+      readState.proposalBehind ? refetchProposal() : Promise.resolve(),
+      readState.squadronBehind ? refetchSquadron() : Promise.resolve(),
+    ]);
+  }, [readState.proposalBehind, readState.squadronBehind, refetchProposal, refetchSquadron]);
+  useBehindRecheck(readState.autoRecheck, recheckBehind);
   // The strip and the actions follow the chain while the page is open.
   useEffect(() => {
     const t = setInterval(() => {
@@ -250,10 +265,10 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
   const open = useCallback((a: SheetAction) => navigate(`${base}/${ACTION_SLUG[a]}`), [base]);
   const close = useCallback(() => navigate(base, { replace: true }), [base]);
 
-  if (proposal.isPending || squadron.isPending) return <PageSkeleton />;
-  if (proposal.isError || squadron.isError) {
-    const err = (proposal.error ?? squadron.error) as Error & { code?: string };
-    if (err.code === "NOT_FOUND") {
+  if (proposal.isPending || squadron.isPending || readState.kind === "loading") return <PageSkeleton />;
+  if (readState.kind === "notFound" || readState.kind === "error") {
+    const err = (proposal.isError && !readState.proposalBehind ? proposal.error : squadron.error) as Error & { code?: string };
+    if (readState.kind === "notFound") {
       return (
         <div className="sg-page" data-testid="sign-page">
           <div className="sg-error" data-testid="sign-empty">
@@ -280,12 +295,13 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
     );
   }
   const view = p!;
-  const old = now - proposal.dataUpdatedAt > FRESH_MS;
+  const behind = readState.kind === "stale";
+  const old = behind || now - proposal.dataUpdatedAt > FRESH_MS;
   return (
     <div className="sg-page" data-testid="sign-page">
       {old ? (
         <div className="sg-dock__meta">
-          <SourceChip reading={{ source: "chain", observedAt: proposal.dataUpdatedAt, stale: false }} now={now} freshMs={FRESH_MS} testId="sign-age" />
+          <SourceChip reading={{ source: "chain", observedAt: proposal.dataUpdatedAt, stale: behind }} now={now} freshMs={FRESH_MS} testId="sign-age" />
         </div>
       ) : null}
       <Strip p={view} squadron={squadron.data} keyAddr={keyAddr} now={now} settlement={s} />
