@@ -8,6 +8,7 @@ import type { FormEvent, ReactNode, RefObject } from "react";
 import type { Exact, UnixMs } from "@opensquadron/contracts";
 import {
   Button,
+  DESKTOP,
   Gauge,
   Glyph,
   IconButton,
@@ -19,7 +20,7 @@ import {
   age,
   percent,
 } from "@opensquadron/ui-web";
-import type { Column } from "@opensquadron/ui-web";
+import type { Column, GaugeTick } from "@opensquadron/ui-web";
 import { Link } from "../../app/index.ts";
 import { ROUND, parseSpend } from "./model.ts";
 import type { ConcentrationRow, ExposureRow, Metric, MetricsModel, StressLine } from "./model.ts";
@@ -45,7 +46,7 @@ export function useNow(stepMs: number): UnixMs {
 
 /** True from the desktop breakpoint (layout.desktopMin) up; the stress table gains its SOL move column. */
 export function useDesktop(): boolean {
-  const query = "(min-width: 900px)";
+  const query = DESKTOP;
   const [on, setOn] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
   useEffect(() => {
     const m = window.matchMedia(query);
@@ -102,12 +103,12 @@ function Value({ metric }: { metric: Metric }) {
   return metric.exact !== undefined ? <LiveValue value={metric.exact}>{metric.value}</LiveValue> : <>{metric.value}</>;
 }
 
-function MetricCell({ id, label, metric, children, wide }: { id: string; label: string; metric: Metric; children?: ReactNode; wide?: boolean }) {
+function MetricCell({ id, label, metric, children }: { id: string; label: string; metric: Metric; children?: ReactNode }) {
   const cell = useRef<HTMLDivElement>(null);
   useFit(cell, ".s21-metric__value", metric.value);
   return (
-    <div className={wide ? "s21-metric s21-metric--wide" : "s21-metric"} ref={cell}>
-      <span className="os-t-placard s21-sk">{label}</span>
+    <div className="s21-metric" ref={cell}>
+      <span className="s21-metric__label s21-sk">{label}</span>
       <b className="s21-metric__value s21-sk" data-testid={`s21-${id}`}>
         <Value metric={metric} />
       </b>
@@ -191,7 +192,7 @@ function RunwayCell({ metric, skeleton, spend }: { metric: MetricsModel["runway"
   return (
     <div className="s21-metric" ref={cell} data-testid="s21-runway">
       <div className="s21-metric__top">
-        <span className="os-t-placard s21-sk">{W.runway}</span>
+        <span className="s21-metric__label s21-sk">{W.runway}</span>
         <button type="button" className="s21-link s21-sk" onClick={open} disabled={skeleton} data-testid="s21-spend-edit">
           {metric.set ? W.edit : W.setSpend}
         </button>
@@ -204,34 +205,56 @@ function RunwayCell({ metric, skeleton, spend }: { metric: MetricsModel["runway"
   );
 }
 
+/** P05: flat four-stat summary (Onyx .stats); Leverage sits in the Margin card beside Margin use. */
 export function Metrics({ model, skeleton, spend }: { model: MetricsModel; skeleton?: boolean; spend: SpendApi }) {
   return (
     <section className={skeleton ? "s21-metrics is-skel" : "s21-metrics"} aria-label={W.title} aria-busy={skeleton || undefined}>
       <MetricCell id="nav" label={W.nav} metric={model.nav} />
       <MetricCell id="reserves" label={W.reserves} metric={model.reserves} />
       <RunwayCell metric={model.runway} skeleton={skeleton} spend={spend} />
-      <MetricCell id="leverage" label={W.leverage} metric={model.leverage} />
-      <MetricCell id="venues-held" label={W.venues} metric={model.venues} wide />
+      <MetricCell id="venues-held" label={W.venues} metric={model.venues} />
     </section>
   );
 }
 
 // ---- exposure ----
 
-/**
- * One row's bar: a centre line at zero, spot solid, perp hatched (opposite when it hedges), a marker at
- * the net. Every row shares one scale, so bars compare across assets. Drawn here until the kit has a
- * diverging bar (change request).
- */
-function ExposureBar({ row }: { row: ExposureRow }) {
-  const { spot, perp, net } = row.bar;
+/** Graduated scale for net exposure as a share of NAV (Onyx .gauge .scale, H06 / P05). */
+const EXPOSURE_SCALE: GaugeTick[] = [
+  { at: "0", label: "0%" },
+  { at: "10" },
+  { at: "20", label: "20%" },
+  { at: "30" },
+  { at: "40", label: "40%" },
+  { at: "50" },
+  { at: "60", label: "60%" },
+  { at: "70" },
+  { at: "80", label: "80%" },
+  { at: "90" },
+  { at: "100", label: "100%" },
+];
+
+const MARGIN_SCALE: GaugeTick[] = [
+  { at: "0", label: "0%" },
+  { at: "25" },
+  { at: "50", label: "50%" },
+  { at: "75" },
+  { at: "100", label: "100%" },
+];
+
+/** Graduated kit Gauge showing net exposure as a share of NAV against spot before hedging. */
+function ExposureGauge({ row }: { row: ExposureRow }) {
   return (
-    <span className="s21-bar" role="img" aria-label={row.label} data-testid={`s21-exposure-${row.asset}-bar`}>
-      <i className="s21-bar__spot os-p-solid" style={{ left: `${spot.left}%`, width: `${spot.width}%` }} />
-      <i className="s21-bar__perp os-p-hatch" style={{ left: `${perp.left}%`, width: `${perp.width}%` }} />
-      <i className="s21-bar__zero" />
-      <i className="s21-bar__net" style={{ left: `${net}%` }} />
-    </span>
+    <div className="s21-exp__gauge">
+      <Gauge
+        value={row.netSharePct}
+        before={row.spotSharePct}
+        tone={row.gaugeTone}
+        scale={EXPOSURE_SCALE}
+        label={row.label}
+        testId={`s21-exposure-${row.asset}-bar`}
+      />
+    </div>
   );
 }
 
@@ -260,14 +283,14 @@ function ExposureItem({ row, hedgeHref, wait }: { row: ExposureRow; hedgeHref: s
           {row.share} {W.ofNav}
         </span>
       </div>
-      <ExposureBar row={row} />
+      <ExposureGauge row={row} />
       <div className="s21-exp__legs">
         <span className="s21-leg s21-sk">
-          <span className="os-sw os-p-solid" aria-hidden="true" />
+          <span className="os-sw s21-sw--net" aria-hidden="true" />
           {W.spot} {row.spot}
         </span>
         <span className="s21-leg s21-sk">
-          <span className="os-sw os-p-hatch" aria-hidden="true" />
+          <span className="os-sw s21-sw--hedge" aria-hidden="true" />
           {W.perp} {row.perp}
         </span>
         <span className="s21-exp__plan">
@@ -286,7 +309,7 @@ function ExposureItem({ row, hedgeHref, wait }: { row: ExposureRow; hedgeHref: s
 export function Exposure({ rows, hedgeHref, skeleton, review }: { rows: ExposureRow[]; hedgeHref: (asset: string) => string; skeleton?: boolean; review?: ReactNode }) {
   return (
     <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-exposure-head">
-      <SectionHead title={W.exposure} id="s21-exposure-head" />
+      <SectionHead variant="list" title={W.exposure} id="s21-exposure-head" />
       {rows.length > 0 ? (
         <ul className="s21-exps" data-testid="s21-exposure">
           {rows.map((r) => (
@@ -309,7 +332,7 @@ export function Exposure({ rows, hedgeHref, skeleton, review }: { rows: Exposure
 export function Concentration({ rows, skeleton, review }: { rows: ConcentrationRow[]; skeleton?: boolean; review?: string[] }) {
   return (
     <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-concentration-head" data-testid="s21-concentration">
-      <SectionHead title={W.concentration} id="s21-concentration-head" />
+      <SectionHead variant="list" title={W.concentration} id="s21-concentration-head" />
       <div className="s21-conc">
         <MeterRows rows={rows.map((r) => ({ key: r.key, label: r.label, fill: r.share, value: r.text, pattern: "solid" }))} />
       </div>
@@ -327,15 +350,23 @@ export function Concentration({ rows, skeleton, review }: { rows: ConcentrationR
 
 // ---- margin ----
 
-export function Margin({ marginUsePct, skeleton }: { marginUsePct: Exact; skeleton?: boolean }) {
+export function Margin({ leverage, marginUsePct, skeleton }: { leverage: Metric; marginUsePct: Exact; skeleton?: boolean }) {
   return (
     <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-margin-head">
-      <SectionHead title={W.margin} id="s21-margin-head" />
-      <div className="s21-card s21-margin">
-        <span className="s21-margin__label s21-sk">{W.marginUse}</span>
-        <span className="s21-margin__gauge" data-testid="s21-margin-use">
-          <Gauge value={marginUsePct} text={percent(marginUsePct, 0, ROUND)} label={`${W.marginUse} ${percent(marginUsePct, 0, ROUND)}`} />
-        </span>
+      <SectionHead variant="list" title={W.margin} id="s21-margin-head" />
+      <div className="s21-card s21-margin-card">
+        <div className="s21-kv">
+          <span className="s21-kv__label s21-sk">{W.leverage}</span>
+          <b className="s21-kv__value s21-sk" data-testid="s21-leverage">
+            <Value metric={leverage} />
+          </b>
+        </div>
+        <div className="s21-margin">
+          <span className="s21-margin__label s21-sk">{W.marginUse}</span>
+          <span className="s21-margin__gauge" data-testid="s21-margin-use">
+            <Gauge value={marginUsePct} scale={MARGIN_SCALE} text={percent(marginUsePct, 0, ROUND)} label={`${W.marginUse} ${percent(marginUsePct, 0, ROUND)}`} />
+          </span>
+        </div>
       </div>
     </section>
   );
@@ -392,7 +423,7 @@ export function Stress({ rows, desktop, skeleton }: { rows: StressLine[]; deskto
   ];
   return (
     <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-stress-head">
-      <SectionHead title={W.stress} id="s21-stress-head" />
+      <SectionHead variant="list" title={W.stress} id="s21-stress-head" />
       <div className="s21-card s21-stress" data-testid="s21-stress">
         <Table columns={columns} rows={rows} rowKey={(r) => r.key} caption={W.stress} />
       </div>

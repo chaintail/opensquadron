@@ -8,6 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { calculateStress, compare, divide } from "@opensquadron/risk";
 import { createFixtureData } from "../../../data/fixture/index.ts";
 import { percent, tokenAmount, usd } from "@opensquadron/ui-web";
+import { tokens } from "@opensquadron/ui-tokens";
 import { SCENARIOS } from "./data.ts";
 
 const HARNESS = "/src/features/risk/tests/harness.html";
@@ -16,7 +17,7 @@ const MINUS = "−";
 
 type Box = { x: number; y: number; width: number; height: number };
 
-const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= tokens.layout.desktopMin;
 
 async function box(l: Locator): Promise<Box> {
   const b = await l.boundingBox();
@@ -112,25 +113,31 @@ test("numeric targets of the default state", async ({ page }) => {
 
   const nav = await box(page.getByTestId("s21-nav"));
   const cells = await page.locator(".s21-metric").all();
-  expect(cells.length, "metric cells").toBe(5);
+  // P05: flat four-stat summary (Leverage sits in the Margin card beside Margin use).
+  expect(cells.length, "metric cells").toBe(4);
   const top = (await box(cells[0]!)).y;
   expect(top / vh, "metric row top edge").toBeLessThanOrEqual((desk ? 0.22 : 0.2) + 0.01);
   expect(nav.y).toBeGreaterThan(0);
   const ys = new Set((await Promise.all(cells.map(async (c) => Math.round((await box(c)).y)))));
-  // 5 across on desktop; 2 per row (2, 2 and a full-width one) on a phone.
-  expect(ys.size, "metric rows").toBe(desk ? 1 : 3);
+  // 4 across on desktop; 2 x 2 on a phone.
+  expect(ys.size, "metric rows").toBe(desk ? 1 : 2);
 
   const bar = page.getByTestId("s21-exposure-SOL-bar");
   const barBox = await box(bar);
-  expect(barBox.y / vh, "exposure bar top edge").toBeLessThanOrEqual((desk ? 0.46 : 0.62) + 0.01);
-  expect(barBox.height, "exposure bar height").toBe(16);
+  // Onyx layout.topBar is 72 px (was 60 px), SectionHead list (.os-sh) is 48 px, and P05 uses flat four-stat summary.
+  expect(barBox.y / vh, "exposure bar top edge").toBeLessThanOrEqual((desk ? 0.51 : 0.62) + 0.01);
+  // P05: kit Gauge with scale ticks (6 px track + 18 px graduated scale).
+  const trackBox = await box(bar.locator(".os-gauge__track"));
+  expect(Math.round(trackBox.height), "exposure gauge track height").toBe(6);
+  expect(await bar.locator(".os-gauge__scale i").count(), "exposure scale ticks").toBe(11);
   expect(await noSideScroll(page), "no sideways scroll").toBe(true);
 
-  // Page side padding.
+  // Page side padding from Onyx tokens (layout.gutterDesktop 40, layout.gutterPhone 20).
   const main = await box(page.locator("main"));
-  expect(Math.abs(cells[0] ? (await box(cells[0])).x - main.x - (desk ? 40 : 16) : 99), "page side padding").toBeLessThanOrEqual(2);
+  const gutter = desk ? tokens.layout.gutterDesktop : tokens.layout.gutterPhone;
+  expect(Math.abs(cells[0] ? (await box(cells[0])).x - main.x - gutter : 99), "page side padding").toBeLessThanOrEqual(2);
 
-  if (vw >= 1181) {
+  if (vw >= tokens.layout.desktopMin) {
     const left = await box(page.getByTestId("s21-exposure"));
     const right = await box(page.getByTestId("s21-stress"));
     const lw = (await box(page.locator(".s21-col--exposure"))).width;
@@ -169,27 +176,21 @@ test("exposure: net beside gross, one scale, a marker at the net", async ({ page
   const units = tokenAmount(divide(sol.netUsd, "138.20", { places: 4, rounding: "halfEven" }), "SOL", 9, "halfEven");
   expect(await text(page.getByTestId("s21-exposure-SOL-units"))).toBe(units.replace(/ /g, " "));
 
-  // Geometry: the spot leg runs right from the centre, the perp leg runs left, the marker sits at net / scale.
+  // Geometry: kit Gauge fills to net share of NAV with the hedged difference up to spot share and graduated ticks.
   const bar = page.getByTestId("s21-exposure-SOL-bar");
-  const b = await box(bar);
-  const spot = await box(bar.locator(".s21-bar__spot"));
-  const perp = await box(bar.locator(".s21-bar__perp"));
-  const net = await box(bar.locator(".s21-bar__net"));
-  const centre = b.x + b.width / 2;
-  expect(Math.abs(spot.x - centre), "spot starts at the centre").toBeLessThan(1.5);
-  expect(Math.abs(perp.x + perp.width - centre), "perp ends at the centre").toBeLessThan(1.5);
-  expect(spot.width / perp.width).toBeCloseTo(967.4 / 493.374, 1);
-  const half = b.width / 2;
-  expect((net.x + net.width / 2 - centre) / half).toBeCloseTo(474.026 / 967.4, 1);
+  const now = await box(bar.locator(".os-gauge__now"));
+  const diff = await box(bar.locator(".os-gauge__diff"));
+  expect(now.width / (now.width + diff.width)).toBeCloseTo(474.026 / 967.4, 1);
+  expect(await bar.locator(".os-gauge__scale i.is-major").count()).toBe(6);
   await expect(bar).toHaveAttribute("role", "img");
 });
 
-test("unhedged: the net equals the spot and nothing hangs left of the centre", async ({ page }) => {
+test("unhedged: the net equals the spot and no hedge diff renders", async ({ page }) => {
   await open(page, "unhedged");
   await expect(page.getByTestId("s21-exposure-SOL-net")).toHaveText("+$967.40");
   await expect(page.getByTestId("s21-exposure-SOL-gross")).toHaveText("Gross $967.40");
   const bar = page.getByTestId("s21-exposure-SOL-bar");
-  expect((await box(bar.locator(".s21-bar__perp"))).width).toBeLessThan(1);
+  await expect(bar.locator(".os-gauge__diff")).toHaveCount(0);
 });
 
 test("plan a hedge opens the planner for the asset", async ({ page }) => {

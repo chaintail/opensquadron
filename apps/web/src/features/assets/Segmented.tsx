@@ -1,5 +1,4 @@
-import { useRef } from "react";
-import type { KeyboardEvent } from "react";
+import { Segmented as KitSegmented } from "@opensquadron/ui-web";
 
 export interface Segment {
   value: string;
@@ -7,8 +6,8 @@ export interface Segment {
 }
 
 /**
- * A segmented control: one choice of a few, always visible. Arrow keys move the choice, Home and
- * End jump to the ends. No motion: it is used many times a day, so the change is instant.
+ * Vault selector built on the kit's Onyx Segmented control (sliding measured thumb, arrow/Home/End
+ * roving focus). Keeps the exact geometry while disabled during loading so nothing shifts.
  */
 export function Segmented({
   segments,
@@ -25,42 +24,38 @@ export function Segmented({
   testId?: string;
   disabled?: boolean;
 }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const move = (to: number) => {
-    const next = segments[(to + segments.length) % segments.length];
-    if (!next) return;
-    onChange(next.value);
-    refs.current[(to + segments.length) % segments.length]?.focus();
-  };
-  const onKey = (e: KeyboardEvent, i: number) => {
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") move(i + 1);
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") move(i - 1);
-    else if (e.key === "Home") move(0);
-    else if (e.key === "End") move(segments.length - 1);
-    else return;
-    e.preventDefault();
-  };
+  if (disabled) {
+    return (
+      <div className="os-seg s06-seg is-disabled" role="radiogroup" aria-label={label} aria-disabled="true" data-testid={testId}>
+        {segments.map((s) => (
+          <button
+            key={s.value}
+            type="button"
+            role="radio"
+            aria-checked={s.value === value}
+            tabIndex={-1}
+            disabled
+            data-testid={testId ? `${testId}-${s.value}` : undefined}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
-    <div className="s06-seg" role="radiogroup" aria-label={label} data-testid={testId}>
-      {segments.map((s, i) => (
-        <button
-          key={s.value}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          type="button"
-          role="radio"
-          aria-checked={s.value === value}
-          tabIndex={s.value === value ? 0 : -1}
-          disabled={disabled}
-          className="s06-seg__item os-t-label"
-          data-testid={testId ? `${testId}-${s.value}` : undefined}
-          onClick={() => onChange(s.value)}
-          onKeyDown={(e) => onKey(e, i)}
-        >
-          {s.label}
-        </button>
-      ))}
+    <div className="s06-seg">
+      <KitSegmented
+        label={label}
+        testId={testId}
+        value={value}
+        onChange={onChange}
+        options={segments.map((s) => ({
+          value: s.value,
+          label: s.label,
+          testId: testId ? `${testId}-${s.value}` : undefined,
+        }))}
+      />
     </div>
   );
 }

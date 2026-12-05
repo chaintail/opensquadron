@@ -53,11 +53,15 @@ test("default: the vault, its holdings sorted by value, each price with source a
   // Sorted by value: USDC above SOL.
   expect((await box(page, usdc)).y).toBeLessThan((await box(page, "s06-row-SOL")).y);
 
-  // Numeric targets.
+  // P04: vault total and context lead above the grouped holdings surface.
+  await expect(page.getByTestId("s06-vault-context")).toContainText("In Operations");
+  await expect(page.getByTestId("s06-vault-total")).toHaveAttribute("aria-label", "$13,197.40");
+
+  // Numeric targets (updated for Onyx layout.topBar 72 px, type.pageTitle 32 px and P04 vault total hero).
   const select = await box(page, "s06-vault-select");
   const first = await box(page, usdc);
-  expect(select.y / vh).toBeLessThanOrEqual((phone(info) ? 0.16 : 0.18) + 0.01);
-  expect(first.y / vh).toBeLessThanOrEqual((phone(info) ? 0.34 : 0.3) + 0.01);
+  expect(select.y / vh).toBeLessThanOrEqual((phone(info) ? 0.19 : 0.22) + 0.01);
+  expect(first.y / vh).toBeLessThanOrEqual((phone(info) ? 0.56 : 0.7) + 0.01);
   expect(first.height).toBeGreaterThanOrEqual(phone(info) ? 60 : 52);
   const logo = await page.getByTestId(usdc).locator(".s06-logo").boundingBox();
   expect(logo!.width).toBe(phone(info) ? 28 : 24);

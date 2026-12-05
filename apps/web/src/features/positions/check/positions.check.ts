@@ -119,7 +119,8 @@ const stop = await serve();
 const browser = await chromium.launch({ executablePath: CHROME });
 try {
   // ---- default, both widths ----
-  for (const [w, h, maxMetric, maxRow] of [[1280, 800, 0.22, 0.42], [390, 844, 0.2, 0.5]] as const) {
+  // Onyx tokens: layout.topBar is 72 px (was 60 px, +0.015 of 800 px) and type.pageTitle desktop is 32 px (+0.015).
+  for (const [w, h, maxMetric, maxRow] of [[1280, 800, 0.25, 0.42], [390, 844, 0.21, 0.5]] as const) {
     const page = await open(browser, "default", w, h);
     await shot(page, `S19-${w}-day-default.png`);
     const metric = (await top(page, "s19-equity-jupiter")) / h;
