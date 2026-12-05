@@ -521,6 +521,38 @@ test("decideSignature requires both endpoints to agree on confirmed, failed, or 
     pollIntervalMs: 5,
   });
   assert.equal((await oneExpired.decideSignature!(sig, 500)).state, "undecided");
+
+  // Plausibility check: both endpoints returning blockHeight == slot (slot-as-height bug) stays undecided.
+  const slotAsHeightReader = (base: Rpc) => ({
+    ...base,
+    confirm: async () => {
+      throw new TransactionExpiredError({ signature: sig, lastValidBlockHeight: 500, blockHeight: SLOT, endpoint: base.endpoint });
+    },
+  });
+  const slotAsHeight = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [slotAsHeightReader(r0), slotAsHeightReader(r1)],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await slotAsHeight.decideSignature!(sig, 500)).state, "undecided");
+
+  // Plausibility check: two endpoints disagreeing on block height by more than 150 blocks stays undecided.
+  const heightReader = (base: Rpc, blockHeight: number) => ({
+    ...base,
+    confirm: async () => {
+      throw new TransactionExpiredError({ signature: sig, lastValidBlockHeight: 500, blockHeight, endpoint: base.endpoint });
+    },
+  });
+  const heightDisagree = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [heightReader(r0, 501), heightReader(r1, 900)],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await heightDisagree.decideSignature!(sig, 500)).state, "undecided");
 });
 
 test("an execute asks the venue that owns a raw venue action for its prelude (fix review R1)", async () => {

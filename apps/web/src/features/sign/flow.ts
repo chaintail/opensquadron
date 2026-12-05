@@ -1,31 +1,80 @@
 /**
  * Framework-free state machine for S11 signing: two-endpoint read, eligibility & unknown-instruction
  * refusal, sign-only wallet enforcement, verifyPrepared, RFC 8032 Ed25519 verification of the
- * wallet's returned signature before broadcast, and a process-local pending lock that prevents
- * false "Not sent" outcomes or duplicate wallet requests until both endpoints decide the signature.
+ * wallet's returned signature before broadcast, and a durable browser-storage pending lock that
+ * prevents false "Not sent" outcomes or duplicate wallet requests across reloads and tabs until
+ * both endpoints decide the signature.
  */
 import { VersionedTransaction } from "@solana/web3.js";
-import type { Address, PreparedTx, Sig, SignatureStatus, U64 } from "@opensquadron/contracts";
+import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
 import { isTransactionExpiredError, RpcError } from "@opensquadron/solana";
 import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
 import { PrepareError } from "./engine.ts";
 import type { SheetAction, SignEngine, SignatureDecision, SigningRead } from "./engine.ts";
 import { checkBeforeWallet, verifySignedTransaction } from "./intent.ts";
 import type { Shown } from "./intent.ts";
-import { blockFor, sameShown, unsupportedWalletBlock } from "./model.ts";
+import { blockFor, pendingCorruptBlock, sameShown, unsupportedWalletBlock } from "./model.ts";
 import type { Block } from "./model.ts";
+import {
+  actionsConflict,
+  defaultPendingStore,
+  parsePendingBucket,
+  PENDING_STORAGE_PREFIX,
+  pendingStorageKey,
+  PendingStore,
+  STORAGE_UNAVAILABLE_NOTICE,
+} from "./pending.ts";
+import type {
+  ParseBucketResult,
+  PendingEntry,
+  PendingLookup,
+  PendingStorage,
+  PendingStorageMode,
+  PendingStoreOptions,
+  PersistedPendingRecord,
+  SettlementOutcome,
+} from "./pending.ts";
 
-export type Phase =
+export {
+  actionsConflict,
+  defaultPendingStore,
+  parsePendingBucket,
+  PENDING_STORAGE_PREFIX,
+  pendingStorageKey,
+  PendingStore,
+  STORAGE_UNAVAILABLE_NOTICE,
+};
+export type {
+  ParseBucketResult,
+  PendingEntry,
+  PendingLookup,
+  PendingStorage,
+  PendingStorageMode,
+  PendingStoreOptions,
+  PersistedPendingRecord,
+  SettlementOutcome,
+};
+
+export interface StorageMeta {
+  /** `"persistent"` when browser storage is writable; `"memoryFallback"` when storage is unavailable (e.g. private mode). */
+  storageMode?: PendingStorageMode;
+  /** Human-readable notice present when `storageMode` is `"memoryFallback"`. */
+  storageNotice?: string;
+}
+
+type BasePhase =
   | { p: "checking"; read?: SigningRead }
   | { p: "error"; message: string }
   | { p: "blocked"; read?: SigningRead; block: Block }
   /** `changed`: a fresh read before the wallet differed from what was shown; it is shown now instead. */
   | { p: "ready"; read: SigningRead; changed?: boolean }
   | { p: "wallet"; read: SigningRead }
-  | { p: "sending"; read: SigningRead; signature: Sig }
-  | { p: "unsettled"; read: SigningRead; signature: Sig; message: string }
-  | { p: "done"; read: SigningRead; signature: Sig; at: number; after?: SigningRead }
-  | { p: "failed"; read: SigningRead; word: "Not sent" | "Failed"; message: string; signature?: Sig };
+  | { p: "sending"; read?: SigningRead; signature: Sig }
+  | { p: "unsettled"; read?: SigningRead; signature: Sig; message: string }
+  | { p: "done"; read?: SigningRead; signature: Sig; at: number; after?: SigningRead }
+  | { p: "failed"; read?: SigningRead; word: "Not sent" | "Failed"; message: string; signature?: Sig };
+
+export type Phase = BasePhase & StorageMeta;
 
 export const WALLET_CLOSED = "The wallet closed before signing.";
 export const NETWORK_REFUSED = "The network refused the transaction.";
@@ -52,82 +101,6 @@ export interface FlowInput {
   signTransaction: SignTransaction | undefined;
   onSettled?: () => void;
 }
-
-export type SettlementOutcome =
-  | { kind: "preflightRefused"; message: string }
-  | { kind: "confirmed"; status: SignatureStatus }
-  | { kind: "failed"; status: SignatureStatus }
-  | { kind: "expired" }
-  | { kind: "undecided"; message: string };
-
-export interface PendingEntry {
-  multisig: Address;
-  index: U64;
-  action: SheetAction;
-  signer: Address;
-  signature: Sig;
-  lastValidBlockHeight: number;
-  read: SigningRead;
-  /** Present while the broadcast or dual-endpoint status check is actively running. */
-  active?: Promise<SettlementOutcome>;
-  /** Last status message when undecided. */
-  message?: string;
-}
-
-function actionsConflict(a: SheetAction, b: SheetAction): boolean {
-  if (a === b) return true;
-  if (a === "approveAndExecute" && (b === "approve" || b === "execute")) return true;
-  if (b === "approveAndExecute" && (a === "approve" || a === "execute")) return true;
-  return false;
-}
-
-/**
- * Process-local record of verified signed transactions whose final status has not yet been decided
- * by both endpoints. Survives closing and reopening the sheet so a second wallet request cannot
- * be issued for the same action while the first transaction may still land.
- */
-export class PendingStore {
-  readonly #entries: PendingEntry[] = [];
-
-  find(multisig: Address, index: U64, action: SheetAction, signer: Address): PendingEntry | undefined {
-    return this.#entries.find(
-      (e) => e.multisig === multisig && e.index === index && e.signer === signer && actionsConflict(e.action, action),
-    );
-  }
-
-  set(entry: PendingEntry): void {
-    const idx = this.#entries.findIndex(
-      (e) =>
-        e.multisig === entry.multisig &&
-        e.index === entry.index &&
-        e.signer === entry.signer &&
-        e.action === entry.action,
-    );
-    if (idx >= 0) this.#entries[idx] = entry;
-    else this.#entries.push(entry);
-  }
-
-  clear(entry: Pick<PendingEntry, "multisig" | "index" | "action" | "signer" | "signature">): void {
-    for (let i = this.#entries.length - 1; i >= 0; i--) {
-      const cur = this.#entries[i]!;
-      if (
-        cur.multisig === entry.multisig &&
-        cur.index === entry.index &&
-        cur.signer === entry.signer &&
-        cur.action === entry.action &&
-        cur.signature === entry.signature
-      ) {
-        this.#entries.splice(i, 1);
-      }
-    }
-  }
-
-  clearAll(): void {
-    this.#entries.length = 0;
-  }
-}
-
-export const defaultPendingStore = new PendingStore();
 
 function b64(bytes: Uint8Array): string {
   let s = "";
@@ -201,9 +174,25 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   let confirming = false;
   let alive = true;
 
-  function setPhase(next: Phase): void {
-    current = next;
-    if (alive) onPhase(next);
+  function setPhase(next: BasePhase): void {
+    const mode = store.storageMode();
+    const decorated: Phase =
+      mode === "memoryFallback"
+        ? { ...next, storageMode: "memoryFallback", storageNotice: STORAGE_UNAVAILABLE_NOTICE }
+        : { ...next, storageMode: "persistent" };
+    current = decorated;
+    if (alive) onPhase(decorated);
+  }
+
+  function blockCorrupt(reason: string, read?: SigningRead): void {
+    ready = null;
+    setPhase({
+      p: "blocked",
+      read,
+      block: pendingCorruptBlock(
+        `${reason} Another wallet request is blocked until storage is readable again.`,
+      ),
+    });
   }
 
   async function applyOutcome(entry: PendingEntry, promise: Promise<SettlementOutcome>, gen: number): Promise<void> {
@@ -220,7 +209,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
           try {
             const after = await engine.read(multisig, index);
             if (alive && gen === generation && after.kind === "read") {
-              setPhase({ p: "done", read: entry.read, signature: entry.signature, at, after });
+              setPhase({ p: "done", read: entry.read ?? after, signature: entry.signature, at, after });
             }
           } catch {
             // The confirmed result stands; the formation keeps the count it had.
@@ -363,10 +352,16 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   async function start(): Promise<void> {
     if (!engine || !signer) return;
     if (current.p === "sending") return;
-    const pending = store.find(multisig, index, action, signer);
-    if (pending) {
+    const lookup = store.lookup(multisig, index, action, signer);
+    if (lookup.status === "corrupt") {
+      generation++;
+      confirming = false;
+      blockCorrupt(lookup.reason, "read" in current ? current.read : undefined);
+      return;
+    }
+    if (lookup.status === "found") {
       const gen = ++generation;
-      await checkPending(pending, gen);
+      await checkPending(lookup.entry, gen);
       return;
     }
     const gen = ++generation;
@@ -381,10 +376,14 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
 
   async function confirm(): Promise<void> {
     if (confirming || !engine || !signer) return;
-    const pending = store.find(multisig, index, action, signer);
-    if (pending) {
+    const initialLookup = store.lookup(multisig, index, action, signer);
+    if (initialLookup.status === "corrupt") {
+      blockCorrupt(initialLookup.reason, ready?.read ?? ("read" in current ? current.read : undefined));
+      return;
+    }
+    if (initialLookup.status === "found") {
       const gen = ++generation;
-      await checkPending(pending, gen);
+      await checkPending(initialLookup.entry, gen);
       return;
     }
     const gen = generation;
@@ -424,6 +423,18 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         }
       }
       const { read, prepared, bytes } = r;
+      // Re-check browser storage right before opening the wallet so another tab that signed while
+      // we were refreshing cannot be bypassed.
+      const preWalletLookup = store.lookup(multisig, index, action, signer);
+      if (preWalletLookup.status === "corrupt") {
+        blockCorrupt(preWalletLookup.reason, read);
+        return;
+      }
+      if (preWalletLookup.status === "found") {
+        const nextGen = ++generation;
+        await checkPending(preWalletLookup.entry, nextGen);
+        return;
+      }
       setPhase({ p: "wallet", read });
       let signed: Uint8Array;
       try {
@@ -440,9 +451,10 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         setPhase({ p: "failed", read, word: "Not sent", message: TX_REFUSAL_MESSAGES.declarationMismatch });
         return;
       }
-      // A verified signature now exists: record it in the pending store and transition to `sending`
-      // BEFORE broadcasting so Back/close/timeout can never produce "Not sent" or allow a second
-      // wallet request until both endpoints decide this signature.
+      // A verified signature now exists: persist it to browser storage (falling back to memory if
+      // storage is unavailable) and transition to `sending` BEFORE broadcasting so Back, close,
+      // reload, another tab, or timeout can never produce "Not sent" or allow a second wallet
+      // request until both endpoints decide this signature.
       ready = null;
       const entry: PendingEntry = {
         multisig,
@@ -451,6 +463,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         signer,
         signature: verified.signature,
         lastValidBlockHeight: prepared.lastValidBlockHeight,
+        createdAt: now(),
         read,
       };
       store.set(entry);
@@ -467,9 +480,24 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     await start();
   }
 
+  const watchedKey = signer ? pendingStorageKey(multisig, signer) : null;
+  const onStorage = (e: StorageEvent) => {
+    if (!alive || !watchedKey || confirming) return;
+    if (e.key !== null && e.key !== watchedKey) return;
+    if (current.p === "ready" || (current.p === "blocked" && current.block.kind === "pendingCorrupt")) {
+      void start();
+    }
+  };
+  if (watchedKey && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("storage", onStorage);
+  }
+
   function dispose(): void {
     alive = false;
     generation++;
+    if (watchedKey && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("storage", onStorage);
+    }
   }
 
   return {

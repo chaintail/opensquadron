@@ -5,19 +5,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { sha512, verifyEd25519 } from "./ed25519.ts";
-import { encodeBase58, verifySignedTransaction } from "./intent.ts";
+import { encodeBase58, verifyEd25519, verifySignedTransaction } from "./intent.ts";
 
 function hex(s: string): Uint8Array {
   return Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
 }
-
-test("sha512 matches Node crypto across empty, short, and multi-block inputs", () => {
-  for (const input of [new Uint8Array(0), new TextEncoder().encode("abc"), new Uint8Array(300).map((_, i) => (i * 37) & 0xff)]) {
-    const want = new Uint8Array(createHash("sha512").update(input).digest());
-    assert.deepEqual(sha512(input), want);
-  }
-});
 
 test("verifyEd25519 passes RFC 8032 section 7.1 test vectors 1, 2 and 3", () => {
   // RFC 8032 §7.1 TEST 1 (empty message)
@@ -70,7 +62,12 @@ test("verifyEd25519 rejects malleated S >= L, non-canonical y >= p, and identity
   }
   assert.equal(verifyEd25519(malleated, new Uint8Array(0), pk1), false);
 
-  // Identity public key (01 00..00) and non-canonical y = p (ed ff..7f) must be rejected.
+  // Non-canonical S = L must also be rejected.
+  const sEqualsL = sig1.slice();
+  sEqualsL.set(bigIntToLe32(L), 32);
+  assert.equal(verifyEd25519(sEqualsL, new Uint8Array(0), pk1), false);
+
+  // Identity public key (01 00..00) and non-canonical y = p (ed ff..7f) must be rejected for A and R.
   const identityPk = new Uint8Array(32);
   identityPk[0] = 1;
   const identitySig = new Uint8Array(64);
@@ -81,6 +78,112 @@ test("verifyEd25519 rejects malleated S >= L, non-canonical y >= p, and identity
   nonCanonicalY[0] = 0xed;
   nonCanonicalY[31] = 0x7f;
   assert.equal(verifyEd25519(sig1, new Uint8Array(0), nonCanonicalY), false);
+  const nonCanonicalR = sig1.slice();
+  nonCanonicalR.set(nonCanonicalY, 0);
+  assert.equal(verifyEd25519(nonCanonicalR, new Uint8Array(0), pk1), false);
+});
+
+const L_ORDER = (1n << 252n) + 27742317777372353535851937790883648493n;
+
+const TORSION_POINTS_HEX = [
+  "0100000000000000000000000000000000000000000000000000000000000000", // identity (order 1)
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", // order 2
+  "0000000000000000000000000000000000000000000000000000000000000000", // order 4
+  "0000000000000000000000000000000000000000000000000000000000000080", // order 4
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a", // order 8
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa", // order 8
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05", // order 8
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85", // order 8
+] as const;
+
+function leBytesToBigInt(bytes: Uint8Array): bigint {
+  let out = 0n;
+  for (let i = bytes.length - 1; i >= 0; i--) out = (out << 8n) | BigInt(bytes[i]!);
+  return out;
+}
+
+function bigIntToLe32(v: bigint): Uint8Array {
+  const out = new Uint8Array(32);
+  let cur = v;
+  for (let i = 0; i < 32; i++) {
+    out[i] = Number(cur & 0xffn);
+    cur >>= 8n;
+  }
+  return out;
+}
+
+/** Builds a forged Ed25519 signature (R, S = H(R||A||M)*a mod L) with a chosen low-order R. */
+function forgeTorsionRSig(seed: Uint8Array, publicKey: Uint8Array, message: Uint8Array, rBytes: Uint8Array): Uint8Array {
+  const expanded = Uint8Array.from(createHash("sha512").update(seed).digest());
+  const aBytes = expanded.slice(0, 32);
+  aBytes[0] = aBytes[0]! & 248;
+  aBytes[31] = (aBytes[31]! & 127) | 64;
+  const a = leBytesToBigInt(aBytes);
+  const hInput = new Uint8Array(64 + message.length);
+  hInput.set(rBytes, 0);
+  hInput.set(publicKey, 32);
+  hInput.set(message, 64);
+  const k = leBytesToBigInt(Uint8Array.from(createHash("sha512").update(hInput).digest())) % L_ORDER;
+  const s = (k * a) % L_ORDER;
+  const sig = new Uint8Array(64);
+  sig.set(rBytes, 0);
+  sig.set(bigIntToLe32(s), 32);
+  return sig;
+}
+
+test("verifyEd25519 and verifySignedTransaction reject identity R, small-order R, small-order public keys, wrong lengths, and wrong messages (FIX-WEBSIGN2)", () => {
+  const seed = new Uint8Array(32).fill(9);
+  const kp = Keypair.fromSeed(seed);
+  const pk = kp.publicKey.toBytes();
+  const msg = new TextEncoder().encode("opensquadron-sign-intent");
+
+  // Every torsion point (identity + all 7 non-identity small-order points) used as R must be rejected.
+  for (const torsionHex of TORSION_POINTS_HEX) {
+    const rBytes = hex(torsionHex);
+    const forged = forgeTorsionRSig(seed, pk, msg, rBytes);
+    assert.equal(verifyEd25519(forged, msg, pk), false, `expected rejection for torsion R ${torsionHex}`);
+  }
+
+  // Transaction-level check: wallet returning an identity-R signature over the exact cleared message must be refused.
+  const recipient = Keypair.generate().publicKey;
+  const clearedMsg = new TransactionMessage({
+    payerKey: kp.publicKey,
+    recentBlockhash: PublicKey.default.toBase58(),
+    instructions: [SystemProgram.transfer({ fromPubkey: kp.publicKey, toPubkey: recipient, lamports: 500 })],
+  }).compileToV0Message();
+  const clearedBytes = new VersionedTransaction(clearedMsg).serialize();
+  const identityRTx = new VersionedTransaction(clearedMsg);
+  identityRTx.signatures[0] = forgeTorsionRSig(seed, pk, clearedMsg.serialize(), hex(TORSION_POINTS_HEX[0]));
+  assert.equal(verifySignedTransaction(clearedBytes, identityRTx.serialize(), kp.publicKey.toBase58()).ok, false);
+
+  // Small-order public key A with a valid prime-order R and matching S = r must be rejected.
+  // Pick R = [a]B (= pk, prime-order point) and S = a mod L so [8][S]B == [8]R + [8][k]A for all torsion A.
+  const expanded = Uint8Array.from(createHash("sha512").update(seed).digest());
+  const aBytes = expanded.slice(0, 32);
+  aBytes[0] = aBytes[0]! & 248;
+  aBytes[31] = (aBytes[31]! & 127) | 64;
+  const sValid = leBytesToBigInt(aBytes) % L_ORDER;
+  const validRSig = new Uint8Array(64);
+  validRSig.set(pk, 0);
+  validRSig.set(bigIntToLe32(sValid), 32);
+  for (const torsionHex of TORSION_POINTS_HEX) {
+    assert.equal(verifyEd25519(validRSig, msg, hex(torsionHex)), false, `expected rejection for torsion A ${torsionHex}`);
+  }
+
+  // Exact length checks: wrong signature or public key lengths return false without throwing.
+  const validTx = new VersionedTransaction(clearedMsg);
+  validTx.sign([kp]);
+  const realSig = validTx.signatures[0]!;
+  assert.equal(verifyEd25519(realSig, clearedMsg.serialize(), pk), true);
+  assert.equal(verifyEd25519(realSig.subarray(0, 63), clearedMsg.serialize(), pk), false);
+  assert.equal(verifyEd25519(new Uint8Array(65), clearedMsg.serialize(), pk), false);
+  assert.equal(verifyEd25519(new Uint8Array(0), clearedMsg.serialize(), pk), false);
+  assert.equal(verifyEd25519(realSig, clearedMsg.serialize(), pk.subarray(0, 31)), false);
+  assert.equal(verifyEd25519(realSig, clearedMsg.serialize(), new Uint8Array(33)), false);
+  assert.equal(verifyEd25519(realSig, clearedMsg.serialize(), new Uint8Array(0)), false);
+
+  // Valid signature for a different message is rejected.
+  assert.equal(verifyEd25519(realSig, new TextEncoder().encode("different message"), pk), false);
 });
 
 test("verifySignedTransaction authenticates real Ed25519 signatures and rejects bogus, wrong-key, and altered-message bytes (AND-02)", () => {

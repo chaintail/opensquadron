@@ -54,6 +54,7 @@ export type Block =
   | { kind: "executeCheck" }
   | { kind: "unknown"; title: string; detail: string }
   | { kind: "unsupportedWallet"; title: string; detail: string }
+  | { kind: "pendingCorrupt"; title: string; detail: string }
   | { kind: "refused"; message: string }
   | { kind: "locked"; releaseAt: number }
   | { kind: "closed"; text: string };
@@ -76,6 +77,8 @@ export const CLOSED = {
   unsupportedWalletTitle: "Wallet cannot sign without sending.",
   unsupportedWalletDetail: "This wallet only supports sign-and-send and cannot be used to approve or execute.",
   unsupportedWalletActionDetail: "This wallet cannot sign transactions without sending them.",
+  pendingCorruptTitle: "Saved pending signature could not be read.",
+  pendingCorruptDetail: "Another wallet request is blocked while the saved signing record is unreadable. Check again after storage is restored or cleared.",
 } as const;
 
 /** True when the verified read contains any undecoded instruction or an unknown-program flag. */
@@ -97,6 +100,14 @@ export function unsupportedWalletBlock(action: SheetAction): Extract<Block, { ki
     kind: "unsupportedWallet",
     title: CLOSED.unsupportedWalletTitle,
     detail: isApprovalOrExecute(action) ? CLOSED.unsupportedWalletDetail : CLOSED.unsupportedWalletActionDetail,
+  };
+}
+
+export function pendingCorruptBlock(detail?: string): Extract<Block, { kind: "pendingCorrupt" }> {
+  return {
+    kind: "pendingCorrupt",
+    title: CLOSED.pendingCorruptTitle,
+    detail: detail ?? CLOSED.pendingCorruptDetail,
   };
 }
 

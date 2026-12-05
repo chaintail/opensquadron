@@ -14,6 +14,7 @@
     "e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
     "@opensquadron/agent": "*",
     "@opensquadron/contracts": "*",
     "@opensquadron/decode": "*",

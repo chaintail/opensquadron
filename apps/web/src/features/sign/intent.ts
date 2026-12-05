@@ -4,11 +4,11 @@
  * device's two-endpoint read names the vault; the payload hash covers the exact bytes the sheet
  * decoded and rendered.
  */
+import { ed25519 } from "@noble/curves/ed25519.js";
 import type { Address, PreparedTx, Rpc, Sig, SignatureStatus, SignIntent, U64 } from "@opensquadron/contracts";
 import { PACKET_DATA_SIZE, parseTransaction, sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { TxRefusal } from "@opensquadron/txcheck";
 import { decodeBase58 } from "../../app/address.ts";
-import { verifyEd25519 } from "./ed25519.ts";
 import type { SheetAction } from "./engine.ts";
 
 /** What the sheet put on screen, and nothing else. */
@@ -86,6 +86,39 @@ function isZeroSignature(sig: Uint8Array): boolean {
 }
 
 export type VerifySignedResult = { ok: true; signature: Sig } | { ok: false; reason: string };
+
+/**
+ * Verifies a 64-byte Ed25519 signature against `message` and a 32-byte `publicKey` using the
+ * audited `@noble/curves` implementation in strict RFC 8032 mode (`zip215: false`), plus exact
+ * length checks and explicit rejection of identity or small-order `R` and public key points.
+ */
+export function verifyEd25519(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
+  if (
+    !(signature instanceof Uint8Array) ||
+    !(message instanceof Uint8Array) ||
+    !(publicKey instanceof Uint8Array) ||
+    signature.length !== 64 ||
+    publicKey.length !== 32
+  ) {
+    return false;
+  }
+  const rBytes = signature.subarray(0, 32);
+  let rPoint;
+  let aPoint;
+  try {
+    rPoint = ed25519.Point.fromBytes(rBytes, false);
+    aPoint = ed25519.Point.fromBytes(publicKey, false);
+  } catch {
+    return false;
+  }
+  if (rPoint.is0() || rPoint.isSmallOrder()) return false;
+  if (aPoint.is0() || aPoint.isSmallOrder()) return false;
+  try {
+    return ed25519.verify(signature, message, publicKey, { zip215: false });
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Authenticates the bytes a wallet returned before anything is sent:

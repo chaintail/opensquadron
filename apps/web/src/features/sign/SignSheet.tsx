@@ -185,7 +185,7 @@ function AckRow({ checked, onChange }: { checked: boolean; onChange: (v: boolean
   );
 }
 
-function BlockView({ phase }: { phase: Extract<Phase, { p: "blocked" }> }) {
+function BlockView({ phase, onRetry }: { phase: Extract<Phase, { p: "blocked" }>; onRetry: () => void }) {
   const b = phase.block;
   switch (b.kind) {
     case "endpoints":
@@ -206,6 +206,19 @@ function BlockView({ phase }: { phase: Extract<Phase, { p: "blocked" }> }) {
           <br />
           {b.detail}
         </StatusBlock>
+      );
+    case "pendingCorrupt":
+      return (
+        <div className="sg-error" data-testid="s11-pending-corrupt">
+          <StatusBlock glyph="x" tone="stop" wrap testId="s11-blocked">
+            {b.title}
+            <br />
+            {b.detail}
+          </StatusBlock>
+          <Button tone="secondary" wide onClick={onRetry} testId="s11-recheck">
+            Check again
+          </Button>
+        </div>
       );
     case "refused":
       return (
@@ -324,9 +337,14 @@ export function SignSheet(props: SignSheetProps) {
         {read ? <ActionList actions={read.actions} /> : null}
         <SimulationTags projection={projection} action={action} executeChecked={phase.p === "ready"} />
         {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
+        {phase.p === "ready" && phase.storageNotice ? (
+          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+            {phase.storageNotice}
+          </StatusBlock>
+        ) : null}
         {phase.p === "ready" && needs ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
         {phase.p === "blocked" ? (
-          <BlockView phase={phase} />
+          <BlockView phase={phase} onRetry={onRetry} />
         ) : phase.p === "error" ? (
           <div className="sg-error" data-testid="s11-error">
             <StatusBlock glyph="bang" wrap>
@@ -363,13 +381,19 @@ export function SignSheet(props: SignSheetProps) {
             Sending
           </span>
         </StatusBlock>
+        {phase.storageNotice ? (
+          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+            {phase.storageNotice}
+          </StatusBlock>
+        ) : null}
         <div className="sg-key os-t-mono-small" data-testid="s11-signature">{shortKey(phase.signature)}</div>
       </div>
     );
   } else if (phase.p === "done") {
     const after = phase.after;
-    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(phase.read.actions);
-    const formation = action === "approve" || action === "reject" ? (after ?? phase.read) : undefined;
+    const resolvedRead = after ?? phase.read;
+    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(resolvedRead?.actions ?? projection?.actions ?? []);
+    const formation = action === "approve" || action === "reject" ? resolvedRead : undefined;
     const executableAt = after && after.status === "approved" && action === "approve" ? after.statusAt + after.timeLockSec * 1000 - after.chainNow + after.readAt : undefined;
     body = (
       <div className="sg-stack">
@@ -398,6 +422,11 @@ export function SignSheet(props: SignSheetProps) {
         <ResultHead tone="stop" word="Check proposal" testId="s11-result">
           <span className="os-t-caption os-faint" data-testid="s11-error-line">{phase.message}</span>
         </ResultHead>
+        {phase.storageNotice ? (
+          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+            {phase.storageNotice}
+          </StatusBlock>
+        ) : null}
         <SigRow signature={phase.signature} explorer={explorer("tx", phase.signature)} testId="s11-signature" />
         <Button tone="primary" wide onClick={onRetry} testId="s11-check-status">
           Check status

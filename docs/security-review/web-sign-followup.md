@@ -70,3 +70,44 @@ Paths outside `FIX-WEBSIGN` ownership were not modified:
   `WEB-GATE PASS suites=2/2 tests=71/71 failed=- duration=330 log=/home/claude/claudes-world/tmp/opensquadron-ci/web-gate-wsign-20261204-203417.log`
   (`sign` 32/32, `proposals` 39/39).
 - Consolidated `apps/web/e2e/sign-flows.spec.ts` also verified via `ops/run-box/web-gate.sh /home/claude/code/opensquadron-wt/FIX-WEBSIGN wsign e2e`: 20/20 passed (10 desktop + 10 phone).
+
+## Review round 1
+
+Follow-up fixes for both findings in `review-websign-codex.md` (`COUNTS block=1 high=0 medium=1 low=0`, base commit `a79986b`):
+
+### Finding 1 (Block) — Remove hand-written Ed25519 verifier and verify with `@noble/curves`
+- **Root cause:** `apps/web/src/features/sign/ed25519.ts` was bespoke hand-written cryptography and checked low-order points only on the public key `A`, accepting a signature with identity `R` (`01 00…00`, `S = H(R‖A‖M)·a mod L`).
+- **Changes:**
+  - Deleted `apps/web/src/features/sign/ed25519.ts`.
+  - Added `"@noble/curves": "2.4.0"` as a direct dependency of `@opensquadron/web` (`apps/web/package.json`), pinning the exact version already locked in `package-lock.json` (`git diff package-lock.json` adds only the single dependency line under `apps/web`; zero new packages added).
+  - Replaced `verifyEd25519` in `apps/web/src/features/sign/intent.ts` using `@noble/curves/ed25519.js`: exact `Uint8Array` and length checks (`64` bytes signature, `32` bytes public key) before calling the library, canonical point decoding (`ed25519.Point.fromBytes(..., false)`), explicit rejection of identity or small-order `R` (`rPoint.is0() || rPoint.isSmallOrder()`) and identity or small-order public key `A` (`aPoint.is0() || aPoint.isSmallOrder()`), and strict RFC 8032 verification (`ed25519.verify(signature, message, publicKey, { zip215: false })`). Public function names (`verifyEd25519`, `verifySignedTransaction`) are unchanged.
+- **Tests (`apps/web/src/features/sign/ed25519.test.ts`):**
+  - `verifyEd25519 passes RFC 8032 section 7.1 test vectors 1, 2 and 3`
+  - `verifyEd25519 rejects malleated S >= L, non-canonical y >= p, and identity/low-order public keys` (covers `S = s + L`, `S = L`, non-canonical `y >= p` for both `A` and `R`)
+  - `verifyEd25519 and verifySignedTransaction reject identity R, small-order R, small-order public keys, wrong lengths, and wrong messages (FIX-WEBSIGN2)` (failed before the fix on identity `R`; covers identity `R`, all 7 non-identity 8-torsion `R` points, all 8 torsion public keys paired with a prime-order `R`, wrong signature/key lengths, and valid signature for a different message)
+  - `verifySignedTransaction authenticates real Ed25519 signatures and rejects bogus, wrong-key, and altered-message bytes (AND-02)`
+
+### Finding 2 (Medium) — Durable pending-submission lock in browser storage and expiry plausibility checks
+- **Root cause:** `defaultPendingStore` in `apps/web/src/features/sign/flow.ts` held pending signed submissions in process memory only, so reloading between sign and dual-endpoint decision lost the lock and allowed a second wallet request while the first transaction could still land. In addition, `decideSignature` in `apps/web/src/features/sign/engine.ts` accepted two `TransactionExpiredError` results without checking slot/block-height plausibility or cross-endpoint height agreement.
+- **Changes:**
+  - Added `apps/web/src/features/sign/pending.ts` (re-exported from `flow.ts`) implementing durable `PendingStore` persistence in `window.localStorage` under keys scoped by squadron and member key (`opensquadron.sign.pending.v1:<multisig>:<signer>`). Persists only non-secret metadata (`v`, `multisig`, `index`, `action`, `signer`, `signature`, `lastValidBlockHeight`, `createdAt`).
+  - `createSignFlowController` (`apps/web/src/features/sign/flow.ts`) reads persisted pending records in `start()`, at the start of `confirm()`, and again right before opening the wallet (after freshness refresh), and listens to cross-tab `storage` events. Any matching/conflicting pending record is decided via dual-endpoint `decideSignature` before the wallet can open again, and is cleared only on a decided outcome (`preflightRefused`, `confirmed`, `failed`, `expired`).
+  - Unparseable or malformed storage records return `{ status: "corrupt" }` without overwriting or deleting storage and transition to `blocked` (`block.kind === "pendingCorrupt"` in `model.ts`, rendered with a `"Check again"` re-check action in `SignSheet.tsx`), never silently unlocking.
+  - Unavailable or unwritable browser storage (private mode / `SecurityError` / `QuotaExceededError`) falls back to the in-memory lock and reports `storageMode: "memoryFallback"` and `storageNotice` on `Phase` (rendered in `SignSheet.tsx`).
+  - Added expiry plausibility checks in `apps/web/src/features/sign/engine.ts` (`decideOnEndpoint`, `combineSignatureDecisions`): requires `blockHeight > lastValidBlockHeight`, rejects `blockHeight >= slot` when `slot > 0` (slot-as-height bug), and requires both endpoints' reported block heights and slots to agree within `MAX_EXPIRY_HEIGHT_GAP` (`150`).
+- **Tests (`apps/web/src/features/sign/flow.test.ts`, `apps/web/src/features/sign/engine.test.ts`):**
+  - `FIX-WEBSIGN2 reload: pending submission survives page reload in browser storage and blocks a second wallet request until both endpoints decide` (failed before the fix)
+  - `FIX-WEBSIGN2 two tabs: a second tab already ready or opened later sees the persisted record and never opens a second wallet request`
+  - `FIX-WEBSIGN2 scoping: a pending record for one member does not block a different member on the same proposal`
+  - `FIX-WEBSIGN2 scoping: a pending record for one proposal does not block a different proposal for the same member`
+  - `FIX-WEBSIGN2 corrupt record: unparseable or malformed storage record blocks with pendingCorrupt, never silently unlocks, and allows re-check`
+  - `FIX-WEBSIGN2 private mode: unavailable or unwritable browser storage falls back to in-memory lock and says so in the state`
+  - `decideSignature requires both endpoints to agree on confirmed, failed, or expired (AND-06)` (extended with `blockHeight == slot` and >150-block height disagreement cases, which failed before the fix)
+
+### Review round 1 verification
+- `npm -w @opensquadron/web test`: PASS (`442/442`, including `51/51` in `apps/web/src/features/sign/**`).
+- `npm run typecheck`: PASS (exit 0 across all workspaces).
+- `npm ls @noble/curves`: `@opensquadron/web` depends directly on `@noble/curves@2.4.0` (exact version already locked; `package-lock.json` gained no new package).
+- Guards (`scripts/guards/check-boundaries`, `text-gate`, `secret-scan`, `check-frozen --base a79986b --label contract-cr`): PASS (`errors=0`).
+- `ops/run-box/web-gate.sh /home/claude/code/opensquadron-wt/FIX-WEBSIGN2 wsign2 sign proposals`:
+  `WEB-GATE PASS suites=2/2 tests=71/71 failed=- duration=1064 log=/home/claude/claudes-world/tmp/opensquadron-ci/web-gate-wsign2-20261204-211443.log`

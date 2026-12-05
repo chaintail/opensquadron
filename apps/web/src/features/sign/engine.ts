@@ -115,10 +115,13 @@ export class PrepareError extends Error {
   }
 }
 
+/** Maximum block-height or slot gap allowed between both endpoints when agreeing on expiry. */
+export const MAX_EXPIRY_HEIGHT_GAP = 150;
+
 export type SignatureDecision =
   | { state: "confirmed"; status: SignatureStatus }
   | { state: "failed"; status: SignatureStatus }
-  | { state: "expired" }
+  | { state: "expired"; blockHeight?: number; slot?: number }
   | { state: "undecided"; message: string };
 
 export interface SignEngine {
@@ -175,11 +178,49 @@ export function isEndpointDisagreement(e: unknown): boolean {
   return /two independent endpoints must agree|endpoints did not match/i.test(e.message);
 }
 
-/** Combines signature-status outcomes from both independent endpoints; any disagreement or pending side stays undecided. */
+/** Combines signature-status outcomes from both independent endpoints; any disagreement, implausible height, or pending side stays undecided. */
 export function combineSignatureDecisions(a: SignatureDecision, b: SignatureDecision): SignatureDecision {
   if (a.state === "confirmed" && b.state === "confirmed") return a;
   if (a.state === "failed" && b.state === "failed") return a;
-  if (a.state === "expired" && b.state === "expired") return { state: "expired" };
+  if (a.state === "expired" && b.state === "expired") {
+    if (a.blockHeight !== undefined || b.blockHeight !== undefined) {
+      if (
+        !Number.isSafeInteger(a.blockHeight) ||
+        !Number.isSafeInteger(b.blockHeight) ||
+        (a.blockHeight as number) < 0 ||
+        (b.blockHeight as number) < 0
+      ) {
+        return { state: "undecided", message: "Could not verify block height on both endpoints. Check status before trying again." };
+      }
+      if (Math.abs((a.blockHeight as number) - (b.blockHeight as number)) > MAX_EXPIRY_HEIGHT_GAP) {
+        return { state: "undecided", message: "The two endpoints disagree on the current block height. Check status before trying again." };
+      }
+    }
+    if (a.slot !== undefined || b.slot !== undefined) {
+      if (
+        !Number.isSafeInteger(a.slot) ||
+        !Number.isSafeInteger(b.slot) ||
+        (a.slot as number) < 0 ||
+        (b.slot as number) < 0
+      ) {
+        return { state: "undecided", message: "Could not verify current slot on both endpoints. Check status before trying again." };
+      }
+      if (Math.abs((a.slot as number) - (b.slot as number)) > MAX_EXPIRY_HEIGHT_GAP) {
+        return { state: "undecided", message: "The two endpoints disagree on the current slot. Check status before trying again." };
+      }
+      if (
+        ((a.slot as number) > 0 && a.blockHeight !== undefined && a.blockHeight >= (a.slot as number)) ||
+        ((b.slot as number) > 0 && b.blockHeight !== undefined && b.blockHeight >= (b.slot as number))
+      ) {
+        return { state: "undecided", message: "Reported block height is not plausible for the current slot. Check status before trying again." };
+      }
+    }
+    return {
+      state: "expired",
+      ...(a.blockHeight !== undefined && b.blockHeight !== undefined ? { blockHeight: Math.min(a.blockHeight, b.blockHeight) } : {}),
+      ...(a.slot !== undefined && b.slot !== undefined ? { slot: Math.min(a.slot, b.slot) } : {}),
+    };
+  }
   if (a.state !== "undecided" && b.state !== "undecided") {
     return { state: "undecided", message: "The two endpoints disagree on this transaction's status. Check again before taking action." };
   }
@@ -322,7 +363,40 @@ export function createSignEngine({
     throw new Error("Confirmation timed out");
   }
 
+  async function verifyExpiredPlausibility(
+    reader: Rpc,
+    signature: Sig,
+    lastValidBlockHeight: number,
+    error: { signature: Sig; lastValidBlockHeight: number; blockHeight: number },
+  ): Promise<SignatureDecision> {
+    if (
+      error.signature !== signature ||
+      error.lastValidBlockHeight !== lastValidBlockHeight ||
+      !Number.isSafeInteger(error.blockHeight) ||
+      error.blockHeight <= lastValidBlockHeight
+    ) {
+      return { state: "undecided", message: "Reported expiry could not be verified. Check status before trying again." };
+    }
+    let latest;
+    try {
+      latest = await reader.getLatestBlockhash();
+    } catch {
+      return { state: "undecided", message: "Could not verify current slot for expiry. Check status before trying again." };
+    }
+    if (!Number.isSafeInteger(latest.slot) || latest.slot < 0) {
+      return { state: "undecided", message: "Could not verify current slot for expiry. Check status before trying again." };
+    }
+    // Reject endpoints returning slot as blockHeight (or blockHeight above slot).
+    if (latest.slot > 0 && error.blockHeight >= latest.slot) {
+      return { state: "undecided", message: "Reported block height is not plausible for the current slot. Check status before trying again." };
+    }
+    return { state: "expired", blockHeight: error.blockHeight, slot: latest.slot };
+  }
+
   async function decideOnEndpoint(reader: Rpc, signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision> {
+    if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight < 0) {
+      return { state: "undecided", message: "Invalid block height expiry bound." };
+    }
     if (isConfirmable(reader)) {
       try {
         const status = await reader.confirm(signature, { lastValidBlockHeight, timeoutMs: confirmTimeoutMs, pollIntervalMs });
@@ -330,7 +404,9 @@ export function createSignEngine({
         if (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized") return { state: "confirmed", status };
         return { state: "undecided", message: "Transaction status is not yet confirmed." };
       } catch (e) {
-        if (isTransactionExpiredError(e)) return { state: "expired" };
+        if (isTransactionExpiredError(e)) {
+          return verifyExpiredPlausibility(reader, signature, lastValidBlockHeight, e);
+        }
         const text = message(e);
         if (/^Transaction failed:/i.test(text)) {
           return { state: "failed", status: { signature, slot: 0, confirmationStatus: "confirmed", err: text.replace(/^Transaction failed:\s*/i, "") } };
@@ -355,6 +431,9 @@ export function createSignEngine({
   }
 
   async function decideSignature(signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision> {
+    if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight < 0) {
+      return { state: "undecided", message: "Invalid block height expiry bound." };
+    }
     if (readers) {
       const [first, second] = await Promise.all([
         decideOnEndpoint(readers[0], signature, lastValidBlockHeight),
@@ -369,7 +448,9 @@ export function createSignEngine({
         if (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized") return { state: "confirmed", status };
         return { state: "undecided", message: "Transaction status is not yet confirmed." };
       } catch (e) {
-        if (isTransactionExpiredError(e)) return { state: "expired" };
+        if (isTransactionExpiredError(e)) {
+          return verifyExpiredPlausibility(rpc, signature, lastValidBlockHeight, e);
+        }
         const text = message(e);
         if (/^Transaction failed:/i.test(text)) {
           return { state: "failed", status: { signature, slot: 0, confirmationStatus: "confirmed", err: text.replace(/^Transaction failed:\s*/i, "") } };
