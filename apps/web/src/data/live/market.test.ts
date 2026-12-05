@@ -54,3 +54,22 @@ test("market outages leave exact balances visible and stop incomplete NAV", asyn
   assert.ok(balances.every(b => b.valueUsd === undefined));
   await assert.rejects(provider.read("useOverview", { multisig: LIVE_MULTISIG }, context()), { code: "UNAVAILABLE" });
 });
+
+test("liveMarket default globalThis.fetch preserves the globalThis receiver", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  function strictFetch(this: unknown): Promise<Response> {
+    if (this !== globalThis) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    calls++;
+    return Promise.resolve(Response.json({ marketCapUsd: "1000", btcDominancePct: "50", observedAt: 1796385600000 }));
+  }
+  globalThis.fetch = strictFetch as typeof fetch;
+  try {
+    const market = liveMarket({ serverUrl: "https://read.test" }, context().signal);
+    const globalMetrics = await market.global();
+    assert.equal(globalMetrics.marketCapUsd, "1000");
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -1,9 +1,16 @@
 import type { DecodedAction, Ix } from "@opensquadron/contracts";
-import { decodeInstructions } from "@opensquadron/decode";
+import { createDecoderRegistry, decodeInstructions } from "@opensquadron/decode";
 import type { DecodeContext, DecodeResult } from "@opensquadron/decode";
+import { decodeSwapInstruction, JUPITER_AGGREGATOR_PROGRAM_ID } from "@opensquadron/swap";
 
 /** A venue's own instruction decoder: null when the instruction is not its program's. */
 export type VenueDecoder = (ix: Ix) => DecodedAction | null;
+
+/** Web decoder registry: built-ins plus Jupiter Aggregator v6 exact-in swaps (fails closed on unverified routes). */
+const WEB_DECODER_REGISTRY = createDecoderRegistry().register(
+  JUPITER_AGGREGATOR_PROGRAM_ID,
+  decodeSwapInstruction,
+);
 
 /**
  * One instruction through the registered venues first, then the general registry. A venue that
@@ -21,5 +28,5 @@ export function decodeWithVenues(ix: Ix, venues: readonly VenueDecoder[], contex
       flags: [{ code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory", evidence: { programId: ix.programId, reason: "unsupportedOrMalformedInstruction" } }],
     };
   }
-  return decodeInstructions([ix], context);
+  return decodeInstructions([ix], context, WEB_DECODER_REGISTRY);
 }

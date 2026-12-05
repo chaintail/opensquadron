@@ -15,7 +15,10 @@ export interface LiveMarketOptions {
 
 /** Only public read endpoints are used. Provider credentials stay behind the server. */
 export function liveMarket(options: LiveMarketOptions, signal: AbortSignal) {
-  const transport = options.fetch ?? globalThis.fetch;
+  const customFetch = options.fetch;
+  const transport: typeof fetch = customFetch && customFetch !== globalThis.fetch
+    ? (url, init) => customFetch(url, init)
+    : (url, init) => globalThis.fetch(url, init);
   const requestFetch: typeof fetch = (url, init) => transport(url, {
     ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
   });

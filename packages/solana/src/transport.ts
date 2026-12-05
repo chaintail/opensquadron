@@ -87,7 +87,10 @@ export class Transport {
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('RPC requires HTTP(S)');
       return url.href;
     }))];
-    this.#fetch = options.fetch ?? globalThis.fetch;
+    const customFetch = options.fetch;
+    this.#fetch = customFetch && customFetch !== globalThis.fetch
+      ? (input, init) => customFetch(input, init)
+      : (input, init) => globalThis.fetch(input, init);
     this.#timeout = options.timeoutMs ?? 10_000;
     this.#retries = options.retries ?? 2;
     this.#delay = options.retryDelayMs ?? 100;

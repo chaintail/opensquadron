@@ -5,6 +5,7 @@
  */
 import type { Address, Exact, PerpPosition, Reading, Source, SquadronSnapshot, UnixMs, ValuedBalance, VenueId } from "@opensquadron/contracts";
 import { NBSP, compareExact, decimalParts, percent, shareOf, sumExact, tokenFromRaw, usd } from "@opensquadron/ui-web";
+import { verifiedToken } from "../../data/live/tokens.ts";
 
 export type Selection = "all" | number;
 
@@ -17,13 +18,6 @@ export const FRESH_MS: Record<Source, number> = {
   phoenix: 60_000,
   coingecko: 300_000,
   cmc: 300_000,
-};
-
-/** Names of well known mints; the contracts carry a symbol, not a name. */
-const NAMES: Record<string, string> = {
-  SOL: "Solana",
-  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: "USD Coin",
-  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: "Tether USD",
 };
 
 export const VENUE_NAMES: Record<VenueId, string> = {
@@ -59,6 +53,7 @@ export interface AssetRow {
   key: string;
   symbol: string;
   name?: string;
+  unknown?: boolean;
   /** "1.9976 SOL" with a no-break space. */
   amountText: string;
   reading?: Reading<Exact>;
@@ -120,10 +115,14 @@ export function holdings(balances: readonly ValuedBalance[], selection: Selectio
   const reportedAll = drafts.every((d) => d.valueUsd === undefined || d.reported.every((r) => r !== undefined));
   const rows = drafts.map((d): AssetRow => {
     const share = d.valueUsd === undefined ? undefined : reportedAll ? sumExact(d.reported as Exact[]) : shareOf(d.valueUsd, total);
+    const unknown = d.first.asset.symbol === undefined;
+    const knownName = verifiedToken(d.mint)?.name;
+    const name = unknown ? "Unknown token" : knownName;
     return {
       key: d.mint,
       symbol: d.symbol,
-      ...(NAMES[d.mint] === undefined ? {} : { name: NAMES[d.mint] }),
+      ...(name === undefined ? {} : { name }),
+      ...(unknown ? { unknown: true } : {}),
       amountText: tokenFromRaw(d.raw.toString(), d.first.asset.decimals, d.symbol, "towardZero"),
       ...(d.reading === undefined ? {} : { reading: d.reading, priceText: priceText(d.reading.value) }),
       ...(d.valueUsd === undefined ? {} : { valueUsd: d.valueUsd }),
