@@ -1,47 +1,57 @@
 /**
  * Folder-discovered Express router for `/v1/squadrons/:multisig/policy` and `/v1/squadrons/:multisig/agent*`.
  *
- * Construction starts no timers and makes no outbound requests. When `AGENT_KEY_SECRET` is absent the
- * router mounts cleanly with read routes active and key-backed mutations returning 503.
+ * Uses the single process-wide `AgentHost` created by `core/agent.ts` and passed via `core.agentHost`.
+ * Construction starts no timers and makes no outbound requests. When no agent key is configured,
+ * reads work and key-backed mutations answer with the existing typed 503 `AGENT_UNAVAILABLE` state.
  */
 import type { Router } from "express";
-import { createLlmProvider, llmConfigFromEnv } from "@opensquadron/agent/server";
-import { SolanaRpc } from "@opensquadron/solana";
 import type { CoreServices } from "../../core/index.ts";
-import { AGENT_KEY_SECRET_ENV, AgentKeyService } from "../../agent-host/keys/index.ts";
-import {
-  createAgentHost,
-  createConfiguredPerpsVenues,
-  createConfiguredSwapPlanner,
-} from "../../agent-host/runner/index.ts";
-import { createConfiguredCoinGecko } from "../market/index.ts";
 import { createAgentRouter } from "./router.ts";
 
 export { createAgentRouter } from "./router.ts";
 export type { AgentRouterOptions } from "./router.ts";
+export {
+  AgentPolicyApprovalSchema,
+  AgentPolicySummarySchema,
+  AgentStateViewSchema,
+  BRIEFING_ID_PATTERN,
+  BriefingListQuerySchema,
+  BriefingListResponseSchema,
+  BriefingResponseSchema,
+  DEFAULT_BRIEFING_INTERVAL_MS,
+  DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_MEMBER_PER_DAY,
+  DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_SESSION_PER_DAY,
+  DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_SQUADRON_PER_DAY,
+  DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY,
+  DEFAULT_MAX_POLICY_WRITES_PER_SESSION_PER_DAY,
+  DEFAULT_MAX_POLICY_WRITES_PER_SQUADRON_PER_DAY,
+  MAX_POLICY_WRITES_PER_MEMBER_PER_DAY_CEILING,
+  MAX_POLICY_WRITES_PER_SESSION_PER_DAY_CEILING,
+  MAX_POLICY_WRITES_PER_SQUADRON_PER_DAY_CEILING,
+  PendingPolicyApprovalSchema,
+  PendingPolicyStateResponseSchema,
+  PendingPolicyUnverifiedSchema,
+  PolicyApprovalReadySchema,
+  PolicyApprovalResponseSchema,
+  PolicyApprovalWaitingSchema,
+  PolicyCoSignatureSchema,
+  PolicyCoSignaturesSchema,
+  PolicySignatureSubmissionSchema,
+} from "../../agent-host/runner/index.ts";
+export type {
+  AgentPolicyApproval,
+  AgentPolicySummary,
+  AgentStateView,
+  BriefingListQuery,
+  BriefingListResponse,
+  BriefingResponse,
+  PendingPolicyApproval,
+  PendingPolicyStateResponse,
+  PolicyApprovalResponse,
+  PolicySignatureSubmission,
+} from "../../agent-host/runner/index.ts";
 
-export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = process.env): Router {
-  const secondary = env.READ_RPC_SECONDARY?.trim()
-    || (new URL(core.config.rpcUrl).hostname === "api.mainnet-beta.solana.com"
-      ? "https://solana-rpc.publicnode.com"
-      : "https://api.mainnet-beta.solana.com");
-  const rpc = new SolanaRpc([core.config.rpcUrl, secondary], {
-    timeoutMs: core.config.rpcTimeoutMs,
-    retries: 0,
-    batchSize: 1,
-  });
-  const keys = env[AGENT_KEY_SECRET_ENV]?.trim() ? AgentKeyService.fromEnv(env) : null;
-  const coingecko = createConfiguredCoinGecko(core, env);
-  const swap = createConfiguredSwapPlanner(env);
-  const venues = createConfiguredPerpsVenues();
-  const llm = createLlmProvider(llmConfigFromEnv(env));
-  const host = createAgentHost(core, {
-    rpc,
-    keys,
-    ...(coingecko ? { coingecko } : {}),
-    ...(swap ? { swap } : {}),
-    venues,
-    llm,
-  });
-  return createAgentRouter(core, host, { env });
+export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = core.env ?? process.env): Router {
+  return createAgentRouter(core, core.agentHost ?? null, { env });
 }

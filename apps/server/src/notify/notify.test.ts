@@ -30,6 +30,20 @@ test("all push types use contract payloads and shared wording; external events h
   const squadronOnly = notificationMessage({ type: "policy.breach", multisig, eventId: "breach-1", webOrigin });
   assert.equal(squadronOnly.payload.index, undefined);
   assert.equal(squadronOnly.notification.link, `${webOrigin}/s/${multisig}`);
+  const customAudit = notificationMessage({
+    type: "audit.verdict",
+    multisig,
+    index: "7",
+    eventId: "audit:7",
+    webOrigin,
+    severity: "warn",
+    body: "Review — Proposal #7\nFirst payment to a new recipient.",
+  });
+  assert.equal(customAudit.payload.body, "Review — Proposal #7\nFirst payment to a new recipient.");
+  assert.equal(customAudit.notification.body, customAudit.payload.body);
+  assert.equal(customAudit.notification.severity, "warn");
+  assert.throws(() => notificationMessage({ type: "audit.verdict", multisig, index: "7", eventId: "audit:empty", webOrigin, body: "" }));
+  assert.throws(() => notificationMessage({ type: "audit.verdict", multisig, index: "7", eventId: "audit:huge", webOrigin, body: "x".repeat(2001) }));
   assert.throws(() => notificationMessage({ type: "proposal.new", multisig, eventId: "", webOrigin }));
   assert.throws(() => notificationMessage({ type: "proposal.new", multisig, eventId: "1", webOrigin: "https://treasury.example/path" }));
 });

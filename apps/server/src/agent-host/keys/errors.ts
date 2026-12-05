@@ -14,6 +14,7 @@ export type AgentKeyErrorCode =
   | "exists"
   | "paused"
   | "storeUnsafe"
+  | "storeInRepo"
   | "recordInvalid";
 
 export const AGENT_KEY_ERROR_MESSAGES: Record<AgentKeyErrorCode, string> = {
@@ -28,6 +29,7 @@ export const AGENT_KEY_ERROR_MESSAGES: Record<AgentKeyErrorCode, string> = {
   exists: "This squadron already has an agent key.",
   paused: "The agent is paused and signs nothing.",
   storeUnsafe: "The agent key store must be a private directory of private regular files.",
+  storeInRepo: "The default agent key directory cannot lie inside a git repository; set AGENT_KEYS_DIR.",
   recordInvalid: "The agent key record is not in the expected format.",
 };
 
@@ -44,6 +46,7 @@ export const AGENT_KEY_ERROR_STATUS: Record<AgentKeyErrorCode, number> = {
   exists: 409,
   paused: 409,
   storeUnsafe: 500,
+  storeInRepo: 500,
   recordInvalid: 500,
 };
 

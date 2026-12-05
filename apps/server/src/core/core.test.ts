@@ -25,7 +25,7 @@ import { memberFromAccount, MembershipReader, SQUADS_PROGRAM_ID } from "./member
 import { Store } from "./store.ts";
 
 const instant = Date.parse("2026-12-04T12:00:00.000Z");
-const config = (overrides: NodeJS.ProcessEnv = {}) => loadConfig({ PORT: "38001", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example", ...overrides });
+const config = (overrides: NodeJS.ProcessEnv = {}) => loadConfig({ PORT: "38001", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example", ...overrides });
 const wallet = generateKeyPairSync("ed25519");
 const address = new PublicKey(wallet.publicKey.export({ format: "der", type: "spki" }).subarray(-32)).toBase58();
 
