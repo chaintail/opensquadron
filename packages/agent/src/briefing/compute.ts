@@ -193,7 +193,7 @@ export function captureBaseline(input: {
   balances?: readonly ValuedBalance[] | null;
   prices?: Readonly<Record<string, Reading<Exact>>>;
   positions?: readonly PerpPosition[] | null;
-  proposals?: readonly ProposalView[] | null;
+  proposals?: readonly Pick<ProposalView, "index" | "status" | "stale">[] | null;
 }): BriefingBaseline {
   const prices = input.prices
     ? Object.fromEntries(Object.entries(input.prices).map(([k, v]) => [k, { ...v }]))
