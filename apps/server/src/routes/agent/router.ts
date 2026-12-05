@@ -13,7 +13,7 @@
  * rate limits. `runNow` is refused without a signed-in on-chain member of the target squadron.
  */
 import { Router } from "express";
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import { PublicKey } from "@solana/web3.js";
 import { AddressSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
@@ -91,7 +91,6 @@ export function createAgentRouter(
     }
   };
 
-  const peerOf = (req: Request): string => req.socket.remoteAddress ?? "local";
   const requireSquadronMember = core.auth.requireMember((req) => req.params.multisig);
 
   const router = Router();
@@ -107,7 +106,8 @@ export function createAgentRouter(
 
   router.put("/squadrons/:multisig/policy", requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    chargeLimit(res, `agent:write:${peerOf(req)}`, writeRateMax);
+    const principal = sessionFrom(res);
+    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
     const stored = await host.putPolicy(multisig, req.body);
     res.json(PolicySchema.parse(stored));
   });
@@ -123,7 +123,8 @@ export function createAgentRouter(
 
   router.post("/squadrons/:multisig/agent", requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    chargeLimit(res, `agent:write:${peerOf(req)}`, writeRateMax);
+    const principal = sessionFrom(res);
+    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
     const rawBody = req.body === undefined || req.body === null ? {} : req.body;
     const parsed = AgentCreateRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
@@ -142,9 +143,12 @@ export function createAgentRouter(
     if (parsed.data.paused === true && parsed.data.runNow === true) {
       throw new HttpError(400, "INVALID_REQUEST", "Cannot pause and run the agent in the same request.");
     }
-    chargeLimit(res, `agent:write:${peerOf(req)}`, writeRateMax);
+    const principal = sessionFrom(res);
+    const isPauseOnly = parsed.data.paused === true && parsed.data.duties === undefined && parsed.data.runNow === undefined;
+    if (!isPauseOnly) {
+      chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
+    }
     if (parsed.data.runNow === true) {
-      const principal = sessionFrom(res);
       chargeLimit(res, `agent:run-now:${multisig}:${principal.address}`, runNowRateMax);
     }
     try {

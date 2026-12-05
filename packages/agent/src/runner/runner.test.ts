@@ -32,7 +32,7 @@ import {
 } from "@opensquadron/txcheck";
 import {
   advance, approve, createVaultTransaction, execute, makeSvm, propose, requireSuccess,
-  setupMultisig, systemTransferData,
+  sendV0, setupMultisig, systemTransferData,
 } from "@opensquadron/testkit";
 import type { Svm, TestMultisig } from "@opensquadron/testkit";
 import type { AgentSigner } from "../guard/server.ts";
@@ -41,11 +41,13 @@ import type { SwapPlanRequest, TreasurySource } from "../tools/index.ts";
 import {
   AgentPermissionError,
   FileAuditStore,
+  computeBlockedBreaches,
   computeInputsHash,
   createAgentRunner,
   signerFromAgentSigner,
+  verifyOnChainAgentPermissions,
 } from "./server.ts";
-import type { AgentRunnerNotification, ProposalChainState } from "./server.ts";
+import type { AgentRunnerNotification, AuditEvent } from "./server.ts";
 
 const NOW = 1_765_000_000_000;
 const DAY_MS = 86_400_000;
@@ -989,4 +991,379 @@ test("computeInputsHash matches the frozen agentic contract fixture", () => {
   const fixturePath = new URL("../../../contracts/fixtures/agentic/agent-run.json", import.meta.url);
   const fixture = AgentRunRecordSchema.parse(JSON.parse(readFileSync(fixturePath, "utf8")));
   assert.equal(computeInputsHash(fixture.inputs), fixture.inputsHash);
+});
+
+test("AG-1: runner refuses options outside signed policy before building anything and records refused reasons", async () => {
+  const fx = setupSquadron();
+  const auditDir = join(tempDir("agt02-ag1-"), "audit");
+  const store = new FileAuditStore(auditDir);
+  let builderCalls = 0;
+  const spyBuilders = {
+    async createProposal(): Promise<PreparedTx[]> {
+      builderCalls++;
+      throw new Error("builders.createProposal must not be called for policy-refused options");
+    },
+  };
+
+  // Case 1: allowedPrograms forbids SWAP_PROGRAM.
+  const onlyOtherProgram = await signedPolicy(fx.multisigAddr, fx.human1, {
+    version: 1,
+    allowedPrograms: [Keypair.generate().publicKey.toBase58()],
+  });
+  const r1 = await createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => onlyOtherProgram,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    builders: spyBuilders,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW,
+  }).run("schedule");
+
+  assert.ok(r1);
+  AgentRunRecordSchema.parse(r1);
+  assert.equal(r1.status, "advised");
+  assert.deepEqual(r1.options, []);
+  assert.equal(builderCalls, 0);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+  assert.match(r1.error ?? "", /allowedPrograms/);
+  assert.ok(r1.evaluations.some((e) => e.rule === "allowedPrograms" && e.state === "breach"));
+  const events1 = store.readEvents(fx.multisigAddr);
+  const stored1 = events1.find((e) => e.kind === "run" && e.record.runId === r1.runId);
+  assert.ok(stored1 && stored1.kind === "run" && (stored1.refusedOptions?.length ?? 0) > 0);
+  assert.match(stored1.refusedOptions![0]!.reason, /allowedPrograms/);
+
+  // Case 2: maxExecutionDiscountBps = 10 refuses the swap whose discount exceeds 10 bps before calling swapPlanner or builders.
+  const swapSpy = makeSwapPlanner();
+  const tightDiscount = await signedPolicy(fx.multisigAddr, fx.human1, {
+    version: 2,
+    maxExecutionDiscountBps: 10,
+  });
+  const r2 = await createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => tightDiscount,
+    coingecko: makeCoinGecko(() => NOW + 1_000),
+    swap: swapSpy.planner,
+    builders: spyBuilders,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW + 1_000,
+  }).run("runNow");
+
+  assert.ok(r2);
+  AgentRunRecordSchema.parse(r2);
+  assert.equal(r2.status, "advised");
+  assert.deepEqual(r2.options, []);
+  assert.equal(swapSpy.requests.length, 0);
+  assert.equal(builderCalls, 0);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+  assert.match(r2.error ?? "", /executionDiscount/);
+  assert.ok(r2.evaluations.some((e) => e.rule === "executionDiscount" && e.state === "breach"));
+});
+
+test("AG-2: runner refuses a policy signed by an Initiate-only member (not this server's agent key) via two-endpoint check", async () => {
+  const svm = makeSvm();
+  const voter = makeWallet();
+  const proposerBot = makeWallet();
+  const agent = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: voter.keypair,
+    threshold: 1,
+    timeLock: 60,
+    members: [
+      { key: voter.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: proposerBot.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      { key: agent.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  svm.airdrop(agent.keypair.publicKey, 1_000_000_000n);
+  const rpcHarness = makeLocalRpc(svm);
+  const multisigAddr = squad.multisigPda.toBase58();
+  const vault0 = squad.vaultPda.toBase58();
+
+  const botSigned = await signedPolicy(multisigAddr, proposerBot, {
+    version: 1,
+    maxPoolImpactBps: 10000,
+    maxExecutionDiscountBps: 10000,
+  });
+  const runner = createAgentRunner({
+    multisig: multisigAddr,
+    agentKey: agent.address,
+    rpc: rpcHarness.rpc,
+    source: {
+      snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agent.address] }),
+      balances: async () => thinBreachBalances(vault0),
+      positions: async () => [],
+    },
+    policy: () => botSigned,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(join(tempDir("agt02-ag2-"), "audit")),
+    signStep: signerFromAgentSigner(agent.signer()),
+    now: () => NOW,
+  });
+
+  const rec = await runner.run("runNow");
+  assert.equal(rec?.status, "error");
+  assert.match(rec?.error ?? "", /SIGNER_CANNOT_VOTE/);
+  assert.equal(rpcHarness.sent.length, 0);
+});
+
+test("AG-3: rejected proposal keeps its breach blocked after its accounts are closed or omitted from chain list", () => {
+  const MULTISIG = "11111111111111111111111111111112";
+  const AGENT = "SysvarC1ock11111111111111111111111111111111";
+  const POLICY = "a".repeat(64);
+  const POLICY_V2 = "b".repeat(64);
+  const events: AuditEvent[] = [
+    { kind: "attempt", runId: "run-1", multisig: MULTISIG, breachKey: "runway", optionId: "swap.runway.sol", transactionIndex: "5", policyHash: POLICY, inputsHash: POLICY, at: 1 },
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "proposed",
+      record: {
+        runId: "run-1",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 1,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [{ rule: "runway", state: "breach", current: "2", limit: "6", onChain: false }],
+        options: [{ id: "swap.runway.sol", summary: "s", plan: { vaultIndex: 0, instructions: [], lookupTables: [], ephemeralSigners: 0, actions: [] }, effect: { runway: "6" } }],
+        chosen: { id: "swap.runway.sol", by: "rule", reason: "r" },
+        proposal: { index: "5", sig: "1".repeat(64) },
+        status: "proposed",
+      },
+    },
+  ];
+
+  // Exact f-dedupe-closed assertions:
+  const whilePresent = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    onChainProposals: [{ index: "5", status: "rejected", stale: false, creator: AGENT }],
+  });
+  assert.equal(whilePresent.get("runway")?.reason, "rejected-episode");
+
+  const whenMissing = computeBlockedBreaches(events, { policyHash: POLICY, onChainProposals: [] });
+  assert.ok(whenMissing.has("runway"), "breach runway must stay blocked when proposal is missing from on-chain list");
+
+  // Confirmed closed via two-endpoint PDA read: still blocked under same policy, unblocked once policy changes.
+  const whenClosedSamePolicy = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    onChainProposals: [],
+    closedIndexes: ["5"],
+  });
+  assert.equal(whenClosedSamePolicy.get("runway")?.reason, "rejected-episode");
+
+  const whenClosedNewPolicy = computeBlockedBreaches(events, {
+    policyHash: POLICY_V2,
+    onChainProposals: [],
+    closedIndexes: ["5"],
+  });
+  assert.equal(whenClosedNewPolicy.has("runway"), false);
+
+  // If an earlier run observed `executed` before closure, the breach unblocks even when missing from chain.
+  const withObservedExecuted: AuditEvent[] = [
+    ...events,
+    {
+      kind: "run",
+      resolution: "advised",
+      observedProposals: [{ index: "5", status: "executed", stale: false }],
+      record: {
+        runId: "run-2",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 2,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [],
+        options: [],
+        status: "advised",
+      },
+    },
+  ];
+  assert.equal(computeBlockedBreaches(withObservedExecuted, { policyHash: POLICY, onChainProposals: [] }).has("runway"), false);
+});
+
+test("AG-3: LiteSVM end-to-end — closing a rejected proposal's accounts via vault_transaction_accounts_close does not re-propose", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const auditDir = join(tempDir("agt02-ag3-svm-"), "audit");
+  const store = new FileAuditStore(auditDir);
+  let activePolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+  let now = NOW;
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => activePolicy,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  // Run 1 proposes #1.
+  const r1 = await runner.run("schedule");
+  assert.equal(r1?.status, "proposed");
+  assert.equal(r1?.proposal?.index, "1");
+  assert.equal(fx.onChainProposalStatus(1n), "Active");
+
+  // Human members reject #1 (threshold=1 with 2 voters -> rejectCutoff = 2 - 1 + 1 = 2; both voters reject).
+  const reject1 = multisig.instructions.proposalReject({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human1.keypair.publicKey,
+  });
+  const reject2 = multisig.instructions.proposalReject({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human2.keypair.publicKey,
+  });
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [reject1], "reject-1"));
+  requireSuccess(sendV0(fx.svm, fx.human2.keypair, [fx.human2.keypair], [reject2], "reject-2"));
+  assert.equal(fx.onChainProposalStatus(1n), "Rejected");
+
+  // An outsider closes #1's accounts permissionlessly (setupMultisig set rentCollector = human1).
+  const outsider = Keypair.generate();
+  fx.svm.airdrop(outsider.publicKey, 1_000_000_000n);
+  const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    rentCollector: fx.human1.keypair.publicKey,
+  });
+  requireSuccess(sendV0(fx.svm, outsider, [outsider], [closeIx], "vault_transaction_accounts_close"));
+  assert.equal(fx.onChainProposalStatus(1n), null, "proposal #1 account is closed on chain");
+
+  // Run 2 under the same policy MUST NOT re-propose the rejected breach!
+  now += 60_000;
+  const r2 = await runner.run("runNow");
+  assert.equal(r2?.status, "advised");
+  assert.equal(r2?.proposal, undefined);
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+  assert.equal(fx.rpcHarness.sent.length, 1);
+
+  // After members sign Policy v2, the new episode is allowed to propose #2.
+  now += 60_000;
+  activePolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 2 });
+  const r3 = await runner.run("runNow");
+  assert.equal(r3?.status, "proposed");
+  assert.equal(r3?.proposal?.index, "2");
+  assert.equal(fx.onChainTransactionIndex(), 2n);
+});
+
+test("AG-6: two-endpoint permission check verifies spending limits and catches primary GPA omission via secondaryRpc", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const limitCreateKey = Keypair.generate().publicKey;
+  const [spendingLimitPda] = multisig.getSpendingLimitPda({
+    multisigPda: fx.squad.multisigPda,
+    createKey: limitCreateKey,
+  });
+
+  // Create a real SpendingLimit account on LiteSVM naming the agent key.
+  const addLimitIx = multisig.instructions.configTransactionCreate({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    creator: fx.human1.keypair.publicKey,
+    rentPayer: fx.human1.keypair.publicKey,
+    actions: [{
+      __kind: "AddSpendingLimit",
+      createKey: limitCreateKey,
+      vaultIndex: 0,
+      mint: PublicKey.default,
+      amount: 1_000_000n as unknown as number,
+      period: multisig.types.Period.Day,
+      members: [fx.agent.keypair.publicKey],
+      destinations: [],
+    }],
+  });
+  const propIx = multisig.instructions.proposalCreate({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    creator: fx.human1.keypair.publicKey,
+    rentPayer: fx.human1.keypair.publicKey,
+  });
+  const approveIx = multisig.instructions.proposalApprove({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human1.keypair.publicKey,
+  });
+  const execIx = multisig.instructions.configTransactionExecute({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human1.keypair.publicKey,
+    rentPayer: fx.human1.keypair.publicKey,
+    spendingLimits: [spendingLimitPda],
+  });
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [addLimitIx, propIx, approveIx], "add-sl-prop"));
+  advance(fx.svm);
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [execIx], "add-sl-exec"));
+  advance(fx.svm);
+
+  const limitAcc = await fx.rpcHarness.rpc.getAccount(spendingLimitPda.toBase58());
+  assert.ok(limitAcc, "SpendingLimit account must exist on LiteSVM");
+
+  // 1. Both primary GPA and readVerified see the spending limit -> verifyOnChainAgentPermissions throws AGENT_SPENDING_LIMIT.
+  const verifiedAddrs: Address[][] = [];
+  const rpcWithLimit: Rpc = {
+    ...fx.rpcHarness.rpc,
+    async getProgramAccounts(_programId, filters) {
+      const sl = accountFilters("SpendingLimit")[0]!;
+      const first = filters[0];
+      if (first && "memcmp" in first && "memcmp" in sl && first.memcmp.bytesB58 === sl.memcmp.bytesB58) {
+        return [limitAcc];
+      }
+      return fx.rpcHarness.rpc.getProgramAccounts(_programId, filters);
+    },
+    async readVerified(addresses) {
+      verifiedAddrs.push([...addresses]);
+      return fx.rpcHarness.rpc.readVerified(addresses);
+    },
+  };
+  await assert.rejects(
+    verifyOnChainAgentPermissions(rpcWithLimit, fx.multisigAddr, fx.agent.address),
+    (e: unknown) => e instanceof AgentPermissionError && e.code === "AGENT_SPENDING_LIMIT",
+  );
+  assert.ok(
+    verifiedAddrs.some((batch) => batch.includes(spendingLimitPda.toBase58())),
+    "spending limit address must be verified through readVerified",
+  );
+
+  // 2. Endpoint disagreement on the spending limit account refuses to start.
+  const rpcMismatchOnLimit: Rpc = {
+    ...rpcWithLimit,
+    async readVerified(addresses) {
+      const res = await fx.rpcHarness.rpc.readVerified(addresses);
+      if (addresses.includes(spendingLimitPda.toBase58())) {
+        return { ...res, read: { ...res.read, match: false } };
+      }
+      return res;
+    },
+  };
+  await assert.rejects(
+    verifyOnChainAgentPermissions(rpcMismatchOnLimit, fx.multisigAddr, fx.agent.address),
+    /disagree/,
+  );
+
+  // 3. Primary endpoint omits the spending limit from getProgramAccounts, secondaryRpc returns it -> caught!
+  const primaryOmitsLimit: Rpc = {
+    ...fx.rpcHarness.rpc,
+    async getProgramAccounts() {
+      return [];
+    },
+  };
+  await assert.rejects(
+    verifyOnChainAgentPermissions(primaryOmitsLimit, fx.multisigAddr, fx.agent.address, { secondaryRpc: rpcWithLimit }),
+    (e: unknown) => e instanceof AgentPermissionError && e.code === "AGENT_SPENDING_LIMIT",
+  );
 });

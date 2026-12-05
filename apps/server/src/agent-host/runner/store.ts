@@ -19,6 +19,7 @@ import {
 import type {
   AgentAuditStore, AgentRunStats, AuditEvent, ListRunsOptions, ProposalAttempt, StoredRunEvent,
 } from "@opensquadron/agent/server";
+import { MAX_POLICY_VERSION } from "@opensquadron/policy";
 
 export const DEFAULT_AGENT_LABEL = "Treasury agent";
 export const DEFAULT_AGENT_DUTIES: readonly AgentDuty[] = ["watch", "audit", "briefing"];
@@ -210,6 +211,9 @@ export class AgentHostStore implements AgentAuditStore {
   putPolicy(multisig: Address, policy: Policy, storedAt: UnixMs): Policy {
     const target = assertMultisig(multisig);
     const parsed = PolicySchema.parse(policy);
+    if (parsed.version > MAX_POLICY_VERSION) {
+      throw new Error(`VERSION_OUT_OF_RANGE:${parsed.version}`);
+    }
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const current = this.db.prepare(
@@ -217,6 +221,10 @@ export class AgentHostStore implements AgentAuditStore {
       ).get(target);
       if (current && parsed.version <= (current.version as number)) {
         throw new Error(`VERSION_NOT_RISING:${current.version as number}`);
+      }
+      const expected = current ? (current.version as number) + 1 : 1;
+      if (parsed.version !== expected) {
+        throw new Error(`VERSION_NOT_CONSECUTIVE:${expected}`);
       }
       this.db.prepare(
         "INSERT INTO agent_policies(multisig, version, hash, policy_json, stored_at) VALUES (?, ?, ?, ?, ?)",

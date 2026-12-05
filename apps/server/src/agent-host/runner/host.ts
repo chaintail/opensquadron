@@ -5,8 +5,9 @@
  * profiles), `AgentRunner` per squadron, schedule loop, watcher event triggers and signer notifications.
  * Construction starts no timers and makes no network calls.
  */
+import { createHash } from "node:crypto";
 import type {
-  Address, MarketData, PerpsVenue, PreparedTx, PushType, RpcClient, Severity, SignIntent,
+  Address, MarketData, PerpsVenue, PreparedTx, PushType, Rpc, RpcClient, Severity, SignIntent,
   SquadsBuilders, SquadronSnapshot, U64, UnixMs, VerifyOptions,
 } from "@opensquadron/contracts";
 import {
@@ -17,7 +18,6 @@ import type {
 } from "@opensquadron/contracts/agentic";
 import {
   createRuleProvider,
-  withAgentMemberKind,
 } from "@opensquadron/agent";
 import type {
   AgentRunnerNotification, ListRunsOptions, NamedLlmProvider, ProposalChainState,
@@ -32,7 +32,7 @@ import {
 } from "@opensquadron/agent/server";
 import type { DraftStepSigner, GuardedSignature } from "@opensquadron/agent/server";
 import { checkPolicy } from "@opensquadron/policy";
-import { decodeMultisig } from "@opensquadron/squads";
+import { decodeMultisig, squadronSnapshot } from "@opensquadron/squads";
 import { HttpError } from "../../core/errors.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { isAgentKeyError } from "../keys/index.ts";
@@ -77,6 +77,8 @@ export interface AgentHostPollResult {
 
 export interface AgentHostOptions {
   rpc: RpcClient;
+  /** Optional secondary RPC used to cross-check spending-limit discovery across both endpoints. */
+  secondaryRpc?: Rpc;
   keys: AgentKeyServiceLike | null;
   store?: AgentHostStore;
   source?: TreasurySource;
@@ -112,6 +114,7 @@ function keyErrorToHttp(error: unknown): never {
 export class AgentHost {
   readonly store: AgentHostStore;
   readonly #rpc: RpcClient;
+  readonly #secondaryRpc: Rpc | undefined;
   readonly #keys: AgentKeyServiceLike | null;
   readonly #source: TreasurySource;
   readonly #coingecko: MarketData | undefined;
@@ -134,6 +137,7 @@ export class AgentHost {
   constructor(core: CoreServices, options: AgentHostOptions) {
     this.store = options.store ?? new AgentHostStore(core.store.db);
     this.#rpc = options.rpc;
+    this.#secondaryRpc = options.secondaryRpc;
     this.#keys = options.keys;
     this.#coingecko = options.coingecko;
     this.#swap = options.swap;
@@ -163,19 +167,13 @@ export class AgentHost {
   }
 
   async putPolicy(multisig: Address, input: unknown): Promise<Policy> {
-    let snapshot: SquadronSnapshot;
-    try {
-      snapshot = await this.#source.snapshot(multisig);
-    } catch {
-      throw new HttpError(503, "SQUADRON_UNAVAILABLE", "The squadron snapshot could not be read from chain.");
-    }
     const keyInfo = this.#safeGetKey(multisig);
-    if (keyInfo) snapshot = withAgentMemberKind(snapshot, keyInfo.address);
+    const snapshot = await this.#readVerifiedMultisigSnapshot(multisig, keyInfo?.address);
     const previous = this.store.getPolicy(multisig);
     const check = await checkPolicy(input, {
       multisig,
       snapshot,
-      ...(previous ? { previous } : {}),
+      previous: previous ?? null,
     });
     if (!check.ok) {
       throw new HttpError(check.status, check.code, check.detail);
@@ -185,6 +183,12 @@ export class AgentHost {
     } catch (error) {
       if (error instanceof Error && error.message.startsWith("VERSION_NOT_RISING:")) {
         throw new HttpError(409, "VERSION_NOT_RISING", "Policy version must be above the stored version.");
+      }
+      if (error instanceof Error && error.message.startsWith("VERSION_NOT_CONSECUTIVE:")) {
+        throw new HttpError(409, "VERSION_NOT_CONSECUTIVE", "Policy version must advance by one from the stored version.");
+      }
+      if (error instanceof Error && error.message.startsWith("VERSION_OUT_OF_RANGE:")) {
+        throw new HttpError(400, "MALFORMED", "Policy version exceeds the maximum supported version.");
       }
       throw error;
     }
@@ -392,6 +396,42 @@ export class AgentHost {
 
   // ---- Internal helpers ----
 
+  async #readVerifiedMultisigSnapshot(multisig: Address, agentKey?: Address): Promise<SquadronSnapshot> {
+    let verified: Awaited<ReturnType<RpcClient["readVerified"]>>;
+    try {
+      verified = await this.#rpc.readVerified([multisig]);
+    } catch {
+      throw new HttpError(503, "SQUADRON_UNAVAILABLE", "The squadron snapshot could not be read from chain.");
+    }
+    const { accounts, read } = verified;
+    const [first, second] = read.endpoints;
+    if (
+      !read.match
+      || read.endpoints.length !== 2
+      || !first
+      || !second
+      || first.replace(/\/$/, "") === second.replace(/\/$/, "")
+    ) {
+      throw new HttpError(503, "ENDPOINT_MISMATCH", "The two RPC endpoints disagree on the multisig account.");
+    }
+    const info = accounts[0];
+    if (!info || info.address !== multisig) {
+      throw new HttpError(503, "SQUADRON_UNAVAILABLE", "The squadron snapshot could not be read from chain.");
+    }
+    const dataHash = createHash("sha256")
+      .update(Buffer.from([1]))
+      .update(Buffer.from(info.dataB64, "base64"))
+      .digest("hex");
+    if (!read.accounts.some((a) => a.address === info.address && a.slot === info.slot && a.dataHash === dataHash)) {
+      throw new HttpError(503, "ENDPOINT_MISMATCH", "The two RPC endpoints did not return a valid multisig receipt.");
+    }
+    try {
+      return squadronSnapshot(info, [], [], agentKey ? [agentKey] : []);
+    } catch {
+      throw new HttpError(503, "SQUADRON_UNAVAILABLE", "The squadron snapshot could not be decoded from chain.");
+    }
+  }
+
   #safeGetKey(multisig: Address): AgentKeyInfo | null {
     if (!this.#keys) return null;
     try {
@@ -417,6 +457,7 @@ export class AgentHost {
       multisig,
       agentKey,
       rpc: this.#rpc,
+      ...(this.#secondaryRpc ? { secondaryRpc: this.#secondaryRpc } : {}),
       source: this.#source,
       policy: () => this.store.getPolicy(multisig),
       coingecko: this.#coingecko,

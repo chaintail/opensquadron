@@ -4,30 +4,38 @@
  * journaling, proposal-only guard signing, index-collision retry and append-only `AgentRunRecord` logging.
  */
 import { createHash, randomBytes } from "node:crypto";
-import type { Address, Rpc, Sig, SquadronSnapshot, U64, UnixMs } from "@opensquadron/contracts";
+import type {
+  AccountInfo, Address, Rpc, Sig, SpendingLimitView, SquadronSnapshot, U64, UnixMs, VerifiedRead,
+} from "@opensquadron/contracts";
 import {
   AgentRunRecordSchema, agentMemo, canonicalJson,
 } from "@opensquadron/contracts/agentic";
-import type { AgentRunOption, AgentRunRecord, NamedReading, Policy } from "@opensquadron/contracts/agentic";
+import type {
+  AgentRunOption, AgentRunRecord, NamedReading, Policy, PolicyEvaluation,
+} from "@opensquadron/contracts/agentic";
 import { breaches, checkPolicy } from "@opensquadron/policy";
-import { decodeSquadsAccount, loadProposals, squadronSnapshot } from "@opensquadron/squads";
+import { compare } from "@opensquadron/risk";
+import {
+  SQUADS_PROGRAM_ID, accountFilters, decodeSquadsAccount, loadProposals, proposalPda, proposalStatus,
+  spendingLimitView, squadronSnapshot,
+} from "@opensquadron/squads";
 import { isTxRefusedError, transactionPda } from "@opensquadron/txcheck";
 import { guardRefusal } from "../guard/index.ts";
 import type { AgentSigner, GuardedSignature } from "../guard/server.ts";
 import { chooseOption, createRuleProvider } from "../llm/index.ts";
 import type { NamedLlmProvider } from "../llm/index.ts";
 import {
-  DEFAULT_MAX_AGE_MS, USDC, readCoinGecko, readTreasury, sizeOptions,
+  DEFAULT_MAX_AGE_MS, USDC, evaluateOptionPolicy, readCoinGecko, readTreasury, sizeOptions,
 } from "../tools/index.ts";
 import { draftProposal, readTransactionBuffer, signDraftStep } from "../tools/server.ts";
 import type { DraftStep } from "../tools/server.ts";
 import {
   AgentPermissionError, assertInitiateOnlyMember, breachKeyForOption, computeBlockedBreaches,
-  countProposalsOnUtcDay, withAgentMemberKind,
+  countProposalsOnUtcDay, trackedProposalIndexes, withAgentMemberKind,
 } from "./rules.ts";
 import type {
-  AgentRunnerCommonOptions, AgentTrigger, ProposalAttempt, ProposalChainState,
-  RunnerScheduleHandle, RunnerStartOptions, RunResolution, WatcherTriggerEvent,
+  AgentRunnerCommonOptions, AgentTrigger, ObservedProposalState, ProposalAttempt, ProposalChainState,
+  RefusedOptionSummary, RunnerScheduleHandle, RunnerStartOptions, RunResolution, WatcherTriggerEvent,
 } from "./types.ts";
 
 /** Signs one drafted transaction step through the proposal-only guard. */
@@ -65,25 +73,104 @@ function errorMessage(error: unknown): string {
   return "Run step failed.";
 }
 
+function assertTwoEndpointRead(
+  addresses: readonly Address[],
+  result: { accounts: (AccountInfo | null)[]; read: VerifiedRead },
+  subject: string,
+): void {
+  const { accounts, read } = result;
+  const [first, second] = read.endpoints;
+  if (
+    !read.match
+    || read.endpoints.length !== 2
+    || !first
+    || !second
+    || first.replace(/\/$/, "") === second.replace(/\/$/, "")
+  ) {
+    throw new Error(`Refusing to start: the two RPC endpoints disagree on the ${subject}.`);
+  }
+  if (accounts.length !== addresses.length) {
+    throw new Error(`Refusing to start: verified account count mismatch for the ${subject}.`);
+  }
+  for (let i = 0; i < addresses.length; i++) {
+    const info = accounts[i];
+    if (!info) continue;
+    if (info.address !== addresses[i]) {
+      throw new Error(`Refusing to start: verified account address mismatch for ${addresses[i]}.`);
+    }
+    const dataHash = createHash("sha256")
+      .update(Buffer.from([1]))
+      .update(Buffer.from(info.dataB64, "base64"))
+      .digest("hex");
+    if (!read.accounts.some((a) => a.address === info.address && a.slot === info.slot && a.dataHash === dataHash)) {
+      throw new Error(`Refusing to start: missing verified receipt for ${info.address}.`);
+    }
+  }
+}
+
+function mergeRefusedEvaluations(
+  base: readonly PolicyEvaluation[],
+  extra: readonly PolicyEvaluation[],
+): PolicyEvaluation[] {
+  const out = [...base];
+  const byRule = new Map<string, number>();
+  out.forEach((e, idx) => byRule.set(e.rule, idx));
+  for (const e of extra) {
+    const existingIdx = byRule.get(e.rule);
+    if (existingIdx === undefined) {
+      byRule.set(e.rule, out.length);
+      out.push(e);
+    } else if (e.state === "breach" && (out[existingIdx]!.state !== "breach" || compare(e.current, out[existingIdx]!.current) > 0)) {
+      out[existingIdx] = e;
+    }
+  }
+  return out;
+}
+
 /**
- * Reads the multisig account from two independent endpoints (`readVerified`) and asserts that `agentKey`
- * is an Initiate-only member (never Vote or Execute). Refuses any endpoint mismatch.
+ * Reads the multisig account and all discovered spending limits from two independent endpoints
+ * (`readVerified`) and asserts that `agentKey` is an Initiate-only member (never Vote, Execute or
+ * named on any spending limit). Refuses any endpoint mismatch.
  */
 export async function verifyOnChainAgentPermissions(
   rpc: Rpc,
   multisig: Address,
   agentKey: Address,
+  options: { secondaryRpc?: Rpc } = {},
 ): Promise<SquadronSnapshot> {
-  const { accounts, read } = await rpc.readVerified([multisig]);
-  const [first, second] = read.endpoints;
-  if (!read.match || read.endpoints.length !== 2 || !first || !second || first === second) {
-    throw new Error("Refusing to start: the two RPC endpoints disagree on the multisig account.");
-  }
-  const info = accounts[0];
+  const initial = await rpc.readVerified([multisig]);
+  assertTwoEndpointRead([multisig], initial, "multisig account");
+  const info = initial.accounts[0];
   if (!info || info.address !== multisig) {
     throw new AgentPermissionError("AGENT_NOT_MEMBER", `Multisig account ${multisig} was not found on chain.`);
   }
-  const snapshot = squadronSnapshot(info, [], [], [agentKey]);
+  const filters = accountFilters("SpendingLimit", multisig);
+  const readOpts = { minContextSlot: info.slot };
+  const primaryLimits = await rpc.getProgramAccounts(SQUADS_PROGRAM_ID, filters, readOpts);
+  const secondaryLimits = options.secondaryRpc
+    ? await options.secondaryRpc.getProgramAccounts(SQUADS_PROGRAM_ID, filters, readOpts)
+    : [];
+  const limitAddresses = [...new Set([...primaryLimits, ...secondaryLimits].map((a) => a.address))].sort();
+
+  let verifiedMultisig = info;
+  const verifiedLimits: SpendingLimitView[] = [];
+  if (limitAddresses.length > 0) {
+    const batch = [multisig, ...limitAddresses];
+    const verified = await rpc.readVerified(batch, readOpts);
+    assertTwoEndpointRead(batch, verified, "multisig and spending limit accounts");
+    const refreshedMultisig = verified.accounts[0];
+    if (!refreshedMultisig || refreshedMultisig.address !== multisig) {
+      throw new AgentPermissionError("AGENT_NOT_MEMBER", `Multisig account ${multisig} was not found on chain.`);
+    }
+    verifiedMultisig = refreshedMultisig;
+    for (let i = 0; i < limitAddresses.length; i++) {
+      const limitInfo = verified.accounts[i + 1];
+      if (!limitInfo) continue; // Both endpoints agreed this limit closed between discovery and verification.
+      verifiedLimits.push(spendingLimitView(limitInfo, multisig));
+    }
+  }
+
+  const snapshot = squadronSnapshot(verifiedMultisig, verifiedLimits, [], [agentKey]);
   assertInitiateOnlyMember(snapshot, agentKey);
   return snapshot;
 }
@@ -184,9 +271,9 @@ export class AgentRunner {
    * member, lacks Initiate, holds Vote or Execute, or appears on any spending limit.
    */
   async verifyStart(): Promise<SquadronSnapshot> {
-    const { rpc, source, multisig, agentKey, verifyPermissionsOnChain = true } = this.#options;
+    const { rpc, secondaryRpc, source, multisig, agentKey, verifyPermissionsOnChain = true } = this.#options;
     if (verifyPermissionsOnChain) {
-      await verifyOnChainAgentPermissions(rpc, multisig, agentKey);
+      await verifyOnChainAgentPermissions(rpc, multisig, agentKey, secondaryRpc ? { secondaryRpc } : {});
     }
     const snapshot = withAgentMemberKind(await source.snapshot(multisig), agentKey);
     assertInitiateOnlyMember(snapshot, agentKey);
@@ -267,9 +354,9 @@ export class AgentRunner {
 
     if (await opts.isPaused?.()) return null;
 
-    // 1. Verify on-chain Initiate-only permissions on every run (never trust cached permission state).
+    // 1. Verify on-chain Initiate-only permissions (including spending limits) on every run.
     const verifiedSnapshot = opts.verifyPermissionsOnChain !== false
-      ? await verifyOnChainAgentPermissions(rpc, multisig, agentKey)
+      ? await verifyOnChainAgentPermissions(rpc, multisig, agentKey, opts.secondaryRpc ? { secondaryRpc: opts.secondaryRpc } : {})
       : null;
     const rawTreasury = await readTreasury(source, multisig, this.#now);
     const snapshot = withAgentMemberKind(rawTreasury.snapshot, agentKey);
@@ -277,14 +364,15 @@ export class AgentRunner {
     if (verifiedSnapshot && verifiedSnapshot.multisig !== snapshot.multisig) {
       throw new Error("Treasury snapshot multisig does not match verified on-chain multisig.");
     }
+    const effectiveSnapshot = verifiedSnapshot ?? snapshot;
 
-    // 2. Load and cryptographically verify the member-signed policy.
+    // 2. Load and cryptographically verify the member-signed policy against the verified snapshot.
     const policy = await opts.policy();
     if (!policy) return null;
 
     const at = this.#now();
     const runId = this.#generateRunId(at);
-    const policyCheck = await checkPolicy(policy, { multisig, snapshot });
+    const policyCheck = await checkPolicy(policy, { multisig, snapshot: effectiveSnapshot });
     if (!policyCheck.ok) {
       const record = AgentRunRecordSchema.parse({
         runId,
@@ -306,16 +394,64 @@ export class AgentRunner {
     // 3. Read append-only audit store and on-chain proposals to reconstruct cap and dedupe state.
     const events = await store.readEvents(multisig);
     const proposalsToday = countProposalsOnUtcDay(events, at);
+    const trackedIndexes = trackedProposalIndexes(events);
     let onChainProposals: ProposalChainState[] | undefined;
+    const closedIndexes = new Set<U64>();
     try {
       onChainProposals = opts.proposals
-        ? await opts.proposals(snapshot)
-        : await readAllProposals(rpc, multisig, snapshot.slot);
+        ? await opts.proposals(effectiveSnapshot)
+        : await readAllProposals(rpc, multisig, effectiveSnapshot.slot);
     } catch {
       // Fail closed: leaving onChainProposals undefined treats previously proposed breaches as still open.
       onChainProposals = undefined;
     }
-    const blocked = computeBlockedBreaches(events, { policyHash: policy.hash, onChainProposals });
+    // Cross-check any tracked proposal omitted from discovery directly via two-endpoint PDA read so
+    // GPA omission never unblocks an open proposal and a closed account is distinguished from a missing read.
+    if (!opts.proposals && onChainProposals !== undefined && trackedIndexes.length > 0) {
+      const seen = new Set(onChainProposals.map((p) => p.index));
+      const missing = trackedIndexes.filter(
+        (idx) => !seen.has(idx) && BigInt(idx) > BigInt(effectiveSnapshot.staleTransactionIndex),
+      );
+      if (missing.length > 0) {
+        try {
+          const pdas = missing.map((idx) => proposalPda(multisig, idx));
+          const verifiedMissing = await rpc.readVerified(pdas, { minContextSlot: effectiveSnapshot.slot });
+          assertTwoEndpointRead(pdas, verifiedMissing, "tracked proposal accounts");
+          for (let i = 0; i < missing.length; i++) {
+            const idx = missing[i]!;
+            const acc = verifiedMissing.accounts[i];
+            if (!acc) {
+              closedIndexes.add(idx);
+              continue;
+            }
+            const decoded = decodeSquadsAccount(acc, "Proposal");
+            if (decoded.multisig.toBase58() !== multisig || decoded.transactionIndex.toString() !== idx) {
+              throw new Error(`Proposal PDA mismatch for index ${idx}.`);
+            }
+            const st = proposalStatus(decoded, effectiveSnapshot, "vault");
+            onChainProposals.push({ index: idx, status: st.status, stale: st.stale, creator: agentKey });
+          }
+        } catch {
+          // Fail closed: leave missing indexes out of closedIndexes so they remain blocked.
+        }
+      }
+    }
+    const observedProposals: ObservedProposalState[] = [];
+    if (onChainProposals !== undefined && trackedIndexes.length > 0) {
+      const trackedSet = new Set(trackedIndexes);
+      for (const p of onChainProposals) {
+        if (!trackedSet.has(p.index)) continue;
+        if (p.stale || p.status === "executed" || p.status === "rejected" || p.status === "cancelled") {
+          observedProposals.push({ index: p.index, status: p.status, stale: p.stale });
+        }
+      }
+    }
+    const blocked = computeBlockedBreaches(events, {
+      policyHash: policy.hash,
+      onChainProposals,
+      staleTransactionIndex: effectiveSnapshot.staleTransactionIndex,
+      ...(closedIndexes.size > 0 ? { closedIndexes } : {}),
+    });
 
     // 4. Read CoinGecko prices and pools and run deterministic tools (PLAN section 3.7 steps 2-4).
     const treasury = { ...rawTreasury, snapshot };
@@ -334,8 +470,29 @@ export class AgentRunner {
       now: at,
     });
     const inputsHash = computeInputsHash(tools.inputs);
+    const refusedOptions: RefusedOptionSummary[] = (tools.refused ?? []).map((r) => ({ id: r.id, reason: r.reason }));
+    const eventMeta = (extraRefused: readonly RefusedOptionSummary[] = []) => {
+      const allRefused = [...refusedOptions, ...extraRefused];
+      return {
+        ...(allRefused.length > 0 ? { refusedOptions: allRefused } : {}),
+        ...(observedProposals.length > 0 ? { observedProposals } : {}),
+      };
+    };
 
-    const recordAdvised = async (optionsList: AgentRunOption[], alertOnBreach: boolean): Promise<AgentRunRecord> => {
+    const recordAdvised = async (
+      optionsList: AgentRunOption[],
+      alertOnBreach: boolean,
+      extraRefused: readonly RefusedOptionSummary[] = [],
+      extraRefusedEvals: readonly PolicyEvaluation[] = [],
+    ): Promise<AgentRunRecord> => {
+      const allRefused = [...refusedOptions, ...extraRefused];
+      const refusedEvals = [...(tools.refused ?? []).flatMap((r) => r.evaluations), ...extraRefusedEvals];
+      const evaluations = optionsList.length === 0 && refusedEvals.length > 0
+        ? mergeRefusedEvaluations(tools.evaluations, refusedEvals)
+        : tools.evaluations;
+      const refusedSummary = optionsList.length === 0 && allRefused.length > 0
+        ? `Refused options by policy: ${allRefused.map((r) => `${r.id} (${r.reason})`).join("; ")}`
+        : undefined;
       const record = AgentRunRecordSchema.parse({
         runId,
         multisig,
@@ -344,12 +501,13 @@ export class AgentRunner {
         policyHash: policy.hash,
         inputsHash,
         inputs: tools.inputs,
-        evaluations: tools.evaluations,
+        evaluations,
         options: optionsList,
         status: "advised",
+        ...(refusedSummary !== undefined ? { error: refusedSummary } : {}),
       });
-      await store.appendRun({ kind: "run", record, resolution: "advised" });
-      const openBreaches = breaches(tools.evaluations);
+      await store.appendRun({ kind: "run", record, resolution: "advised", ...eventMeta(extraRefused) });
+      const openBreaches = breaches(evaluations);
       if (alertOnBreach && openBreaches.length > 0 && policy.agent.actions.includes("alert")) {
         await this.#notify({
           type: "policy.breach",
@@ -392,6 +550,18 @@ export class AgentRunner {
     if (!chosenOption) return recordAdvised(tools.options, false);
     const breachKey = breachKeyForOption(chosenOption, tools.evaluations);
 
+    // Defense-in-depth policy gate right before building any proposal transaction.
+    const chosenPolicyCheck = evaluateOptionPolicy(policy, chosenOption, {
+      snapshot: effectiveSnapshot,
+      risk: tools.risk ?? { liquidReservesUsd: "0", exposure: [], concentration: [], leverage: "0" },
+      ...(tools.stableAssets ? { stableAssets: tools.stableAssets } : {}),
+      executionDiscountBps: chosenOption.effect.executionDiscountBps,
+      postLeverage: chosenOption.effect.leverage,
+    });
+    if (!chosenPolicyCheck.ok) {
+      return recordAdvised([], true, [{ id: chosenOption.id, reason: chosenPolicyCheck.reason }], chosenPolicyCheck.evaluations);
+    }
+
     // 6. Draft the proposal with memo `agent:<runId>`, verify via proposal-only guard.
     let draft;
     try {
@@ -408,7 +578,7 @@ export class AgentRunner {
       const refusal = guardRefusal(error);
       if (refusal && retry < this.#maxCollisionRetries && (refusal.code === "wrongTransactionIndex" || refusal.code === "wrongPda")) {
         const latest = opts.verifyPermissionsOnChain !== false
-          ? await verifyOnChainAgentPermissions(rpc, multisig, agentKey)
+          ? await verifyOnChainAgentPermissions(rpc, multisig, agentKey, opts.secondaryRpc ? { secondaryRpc: opts.secondaryRpc } : {})
           : await source.snapshot(multisig);
         if (BigInt(latest.transactionIndex) > BigInt(snapshot.transactionIndex)) {
           return this.#runWithRetries(trigger, retry + 1);
@@ -430,7 +600,7 @@ export class AgentRunner {
         status,
         error: refusal ? `${refusal.code}: ${refusal.message}` : errorMessage(error),
       });
-      await store.appendRun({ kind: "run", record, breachKey, resolution });
+      await store.appendRun({ kind: "run", record, breachKey, resolution, ...eventMeta() });
       return record;
     }
 
@@ -485,7 +655,7 @@ export class AgentRunner {
           status,
           error: refusal ? `${refusal.code}: ${refusal.message}` : errorMessage(error),
         });
-        await store.appendRun({ kind: "run", record, breachKey, resolution });
+        await store.appendRun({ kind: "run", record, breachKey, resolution, ...eventMeta() });
         return record;
       }
 
@@ -508,7 +678,7 @@ export class AgentRunner {
             status: "error",
             error: `Index collision at ${draft.transactionIndex}; retrying at next index.`,
           });
-          await store.appendRun({ kind: "run", record, breachKey, resolution: "failed-before-send" });
+          await store.appendRun({ kind: "run", record, breachKey, resolution: "failed-before-send", ...eventMeta() });
           return this.#runWithRetries(trigger, retry + 1);
         }
       }
@@ -528,7 +698,7 @@ export class AgentRunner {
         status: "error",
         error: msg,
       });
-      await store.appendRun({ kind: "run", record, breachKey, resolution: "send-uncertain" });
+      await store.appendRun({ kind: "run", record, breachKey, resolution: "send-uncertain", ...eventMeta() });
       return record;
     }
 
@@ -547,7 +717,7 @@ export class AgentRunner {
         status: "error",
         error: "Proposal submission produced no transaction signature.",
       });
-      await store.appendRun({ kind: "run", record, breachKey, resolution: "send-uncertain" });
+      await store.appendRun({ kind: "run", record, breachKey, resolution: "send-uncertain", ...eventMeta() });
       return record;
     }
 
@@ -571,7 +741,7 @@ export class AgentRunner {
       proposal: { index: draft.transactionIndex, sig: finalSig },
       status: "proposed",
     });
-    await store.appendRun({ kind: "run", record, breachKey, resolution: "proposed" });
+    await store.appendRun({ kind: "run", record, breachKey, resolution: "proposed", ...eventMeta() });
 
     await this.#notify({
       type: "agent.proposal",

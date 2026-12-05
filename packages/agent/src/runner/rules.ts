@@ -7,7 +7,8 @@ import type { AgentRunOption, AgentRunRecord, PolicyEvaluation } from "@opensqua
 import { PERMISSION_MASK } from "@opensquadron/contracts/agentic";
 import { permissionMask } from "@opensquadron/policy";
 import type {
-  AgentPermissionCheck, AgentPermissionRefusalCode, AuditEvent, BreachBlock, ProposalAttempt, ProposalChainState,
+  AgentPermissionCheck, AgentPermissionRefusalCode, AuditEvent, BreachBlock, ObservedProposalState,
+  ProposalAttempt, ProposalChainState,
 } from "./types.ts";
 
 /** Raised when the agent member on chain is absent, lacks Initiate, or holds Vote, Execute or a spending limit. */
@@ -148,35 +149,14 @@ interface FoldedBreach {
   passedAfter: boolean;
 }
 
-/**
- * Reconstructs currently blocked breach keys from the append-only audit log and optional on-chain
- * proposal states.
- *
- * - An unresolved `attempt` or `send-uncertain` run stays blocked (fail-closed) unless on-chain state
- *   proves that proposal was already executed or became stale.
- * - A completed `proposed` run stays blocked while the proposal is open (`draft`/`active`/`approved`
- *   and not stale), or when on-chain proposal states were not supplied (fail-closed).
- * - An `executed` or `stale` proposal unblocks the breach key so the next tranche or fresh proposal
- *   may proceed.
- * - A `rejected` or `cancelled` proposal keeps the same `(breachKey, policyHash)` episode suppressed
- *   until the rule passes once or the policy changes.
- */
-export function computeBlockedBreaches(
-  events: readonly AuditEvent[],
-  options: {
-    policyHash: string;
-    onChainProposals?: ReadonlyMap<U64, ProposalChainState> | readonly ProposalChainState[];
-  },
-): Map<string, BreachBlock> {
-  const chainMap = options.onChainProposals === undefined
-    ? undefined
-    : options.onChainProposals instanceof Map
-      ? options.onChainProposals
-      : new Map((options.onChainProposals as readonly ProposalChainState[]).map((p) => [p.index, p]));
-
+function foldEvents(events: readonly AuditEvent[]): {
+  stateByBreach: Map<string, FoldedBreach>;
+  observedByIndex: Map<U64, ObservedProposalState>;
+} {
   const attempts = new Map<string, ProposalAttempt>();
   const priorByBreach = new Map<string, FoldedBreach | undefined>();
   const stateByBreach = new Map<string, FoldedBreach>();
+  const observedByIndex = new Map<U64, ObservedProposalState>();
 
   for (const event of events) {
     if (event.kind === "attempt") {
@@ -190,6 +170,12 @@ export function computeBlockedBreaches(
         passedAfter: false,
       });
       continue;
+    }
+
+    if (event.observedProposals) {
+      for (const obs of event.observedProposals) {
+        observedByIndex.set(obs.index, obs);
+      }
     }
 
     const runId = event.record.runId;
@@ -238,11 +224,67 @@ export function computeBlockedBreaches(
     }
   }
 
+  return { stateByBreach, observedByIndex };
+}
+
+/** Distinct non-zero proposal indexes currently referenced by folded breach entries. */
+export function trackedProposalIndexes(events: readonly AuditEvent[]): U64[] {
+  const { stateByBreach } = foldEvents(events);
+  const indexes = new Set<U64>();
+  for (const entry of stateByBreach.values()) {
+    if (entry.index !== "0") indexes.add(entry.index);
+  }
+  return [...indexes];
+}
+
+/**
+ * Reconstructs currently blocked breach keys from the append-only audit log and optional on-chain
+ * proposal states.
+ *
+ * - An unresolved `attempt` or `send-uncertain` run stays blocked (fail-closed) unless on-chain state
+ *   or an earlier audit observation proves that proposal was already executed or became stale.
+ * - A completed `proposed` run stays blocked while the proposal is open (`draft`/`active`/`approved`
+ *   and not stale), or when on-chain proposal states were not supplied or omit the proposal (fail-closed).
+ * - An `executed` or `stale` proposal (on chain, proven by `staleTransactionIndex`, or previously observed
+ *   in the append-only audit log) unblocks the breach key so the next tranche or fresh proposal may proceed.
+ * - A `rejected` or `cancelled` proposal — including one whose accounts were subsequently closed — keeps
+ *   the same `(breachKey, policyHash)` episode suppressed until the rule passes once or the policy changes.
+ */
+export function computeBlockedBreaches(
+  events: readonly AuditEvent[],
+  options: {
+    policyHash: string;
+    onChainProposals?: ReadonlyMap<U64, ProposalChainState> | readonly ProposalChainState[];
+    /** Two-endpoint verified multisig `staleTransactionIndex`; proves indexes <= this are stale. */
+    staleTransactionIndex?: U64;
+    /** Indexes confirmed absent (closed) on chain via a two-endpoint PDA read. */
+    closedIndexes?: ReadonlySet<U64> | readonly U64[];
+  },
+): Map<string, BreachBlock> {
+  const chainMap = options.onChainProposals === undefined
+    ? undefined
+    : options.onChainProposals instanceof Map
+      ? options.onChainProposals
+      : new Map((options.onChainProposals as readonly ProposalChainState[]).map((p) => [p.index, p]));
+  const closedSet: ReadonlySet<U64> = options.closedIndexes === undefined
+    ? new Set<U64>()
+    : options.closedIndexes instanceof Set
+      ? options.closedIndexes
+      : new Set(options.closedIndexes);
+
+  const { stateByBreach, observedByIndex } = foldEvents(events);
+  const provenStale = (index: U64): boolean =>
+    index !== "0"
+    && options.staleTransactionIndex !== undefined
+    && BigInt(index) <= BigInt(options.staleTransactionIndex);
+
   const blocked = new Map<string, BreachBlock>();
   for (const [breachKey, entry] of stateByBreach) {
     const chain = chainMap?.get(entry.index);
+    const observed = observedByIndex.get(entry.index);
     if (entry.kind === "attempt" || entry.kind === "uncertain") {
       if (chain && (chain.stale || chain.status === "executed")) continue;
+      if (!chain && (provenStale(entry.index) || observed?.stale || observed?.status === "executed")) continue;
       blocked.set(breachKey, { breachKey, reason: "interrupted-attempt", runId: entry.runId, index: entry.index });
       continue;
     }
@@ -254,11 +296,21 @@ export function computeBlockedBreaches(
       continue;
     }
     if (chain === undefined) {
-      // Closed accounts on Squads v4 can only be terminal (executed, rejected, cancelled, or stale);
-      // if absent from chainMap, check whether we still cannot prove it closed (index 0) else treat closed.
       if (entry.index === "0") {
         blocked.set(breachKey, { breachKey, reason: "open-proposal", runId: entry.runId, index: entry.index });
+        continue;
       }
+      if (provenStale(entry.index) || observed?.stale || observed?.status === "executed") {
+        continue;
+      }
+      if ((observed && (observed.status === "rejected" || observed.status === "cancelled")) || closedSet.has(entry.index)) {
+        if (entry.policyHash === options.policyHash && !entry.passedAfter) {
+          blocked.set(breachKey, { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index });
+        }
+        continue;
+      }
+      // Missing from the on-chain list with no proof it reached executed or stale: fail closed.
+      blocked.set(breachKey, { breachKey, reason: "open-proposal", runId: entry.runId, index: entry.index });
       continue;
     }
     if (chain.stale || chain.status === "executed") continue;

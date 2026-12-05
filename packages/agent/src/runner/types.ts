@@ -44,12 +44,27 @@ export type RunResolution =
   | "send-uncertain"
   | "error";
 
+export interface RefusedOptionSummary {
+  id: string;
+  reason: string;
+}
+
+export interface ObservedProposalState {
+  index: U64;
+  status: ProposalStatus;
+  stale: boolean;
+}
+
 /** Completed run entry in the append-only audit store. */
 export interface StoredRunEvent {
   kind: "run";
   record: AgentRunRecord;
   breachKey?: string;
   resolution: RunResolution;
+  /** Options dropped because they would breach the signed policy, with their reasons. */
+  refusedOptions?: RefusedOptionSummary[];
+  /** Terminal on-chain statuses of tracked agent proposals observed during this run. */
+  observedProposals?: ObservedProposalState[];
 }
 
 export type AuditEvent = ProposalAttempt | StoredRunEvent;
@@ -151,5 +166,7 @@ export interface AgentRunnerCommonOptions {
   confirmPollMs?: number;
   /** When true (default), cross-check agent member permissions via `rpc.readVerified([multisig])`. */
   verifyPermissionsOnChain?: boolean;
+  /** Optional secondary RPC used to cross-check spending-limit discovery across both endpoints. */
+  secondaryRpc?: Rpc;
   hooks?: RunnerHooks;
 }

@@ -104,15 +104,28 @@ export interface SaleSize {
   effect: Record<string, Exact>;
 }
 
+/** An option refused by the signed policy before proposal building, with its reason and breached rules. */
+export interface RefusedOption {
+  id: string;
+  reason: string;
+  evaluations: PolicyEvaluation[];
+}
+
 /** What the tools hand the runner. `advised`: nothing to propose, with the reasons. */
 export interface ToolsResult {
   status: "advised" | "options";
   reasons: string[];
+  /** Options dropped because they would breach the signed policy. */
+  refused?: RefusedOption[];
   inputs: NamedReading[];
   evaluations: PolicyEvaluation[];
   options: AgentRunOption[];
   /** The proposal index the options were built for: the squadron's next transaction index. */
   transactionIndex: U64;
+  /** Risk figures computed by `assessTreasury`, for runner-level option policy re-verification. */
+  risk?: PolicyInputs["risk"];
+  /** Stable asset keys used by `assessTreasury`. */
+  stableAssets?: string[];
 }
 
 /** Extra policy inputs the runner knows and the tools do not read. */

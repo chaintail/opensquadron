@@ -30,6 +30,11 @@ export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = proces
     retries: 0,
     batchSize: 1,
   });
+  const secondaryRpc = new SolanaRpc([secondary], {
+    timeoutMs: core.config.rpcTimeoutMs,
+    retries: 0,
+    batchSize: 1,
+  });
   const keys = env[AGENT_KEY_SECRET_ENV]?.trim() ? AgentKeyService.fromEnv(env) : null;
   const coingecko = createConfiguredCoinGecko(core, env);
   const swap = createConfiguredSwapPlanner(env);
@@ -37,6 +42,7 @@ export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = proces
   const llm = createLlmProvider(llmConfigFromEnv(env));
   const host = createAgentHost(core, {
     rpc,
+    secondaryRpc,
     keys,
     ...(coingecko ? { coingecko } : {}),
     ...(swap ? { swap } : {}),

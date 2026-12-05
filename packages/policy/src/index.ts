@@ -5,6 +5,7 @@
  * adds no runtime dependency on another workspace package. Other packages import it by name, never by deep path.
  */
 export {
+  MAX_POLICY_VERSION,
   POLICY_REFUSAL_STATUS,
   PolicyRefusedError,
   assertPolicy,
@@ -16,7 +17,7 @@ export {
   preparePolicy,
   verifyMessageSignature,
 } from "./signature.ts";
-export type { PolicyCheck, PolicyCheckContext, PolicyRefusalCode } from "./signature.ts";
+export type { PolicyCheck, PolicyCheckContext, PolicyRefusalCode, PolicySignature } from "./signature.ts";
 export { DEFAULT_STABLE_ASSETS, RATIO_PLACES, breaches, evaluate, groupByTag, permissionMask } from "./evaluate.ts";
 export type { PolicyInputs } from "./evaluate.ts";
 export { canonicalJson } from "./canonical.ts";

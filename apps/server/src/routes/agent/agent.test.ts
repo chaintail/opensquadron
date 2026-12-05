@@ -491,3 +491,80 @@ test("core folder discovery mounts apps/server/src/routes/agent automatically un
   t.after(() => runtime.close());
   assert.ok(runtime.mountedRoutes.includes("agent"), `expected 'agent' in ${JSON.stringify(runtime.mountedRoutes)}`);
 });
+
+test("AG-4: a member of another squadron cannot exhaust the write bucket or block pausing an agent", async (t) => {
+  const root = tempDir("agt02-ag4-");
+  const store = new Store(join(root, "s.sqlite"));
+  t.after(() => store.close());
+
+  const X = "11111111111111111111111111111112";
+  const Y = "SysvarC1ock11111111111111111111111111111111";
+  const AGENT = "SysvarRent111111111111111111111111111111111";
+
+  const core = {
+    config: { rateLimitWindowMs: 60_000 },
+    store,
+    auth: {
+      requireMember: () => (rq: express.Request, res: express.Response, next: express.NextFunction) => {
+        res.locals.session = { address: rq.get("authorization") };
+        next();
+      },
+    },
+  };
+  const paused: string[] = [];
+  const host = {
+    async patchAgent(m: string, patch: { paused?: boolean }) {
+      if (patch.paused) paused.push(m);
+      return {
+        multisig: m,
+        key: AGENT,
+        label: "Treasury agent",
+        state: patch.paused ? "paused" : "active",
+        duties: ["watch"],
+        mode: "rule",
+        provider: "none",
+        proposalsCreated: 0,
+        rentLamports: "0",
+        createdAt: 1,
+      };
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use("/v1", createAgentRouter(core as never, host as never, { writeRateMax: 3, runNowRateMax: 3 }));
+  app.use(errorHandler);
+  const server = createServer(app);
+  const socketPath = join(root, "ag4.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+  });
+
+  const patch = (m: string, who: string, body: unknown) => new Promise<number>((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = request(
+      { socketPath, method: "PATCH", path: `/v1/squadrons/${m}/agent`, headers: { "content-type": "application/json", authorization: who } },
+      (res) => { res.resume(); resolve(res.statusCode!); },
+    );
+    req.on("error", reject);
+    req.end(data);
+  });
+
+  // Attacker exhausts squadron X's write bucket (all requests share the same local socket peer).
+  for (let i = 0; i < 3; i++) assert.equal(await patch(X, "attacker", { duties: ["watch"] }), 200);
+  assert.equal(await patch(X, "attacker", { duties: ["watch"] }), 429);
+
+  // Victim in squadron Y can both pause and update duties without interference from X.
+  assert.equal(await patch(Y, "victim", { paused: true }), 200);
+  assert.deepEqual(paused, [Y]);
+  for (let i = 0; i < 3; i++) assert.equal(await patch(Y, "victim", { duties: ["watch"] }), 200);
+  assert.equal(await patch(Y, "victim", { duties: ["watch"] }), 429);
+
+  // Even after exhausting their own write bucket on squadron Y, a pure pause still succeeds.
+  assert.equal(await patch(Y, "victim", { paused: true }), 200);
+  assert.deepEqual(paused, [Y, Y]);
+});

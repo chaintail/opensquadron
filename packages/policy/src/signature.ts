@@ -93,6 +93,9 @@ export async function verifyMessageSignature(signer: Address, message: string, s
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
+/** Maximum policy version accepted; stays well below MAX_SAFE_INTEGER so versions can always advance. */
+export const MAX_POLICY_VERSION = 1_000_000;
+
 function isInt(v: unknown, min: number, max: number): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
 }
@@ -122,7 +125,7 @@ export function policyShapeProblems(p: unknown): string[] {
   const out: string[] = [];
   const extra = onlyKeys(p, POLICY_KEYS);
   if (extra !== null) out.push(`${extra}: not a policy field`);
-  if (!isInt(p.version, 1, Number.MAX_SAFE_INTEGER)) out.push("version: integer of at least 1");
+  if (!isInt(p.version, 1, MAX_POLICY_VERSION)) out.push(`version: integer 1 to ${MAX_POLICY_VERSION}`);
   if (typeof p.hash !== "string" || !HEX64.test(p.hash)) out.push("hash: 64 lowercase hex digits");
   for (const f of ["monthlySpendUsd", "maxLeverage"] as const) {
     if (!isExact(p[f]) || p[f].startsWith("-")) out.push(`${f}: non-negative exact decimal string`);
@@ -168,8 +171,11 @@ export type PolicyRefusalCode =
   | "WRONG_SQUADRON"
   | "NOT_A_MEMBER"
   | "SIGNER_IS_AGENT"
+  | "SIGNER_CANNOT_VOTE"
   | "BAD_SIGNATURE"
-  | "VERSION_NOT_RISING";
+  | "THRESHOLD_NOT_MET"
+  | "VERSION_NOT_RISING"
+  | "VERSION_NOT_CONSECUTIVE";
 
 /** HTTP status the policy route answers with for each refusal (contracts README, choice 9). */
 export const POLICY_REFUSAL_STATUS = {
@@ -178,9 +184,17 @@ export const POLICY_REFUSAL_STATUS = {
   WRONG_SQUADRON: 400,
   NOT_A_MEMBER: 403,
   SIGNER_IS_AGENT: 403,
+  SIGNER_CANNOT_VOTE: 403,
   BAD_SIGNATURE: 403,
+  THRESHOLD_NOT_MET: 403,
   VERSION_NOT_RISING: 409,
+  VERSION_NOT_CONSECUTIVE: 409,
 } as const satisfies Record<PolicyRefusalCode, 400 | 403 | 409>;
+
+export interface PolicySignature {
+  signedBy: Address;
+  sig: string;
+}
 
 export type PolicyCheck =
   | { ok: true; policy: Policy }
@@ -191,12 +205,39 @@ export interface PolicyCheckContext {
   multisig: Address;
   /** The squadron as read from chain; its members decide who may sign. */
   snapshot: SquadronSnapshot;
-  /** The stored policy, when there is one; the new version must be higher. */
-  previous?: Pick<Policy, "version">;
+  /**
+   * The stored policy when writing a new policy (`null` when none is stored yet: expects version 1;
+   * `{ version }` expects `version + 1`). Omit (`undefined`) when verifying an already-stored policy.
+   */
+  previous?: Pick<Policy, "version"> | null;
+  /** Additional member signatures over the same policy signing message (for threshold checks). */
+  coSignatures?: readonly PolicySignature[];
+  /** When true, distinct valid voting human member signatures must reach `snapshot.threshold`. */
+  requireThreshold?: boolean;
 }
 
 function refuse(code: PolicyRefusalCode, detail: string): PolicyCheck {
   return { ok: false, code, status: POLICY_REFUSAL_STATUS[code], detail };
+}
+
+async function checkSignerSignature(
+  signer: unknown,
+  sig: unknown,
+  message: string,
+  version: number,
+  ctx: PolicyCheckContext,
+): Promise<PolicyCheck | Address> {
+  if (!isAddress(signer) || typeof sig !== "string" || base58Decode(sig)?.length !== 64) {
+    return refuse("MALFORMED", "signature entry must carry a valid address and base58 64-byte signature");
+  }
+  const member = ctx.snapshot.members.find((m) => m.key === signer);
+  if (!member) return refuse("NOT_A_MEMBER", `${signer} is not a member of ${ctx.multisig}`);
+  if (member.kind !== "human") return refuse("SIGNER_IS_AGENT", `${signer} is an agent key; only a human member signs a policy`);
+  if (!member.vote) return refuse("SIGNER_CANNOT_VOTE", `${signer} does not hold Vote permission on chain; only voting members sign a policy`);
+  if (!(await verifyMessageSignature(signer, message, sig))) {
+    return refuse("BAD_SIGNATURE", `signature does not verify for ${signer} over policy version ${version}`);
+  }
+  return signer;
 }
 
 /**
@@ -212,14 +253,36 @@ export async function checkPolicy(policy: unknown, ctx: PolicyCheckContext): Pro
   }
   const expected = await policyHash(p);
   if (expected !== p.hash) return refuse("HASH_MISMATCH", `hash ${p.hash} does not match the body (${expected})`);
-  const member = ctx.snapshot.members.find((m) => m.key === p.signedBy);
-  if (!member) return refuse("NOT_A_MEMBER", `${p.signedBy} is not a member of ${ctx.multisig}`);
-  if (member.kind !== "human") return refuse("SIGNER_IS_AGENT", `${p.signedBy} is an agent key; only a human member signs a policy`);
-  if (!(await verifyMessageSignature(p.signedBy, policySigningMessage(ctx.multisig, p), p.sig))) {
-    return refuse("BAD_SIGNATURE", `signature does not verify for ${p.signedBy} over policy version ${p.version}`);
+  const message = policySigningMessage(ctx.multisig, p);
+  const primary = await checkSignerSignature(p.signedBy, p.sig, message, p.version, ctx);
+  if (typeof primary !== "string") return primary;
+  const validVoters = new Set<Address>([primary]);
+  if (ctx.coSignatures !== undefined) {
+    for (const extra of ctx.coSignatures) {
+      const checked = await checkSignerSignature(extra.signedBy, extra.sig, message, p.version, ctx);
+      if (typeof checked !== "string") return checked;
+      validVoters.add(checked);
+    }
   }
-  if (ctx.previous && p.version <= ctx.previous.version) {
-    return refuse("VERSION_NOT_RISING", `version ${p.version} is not above the stored version ${ctx.previous.version}`);
+  if (ctx.requireThreshold === true && validVoters.size < ctx.snapshot.threshold) {
+    return refuse(
+      "THRESHOLD_NOT_MET",
+      `${validVoters.size} valid voting member signature(s) do not reach the squadron threshold of ${ctx.snapshot.threshold}`,
+    );
+  }
+  if (ctx.previous === null && p.version !== 1) {
+    return refuse("VERSION_NOT_CONSECUTIVE", `first policy version must be 1, got ${p.version}`);
+  }
+  if (ctx.previous !== undefined && ctx.previous !== null) {
+    if (p.version <= ctx.previous.version) {
+      return refuse("VERSION_NOT_RISING", `version ${p.version} is not above the stored version ${ctx.previous.version}`);
+    }
+    if (p.version !== ctx.previous.version + 1) {
+      return refuse(
+        "VERSION_NOT_CONSECUTIVE",
+        `version ${p.version} must be ${ctx.previous.version + 1} (stored version is ${ctx.previous.version})`,
+      );
+    }
   }
   return { ok: true, policy: p };
 }
