@@ -1,13 +1,14 @@
 # QA-02b differential decode harness (Swift vs TypeScript & Kotlin)
 
-Compares canonical JSON output from the Swift `ChainCore` decoders (`apps/ios/ChainCore/Sources/Decode/**`) against the TypeScript and Kotlin differential oracle (`tools/proof/diff/corpus/ts-hashes.json`) across all 667 cases:
+Compares canonical JSON output from the Swift `ChainCore` decoders (`apps/ios/ChainCore/Sources/Decode/**`) against the TypeScript and Kotlin differential oracle (`tools/proof/diff/corpus/ts-hashes.json`) across all 713 cases:
 
 - 95 committed `decode-core` vectors (`packages/vectors/out/decode-core/*.json`)
 - 12 committed `decode-jupiter` vectors (`packages/vectors/out/decode-jupiter/ix.json`)
+- 46 committed `decode-phoenix` vectors (40 single in `packages/vectors/out/decode-phoenix/ix.json`, 6 sequences in `packages/vectors/out/decode-phoenix/withdraw-approval.json`)
 - 10 committed `squads/message.json` stored-message cases (5 vectors in Borsh and compact encodings)
 - 550 deterministic generated Squads v4 stored messages (`tools/proof/diff/corpus/generated-500.json`, 275 Borsh and 275 compact: 500 baseline plus 50 `FIX-DIV` divergence-closure cases)
 
-For each of the 667 cases, Swift emits and hashes the same RFC-8259 canonical JSON record containing `resolvedInstructions` (or `decompileRejected: true` for rejected stored messages), `actions`, `flags`, and rendered wording `descriptions`, printing one `QA02B-SWIFT-DIFF` digest line into the iOS gate log.
+For each of the 713 cases, Swift emits and hashes the same RFC-8259 canonical JSON record containing `resolvedInstructions` (or `decompileRejected: true` for rejected stored messages), `actions`, `flags`, and rendered wording `descriptions`, printing one `QA02B-SWIFT-DIFF` digest line into the iOS gate log.
 
 ## Layout
 

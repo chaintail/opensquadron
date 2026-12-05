@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, TransactionInstruction, TransactionMessage } from '@solana/web3.js';
 import type { AccountInfo, Address, BuildEnv, Ctx, DecodedAction, Ix, RiskFlag, Rpc, Sig, SimReason } from '@opensquadron/contracts';
 import {
   DecodedActionSchema,
@@ -18,9 +18,10 @@ import {
   VenueCapabilitiesSchema,
   VenueStatusSchema,
 } from '@opensquadron/contracts';
-import { associatedTokenAddress } from '@opensquadron/solana';
+import { SolanaRpc, associatedTokenAddress } from '@opensquadron/solana';
 import phoenixIxVectors from '@opensquadron/vectors/out/decode-phoenix/ix.json' with { type: 'json' };
 import phoenixSeqVectors from '@opensquadron/vectors/out/decode-phoenix/withdraw-approval.json' with { type: 'json' };
+import phoenixVen07Vectors from '@opensquadron/vectors/out/decode-phoenix/ven07.json' with { type: 'json' };
 import {
   PHOENIX_ASSET_IDS,
   PHOENIX_EMBER_PROGRAM_ID,
@@ -547,7 +548,7 @@ test('ApproveChecked (tag 13) obeys the same pinned Ember state vs TOKEN_DELEGAT
   }
 });
 
-test('tampered accounts, privileges, truncated bytes and malformed payloads fail closed', () => {
+test('tampered accounts, privileges, truncated bytes and malformed payloads fail closed while compiled vault promotion decodes', () => {
   const targets = phoenixIxVectors.cases.filter((c) =>
     ['ember_deposit_five_usdc', 'deposit_funds_five_usdc', 'sol_short_open_x1b', 'withdraw_funds_x1b', 'ember_withdraw_x1b'].includes(c.name));
   for (const c of targets) {
@@ -556,7 +557,12 @@ test('tampered accounts, privileges, truncated bytes and malformed payloads fail
       const flippedSigner = ix.keys.map((k, idx) => (idx === i ? { ...k, isSigner: !k.isSigner } : k));
       assert.equal(decode({ ...ix, keys: flippedSigner }), null, `${c.name}: signer flip ${i}`);
       const flippedWritable = ix.keys.map((k, idx) => (idx === i ? { ...k, isWritable: !k.isWritable } : k));
-      assert.equal(decode({ ...ix, keys: flippedWritable }), null, `${c.name}: writable flip ${i}`);
+      if (ix.keys[i]!.pubkey === VAULT && ix.keys[i]!.isSigner) {
+        // Squads compiles vault messages with payerKey = vault, promoting the signing vault to writable.
+        assert.deepEqual(decode({ ...ix, keys: flippedWritable }), c.expected, `${c.name}: compiled vault writable promotion ${i}`);
+      } else {
+        assert.equal(decode({ ...ix, keys: flippedWritable }), null, `${c.name}: writable flip ${i}`);
+      }
       if (ix.keys[i]!.pubkey !== VAULT && ix.keys[i]!.pubkey !== TRADER_PDA) {
         const substituted = ix.keys.map((k, idx) => (idx === i ? { ...k, pubkey: OTHER_DELEGATE } : k));
         assert.equal(decode({ ...ix, keys: substituted }), null, `${c.name}: key sub ${i}`);
@@ -566,6 +572,126 @@ test('tampered accounts, privileges, truncated bytes and malformed payloads fail
     assert.equal(decode({ ...ix, dataB64: raw.subarray(0, raw.length - 1).toString('base64') }), null, `${c.name}: truncated`);
     assert.equal(decode({ ...ix, dataB64: Buffer.concat([raw, Buffer.from([0])]).toString('base64') }), null, `${c.name}: extended`);
   }
+});
+
+test('decodePhoenixInstruction and decodePhoenixInstructions match every ven07 compiled Squads vault message vector', () => {
+  assert.equal(phoenixVen07Vectors.storedMessages.length, 8);
+  assert.equal(phoenixVen07Vectors.cases.length, 10);
+
+  for (const c of phoenixVen07Vectors.cases) {
+    const result = decodePhoenixInstruction(c.input as Ix);
+    assert.deepEqual(result.actions, [c.expected], `ven07 single action mismatch: ${c.name}`);
+    assert.deepEqual(result.flags, c.expectedFlags, `ven07 single flags mismatch: ${c.name}`);
+    for (const a of result.actions) DecodedActionSchema.parse(a);
+    assert.deepEqual(decode(c.input as Ix), c.expected, `ven07 decode() mismatch: ${c.name}`);
+  }
+
+  for (const m of phoenixVen07Vectors.storedMessages) {
+    const result = decodePhoenixInstructions(m.inputs as Ix[]);
+    assert.deepEqual(result.actions, m.expectedActions, `ven07 message actions mismatch: ${m.name}`);
+    assert.deepEqual(result.flags, m.expectedFlags, `ven07 message flags mismatch: ${m.name}`);
+    for (const a of result.actions) DecodedActionSchema.parse(a);
+  }
+});
+
+test('compiled Squads vault messages from every builder decode without flag normalization and keep security checks', async () => {
+  const compileAndDecompile = (instructions: readonly Ix[], vault: Address): Ix[] => {
+    const msg = new TransactionMessage({
+      payerKey: new PublicKey(vault),
+      recentBlockhash: PublicKey.default.toBase58(),
+      instructions: instructions.map((ix) => new TransactionInstruction({
+        programId: new PublicKey(ix.programId),
+        keys: ix.keys.map((k) => ({
+          pubkey: new PublicKey(k.pubkey),
+          isSigner: k.isSigner,
+          isWritable: k.isWritable,
+        })),
+        data: Buffer.from(ix.dataB64, 'base64'),
+      })),
+    }).compileToV0Message();
+
+    const numSigners = msg.header.numRequiredSignatures;
+    const numWritableSigners = numSigners - msg.header.numReadonlySignedAccounts;
+    const numWritableNonSigners = msg.staticAccountKeys.length - numSigners - msg.header.numReadonlyUnsignedAccounts;
+    return msg.compiledInstructions.map((ix) => ({
+      programId: msg.staticAccountKeys[ix.programIdIndex]!.toBase58(),
+      keys: ix.accountKeyIndexes.map((idx) => {
+        const isSigner = idx < numSigners;
+        const isWritable = isSigner ? idx < numWritableSigners : idx < numSigners + numWritableNonSigners;
+        return { pubkey: msg.staticAccountKeys[idx]!.toBase58(), isSigner, isWritable };
+      }),
+      dataB64: Buffer.from(ix.data).toString('base64'),
+    }));
+  };
+
+  const openCtx = makeChainCtx();
+  const venue = createPhoenixVenue();
+  const q = await venue.quote(openCtx, { symbol: 'SOL', side: 'short', notionalUsd: '0.65', collateralUsd: '5', maxSlippageBps: 300 });
+  const posList = await venue.positions(openCtx, VAULT);
+
+  const depPlan = await buildDeposit(openCtx, '5', env);
+  const openFundedPlan = await venue.buildOpen(openCtx, q, env);
+  const openShortfallPlan = await venue.buildOpen(makeChainCtx({ trader: makeTraderAccount({ collateralQuoteLots: 0n }) }), q, env);
+  const closePlan = await venue.buildClose(openCtx, posList[0]!, '1', 300, env);
+  const wdPlan = await buildWithdraw(openCtx, '5', env);
+  const wdNoAtaPlan = await buildWithdraw(makeChainCtx({ vaultPhx: null }), '5', env);
+  const exitPlan = await buildExit(makeChainCtx({ trader: makeTraderAccount({ collateralQuoteLots: 4_998_495n }) }), VAULT, env);
+
+  for (const [label, plan, expectedKinds] of [
+    ['deposit', depPlan, ['token.account.create', 'perp.collateral']],
+    ['open-funded', openFundedPlan, ['perp.open']],
+    ['open-shortfall', openShortfallPlan, ['token.account.create', 'perp.collateral', 'perp.open']],
+    ['close', closePlan, ['perp.close']],
+    ['withdraw', wdPlan, ['perp.collateral']],
+    ['withdraw-no-phx-ata', wdNoAtaPlan, ['token.account.create', 'perp.collateral']],
+    ['exit', exitPlan, ['perp.collateral']],
+  ] as const) {
+    const compiled = compileAndDecompile(plan.instructions, VAULT);
+    const decoded = decodePhoenixInstructions(compiled);
+    assert.deepEqual(decoded.flags, [], `${label}: expected zero flags after Squads compilation`);
+    assert.deepEqual(decoded.actions.map((a) => a.kind), [...expectedKinds], `${label}: action kinds mismatch`);
+  }
+
+  // Compiled non-Ember approval where the attacker delegate is ALSO promoted writable still raises TOKEN_DELEGATE_OR_CLOSE.
+  const phxAta = associatedTokenAddress(VAULT, PHOENIX_CANONICAL_MINT);
+  const attackerTransfer: Ix = {
+    programId: SYSTEM_PROGRAM_ID,
+    keys: [
+      { pubkey: VAULT, isSigner: true, isWritable: true },
+      { pubkey: OTHER_DELEGATE, isSigner: false, isWritable: true },
+    ],
+    dataB64: Buffer.alloc(12).toString('base64'),
+  };
+  const badApproveCompiled = compileAndDecompile([
+    kitToIx(buildSplTokenApproveKitIx({ owner: VAULT, tokenAccount: phxAta, delegate: OTHER_DELEGATE, amount: 4_998_495n })),
+    attackerTransfer,
+  ], VAULT);
+  assert.equal(badApproveCompiled[0]!.keys[1]!.isWritable, true);
+  assert.equal(badApproveCompiled[0]!.keys[2]!.isWritable, true);
+  const badApproveDecoded = decodePhoenixInstruction(badApproveCompiled[0]!);
+  assert.equal(badApproveDecoded.actions[0]!.kind, 'token.authority');
+  assert.equal(badApproveDecoded.flags[0]!.code, 'TOKEN_DELEGATE_OR_CLOSE');
+
+  // Tampered Ember state promoted writable on Approve cannot pass as a pinned Ember withdrawal.
+  const tamperedEmberApprove: Ix = {
+    ...kitToIx(buildSplTokenApproveKitIx({ owner: VAULT, tokenAccount: phxAta, delegate: PHOENIX_EMBER_STATE, amount: 4_998_495n })),
+    keys: [
+      { pubkey: phxAta, isSigner: false, isWritable: true },
+      { pubkey: PHOENIX_EMBER_STATE, isSigner: false, isWritable: true },
+      { pubkey: VAULT, isSigner: true, isWritable: true },
+    ],
+  };
+  const tamperedDecoded = decodePhoenixInstruction(tamperedEmberApprove);
+  assert.equal(tamperedDecoded.actions[0]!.kind, 'token.authority');
+  assert.equal(tamperedDecoded.flags[0]!.code, 'TOKEN_DELEGATE_OR_CLOSE');
+
+  // Tampered signer on canonical mint in CreateATA still fails closed.
+  const compiledDep = compileAndDecompile(depPlan.instructions, VAULT);
+  const badMintSigner = {
+    ...compiledDep[0]!,
+    keys: compiledDep[0]!.keys.map((k, idx) => (idx === 3 ? { ...k, isSigner: true } : k)),
+  };
+  assert.equal(decode(badMintSigner), null);
 });
 
 // ---- 4. Chain-only account decoders & position reads ----
@@ -792,5 +918,267 @@ test('createPhoenixVenue passes full PerpsVenue conformance offline (status, mar
   for (const [code, expectedReason] of errorCases) {
     assert.equal(explainError(code), expectedReason, `error ${code}`);
     if (expectedReason !== null) assert.ok(SIM_REASONS.includes(expectedReason));
+  }
+});
+
+// ---- 6. Fast-changing global accounts with two independent fake endpoints one slot apart ----
+
+function makeSlotVaryingAccount(base: AccountInfo, slot: number, offset: number): AccountInfo {
+  const buf = Buffer.from(base.dataB64, 'base64');
+  buf.writeUInt32LE(slot >>> 0, offset);
+  return { ...base, dataB64: buf.toString('base64'), slot };
+}
+
+function makeRawRpcAccount(info: AccountInfo | null): Record<string, unknown> | null {
+  if (!info) return null;
+  return {
+    owner: info.owner,
+    lamports: Number(info.lamports),
+    executable: info.executable,
+    rentEpoch: 0,
+    data: [info.dataB64, 'base64'],
+  };
+}
+
+function makeTwoEndpointFixture(options: {
+  initialSlots: [number, number];
+  onRequest: (args: {
+    endpointIndex: 0 | 1;
+    currentSlots: [number, number];
+    minContextSlot?: number;
+    requestNumber: number;
+  }) => { slot: number; rpcError?: { code: number; message: string }; tamperGlobalConfig?: boolean };
+  trader?: AccountInfo;
+}) {
+  const ENDPOINT_A = 'https://rpc-a.example/';
+  const ENDPOINT_B = 'https://rpc-b.example/';
+  const slots: [number, number] = [...options.initialSlots];
+  const calls: Array<{ endpoint: string; method: string; minContextSlot?: number; returnedSlot?: number; errorCode?: number }> = [];
+  const baseGlobalConfig = makeGlobalConfigAccount();
+  const baseGti = makeArenaHeaderAccount('gti');
+  const baseAtb = makeArenaHeaderAccount('atb');
+  const baseUsdcAta = makeSplTokenAccount(
+    associatedTokenAddress(VAULT, PHOENIX_USDC_MINT),
+    PHOENIX_USDC_MINT,
+    VAULT,
+    50_000_000n,
+  );
+  const basePhxAta = makeSplTokenAccount(
+    associatedTokenAddress(VAULT, PHOENIX_CANONICAL_MINT),
+    PHOENIX_CANONICAL_MINT,
+    VAULT,
+    0n,
+  );
+  const baseTrader = options.trader ?? makeTraderAccount({
+    collateralQuoteLots: 5_000_000n,
+    positions: [{
+      assetId: PHOENIX_ASSET_IDS.SOL,
+      baseLotPosition: -1n,
+      virtualQuoteLotPosition: 616_600n,
+      cumulativeFundingSnapshot: 51_646n,
+    }],
+  });
+
+  const accountAtSlot = (address: Address, slot: number, tamperGlobalConfig = false): AccountInfo | null => {
+    // Global Phoenix accounts mutate every slot (sequence/counter bytes change with slot).
+    if (address === PHOENIX_GLOBAL_CONFIG) {
+      return makeSlotVaryingAccount(baseGlobalConfig, tamperGlobalConfig ? slot + 9999 : slot, 520);
+    }
+    if (address === PHOENIX_GTI_HEADER) return makeSlotVaryingAccount(baseGti, slot, 64);
+    if (address === PHOENIX_ATB_HEADER) return makeSlotVaryingAccount(baseAtb, slot, 64);
+    if (address === PHOENIX_PERP_ASSET_MAP) {
+      // Mutate an unused trailing byte outside the fixed market risk fields while keeping markSlot fresh.
+      const buf = Buffer.from(assetMapAccount.dataB64, 'base64');
+      buf.writeUInt32LE(slot >>> 0, buf.length - 4);
+      return { ...assetMapAccount, dataB64: buf.toString('base64'), slot };
+    }
+    if (address === TRADER_PDA) return { ...baseTrader, slot };
+    if (address === baseUsdcAta.address) return { ...baseUsdcAta, slot };
+    if (address === basePhxAta.address) return { ...basePhxAta, slot };
+    if (address === PHOENIX_MARKETS.SOL) return makeOrderbookHeaderAccount('SOL', 1, 350, slot);
+    if (address === PHOENIX_MARKETS.BTC) return makeOrderbookHeaderAccount('BTC', 1, 350, slot);
+    if (address === PHOENIX_MARKETS.ETH) return makeOrderbookHeaderAccount('ETH', 1, 350, slot);
+    return null;
+  };
+
+  let requestNumber = 0;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const endpoint = String(input);
+    const endpointIndex: 0 | 1 = endpoint === ENDPOINT_A ? 0 : 1;
+    const rawBody = JSON.parse(String(init?.body ?? '{}'));
+    const batch = Array.isArray(rawBody) ? rawBody : [rawBody];
+    const replies = batch.map((req: { id: number; method: string; params: unknown[] }) => {
+      requestNumber += 1;
+      const cfg = (req.params[1] ?? {}) as { minContextSlot?: number };
+      const outcome = options.onRequest({
+        endpointIndex,
+        currentSlots: slots,
+        ...(cfg.minContextSlot !== undefined ? { minContextSlot: cfg.minContextSlot } : {}),
+        requestNumber,
+      });
+      if (outcome.rpcError) {
+        calls.push({
+          endpoint,
+          method: req.method,
+          ...(cfg.minContextSlot !== undefined ? { minContextSlot: cfg.minContextSlot } : {}),
+          errorCode: outcome.rpcError.code,
+        });
+        return { jsonrpc: '2.0', id: req.id, error: outcome.rpcError };
+      }
+      slots[endpointIndex] = outcome.slot;
+      calls.push({
+        endpoint,
+        method: req.method,
+        ...(cfg.minContextSlot !== undefined ? { minContextSlot: cfg.minContextSlot } : {}),
+        returnedSlot: outcome.slot,
+      });
+      if (req.method === 'getMultipleAccounts') {
+        const keys = req.params[0] as Address[];
+        const values = keys.map((key) => makeRawRpcAccount(accountAtSlot(key, outcome.slot, outcome.tamperGlobalConfig)));
+        return { jsonrpc: '2.0', id: req.id, result: { context: { slot: outcome.slot }, value: values } };
+      }
+      throw new Error(`Unexpected RPC method ${req.method}`);
+    });
+    return new Response(JSON.stringify(Array.isArray(rawBody) ? replies : replies[0]), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const rpc = new SolanaRpc([ENDPOINT_A, ENDPOINT_B], {
+    commitment: 'finalized',
+    fetch: fakeFetch,
+    retries: 1,
+    retryDelayMs: 0,
+    batchSize: 1,
+  });
+  return { ctx: { rpc, now: recordingMeta.observedAt } as Ctx, calls };
+}
+
+test('fast-changing global accounts agree across two fake endpoints one slot apart without unbounded retries', async () => {
+  const baseSlot = recordingMeta.rpcSlot;
+  const venue = createPhoenixVenue();
+  const baseCtx = makeChainCtx();
+  const q = await venue.quote(baseCtx, { symbol: 'SOL', side: 'short', notionalUsd: '0.65', collateralUsd: '5', maxSlippageBps: 300 });
+  const posList = await venue.positions(baseCtx, VAULT);
+
+  // Case 1: Endpoint A starts 1 slot behind B (S vs S+1). When pinned with minContextSlot = S+1, A catches up to S+1 while B is at S+1.
+  {
+    const { ctx, calls } = makeTwoEndpointFixture({
+      initialSlots: [baseSlot, baseSlot + 1],
+      onRequest: ({ endpointIndex, currentSlots, minContextSlot }) => {
+        const cur = currentSlots[endpointIndex];
+        return { slot: minContextSlot !== undefined ? Math.max(cur, minContextSlot) : cur };
+      },
+    });
+    const plan = await buildOpen(ctx, q, env);
+    assert.equal(plan.instructions.length, 1);
+    assert.equal(plan.actions[0]!.kind, 'perp.open');
+    // Single atomic verified read: 2 initial legs (S vs S+1) + 2 aligned legs at minContextSlot = S+1.
+    assert.equal(calls.length, 4);
+    assert.equal(calls[2]!.minContextSlot, baseSlot + 1);
+    assert.equal(calls[3]!.minContextSlot, baseSlot + 1);
+    assert.equal(calls[2]!.returnedSlot, baseSlot + 1);
+    assert.equal(calls[3]!.returnedSlot, baseSlot + 1);
+  }
+
+  // Case 2: B advances to S+2 while A catches up to S+1 during the first readVerified reread (so SolanaRpc's
+  // single internal reread still disagrees), then both converge at S+2 on builders.ts's bounded slot-pinned retry.
+  {
+    let bAdvancedOnce = false;
+    const { ctx, calls } = makeTwoEndpointFixture({
+      initialSlots: [baseSlot, baseSlot + 1],
+      onRequest: ({ endpointIndex, currentSlots, minContextSlot }) => {
+        if (endpointIndex === 1 && minContextSlot === baseSlot + 1 && !bAdvancedOnce) {
+          bAdvancedOnce = true;
+          return { slot: baseSlot + 2 };
+        }
+        const cur = currentSlots[endpointIndex];
+        return { slot: minContextSlot !== undefined ? Math.max(cur, minContextSlot) : cur };
+      },
+    });
+    const closePlan = await buildClose(ctx, posList[0]!, '1', 300, env);
+    assert.equal(closePlan.actions[0]!.kind, 'perp.close');
+    // Strictly bounded: 2 readVerified calls (8 RPC calls total), converged at slot baseSlot + 2.
+    assert.equal(calls.length, 8);
+    assert.equal(calls.at(-2)!.returnedSlot, baseSlot + 2);
+    assert.equal(calls.at(-1)!.returnedSlot, baseSlot + 2);
+  }
+
+  // Case 3: Lagging endpoint returns -32016 ("Minimum context slot has not been reached") on first minContextSlot, then catches up.
+  {
+    let rejected32016 = 0;
+    const { ctx, calls } = makeTwoEndpointFixture({
+      initialSlots: [baseSlot, baseSlot + 1],
+      onRequest: ({ endpointIndex, currentSlots, minContextSlot }) => {
+        if (endpointIndex === 0 && minContextSlot !== undefined && minContextSlot > currentSlots[0] && rejected32016 < 2) {
+          rejected32016 += 1;
+          return { slot: currentSlots[0], rpcError: { code: -32016, message: 'Minimum context slot has not been reached' } };
+        }
+        const cur = currentSlots[endpointIndex];
+        return { slot: minContextSlot !== undefined ? Math.max(cur, minContextSlot) : cur };
+      },
+    });
+    const depPlan = await buildDeposit(ctx, '5', env);
+    assert.equal(depPlan.instructions.length, 3);
+    assert.equal(rejected32016, 2);
+    assert.ok(calls.length <= 12, `expected bounded RPC calls, got ${calls.length}`);
+  }
+
+  // Case 4: buildWithdraw and buildExit also succeed in one atomic snapshot when endpoints start 1 slot apart.
+  {
+    const { ctx, calls } = makeTwoEndpointFixture({
+      initialSlots: [baseSlot, baseSlot + 1],
+      trader: makeTraderAccount({ collateralQuoteLots: 5_000_000n }),
+      onRequest: ({ endpointIndex, currentSlots, minContextSlot }) => {
+        const cur = currentSlots[endpointIndex];
+        return { slot: minContextSlot !== undefined ? Math.max(cur, minContextSlot) : cur };
+      },
+    });
+    const exitPlan = await buildExit(ctx, VAULT, env);
+    assert.equal(exitPlan.instructions.length, 3);
+    assert.equal(calls.length, 4);
+  }
+});
+
+test('persistent two-endpoint disagreement stays strictly bounded and throws typed PhoenixWriteError(endpointMismatch)', async () => {
+  const baseSlot = recordingMeta.rpcSlot;
+  const venue = createPhoenixVenue();
+  const baseCtx = makeChainCtx();
+  const q = await venue.quote(baseCtx, { symbol: 'SOL', side: 'short', notionalUsd: '0.65', collateralUsd: '5', maxSlippageBps: 300 });
+
+  // Case A: Two endpoints remain 1 slot apart forever (B always jumps ahead of A).
+  {
+    let step = 0;
+    const { ctx, calls } = makeTwoEndpointFixture({
+      initialSlots: [baseSlot, baseSlot + 1],
+      onRequest: ({ endpointIndex, minContextSlot }) => {
+        step += 1;
+        const base = Math.max(baseSlot + step, minContextSlot ?? baseSlot);
+        return { slot: endpointIndex === 0 ? base : base + 1 };
+      },
+    });
+    await assert.rejects(
+      () => buildOpen(ctx, q, env),
+      (err: unknown) => err instanceof PhoenixWriteError && err.code === 'endpointMismatch',
+    );
+    // Bounded to at most 4 readVerified attempts (4 * 4 = 16 RPC calls).
+    assert.equal(calls.length, 16);
+  }
+
+  // Case B: Two endpoints disagree on bytes at the SAME slot (lying endpoint).
+  {
+    const { ctx, calls } = makeTwoEndpointFixture({
+      initialSlots: [baseSlot, baseSlot],
+      onRequest: ({ endpointIndex }) => ({
+        slot: baseSlot,
+        tamperGlobalConfig: endpointIndex === 1,
+      }),
+    });
+    await assert.rejects(
+      () => buildDeposit(ctx, '5', env),
+      (err: unknown) => err instanceof PhoenixWriteError && err.code === 'endpointMismatch',
+    );
+    assert.ok(calls.length <= 16, `expected bounded calls on same-slot disagreement, got ${calls.length}`);
   }
 });

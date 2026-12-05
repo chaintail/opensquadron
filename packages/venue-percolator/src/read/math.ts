@@ -60,3 +60,23 @@ export function liquidationPrice(p: PflState, leg: LegState, markets: ReadonlyMa
   return danger;
 }
 export const initialMargin = (m: MktState, leg: LegState) => marginWithFloor(legEffQty(m, leg), m.markPrice, m.imBps, m.minMm);
+
+/**
+ * Conservative inward slippage limit in USD6 atoms shared by quote() and buildOpen()/buildClose().
+ * A buy's upper bound rounds down (floor); a sell's lower bound rounds up (ceil) so the limit never
+ * exceeds the caller's maxSlippageBps band by even one atom.
+ */
+export function slippageLimitAtoms(reference: bigint, slippageBps: number, buy: boolean): bigint {
+  if (reference <= 0n) throw new RangeError('Reference price must be positive');
+  if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 10000) {
+    throw new RangeError('Invalid slippage');
+  }
+  const factor = (buy ? 10000 + slippageBps : 10000 - slippageBps).toString();
+  return BigInt(divide(multiply(reference.toString(), factor), '10000', { places: 0, rounding: buy ? 'floor' : 'ceil' }));
+}
+
+export function isWithinSlippageBand(price: bigint, reference: bigint, slippageBps: number, buy: boolean): boolean {
+  if (price <= 0n || reference <= 0n) return false;
+  const bound = slippageLimitAtoms(reference, slippageBps, buy);
+  return buy ? (price >= reference && price <= bound) : (price <= reference && price >= bound);
+}

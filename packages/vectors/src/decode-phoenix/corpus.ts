@@ -14,6 +14,7 @@ import {
   sha256,
 } from './oracle.ts';
 import type { SdkOracleEntry } from './oracle.ts';
+import { buildVen07Corpus } from './ven07.ts';
 
 export interface PhoenixDecodeCase {
   readonly name: string;
@@ -393,6 +394,7 @@ export function buildCorpus(): Record<string, string> {
 
   const ixText = encode(ixDoc);
   const seqText = encode(seqDoc);
+  const ven07 = buildVen07Corpus();
   const manifest = {
     format: ixDoc.format,
     network: 'offline',
@@ -422,16 +424,20 @@ export function buildCorpus(): Record<string, string> {
       ],
       singleCases: singleCases.length,
       sequenceCases: sequenceCases.length,
+      ven07SingleCases: ven07.singleCases,
+      ven07StoredMessages: ven07.storedMessages,
     },
     files: {
       'ix.json': { sha256: sha256(ixText), bytes: Buffer.byteLength(ixText), cases: singleCases.length },
       'withdraw-approval.json': { sha256: sha256(seqText), bytes: Buffer.byteLength(seqText), cases: sequenceCases.length },
+      'ven07.json': { sha256: ven07.sha256, bytes: ven07.byteLength, cases: ven07.singleCases },
     },
   };
 
   return {
     'ix.json': ixText,
     'withdraw-approval.json': seqText,
+    'ven07.json': ven07.bytes,
     'manifest.json': encode(manifest),
   };
 }

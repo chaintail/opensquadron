@@ -6,9 +6,10 @@ import XCTest
 /// QA-02b Swift differential decode suite.
 ///
 /// Mirrors tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt
-/// across all 667 cases:
+/// across all 713 cases:
 /// - 95 committed decode-core vectors (packages/vectors/out/decode-core/*.json)
 /// - 12 committed decode-jupiter vectors (packages/vectors/out/decode-jupiter/ix.json)
+/// - 46 committed decode-phoenix vectors (40 single in ix.json, 6 sequences in withdraw-approval.json)
 /// - 10 committed squads/message.json stored-message cases (5 vectors x borsh/compact)
 /// - 550 deterministic generated Squads v4 stored messages (tools/proof/diff/corpus/generated-500.json)
 ///
@@ -256,16 +257,17 @@ final class DifferentialDecodeTests: XCTestCase {
         XCTAssertEqual(memoValue["detail"]?.stringValue, "\u{FEFF}Double BOM note")
     }
 
-    func testSwiftMatchesTypeScriptAndKotlinCanonicalHashesOnAll667Cases() throws {
+    func testSwiftMatchesTypeScriptAndKotlinCanonicalHashesOnAll713Cases() throws {
         let loader = try VectorLoader()
         let root = try repositoryRoot()
 
         var allRecords: [JSONValue] = []
         var coreRecords: [JSONValue] = []
         var jupiterRecords: [JSONValue] = []
+        var phoenixRecords: [JSONValue] = []
         var squadsRecords: [JSONValue] = []
         var generatedRecords: [JSONValue] = []
-        allRecords.reserveCapacity(667)
+        allRecords.reserveCapacity(713)
 
         // 1. Committed F-05 decode-core vectors (95 cases)
         try verifyManifest(family: "decode-core", loader: loader)
@@ -314,6 +316,50 @@ final class DifferentialDecodeTests: XCTestCase {
             }
         }
         XCTAssertEqual(jupiterRecords.count, 12)
+
+        // 2b. Committed VEN-07 decode-phoenix single (40) and sequence (6) vectors (46 cases)
+        try verifyManifest(family: "decode-phoenix", loader: loader)
+        do {
+            let singleDoc = try JSONValue.parse(try loader.data("decode-phoenix/ix.json"))
+            let singleCases = try XCTUnwrap(singleDoc["cases"]?.arrayValue)
+            for item in singleCases {
+                let name = try XCTUnwrap(item["name"]?.stringValue)
+                let ixValue = try XCTUnwrap(item["input"])
+                let ix = try ContractJson.decode(Ix.self, shape: "Ix", from: ixValue.jsonData())
+                let decoded = try PhoenixDecoder.decodeInstruction(ix)
+                let record = try buildRecord(
+                    id: "decode-phoenix/ix.json/\(name)",
+                    section: "decodePhoenix",
+                    resolved: nil,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                phoenixRecords.append(record)
+                allRecords.append(record)
+            }
+
+            let seqDoc = try JSONValue.parse(try loader.data("decode-phoenix/withdraw-approval.json"))
+            let seqCases = try XCTUnwrap(seqDoc["cases"]?.arrayValue)
+            for item in seqCases {
+                let name = try XCTUnwrap(item["name"]?.stringValue)
+                let ixs = try XCTUnwrap(item["inputs"]?.arrayValue).map { value in
+                    try ContractJson.decode(Ix.self, shape: "Ix", from: value.jsonData())
+                }
+                let decoded = try registry.decodeAllWithPhoenix(ixs)
+                XCTAssertEqual(try PhoenixDecoder.decodeInstructions(ixs), decoded, "Phoenix standalone vs registry parity: \(name)")
+                XCTAssertEqual(try registry.decodeAll(ixs), decoded, "Registry decodeAll parity: \(name)")
+                let record = try buildRecord(
+                    id: "decode-phoenix/withdraw-approval.json/\(name)",
+                    section: "decodePhoenix",
+                    resolved: nil,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                phoenixRecords.append(record)
+                allRecords.append(record)
+            }
+        }
+        XCTAssertEqual(phoenixRecords.count, 46)
 
         // 3. Committed F-03 squads/message.json stored-message vectors (5 cases x 2 encodings = 10 cases)
         try verifyManifest(family: "squads", loader: loader)
@@ -401,7 +447,7 @@ final class DifferentialDecodeTests: XCTestCase {
             allRecords.append(record)
         }
         XCTAssertEqual(generatedRecords.count, 550)
-        XCTAssertEqual(allRecords.count, 667)
+        XCTAssertEqual(allRecords.count, 713)
 
         func summarize(_ list: [JSONValue]) -> (sha: String, byId: [String: String], recordById: [String: JSONValue]) {
             let sha = sha256Hex(canonicalJson(.array(list)))
@@ -419,6 +465,7 @@ final class DifferentialDecodeTests: XCTestCase {
 
         let coreSummary = summarize(coreRecords)
         let jupiterSummary = summarize(jupiterRecords)
+        let phoenixSummary = summarize(phoenixRecords)
         let squadsSummary = summarize(squadsRecords)
         let generatedSummary = summarize(generatedRecords)
         let overallSha = sha256Hex(canonicalJson(.array(allRecords)))
@@ -431,6 +478,7 @@ final class DifferentialDecodeTests: XCTestCase {
         let actualBySection: [(String, [String: String], [String: JSONValue])] = [
             ("decodeCore", coreSummary.byId, coreSummary.recordById),
             ("decodeJupiter", jupiterSummary.byId, jupiterSummary.recordById),
+            ("decodePhoenix", phoenixSummary.byId, phoenixSummary.recordById),
             ("squadsMessages", squadsSummary.byId, squadsSummary.recordById),
             ("generatedMessages", generatedSummary.byId, generatedSummary.recordById),
         ]
@@ -460,8 +508,8 @@ final class DifferentialDecodeTests: XCTestCase {
         print(
             "QA02B-SWIFT-DIFF cases=\(allRecords.count) overallSha256=\(overallSha) "
                 + "decodeCore=\(coreSummary.sha) decodeJupiter=\(jupiterSummary.sha) "
-                + "squadsMessages=\(squadsSummary.sha) generatedMessages=\(generatedSummary.sha) "
-                + "mismatches=\(mismatches.count)"
+                + "decodePhoenix=\(phoenixSummary.sha) squadsMessages=\(squadsSummary.sha) "
+                + "generatedMessages=\(generatedSummary.sha) mismatches=\(mismatches.count)"
         )
         for line in mismatchDiagnostics {
             print(line)

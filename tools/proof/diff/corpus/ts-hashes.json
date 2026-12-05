@@ -1,8 +1,8 @@
 {
   "format": "opensquadron-diff-hashes-v1",
   "runtime": "typescript",
-  "totalCases": 667,
-  "overallSha256": "46cf45110329b2129949470443a917f37faf4e15748e33014e40c0c56a653e08",
+  "totalCases": 713,
+  "overallSha256": "ca755dafb2c21851666e5ee1da414eaf7830f3ab8b5ec123c7d57b29ded1eca8",
   "inputs": {
     "packages/vectors/out/decode-core/ata.json": "833f786cf01ccb01fd50376394fdb4b5ccb410e6f99dba1e12d3232d5b6598a6",
     "packages/vectors/out/decode-core/compute-budget.json": "8008f9b96188cac52458d8f14c405446115d339c8c12a94656049642a242d7d9",
@@ -13,6 +13,9 @@
     "packages/vectors/out/decode-core/token.json": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25",
     "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8",
     "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
+    "packages/vectors/out/decode-phoenix/ix.json": "3d3f63f4ef7bda60dceef66399b1b3897e8c7849103e17637f5e4ff97f0d965b",
+    "packages/vectors/out/decode-phoenix/manifest.json": "b3d4730e5fe0c7334e1085372f28836091b556937c458803ecec0ab2f7afbcc3",
+    "packages/vectors/out/decode-phoenix/withdraw-approval.json": "9836459edf1a9233d514de3ad64652865134e10188905fbc6b592598928c56f9",
     "packages/vectors/out/squads/manifest.json": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492",
     "packages/vectors/out/squads/message.json": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
     "tools/proof/diff/corpus/generated-500.json": "88e32935489b54c73bfa3f04ae28919fa608a390c16ac3435ce1d24f0ebaf8d9"
@@ -135,6 +138,58 @@
         "decode-jupiter/ix.json/btc_short_open_above_2p53": "23be0d73fa2a3afa772248973983c0a1382f34fe179d19892566d64314e8e783",
         "decode-jupiter/ix.json/eth_short_partial_close_u64_max": "2a2a60dc635bfbfbf0e943a35ff333c03cbc42460d3f1bb604b678f6fbaa7275",
         "decode-jupiter/ix.json/sol_short_open_one_micro": "e9a06f8c5ba3a34277d3802947dd2b236cbb6b42a4ae6a9781d5e29a74be0033"
+      }
+    },
+    "decodePhoenix": {
+      "count": 46,
+      "sha256": "558327b475bec756aa0665cd01033fa1cb7fa20c514bf77c0967d6f74b0b2d12",
+      "caseHashes": {
+        "decode-phoenix/ix.json/create_phoenix_ata": "159aceece76822653ac047dcd029f126d5c3ea4dc2d1a64370551b5b7290d347",
+        "decode-phoenix/ix.json/ember_deposit_five_usdc": "14b14636d63da54740e9471a5d5226bbe4f759607a4f1e00225e7e6d55c7a6e0",
+        "decode-phoenix/ix.json/ember_deposit_one_micro": "b7b590623aba3181756d9b3e76a546e69a4c1b1764ecabee8a54c6e0a27026d3",
+        "decode-phoenix/ix.json/ember_deposit_above_2p53": "2cbdb0577244c498abe81cb314ff29d5aeaae6de943a713b7de92d467e20086b",
+        "decode-phoenix/ix.json/ember_deposit_u64_max": "2a339107b6f57c160e59001840df12ac0e4a07f9b75054f7ed50c5dbfd2f61f8",
+        "decode-phoenix/ix.json/deposit_funds_five_usdc": "286d6404b62b557edc0a0c31e0511741a274ea4d8d4897739d8beda82007f700",
+        "decode-phoenix/ix.json/deposit_funds_one_micro": "49eeac0a13c345f8c3db4766a54152653a73bf84dd6824a16139581ec044d85f",
+        "decode-phoenix/ix.json/deposit_funds_above_2p53": "7b13969273b05030f3e19fb99dc17bca46c53f899922d6c96db5722dc6577282",
+        "decode-phoenix/ix.json/deposit_funds_u64_max": "f1440d9e88ec7f9f565952e44bf676d2cf579e5f29864528c0e43bb40f8d334f",
+        "decode-phoenix/ix.json/deposit_funds_multi_arena": "b0327c9d4e378f12af0f848143ee0772cf02086c899c23003e2913e3ed4ec951",
+        "decode-phoenix/ix.json/sol_short_open_x1b": "c7f68188493e6a8b1b37473992e3b39e60ca0d8ec74f4a8a3ec0809d6c926f2e",
+        "decode-phoenix/ix.json/sol_short_close_x1b": "aa393469cd6ef18c461001b1cc8f6f8408307ae47ba2e8e242dabdf11ce58126",
+        "decode-phoenix/ix.json/sol_long_open": "29256b8ae11f84d61a027559c2a0b8b26fad336eb5625e1baa23acfdee5f077c",
+        "decode-phoenix/ix.json/sol_long_close": "e8938a61261dcb38290ed97686c9d820bec7ea90a52a56e98a422e36ef38e224",
+        "decode-phoenix/ix.json/btc_short_open": "661f3ef0515932ae698fa7331461805a7f52fef04b563a8cb3326ef62c2cca43",
+        "decode-phoenix/ix.json/btc_short_close": "ffdb445af88c6cfdbd963d076412932a28e5a3678fc00d224113fb4ece19be1d",
+        "decode-phoenix/ix.json/btc_long_open": "40729a98de0e51b2843ab0268633ab6966a69fb32d608e0360822d98e842ad84",
+        "decode-phoenix/ix.json/btc_long_close": "dc07d66423e0f9b8c6af9cf780f8da50d278ce2efbfb80a2023cd68adc4a5e7a",
+        "decode-phoenix/ix.json/eth_short_open": "00c2226f6512026e85946f75afa7d10a439fd969ebf70e04b59f68faca4a736c",
+        "decode-phoenix/ix.json/eth_short_close": "45d5fafc9e01e0043454dce59627486a4d77a1ca451a2b434138b7a4d1b81a06",
+        "decode-phoenix/ix.json/eth_long_open": "789aac7a217d476bdbf00c46f6773a04cf95f31be1a3179a82ae8aac8ab63a75",
+        "decode-phoenix/ix.json/eth_long_close": "70eaacad19a5bdbd136d96c45d223b7684b511f47aa16195ca0ed14087593447",
+        "decode-phoenix/ix.json/sol_market_order_above_2p53": "85d0dfb24ed9004d8e6ce3716f622ad306e7d0672f33e5fefcc1e7440004b542",
+        "decode-phoenix/ix.json/sol_market_order_unbounded_price": "d37a9ad7529304d4bd3c6ee5806c067ef3840784b8ad5efd1276218818fc5f77",
+        "decode-phoenix/ix.json/sol_market_order_multi_arena": "3cfa0ad009bfa419f00167bdd31c444fd03540cee384de42caab652181034e21",
+        "decode-phoenix/ix.json/approve_ember_state_x1b": "0afba866176b636c407f7641309f7137799dac419f66259b9f31c79f015862f5",
+        "decode-phoenix/ix.json/approve_ember_state_u64_max": "f663fa69c2e7ab12300cb417979bc8fa2c72bf0a2e179fc879ee83c7f89e444b",
+        "decode-phoenix/ix.json/approve_other_delegate": "0ac39e777f78d6f3ca8d8b8cd149bcbaeb1e903501db52a74860853bff01eb1b",
+        "decode-phoenix/ix.json/approve_wrong_token_account": "a43896933bc00fcb0435dc5484c4df8557f6962ece22e9c374296898a897fc62",
+        "decode-phoenix/ix.json/withdraw_funds_x1b": "06f1f6b7cba6cf031b4570f86cc2972a23f96102225bc8ac087eea5170a2fd74",
+        "decode-phoenix/ix.json/withdraw_funds_one_micro": "5f0b0e8bd163d6198a04e8cadd80fa74a74e713f30f3e60e697dfba361044f74",
+        "decode-phoenix/ix.json/withdraw_funds_above_2p53": "3188bac52dc85c26e5f1ac9a6bdb6e0a5ffada4c4bf5e80a39c51050b91420ce",
+        "decode-phoenix/ix.json/withdraw_funds_u64_max": "466a6e03e81441c8212c692f01d0472015ba8cbb9310efb41f060e10b3d60c5c",
+        "decode-phoenix/ix.json/withdraw_funds_multi_arena": "d42c5c85cd28d66c79084458a3cdf8ce1b45980237625147c10f1939e3fcea5a",
+        "decode-phoenix/ix.json/ember_withdraw_x1b": "d3e68c809762883ccdf4ecba7eacdcf3cf560331bab95782358fe1f9380f832f",
+        "decode-phoenix/ix.json/ember_withdraw_one_micro": "4f21a610c8a640a25c33dbb650328c210c359f4f730d2df123155491356643ac",
+        "decode-phoenix/ix.json/ember_withdraw_above_2p53": "b918e5df038f65d89faf69f8bab2fb8249a6d1efa9f6a0055b45d0d262ec01ff",
+        "decode-phoenix/ix.json/ember_withdraw_u64_max": "d9edb0da65ffae823a42980eb63db691ff678c47a54a3a9faa6523ddf00993fe",
+        "decode-phoenix/ix.json/ember_withdraw_none": "7ab7b2831fca3711c902e52daadf88000f945c6aa0e14c96ea12f63b453f9fec",
+        "decode-phoenix/ix.json/register_trader_x1a": "0ccf6fc1fb5d59e232704309eb87fca9c035ef0bd8cafe9e325ecb625f7c356a",
+        "decode-phoenix/withdraw-approval.json/withdraw_with_pinned_ember_approval": "6289b4ca9bbf40d3095118754e8fad808f96a5476e5f068c864caa261b01bd62",
+        "decode-phoenix/withdraw-approval.json/withdraw_with_other_delegate_raises_flag": "8108d85afd14ca2c5b16fc41e3e8192af144235a7fe9cee7fd32288fd1b53a4b",
+        "decode-phoenix/withdraw-approval.json/withdraw_approving_usdc_ata_raises_flag": "38a6e5242d7856006f82d05319baf666156f4fbd5debbc6c1315ee2107dbef1e",
+        "decode-phoenix/withdraw-approval.json/withdraw_with_excess_approval_raises_flag": "cd3c7148d2d3694c22d90ca67466379f69ac4d8a6b883c8f6f62335baf128cfa",
+        "decode-phoenix/withdraw-approval.json/standalone_ember_approval_raises_flag": "0822992f27fe919915cdd56bd0956b86688dedd0dd8f9bc44d92fa17aea27fc1",
+        "decode-phoenix/withdraw-approval.json/deposit_with_phoenix_ata_and_ember": "8613a4689b7e3fb246f3d4ca2f36cdcb0b3d6a8defe8ec73ae7ffec8df053196"
       }
     },
     "squadsMessages": {
@@ -711,28 +766,29 @@
     }
   },
   "stats": {
-    "totalInstructions": 885,
-    "totalActions": 885,
-    "totalFlags": 401,
+    "totalInstructions": 941,
+    "totalActions": 938,
+    "totalFlags": 410,
     "actionKindCounts": {
       "account.create": 27,
       "compute.budget": 84,
       "memo": 89,
-      "perp.close": 45,
-      "perp.open": 43,
+      "perp.close": 51,
+      "perp.collateral": 28,
+      "perp.open": 51,
       "system.takeover": 52,
-      "token.account.create": 73,
-      "token.authority": 106,
+      "token.account.create": 75,
+      "token.authority": 112,
       "transfer": 131,
-      "unknown": 235
+      "unknown": 238
     },
     "flagCodeCounts": {
       "AUTHORITY_CHANGE": 50,
       "NONCE_USE": 6,
-      "TOKEN_DELEGATE_OR_CLOSE": 70,
-      "UNKNOWN_PROGRAM": 235,
+      "TOKEN_DELEGATE_OR_CLOSE": 76,
+      "UNKNOWN_PROGRAM": 238,
       "VAULT_TAKEOVER": 40
     },
-    "unknownActions": 235
+    "unknownActions": 238
   }
 }

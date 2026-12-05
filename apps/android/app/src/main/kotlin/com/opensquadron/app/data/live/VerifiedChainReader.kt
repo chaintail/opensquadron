@@ -32,6 +32,9 @@ import opensquadron.chaincore.decode.extra.JupiterSwap
 import opensquadron.chaincore.decode.extra.registerExtraDecoders
 import opensquadron.chaincore.decode.percolator.PercolatorDecoder
 import opensquadron.chaincore.decode.percolator.registerPercolator
+import opensquadron.chaincore.decode.phoenix.PhoenixDecoder
+import opensquadron.chaincore.decode.phoenix.decodeAllWithPhoenix
+import opensquadron.chaincore.decode.phoenix.registerPhoenix
 import opensquadron.chaincore.model.AccountInfo
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.AssetMint
@@ -71,11 +74,12 @@ import opensquadron.chaincore.tx.wire.AddressLookupTable
 import opensquadron.chaincore.tx.wire.SquadsPda
 import com.opensquadron.app.data.api.RepositoryResult
 
-/** Default decoder registry for the phone: core + Jupiter Perps + Jupiter Swap (A-05b) + Percolator (A-05p). */
+/** Default decoder registry for the phone: core + Jupiter Perps + Jupiter Swap (A-05b) + Percolator (A-05p) + Phoenix (A-20). */
 internal fun createAppDecoderRegistry(): DecoderRegistry =
     createDecoderRegistry()
         .registerExtraDecoders()
         .registerPercolator()
+        .registerPhoenix()
 
 /** Optional hook for Squads config-transaction action decoding (supplied by chaincore extra decoders). */
 fun interface ConfigTransactionDecoder {
@@ -396,7 +400,7 @@ internal class VerifiedChainReader(
                     expectedEndpoints = baseRead.endpoints,
                     receiptOut = extraReceipts,
                 )
-                val decoded = decoderRegistry.decodeAll(instructions, decodeContext)
+                val decoded = decoderRegistry.decodeAllWithPhoenix(instructions, decodeContext)
                 actions = decoded.actions
                 flags.addAll(decoded.flags)
                 memo = decoded.actions.filterIsInstance<DecodedActionMemo>().firstOrNull()?.detail
@@ -554,6 +558,9 @@ internal class VerifiedChainReader(
             JupiterSwap.PROGRAM,
             JupiterSwap.EVENT_AUTHORITY,
             PercolatorDecoder.PROGRAM,
+            PhoenixDecoder.ETERNAL_PROGRAM,
+            PhoenixDecoder.EMBER_PROGRAM,
+            PhoenixDecoder.EMBER_STATE,
             SquadsAccounts.PROGRAM_ID,
         ) + Programs.MEMOS
 

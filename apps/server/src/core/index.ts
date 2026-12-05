@@ -6,6 +6,7 @@ import type { ServerConfig } from "./config.ts";
 
 export { createApp } from "./app.ts";
 export type { AppOptions, CoreServices } from "./app.ts";
+export type { McpHostOptions } from "./mcp.ts";
 export { loadConfig } from "./config.ts";
 export type { ServerConfig } from "./config.ts";
 export { HttpError } from "./errors.ts";

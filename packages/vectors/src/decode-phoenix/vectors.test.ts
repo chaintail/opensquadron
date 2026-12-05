@@ -7,11 +7,15 @@ import { DecodedActionSchema, IxSchema, RiskFlagSchema } from '@opensquadron/con
 import type { PhoenixDecodeFile, PhoenixSequenceFile } from './corpus.ts';
 import { generate, outputDirectory } from './generate.ts';
 import { CANONICAL_MINT, EMBER_PROGRAM, EMBER_STATE, ETERNAL_PROGRAM, USDC_ASSET, encode, oracle, oracleBytes, sha256 } from './oracle.ts';
+import type { Ven07DecodeFile } from './ven07.ts';
+import { decompileCompactVaultMessage } from './ven07.ts';
 
 const readIxFile = async (): Promise<PhoenixDecodeFile> =>
   JSON.parse(await readFile(new URL('ix.json', outputDirectory), 'utf8')) as PhoenixDecodeFile;
 const readSeqFile = async (): Promise<PhoenixSequenceFile> =>
   JSON.parse(await readFile(new URL('withdraw-approval.json', outputDirectory), 'utf8')) as PhoenixSequenceFile;
+const readVen07File = async (): Promise<Ven07DecodeFile> =>
+  JSON.parse(await readFile(new URL('ven07.json', outputDirectory), 'utf8')) as Ven07DecodeFile;
 
 const disc = (name: string): Buffer => createHash('sha256').update(name).digest().subarray(0, 8);
 const u64 = (raw: string): Buffer => {
@@ -30,8 +34,8 @@ const optU64 = (raw: string | null): Buffer => (raw === null ? Buffer.from([0]) 
 
 test('Phoenix corpus regenerates byte for byte offline', async () => {
   assert.deepEqual(await generate(true), {
-    files: 3,
-    cases: 46,
+    files: 4,
+    cases: 56,
     sha: sha256(await readFile(new URL('manifest.json', outputDirectory))),
   });
 });
@@ -51,12 +55,76 @@ test('manifest pins @ellipsis-labs/rise@0.12.1, fixture hash, file hashes and co
 
   const ixBytes = await readFile(new URL('ix.json', outputDirectory));
   const seqBytes = await readFile(new URL('withdraw-approval.json', outputDirectory));
+  const ven07Bytes = await readFile(new URL('ven07.json', outputDirectory));
   const ixDoc = await readIxFile();
   const seqDoc = await readSeqFile();
+  const ven07Doc = await readVen07File();
+  assert.equal(encode(ven07Doc), ven07Bytes.toString('utf8'));
+  assert.equal(ven07Doc.format, 'vectors-decode-v1');
+  assert.equal(ven07Doc.source, 'proof/ven07.json');
   assert.deepEqual(manifest.files['ix.json'], { sha256: sha256(ixBytes), bytes: ixBytes.length, cases: ixDoc.cases.length });
   assert.deepEqual(manifest.files['withdraw-approval.json'], { sha256: sha256(seqBytes), bytes: seqBytes.length, cases: seqDoc.cases.length });
+  assert.deepEqual(manifest.files['ven07.json'], {
+    sha256: sha256(ven07Bytes),
+    bytes: ven07Bytes.length,
+    cases: ven07Doc.cases.length,
+  });
+  assert.equal(manifest.coverage.singleCases, ixDoc.cases.length);
+  assert.equal(manifest.coverage.sequenceCases, seqDoc.cases.length);
+  assert.equal(manifest.coverage.ven07SingleCases, ven07Doc.cases.length);
+  assert.equal(manifest.coverage.ven07StoredMessages, ven07Doc.storedMessages.length);
   assert.equal(new Set(ixDoc.cases.map((c) => c.name)).size, ixDoc.cases.length);
   assert.equal(new Set(seqDoc.cases.map((c) => c.name)).size, seqDoc.cases.length);
+  assert.equal(new Set(ven07Doc.cases.map((c) => c.name)).size, ven07Doc.cases.length);
+  assert.equal(new Set(ven07Doc.storedMessages.map((m) => m.name)).size, ven07Doc.storedMessages.length);
+});
+
+test('ven07 compiled Squads vault messages decompile cleanly with promoted vault/canonical-mint privileges', async () => {
+  const ven07Doc = await readVen07File();
+  assert.equal(ven07Doc.storedMessages.length, 8);
+  assert.equal(ven07Doc.cases.length, 10);
+
+  const byMsgName = new Map(ven07Doc.storedMessages.map((m) => [m.name, m]));
+  for (const msg of ven07Doc.storedMessages) {
+    const compact = Buffer.from(msg.compactHex, 'hex');
+    assert.equal(sha256(compact), msg.payloadSha256, msg.name);
+    const decompiled = decompileCompactVaultMessage(compact);
+    assert.deepEqual(decompiled, msg.inputs, `${msg.name}: compact decompile mismatch`);
+    for (const ix of msg.inputs) IxSchema.parse(ix);
+    for (const action of msg.expectedActions) DecodedActionSchema.parse(action);
+    for (const flag of msg.expectedFlags) RiskFlagSchema.parse(flag);
+  }
+
+  // Verify the four mainnet proof/ven07.json messages carry Squads-promoted flags.
+  const depositMsg = byMsgName.get('ven07_msg_deposit')!;
+  assert.equal(depositMsg.inputs[0]!.keys[2]!.isSigner, true);
+  assert.equal(depositMsg.inputs[0]!.keys[2]!.isWritable, true);
+  assert.equal(depositMsg.inputs[0]!.keys[3]!.pubkey, CANONICAL_MINT);
+  assert.equal(depositMsg.inputs[0]!.keys[3]!.isSigner, false);
+  assert.equal(depositMsg.inputs[0]!.keys[3]!.isWritable, true);
+  assert.equal(depositMsg.inputs[1]!.keys[0]!.isWritable, true);
+  assert.equal(depositMsg.inputs[2]!.keys[3]!.isWritable, true);
+
+  for (const msgName of ['ven07_msg_open', 'ven07_msg_close']) {
+    const msg = byMsgName.get(msgName)!;
+    assert.equal(msg.inputs[0]!.keys[3]!.isSigner, true);
+    assert.equal(msg.inputs[0]!.keys[3]!.isWritable, true);
+  }
+
+  const withdrawMsg = byMsgName.get('ven07_msg_withdraw')!;
+  assert.equal(withdrawMsg.inputs[0]!.keys[2]!.isWritable, true);
+  assert.equal(withdrawMsg.inputs[1]!.keys[3]!.isWritable, true);
+  assert.equal(withdrawMsg.inputs[2]!.keys[0]!.isWritable, true);
+
+  // Every single-instruction ven07 case matches its parent compiled message instruction.
+  for (const c of ven07Doc.cases) {
+    IxSchema.parse(c.input);
+    DecodedActionSchema.parse(c.expected);
+    for (const f of c.expectedFlags) RiskFlagSchema.parse(f);
+    const parent = byMsgName.get(c.storedMessage);
+    assert.ok(parent, `missing parent storedMessage ${c.storedMessage}`);
+    assert.deepEqual(c.input, parent.inputs[c.instructionIndex], `${c.name}: input disagrees with parent message`);
+  }
 });
 
 test('independent wire serialization matches @ellipsis-labs/rise@0.12.1 bytes for every case', async () => {

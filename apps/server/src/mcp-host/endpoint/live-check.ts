@@ -1,7 +1,7 @@
 /** Opt-in keyless, read-only mainnet proof. Not imported by production or the offline test runner. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { SquadronSnapshotSchema } from '@opensquadron/contracts';
 import { TreasuryCardSchema } from '@opensquadron/contracts/agentic';
 import type { ToolAuthorization } from '@opensquadron/mcp';
@@ -33,7 +33,13 @@ const source = createChainReadSource(rpc, { now: () => observedAt });
 const snapshot = SquadronSnapshotSchema.parse(await source.snapshot(multisig));
 // This is a read instrument with a controlled local principal, not a wallet-login proof.
 const principal = { key: snapshot.members[0]!.key, scopes: ['read' as const], mode: 'local' as const };
-const handlers = proofHandlers(createReadToolHandlers({ source, appOrigin: 'https://opensquadron.pages.dev',
+const owner = JSON.parse(await readFile(new URL('../../../../../docs/decisions/owner.json', import.meta.url), 'utf8')) as {
+  decisions: { key: string; answer?: { host?: string; mcp?: string } }[];
+};
+const domain = owner.decisions.find(d => d.key === 'domain')?.answer;
+const appOrigin = `https://${domain?.host ?? 'app.opensquadron.com'}`;
+const mcpOrigin = `https://${domain?.mcp ?? 'mcp.opensquadron.com'}`;
+const handlers = proofHandlers(createReadToolHandlers({ source, appOrigin,
   now: () => observedAt, evaluations: async () => [] }));
 let membershipChecks = 0;
 const assertAccess: ToolAuthorization['assertAccess'] = async (identity, address) => {
@@ -43,7 +49,7 @@ const assertAccess: ToolAuthorization['assertAccess'] = async (identity, address
 };
 const inProcess = await treasuryAcceptance({ principal, handlers, assertAccess, multisig });
 const http = await withEndpoint(createMcpEndpoint({
-  handlers, assertAccess, origin: 'https://opensquadron.pages.dev', challenge: 'Bearer realm="mcp01-proof"',
+  handlers, assertAccess, origin: mcpOrigin, challenge: 'Bearer realm="mcp01-proof"',
   authenticate: async header => { assert.equal(header, 'Bearer proof-token'); return principal; },
 }), async send => {
   const list = await send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });

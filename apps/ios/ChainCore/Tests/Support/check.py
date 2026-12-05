@@ -49,7 +49,7 @@ def preflight(log, counts):
     counts["vector_cases"] = 0
     for path in files:
         data = json.loads(path.read_text())
-        assert data["format"] in ("vectors-v1", "vectors-decode-v1"), path
+        assert data["format"] in ("vectors-v1", "vectors-decode-v1", "vectors-decode-sequence-v1"), path
         if path.name != "manifest.json":
             assert isinstance(data["cases"], list) and data["cases"], path
             assert all(isinstance(c, dict) and isinstance(c["name"], str) for c in data["cases"]), path
