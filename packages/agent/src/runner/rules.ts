@@ -9,8 +9,8 @@ import { permissionMask } from "@opensquadron/policy";
 import type {
   AgentPermissionCheck, AgentPermissionRefusalCode, AttemptResolution, AuditEvent, BlockHeightExpiryResult,
   BlockHeightReading, BreachBlock, ClosedProposalDecisionInput, ClosedProposalOutcome, ExecuteLookupCursor,
-  ExecuteLookupRunBudget, ExecuteSignatureLookupHint, ObservedProposalState, ProposalAttempt, ProposalChainState,
-  UnresolvedAttemptEntry,
+  ExecuteLookupRunBudget, ExecuteSignatureLookupHint, ExhaustedBudgetInfo, ObservedProposalState, ProposalAttempt,
+  ProposalChainState, UnresolvedAttemptEntry,
 } from "./types.ts";
 
 /** Maximum accounts passed in one `rpc.readVerified` snapshot (matches `SolanaRpc`'s 100-account cap, AG-15). */
@@ -33,6 +33,12 @@ export const DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL = 50;
 export const MIN_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL = 2;
 /** Maximum configurable per-proposal signature scan cap per run (AG-24). */
 export const MAX_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL = 1_000;
+/** Default retry attempts for an undecided closed-proposal execute lookup before reporting to members (AG-27). */
+export const DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES = 5;
+/** Minimum configurable retry attempts for an undecided closed-proposal execute lookup (AG-27). */
+export const MIN_UNDECIDED_EXECUTE_MAX_RETRIES = 1;
+/** Maximum configurable retry attempts for an undecided closed-proposal execute lookup (AG-27). */
+export const MAX_UNDECIDED_EXECUTE_MAX_RETRIES = 100;
 /** Minimum RPC calls reserved within a run for post-lookup rule evaluation and proposal submission (AG-24). */
 export const RESERVED_POST_LOOKUP_RPC_CALLS = 20;
 /** Default wall-clock deadline (30 s) per agent run (AG-24). */
@@ -89,15 +95,30 @@ export function isRunTimeoutError(error: unknown): error is RunTimeoutError {
   return error instanceof RunTimeoutError;
 }
 
-/** Raised when a run exceeds its bounded per-run or host-wide RPC call budget (AG-24). */
+/** Raised when a run exceeds its bounded per-run or per-squadron windowed RPC call budget (AG-24, AG-26). */
 export class RunRpcBudgetError extends Error {
   readonly maxCalls: number;
   readonly usedCalls: number;
-  constructor(maxCalls: number, usedCalls: number, detail?: string) {
-    super(detail ?? `Agent run RPC budget exhausted (${usedCalls}/${maxCalls} calls).`);
+  readonly scope: "run" | "window";
+  readonly nextWindowAt?: UnixMs;
+  constructor(
+    maxCalls: number,
+    usedCalls: number,
+    detail?: string,
+    options: { scope?: "run" | "window"; nextWindowAt?: UnixMs } = {},
+  ) {
+    const scope = options.scope ?? "run";
+    const defaultDetail = scope === "window"
+      ? options.nextWindowAt !== undefined
+        ? `budget spent, next window at ${new Date(options.nextWindowAt).toISOString()} (${usedCalls}/${maxCalls} RPC calls in window).`
+        : `budget spent, next window (${usedCalls}/${maxCalls} RPC calls in window).`
+      : `Agent run RPC budget exhausted (${usedCalls}/${maxCalls} calls).`;
+    super(detail ?? defaultDetail);
     this.name = "RunRpcBudgetError";
     this.maxCalls = maxCalls;
     this.usedCalls = usedCalls;
+    this.scope = scope;
+    if (options.nextWindowAt !== undefined) this.nextWindowAt = options.nextWindowAt;
   }
 }
 
@@ -105,7 +126,7 @@ export function isRunRpcBudgetError(error: unknown): error is RunRpcBudgetError 
   return error instanceof RunRpcBudgetError;
 }
 
-/** Creates a bounded RPC call budget tracker, optionally nested inside a parent/host budget (AG-24). */
+/** Creates a bounded RPC call budget tracker, optionally nested inside a parent/squadron budget (AG-24, AG-26). */
 export function createLookupRunBudget(
   maxCalls: number,
   parent?: ExecuteLookupRunBudget,
@@ -113,9 +134,11 @@ export function createLookupRunBudget(
   if (!Number.isSafeInteger(maxCalls) || maxCalls < 0) {
     throw new RangeError("maxCalls must be a non-negative safe integer");
   }
+  let exhausted: ExhaustedBudgetInfo | null = null;
   const budget: ExecuteLookupRunBudget = {
     maxCalls,
     usedCalls: 0,
+    scope: "run",
     remaining(): number {
       const local = Math.max(0, maxCalls - budget.usedCalls);
       return parent ? Math.min(local, parent.remaining()) : local;
@@ -123,10 +146,26 @@ export function createLookupRunBudget(
     tryConsume(calls = 1): boolean {
       if (!Number.isSafeInteger(calls) || calls < 0) return false;
       if (calls === 0) return true;
-      if (budget.usedCalls + calls > maxCalls) return false;
-      if (parent && !parent.tryConsume(calls)) return false;
+      if (budget.usedCalls + calls > maxCalls) {
+        exhausted = { scope: "run", maxCalls, usedCalls: budget.usedCalls };
+        return false;
+      }
+      if (parent && !parent.tryConsume(calls)) {
+        const parentInfo = parent.lastExhausted?.();
+        exhausted = parentInfo ?? {
+          scope: parent.scope ?? "window",
+          maxCalls: parent.maxCalls,
+          usedCalls: parent.usedCalls,
+          ...(parent.resetAt ? { nextWindowAt: parent.resetAt() } : {}),
+        };
+        return false;
+      }
+      exhausted = null;
       budget.usedCalls += calls;
       return true;
+    },
+    lastExhausted(): ExhaustedBudgetInfo | null {
+      return exhausted;
     },
   };
   return budget;

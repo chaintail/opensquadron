@@ -46,6 +46,9 @@ export {
 } from "./treasury.ts";
 export type { ChainTreasurySourceOptions } from "./treasury.ts";
 export {
+  AGENT_NOT_OFFERED_CODE,
+  AGENT_NOT_OFFERED_MESSAGE,
+  AGENT_NOT_OFFERED_STATUS,
   AgentHost,
   AgentPolicyApprovalSchema,
   AgentPolicySummarySchema,
@@ -62,6 +65,7 @@ export {
   DEFAULT_MAX_CONCURRENT_RUNS,
   DEFAULT_MIN_AUDIT_INTERVAL_MS,
   DEFAULT_MIN_RUN_INTERVAL_MS,
+  DEFAULT_MIN_SQUADRON_RPC_SHARE_PER_WINDOW,
   DEFAULT_POLL_CONCURRENCY,
   DEFAULT_POLL_SQUADRON_TIMEOUT_MS,
   PendingPolicyApprovalSchema,
@@ -73,6 +77,7 @@ export {
   PolicyCoSignatureSchema,
   PolicyCoSignaturesSchema,
   PolicySignatureSubmissionSchema,
+  agentNotOfferedError,
   createAgentHost,
 } from "./host.ts";
 export type {

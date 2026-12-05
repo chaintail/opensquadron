@@ -40,6 +40,7 @@ import type {
 } from "../agent-host/runner/index.ts";
 import { readCoinGeckoEnv, resolveServerCoinGeckoPlan } from "../routes/market/coingecko.ts";
 import type { CoreServices } from "./app.ts";
+import { parseAgentSquadrons, validateAgentSquadrons } from "./config.ts";
 
 const DEFAULT_M1_GATE = fileURLToPath(new URL("../../../../proof/gates/m1.json", import.meta.url));
 const DEFAULT_M2_GATE = fileURLToPath(new URL("../../../../proof/gates/m2.json", import.meta.url));
@@ -51,6 +52,8 @@ export interface ServerAgentHostOptions extends Partial<AgentHostOptions> {
   env?: NodeJS.ProcessEnv;
   intervalMs?: number;
   fetcher?: typeof fetch;
+  /** Optional sink for the one-line start-up summary (defaults to `console.info`). */
+  log?: (line: string) => void;
 }
 
 function readGateFile(env: NodeJS.ProcessEnv, envVar: string, defaultPath: string, label: string): unknown {
@@ -122,6 +125,12 @@ export function createServerAgentHost(
   const keys = options.keys !== undefined
     ? options.keys
     : (env[AGENT_KEY_SECRET_ENV]?.trim() ? AgentKeyService.fromEnv(env) : null);
+
+  const allowedSquadrons = options.allowedSquadrons !== undefined
+    ? validateAgentSquadrons(options.allowedSquadrons)
+    : options.env !== undefined && Object.hasOwn(options.env, "AGENT_SQUADRONS")
+      ? parseAgentSquadrons(options.env.AGENT_SQUADRONS)
+      : core.config.agentSquadrons;
 
   const log = createCallLog();
   const providers: MarketSource[] = [
@@ -197,8 +206,9 @@ export function createServerAgentHost(
     timeoutMs,
   });
 
-  return createAgentHost(core, {
+  const host = createAgentHost(core, {
     ...options,
+    allowedSquadrons,
     rpc,
     ...(secondaryRpc ? { secondaryRpc } : {}),
     executeSignature,
@@ -216,4 +226,8 @@ export function createServerAgentHost(
     ...(briefingsDir ? { briefingsDir } : {}),
     briefingIntervalMs,
   });
+  const count = host.offeredSquadrons().length;
+  const logLine = options.log ?? ((line: string) => console.info(line));
+  logLine(`OpenSquadron agent host active for ${count} ${count === 1 ? "squadron" : "squadrons"}.`);
+  return host;
 }

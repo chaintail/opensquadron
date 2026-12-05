@@ -93,6 +93,9 @@ export const ExecuteLookupCursorSchema = z.strictObject({
   sawReject: z.boolean().optional(),
   sawCancel: z.boolean().optional(),
   scannedSignatures: z.int().nonnegative().optional(),
+  undecidedAttempts: z.int().nonnegative().optional(),
+  reported: z.boolean().optional(),
+  lastReason: z.string().min(1).max(500).optional(),
 });
 
 export const StoredRunEventSchema = z.strictObject({

@@ -40,8 +40,12 @@ import { Store } from "../../core/store.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { AgentKeyService, ServerSecret } from "../keys/index.ts";
 import {
+  AGENT_NOT_OFFERED_CODE,
+  AGENT_NOT_OFFERED_STATUS,
   AgentHostStore,
+  DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW,
   DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY,
+  DEFAULT_MIN_SQUADRON_RPC_SHARE_PER_WINDOW,
   createAgentHost,
   createVerifiedExecuteSignatureLookup,
   verifyVaultExecuteTransaction,
@@ -310,6 +314,7 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
 
   // 1. Create agent key, deploy Initiate-only multisig on LiteSVM, store signed policy.
   const host1 = createAgentHost(core1, {
+    allowedSquadrons: [multisigAddr],
     rpc: rpcHarness.rpc,
     keys: keys1,
     source: makeSource(Keypair.generate().publicKey.toBase58()),
@@ -330,6 +335,7 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
 
   // Recreate host with source wired to the created agent address.
   const hostActive = createAgentHost(core1, {
+    allowedSquadrons: [multisigAddr],
     rpc: rpcHarness.rpc,
     keys: keys1,
     source: makeSource(created.agent.key),
@@ -395,6 +401,7 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
   try {
     const keys2 = new AgentKeyService({ dir: keysDir, secret });
     const host2 = createAgentHost(core2, {
+      allowedSquadrons: [multisigAddr],
       rpc: rpcHarness.rpc,
       keys: keys2,
       source: makeSource(created.agent.key),
@@ -459,6 +466,7 @@ test("AgentHost refuses to start or run when on-chain key holds Vote or Execute 
       });
       const rpcHarness = makeLocalRpc(svm);
       const host = createAgentHost(core, {
+        allowedSquadrons: [multisigAddr],
         rpc: rpcHarness.rpc,
         keys,
         source: {
@@ -508,6 +516,7 @@ test("AgentHost refuses to start or run when on-chain key holds Vote or Execute 
 
   const { core: c1, close: closeC1 } = makeCore(dbPath);
   const hostCrash = createAgentHost(c1, {
+    allowedSquadrons: [multisigAddr],
     rpc: rpcHarness.rpc,
     keys,
     source,
@@ -529,6 +538,7 @@ test("AgentHost refuses to start or run when on-chain key holds Vote or Execute 
   const { core: c2, close: closeC2 } = makeCore(dbPath);
   try {
     const hostRecovered = createAgentHost(c2, {
+      allowedSquadrons: [multisigAddr],
       rpc: rpcHarness.rpc,
       keys: new AgentKeyService({ dir: keysDir, secret }),
       source,
@@ -575,7 +585,7 @@ test("AG-2: host putPolicy verifies signer Vote permission from two RPC endpoint
         return mismatch ? { ...res, read: { ...res.read, match: false } } : res;
       },
     } as unknown as RpcClient;
-    const host = createAgentHost(core, { rpc, keys, now: () => NOW });
+    const host = createAgentHost(core, { allowedSquadrons: [multisigAddr], rpc, keys, now: () => NOW });
 
     // Policy signed by an Initiate-only member (not this server's key) is refused with 403 SIGNER_CANNOT_VOTE.
     const botPolicy = await signPolicy(multisigAddr, proposerBot, {
@@ -735,6 +745,7 @@ test("AgentHost wires proposal auditor without key or policy and publishes one a
 
     // No keys, no policy!
     const host = createAgentHost(core, {
+      allowedSquadrons: [multisigAddr],
       rpc: svmRpc as unknown as RpcClient,
       keys: null,
       auditNotificationStore: notifyStore,
@@ -796,6 +807,7 @@ test("AG-16: one dishonest member on threshold > 1 cannot displace active quorum
     let usdcRaw = "120000000000"; // 12 months runway (healthy under v1 minRunwayMonths: 6)
     const alerts: { type: string; multisig: string; body?: string }[] = [];
     const host = createAgentHost(core, {
+      allowedSquadrons: [msAddr],
       rpc: rpcHarness.rpc,
       keys,
       now: () => now,
@@ -859,6 +871,7 @@ test("AG-16: one dishonest member on threshold > 1 cannot displace active quorum
     requireSuccess(propose(svm, squad));
     const baseAuditRpc = localRpc(svm);
     const hostWithAudit = createAgentHost(core, {
+      allowedSquadrons: [msAddr],
       rpc: rpcHarness.rpc,
       auditRpc: {
         ...baseAuditRpc,
@@ -1148,6 +1161,7 @@ test("AG-11: two-endpoint verified executeSignature unblocks fast approve+execut
 
       let now = NOW;
       const host = createAgentHost(core, {
+        allowedSquadrons: [msAddr],
         rpc,
         secondaryRpc,
         executeSignature,
@@ -1391,6 +1405,7 @@ test("AG-18: runner, auditor and alerts use ONLY an explicitly promoted active p
     const alerts: { type: string; multisig: string; body?: string }[] = [];
     const baseAuditRpc = localRpc(svm);
     const host = createAgentHost(core, {
+      allowedSquadrons: [msAddr],
       rpc: rpcHarness.rpc,
       auditRpc: {
         ...baseAuditRpc,
@@ -1610,6 +1625,7 @@ test("AG-19: author revisions do not extend pending expiry, over-revised drafts 
     const ttl = 3_600_000;
     let now = NOW;
     const host = createAgentHost(core, {
+      allowedSquadrons: [msAddr],
       rpc: rpcHarness.rpc,
       keys,
       now: () => now,
@@ -1750,6 +1766,7 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
 
     const baseCg = makeCoinGecko(() => now);
     const host = createAgentHost(core, {
+      allowedSquadrons: squads.map((s) => s.addr),
       rpc: rpcHarness.rpc,
       keys,
       now: () => now,
@@ -2426,6 +2443,7 @@ test("AG-24: closed-proposal lookup pre-filters unrelated txs cheaply, stays wit
     const { core, close } = makeCore(dbPath);
     try {
       const host = createAgentHost(core, {
+        allowedSquadrons: [msAddr],
         rpc: e2eRpc,
         keys,
         executeSignature: h.lookup,
@@ -2482,6 +2500,7 @@ test("AG-24: closed-proposal lookup pre-filters unrelated txs cheaply, stays wit
     const { core: core2, close: close2 } = makeCore(dbPath);
     try {
       const host2 = createAgentHost(core2, {
+        allowedSquadrons: [msAddr],
         rpc: e2eRpc,
         keys: new AgentKeyService({ dir: keysDir, secret }),
         executeSignature: h.lookup,
@@ -2549,6 +2568,7 @@ test("AG-24: runDeadlineMs and auditDeadlineMs abort in-flight RPC calls, releas
     let sq5AuditCompleted = false;
 
     const host = createAgentHost(core, {
+      allowedSquadrons: [sq1.addr, sq2.addr, sq3.addr, sq4.addr, sq5.addr],
       rpc: rpcHarness.rpc,
       keys,
       webOrigin: "https://treasury.example",
@@ -2670,5 +2690,580 @@ test("AG-24: runDeadlineMs and auditDeadlineMs abort in-flight RPC calls, releas
     await host.close();
   } finally {
     close();
+  }
+});
+
+test("FIX-QA03C7 point 2: AgentHost checks allowedSquadrons FIRST across schedule, watcher triggers, auditor, briefing duty, policy and run methods", async () => {
+  const root = tempDir("agt02-host-allowlist-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    const listedMs = Keypair.generate().publicKey.toBase58();
+    const unlistedMs = Keypair.generate().publicKey.toBase58();
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 21)) });
+    // Even if an unlisted squadron already has a key on disk and an audit subscription, AgentHost must refuse/skip it first.
+    keys.create(unlistedMs);
+
+    let rpcCalls = 0;
+    const failingRpc = new Proxy({}, {
+      get: (_t, prop) => (..._args: unknown[]) => {
+        rpcCalls++;
+        throw new Error(`Unexpected RPC call ${String(prop)} for unlisted squadron`);
+      },
+    }) as unknown as RpcClient;
+
+    const host = createAgentHost(core, {
+      allowedSquadrons: [listedMs],
+      rpc: failingRpc,
+      auditRpc: failingRpc,
+      keys,
+      auditSquadrons: () => [unlistedMs],
+      hasAuditSubscriber: (m) => m === unlistedMs,
+      webOrigin: "https://treasury.example",
+      now: () => NOW,
+    });
+
+    const isNotOffered = (error: unknown): boolean =>
+      error instanceof HttpError && error.status === AGENT_NOT_OFFERED_STATUS && error.code === AGENT_NOT_OFFERED_CODE;
+
+    assert.equal(host.isOffered(listedMs), true);
+    assert.equal(host.isOffered(unlistedMs), false);
+
+    // Every direct host method rejects unlistedMs immediately with 404 AGENT_NOT_OFFERED before touching RPC, DB, or slots.
+    assert.throws(() => host.getPolicy(unlistedMs), isNotOffered);
+    assert.throws(() => host.getActivePolicy(unlistedMs), isNotOffered);
+    assert.throws(() => host.getPendingPolicy(unlistedMs), isNotOffered);
+    assert.throws(() => host.listRuns(unlistedMs), isNotOffered);
+    assert.throws(() => host.getRun(unlistedMs, "run-1"), isNotOffered);
+    assert.throws(() => host.squadronBudgetStatus(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.getPendingPolicyState(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.putPolicy(unlistedMs, {}), isNotOffered);
+    await assert.rejects(() => host.addPolicySignature(unlistedMs, {}), isNotOffered);
+    await assert.rejects(() => host.getAgent(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.createAgent(unlistedMs, {}), isNotOffered);
+    await assert.rejects(() => host.patchAgent(unlistedMs, { paused: true }), isNotOffered);
+    await assert.rejects(() => host.listBriefings(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.latestBriefing(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.getBriefing(unlistedMs, "brief-1"), isNotOffered);
+    await assert.rejects(() => host.runNow(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.auditSquadron(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.runBriefing(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.verifySquadron(unlistedMs), isNotOffered);
+    await assert.rejects(() => host.start({ squadrons: [unlistedMs], intervalMs: 500 }), isNotOffered);
+
+    // Schedule (`pollAll`) and watcher triggers completely ignore unlistedMs with zero RPC calls and zero budget spend.
+    host.enqueueWatcherEvent({ kind: "watcher.proposal", multisig: unlistedMs, detail: "proposal:1" });
+    host.enqueueWatcherEvent({ kind: "watcher.balance", multisig: unlistedMs, detail: "vault0" });
+    assert.equal(await host.handleWatcherEvent({ kind: "watcher.proposal", multisig: unlistedMs }), null);
+    assert.equal(await host.handleWatcherEvent({ kind: "watcher.balance", multisig: unlistedMs }), null);
+    assert.deepEqual(await host.pollAll(), { squadrons: 0, proposed: 0, advised: 0, errors: [] });
+    await host.drain();
+
+    assert.equal(rpcCalls, 0, "unlisted squadrons must trigger zero RPC calls across every AgentHost entry point");
+    assert.equal(host.squadronBudgetStatus(listedMs).used, 0, "listed squadron RPC share must stay completely untouched");
+    await host.close();
+  } finally {
+    close();
+  }
+});
+
+test("AG-26: per-listed-squadron run pool share isolates squadrons so one squadron's traffic cannot end another's run in error, and spending a squadron's share records 'budget spent, next window' and emits an alert", async () => {
+  const root = tempDir("agt02-host-ag26-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    // 1. Verify default share calculation: pool (600) divided by listed count, with stated minimum 120.
+    const sampleAddrs = Array.from({ length: 10 }, () => Keypair.generate().publicKey.toBase58());
+    const dummyRpc = {} as RpcClient;
+    for (const [count, expectedShare] of [[1, 600], [2, 300], [3, 200], [4, 150], [5, 120], [10, 120]] as const) {
+      const h = createAgentHost(core, {
+        allowedSquadrons: sampleAddrs.slice(0, count),
+        rpc: dummyRpc,
+        keys: null,
+        now: () => NOW,
+      });
+      assert.equal(
+        h.budgetStatus().squadronRpcShare,
+        expectedShare,
+        `expected share ${expectedShare} for ${count} listed squadrons (pool=${DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW}, min=${DEFAULT_MIN_SQUADRON_RPC_SHARE_PER_WINDOW})`,
+      );
+      await h.close();
+    }
+
+    // 2. End-to-end isolation on LiteSVM with two listed squadrons (sqA, sqB):
+    //    Pool = 40, minShare = 20 -> sqA gets 20 calls/window and sqB gets its OWN 20 calls/window.
+    const svm = makeSvm();
+    const alice = makeWallet();
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 26)) });
+    const makeSquad = () => {
+      const createKey = Keypair.generate();
+      const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+      const addr = msPda.toBase58();
+      const issued = keys.create(addr);
+      const squad = setupMultisig(svm, {
+        member: alice.keypair,
+        createKey,
+        threshold: 1,
+        timeLock: 0,
+        members: [
+          { key: alice.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+          { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+        ],
+      });
+      svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+      svm.airdrop(squad.vaultPda, 1_000_000_000n);
+      return { addr, squad, agentKey: issued.key.address, vault: squad.vaultPda.toBase58() };
+    };
+    const sqA = makeSquad();
+    const sqB = makeSquad();
+    const rpcHarness = makeLocalRpc(svm);
+
+    let now = NOW;
+    const alerts: Array<{ type: string; multisig: Address; eventId: string; severity?: string; body?: string }> = [];
+    const host = createAgentHost(core, {
+      allowedSquadrons: [sqA.addr, sqB.addr],
+      rpc: rpcHarness.rpc,
+      keys,
+      hostRpcCallBudgetPerWindow: 40,
+      minSquadronRpcSharePerWindow: 20,
+      hostRpcBudgetWindowMs: 60_000,
+      runRpcCallBudget: 20,
+      minRunIntervalMs: 0,
+      now: () => now,
+      publishNotification: (event) => { alerts.push(event); return true; },
+      source: {
+        snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [m === sqA.addr ? sqA.agentKey : sqB.agentKey] }),
+        balances: async (snap) => thinBalances(snap.multisig === sqA.addr ? sqA.vault : sqB.vault),
+        positions: async () => [],
+      },
+      coingecko: makeCoinGecko(() => now),
+      swap: swapPlanner,
+    });
+
+    assert.equal(host.squadronBudgetStatus(sqA.addr).max, 20);
+    assert.equal(host.squadronBudgetStatus(sqB.addr).max, 20);
+
+    const polA = await signPolicy(sqA.addr, alice, { agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] } });
+    const polB = await signPolicy(sqB.addr, alice, { agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["swap", "alert"] } });
+    await host.putPolicy(sqA.addr, polA, { principal: alice.address });
+    await host.putPolicy(sqB.addr, polB, { principal: alice.address });
+
+    // sqA runs repeatedly until its 20-call window share is completely spent.
+    let budgetSpentRun = null;
+    for (let i = 0; i < 10; i++) {
+      const r = await host.runNow(sqA.addr);
+      if (r.status === "error" && /budget spent, next window/i.test(r.error ?? "")) {
+        budgetSpentRun = r;
+        break;
+      }
+    }
+    assert.ok(budgetSpentRun !== null, "sqA must record a 'budget spent, next window' run once its share is spent");
+    assert.match(budgetSpentRun!.error ?? "", /budget spent, next window/i);
+    assert.equal(host.squadronBudgetStatus(sqA.addr).remaining < 4, true);
+
+    // Members see "budget spent, next window" in the run list AND a non-silent alert was emitted!
+    const runsA = host.listRuns(sqA.addr);
+    assert.ok(runsA.some((r) => r.runId === budgetSpentRun!.runId && /budget spent, next window/i.test(r.error ?? "")));
+    const budgetAlerts = alerts.filter((a) => a.multisig === sqA.addr && a.eventId.startsWith("agent-budget-spent:"));
+    assert.equal(budgetAlerts.length, 1, "spending a squadron's share must emit a non-silent alert");
+    assert.equal(budgetAlerts[0]!.type, "policy.breach");
+    assert.equal(budgetAlerts[0]!.severity, "warn");
+    assert.match(budgetAlerts[0]!.body ?? "", /budget spent, next window/i);
+
+    // CRITICAL AG-26 INVARIANT: sqB's 20-call share is 100% UNTOUCHED and its run succeeds cleanly (proposes #1)!
+    assert.equal(host.squadronBudgetStatus(sqB.addr).used, 0);
+    assert.equal(host.squadronBudgetStatus(sqB.addr).remaining, 20);
+    const runB = await host.runNow(sqB.addr);
+    assert.equal(runB.status, "proposed", "sqA exhausting its share must NOT end sqB's run in error");
+    assert.equal(runB.proposal?.index, "1");
+
+    // Advancing to the next window resets sqA's share so sqA runs cleanly again.
+    now += 60_000;
+    assert.equal(host.squadronBudgetStatus(sqA.addr).remaining, 20);
+    const recoveredA = await host.runNow(sqA.addr);
+    assert.equal(recoveredA.status, "advised");
+    await host.close();
+  } finally {
+    close();
+  }
+});
+
+test("AG-24 & AG-27 (ported round-6 reviewer proofs): 1,000-tx spam finishes incrementally, stale ALT spam stays bounded, and transient secondary null or ALT failure returns unfinished (never not-found) and recovers on retry", async () => {
+  const ms = Keypair.generate().publicKey.toBase58();
+  const idx = 9n;
+  const prop = proposalPda(ms, idx);
+  const txp = transactionPda(ms, idx);
+  const member = Keypair.generate();
+  const outsider = Keypair.generate();
+  const disc = (n: string) => createHash("sha256").update(`global:${n}`).digest().subarray(0, 8);
+
+  const signed = (payer: Keypair, ixs: TransactionInstruction[], alts: AddressLookupTableAccount[] = []) => {
+    const msg = new TransactionMessage({
+      payerKey: payer.publicKey,
+      recentBlockhash: Keypair.generate().publicKey.toBase58(),
+      instructions: ixs,
+    }).compileToV0Message(alts);
+    const tx = new VersionedTransaction(msg);
+    tx.sign([payer]);
+    return { sig: encodeBase58(tx.signatures[0]!) as Sig, b64: Buffer.from(tx.serialize()).toString("base64") };
+  };
+
+  const realExec = signed(member, [new TransactionInstruction({
+    programId: new PublicKey(SQUADS_PROGRAM_ID),
+    keys: [
+      { pubkey: new PublicKey(ms), isSigner: false, isWritable: false },
+      { pubkey: new PublicKey(prop), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(txp), isSigner: false, isWritable: false },
+      { pubkey: member.publicKey, isSigner: true, isWritable: false },
+    ],
+    data: Buffer.from(disc("vault_transaction_execute")),
+  })]);
+  const closeTx = signed(outsider, [new TransactionInstruction({
+    programId: new PublicKey(SQUADS_PROGRAM_ID),
+    keys: [
+      { pubkey: new PublicKey(ms), isSigner: false, isWritable: false },
+      { pubkey: new PublicKey(prop), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(txp), isSigner: false, isWritable: true },
+    ],
+    data: Buffer.from(disc("vault_transaction_accounts_close")),
+  })]);
+  const makeSpam = () => signed(outsider, [new TransactionInstruction({
+    programId: SystemProgram.programId,
+    keys: [
+      { pubkey: outsider.publicKey, isSigner: true, isWritable: true },
+      { pubkey: new PublicKey(prop), isSigner: false, isWritable: false },
+      { pubkey: new PublicKey(txp), isSigner: false, isWritable: false },
+    ],
+    data: Buffer.from([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
+  })]);
+
+  const makeHarness = (
+    list: { signature: Sig; slot: number }[],
+    txs: Map<Sig, { slot: number; b64: string }>,
+    opts: {
+      primaryMissing?: Set<Sig>;
+      secondaryMissing?: Set<Sig>;
+      altAccounts?: Map<Address, AddressLookupTableAccount>;
+      altFails?: { active: boolean };
+    } = {},
+  ) => {
+    const stats = { calls: 0, getTx: new Map<string, number>(), pages: 0, alt: 0 };
+    const fetcher = (async (input: unknown, init?: { body?: string }) => {
+      const sec = String(input).includes("rpc-b");
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      stats.calls++;
+      if (body.method === "getSignaturesForAddress") {
+        stats.pages++;
+        const cfg = body.params[1] ?? {};
+        let start = 0;
+        if (cfg.before) {
+          const i = list.findIndex((x) => x.signature === cfg.before);
+          start = i >= 0 ? i + 1 : list.length;
+        }
+        let slice = list.slice(start);
+        if (cfg.until) {
+          const u = slice.findIndex((x) => x.signature === cfg.until);
+          if (u >= 0) slice = slice.slice(0, u);
+        }
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: slice.slice(0, cfg.limit ?? 25).map((x) => ({ ...x, err: null, confirmationStatus: "finalized" })),
+        });
+      }
+      const sig = body.params[0] as Sig;
+      const k = `${sec ? "s" : "p"}:${sig}`;
+      stats.getTx.set(k, (stats.getTx.get(k) ?? 0) + 1);
+      const f = txs.get(sig);
+      if (!f || (!sec && opts.primaryMissing?.has(sig)) || (sec && opts.secondaryMissing?.has(sig))) {
+        return Response.json({ jsonrpc: "2.0", id: 1, result: null });
+      }
+      return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { slot: f.slot, meta: { err: null }, transaction: [f.b64, "base64"] },
+      });
+    }) as typeof fetch;
+
+    const lookup = createVerifiedExecuteSignatureLookup({
+      primaryRpcUrl: "http://rpc-a.test",
+      secondaryRpcUrl: "http://rpc-b.test",
+      rpc: {
+        readVerified: async (addresses: Address[]) => {
+          stats.alt++;
+          if (opts.altFails?.active) throw new Error("one endpoint down");
+          const accounts: (AccountInfo | null)[] = addresses.map((a) => {
+            const alt = opts.altAccounts?.get(a);
+            if (!alt) return null;
+            const raw = Buffer.alloc(56 + alt.state.addresses.length * 32);
+            raw.writeUInt32LE(1, 0);
+            raw.writeBigUInt64LE(alt.state.deactivationSlot, 4);
+            raw.writeBigUInt64LE(BigInt(alt.state.lastExtendedSlot), 12);
+            raw.writeUInt8(alt.state.lastExtendedSlotStartIndex, 20);
+            raw.writeUInt8(0, 21);
+            alt.state.addresses.forEach((pk, i) => pk.toBuffer().copy(raw, 56 + i * 32));
+            return {
+              address: a,
+              owner: "AddressLookupTab1e1111111111111111111111111",
+              lamports: "1000000",
+              executable: false,
+              dataB64: raw.toString("base64"),
+              slot: 5000,
+            };
+          });
+          const receipts = accounts.flatMap((a) =>
+            a
+              ? [{
+                  address: a.address,
+                  slot: a.slot,
+                  dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex"),
+                }]
+              : [],
+          );
+          return { accounts, read: { accounts: receipts, endpoints: ["http://rpc-a.test", "http://rpc-b.test"], match: true } };
+        },
+      } as never,
+      fetcher,
+    });
+    return { lookup, stats };
+  };
+
+  // Case 1 (AG-24.1 ported): 1,000 spam on both PDAs, 5 consecutive runs <= 60 calls each, no rescans, finds execute on run 41.
+  {
+    const txs = new Map<Sig, { slot: number; b64: string }>();
+    const list: { signature: Sig; slot: number }[] = [];
+    let slot = 5000;
+    list.push({ signature: closeTx.sig, slot });
+    txs.set(closeTx.sig, { slot, b64: closeTx.b64 });
+    for (let i = 0; i < 1000; i++) {
+      slot--;
+      const s = makeSpam();
+      list.push({ signature: s.sig, slot });
+      txs.set(s.sig, { slot, b64: s.b64 });
+    }
+    slot--;
+    list.push({ signature: realExec.sig, slot });
+    txs.set(realExec.sig, { slot, b64: realExec.b64 });
+    const h = makeHarness(list, txs);
+    let cursor: ExecuteLookupCursor | undefined;
+    for (let run = 0; run < 5; run++) {
+      const before = h.stats.calls;
+      const out = await h.lookup.inspect(ms, "9", {
+        minSlot: 3000,
+        budget: createLookupRunBudget(60),
+        maxSignatures: 50,
+        isStale: false,
+        executeSigners: [member.publicKey.toBase58()],
+        voteSigners: [member.publicKey.toBase58()],
+        ...(cursor ? { cursor } : {}),
+      });
+      assert.ok(h.stats.calls - before <= 60);
+      assert.equal(out.status, "unfinished");
+      assert.notEqual(out.transientError, true);
+      cursor = out.cursor;
+    }
+    for (const [k, n] of h.stats.getTx) assert.equal(n, 1, `rescanned ${k}`);
+    let runs = 5;
+    let finalOut = await h.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: false,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+      ...(cursor ? { cursor } : {}),
+    });
+    runs++;
+    while (finalOut.status === "unfinished" && runs < 200) {
+      cursor = finalOut.cursor;
+      finalOut = await h.lookup.inspect(ms, "9", {
+        minSlot: 3000,
+        budget: createLookupRunBudget(60),
+        maxSignatures: 50,
+        isStale: false,
+        executeSigners: [member.publicKey.toBase58()],
+        voteSigners: [member.publicKey.toBase58()],
+        cursor,
+      });
+      runs++;
+    }
+    assert.equal(finalOut.status, "executed");
+    if (finalOut.status === "executed") assert.equal(finalOut.executeSig, realExec.sig);
+  }
+
+  // Case 2 (AG-24.5 ported): stale proposal with ALT-carried Squads ix in spam stays within <= 60 calls per run.
+  {
+    const altKey = Keypair.generate().publicKey;
+    const own = Keypair.generate().publicKey;
+    const alt = new AddressLookupTableAccount({
+      key: altKey,
+      state: {
+        deactivationSlot: BigInt("18446744073709551615"),
+        lastExtendedSlot: 0,
+        lastExtendedSlotStartIndex: 0,
+        authority: undefined,
+        addresses: [own, Keypair.generate().publicKey, Keypair.generate().publicKey],
+      },
+    });
+    const mkAltSpam = () => signed(outsider, [
+      new TransactionInstruction({
+        programId: new PublicKey(SQUADS_PROGRAM_ID),
+        keys: [
+          { pubkey: own, isSigner: false, isWritable: false },
+          { pubkey: alt.state.addresses[1]!, isSigner: false, isWritable: true },
+          { pubkey: alt.state.addresses[2]!, isSigner: false, isWritable: false },
+          { pubkey: outsider.publicKey, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.from(disc("vault_transaction_execute")),
+      }),
+      new TransactionInstruction({
+        programId: SystemProgram.programId,
+        keys: [
+          { pubkey: outsider.publicKey, isSigner: true, isWritable: true },
+          { pubkey: new PublicKey(prop), isSigner: false, isWritable: false },
+        ],
+        data: Buffer.from([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
+      }),
+    ], [alt]);
+    const txs = new Map<Sig, { slot: number; b64: string }>();
+    const list: { signature: Sig; slot: number }[] = [];
+    let slot = 5000;
+    for (let i = 0; i < 100; i++) {
+      const s = mkAltSpam();
+      list.push({ signature: s.sig, slot });
+      txs.set(s.sig, { slot, b64: s.b64 });
+      slot--;
+    }
+    const h = makeHarness(list, txs, { altAccounts: new Map([[altKey.toBase58(), alt]]) });
+    const out = await h.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: true,
+    });
+    assert.ok(h.stats.calls <= 60);
+    assert.equal(out.status, "unfinished");
+    assert.notEqual(out.transientError, true);
+  }
+
+  // Case 3a (AG-27 ported proof, defect GONE): transient secondary `result: null` on the real execute MUST return
+  // `unfinished` with `transientError: true` and cursor strictly BEFORE `realExec.sig`, then recover to `executed`!
+  {
+    const txs = new Map<Sig, { slot: number; b64: string }>([
+      [closeTx.sig, { slot: 5000, b64: closeTx.b64 }],
+      [realExec.sig, { slot: 4999, b64: realExec.b64 }],
+    ]);
+    const list = [{ signature: closeTx.sig, slot: 5000 }, { signature: realExec.sig, slot: 4999 }];
+    const missingSet = new Set<Sig>([realExec.sig]);
+    const h = makeHarness(list, txs, { secondaryMissing: missingSet });
+
+    const out1 = await h.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: false,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(out1.status, "unfinished", "transient secondary null on real execute must return unfinished, never not-found");
+    assert.equal(out1.transientError, true);
+    assert.equal(out1.cursor.proposal.primaryBefore, closeTx.sig, "cursor must stop strictly before realExec");
+    assert.equal(out1.cursor.proposal.primaryDone, false);
+
+    // Next run: secondary recovers -> cursor resumes right at realExec and verifies `executed`!
+    missingSet.delete(realExec.sig);
+    const out2 = await h.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: false,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+      cursor: out1.cursor,
+    });
+    assert.equal(out2.status, "executed");
+    if (out2.status === "executed") assert.equal(out2.executeSig, realExec.sig);
+
+    // Mirror case: primary returns `result: null` while secondary has `realExec` -> ALSO unfinished + recovers!
+    const primaryMissingSet = new Set<Sig>([realExec.sig]);
+    const hMirror = makeHarness(list, txs, { primaryMissing: primaryMissingSet });
+    const outM1 = await hMirror.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: false,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(outM1.status, "unfinished", "transient primary null while secondary has tx must return unfinished");
+    assert.equal(outM1.transientError, true);
+    primaryMissingSet.delete(realExec.sig);
+    const outM2 = await hMirror.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: false,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+      cursor: outM1.cursor,
+    });
+    assert.equal(outM2.status, "executed");
+    if (outM2.status === "executed") assert.equal(outM2.executeSig, realExec.sig);
+  }
+
+  // Case 3b (AG-27 ALT readVerified failure): transient ALT read failure on an ALT-bearing real execute MUST return
+  // `unfinished` with `transientError: true` and cursor before `realExecAlt.sig`, then recover to `executed`!
+  {
+    const altKey = Keypair.generate().publicKey;
+    const alt = new AddressLookupTableAccount({
+      key: altKey,
+      state: {
+        deactivationSlot: BigInt("18446744073709551615"),
+        lastExtendedSlot: 0,
+        lastExtendedSlotStartIndex: 0,
+        authority: undefined,
+        addresses: [new PublicKey(ms), new PublicKey(prop), new PublicKey(txp)],
+      },
+    });
+    const realExecAlt = signed(member, [new TransactionInstruction({
+      programId: new PublicKey(SQUADS_PROGRAM_ID),
+      keys: [
+        { pubkey: new PublicKey(ms), isSigner: false, isWritable: false },
+        { pubkey: new PublicKey(prop), isSigner: false, isWritable: true },
+        { pubkey: new PublicKey(txp), isSigner: false, isWritable: false },
+        { pubkey: member.publicKey, isSigner: true, isWritable: false },
+      ],
+      data: Buffer.from(disc("vault_transaction_execute")),
+    })], [alt]);
+    const txs = new Map<Sig, { slot: number; b64: string }>([
+      [closeTx.sig, { slot: 5000, b64: closeTx.b64 }],
+      [realExecAlt.sig, { slot: 4999, b64: realExecAlt.b64 }],
+    ]);
+    const list = [{ signature: closeTx.sig, slot: 5000 }, { signature: realExecAlt.sig, slot: 4999 }];
+    const altFails = { active: true };
+    const h = makeHarness(list, txs, { altAccounts: new Map([[altKey.toBase58(), alt]]), altFails });
+
+    const out1 = await h.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: false,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(out1.status, "unfinished", "transient ALT readVerified failure must return unfinished, never not-found");
+    assert.equal(out1.transientError, true);
+    assert.equal(out1.cursor.proposal.primaryBefore, closeTx.sig);
+
+    altFails.active = false;
+    const out2 = await h.lookup.inspect(ms, "9", {
+      minSlot: 3000,
+      budget: createLookupRunBudget(60),
+      maxSignatures: 50,
+      isStale: false,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+      cursor: out1.cursor,
+    });
+    assert.equal(out2.status, "executed");
+    if (out2.status === "executed") assert.equal(out2.executeSig, realExecAlt.sig);
   }
 });

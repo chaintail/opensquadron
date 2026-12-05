@@ -404,13 +404,18 @@ async function fetchSignaturePage(
   return { ok: true, value: parsed.data.result };
 }
 
+type FetchedTransaction =
+  | { kind: "tx"; slot: number; bytes: Uint8Array }
+  | { kind: "failed" }
+  | { kind: "missing"; reason: string };
+
 async function fetchConfirmedTransaction(
   fetcher: typeof fetch,
   url: string,
   signature: Sig,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<RpcFetchOutcome<{ slot: number; bytes: Uint8Array } | null>> {
+): Promise<RpcFetchOutcome<FetchedTransaction>> {
   const raw = await rpcJsonCall(
     fetcher,
     url,
@@ -424,12 +429,13 @@ async function fetchConfirmedTransaction(
   if (!parsed.success) {
     return { ok: false, aborted: false, reason: "malformed getTransaction response" };
   }
-  if (parsed.data.result === null) return { ok: true, value: null };
+  if (parsed.data.result === null) return { ok: true, value: { kind: "missing", reason: "null result" } };
   const tx = parsed.data.result;
-  if (tx.meta === null || tx.meta.err !== null) return { ok: true, value: null };
+  if (tx.meta === null) return { ok: true, value: { kind: "missing", reason: "null transaction meta" } };
+  if (tx.meta.err !== null) return { ok: true, value: { kind: "failed" } };
   const bytes = Uint8Array.from(Buffer.from(tx.transaction[0], "base64"));
-  if (bytes.length === 0) return { ok: true, value: null };
-  return { ok: true, value: { slot: tx.slot, bytes } };
+  if (bytes.length === 0) return { ok: true, value: { kind: "missing", reason: "empty transaction bytes" } };
+  return { ok: true, value: { kind: "tx", slot: tx.slot, bytes } };
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -494,7 +500,12 @@ export function createVerifiedExecuteSignatureLookup(
     });
 
     if (!primaryUrl || !secondaryUrl || primaryUrl === secondaryUrl) {
-      return { status: "unfinished", cursor: emptyCursor(), reason: "two distinct RPC endpoints are required" };
+      return {
+        status: "unfinished",
+        cursor: emptyCursor(),
+        reason: "two distinct RPC endpoints are required",
+        transientError: true,
+      };
     }
     if (!U64Schema.safeParse(index).success) {
       return { status: "not-found", callsUsed: 0, signaturesScanned: 0 };
@@ -572,18 +583,40 @@ export function createVerifiedExecuteSignatureLookup(
       if (!primaryRes.ok) {
         return { state: "error", aborted: primaryRes.aborted, reason: primaryRes.reason };
       }
+      if (primaryRes.value.kind === "failed") return { state: "other" };
+      if (primaryRes.value.kind === "missing") {
+        // AG-27: primary returned null/incomplete — cross-check secondary before skipping.
+        // If secondary has a transaction (or errors), this is a one-endpoint transient miss (stay undecided);
+        // only when BOTH endpoints agree the transaction body is unavailable do we advance past it
+        // (and if the overall scan finds no verified outcome, runner.ts still keeps it undecided).
+        if (pdaCallLimit.used + 1 > pdaCallLimit.max || !budget.tryConsume(1)) {
+          return { state: "budget-exhausted" };
+        }
+        pdaCallLimit.used += 1;
+        const secondaryCheck = await fetchConfirmedTransaction(fetcher, secondaryUrl, sig, timeoutMs, signal);
+        if (!secondaryCheck.ok) {
+          return { state: "error", aborted: secondaryCheck.aborted, reason: secondaryCheck.reason };
+        }
+        if (secondaryCheck.value.kind === "tx") {
+          return {
+            state: "error",
+            aborted: false,
+            reason: `primary getTransaction returned ${primaryRes.value.reason} while secondary returned a transaction`,
+          };
+        }
+        return { state: "other" };
+      }
       const primaryTx = primaryRes.value;
-      if (!primaryTx) return { state: "other" };
       if (minSlot !== undefined && primaryTx.slot < minSlot) return { state: "other" };
 
       let parsed: ParsedTransaction;
       try {
         parsed = parseTransaction(primaryTx.bytes);
       } catch {
-        return { state: "other" };
+        return { state: "error", aborted: false, reason: "primary transaction bytes could not be parsed" };
       }
       if (parsed.signatures.length === 0 || encodeBase58(parsed.signatures[0]!) !== sig) {
-        return { state: "other" };
+        return { state: "error", aborted: false, reason: "primary transaction signature mismatch" };
       }
 
       const staticMatch = preFilterSquadsCandidate(parsed, multisig, index, {
@@ -604,10 +637,28 @@ export function createVerifiedExecuteSignatureLookup(
       if (!secondaryRes.ok) {
         return { state: "error", aborted: secondaryRes.aborted, reason: secondaryRes.reason };
       }
+      if (secondaryRes.value.kind === "missing") {
+        // AG-27: transient null/incomplete response from secondary on a matching candidate must stay undecided.
+        return {
+          state: "error",
+          aborted: false,
+          reason: `secondary getTransaction returned ${secondaryRes.value.reason} for candidate transaction`,
+        };
+      }
+      if (secondaryRes.value.kind === "failed") {
+        return {
+          state: "error",
+          aborted: false,
+          reason: "secondary endpoint reported transaction error while primary reported success",
+        };
+      }
       const secondaryTx = secondaryRes.value;
-      if (!secondaryTx) return { state: "other" };
-      if (primaryTx.slot !== secondaryTx.slot) return { state: "other" };
-      if (!bytesEqual(primaryTx.bytes, secondaryTx.bytes)) return { state: "other" };
+      if (primaryTx.slot !== secondaryTx.slot) {
+        return { state: "error", aborted: false, reason: "RPC endpoints disagreed on candidate transaction slot" };
+      }
+      if (!bytesEqual(primaryTx.bytes, secondaryTx.bytes)) {
+        return { state: "error", aborted: false, reason: "RPC endpoints disagreed on candidate transaction bytes" };
+      }
 
       const lookupTableKeys = parsed.message.lookups.map((l) => l.accountKey);
       let lookupTables: Record<Address, readonly Address[]> = {};
@@ -617,7 +668,14 @@ export function createVerifiedExecuteSignatureLookup(
         }
         pdaCallLimit.used += 2;
         const resolved = await resolveVerifiedLookupTables(options.rpc, lookupTableKeys, signal);
-        if (resolved === null) return { state: "other" };
+        if (resolved === null) {
+          // AG-27: failed ALT verification is transient/indeterminate — never skip past this candidate.
+          return {
+            state: "error",
+            aborted: Boolean(signal?.aborted),
+            reason: "verified address lookup table read failed",
+          };
+        }
         lookupTables = resolved;
       }
 
@@ -637,7 +695,7 @@ export function createVerifiedExecuteSignatureLookup(
       pdaCallCap: number,
       pdaTxCheckCap: number,
       maxPagesForPda: number,
-    ): Promise<{ foundExecute?: Sig; stopReason?: string }> => {
+    ): Promise<{ foundExecute?: Sig; stopReason?: string; transientError?: boolean }> => {
       if (addrCursor.primaryDone && addrCursor.secondaryDone) return {};
       const pdaCallLimit = { used: 0, max: pdaCallCap };
       let pdaSigsScanned = 0;
@@ -645,7 +703,7 @@ export function createVerifiedExecuteSignatureLookup(
 
       for (let page = 0; page < maxPagesForPda && (!addrCursor.primaryDone || !addrCursor.secondaryDone); page++) {
         if (signal?.aborted) {
-          return { stopReason: "run deadline aborted" };
+          return { stopReason: "run deadline aborted", transientError: true };
         }
         const sigsLeft = pdaSigCap - pdaSigsScanned;
         if (sigsLeft <= 0) {
@@ -691,7 +749,7 @@ export function createVerifiedExecuteSignatureLookup(
         if ((primaryRes && !primaryRes.ok) || (secondaryRes && !secondaryRes.ok)) {
           const reason = (primaryRes && !primaryRes.ok ? primaryRes.reason : undefined)
             ?? (secondaryRes && !secondaryRes.ok ? secondaryRes.reason : "RPC signature page error");
-          return { stopReason: reason };
+          return { stopReason: reason, transientError: true };
         }
 
         const primaryItems = primaryRes && primaryRes.ok ? primaryRes.value : null;
@@ -751,6 +809,7 @@ export function createVerifiedExecuteSignatureLookup(
         }
 
         let stopReason: string | undefined;
+        let transientError = false;
         for (const sig of orderedCandidates) {
           if (checkedSigs.has(sig)) continue;
           if (pdaSigsScanned >= pdaSigCap) {
@@ -768,6 +827,7 @@ export function createVerifiedExecuteSignatureLookup(
           }
           if (verdict.state === "error") {
             stopReason = verdict.reason;
+            transientError = true;
             break;
           }
           checkedSigs.add(sig);
@@ -826,7 +886,7 @@ export function createVerifiedExecuteSignatureLookup(
         addrCursor.secondaryDone = nextSecondary.done;
 
         if (stopReason !== undefined) {
-          return { stopReason };
+          return { stopReason, ...(transientError ? { transientError: true } : {}) };
         }
       }
 
@@ -904,10 +964,12 @@ export function createVerifiedExecuteSignatureLookup(
       && transactionCursor.secondaryDone;
 
     if (!allDone) {
+      const transientError = propRes.transientError === true || txRes.transientError === true;
       return {
         status: "unfinished",
         cursor: buildCursor(),
         reason: propRes.stopReason ?? txRes.stopReason ?? "lookup budget spent",
+        ...(transientError ? { transientError: true } : {}),
         callsUsed,
         signaturesScanned: runSigsScanned,
       };

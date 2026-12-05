@@ -126,6 +126,7 @@ test("server.env.example documents every server variable with an empty value and
     "AGENT_BRIEFINGS_DIR",
     "AGENT_BRIEFING_INTERVAL_MS",
     "AGENT_KEY_SECRET",
+    "AGENT_SQUADRONS",
     "OPENSQUADRON_LLM_PROVIDER",
     "OPENSQUADRON_LLM_MODEL",
     "OPENSQUADRON_LLM_API_KEY",
@@ -158,7 +159,7 @@ test("entrypoint.sh strips blank server.env entries so loadConfig defaults apply
     const script = [
       "import { loadConfig } from './apps/server/src/core/index.ts';",
       "const cfg = loadConfig(process.env);",
-      "console.log(JSON.stringify({ host: cfg.host, port: cfg.port, origin: cfg.siwsOrigin, rpc: cfg.rpcUrl, gate: process.env.CMC_GATE_FILE, umask: process.umask(), hasTrustedPeer: 'TRUSTED_PROXY_PEER' in process.env, hasBriefingsDir: 'AGENT_BRIEFINGS_DIR' in process.env, hasBriefingInterval: 'AGENT_BRIEFING_INTERVAL_MS' in process.env }));",
+      "console.log(JSON.stringify({ host: cfg.host, port: cfg.port, origin: cfg.siwsOrigin, rpc: cfg.rpcUrl, gate: process.env.CMC_GATE_FILE, umask: process.umask(), hasTrustedPeer: 'TRUSTED_PROXY_PEER' in process.env, hasBriefingsDir: 'AGENT_BRIEFINGS_DIR' in process.env, hasBriefingInterval: 'AGENT_BRIEFING_INTERVAL_MS' in process.env, hasAgentSquadrons: 'AGENT_SQUADRONS' in process.env, agentSquadrons: cfg.agentSquadrons }));",
     ].join(" ");
     const run = spawnSync(join(OPS_DIR, "entrypoint.sh"), [process.execPath, "--input-type=module", "-e", script], {
       cwd: REPO_ROOT,
@@ -176,6 +177,8 @@ test("entrypoint.sh strips blank server.env entries so loadConfig defaults apply
       hasTrustedPeer: boolean;
       hasBriefingsDir: boolean;
       hasBriefingInterval: boolean;
+      hasAgentSquadrons: boolean;
+      agentSquadrons: string[];
     };
     assert.equal(out.host, "127.0.0.1");
     assert.equal(out.port, 27461);
@@ -186,15 +189,18 @@ test("entrypoint.sh strips blank server.env entries so loadConfig defaults apply
     assert.equal(out.hasTrustedPeer, false, "blank TRUSTED_PROXY_PEER must be unset by entrypoint.sh");
     assert.equal(out.hasBriefingsDir, false, "blank AGENT_BRIEFINGS_DIR must be unset by entrypoint.sh");
     assert.equal(out.hasBriefingInterval, false, "blank AGENT_BRIEFING_INTERVAL_MS must be unset by entrypoint.sh");
+    assert.equal(out.hasAgentSquadrons, false, "blank AGENT_SQUADRONS must be unset by entrypoint.sh");
+    assert.deepEqual(out.agentSquadrons, []);
 
-    // Non-blank values for those three variables must be preserved intact.
+    // Non-blank values for those variables must be preserved intact.
     const populatedEnv = {
       ...env,
       TRUSTED_PROXY_PEER: "172.18.0.1",
       AGENT_BRIEFINGS_DIR: "/var/lib/opensquadron/agent-briefings",
       AGENT_BRIEFING_INTERVAL_MS: "3600000",
+      AGENT_SQUADRONS: "11111111111111111111111111111112",
     };
-    const keepScript = "console.log(JSON.stringify({ peer: process.env.TRUSTED_PROXY_PEER, dir: process.env.AGENT_BRIEFINGS_DIR, interval: process.env.AGENT_BRIEFING_INTERVAL_MS }));";
+    const keepScript = "console.log(JSON.stringify({ peer: process.env.TRUSTED_PROXY_PEER, dir: process.env.AGENT_BRIEFINGS_DIR, interval: process.env.AGENT_BRIEFING_INTERVAL_MS, squadrons: process.env.AGENT_SQUADRONS }));";
     const keepRun = spawnSync(join(OPS_DIR, "entrypoint.sh"), [process.execPath, "--input-type=module", "-e", keepScript], {
       cwd: REPO_ROOT,
       env: populatedEnv,
@@ -205,6 +211,7 @@ test("entrypoint.sh strips blank server.env entries so loadConfig defaults apply
       peer: "172.18.0.1",
       dir: "/var/lib/opensquadron/agent-briefings",
       interval: "3600000",
+      squadrons: "11111111111111111111111111111112",
     });
   } finally {
     rmSync(sentinelDir, { recursive: true, force: true });

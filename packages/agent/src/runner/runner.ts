@@ -39,16 +39,19 @@ import {
   DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS,
   DEFAULT_RUN_DEADLINE_MS,
   DEFAULT_RUN_RPC_BUDGET,
+  DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES,
   MAX_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
   MAX_LOOKUP_RUN_RPC_BUDGET,
   MAX_RUN_DEADLINE_MS,
   MAX_RUN_RPC_BUDGET,
+  MAX_UNDECIDED_EXECUTE_MAX_RETRIES,
   MAX_UNRESOLVED_ATTEMPT_AGE_MS,
   MAX_VERIFIED_READ_ACCOUNTS,
   MIN_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
   MIN_LOOKUP_RUN_RPC_BUDGET,
   MIN_RUN_DEADLINE_MS,
   MIN_RUN_RPC_BUDGET,
+  MIN_UNDECIDED_EXECUTE_MAX_RETRIES,
   MIN_UNRESOLVED_ATTEMPT_AGE_MS,
   RESERVED_POST_LOOKUP_RPC_CALLS,
   RunRpcBudgetError,
@@ -179,6 +182,13 @@ function wrapBudgetedAbortableRpc(
   const charge = (calls: number): void => {
     if (signal.aborted) throw abortReason(signal, deadlineMs);
     if (!budget.tryConsume(calls)) {
+      const exhausted = budget.lastExhausted?.();
+      if (exhausted) {
+        throw new RunRpcBudgetError(exhausted.maxCalls, exhausted.usedCalls, undefined, {
+          scope: exhausted.scope,
+          ...(exhausted.nextWindowAt !== undefined ? { nextWindowAt: exhausted.nextWindowAt } : {}),
+        });
+      }
       throw new RunRpcBudgetError(budget.maxCalls, budget.usedCalls);
     }
   };
@@ -800,6 +810,7 @@ export class AgentRunner {
   readonly #runRpcCallBudget: number;
   readonly #lookupRpcCallBudget: number;
   readonly #lookupMaxSignaturesPerProposal: number;
+  readonly #undecidedExecuteMaxRetries: number;
   #activeRun: Promise<AgentRunRecord | null> | null = null;
   #queuedRun: QueuedRunnerSlot | null = null;
   #lastWatcherRunAt: UnixMs | null = null;
@@ -842,6 +853,12 @@ export class AgentRunner {
       MIN_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
       MAX_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
     );
+    const undecidedExecuteMaxRetries = validateRunnerInt(
+      "undecidedExecuteMaxRetries",
+      options.undecidedExecuteMaxRetries ?? DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES,
+      MIN_UNDECIDED_EXECUTE_MAX_RETRIES,
+      MAX_UNDECIDED_EXECUTE_MAX_RETRIES,
+    );
     this.#options = options;
     this.#llm = (options.llm as NamedLlmProvider | undefined) ?? createRuleProvider();
     this.#now = options.now ?? Date.now;
@@ -853,6 +870,7 @@ export class AgentRunner {
     this.#runRpcCallBudget = runRpcCallBudget;
     this.#lookupRpcCallBudget = lookupRpcCallBudget;
     this.#lookupMaxSignaturesPerProposal = lookupMaxSignaturesPerProposal;
+    this.#undecidedExecuteMaxRetries = undecidedExecuteMaxRetries;
   }
 
   get multisig(): Address {
@@ -1047,6 +1065,25 @@ export class AgentRunner {
     try {
       if (await withAbort(Promise.resolve(opts.isPaused?.()), signal, deadlineMs)) return null;
 
+      // AG-26: fail fast with zero RPC calls when this squadron's per-window share is already spent.
+      if (opts.hostRpcBudget !== undefined && opts.hostRpcBudget.remaining() <= 0) {
+        try {
+          const localPolicy = await withAbort(Promise.resolve(opts.policy()), signal, deadlineMs);
+          if (localPolicy) currentPolicyHash = localPolicy.hash;
+        } catch {
+          // Ignore policy-read errors while reporting spent RPC budget.
+        }
+        throw new RunRpcBudgetError(
+          opts.hostRpcBudget.maxCalls,
+          opts.hostRpcBudget.usedCalls,
+          undefined,
+          {
+            scope: opts.hostRpcBudget.scope ?? "window",
+            ...(opts.hostRpcBudget.resetAt ? { nextWindowAt: opts.hostRpcBudget.resetAt() } : {}),
+          },
+        );
+      }
+
       // 1. Verify on-chain Initiate-only permissions (including spending limits) on every run.
       const verifiedSnapshot = opts.verifyPermissionsOnChain !== false
         ? await verifyOnChainAgentPermissions(rpc, multisig, agentKey, secondaryRpc ? { secondaryRpc } : {})
@@ -1214,6 +1251,7 @@ export class AgentRunner {
       const unfinishedLookups = new Set<U64>();
       const lookupNotes: string[] = [];
       const unobservedNoted = new Set<U64>();
+      const undecidedAlerts: Array<{ index: U64; attempts: number; reason: string }> = [];
 
       // AG-24: one shared bounded lookup RPC budget per run, reserving post-lookup calls so other
       // breached rules still evaluate and propose even when lookup budget is spent.
@@ -1236,17 +1274,69 @@ export class AgentRunner {
       const executeSigners = effectiveSnapshot.members.filter((m) => m.execute).map((m) => m.key);
       const voteSigners = effectiveSnapshot.members.filter((m) => m.vote).map((m) => m.key);
 
+      const recordUndecided = (
+        idx: U64,
+        priorCursor: ExecuteLookupCursor | undefined,
+        cursor: ExecuteLookupCursor,
+        reason: string,
+        options: { unobserved?: boolean } = {},
+      ): void => {
+        const attempts = (priorCursor?.undecidedAttempts ?? 0) + 1;
+        const reachedLimit = attempts >= this.#undecidedExecuteMaxRetries;
+        const alreadyReported = priorCursor?.reported === true;
+        const nextCursor: ExecuteLookupCursor = {
+          ...cursor,
+          undecidedAttempts: attempts,
+          ...(reachedLimit || alreadyReported ? { reported: true } : {}),
+          lastReason: reason.slice(0, 500),
+        };
+        unfinishedLookups.add(idx);
+        partialUnfinished.push(idx);
+        executeLookupCursors.push(nextCursor);
+        partialCursors.push(nextCursor);
+        if (reachedLimit) {
+          lookupNotes.push(
+            `Closed proposal #${idx}: undecided after ${attempts} attempts (${reason}); keeping breach blocked — review required.`,
+          );
+          if (!alreadyReported) {
+            undecidedAlerts.push({ index: idx, attempts, reason });
+          }
+        } else if (options.unobserved) {
+          unobservedNoted.add(idx);
+          lookupNotes.push(
+            `Closed proposal #${idx} was unobserved before closure and remains undecided (attempt ${attempts}/${this.#undecidedExecuteMaxRetries}; ${reason}); keeping breach blocked and retrying on next run (treated as rejected for this episode while undecided, fail closed).`,
+          );
+        } else {
+          lookupNotes.push(
+            `Closed proposal #${idx}: lookup unfinished — undecided (attempt ${attempts}/${this.#undecidedExecuteMaxRetries}; ${reason}); keeping breach blocked and retrying on next run.`,
+          );
+        }
+      };
+
       for (const idx of closedCandidates) {
         if (signal.aborted) throw abortReason(signal, deadlineMs);
         const prior = priorObserved.get(idx);
-        // AG-24 point 1: once a proposal's final state is decided, never look it up again.
+        // AG-24 point 1: once a proposal's final state is positively decided, never look it up again.
         if (isTerminalObservedState(prior)) {
           continue;
         }
         const stale = BigInt(idx) <= BigInt(effectiveSnapshot.staleTransactionIndex);
+        const priorCursor = priorCursors.get(idx);
+        const priorAttempts = priorCursor?.undecidedAttempts ?? 0;
+
         if (opts.executeSignature) {
+          // AG-27: after the stated retry count, background ticks keep the proposal undecided and fail-closed
+          // without burning RPC every tick; an explicit `runNow` still retries within budget.
+          if (priorAttempts >= this.#undecidedExecuteMaxRetries && trigger !== "runNow") {
+            unfinishedLookups.add(idx);
+            partialUnfinished.push(idx);
+            lookupNotes.push(
+              `Closed proposal #${idx}: undecided after ${priorAttempts} attempts (${priorCursor?.lastReason ?? "no verified outcome"}); keeping breach blocked until resolved or retried via runNow.`,
+            );
+            continue;
+          }
           if (lookupBudget.remaining() <= 0) {
-            const carried = priorCursors.get(idx) ?? emptyLookupCursor(idx);
+            const carried = priorCursor ?? emptyLookupCursor(idx);
             unfinishedLookups.add(idx);
             partialUnfinished.push(idx);
             executeLookupCursors.push(carried);
@@ -1257,7 +1347,6 @@ export class AgentRunner {
             continue;
           }
           const baseHint = creationHints.get(idx);
-          const priorCursor = priorCursors.get(idx);
           const hint: ExecuteSignatureLookupHint = {
             ...(baseHint ?? {}),
             ...(priorCursor !== undefined ? { cursor: priorCursor } : {}),
@@ -1288,13 +1377,11 @@ export class AgentRunner {
                   observedProposals.push(decided);
                   partialObserved.push(decided);
                 } else {
-                  const carried = priorCursor ?? emptyLookupCursor(idx);
-                  unfinishedLookups.add(idx);
-                  partialUnfinished.push(idx);
-                  executeLookupCursors.push(carried);
-                  partialCursors.push(carried);
-                  lookupNotes.push(
-                    `Closed proposal #${idx}: lookup unfinished (execute signature confirmation failed); keeping breach blocked until next run.`,
+                  recordUndecided(
+                    idx,
+                    priorCursor,
+                    priorCursor ?? emptyLookupCursor(idx),
+                    "execute signature confirmation failed",
                   );
                 }
               } else if (rawResult.status === "rejected" || rawResult.status === "cancelled") {
@@ -1302,30 +1389,40 @@ export class AgentRunner {
                 observedProposals.push(decided);
                 partialObserved.push(decided);
               } else if (rawResult.status === "unfinished") {
-                unfinishedLookups.add(idx);
-                partialUnfinished.push(idx);
-                executeLookupCursors.push(rawResult.cursor);
-                partialCursors.push(rawResult.cursor);
-                lookupNotes.push(
-                  `Closed proposal #${idx}: lookup unfinished (${rawResult.reason}); keeping breach blocked until next run.`,
-                );
+                if (rawResult.transientError === true) {
+                  recordUndecided(idx, priorCursor, rawResult.cursor, rawResult.reason);
+                } else {
+                  const carried: ExecuteLookupCursor = {
+                    ...rawResult.cursor,
+                    ...(priorCursor?.undecidedAttempts !== undefined ? { undecidedAttempts: priorCursor.undecidedAttempts } : {}),
+                    ...(priorCursor?.reported ? { reported: true } : {}),
+                    ...(priorCursor?.lastReason !== undefined ? { lastReason: priorCursor.lastReason } : {}),
+                  };
+                  unfinishedLookups.add(idx);
+                  partialUnfinished.push(idx);
+                  executeLookupCursors.push(carried);
+                  partialCursors.push(carried);
+                  lookupNotes.push(
+                    `Closed proposal #${idx}: lookup unfinished (${rawResult.reason}); keeping breach blocked until next run.`,
+                  );
+                }
               } else {
-                // Complete scan reached creation boundary with no execute, reject, or cancel.
+                // Complete scan reached creation boundary with no positively verified execute, reject, or cancel.
                 if (prior !== undefined && stale && (prior.status === "draft" || prior.status === "active")) {
                   // AG-11: last observed draft/active and now stale -> dead-stale, unblocks and never rescanned.
                   const decided: ObservedProposalState = { index: idx, status: prior.status, stale: true };
                   observedProposals.push(decided);
                   partialObserved.push(decided);
                 } else {
-                  const decided: ObservedProposalState = { index: idx, status: "rejected", stale };
-                  observedProposals.push(decided);
-                  partialObserved.push(decided);
-                  if (prior === undefined) {
-                    unobservedNoted.add(idx);
-                    lookupNotes.push(
-                      `Closed proposal #${idx} was unobserved before closure; treated as rejected for this episode (fail closed).`,
-                    );
-                  }
+                  // AG-27: never store an unverified not-found as a permanent `rejected`; keep undecided,
+                  // retry within budget on later runs, and report after `undecidedExecuteMaxRetries` attempts.
+                  recordUndecided(
+                    idx,
+                    priorCursor,
+                    emptyLookupCursor(idx),
+                    "no verified execute, reject, or cancel found",
+                    { unobserved: prior === undefined },
+                  );
                 }
               }
             } else if (typeof rawResult === "string" && rawResult.length > 0) {
@@ -1341,13 +1438,11 @@ export class AgentRunner {
                 observedProposals.push(decided);
                 partialObserved.push(decided);
               } else {
-                const carried = priorCursor ?? emptyLookupCursor(idx);
-                unfinishedLookups.add(idx);
-                partialUnfinished.push(idx);
-                executeLookupCursors.push(carried);
-                partialCursors.push(carried);
-                lookupNotes.push(
-                  `Closed proposal #${idx}: lookup unfinished (execute signature confirmation failed); keeping breach blocked until next run.`,
+                recordUndecided(
+                  idx,
+                  priorCursor,
+                  priorCursor ?? emptyLookupCursor(idx),
+                  "execute signature confirmation failed",
                 );
               }
             } else {
@@ -1356,24 +1451,20 @@ export class AgentRunner {
                 const decided: ObservedProposalState = { index: idx, status: prior.status, stale: true };
                 observedProposals.push(decided);
                 partialObserved.push(decided);
-              } else if (prior === undefined) {
-                unobservedNoted.add(idx);
-                lookupNotes.push(
-                  `Closed proposal #${idx} was unobserved before closure; treated as rejected for this episode (fail closed).`,
+              } else {
+                recordUndecided(
+                  idx,
+                  priorCursor,
+                  emptyLookupCursor(idx),
+                  "no verified execute signature returned",
+                  { unobserved: prior === undefined },
                 );
               }
             }
           } catch (error) {
-            if (isRunTimeoutError(error) || signal.aborted) throw error;
-            // Fail closed on transient lookup error: keep blocked and retry on next run.
-            const carried = priorCursor ?? emptyLookupCursor(idx);
-            unfinishedLookups.add(idx);
-            partialUnfinished.push(idx);
-            executeLookupCursors.push(carried);
-            partialCursors.push(carried);
-            lookupNotes.push(
-              `Closed proposal #${idx}: lookup unfinished (lookup error); keeping breach blocked until next run.`,
-            );
+            if (isRunTimeoutError(error) || isRunRpcBudgetError(error) || signal.aborted) throw error;
+            // Fail closed on transient lookup error: keep undecided and retry on next run.
+            recordUndecided(idx, priorCursor, priorCursor ?? emptyLookupCursor(idx), "lookup error");
           }
         } else if (prior !== undefined && stale && (prior.status === "draft" || prior.status === "active")) {
           // AG-11 without server lookup: last observed draft/active and now stale -> dead-stale.
@@ -1470,6 +1561,20 @@ export class AgentRunner {
         };
       };
 
+      const emitUndecidedAlerts = async (): Promise<void> => {
+        for (const alert of undecidedAlerts) {
+          await this.#notify({
+            type: "policy.breach",
+            multisig,
+            runId,
+            index: alert.index,
+            reason: `Closed proposal #${alert.index} remains undecided after ${alert.attempts} attempts (${alert.reason}); keeping breach blocked pending review.`,
+            severity: "warn",
+            eventId: `undecided-execute:${multisig}:${alert.index}`,
+          });
+        }
+      };
+
       const recordAdvised = async (
         optionsList: AgentRunOption[],
         alertOnBreach: boolean,
@@ -1501,6 +1606,7 @@ export class AgentRunner {
           ...(advisoryNote.length > 0 ? { error: advisoryNote } : {}),
         });
         await store.appendRun({ kind: "run", record, resolution: "advised", ...eventMeta(extraRefused) });
+        await emitUndecidedAlerts();
         const openBreaches = breaches(evaluations);
         if (
           alertOnBreach
@@ -1805,6 +1911,7 @@ export class AgentRunner {
         attemptSlot,
         ...eventMeta(),
       });
+      await emitUndecidedAlerts();
 
       await this.#notify({
         type: "agent.proposal",
@@ -1823,6 +1930,14 @@ export class AgentRunner {
           timeoutState.recorded = true;
           const at = this.#now();
           const runId = this.#generateRunId(at);
+          if (currentPolicyHash === undefined && isRunRpcBudgetError(error)) {
+            try {
+              const localPolicy = await Promise.resolve(opts.policy());
+              if (localPolicy) currentPolicyHash = localPolicy.hash;
+            } catch {
+              // Fall back to NO_ACTIVE_POLICY_HASH.
+            }
+          }
           const msg = isRunTimeoutError(error) || isRunRpcBudgetError(error)
             ? error.message
             : abortReason(signal, deadlineMs).message;
@@ -1848,6 +1963,16 @@ export class AgentRunner {
             ...(partialCursors.length > 0 ? { executeLookupCursors: partialCursors } : {}),
             ...(partialUnfinished.length > 0 ? { unfinishedLookups: [...new Set(partialUnfinished)] } : {}),
           });
+          if (isRunRpcBudgetError(error) && error.scope === "window") {
+            await this.#notify({
+              type: "policy.breach",
+              multisig,
+              runId,
+              reason: msg,
+              severity: "warn",
+              eventId: `agent-budget-spent:${multisig}:${error.nextWindowAt ?? at}`,
+            });
+          }
           return record;
         }
         return null;

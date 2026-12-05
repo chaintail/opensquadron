@@ -42,6 +42,7 @@ import type { SwapPlanRequest, TreasurySource } from "../tools/index.ts";
 import {
   AgentPermissionError,
   DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS,
+  DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES,
   FileAuditStore,
   MAX_VERIFIED_READ_ACCOUNTS,
   checkBlockHeightExpiry,
@@ -50,6 +51,7 @@ import {
   computeInputsHash,
   createAgentRunner,
   executeLookupCursorMap,
+  observedProposalMap,
   readVerifiedChunked,
   signerFromAgentSigner,
   trackedProposalIndexes,
@@ -3013,4 +3015,185 @@ test("AG-24: AgentRunner enforces runDeadlineMs by aborting hung RPC calls, rele
   now += 60_000;
   const r2 = await runner.run("runNow");
   assert.equal(r2?.status, "advised");
+});
+
+test("AG-27: transient lookup failure or inconclusive not-found stays undecided (never stored as terminal rejected), retries within budget, reports after 5 attempts, and unblocks once positively verified", async () => {
+  // Helper to create a squadron where #1 is proposed, observed Approved, then executed and closed on chain.
+  const prepareApprovedExecutedClosed = async (label: string) => {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, {
+      version: 1,
+      agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    const store = new FileAuditStore(join(tempDir(label), "audit"));
+    let now = NOW;
+    const notifications: AgentRunnerNotification[] = [];
+    const lookupHints: ExecuteSignatureLookupHint[] = [];
+    let mode: "transient" | "not-found" | "executed" = "transient";
+    let execSig: Sig = "1".repeat(88);
+
+    const executableSwap = (recipient: PublicKey) => async (r: SwapPlanRequest): Promise<InnerPlan> => ({
+      vaultIndex: r.env.vaultIndex,
+      instructions: [{
+        programId: SystemProgram.programId.toBase58(),
+        keys: [
+          { pubkey: r.env.vault, isSigner: true, isWritable: true },
+          { pubkey: recipient.toBase58(), isSigner: false, isWritable: true },
+        ],
+        dataB64: systemTransferData(1_000_000n).toString("base64"),
+      }],
+      lookupTables: [],
+      ephemeralSigners: 0,
+      actions: [{
+        kind: "swap",
+        sell: r.sell,
+        buy: r.buy,
+        sellAmount: fromRaw(r.sellAmount, r.sell.decimals),
+        minBuyAmount: fromRaw(r.minBuyAmount, r.buy.decimals),
+        route: "raydium",
+      }],
+    });
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: executableSwap(Keypair.generate().publicKey),
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      onNotify: (n) => { notifications.push(n); },
+      executeSignature: (idx, hint) => {
+        if (hint) lookupHints.push(hint);
+        if (mode === "executed") {
+          return { status: "executed", executeSig: execSig };
+        }
+        if (mode === "not-found") {
+          return { status: "not-found" };
+        }
+        return {
+          status: "unfinished",
+          transientError: true,
+          reason: "secondary getTransaction returned null result for candidate transaction",
+          cursor: hint?.cursor ?? {
+            index: idx,
+            proposal: { primaryDone: false, secondaryDone: false },
+            transaction: { primaryDone: false, secondaryDone: false },
+          },
+        };
+      },
+      now: () => now,
+    });
+
+    // Run 1: proposes #1.
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "proposed");
+    assert.equal(r1?.proposal?.index, "1");
+
+    // Approve #1 and let Run 2 observe it as Approved in the append-only store.
+    requireSuccess(approve(fx.svm, fx.squad, 1n, fx.human1.keypair));
+    now += 60_000;
+    const r2 = await runner.run("schedule");
+    assert.equal(r2?.status, "advised");
+    assert.equal(observedProposalMap(store.readEvents(fx.multisigAddr)).get("1")?.status, "approved");
+
+    // Execute and close #1 on LiteSVM; record the confirmed execute signature on fx.rpcHarness.
+    requireSuccess(await execute(fx.svm, fx.squad, { transactionIndex: 1n, member: fx.human1.keypair }));
+    const sigBase58 = "4".repeat(88);
+    execSig = sigBase58;
+    const baseGetStatuses = fx.rpcHarness.rpc.getSignatureStatuses.bind(fx.rpcHarness.rpc);
+    fx.rpcHarness.rpc.getSignatureStatuses = async (sigs: Sig[]) => {
+      const base = await baseGetStatuses(sigs);
+      return sigs.map((s, i) =>
+        s === execSig
+          ? { signature: execSig, slot: Number(fx.svm.getClock().slot), confirmationStatus: "confirmed", err: null }
+          : base[i] ?? null,
+      );
+    };
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [
+      multisig.instructions.vaultTransactionAccountsClose({
+        multisigPda: fx.squad.multisigPda,
+        transactionIndex: 1n,
+        rentCollector: fx.human1.keypair.publicKey,
+      }),
+    ], `${label}-close-1`));
+    assert.equal(fx.onChainProposalStatus(1n), null);
+
+    return {
+      fx, store, runner, notifications, lookupHints,
+      advanceNow: (ms: number) => { now += ms; },
+      setMode: (m: "transient" | "not-found" | "executed") => { mode = m; },
+    };
+  };
+
+  // Subcase A: transient failure on runs 1..4 stays undecided (never stored `rejected`), recovers on run 5 -> proposes #2!
+  {
+    const ctx = await prepareApprovedExecutedClosed("agt02-ag27-transient-");
+    ctx.setMode("transient");
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      ctx.advanceNow(60_000);
+      const r = await ctx.runner.run("schedule");
+      assert.equal(r?.status, "advised");
+      assert.match(r?.error ?? "", /undecided/i);
+      assert.equal(
+        observedProposalMap(ctx.store.readEvents(ctx.fx.multisigAddr)).get("1")?.status,
+        "approved",
+        "transient failure must NEVER store proposal #1 as terminal rejected",
+      );
+      assert.equal(executeLookupCursorMap(ctx.store.readEvents(ctx.fx.multisigAddr)).get("1")?.undecidedAttempts, attempt);
+    }
+    assert.equal(ctx.notifications.filter((n) => n.eventId.startsWith("undecided-execute:")).length, 0);
+
+    // Run 5: transient failure clears -> positively verifies executed -> proposes tranche 2 (#2)!
+    ctx.setMode("executed");
+    ctx.advanceNow(60_000);
+    const recovered = await ctx.runner.run("schedule");
+    assert.equal(recovered?.status, "proposed", "recovering from transient miss must immediately unblock tranche 2");
+    assert.equal(recovered?.proposal?.index, "2");
+    assert.equal(observedProposalMap(ctx.store.readEvents(ctx.fx.multisigAddr)).get("1")?.status, "executed");
+  }
+
+  // Subcase B: inconclusive `not-found` for 5 attempts (DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES) NEVER stores
+  // terminal `rejected`, reports in the run record + emits a warning alert at attempt 5, pauses background
+  // schedule retries on run 6, and STILL unblocks on explicit `runNow` once history becomes available!
+  {
+    assert.equal(DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES, 5);
+    const ctx = await prepareApprovedExecutedClosed("agt02-ag27-notfound-");
+    ctx.setMode("not-found");
+    let attempt5Run = null;
+    for (let attempt = 1; attempt <= DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES; attempt++) {
+      ctx.advanceNow(60_000);
+      const r = await ctx.runner.run("schedule");
+      assert.equal(r?.status, "advised");
+      assert.equal(
+        observedProposalMap(ctx.store.readEvents(ctx.fx.multisigAddr)).get("1")?.status,
+        "approved",
+        `not-found attempt ${attempt} must NEVER store proposal #1 as terminal rejected`,
+      );
+      if (attempt === DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES) attempt5Run = r;
+    }
+    assert.match(attempt5Run?.error ?? "", /undecided after 5 attempts/i);
+    const undecidedAlerts = ctx.notifications.filter((n) => n.eventId === `undecided-execute:${ctx.fx.multisigAddr}:1`);
+    assert.equal(undecidedAlerts.length, 1, "attempt 5 must emit exactly one undecided alert");
+    assert.equal(undecidedAlerts[0]!.type, "policy.breach");
+    assert.equal(undecidedAlerts[0]!.severity, "warn");
+
+    // Attempt 6 on background schedule: does NOT burn another lookup call, keeps breach blocked and notes undecided.
+    const callsAt5 = ctx.lookupHints.length;
+    assert.equal(callsAt5, 5);
+    ctx.advanceNow(60_000);
+    const run6Schedule = await ctx.runner.run("schedule");
+    assert.equal(run6Schedule?.status, "advised");
+    assert.match(run6Schedule?.error ?? "", /undecided after 5 attempts/i);
+    assert.equal(ctx.lookupHints.length, callsAt5, "background schedule must stop burning lookup calls after 5 undecided attempts");
+
+    // Once the transient issue clears, manual `runNow` still retries and unblocks tranche 2 (#2)!
+    ctx.setMode("executed");
+    ctx.advanceNow(60_000);
+    const runNowRecovered = await ctx.runner.run("runNow");
+    assert.equal(runNowRecovered?.status, "proposed", "manual runNow must still recover an undecided proposal after 5 attempts");
+    assert.equal(runNowRecovered?.proposal?.index, "2");
+    assert.equal(observedProposalMap(ctx.store.readEvents(ctx.fx.multisigAddr)).get("1")?.status, "executed");
+  }
 });

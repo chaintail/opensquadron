@@ -44,8 +44,13 @@ import { Store } from "../../core/store.ts";
 import { AgentKeyService, ServerSecret } from "../../agent-host/keys/index.ts";
 import { createAgentHost } from "../../agent-host/runner/index.ts";
 import {
+  AGENT_NOT_OFFERED_CODE,
+  AGENT_NOT_OFFERED_MESSAGE,
+  AGENT_NOT_OFFERED_STATUS,
   AgentStateViewSchema,
   DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS,
+  DEFAULT_PAUSE_RESERVED_RPC_BUDGET,
+  DEFAULT_RUN_NOW_SQUADRON_RATE_MAX,
   PendingPolicyStateResponseSchema,
   PolicyApprovalResponseSchema,
   createAgentRouter,
@@ -282,6 +287,7 @@ async function startFixtureServer(t: TestContext, options: {
   const core: CoreServices = { config, store, auth };
 
   const host = createAgentHost(core, {
+    allowedSquadrons: [multisigAddr, otherSquadron],
     rpc: rpcHarness.rpc,
     keys,
     briefingsDir: join(root, "briefings"),
@@ -560,7 +566,11 @@ test("AG-4: a member of another squadron cannot exhaust the write bucket or bloc
 
   const app = express();
   app.use(express.json());
-  app.use("/v1", createAgentRouter(core as never, host as never, { writeRateMax: 3, runNowRateMax: 3 }));
+  app.use("/v1", createAgentRouter(core as never, host as never, {
+    allowedSquadrons: [X, Y],
+    writeRateMax: 3,
+    runNowRateMax: 3,
+  }));
   app.use(errorHandler);
   const server = createServer(app);
   const socketPath = join(root, "ag4.sock");
@@ -835,6 +845,7 @@ test("AG-17: single signed-in session and 1-of-N attacker multisig are bounded p
   const core: CoreServices = { config, store, auth };
   // keys = null (no agent exists), daily per-member limit = 2 (per-session = 4, per-squadron = 6).
   const host = createAgentHost(core, {
+    allowedSquadrons: [msAddr, msB, msC],
     rpc: rpcHarness.rpc,
     keys: null,
     maxPolicyWritesPerMemberPerDay: 2,
@@ -968,6 +979,7 @@ test("AG-17: single signed-in session and 1-of-N attacker multisig are bounded p
   );
   const coreT3: CoreServices = { config, store: storeT3, auth: authT3 };
   const hostT3 = createAgentHost(coreT3, {
+    allowedSquadrons: [msT3],
     rpc: rpcHarness.rpc,
     keys: null,
     maxPolicyWritesPerMemberPerDay: 5,
@@ -1144,15 +1156,18 @@ test("AG-24: pause returns 200 while 4 hung runs saturate all slots and exhaust 
   let hungEntered = 0;
   const allFourHung = Promise.withResolvers<void>();
 
-  // Host budget = 16 calls/window: the 4 hung runs consume all 16 calls on startup (`readVerified` + `getProgramAccounts` + `snapshot`).
+  // Each listed squadron gets a 10-call window share; we saturate all 4 run slots with hung runs AND spend sqTarget's entire share.
   const host = createAgentHost(core, {
+    allowedSquadrons: allSquads.map((s) => s.addr),
     rpc: wrappedAgentRpc,
     keys,
     maxConcurrentRuns: 4,
     runDeadlineMs: 10_000,
     hostRpcCallBudgetPerWindow: 16,
+    minSquadronRpcSharePerWindow: 10,
     runRpcCallBudget: 10,
     minRunIntervalMs: 0,
+    minAuditIntervalMs: 0,
     now: () => clock.time,
     coingecko: makeCoinGecko(() => clock.time),
     swap: swapPlanner,
@@ -1232,18 +1247,14 @@ test("AG-24: pause returns 200 while 4 hung runs saturate all slots and exhaust 
   const preVerify = await call(`/v1/squadrons/${sqTarget2.addr}/agent/runs`, "GET", undefined, memberHeaders);
   assert.equal(preVerify.status, 200);
 
-  // Saturate ALL 4 global run slots with 4 hung runs AND exhaust the host-wide agent RPC budget (16/16)!
+  // Saturate ALL 4 global run slots with 4 hung runs AND exhaust sqTarget's entire per-squadron RPC share (10/10)!
   const hungPromises = [sq1, sq2, sq3, sq4].map((s) => host.runNow(s.addr));
   await allFourHung.promise;
-  // Trigger one more attempt on sqTarget (if needed) or verify hostRpcRemaining === 0;
-  // each of the 4 runs spent 4 RPC calls (`readVerified` = 2 + `getProgramAccounts` = 1 + `getAccount`/`snapshot` >= 1) -> 16/16!
-  // If any budget remains (because snapshot used unwrapped rpcHarness.rpc), consume it via an audit scan on sqTarget.
-  if (host.budgetStatus().hostRpcRemaining > 0) {
-    // Exhaust any remaining agent budget explicitly via a fifth squadron's audit read.
+  while (host.squadronBudgetStatus(sqTarget.addr).remaining > 0) {
     await host.auditSquadron(sqTarget.addr).catch(() => undefined);
   }
   assert.equal(host.budgetStatus().activeRuns, 4, "all 4 global agent run slots must be saturated by hung runs");
-  assert.equal(host.budgetStatus().hostRpcRemaining, 0, "host-wide agent RPC budget must be completely exhausted");
+  assert.equal(host.squadronBudgetStatus(sqTarget.addr).remaining, 0, "sqTarget's agent RPC share must be completely exhausted");
 
   // 1. Fresh pause on sqTarget while all 4 run slots are hung and agent RPC budget is 0:
   //    pause uses its own reserved membership budget, makes 0 agent RPC calls, and returns 200 immediately!
@@ -1292,4 +1303,469 @@ test("AG-24: pause returns 200 while 4 hung runs saturate all slots and exhaust 
   // Release the 4 hung runs for clean shutdown.
   releaseHung.resolve();
   await Promise.allSettled(hungPromises);
+});
+
+test("FIX-QA03C7 point 2: every agent route checks AGENT_SQUADRONS first, returns 404 AGENT_NOT_OFFERED without revealing existence, and 10,000 unlisted requests from many sessions leave listed pools, reserves and counters untouched with zero outbound calls", { timeout: 30_000 }, async (t) => {
+  const root = tempDir("agt02-unlisted-10k-");
+  const clock = { time: NOW };
+  const listedMs = Keypair.generate().publicKey.toBase58();
+  const unlistedExisting = Keypair.generate().publicKey.toBase58();
+  const unlistedMissing = Keypair.generate().publicKey.toBase58();
+  const listedMember = makeWallet();
+
+  const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 31)) });
+  keys.create(listedMs);
+  // Even if an unlisted squadron has a sealed key on disk, responses must be identical to a nonexistent address.
+  keys.create(unlistedExisting);
+
+  const config = loadConfig({
+    PORT: "38126",
+    RPC_URL: "http://127.0.0.1:9/",
+    DATABASE_PATH: ":memory:",
+    SIWS_ORIGIN: "https://treasury.example",
+    RATE_LIMIT_WINDOW_MS: "60000",
+    AGENT_SQUADRONS: listedMs,
+  });
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+
+  let readMemberCalls = 0;
+  const auth = new Auth(
+    config,
+    store,
+    async (ms, addr) => {
+      readMemberCalls++;
+      if ((ms === listedMs || ms === unlistedExisting) && addr === listedMember.address) {
+        return { key: addr, initiate: true, vote: true, execute: true };
+      }
+      return null;
+    },
+    () => clock.time,
+  );
+  const core: CoreServices = { config, store, auth };
+
+  let rpcCalls = 0;
+  const trackingRpc = new Proxy({}, {
+    get: (_target, prop) => (..._args: unknown[]) => {
+      rpcCalls++;
+      throw new Error(`Unexpected RPC call ${String(prop)}`);
+    },
+  }) as unknown as RpcClient;
+
+  const host = createAgentHost(core, {
+    allowedSquadrons: [listedMs],
+    rpc: trackingRpc,
+    keys,
+    now: () => clock.time,
+  });
+  t.after(() => host.close());
+
+  const app = express();
+  app.use(express.json({ limit: "16kb", strict: true }));
+  app.use("/v1", createAgentRouter(core, host, { now: () => clock.time }));
+  app.use(notFound);
+  app.use(errorHandler);
+  const server = createServer(app);
+  const socketPath = join(root, "unlisted-10k.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(() => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))));
+
+  const call = (path: string, method: string, body?: unknown, token?: string) =>
+    new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+      const bytes = body === undefined ? undefined : JSON.stringify(body);
+      const req = request(
+        {
+          socketPath,
+          path,
+          method,
+          headers: {
+            ...(bytes !== undefined ? { "content-type": "application/json" } : {}),
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString();
+            resolve({ status: res.statusCode!, body: text ? JSON.parse(text) : null });
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end(bytes);
+    });
+
+  const expectedError = { error: { code: AGENT_NOT_OFFERED_CODE, message: AGENT_NOT_OFFERED_MESSAGE } };
+  const memberToken = store.issueSession(listedMember.address, randomBytes(12).toString("hex"), clock.time + 300_000, clock.time + 86_400_000)!.token;
+
+  // 1. Every single agent route answers identically (404 AGENT_NOT_OFFERED) for both an existing-on-disk unlisted
+  //    squadron and a random nonexistent address, with or without auth, revealing nothing.
+  for (const target of [unlistedExisting, unlistedMissing]) {
+    const routes: Array<[string, string, unknown?]> = [
+      ["GET", `/v1/squadrons/${target}/policy`],
+      ["GET", `/v1/squadrons/${target}/policy/pending`],
+      ["PUT", `/v1/squadrons/${target}/policy`, {}],
+      ["POST", `/v1/squadrons/${target}/policy/signatures`, {}],
+      ["GET", `/v1/squadrons/${target}/agent`],
+      ["POST", `/v1/squadrons/${target}/agent`, {}],
+      ["PATCH", `/v1/squadrons/${target}/agent`, { paused: true }],
+      ["PATCH", `/v1/squadrons/${target}/agent`, { paused: false }],
+      ["PATCH", `/v1/squadrons/${target}/agent`, { runNow: true }],
+      ["PATCH", `/v1/squadrons/${target}/agent`, { duties: ["watch"] }],
+      ["GET", `/v1/squadrons/${target}/agent/runs`],
+      ["GET", `/v1/squadrons/${target}/agent/runs/run-20261204T120000Z-abcd1234`],
+      ["GET", `/v1/squadrons/${target}/agent/briefings`],
+      ["GET", `/v1/squadrons/${target}/agent/briefings/latest`],
+      ["GET", `/v1/squadrons/${target}/agent/briefings/brief-20261204`],
+    ];
+    for (const [method, path, body] of routes) {
+      const res = await call(path, method, body, memberToken);
+      assert.equal(res.status, AGENT_NOT_OFFERED_STATUS, `${method} ${path} must answer 404`);
+      assert.deepEqual(res.body, expectedError, `${method} ${path} must return identical AGENT_NOT_OFFERED body`);
+    }
+  }
+
+  // 2. 10,000 requests for unlisted squadrons from 100 distinct sessions across pause/unpause/runNow/create/policy/briefings:
+  //    every request answers 404 AGENT_NOT_OFFERED, 0 SQLite rate_limits rows are written, 0 outbound calls happen,
+  //    and every pool, reserve, and counter of the listed squadron stays 100% untouched.
+  const attackerTokens = Array.from({ length: 100 }, () => {
+    const w = Keypair.generate().publicKey.toBase58();
+    return store.issueSession(w, randomBytes(12).toString("hex"), clock.time + 300_000, clock.time + 86_400_000)!.token;
+  });
+  const unlistedTargets = Array.from({ length: 25 }, () => Keypair.generate().publicKey.toBase58());
+  const actions: Array<[string, (ms: string) => string, unknown?]> = [
+    ["PATCH", (ms) => `/v1/squadrons/${ms}/agent`, { paused: true }],
+    ["PATCH", (ms) => `/v1/squadrons/${ms}/agent`, { paused: false }],
+    ["PATCH", (ms) => `/v1/squadrons/${ms}/agent`, { runNow: true }],
+    ["POST", (ms) => `/v1/squadrons/${ms}/agent`, {}],
+    ["PUT", (ms) => `/v1/squadrons/${ms}/policy`, {}],
+    ["POST", (ms) => `/v1/squadrons/${ms}/policy/signatures`, {}],
+    ["GET", (ms) => `/v1/squadrons/${ms}/policy/pending`],
+    ["GET", (ms) => `/v1/squadrons/${ms}/agent/briefings`],
+    ["GET", (ms) => `/v1/squadrons/${ms}/agent/briefings/latest`],
+    ["GET", (ms) => `/v1/squadrons/${ms}/agent/runs`],
+  ];
+
+  const batchSize = 50;
+  let totalSent = 0;
+  for (let start = 0; start < 10_000; start += batchSize) {
+    const batch: Promise<{ status: number; body: unknown }>[] = [];
+    for (let i = start; i < start + batchSize; i++) {
+      const token = attackerTokens[i % attackerTokens.length]!;
+      const target = unlistedTargets[i % unlistedTargets.length]!;
+      const [method, pathFn, body] = actions[i % actions.length]!;
+      batch.push(call(pathFn(target), method, body, token));
+    }
+    const results = await Promise.all(batch);
+    for (const r of results) {
+      assert.equal(r.status, AGENT_NOT_OFFERED_STATUS);
+      assert.equal(ApiErrorSchema.parse(r.body).error.code, AGENT_NOT_OFFERED_CODE);
+      totalSent++;
+    }
+  }
+  assert.equal(totalSent, 10_000);
+
+  // Zero outbound calls, zero SQLite rate_limits writes, zero listed-squadron budget spend.
+  assert.equal(readMemberCalls, 0, "10,000 unlisted requests must make 0 membership RPC calls");
+  assert.equal(rpcCalls, 0, "10,000 unlisted requests must make 0 agent RPC calls");
+  const rateLimitRows = Number(store.db.prepare("SELECT COUNT(*) AS n FROM rate_limits").get()?.n ?? 0);
+  assert.equal(rateLimitRows, 0, "10,000 unlisted requests must write 0 rows to rate_limits");
+  assert.equal(host.squadronBudgetStatus(listedMs).used, 0, "listed squadron RPC share must stay untouched");
+  assert.equal(host.budgetStatus().activeRuns, 0);
+  assert.equal(host.budgetStatus().activeAudits, 0);
+
+  // Listed squadron member pauses cleanly with full untouched reserve and limits.
+  const listedPause = await call(`/v1/squadrons/${listedMs}/agent`, "PATCH", { paused: true }, memberToken);
+  assert.equal(listedPause.status, 200);
+  assert.equal(AgentStateViewSchema.parse(listedPause.body).state, "paused");
+  assert.equal(readMemberCalls, 1);
+});
+
+test("AG-25 (ported round-6 reviewer proof): per-listed-squadron pause reserve isolates listed squadrons from each other, rejects unlisted with AGENT_NOT_OFFERED, and bounds verified-membership fallback to 300 s for pure pause only", async (t) => {
+  const root = tempDir("agt02-ag25-");
+  const clock = { time: NOW };
+  const attackerA = Keypair.generate().publicKey.toBase58();
+  const attackerB = Keypair.generate().publicKey.toBase58();
+  const attackerC = Keypair.generate().publicKey.toBase58();
+  const attackerD = Keypair.generate().publicKey.toBase58();
+  const victim = Keypair.generate().publicKey.toBase58();
+  const listedSquadA = Keypair.generate().publicKey.toBase58();
+  const listedSquadB = Keypair.generate().publicKey.toBase58();
+  const unlistedSquad = Keypair.generate().publicKey.toBase58();
+
+  const config = loadConfig({
+    PORT: "38127",
+    RPC_URL: "http://127.0.0.1:9/",
+    DATABASE_PATH: ":memory:",
+    SIWS_ORIGIN: "https://treasury.example",
+    AGENT_SQUADRONS: `${listedSquadA},${listedSquadB}`,
+  });
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+
+  let upstreamUnavailable = false;
+  let upstreamReads = 0;
+  const attackers = new Set([attackerA, attackerB, attackerC, attackerD]);
+  const auth = new Auth(config, store, async (ms, who) => {
+    upstreamReads++;
+    if (upstreamUnavailable) throw new Error("upstream 503");
+    if (attackers.has(who) && (ms === listedSquadA || ms === unlistedSquad)) {
+      return { key: who, initiate: true, vote: true, execute: true };
+    }
+    if (who === victim && ms === listedSquadB) {
+      return { key: who, initiate: true, vote: true, execute: true };
+    }
+    return null;
+  }, () => clock.time);
+
+  // Verify pauseMembershipFreshnessMs above 300 s is rejected!
+  assert.throws(
+    () => createAgentRouter({ config, store, auth }, null, { now: () => clock.time, pauseMembershipFreshnessMs: 300_001 }),
+    /pauseMembershipFreshnessMs/,
+    "verified membership fallback must never exceed 300 s",
+  );
+
+  const app = express();
+  app.use(express.json());
+  app.use("/v1", createAgentRouter({ config, store, auth }, null, {
+    now: () => clock.time,
+    pauseReservedRpcBudget: DEFAULT_PAUSE_RESERVED_RPC_BUDGET,
+    pauseMembershipFreshnessMs: DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS,
+  }));
+  app.use(notFound);
+  app.use(errorHandler);
+  const server = createServer(app);
+  const socketPath = join(root, "ag25.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(() => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))));
+
+  const sess = (a: Address) => store.issueSession(a, randomBytes(12).toString("hex"), clock.time + 300_000, clock.time + 86_400_000)!.token;
+  const patch = (ms: Address, token: string, body: unknown) => new Promise<{ status: number; code?: string }>((resolve, reject) => {
+    const raw = JSON.stringify(body);
+    const req = request(
+      { socketPath, path: `/v1/squadrons/${ms}/agent`, method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${token}` } },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString();
+          resolve({ status: res.statusCode!, code: text ? JSON.parse(text)?.error?.code : undefined });
+        });
+      },
+    );
+    req.on("error", reject);
+    req.end(raw);
+  });
+
+  // 1. Unlisted squadron requests get 404 AGENT_NOT_OFFERED with 0 upstream reads.
+  const tA = sess(attackerA), tB = sess(attackerB), tC = sess(attackerC), tD = sess(attackerD);
+  const unlistedRes = await patch(unlistedSquad, tA, { paused: true });
+  assert.equal(unlistedRes.status, AGENT_NOT_OFFERED_STATUS);
+  assert.equal(unlistedRes.code, AGENT_NOT_OFFERED_CODE);
+  assert.equal(upstreamReads, 0);
+
+  // 2. AG-25 root cause (ported proof): 4 attacker sessions on LISTED squadA send 15 pure pauses each = 60 total,
+  //    completely exhausting listedSquadA's 60/window pause reserve.
+  for (const tok of [tA, tB, tC, tD]) {
+    for (let i = 0; i < 15; i++) {
+      await patch(listedSquadA, tok, { paused: true });
+    }
+  }
+  assert.equal(upstreamReads, 60);
+
+  // A cold member of LISTED squadB (never previously verified!) pauses cleanly: squadB's own 60/window reserve is untouched!
+  const tVictim = sess(victim);
+  const readsBeforeVictim = upstreamReads;
+  const victimRes = await patch(listedSquadB, tVictim, { paused: true });
+  assert.equal(upstreamReads, readsBeforeVictim + 1, "cold victim on listedSquadB must get a live upstream check from its own reserve");
+  // host is null -> passing membership ends in 503 AGENT_UNAVAILABLE (NOT MEMBERSHIP_UNAVAILABLE!)
+  assert.equal(victimRes.code, "AGENT_UNAVAILABLE");
+
+  // 3. Verified membership fallback (<= 300 s) works ONLY for pure pause `{"paused":true}`, NEVER for unpause/duties/runNow!
+  upstreamUnavailable = true;
+  const fallbackPause = await patch(listedSquadB, tVictim, { paused: true });
+  assert.equal(fallbackPause.code, "AGENT_UNAVAILABLE", "pure pause within 300 s must fall back to verified membership on upstream 503");
+
+  for (const nonPurePause of [{ paused: false }, { duties: ["watch"] }, { runNow: true }]) {
+    const res = await patch(listedSquadB, tVictim, nonPurePause);
+    assert.equal(res.status, 503);
+    assert.equal(res.code, "MEMBERSHIP_UNAVAILABLE", `non-pause ${JSON.stringify(nonPurePause)} must never use cached membership fallback`);
+  }
+
+  // After 300 s + 1 ms, fallback expires even for pure pause.
+  clock.time += 300_001;
+  const expiredPause = await patch(listedSquadB, tVictim, { paused: true });
+  assert.equal(expiredPause.status, 503);
+  assert.equal(expiredPause.code, "MEMBERSHIP_UNAVAILABLE");
+});
+
+test("AG-26: runNow enforces a per-squadron rate across all member sessions (after membership) without letting outsiders spend it, and members see 'budget spent, next window' in GET /agent/runs", async (t) => {
+  const root = tempDir("agt02-ag26-http-");
+  const clock = { time: NOW };
+  const svm = makeSvm();
+  const rpcHarness = makeLocalRpc(svm);
+
+  // Create 13 member wallets on listed squadA, 1 member wallet on listed squadB, plus an outsider wallet.
+  const membersA = Array.from({ length: 13 }, () => makeWallet());
+  const memberB = makeWallet();
+  const outsider = makeWallet();
+
+  const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 27)) });
+  const createKeyA = Keypair.generate();
+  const [msPdaA] = multisig.getMultisigPda({ createKey: createKeyA.publicKey });
+  const msA = msPdaA.toBase58();
+  const issuedA = keys.create(msA);
+  const squadA = setupMultisig(svm, {
+    member: membersA[0]!.keypair,
+    createKey: createKeyA,
+    threshold: 1,
+    timeLock: 0,
+    members: [
+      { key: membersA[0]!.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: new PublicKey(issuedA.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  svm.airdrop(new PublicKey(issuedA.key.address), 1_000_000_000n);
+  svm.airdrop(squadA.vaultPda, 1_000_000_000n);
+
+  const createKeyB = Keypair.generate();
+  const [msPdaB] = multisig.getMultisigPda({ createKey: createKeyB.publicKey });
+  const msB = msPdaB.toBase58();
+  const issuedB = keys.create(msB);
+  const squadB = setupMultisig(svm, {
+    member: memberB.keypair,
+    createKey: createKeyB,
+    threshold: 1,
+    timeLock: 0,
+    members: [
+      { key: memberB.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: new PublicKey(issuedB.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  svm.airdrop(new PublicKey(issuedB.key.address), 1_000_000_000n);
+  svm.airdrop(squadB.vaultPda, 1_000_000_000n);
+
+  const config = loadConfig({
+    PORT: "38128",
+    RPC_URL: "http://127.0.0.1:9/",
+    DATABASE_PATH: ":memory:",
+    SIWS_ORIGIN: "https://treasury.example",
+    RATE_LIMIT_WINDOW_MS: "60000",
+    AGENT_SQUADRONS: `${msA},${msB}`,
+  });
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const membersASet = new Set(membersA.map((w) => w.address));
+  const auth = new Auth(config, store, async (ms, addr) => {
+    if (ms === msA && membersASet.has(addr)) return { key: addr, initiate: true, vote: true, execute: true };
+    if (ms === msB && addr === memberB.address) return { key: addr, initiate: true, vote: true, execute: true };
+    return null;
+  }, () => clock.time);
+  const core: CoreServices = { config, store, auth };
+
+  // Tight per-squadron RPC share (12 calls/window) so 4 runs spend msA's share cleanly and record "budget spent, next window".
+  const host = createAgentHost(core, {
+    allowedSquadrons: [msA, msB],
+    rpc: rpcHarness.rpc,
+    keys,
+    hostRpcCallBudgetPerWindow: 24,
+    minSquadronRpcSharePerWindow: 12,
+    hostRpcBudgetWindowMs: 60_000,
+    runRpcCallBudget: 12,
+    minRunIntervalMs: 0,
+    now: () => clock.time,
+    coingecko: makeCoinGecko(() => clock.time),
+    swap: swapPlanner,
+    source: {
+      snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [m === msA ? issuedA.key.address : issuedB.key.address] }),
+      balances: async (snap) => thinBalances(snap.multisig === msA ? squadA.vaultPda.toBase58() : squadB.vaultPda.toBase58()),
+      positions: async () => [],
+    },
+  });
+  t.after(() => host.close());
+
+  await host.putPolicy(msA, await signPolicy(msA, membersA[0]!, { agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] } }), { principal: membersA[0]!.address });
+  await host.putPolicy(msB, await signPolicy(msB, memberB, { agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] } }), { principal: memberB.address });
+
+  const app = express();
+  app.use(express.json());
+  app.use("/v1", createAgentRouter(core, host, {
+    now: () => clock.time,
+    runNowSquadronRateMax: DEFAULT_RUN_NOW_SQUADRON_RATE_MAX,
+  }));
+  app.use(notFound);
+  app.use(errorHandler);
+  const server = createServer(app);
+  const socketPath = join(root, "ag26-http.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(() => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))));
+
+  const call = (path: string, method: string, body: unknown, token: string) =>
+    new Promise<{ status: number; headers: import("node:http").IncomingHttpHeaders; body: unknown }>((resolve, reject) => {
+      const bytes = body === undefined ? undefined : JSON.stringify(body);
+      const req = request(
+        { socketPath, path, method, headers: { ...(bytes !== undefined ? { "content-type": "application/json" } : {}), authorization: `Bearer ${token}` } },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString();
+            resolve({ status: res.statusCode!, headers: res.headers, body: text ? JSON.parse(text) : null });
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end(bytes);
+    });
+  const tokenOf = (a: Address) => store.issueSession(a, randomBytes(12).toString("hex"), clock.time + 300_000, clock.time + 86_400_000)!.token;
+
+  // 1. 13 distinct member sessions send runNow to msA: ONLY DEFAULT_RUN_NOW_SQUADRON_RATE_MAX (6) pass; the 7th..13th get 429!
+  let okCount = 0;
+  let limitedCount = 0;
+  for (const w of membersA) {
+    const res = await call(`/v1/squadrons/${msA}/agent`, "PATCH", { runNow: true }, tokenOf(w.address));
+    if (res.status === 200) okCount++;
+    else if (res.status === 429) {
+      assert.ok(Number(res.headers["retry-after"]) >= 1);
+      assert.equal(ApiErrorSchema.parse(res.body).error.code, "RATE_LIMITED");
+      limitedCount++;
+    } else {
+      assert.fail(`unexpected status ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+  }
+  assert.equal(okCount, DEFAULT_RUN_NOW_SQUADRON_RATE_MAX, "per-squadron runNow cap must stop 13 member wallets at 6/window");
+  assert.equal(limitedCount, 13 - DEFAULT_RUN_NOW_SQUADRON_RATE_MAX);
+
+  // 2. Members of msA see "budget spent, next window" in GET /v1/squadrons/:msA/agent/runs!
+  const runsRes = await call(`/v1/squadrons/${msA}/agent/runs`, "GET", undefined, tokenOf(membersA[0]!.address));
+  assert.equal(runsRes.status, 200);
+  const runsA = AgentRunRecordSchema.array().parse(runsRes.body);
+  assert.ok(
+    runsA.some((r) => r.status === "error" && /budget spent, next window/i.test(r.error ?? "")),
+    `members must see "budget spent, next window" in the run list; got: ${JSON.stringify(runsA.map((r) => ({ status: r.status, error: r.error })))}`,
+  );
+
+  // 3. Outsider sending runNow to msB gets 403 NOT_A_MEMBER and spends ZERO of msB's per-squadron runNow quota!
+  const outTok = tokenOf(outsider.address);
+  for (let i = 0; i < 6; i++) {
+    const r = await call(`/v1/squadrons/${msB}/agent`, "PATCH", { runNow: true }, outTok);
+    assert.equal(r.status, 403);
+    assert.equal(ApiErrorSchema.parse(r.body).error.code, "NOT_A_MEMBER");
+  }
+  // Real member of msB still runs cleanly and its own RPC share is completely untouched by msA!
+  const memberBTok = tokenOf(memberB.address);
+  const runBRes = await call(`/v1/squadrons/${msB}/agent`, "PATCH", { runNow: true }, memberBTok);
+  assert.equal(runBRes.status, 200);
+  const runsB = AgentRunRecordSchema.array().parse((await call(`/v1/squadrons/${msB}/agent/runs`, "GET", undefined, memberBTok)).body);
+  assert.equal(runsB[0]!.status, "advised", "msB run must succeed cleanly even while msA's share and runNow quota are spent");
 });

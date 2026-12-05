@@ -101,7 +101,7 @@ export interface ExecuteLookupAddressCursor {
   secondaryDone: boolean;
 }
 
-/** Append-only incremental lookup progress stored for an undecided closed proposal (AG-24). */
+/** Append-only incremental lookup progress stored for an undecided closed proposal (AG-24, AG-27). */
 export interface ExecuteLookupCursor {
   index: U64;
   proposal: ExecuteLookupAddressCursor;
@@ -112,23 +112,51 @@ export interface ExecuteLookupCursor {
   sawCancel?: boolean;
   /** Cumulative count of signatures scanned across runs for this proposal. */
   scannedSignatures?: number;
+  /** Count of undecided lookup attempts (transient read failure or inconclusive scan) recorded for this proposal (AG-27). */
+  undecidedAttempts?: number;
+  /** True once this undecided proposal has been reported to members after reaching the retry count (AG-27). */
+  reported?: boolean;
+  /** Reason from the most recent undecided lookup attempt (AG-27). */
+  lastReason?: string;
 }
 
-/** Shared bounded RPC call budget passed across all lookups (or operations) within one run (AG-24). */
+/** Descriptor of the budget tier that rejected a `tryConsume` call (AG-26). */
+export interface ExhaustedBudgetInfo {
+  scope: "run" | "window";
+  maxCalls: number;
+  usedCalls: number;
+  nextWindowAt?: UnixMs;
+}
+
+/** Shared bounded RPC call budget passed across all lookups (or operations) within one run (AG-24, AG-26). */
 export interface ExecuteLookupRunBudget {
   readonly maxCalls: number;
   usedCalls: number;
   remaining(): number;
   tryConsume(calls?: number): boolean;
+  /** Budget scope: `"window"` for a per-squadron windowed share, `"run"` for a single run (AG-26). */
+  readonly scope?: "run" | "window";
+  /** Unix ms timestamp when a windowed share resets to the next window (AG-26). */
+  resetAt?(): UnixMs;
+  /** Details of which budget tier denied the most recent `tryConsume` call (AG-26). */
+  lastExhausted?(): ExhaustedBudgetInfo | null;
 }
 
-/** Structured outcome returned by a verified closed-proposal history lookup (AG-11, AG-24). */
+/** Structured outcome returned by a verified closed-proposal history lookup (AG-11, AG-24, AG-27). */
 export type ExecuteSignatureLookupOutcome =
   | { status: "executed"; executeSig: Sig; callsUsed?: number; signaturesScanned?: number }
   | { status: "rejected"; callsUsed?: number; signaturesScanned?: number }
   | { status: "cancelled"; callsUsed?: number; signaturesScanned?: number }
   | { status: "not-found"; callsUsed?: number; signaturesScanned?: number }
-  | { status: "unfinished"; cursor: ExecuteLookupCursor; reason: string; callsUsed?: number; signaturesScanned?: number };
+  | {
+      status: "unfinished";
+      cursor: ExecuteLookupCursor;
+      reason: string;
+      /** True when a transient read/verification failure prevented positively deciding a candidate (AG-27). */
+      transientError?: boolean;
+      callsUsed?: number;
+      signaturesScanned?: number;
+    };
 
 /** Creation-boundary and incremental-resume hints passed to `executeSignature` (AG-11, AG-23, AG-24). */
 export interface ExecuteSignatureLookupHint {
@@ -363,6 +391,11 @@ export interface AgentRunnerCommonOptions {
    * Defaults to `DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL` (50).
    */
   lookupMaxSignaturesPerProposal?: number;
+  /**
+   * Number of undecided execute-lookup attempts (transient failure or inconclusive scan) before
+   * reporting to members and pausing background retries (AG-27). Defaults to `DEFAULT_UNDECIDED_EXECUTE_MAX_RETRIES` (5).
+   */
+  undecidedExecuteMaxRetries?: number;
   /**
    * Optional shared host-wide RPC budget checked alongside the per-run budget so background agent runs
    * cannot exhaust shared RPC quota needed by interactive member pause (AG-24).
