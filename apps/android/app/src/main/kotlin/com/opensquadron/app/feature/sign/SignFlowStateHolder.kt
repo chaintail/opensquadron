@@ -1160,7 +1160,7 @@ class SignFlowStateHolder(
             walletTransport: WalletTransport,
             authorizationStore: AuthorizationStore,
             pendingSubmissionStore: PendingSubmissionStore,
-            rpcTransport: RpcTransport = HttpRpcTransport(),
+            rpcTransport: RpcTransport? = null,
             commitment: String = "confirmed",
             decoderRegistry: DecoderRegistry = LiveSignChainGateway.defaultSigningDecoderRegistry(),
             preludeProvider: PreludeProvider = PreludeProvider.None,
@@ -1168,8 +1168,10 @@ class SignFlowStateHolder(
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
             nowMsProvider: () -> Long = System::currentTimeMillis,
             signRoute: SignRoute? = null,
-            confirmPollIntervalMs: Long = 500L,
-            confirmTimeoutMs: Long = 90_000L,
+            confirmPollIntervalMs: Long = LiveSignChainGateway.LIVE_POLL_INTERVAL_MS,
+            confirmTimeoutMs: Long = LiveSignChainGateway.DEFAULT_CONFIRM_TIMEOUT_MS,
+            expiryPollIntervalMs: Long = confirmPollIntervalMs * 2L,
+            resendIntervalMs: Long = LiveSignChainGateway.DEFAULT_RESEND_INTERVAL_MS,
             settlementPollIntervalMs: Long = 2_000L,
             settlementMaxPolls: Int = 60,
         ): SignFlowStateHolder {
@@ -1192,11 +1194,13 @@ class SignFlowStateHolder(
                 nowMsProvider = nowMsProvider,
                 confirmPollIntervalMs = confirmPollIntervalMs,
                 confirmTimeoutMs = confirmTimeoutMs,
+                expiryPollIntervalMs = expiryPollIntervalMs,
+                resendIntervalMs = resendIntervalMs,
             )
             val settlementRpc = SolanaRpc(
                 endpoint = primaryRpcEndpoint,
                 verificationEndpoint = verificationRpcEndpoint,
-                transport = rpcTransport,
+                transport = rpcTransport ?: HttpRpcTransport(),
                 defaultCommitment = commitment,
             )
             val settlementTracker = LiveJupiterSettlementTracker(

@@ -5,16 +5,21 @@ import com.opensquadron.app.data.live.VerifiedChainReader
 import com.opensquadron.app.data.live.VerifiedConfigTransactionDecoder
 import java.math.BigInteger
 import java.net.URI
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -87,6 +92,7 @@ import opensquadron.chaincore.rpc.RpcProtocolException
 import opensquadron.chaincore.rpc.RpcResponseException
 import opensquadron.chaincore.rpc.RpcTransport
 import opensquadron.chaincore.rpc.RpcTransportException
+import opensquadron.chaincore.rpc.SendOptions
 import opensquadron.chaincore.rpc.SolanaRpc
 import opensquadron.chaincore.rpc.VerificationMismatchException
 import opensquadron.chaincore.tx.create.ApprovalExecutionBuilder
@@ -118,10 +124,25 @@ sealed interface BuildTransactionResult {
     data class Failure(val message: String) : BuildTransactionResult
 }
 
+/** Counts of bounded re-send activity after the first send while awaiting confirmation. */
+data class BroadcastStats(
+    /** Number of re-send rounds attempted while awaiting confirmation (after the first send). */
+    val resendRounds: Int,
+    /** Number of individual endpoint re-send attempts accepted after the first send. */
+    val resendAccepted: Int,
+    /** Number of re-send errors ignored after the first send (counted, never shown). */
+    val resendErrors: Int,
+    /** True when the secondary endpoint refused `sendTransaction` as unsupported and was skipped thereafter. */
+    val secondaryUnsupported: Boolean,
+)
+
 /** Result of broadcasting a locally verified signed transaction through the device's RPC. */
 sealed interface SendResult {
     data class Sent(val signature: Sig) : SendResult
-    data class Failure(val message: String) : SendResult
+    data class Failure(
+        val message: String,
+        val definiteRefusal: Boolean = false,
+    ) : SendResult
 }
 
 /**
@@ -153,10 +174,31 @@ sealed interface SignatureCheckResult {
 
 /** Result of waiting for a sent transaction signature to be decided across both RPC endpoints. */
 sealed interface ConfirmResult {
-    data class Confirmed(val status: SignatureStatus) : ConfirmResult
-    data class Failed(val message: String, val status: SignatureStatus? = null) : ConfirmResult
-    data class Expired(val primaryBlockHeight: Long, val secondaryBlockHeight: Long) : ConfirmResult
-    data class Unknown(val message: String) : ConfirmResult
+    val broadcast: BroadcastStats?
+        get() = null
+
+    data class Confirmed(
+        val status: SignatureStatus,
+        override val broadcast: BroadcastStats? = null,
+    ) : ConfirmResult
+
+    data class Failed(
+        val message: String,
+        val status: SignatureStatus? = null,
+        override val broadcast: BroadcastStats? = null,
+    ) : ConfirmResult
+
+    data class Expired(
+        val primaryBlockHeight: Long,
+        val secondaryBlockHeight: Long,
+        override val broadcast: BroadcastStats? = null,
+    ) : ConfirmResult
+
+    data class Unknown(
+        val message: String,
+        override val broadcast: BroadcastStats? = null,
+    ) : ConfirmResult
+
     data object TimedOut : ConfirmResult
 }
 
@@ -238,6 +280,16 @@ interface SignChainGateway {
     }
 
     suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult
+
+    /**
+     * Waits for [signature] to be decided across both independent RPC endpoints while re-sending
+     * the identical [signedTransaction] bytes on the bounded resend schedule when provided.
+     */
+    suspend fun confirmSignature(
+        signature: Sig,
+        lastValidBlockHeight: Long,
+        signedTransaction: ByteArray?,
+    ): ConfirmResult = confirmSignature(signature, lastValidBlockHeight)
 }
 
 /** Pre-execute verified snapshot of a keeper-settled position account. */
@@ -276,46 +328,32 @@ interface SettlementTracker {
 }
 
 /**
- * Applies the Clock rule of `packages/solana/src/clock.ts`:
- * reads the 40-byte Clock sysvar from both independent endpoints, checks owner == Sysvar program,
- * checks slot gap <= 150 and timestamp gap <= 150s, and returns the earlier timestamp so a
- * time-lock decision never unlocks early.
+ * Applies the Clock rule of `packages/solana/src/clock.ts` via [SolanaRpc.readClock]:
+ * enforces two independent RPC domains, `confirmed`/`finalized` commitment, context-slot gap <= 150,
+ * reads the 40-byte Clock sysvar bounded to 2^53 - 1, checks owner == Sysvar program, slot gap <= 150
+ * and timestamp gap <= 150 s, and returns the earlier timestamp so a time-lock decision never unlocks early.
  */
 class TwoEndpointChainClockReader(
-    private val primaryRpc: SolanaRpc,
-    private val secondaryRpc: SolanaRpc,
+    private val verifiedRpc: SolanaRpc,
     private val commitment: String = "confirmed",
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ChainClockReader {
 
     override suspend fun readVerifiedClock(minContextSlot: Long?): ClockReadResult = runInterruptible(ioDispatcher) {
-        val endpoints = listOf(primaryRpc.endpoint, secondaryRpc.endpoint)
         try {
-            val firstRaw = primaryRpc.getAccount(CLOCK_SYSVAR, commitment, minContextSlot)
-            val secondRaw = secondaryRpc.getAccount(CLOCK_SYSVAR, commitment, minContextSlot)
-            val first = firstRaw?.let(::parseClock)
-            val second = secondRaw?.let(::parseClock)
-            if (first == null || second == null) {
-                return@runInterruptible ClockReadResult.Mismatch(endpoints)
+            val result = verifiedRpc.readClock(commitment = commitment, minContextSlot = minContextSlot)
+            val endpoints = listOf(result.read.endpoints.first, result.read.endpoints.second)
+            val clock = result.clock
+            if (!result.read.match || clock == null) {
+                ClockReadResult.Mismatch(endpoints)
+            } else {
+                ClockReadResult.Success(
+                    slot = clock.slot,
+                    epoch = clock.epoch,
+                    unixTimestampSec = clock.unixTimestamp,
+                    endpoints = endpoints,
+                )
             }
-            if (abs(first.slot - second.slot) > MAX_SLOT_GAP) {
-                return@runInterruptible ClockReadResult.Mismatch(endpoints)
-            }
-            if (abs(first.unixTimestampSec - second.unixTimestampSec) > MAX_CLOCK_SECONDS_GAP) {
-                return@runInterruptible ClockReadResult.Mismatch(endpoints)
-            }
-            val earlier = when {
-                first.unixTimestampSec != second.unixTimestampSec ->
-                    if (first.unixTimestampSec < second.unixTimestampSec) first else second
-                first.slot <= second.slot -> first
-                else -> second
-            }
-            ClockReadResult.Success(
-                slot = earlier.slot,
-                epoch = earlier.epoch,
-                unixTimestampSec = earlier.unixTimestampSec,
-                endpoints = endpoints,
-            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -323,32 +361,11 @@ class TwoEndpointChainClockReader(
         }
     }
 
-    private data class ParsedClock(val slot: Long, val epoch: Long, val unixTimestampSec: Long)
-
-    private fun parseClock(raw: JsonObject): ParsedClock? {
-        val info = try {
-            ContractJson.decode<AccountInfo>("AccountInfo", raw.toString())
-        } catch (_: Exception) {
-            return null
-        }
-        if (info.address.value != CLOCK_SYSVAR || info.owner.value != SYSVAR_OWNER || info.executable) {
-            return null
-        }
-        val data = SignCrypto.decodeCanonicalBase64(info.dataB64) ?: return null
-        if (data.size != 40) return null
-        val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
-        val slot = buf.getLong(0)
-        val epoch = buf.getLong(16)
-        val unixTimestamp = buf.getLong(32)
-        if (slot < 0L || epoch < 0L || unixTimestamp < 0L) return null
-        return ParsedClock(slot, epoch, unixTimestamp)
-    }
-
     companion object {
-        const val CLOCK_SYSVAR: String = "SysvarC1ock11111111111111111111111111111111"
-        const val SYSVAR_OWNER: String = "Sysvar1111111111111111111111111111111111111"
-        const val MAX_SLOT_GAP: Long = 150L
-        const val MAX_CLOCK_SECONDS_GAP: Long = 150L
+        const val CLOCK_SYSVAR: String = opensquadron.chaincore.rpc.CLOCK_SYSVAR
+        const val SYSVAR_OWNER: String = opensquadron.chaincore.rpc.SYSVAR_OWNER
+        const val MAX_SLOT_GAP: Long = opensquadron.chaincore.rpc.MAX_SLOT_GAP
+        const val MAX_CLOCK_SECONDS_GAP: Long = opensquadron.chaincore.rpc.MAX_CLOCK_SECONDS_GAP
     }
 }
 
@@ -367,40 +384,72 @@ class TwoEndpointChainClockReader(
 class LiveSignChainGateway(
     primaryRpcEndpoint: String,
     verificationRpcEndpoint: String,
-    private val rpcTransport: RpcTransport = HttpRpcTransport(),
+    rpcTransport: RpcTransport? = null,
     private val commitment: String = "confirmed",
     decoderRegistry: DecoderRegistry = defaultSigningDecoderRegistry(),
     private val preludeProvider: PreludeProvider = PreludeProvider.None,
     clockReader: ChainClockReader? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val nowMsProvider: () -> Long = System::currentTimeMillis,
-    private val confirmPollIntervalMs: Long = 500L,
-    private val confirmTimeoutMs: Long = 90_000L,
+    private val confirmPollIntervalMs: Long = LIVE_POLL_INTERVAL_MS,
+    private val confirmTimeoutMs: Long = DEFAULT_CONFIRM_TIMEOUT_MS,
+    private val expiryPollIntervalMs: Long = confirmPollIntervalMs * 2L,
+    private val resendIntervalMs: Long = DEFAULT_RESEND_INTERVAL_MS,
 ) : SignChainGateway {
+
+    init {
+        require(confirmPollIntervalMs > 0L) { "confirmPollIntervalMs must be positive" }
+        require(confirmTimeoutMs > 0L) { "confirmTimeoutMs must be positive" }
+        require(expiryPollIntervalMs > 0L) { "expiryPollIntervalMs must be positive" }
+        require(resendIntervalMs > 0L) { "resendIntervalMs must be positive" }
+    }
+
+    private val readTransport: RpcTransport = rpcTransport ?: HttpRpcTransport()
+    private val sendPollTransport: RpcTransport = rpcTransport ?: HttpRpcTransport(
+        connectTimeoutMs = LIVE_SEND_POLL_RPC_TIMEOUT_MS.toInt(),
+        readTimeoutMs = LIVE_SEND_POLL_RPC_TIMEOUT_MS.toInt(),
+    )
 
     private val previousHeightsBySignature = ConcurrentHashMap<Sig, MutableMap<String, EndpointHeightReading>>()
     private val blockhashRequestIds = AtomicLong(0L)
+    private val secondarySendUnsupported = AtomicBoolean(false)
 
     private val verifiedRpc = SolanaRpc(
         endpoint = primaryRpcEndpoint,
         verificationEndpoint = verificationRpcEndpoint,
-        transport = rpcTransport,
+        transport = readTransport,
         defaultCommitment = commitment,
     )
     private val primaryRpc = SolanaRpc(
         endpoint = primaryRpcEndpoint,
-        transport = rpcTransport,
+        transport = readTransport,
         defaultCommitment = commitment,
     )
     private val secondaryRpc = SolanaRpc(
         endpoint = verificationRpcEndpoint,
-        transport = rpcTransport,
+        transport = readTransport,
+        defaultCommitment = commitment,
+    )
+    private val sendPollVerifiedRpc = SolanaRpc(
+        endpoint = primaryRpcEndpoint,
+        verificationEndpoint = verificationRpcEndpoint,
+        transport = sendPollTransport,
+        defaultCommitment = commitment,
+    )
+    private val sendPollPrimaryRpc = SolanaRpc(
+        endpoint = primaryRpcEndpoint,
+        transport = sendPollTransport,
+        defaultCommitment = commitment,
+    )
+    private val sendPollSecondaryRpc = SolanaRpc(
+        endpoint = verificationRpcEndpoint,
+        transport = sendPollTransport,
         defaultCommitment = commitment,
     )
     private val primaryUri = URI(primaryRpcEndpoint)
     private val secondaryUri = URI(verificationRpcEndpoint)
     private val clock: ChainClockReader = clockReader
-        ?: TwoEndpointChainClockReader(primaryRpc, secondaryRpc, commitment, ioDispatcher)
+        ?: TwoEndpointChainClockReader(verifiedRpc, commitment, ioDispatcher)
 
     private val verifiedConfigDecoder = VerifiedConfigTransactionDecoder { tx, multisig, spendingLimits, baseline, assets ->
         val snapshot = snapshotFromMultisig(multisig, Address(tx.multisig), spendingLimits)
@@ -587,18 +636,52 @@ class LiveSignChainGateway(
         }
     }
 
-    override suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult =
-        runInterruptible(ioDispatcher) {
-            try {
-                val txB64 = Base64.getEncoder().encodeToString(signedTransaction)
-                val sig = verifiedRpc.sendTransaction(txB64, commitment = commitment)
-                SendResult.Sent(Sig(sig))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                SendResult.Failure(error.message ?: "Could not submit signed transaction.")
+    override suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult {
+        val txB64 = Base64.getEncoder().encodeToString(signedTransaction)
+        val trySecondary = !secondarySendUnsupported.get()
+        if (!trySecondary) {
+            return when (val primaryResult = sendOnce(sendPollPrimaryRpc, txB64)) {
+                is SingleSendOutcome.Accepted -> SendResult.Sent(Sig(primaryResult.signature))
+                is SingleSendOutcome.Failed -> SendResult.Failure(
+                    message = primaryResult.error.message ?: "Could not submit signed transaction.",
+                    definiteRefusal = isDefiniteSendRefusal(primaryResult.error),
+                )
             }
         }
+        val (primaryResult, secondaryResult) = coroutineScope {
+            val primaryDeferred = async { sendOnce(sendPollPrimaryRpc, txB64) }
+            val secondaryDeferred = async { sendOnce(sendPollSecondaryRpc, txB64) }
+            primaryDeferred.await() to secondaryDeferred.await()
+        }
+        if (secondaryResult is SingleSendOutcome.Failed && isSendMethodUnsupported(secondaryResult.error)) {
+            secondarySendUnsupported.set(true)
+        }
+        if (primaryResult is SingleSendOutcome.Accepted) {
+            return SendResult.Sent(Sig(primaryResult.signature))
+        }
+        if (secondaryResult is SingleSendOutcome.Accepted) {
+            return SendResult.Sent(Sig(secondaryResult.signature))
+        }
+        val primaryErr = (primaryResult as SingleSendOutcome.Failed).error
+        val secondaryErr = (secondaryResult as SingleSendOutcome.Failed).error
+        val primaryDefinite = isDefiniteSendRefusal(primaryErr) || isSendMethodUnsupported(primaryErr)
+        val secondaryDefinite = isDefiniteSendRefusal(secondaryErr) || isSendMethodUnsupported(secondaryErr)
+        val chosen = if (primaryDefinite && secondaryDefinite) {
+            when {
+                isDefiniteSendRefusal(primaryErr) &&
+                    !(primaryErr is RpcResponseException && primaryErr.code == -32601L) -> primaryErr
+                isDefiniteSendRefusal(secondaryErr) &&
+                    !(secondaryErr is RpcResponseException && secondaryErr.code == -32601L) -> secondaryErr
+                else -> primaryErr
+            }
+        } else {
+            if (!primaryDefinite) primaryErr else secondaryErr
+        }
+        return SendResult.Failure(
+            message = chosen.message ?: "Could not submit signed transaction.",
+            definiteRefusal = primaryDefinite && secondaryDefinite && isDefiniteSendRefusal(chosen),
+        )
+    }
 
     override suspend fun checkSignatureStatus(
         signature: Sig,
@@ -617,7 +700,7 @@ class LiveSignChainGateway(
                 StatusPairEvaluation.BothMissing, is StatusPairEvaluation.SingleFinalized -> {
                     val previous = previousHeightsFor(signature)
                     val expiry = synchronized(previous) {
-                        verifiedRpc.checkBlockhashExpiry(
+                        sendPollVerifiedRpc.checkBlockhashExpiry(
                             lastValidBlockHeight = lastValidBlockHeight,
                             commitment = commitment,
                             previous = previous,
@@ -678,25 +761,195 @@ class LiveSignChainGateway(
             }
         }
 
-    override suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult {
+    override suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult =
+        confirmSignature(signature, lastValidBlockHeight, signedTransaction = null)
+
+    override suspend fun confirmSignature(
+        signature: Sig,
+        lastValidBlockHeight: Long,
+        signedTransaction: ByteArray?,
+    ): ConfirmResult {
+        if (lastValidBlockHeight !in 0L..MAX_SAFE_BLOCK_HEIGHT) {
+            return ConfirmResult.Unknown("Invalid block height expiry bound.")
+        }
+        if (!sendPollVerifiedRpc.hasIndependentEndpoints() ||
+            commitment !in setOf("confirmed", "finalized")
+        ) {
+            return ConfirmResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        }
+
+        val txB64 = signedTransaction?.let { Base64.getEncoder().encodeToString(it) }
+        val resendRounds = AtomicInteger(0)
+        val resendAccepted = AtomicInteger(0)
+        val resendErrors = AtomicInteger(0)
+
+        fun snapshotStats(): BroadcastStats? = if (txB64 == null) {
+            null
+        } else {
+            BroadcastStats(
+                resendRounds = resendRounds.get(),
+                resendAccepted = resendAccepted.get(),
+                resendErrors = resendErrors.get(),
+                secondaryUnsupported = secondarySendUnsupported.get(),
+            )
+        }
+
+        val stopRebroadcast = AtomicBoolean(false)
         val deadlineMs = nowMsProvider() + confirmTimeoutMs
-        while (true) {
-            when (val checked = checkSignatureStatus(signature, lastValidBlockHeight)) {
-                is SignatureCheckResult.Landed -> return ConfirmResult.Confirmed(checked.status)
-                is SignatureCheckResult.FailedOnChain -> return ConfirmResult.Failed(checked.message, checked.status)
-                is SignatureCheckResult.Expired -> return ConfirmResult.Expired(
-                    checked.primaryBlockHeight,
-                    checked.secondaryBlockHeight,
-                )
-                is SignatureCheckResult.StaleAsymmetric ->
-                    return ConfirmResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
-                is SignatureCheckResult.Unknown -> {
-                    if (nowMsProvider() >= deadlineMs) {
-                        return ConfirmResult.TimedOut
+        var everConfirmedOrFailed = false
+        var lastExpiryCheckAtMs: Long? = null
+
+        fun evaluateConfirmPair(first: SingleStatusRead, second: SingleStatusRead): ConfirmResult? {
+            if (isConfirmedOrFailed(signature, first) || isConfirmedOrFailed(signature, second)) {
+                everConfirmedOrFailed = true
+            }
+            if (!first.ok || !second.ok) return null
+            val s0 = first.status
+            val s1 = second.status
+            if (s0 != null && s1 != null && s0.signature == signature && s1.signature == signature) {
+                val c0Final = s0.confirmationStatus == Commitment.V_confirmed ||
+                    s0.confirmationStatus == Commitment.V_finalized
+                val c1Final = s1.confirmationStatus == Commitment.V_confirmed ||
+                    s1.confirmationStatus == Commitment.V_finalized
+                if (c0Final && c1Final) {
+                    if ((s0.err == null) != (s1.err == null)) {
+                        return ConfirmResult.Unknown(
+                            message = "The two endpoints disagree on this transaction's status. Check again before taking action.",
+                            broadcast = snapshotStats(),
+                        )
                     }
-                    delay(confirmPollIntervalMs)
+                    if (s0.slot == s1.slot) {
+                        previousHeightsBySignature.remove(signature)
+                        return if (s0.err == null) {
+                            ConfirmResult.Confirmed(s0, broadcast = snapshotStats())
+                        } else {
+                            ConfirmResult.Failed(SignRules.NETWORK_REFUSED_MESSAGE, s0, broadcast = snapshotStats())
+                        }
+                    }
                 }
             }
+            return null
+        }
+
+        suspend fun checkExpiredAndRecheck(): ConfirmResult? {
+            val previous = previousHeightsFor(signature)
+            val expiry = try {
+                runInterruptible(ioDispatcher) {
+                    synchronized(previous) {
+                        sendPollVerifiedRpc.checkBlockhashExpiry(
+                            lastValidBlockHeight = lastValidBlockHeight,
+                            commitment = commitment,
+                            previous = previous,
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return null
+            }
+            if (expiry !is BlockhashExpiryDecision.Expired) return null
+
+            // Recheck signature history on both endpoints AFTER confirming blockHeight > lastValidBlockHeight
+            // so a transaction that landed at the boundary is never misclassified as expired.
+            val (re0, re1) = readStatusPair(signature)
+            val reDecided = evaluateConfirmPair(re0, re1)
+            if (reDecided != null) return reDecided
+            if (!everConfirmedOrFailed && re0.ok && re0.status == null && re1.ok && re1.status == null) {
+                previousHeightsBySignature.remove(signature)
+                return ConfirmResult.Expired(
+                    primaryBlockHeight = expiry.heights.first,
+                    secondaryBlockHeight = expiry.heights.second,
+                    broadcast = snapshotStats(),
+                )
+            }
+            return null
+        }
+
+        return coroutineScope {
+            var rebroadcastJob: Job? = null
+            var result: ConfirmResult = ConfirmResult.TimedOut
+            try {
+                while (true) {
+                    val (r0, r1) = readStatusPair(signature)
+                    val decided = evaluateConfirmPair(r0, r1)
+                    if (decided != null) {
+                        result = decided
+                        break
+                    }
+
+                    val currentNow = nowMsProvider()
+                    val bothMissing = r0.ok && r0.status == null && r1.ok && r1.status == null
+                    if (!everConfirmedOrFailed && bothMissing &&
+                        (lastExpiryCheckAtMs == null || currentNow - lastExpiryCheckAtMs!! >= expiryPollIntervalMs)
+                    ) {
+                        lastExpiryCheckAtMs = currentNow
+                        val expiredDecision = checkExpiredAndRecheck()
+                        if (expiredDecision != null) {
+                            result = expiredDecision
+                            break
+                        }
+                    }
+
+                    val afterCheckNow = nowMsProvider()
+                    if (afterCheckNow >= deadlineMs) {
+                        if (!everConfirmedOrFailed && (lastExpiryCheckAtMs == null || afterCheckNow > lastExpiryCheckAtMs!!)) {
+                            val finalDecision = checkExpiredAndRecheck()
+                            if (finalDecision != null) {
+                                result = finalDecision
+                                break
+                            }
+                        }
+                        result = ConfirmResult.TimedOut
+                        break
+                    }
+
+                    // Start bounded re-sending only after the first poll did not immediately decide
+                    // (confirmed/failed/expired on the first poll performs zero re-sends).
+                    if (txB64 != null && rebroadcastJob == null) {
+                        rebroadcastJob = launch {
+                            while (isActive && !stopRebroadcast.get()) {
+                                delay(resendIntervalMs)
+                                if (!isActive || stopRebroadcast.get()) break
+                                resendRounds.incrementAndGet()
+                                val trySecondary = !secondarySendUnsupported.get()
+                                if (!trySecondary) {
+                                    when (sendOnce(sendPollPrimaryRpc, txB64)) {
+                                        is SingleSendOutcome.Accepted -> resendAccepted.incrementAndGet()
+                                        is SingleSendOutcome.Failed -> resendErrors.incrementAndGet()
+                                    }
+                                } else {
+                                    val (pRes, sRes) = coroutineScope {
+                                        val pDef = async { sendOnce(sendPollPrimaryRpc, txB64) }
+                                        val sDef = async { sendOnce(sendPollSecondaryRpc, txB64) }
+                                        pDef.await() to sDef.await()
+                                    }
+                                    when (pRes) {
+                                        is SingleSendOutcome.Accepted -> resendAccepted.incrementAndGet()
+                                        is SingleSendOutcome.Failed -> resendErrors.incrementAndGet()
+                                    }
+                                    when (sRes) {
+                                        is SingleSendOutcome.Accepted -> resendAccepted.incrementAndGet()
+                                        is SingleSendOutcome.Failed -> {
+                                            resendErrors.incrementAndGet()
+                                            if (isSendMethodUnsupported(sRes.error)) {
+                                                secondarySendUnsupported.set(true)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val remaining = (deadlineMs - afterCheckNow).coerceAtLeast(0L)
+                    delay(minOf(confirmPollIntervalMs, remaining))
+                }
+            } finally {
+                stopRebroadcast.set(true)
+                rebroadcastJob?.cancel()
+            }
+            result
         }
     }
 
@@ -1256,7 +1509,7 @@ class LiveSignChainGateway(
                 ),
             )
         }
-        val rawReply = rpcTransport.post(uri, request.toString())
+        val rawReply = readTransport.post(uri, request.toString())
         val reply = try {
             ContractJson.codec.parseToJsonElement(rawReply).jsonObject
         } catch (_: Exception) {
@@ -1299,8 +1552,58 @@ class LiveSignChainGateway(
         return previousHeightsBySignature.computeIfAbsent(signature) { linkedMapOf() }
     }
 
+    private suspend fun sendOnce(rpc: SolanaRpc, txB64: String): SingleSendOutcome = try {
+        val sig = runInterruptible(ioDispatcher) {
+            rpc.sendTransaction(txB64, commitment = commitment, options = SendOptions(maxRetries = 0L))
+        }
+        SingleSendOutcome.Accepted(sig)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        SingleSendOutcome.Failed(error)
+    }
+
+    private suspend fun readStatusPair(signature: Sig): Pair<SingleStatusRead, SingleStatusRead> = coroutineScope {
+        val primaryDeferred = async {
+            runInterruptible(ioDispatcher) { readSingleSignatureStatus(sendPollPrimaryRpc, signature) }
+        }
+        val secondaryDeferred = async {
+            runInterruptible(ioDispatcher) { readSingleSignatureStatus(sendPollSecondaryRpc, signature) }
+        }
+        primaryDeferred.await() to secondaryDeferred.await()
+    }
+
+    private fun readSingleSignatureStatus(rpc: SolanaRpc, signature: Sig): SingleStatusRead = try {
+        val raw = rpc.getSignatureStatuses(listOf(signature.value)).single()
+        val status = if (raw is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", raw.toString())
+        SingleStatusRead(ok = true, status = status)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        SingleStatusRead(ok = false, status = null)
+    }
+
+    private fun isConfirmedOrFailed(signature: Sig, read: SingleStatusRead): Boolean {
+        if (!read.ok) return false
+        val status = read.status ?: return false
+        if (status.signature != signature) return false
+        if (status.err != null) return true
+        return status.confirmationStatus == Commitment.V_confirmed ||
+            status.confirmationStatus == Commitment.V_finalized
+    }
+
+    private sealed interface SingleSendOutcome {
+        data class Accepted(val signature: String) : SingleSendOutcome
+        data class Failed(val error: Exception) : SingleSendOutcome
+    }
+
+    private data class SingleStatusRead(
+        val ok: Boolean,
+        val status: SignatureStatus?,
+    )
+
     private fun fetchBothSignatureStatuses(signature: Sig): Pair<SignatureStatus?, SignatureStatus?> {
-        val (rawFirst, rawSecond) = verifiedRpc.readVerifiedSignatureStatus(signature.value, commitment = commitment)
+        val (rawFirst, rawSecond) = sendPollVerifiedRpc.readVerifiedSignatureStatus(signature.value, commitment = commitment)
         val first = if (rawFirst is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawFirst.toString())
         val second = if (rawSecond is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawSecond.toString())
         return first to second
@@ -1402,6 +1705,21 @@ class LiveSignChainGateway(
     }
 
     companion object {
+        /** Bounded interval between re-sends of identical signed transaction bytes (2 s). */
+        const val DEFAULT_RESEND_INTERVAL_MS: Long = 2_000L
+
+        /** Default confirmation ceiling across both endpoints (120 s, plus a final expiry check). */
+        const val DEFAULT_CONFIRM_TIMEOUT_MS: Long = 120_000L
+
+        /** Default poll interval for live two-endpoint signature status checks (2 s). */
+        const val LIVE_POLL_INTERVAL_MS: Long = 2_000L
+
+        /** Default interval between live two-endpoint block-height expiry checks (4 s). */
+        const val LIVE_EXPIRY_POLL_INTERVAL_MS: Long = 4_000L
+
+        /** Per-request timeout for live broadcast and signature/expiry status checks (8 s). */
+        const val LIVE_SEND_POLL_RPC_TIMEOUT_MS: Long = 8_000L
+
         const val VOTE_COMPUTE_FLOOR: Int = 50_000
         const val EXECUTE_COMPUTE_FLOOR: Int = 300_000
         const val MAX_COMPUTE_UNITS: Int = 1_400_000
@@ -1412,6 +1730,26 @@ class LiveSignChainGateway(
         const val MAX_BLOCKHASH_HEIGHT_AHEAD: Long = 300L
         private const val MAX_SAFE_BLOCK_HEIGHT: Long = 9_007_199_254_740_991L
         private const val MAX_TRACKED_SIGNATURES: Int = 64
+        private val SEND_UNSUPPORTED_REGEX = Regex(
+            "method not (?:found|allowed)|sendTransaction.*(?:disabled|not supported|forbidden|refused)|RPC HTTP status (?:401|403|405)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val ALREADY_PROCESSED_REGEX = Regex("already\\s+been\\s+processed", RegexOption.IGNORE_CASE)
+
+        internal fun isSendMethodUnsupported(error: Throwable): Boolean {
+            if (error is RpcResponseException && error.code == -32601L) return true
+            if (error is RpcTransportException && error.httpStatus in setOf(401, 403, 405)) return true
+            val msg = (error as? RpcResponseException)?.rpcMessage ?: error.message
+            return msg != null && SEND_UNSUPPORTED_REGEX.containsMatchIn(msg)
+        }
+
+        internal fun isDefiniteSendRefusal(error: Throwable): Boolean {
+            if (error !is RpcResponseException) return false
+            if (error.retryable) return false
+            if (error.code !in setOf(-32002L, -32003L, -32602L, -32601L)) return false
+            val msg = error.rpcMessage ?: error.message.orEmpty()
+            return !ALREADY_PROCESSED_REGEX.containsMatchIn(msg)
+        }
 
         /** Default chaincore decoder registry covering core, Jupiter Perps, Jupiter Swap and Percolator. */
         fun defaultSigningDecoderRegistry(): DecoderRegistry =

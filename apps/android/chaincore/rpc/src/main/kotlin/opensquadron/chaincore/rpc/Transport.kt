@@ -10,9 +10,19 @@ fun interface RpcTransport {
     fun post(endpoint: URI, body: String): String
 }
 
-class RpcTransportException(message: String) : IOException(message)
+class RpcTransportException(message: String, val httpStatus: Int? = null) : IOException(message)
 class RpcProtocolException(message: String) : IOException(message)
-class RpcResponseException(val code: Long) : IOException("RPC returned error $code")
+class RpcResponseException(
+    val code: Long,
+    val rpcMessage: String? = null,
+) : IOException(if (rpcMessage.isNullOrBlank()) "RPC returned error $code" else "RPC returned error $code: $rpcMessage") {
+    val retryable: Boolean
+        get() = code in RETRYABLE_CODES
+
+    companion object {
+        private val RETRYABLE_CODES: Set<Long> = setOf(-32004L, -32005L, -32007L, -32009L, -32014L, -32016L)
+    }
+}
 
 /** Android-compatible blocking I/O. Call from an I/O dispatcher, never the UI thread. */
 class HttpRpcTransport(
@@ -42,7 +52,7 @@ class HttpRpcTransport(
             connection.setFixedLengthStreamingMode(bytes.size)
             connection.outputStream.use { it.write(bytes) }
             if (connection.responseCode != 200) {
-                throw RpcTransportException("RPC HTTP status ${connection.responseCode}")
+                throw RpcTransportException("RPC HTTP status ${connection.responseCode}", httpStatus = connection.responseCode)
             }
             return connection.inputStream.use { stream ->
                 val output = ByteArrayOutputStream()
