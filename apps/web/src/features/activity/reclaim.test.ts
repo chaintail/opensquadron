@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VersionedTransaction } from "@solana/web3.js";
+import type { Rpc } from "@opensquadron/contracts";
+import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { verifyPrepared } from "@opensquadron/txcheck";
+import { extractSignature } from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { FIXTURE_OBSERVED_AT } from "../../data/fixture/index.ts";
 import { LocalChain } from "../sign/fixture/chain.ts";
 import type { LocalScenario } from "../sign/fixture/chain.ts";
@@ -108,4 +112,100 @@ test("a wallet that changed the message or left the payer's slot empty is caught
   const changed = new Uint8Array(good);
   changed[changed.length - 1] = (changed[changed.length - 1]! + 1) & 0xff;
   assert.equal(sameMessage(checked, changed), false);
+});
+
+test("FIX-SEND2: reclaim goes through the shared broadcaster, re-sends identical bytes when dropped, and watches same signature while undecided", async () => {
+  const { rpc, chain, multisig } = setup();
+  let clock = 0;
+  let landed = false;
+  const primarySent: string[] = [];
+  const secondarySent: string[] = [];
+  const baseRpc: Rpc = {
+    endpoint: rpc.endpoint,
+    getAccount: (a, o) => rpc.getAccount(a, o),
+    getAccounts: (as, o) => rpc.getAccounts(as, o),
+    readVerified: (as, o) => rpc.readVerified(as, o),
+    getProgramAccounts: (p, f, o) => rpc.getProgramAccounts(p, f, o),
+    getLatestBlockhash: (o) => rpc.getLatestBlockhash(o),
+    simulate: (t, o) => rpc.simulate(t, o),
+    send: (t, o) => rpc.send(t, o),
+    getSignatureStatuses: (s) => rpc.getSignatureStatuses(s),
+  };
+  const epA: Rpc = {
+    ...baseRpc,
+    endpoint: "https://reclaim-a.test",
+    send: async (wire) => {
+      primarySent.push(wire);
+      if (primarySent.length >= 4) landed = true;
+      return extractSignature(wire) ?? "ReclaimSigA";
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 4_050, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const epB: Rpc = {
+    ...baseRpc,
+    endpoint: "https://reclaim-b.test",
+    send: async (wire) => {
+      secondarySent.push(wire);
+      return extractSignature(wire) ?? "ReclaimSigB";
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 4_050, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const broadcast: BroadcastPairClients = {
+    endpoints: [epA, epB],
+    checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> => ({
+      state: "valid",
+      blockHeight: 4_000,
+      heights: [4_000, 4_000],
+      slots: [4_100, 4_100],
+      endpoints: [epA.endpoint, epB.endpoint],
+    }),
+  };
+
+  const port = createReclaimPort({
+    rpc,
+    broadcast,
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 120_000, now: () => clock, sleep: async (ms) => { clock += ms; } },
+    decode: (tx) => chain.recorded(tx).actions,
+  });
+
+  const r = await readOf(port, multisig, "4");
+  const prepared = await port.prepare(r, PAYER);
+  const signedB64 = signed(prepared.txB64);
+  const sig = extractSignature(signedB64)!;
+
+  const res = await port.broadcast(signedB64, prepared.lastValidBlockHeight, { signature: sig });
+  assert.equal(res.state, "confirmed");
+  assert.equal(primarySent.length, 4);
+  assert.equal(secondarySent.length, 4);
+  assert.ok([...primarySent, ...secondarySent].every((w) => w === signedB64));
+
+  // Undecided at cap -> resumeOnly watches same sig with 0 sends until two-endpoint expiry.
+  let clock2 = 0;
+  let expired = false;
+  const sends2: string[] = [];
+  const port2 = createReclaimPort({
+    rpc,
+    broadcast: {
+      endpoints: [
+        { ...epA, send: async (w) => { sends2.push(w); return sig; }, getSignatureStatuses: async (s) => s.map(() => null) },
+        { ...epB, send: async (w) => { sends2.push(w); return sig; }, getSignatureStatuses: async (s) => s.map(() => null) },
+      ],
+      checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> =>
+        expired
+          ? { state: "expired", blockHeight: 2_000_000_000, heights: [2_000_000_000, 2_000_000_001], slots: [2_000_000_100, 2_000_000_101], endpoints: [epA.endpoint, epB.endpoint] }
+          : { state: "valid", blockHeight: 4_000, heights: [4_000, 4_000], slots: [4_100, 4_100], endpoints: [epA.endpoint, epB.endpoint] },
+    },
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
+    decode: (tx) => chain.recorded(tx).actions,
+  });
+
+  const undecided = await port2.broadcast(signedB64, prepared.lastValidBlockHeight, { signature: sig });
+  assert.equal(undecided.state, "undecided");
+  const sendsBeforeResume = sends2.length;
+  expired = true;
+  const afterExpiry = await port2.broadcast(signedB64, prepared.lastValidBlockHeight, { signature: sig, resumeOnly: true });
+  assert.equal(afterExpiry.state, "expired");
+  assert.equal(sends2.length, sendsBeforeResume);
 });

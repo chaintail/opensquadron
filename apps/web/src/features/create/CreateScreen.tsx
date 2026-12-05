@@ -51,6 +51,7 @@ export function CreateScreen() {
   const chain = useChain(you);
   const rpc = chain.status === "ready" ? chain.rpc : null;
   const endpoints = chain.status === "ready" ? chain.endpoints : undefined;
+  const broadcast = chain.status === "ready" ? chain.broadcast : undefined;
   useEffect(() => {
     setPending(null);
   }, [you]);
@@ -301,7 +302,7 @@ export function CreateScreen() {
       </div>
 
       {signing && args !== null && rpc !== null ? (
-        <SignSheet open onClose={closeSign} rpc={rpc} endpoints={endpoints} args={args} pending={pending} onPendingChange={setPending} onCreated={done} />
+        <SignSheet open onClose={closeSign} rpc={rpc} endpoints={endpoints} broadcast={broadcast} args={args} pending={pending} onPendingChange={setPending} onCreated={done} />
       ) : null}
     </div>
   );

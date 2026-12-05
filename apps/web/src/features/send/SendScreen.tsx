@@ -15,7 +15,7 @@ import { shownAmount } from "./model.ts";
 import { contactsOf, readAddressBook } from "./addressbook.ts";
 import { useChain } from "./chain.ts";
 import { CreateSheet } from "./CreateSheet.tsx";
-import type { TransferInput } from "./engine.ts";
+import type { PendingSend, TransferInput } from "./engine.ts";
 import { Caret, PasteIcon, ScanIcon } from "./icons.tsx";
 import {
   cleanAmount, holdingAmount, holdings, knownRecipients, labelOf, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd,
@@ -92,6 +92,10 @@ export function SendScreen() {
   const [scanning, setScanning] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [signing, setSigning] = useState<null | { approve: boolean }>(null);
+  const [pending, setPending] = useState<PendingSend | null>(null);
+  useEffect(() => {
+    setPending(null);
+  }, [multisig, key]);
 
   const amount = readAmount(amountText, held);
   const recipient = readRecipient(recipientText);
@@ -113,6 +117,7 @@ export function SendScreen() {
 
   const chain = useChain({ multisig, snapshot: squadron.data, balances: balances.data, key });
   const rpc = chain.status === "ready" ? chain.rpc : null;
+  const broadcast = chain.status === "ready" ? chain.broadcast : undefined;
   const formReady = amount.kind === "ok" && recipient.kind === "ok" && asset !== undefined;
   const mayPropose = me?.initiate === true;
   const input: TransferInput | null =
@@ -428,7 +433,7 @@ export function SendScreen() {
       </Sheet>
       <Scanner open={scanning} onClose={() => setScanning(false)} onFound={(a) => { setRecipient(a); setScanning(false); }} />
       {signing && input && simulation.state === "done" && rpc ? (
-        <CreateSheet open onClose={() => setSigning(null)} rpc={rpc} input={input} planned={simulation.planned} alsoApprove={signing.approve} routeMultisig={multisig} />
+        <CreateSheet open onClose={() => setSigning(null)} rpc={rpc} broadcast={broadcast} pending={pending} onPendingChange={setPending} input={input} planned={simulation.planned} alsoApprove={signing.approve} routeMultisig={multisig} />
       ) : null}
     </div>
   );

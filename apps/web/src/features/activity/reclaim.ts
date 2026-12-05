@@ -20,6 +20,8 @@ import { decodeTransactionAccount, proposalPda, sha256Hex, transactionPda, verif
 import type { TransactionAccount, TxRefusal } from "@opensquadron/txcheck";
 import { decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { decode as decodePercolator } from "@opensquadron/venue-percolator";
+import { broadcastTransaction, createBroadcaster, createBroadcastPair } from "../../data/live/broadcast.ts";
+import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../data/live/broadcast.ts";
 import { closeRule } from "./model.ts";
 import type { BlockedReason } from "./model.ts";
 
@@ -47,15 +49,23 @@ export interface ReclaimRead {
 
 export type ReclaimResult = ReclaimRead | { kind: "mismatch"; endpoints: [string, string] } | { kind: "gone" };
 
+export interface ReclaimBroadcastOptions {
+  readonly signature?: Sig;
+  readonly resumeOnly?: boolean;
+  readonly signal?: AbortSignal;
+}
+
 export interface ReclaimPort {
   /** A fresh two-endpoint read of one proposal. */
   read(multisig: Address, index: U64): Promise<ReclaimResult>;
   /** Builds the close on this device. Never signs or sends. */
   prepare(read: ReclaimRead, payer: Address): Promise<PreparedTx>;
-  /** Sends signed bytes through the read-path RPC. */
+  /** Sends signed bytes through the shared broadcaster's first round. */
   send(signedB64: string): Promise<Sig>;
-  /** Polls until confirmed or failed. Never rebroadcasts. */
+  /** Polls until confirmed or failed. */
   confirm(signature: Sig, lastValidBlockHeight: number): Promise<SignatureStatus>;
+  /** Broadcasts (or resumes watching) signed close bytes through the shared web broadcaster. */
+  broadcast(signedB64: string, lastValidBlockHeight: number, options?: ReclaimBroadcastOptions): Promise<BroadcastResult>;
 }
 
 /** Decodes the payload the intent hashes. It receives exactly the bytes the intent covers. */
@@ -88,12 +98,16 @@ function bytes(info: AccountInfo): Uint8Array {
 
 export interface PortOptions {
   rpc: Rpc;
+  /** Optional single-attempt two-endpoint pair for the shared web broadcaster. */
+  broadcast?: BroadcastPairClients;
+  /** Optional broadcaster timing overrides (used by tests). */
+  broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
   decode?: PayloadDecoder;
   confirm?: (signature: Sig, lastValidBlockHeight: number) => Promise<SignatureStatus>;
   now?: () => number;
 }
 
-export function createReclaimPort({ rpc, decode = livePayloadDecoder, confirm, now = Date.now }: PortOptions): ReclaimPort {
+export function createReclaimPort({ rpc, broadcast, broadcastOptions, decode = livePayloadDecoder, confirm, now = Date.now }: PortOptions): ReclaimPort {
   async function read(multisig: Address, index: U64): Promise<ReclaimResult> {
     const i = BigInt(index);
     const proposal = proposalPda(multisig, i);
@@ -159,11 +173,45 @@ export function createReclaimPort({ rpc, decode = livePayloadDecoder, confirm, n
     throw new Error("Confirmation timed out");
   }
 
+  const firstRoundBroadcaster = createBroadcaster({
+    rpc,
+    ...(broadcast ? { endpoints: broadcast.endpoints, checkBlockhashExpiry: broadcast.checkBlockhashExpiry } : {}),
+    ...broadcastOptions,
+    ...(confirm ? { confirm } : {}),
+    now,
+  });
+
+  async function sendFirstRound(signedB64: string): Promise<Sig> {
+    const first = await firstRoundBroadcaster.sendFirstRound(signedB64);
+    if (first.accepted && first.signature !== undefined) return first.signature;
+    throw first.error ?? new Error(first.message ?? "Not sent");
+  }
+
+  function broadcastClose(
+    signedB64: string,
+    lastValidBlockHeight: number,
+    options: ReclaimBroadcastOptions = {},
+  ): Promise<BroadcastResult> {
+    return broadcastTransaction({
+      rpc,
+      ...(broadcast ? { endpoints: broadcast.endpoints, checkBlockhashExpiry: broadcast.checkBlockhashExpiry } : {}),
+      ...broadcastOptions,
+      ...(confirm && !broadcast ? { confirm } : {}),
+      signed: signedB64,
+      ...(options.signature ? { signature: options.signature } : {}),
+      lastValidBlockHeight,
+      resumeOnly: options.resumeOnly ?? false,
+      ...(options.signal ? { signal: options.signal } : {}),
+      now,
+    });
+  }
+
   return {
     read,
     prepare: (r, payer) => createSquadsCloseBuilders(rpc).close({ multisig: r.multisig, index: r.index, payer }),
-    send: (signedB64) => rpc.send(signedB64, { maxRetries: 0 }),
+    send: sendFirstRound,
     confirm: confirm ?? poll,
+    broadcast: broadcastClose,
   };
 }
 
@@ -236,5 +284,9 @@ function emptyReadsAgree(rpc: SolanaRpc, pair: readonly [string, string]): Rpc {
 /** Release builds: the settings' two endpoints, the Squads close builder and the decoders, on this device. */
 export function createLivePort(pair: readonly [string, string]): ReclaimPort {
   const rpc = new SolanaRpc([pair[0], pair[1]]);
-  return createReclaimPort({ rpc: emptyReadsAgree(rpc, pair), confirm: (signature, lastValidBlockHeight) => rpc.confirm(signature, { lastValidBlockHeight }) });
+  return createReclaimPort({
+    rpc: emptyReadsAgree(rpc, pair),
+    broadcast: createBroadcastPair(pair),
+    confirm: (signature, lastValidBlockHeight) => rpc.confirm(signature, { lastValidBlockHeight }),
+  });
 }

@@ -11,10 +11,12 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
 import { assetLabel, navigate } from "../../app/index.ts";
+import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import {
-  carriedTransfer, isEndpointMismatch, prepareCreate, sameMessage, SendStop, toBase64, toTransaction,
+  broadcastPreparedTransfer, carriedTransfer, isEndpointMismatch, prepareCreate, sameMessage, SendStop, toBase64, toTransaction,
 } from "./engine.ts";
-import type { DeviceRpc, PlannedTransfer, Prepared, TransferInput } from "./engine.ts";
+import type { DeviceRpc, PendingSend, PlannedTransfer, Prepared, TransferInput } from "./engine.ts";
 import { shownAmount } from "./model.ts";
 import { HoldCreate } from "./HoldCreate.tsx";
 import { showToast } from "./toast.ts";
@@ -26,12 +28,15 @@ type Phase =
   | { at: "stopped"; message: string }
   | { at: "wallet"; value: Prepared }
   | { at: "sending"; value: Prepared }
-  | { at: "failed"; value: Prepared | null; message: string };
+  | { at: "failed"; value: Prepared | null; message: string; pending: PendingSend | null };
 
 export function CreateSheet(props: {
   open: boolean;
   onClose: () => void;
   rpc: DeviceRpc;
+  broadcast?: BroadcastPairClients;
+  pending?: PendingSend | null;
+  onPendingChange?: (pending: PendingSend | null) => void;
   input: TransferInput;
   planned: PlannedTransfer;
   alsoApprove: boolean;
@@ -39,13 +44,66 @@ export function CreateSheet(props: {
   routeMultisig: string;
 }) {
   const { open, onClose, alsoApprove, routeMultisig } = props;
+  const callbacks = useRef({ onClose, onPendingChange: props.onPendingChange });
+  callbacks.current = { onClose, onPendingChange: props.onPendingChange };
   // What was shown when the person chose to create is what is built and checked; the form behind
   // may re-render, but a later render never changes what this step signs.
-  const [frozen] = useState(() => ({ rpc: props.rpc, input: props.input, planned: props.planned }));
-  const { rpc, input, planned } = frozen;
+  const [frozen] = useState(() => ({ rpc: props.rpc, broadcast: props.broadcast, input: props.input, planned: props.planned }));
+  const { rpc, broadcast, input, planned } = frozen;
   const wallet = useWallet();
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
+  const initialPending = useRef(props.pending ?? null);
+  const sendAbort = useRef<AbortController | null>(null);
+
+  const settle = useCallback(
+    async (entry: PendingSend, resumeOnly: boolean) => {
+      const mine = ++run.current;
+      sendAbort.current?.abort();
+      const abort = new AbortController();
+      sendAbort.current = abort;
+      setPhase({ at: "sending", value: entry.value });
+      try {
+        const outcome = await broadcastPreparedTransfer({
+          rpc,
+          broadcast,
+          signedB64: entry.signedB64,
+          signature: entry.signature,
+          lastValidBlockHeight: entry.value.prepared.lastValidBlockHeight,
+          resumeOnly,
+          signal: abort.signal,
+        });
+        if (run.current !== mine || abort.signal.aborted || outcome.state === "cancelled") return;
+        if (outcome.state === "confirmed") {
+          callbacks.current.onPendingChange?.(null);
+          showToast(WORDS.created(entry.value.intent.transactionIndex ?? ""));
+          callbacks.current.onClose();
+          navigate(`/s/${encodeURIComponent(routeMultisig)}/proposals/${entry.value.intent.transactionIndex ?? ""}`);
+          return;
+        }
+        if (outcome.state === "undecided") {
+          const updated: PendingSend = { ...entry, signature: outcome.signature || entry.signature };
+          callbacks.current.onPendingChange?.(updated);
+          setPhase({ at: "failed", value: entry.value, message: outcome.message, pending: updated });
+          return;
+        }
+        // Proven not landed (notSent, on-chain failed, or expired on both endpoints) -> safe to rebuild.
+        callbacks.current.onPendingChange?.(null);
+        const message =
+          outcome.state === "expired" ? BROADCAST_EXPIRED_MESSAGE
+          : outcome.state === "notSent" && outcome.message !== "" ? outcome.message
+          : ADDED.notSent;
+        setPhase({ at: "failed", value: entry.value, message, pending: null });
+      } catch (error) {
+        if (run.current !== mine || abort.signal.aborted) return;
+        const keep = entry.signature !== "" ? entry : null;
+        callbacks.current.onPendingChange?.(keep);
+        const message = error instanceof Error && error.message !== "" ? error.message : ADDED.notSent;
+        setPhase({ at: "failed", value: entry.value, message, pending: keep });
+      }
+    },
+    [rpc, broadcast, routeMultisig],
+  );
 
   const prepare = useCallback(async () => {
     const mine = ++run.current;
@@ -69,9 +127,19 @@ export function CreateSheet(props: {
   }, [rpc, input, planned, alsoApprove]);
 
   useEffect(() => {
-    if (open) void prepare();
-    else run.current += 1;
-  }, [open, prepare]);
+    if (open) {
+      const existing = initialPending.current;
+      initialPending.current = null;
+      if (existing) void settle(existing, true);
+      else void prepare();
+    } else {
+      run.current += 1;
+      sendAbort.current?.abort();
+    }
+    return () => {
+      sendAbort.current?.abort();
+    };
+  }, [open, prepare, settle]);
 
   const sign = useCallback(
     async (value: Prepared) => {
@@ -85,19 +153,18 @@ export function CreateSheet(props: {
           throw new Error(ADDED.walletClosed);
         }
         if (!sameMessage(value.prepared, signed)) throw new Error(ADDED.walletChanged);
-        setPhase({ at: "sending", value });
-        const signature = await rpc.send(toBase64(signed));
-        const status = await rpc.confirm(signature, { lastValidBlockHeight: value.prepared.lastValidBlockHeight });
-        if (status.err !== null) throw new Error(ADDED.notSent);
-        showToast(WORDS.created(value.intent.transactionIndex ?? ""));
-        onClose();
-        navigate(`/s/${encodeURIComponent(routeMultisig)}/proposals/${value.intent.transactionIndex ?? ""}`);
+        const signedB64 = toBase64(signed);
+        const sig = extractSignature(signedB64);
+        if (sig === null && broadcast !== undefined) throw new Error(ADDED.walletChanged);
+        const entry: PendingSend = { value, signedB64, signature: sig ?? "" };
+        callbacks.current.onPendingChange?.(entry);
+        await settle(entry, false);
       } catch (error) {
         const message = error instanceof Error && error.message !== "" ? error.message : ADDED.notSent;
-        setPhase({ at: "failed", value, message });
+        setPhase({ at: "failed", value, message, pending: null });
       }
     },
-    [wallet, rpc, onClose, routeMultisig],
+    [wallet, broadcast, settle],
   );
 
   const busy = phase.at === "wallet" || phase.at === "sending";
@@ -136,7 +203,7 @@ export function CreateSheet(props: {
       {phase.at === "failed" ? (
         <>
           <div className="os-block s07-failed" role="alert" data-testid="s07-sign-failed"><span>{ADDED.notSent}</span><span className="os-t-caption">{phase.message}</span></div>
-          <button type="button" className="os-btn os-btn--primary os-btn--wide s07-retry" onClick={() => void prepare()} data-testid="s07-sign-retry">{ADDED.tryAgain}</button>
+          <button type="button" className="os-btn os-btn--primary os-btn--wide s07-retry" onClick={() => void (phase.pending ? settle(phase.pending, true) : prepare())} data-testid="s07-sign-retry">{ADDED.tryAgain}</button>
         </>
       ) : null}
       {value ? <p className="s07-keyline os-t-mono-small">{WORDS.signsWith(walletName, shortKey(key))}</p> : null}

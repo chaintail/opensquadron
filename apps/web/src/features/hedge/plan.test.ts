@@ -7,7 +7,11 @@ import { computePlan, liquidationOf, stepLeverage, LIMITS } from "./plan.ts";
 import { capText, carryText, feeText, statusWord, venueRows } from "./venues.ts";
 import { ledgerData, LEDGER } from "./ledger.ts";
 import { createFixtureChain, encodeMultisigAccount, fixtureQuote } from "./engine/fixture.ts";
-import { decodeVaultMessage, PrepareError, prepareHedgeProposal, submitHedgeProposal } from "./engine/build.ts";
+import { decodeVaultMessage, HedgeSubmitError, PrepareError, prepareHedgeProposal, submitHedgeProposal, watchHedgeProposal } from "./engine/build.ts";
+import { Keypair } from "@solana/web3.js";
+import type { Rpc } from "@opensquadron/contracts";
+import type { BlockhashExpiryDecision } from "@opensquadron/solana";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 
 const data = ledgerData();
 const jupiter = data.markets.find((m) => m.venue === "jupiter")!;
@@ -158,4 +162,134 @@ test("a sent hedge waits through blockhash expiry with the client's confirm (QA-
     confirm: async () => { throw new Error("Transaction blockhash expired"); },
   });
   await assert.rejects(submitHedgeProposal({ rpc: failing, prepared, signTransaction: async (tx) => tx, pollMs: 0 }), /expired/);
+});
+
+test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches same signature while undecided, and rebuilds on fresh index after expiry", async () => {
+  const p = plan(50);
+  const quote = fixtureQuote(p.request!, jupiter, 1796385600000);
+  const chain = createFixtureChain(data.snapshot);
+  const creatorKey = Keypair.generate();
+  const snapshot = {
+    ...data.snapshot,
+    members: data.snapshot.members.map((m, idx) => (idx === 0 ? { ...m, key: creatorKey.publicKey.toBase58() } : m)),
+  };
+  const chainWithMember = createFixtureChain(snapshot);
+  const creator = creatorKey.publicKey.toBase58();
+  const prepared = await prepareHedgeProposal({ rpc: chainWithMember, now: 1796385600000, snapshot, quote, creator });
+  assert.equal(prepared.index, "3");
+
+  let clock = 0;
+  let landed = false;
+  let walletCalls = 0;
+  const primarySent: string[] = [];
+  const secondarySent: string[] = [];
+  const epA: Rpc = {
+    ...chainWithMember,
+    endpoint: "https://hedge-a.test",
+    send: async (txB64) => {
+      primarySent.push(txB64);
+      if (primarySent.length >= 4) landed = true;
+      return "HedgeSigA";
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 500, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const epB: Rpc = {
+    ...chainWithMember,
+    endpoint: "https://hedge-b.test",
+    send: async (txB64) => {
+      secondarySent.push(txB64);
+      return "HedgeSigB";
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 500, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const broadcast: BroadcastPairClients = {
+    endpoints: [epA, epB],
+    checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> => ({
+      state: "valid",
+      blockHeight: 400,
+      heights: [400, 400],
+      slots: [500, 500],
+      endpoints: [epA.endpoint, epB.endpoint],
+    }),
+  };
+
+  const sent = await submitHedgeProposal({
+    rpc: chainWithMember,
+    broadcast,
+    broadcastOptions: {
+      resendIntervalMs: 2_000,
+      pollIntervalMs: 2_000,
+      expiryPollIntervalMs: 4_000,
+      confirmTimeoutMs: 120_000,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    },
+    prepared,
+    signTransaction: async (tx) => {
+      walletCalls += 1;
+      tx.sign([creatorKey]);
+      return tx;
+    },
+    pollMs: 2_000,
+  });
+  assert.ok(sent.signature.length > 40);
+  assert.equal(walletCalls, 1);
+  assert.equal(primarySent.length, 4);
+  assert.equal(secondarySent.length, 4);
+  assert.ok([...primarySent, ...secondarySent].every((b) => b === primarySent[0]));
+
+  // Undecided at cap -> watchHedgeProposal watches the same signature (0 sends, 0 wallet calls) until both endpoints confirm expiry;
+  // then a fresh prepareHedgeProposal rebuilds cleanly (and advances to the fresh index if index 3 was taken on chain).
+  let clock2 = 0;
+  let expired = false;
+  const sends2: string[] = [];
+  const ep2A: Rpc = { ...epA, send: async (txB64) => { sends2.push(txB64); return "HedgeSig2"; }, getSignatureStatuses: async (sigs) => sigs.map(() => null) };
+  const ep2B: Rpc = { ...epB, send: async (txB64) => { sends2.push(txB64); return "HedgeSig2"; }, getSignatureStatuses: async (sigs) => sigs.map(() => null) };
+  const broadcast2: BroadcastPairClients = {
+    endpoints: [ep2A, ep2B],
+    checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> =>
+      expired
+        ? { state: "expired", blockHeight: 2_000_000_000, heights: [2_000_000_000, 2_000_000_001], slots: [2_000_000_100, 2_000_000_101], endpoints: [ep2A.endpoint, ep2B.endpoint] }
+        : { state: "valid", blockHeight: 400, heights: [400, 400], slots: [500, 500], endpoints: [ep2A.endpoint, ep2B.endpoint] },
+  };
+  let caught: unknown;
+  try {
+    await submitHedgeProposal({
+      rpc: chainWithMember,
+      broadcast: broadcast2,
+      broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
+      prepared,
+      signTransaction: async (tx) => {
+        walletCalls += 1;
+        tx.sign([creatorKey]);
+        return tx;
+      },
+      pollMs: 2_000,
+    });
+  } catch (e) {
+    caught = e;
+  }
+  assert.ok(caught instanceof HedgeSubmitError && caught.kind === "undecided" && caught.pending !== undefined);
+  const sendsBeforeWatch = sends2.length;
+  expired = true;
+  await assert.rejects(
+    watchHedgeProposal({
+      rpc: chainWithMember,
+      broadcast: broadcast2,
+      broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
+      pending: caught.pending,
+    }),
+    (e: unknown) => e instanceof HedgeSubmitError && e.kind === "expired",
+  );
+  assert.equal(sends2.length, sendsBeforeWatch);
+  assert.equal(walletCalls, 2);
+
+  // If another proposal took index 3 on chain, rebuilding after expiry builds on fresh index 4.
+  await submitHedgeProposal({ rpc: chain, prepared: await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key }), signTransaction: async (tx) => tx, pollMs: 0 });
+  const rebuilt = await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key });
+  assert.equal(rebuilt.index, "4");
 });

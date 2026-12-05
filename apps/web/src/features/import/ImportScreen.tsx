@@ -14,7 +14,7 @@ import { FLAG_TITLES } from "../proposals/words.ts";
 import { ImportSheet } from "./ImportSheet.tsx";
 import { readPasted } from "./parse.ts";
 import { analyse, ImportStop, PACKET_DATA_SIZE } from "./plan.ts";
-import type { Analysis, ImportInput } from "./plan.ts";
+import type { Analysis, ImportInput, PendingImport } from "./plan.ts";
 import { useImportChecks } from "./useImport.ts";
 import { STATES, WORDS } from "./words.ts";
 
@@ -43,13 +43,18 @@ export function ImportScreen() {
   const [text, setText] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [signing, setSigning] = useState<null | { approve: boolean }>(null);
+  const [pending, setPending] = useState<PendingImport | null>(null);
   const textId = useId();
+  useEffect(() => {
+    setPending(null);
+  }, [multisig, key]);
 
   const members = squadron.data?.members ?? [];
   const me = members.find((m) => m.key === key);
   const mayPropose = me?.initiate === true;
   const chain = useChain({ multisig, snapshot: squadron.data, balances: balances.data, key });
   const rpc = chain.status === "ready" ? chain.rpc : null;
+  const broadcast = chain.status === "ready" ? chain.broadcast : undefined;
   // A development build reads a local chain once a wallet is connected; until then the vault is not known.
   const waitingChain = import.meta.env.DEV && key !== null && chain.status === "pending";
 
@@ -315,7 +320,7 @@ export function ImportScreen() {
       </div>
 
       {signing && input && rpc && checked.state === "done" ? (
-        <ImportSheet open onClose={() => setSigning(null)} rpc={rpc} input={input} planned={checked.planned} alsoApprove={signing.approve} routeMultisig={multisig} />
+        <ImportSheet open onClose={() => setSigning(null)} rpc={rpc} broadcast={broadcast} pending={pending} onPendingChange={setPending} input={input} planned={checked.planned} alsoApprove={signing.approve} routeMultisig={multisig} />
       ) : null}
     </div>
   );

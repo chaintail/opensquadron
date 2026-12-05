@@ -26,7 +26,7 @@ import type { VenueRow } from "./venues.ts";
 import { ratioText, W } from "./words.ts";
 import { hedgeCss } from "./styles.ts";
 import { useHedgeEngine } from "./engine/index.ts";
-import type { Prepared, PrepareFailure } from "./engine/build.ts";
+import type { PendingHedge, Prepared, PrepareFailure } from "./engine/build.ts";
 
 /** The signing modules load when the person asks to create, not with the screen. */
 const signing = () => import("./engine/build.ts");
@@ -325,15 +325,62 @@ export function HedgePlanner() {
 
   // sign step
   const [sign, setSign] = useState<SignState>({ phase: "closed" });
+  const [pendingHedge, setPendingHedge] = useState<PendingHedge | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   // Each prepare and each close takes a new number; only the latest prepare may fill the sheet, so a
   // slow build for an earlier quote never lands under the hold after the person changed the plan.
   const generation = useRef(0);
+  const sendAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => { sendAbort.current?.abort(); }, []);
+  useEffect(() => {
+    setPendingHedge(null);
+  }, [multisig, me]);
   const closeSign = useCallback(() => {
     generation.current += 1;
+    sendAbort.current?.abort();
     setSign({ phase: "closed" });
   }, []);
+  const watchPending = useCallback(async (entry: PendingHedge) => {
+    if (!engine) return;
+    const mine = ++generation.current;
+    sendAbort.current?.abort();
+    const abort = new AbortController();
+    sendAbort.current = abort;
+    setSign({ phase: "sending", prepared: entry.prepared });
+    try {
+      const { watchHedgeProposal, HedgeSubmitError } = await signing();
+      try {
+        await watchHedgeProposal({
+          rpc: engine.rpc(),
+          broadcast: engine.broadcastPair?.(),
+          pending: entry,
+          signal: abort.signal,
+        });
+        if (mine !== generation.current || abort.signal.aborted) return;
+        setPendingHedge(null);
+        setSign({ phase: "closed" });
+        setToast(W.created(entry.prepared.index));
+        window.setTimeout(() => navigate(`/s/${multisig}/proposals/${entry.prepared.index}`), TOAST_MS);
+      } catch (e) {
+        if (mine !== generation.current || abort.signal.aborted) return;
+        if (e instanceof HedgeSubmitError && e.kind === "cancelled") return;
+        if (e instanceof HedgeSubmitError && e.kind === "undecided" && e.pending) {
+          setPendingHedge(e.pending);
+        } else if (e instanceof HedgeSubmitError && (e.kind === "expired" || e.kind === "failed" || e.kind === "notSent")) {
+          setPendingHedge(null);
+        }
+        setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+      }
+    } catch (e) {
+      if (mine !== generation.current || abort.signal.aborted) return;
+      setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+    }
+  }, [engine, multisig]);
   const prepare = useCallback(async () => {
+    if (pendingHedge) {
+      await watchPending(pendingHedge);
+      return;
+    }
     if (!engine || !loaded || !me || !quote.data) return;
     const mine = ++generation.current;
     setSign({ phase: "preparing" });
@@ -344,18 +391,54 @@ export function HedgePlanner() {
     } catch (e) {
       if (mine === generation.current) setSign({ phase: "failed", failure: e instanceof PrepareError ? e.failure : { kind: "error", message: String(e) } });
     }
-  }, [engine, loaded, me, quote.data]);
+  }, [engine, loaded, me, quote.data, pendingHedge, watchPending]);
   const confirm = useCallback(async () => {
     if (sign.phase !== "ready" || !engine || !wallet.signTransaction) return;
     const prepared = sign.prepared;
+    const mine = generation.current;
+    sendAbort.current?.abort();
+    const abort = new AbortController();
+    sendAbort.current = abort;
     setSign({ phase: "sending", prepared });
+    let signedEntry: PendingHedge | null = null;
     try {
-      const { submitHedgeProposal } = await signing();
-      await submitHedgeProposal({ rpc: engine.rpc(), prepared, signTransaction: wallet.signTransaction, pollMs: engine.confirmPollMs });
-      setSign({ phase: "closed" });
-      setToast(W.created(prepared.index));
-      window.setTimeout(() => navigate(`/s/${multisig}/proposals/${prepared.index}`), TOAST_MS);
+      const { submitHedgeProposal, HedgeSubmitError } = await signing();
+      try {
+        await submitHedgeProposal({
+          rpc: engine.rpc(),
+          broadcast: engine.broadcastPair?.(),
+          prepared,
+          signTransaction: wallet.signTransaction,
+          pollMs: engine.confirmPollMs,
+          signal: abort.signal,
+          onSigned: (entry) => {
+            signedEntry = entry;
+            setPendingHedge(entry);
+          },
+        });
+        if (mine !== generation.current || abort.signal.aborted) return;
+        setPendingHedge(null);
+        setSign({ phase: "closed" });
+        setToast(W.created(prepared.index));
+        window.setTimeout(() => navigate(`/s/${multisig}/proposals/${prepared.index}`), TOAST_MS);
+      } catch (e) {
+        if (mine !== generation.current || abort.signal.aborted) return;
+        if (e instanceof HedgeSubmitError && e.kind === "cancelled") return;
+        if (e instanceof HedgeSubmitError && e.kind === "undecided" && e.pending) {
+          setPendingHedge(e.pending);
+        } else if (
+          !signedEntry ||
+          (e instanceof HedgeSubmitError && (e.kind === "expired" || e.kind === "failed" || e.kind === "notSent"))
+        ) {
+          setPendingHedge(null);
+        } else {
+          setPendingHedge(signedEntry);
+        }
+        setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+      }
     } catch (e) {
+      if (mine !== generation.current || abort.signal.aborted) return;
+      if (signedEntry) setPendingHedge(signedEntry);
       setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
     }
   }, [sign, engine, wallet.signTransaction, multisig]);

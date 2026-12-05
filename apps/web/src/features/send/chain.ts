@@ -11,18 +11,25 @@ import { useEffect, useMemo, useState } from "react";
 import type { Address, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
 import { SolanaRpc } from "@opensquadron/solana";
 import { useSettings } from "../../app/index.ts";
+import { createBroadcastPair } from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import type { DeviceRpc } from "./engine.ts";
 
 export type ChainState =
   | { status: "pending" }
   | { status: "needsPair" }
-  | { status: "ready"; rpc: DeviceRpc; /** The multisig the device reads and signs against. */ multisig: Address };
+  | { status: "ready"; rpc: DeviceRpc; broadcast?: BroadcastPairClients; /** The multisig the device reads and signs against. */ multisig: Address };
 
 export function useChain(args: { multisig: Address; snapshot: SquadronSnapshot | undefined; balances: ValuedBalance[] | undefined; key: Address | null }): ChainState {
   const { pair } = useSettings();
   const device = useMemo<ChainState>(() => {
     if (!pair.ok) return { status: "needsPair" };
-    return { status: "ready", rpc: new SolanaRpc([...pair.pair]) as unknown as DeviceRpc, multisig: args.multisig };
+    return {
+      status: "ready",
+      rpc: new SolanaRpc([...pair.pair]) as unknown as DeviceRpc,
+      broadcast: createBroadcastPair(pair.pair),
+      multisig: args.multisig,
+    };
   }, [pair, args.multisig]);
 
   const [dev, setDev] = useState<ChainState>({ status: "pending" });
