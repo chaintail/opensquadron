@@ -52,7 +52,9 @@ async function pasteTransfer(page: Page, o: { lamports?: bigint; computeBudget?:
 }
 
 async function hold(page: Page, testId: string) {
-  const box = (await page.getByTestId(testId).boundingBox())!;
+  const btn = page.getByTestId(testId);
+  await expect(btn).toBeEnabled();
+  const box = (await btn.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
 }

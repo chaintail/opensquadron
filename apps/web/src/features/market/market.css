@@ -140,6 +140,7 @@ a.s16-cell:focus-visible { outline: var(--stroke-focus) solid var(--color-focus)
 
 /* A stand-in is the real cell with its words drawn as bars: same height, nothing moves. */
 .s16-sk, .s16-sk * { color: transparent !important; border-color: transparent; }
+.s16-sk .os-term { pointer-events: none; cursor: default; }
 .s16-sk :is(.s16-sym, .s16-val, .s16-chg, .s16-row__label, .s16-row__value > *, .s17-path, .s17-time, .s17-code, .s17-lat, .s17-status, h3),
 .s16-sk-text { background: var(--color-surface-inset); border-radius: var(--radius-sm); color: transparent; }
 .s16-sk .os-src { background: var(--color-surface-inset); }
