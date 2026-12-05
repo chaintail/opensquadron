@@ -13,6 +13,7 @@ import { configureNotifications } from "./notifications.ts";
 import type { NotificationOptions } from "./notifications.ts";
 import { configureMcp } from "./mcp.ts";
 import type { McpHostOptions } from "./mcp.ts";
+import type { AgentHost } from "../agent-host/runner/index.ts";
 
 export interface CoreServices {
   config: ServerConfig;
@@ -28,12 +29,15 @@ export interface AppOptions {
   health?: () => HealthResponse | Promise<HealthResponse>;
   notifications?: NotificationOptions;
   mcp?: McpHostOptions;
+  /** Agent schedule: `env` defaults to `process.env`; no host runs without `AGENT_KEY_SECRET`. */
+  agent?: { env?: NodeJS.ProcessEnv; intervalMs?: number };
 }
 
 export async function createApp(config: ServerConfig, options: AppOptions = {}) {
   const now = options.now ?? Date.now;
   const store = new Store(config.databasePath);
   let notifications: ReturnType<typeof configureNotifications> | undefined;
+  let agentHost: AgentHost | undefined;
   try {
     const membership = new MembershipReader(config, options.fetcher, now);
     const readMember = options.readMember ?? membership.readMember;
@@ -42,6 +46,7 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
     notifications = configureNotifications(core, options.notifications, options.fetcher, now);
     const mcp = configureMcp(core, readMember, options.mcp, options.fetcher, now);
     const watcher = notifications;
+    agentHost = (await import("./agent.ts")).createServerAgentHost(core, options.agent?.env ?? process.env);
     const app = express();
     app.disable("x-powered-by");
     // Proxies must not turn an untrusted X-Forwarded-For header into a rate-limit identity.
@@ -96,9 +101,21 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
     app.use(notFound);
     app.use(errorHandler);
     let closing: Promise<void> | undefined;
-    return { app, core, mountedRoutes, notifications: watcher, mcp, start: () => watcher.start(),
+    let agentStarted: Promise<unknown> | undefined;
+    const host = agentHost;
+    const intervalMs = options.agent?.intervalMs;
+    return { app, core, mountedRoutes, notifications: watcher, mcp, agentHost: host,
+      start() {
+        watcher.start();
+        // A schedule failure must not stop the server; each poll skips squadrons without a key or policy.
+        agentStarted ??= host?.start(intervalMs === undefined ? {} : { intervalMs }).catch(() => undefined);
+      },
       close(): Promise<void> {
-        return closing ??= (async () => { try { await watcher.close(); } finally { store.close(); } })();
+        return closing ??= (async () => {
+          try { await agentStarted; await host?.close(); } finally {
+            try { await watcher.close(); } finally { store.close(); }
+          }
+        })();
       } };
   } catch (error) {
     try { await notifications?.close(); } finally { store.close(); }
