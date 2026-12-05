@@ -4,9 +4,8 @@ import * as squads from '@sqds/multisig';
 import { DEFAULT_MAX_PRIORITY_FEE_LAMPORTS, PRELUDE_PROGRAMS } from '@opensquadron/txcheck';
 import { normalizePriorityFeeOptions } from '@opensquadron/solana';
 import { CreateProposalArgsSchema, ExecuteArgsSchema, InnerPlanSchema, VoteArgsSchema } from '@opensquadron/contracts';
-import type { BuildEnv, CreateProposalArgs, ExecuteArgs, InnerPlan, PreparedTx, Rpc, VoteArgs } from '@opensquadron/contracts';
+import type { BuildEnv, CreateProposalArgs, ExecuteArgs, InnerPlan, PreparedTx, Rpc, VoteArgs, WriteBuilderOptions } from '@opensquadron/contracts';
 import { PACKET_BYTES, SimulationFailure, chainTime, compile, instruction, lookupTables, prepare, squadsBytes, verified, wireSize } from './wire.ts';
-import type { WriteBuilderOptions } from './wire.ts';
 import { Buffer } from './bytes.ts';
 import { PlanChanged, TimeLockNotReleased, assertTransactionHash, planAtIndex, requireInnerSigners, reviewedTransactionHash } from './safety.ts';
 

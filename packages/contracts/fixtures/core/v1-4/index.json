@@ -1,0 +1,8 @@
+{
+  "settlements.json": "SettlementV14[]",
+  "settlement-baselines.json": "SettlementBaseline[]",
+  "verified-history.json": "VerifiedSignatureHistory[]",
+  "verified-transactions.json": "VerifiedTransactionRead[]",
+  "priority-fee-bounds.json": "PriorityFeeBounds[]",
+  "confirmation-classifications.json": "ConfirmationClassification[]"
+}

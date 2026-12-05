@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CORE_SCHEMAS, DATA_HOOKS, DATA_HOOK_NAMES } from "@opensquadron/contracts";
-import type { DataHookName, DataHookParams } from "@opensquadron/contracts";
+import { CORE_SCHEMAS, DATA_HOOKS, DATA_HOOK_NAMES, SettlementSchema } from "@opensquadron/contracts";
+import type { DataHookName, DataHookParams, SettlementBaseline, SettlementOptions, SettlementV14 } from "@opensquadron/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { PublicKey } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";
-import { transactionPda } from "@opensquadron/squads";
+import { proposalPda, transactionPda } from "@opensquadron/squads";
 import { createFixtureProvider } from "../fixture/provider.ts";
 import { fixtureParams } from "../fixture/cases.ts";
 import { FIXTURE_USDC } from "../fixture/data.ts";
@@ -153,4 +153,160 @@ test("a live config proposal is decoded from its ConfigTransaction and an Initia
   assert.match(action.kind === "config" ? action.after : "", /2 members|3 members/);
   assert.ok(view.flags.some(f => f.code === "AGENT_CONFIG_PROPOSAL" && f.evidence.creator === agent.toBase58()));
   assert.ok(!view.flags.some(f => f.code === "UNKNOWN_PROGRAM"));
+});
+
+function executedPerpSource(overrides: Parameters<typeof testSource>[0] = {}) {
+  const execSig = "5".repeat(64);
+  const position = new PublicKey(Uint8Array.from({ length: 32 }, () => 41)).toBase58();
+  const request = new PublicKey(Uint8Array.from({ length: 32 }, () => 42)).toBase58();
+  const source = testSource({
+    executionSignature: async () => execSig,
+    settlementRecheckDelayMs: 0,
+    ...overrides,
+  });
+  // Mark the stored proposal as executed and make the venue decode its instruction as a keeper perp.open.
+  const propAddr = proposalPda(LIVE_MULTISIG, LIVE_INDEX);
+  const propAcc = source.store.get(propAddr)!;
+  const [prop] = squads.accounts.Proposal.fromAccountInfo({ data: Buffer.from(propAcc.dataB64, "base64") } as never);
+  const [executedBytes] = squads.accounts.Proposal.fromArgs({
+    ...prop,
+    status: { __kind: "Executed", timestamp: 1796385590n as never },
+  }).serialize();
+  source.store.set(propAddr, { ...propAcc, dataB64: executedBytes.toString("base64") });
+  source.venue.decode = () => ({
+    kind: "perp.open",
+    venue: "jupiter",
+    market: "SOL",
+    side: "short",
+    sizeUsd: "11",
+    limitPrice: "130",
+    settle: "keeper",
+    account: position,
+  });
+  return { source, execSig, position, request };
+}
+
+test("live useSettlement treats notObserved and retryable failures as pending with re-check, never as failed", async () => {
+  // 1) Persistent notObserved: performs a re-check and projects to pending with the request PDA.
+  {
+    const { source, request } = executedPerpSource();
+    let calls = 0;
+    source.venue.settlement = async (): Promise<SettlementV14> => {
+      calls++;
+      return { state: "notObserved", request, retryable: true, reason: "Settlement not yet observed on chain" };
+    };
+    const result = await source.provider.read("useSettlement", liveParams.useSettlement, context());
+    assert.equal(calls, 2);
+    assert.ok(result && result.state === "pending");
+    assert.equal(result.request, request);
+    assert.ok(result.expiresAt >= 1796385600000);
+    assert.equal(SettlementSchema.safeParse(result).success, true);
+  }
+
+  // 2) Slow keeper observed on re-check: resolves directly to filled.
+  {
+    const { source, request } = executedPerpSource();
+    const fillSig = "6".repeat(64);
+    let calls = 0;
+    source.venue.settlement = async (): Promise<SettlementV14> => {
+      calls++;
+      return calls === 1
+        ? { state: "notObserved", request, retryable: true }
+        : { state: "filled", fillSig };
+    };
+    const result = await source.provider.read("useSettlement", liveParams.useSettlement, context());
+    assert.equal(calls, 2);
+    assert.deepEqual(result, { state: "filled", fillSig });
+  }
+
+  // 3) Retryable failed result (e.g. endpoint disagreement): re-checks and projects to pending, never failed.
+  {
+    const { source, position } = executedPerpSource();
+    let calls = 0;
+    source.venue.settlement = async (): Promise<SettlementV14> => {
+      calls++;
+      return { state: "failed", code: "SETTLEMENT_ENDPOINT_MISMATCH", retryable: true };
+    };
+    const result = await source.provider.read("useSettlement", liveParams.useSettlement, context());
+    assert.equal(calls, 2);
+    assert.ok(result && result.state === "pending");
+    assert.equal(result.request, position);
+    assert.equal(SettlementSchema.safeParse(result).success, true);
+  }
+
+  // 4) Non-retryable failed result: no re-check and surfaces failed directly.
+  {
+    const { source } = executedPerpSource();
+    let calls = 0;
+    source.venue.settlement = async (): Promise<SettlementV14> => {
+      calls++;
+      return { state: "failed", code: "EXECUTION_FAILED:6015", retryable: false };
+    };
+    const result = await source.provider.read("useSettlement", liveParams.useSettlement, context());
+    assert.equal(calls, 1);
+    assert.deepEqual(result, { state: "failed", code: "EXECUTION_FAILED:6015", retryable: false });
+  }
+
+  // 5) Baseline option forwards through the venue registry, and abort cancels during re-check delay.
+  {
+    const baseline: SettlementBaseline = {
+      slot: 100,
+      position: TOKEN_ACCOUNT,
+      custody: LIVE_VAULT,
+      positionState: null,
+    };
+    let seenOptions: SettlementOptions | undefined;
+    const { source } = executedPerpSource({
+      settlementBaseline: async () => baseline,
+    });
+    source.venue.settlement = async (_c, _t, _sig, opts) => {
+      seenOptions = opts;
+      return { state: "filled" };
+    };
+    assert.deepEqual(await source.provider.read("useSettlement", liveParams.useSettlement, context()), { state: "filled" });
+    assert.deepEqual(seenOptions, { baseline });
+
+    const slow = executedPerpSource({ settlementRecheckDelayMs: 5_000 });
+    slow.source.venue.settlement = async () => ({ state: "notObserved", request: slow.request, retryable: true });
+    const controller = new AbortController();
+    const pending = slow.source.provider.read("useSettlement", liveParams.useSettlement, { signal: controller.signal });
+    setTimeout(() => controller.abort(), 10);
+    await assert.rejects(pending, { name: "AbortError" });
+  }
+});
+
+test("verifiedRpc forwards verified history methods and suppresses payloads on endpoint mismatch", async () => {
+  const source = testSource();
+  const sig = "7".repeat(64);
+  source.rpc.getSignaturesForAddressVerified = async () => ({
+    signatures: [{ signature: sig, slot: 101, err: null }],
+    read: { match: true, endpoints: ["https://rpc-a.test", "https://rpc-b.test"] },
+  });
+  source.rpc.getTransactionVerified = async () => ({
+    transaction: {
+      slot: 101,
+      meta: { err: null },
+      transaction: { signatures: [sig], message: { accountKeys: [LIVE_MULTISIG], instructions: [] } },
+    },
+    read: { match: true, endpoints: ["https://rpc-a.test", "https://rpc-a.test"] },
+  });
+  const rpc = verifiedRpc(source.rpc, context().signal);
+  const hist = await rpc.getSignaturesForAddressVerified!(LIVE_MULTISIG);
+  assert.equal(hist.read.match, true);
+  assert.equal(hist.signatures.length, 1);
+
+  const mismatchedTx = await rpc.getTransactionVerified!(sig);
+  assert.equal(mismatchedTx.read.match, false);
+  assert.equal(mismatchedTx.transaction, null);
+});
+
+test("verifiedRpc does not expose history methods the underlying Rpc lacks (fails closed, no single-endpoint fallback)", async () => {
+  const source = testSource();
+  delete source.rpc.getSignaturesForAddressVerified;
+  delete source.rpc.getTransactionVerified;
+  const rpc = verifiedRpc(source.rpc, context().signal);
+  assert.equal(rpc.getSignaturesForAddressVerified, undefined);
+  assert.equal(rpc.getTransactionVerified, undefined);
+  assert.equal("getSignaturesForAddressVerified" in rpc, false);
+  assert.equal("getTransactionVerified" in rpc, false);
 });

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { PublicKey } from '@solana/web3.js';
 import { LookupTableSchema, ReadVerifiedResultSchema, SimulationResultSchema } from '@opensquadron/contracts';
 import { SolanaRpc, associatedTokenAddress, decodeLookupTable, ProtocolError, RpcError, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from '../src/index.ts';
-import { A, B, MINT, SYS, SIG, ENDPOINTS, encode, fixture, rawAccount, tokenData, withContext } from './support.ts';
+import { A, B, MINT, SYS, SIG, ENDPOINTS, encode, epochInfo, fixture, rawAccount, tokenData, withContext } from './support.ts';
 
 // Every endpoint and send in this suite is an in-process Fetch replacement; no port or network.
 test('accounts preserve u64 JSON numbers, nulls, order and contexts', async () => {
@@ -261,6 +261,7 @@ test('send and confirm polls history to desired commitment without rebroadcast',
   let statuses = 0;
   const { rpc, calls } = fixture(call => {
     if (call.method === 'sendTransaction') return SIG;
+    if (call.method === 'getEpochInfo') return epochInfo(50, 100);
     if (call.method === 'getBlockHeight') return 50;
     return withContext([++statuses === 1 ? null : { slot: 100, err: null, confirmationStatus: statuses === 2 ? 'processed' : 'confirmed' }]);
   });
@@ -274,14 +275,14 @@ test('send and confirm polls history to desired commitment without rebroadcast',
 test('confirmation rejects transaction failure, expiry and timeout', async () => {
   const failure = fixture(() => withContext([{ slot: 1, err: { InstructionError: [0, 'InvalidArgument'] }, confirmationStatus: 'confirmed' }]));
   await assert.rejects(failure.rpc.confirm(SIG), /Transaction failed/);
-  const expiry = fixture(call => call.method === 'getBlockHeight' ? 81 : withContext([null]));
+  const expiry = fixture(call => call.method === 'getEpochInfo' ? epochInfo(81, 100) : withContext([null]));
   await assert.rejects(expiry.rpc.confirm(SIG, { lastValidBlockHeight: 80 }), /expired/);
   const timeout = fixture(() => withContext([null]));
   await assert.rejects(timeout.rpc.confirm(SIG, { timeoutMs: 10, pollIntervalMs: 1 }), /timed out/);
 });
 test('a landed transaction may finalize after blockhash expiry', async () => {
   let polls = 0;
-  const { rpc } = fixture(call => call.method === 'getBlockHeight' ? 81
+  const { rpc } = fixture(call => call.method === 'getEpochInfo' ? epochInfo(81, 100)
     : withContext([{ slot: 100, err: null, confirmationStatus: ++polls === 1 ? 'confirmed' : 'finalized' }]));
   assert.equal((await rpc.confirm(SIG, { commitment: 'finalized', lastValidBlockHeight: 80, pollIntervalMs: 0 })).confirmationStatus, 'finalized');
 });

@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { AddressSchema, U64Schema } from "./base.ts";
 import type { Address, U64 } from "./base.ts";
+import type { PriorityFeeOptions } from "./rpc.ts";
 import { ConfigActionSchema, MemberSchema } from "./squads.ts";
 import type { ConfigAction, Member, PreparedTx } from "./squads.ts";
 import { InnerPlanSchema, OuterPreludeSchema } from "./venues.ts";
@@ -53,6 +54,14 @@ export interface CloseArgs {
   multisig: Address;
   index: U64;
   payer: Address;
+}
+
+/** v1.4. Optional fee bounds applied across Squads write builders. */
+export interface WriteBuilderOptions {
+  /** Priority fee floor and ceiling in micro-lamports per compute unit. */
+  priorityFee?: PriorityFeeOptions;
+  /** Maximum total priority fee in lamports. */
+  maxPriorityFeeLamports?: bigint;
 }
 
 export interface SquadsBuilders {

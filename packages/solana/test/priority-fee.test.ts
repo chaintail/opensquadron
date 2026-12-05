@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  TransactionExpiredError as ContractsTransactionExpiredError,
+  isTransactionExpiredError as contractsIsTransactionExpiredError,
+} from '@opensquadron/contracts';
+import type { ConfirmationClassification, PriorityFeeOptions } from '@opensquadron/contracts';
+import {
   DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
   DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
   SolanaRpc,
@@ -9,7 +14,7 @@ import {
   classifyConfirmationStatus,
   isTransactionExpiredError,
 } from '../src/index.ts';
-import { A, ENDPOINTS, SIG, fixture, withContext } from './support.ts';
+import { A, ENDPOINTS, SIG, epochInfo, fixture, withContext } from './support.ts';
 
 test('CR-1: fee 0 from quiet Squads accounts yields the default floor (10,000 micro-lamports/CU)', async () => {
   const { rpc } = fixture(() => [
@@ -148,6 +153,7 @@ test('CR-1: expiry classification from recorded status responses distinguishes e
 test('CR-1: confirm and sendAndConfirm report unlanded expiry as TransactionExpiredError and never resend blindly', async () => {
   const { rpc, calls } = fixture(call => {
     if (call.method === 'sendTransaction') return SIG;
+    if (call.method === 'getEpochInfo') return epochInfo(455_000_200, 477_536_450);
     if (call.method === 'getBlockHeight') return 455_000_200;
     return withContext([null], 477536450);
   });
@@ -155,8 +161,11 @@ test('CR-1: confirm and sendAndConfirm report unlanded expiry as TransactionExpi
   await assert.rejects(
     rpc.sendAndConfirm('AQID', { lastValidBlockHeight: 455_000_050, pollIntervalMs: 0, timeoutMs: 5_000 }),
     (error: unknown) => {
+      assert.equal(TransactionExpiredError, ContractsTransactionExpiredError);
       assert.equal(isTransactionExpiredError(error), true);
+      assert.equal(contractsIsTransactionExpiredError(error), true);
       assert.ok(error instanceof TransactionExpiredError);
+      assert.ok(error instanceof ContractsTransactionExpiredError);
       assert.equal(error.code, 'TX_EXPIRED');
       assert.equal(error.safeToRebuild, true);
       assert.equal(error.resendAllowed, false);
@@ -170,4 +179,15 @@ test('CR-1: confirm and sendAndConfirm report unlanded expiry as TransactionExpi
   );
   // Sent once only — never resent blindly after blockhash expiry.
   assert.equal(calls.filter(c => c.method === 'sendTransaction').length, 1);
+
+  const feeOpts: PriorityFeeOptions = { floorMicroLamports: '10000', ceilingMicroLamports: 50_000n };
+  const classified: ConfirmationClassification = classifyConfirmationStatus({
+    signature: SIG,
+    status: null,
+    desiredCommitment: 'confirmed',
+    blockHeight: 455_000_200,
+    lastValidBlockHeight: 455_000_050,
+  });
+  assert.equal(feeOpts.floorMicroLamports, '10000');
+  assert.equal(classified.state, 'expired');
 });

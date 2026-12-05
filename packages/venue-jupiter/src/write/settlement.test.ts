@@ -5,10 +5,10 @@ import { test } from 'node:test';
 import anchor from '@coral-xyz/anchor';
 const { BN } = anchor;
 import { PublicKey } from '@solana/web3.js';
-import type { AccountInfo, Address, Ctx, DecodedAction, Rpc, Sig, VaultTxRef } from '@opensquadron/contracts';
-import { SettlementSchema } from '@opensquadron/contracts';
-import { captureSettlementBaseline, settlement } from './index.ts';
-import type { RawKeeperTransaction } from './history.ts';
+import type { AccountInfo, Address, Ctx, DecodedAction, Rpc, RpcTransaction, Sig, VaultTxRef } from '@opensquadron/contracts';
+import { SettlementSchema, SettlementV14Schema } from '@opensquadron/contracts';
+import { SolanaRpc } from '@opensquadron/solana';
+import { captureSettlementBaseline, readKeeperHistory, settlement } from './index.ts';
 import { CUSTODIES, POOL, PROGRAM, USDC, USDC_CUSTODY, counter, requestAddress } from './wire.ts';
 import { accountCoder, context, NOW } from './test-support.ts';
 
@@ -54,10 +54,10 @@ interface J1Proof {
 }
 
 const ven02 = readRepoJson<Ven02Proof>('proof/ven02.json');
-const ven02OpenKeeper = readRepoJson<RawKeeperTransaction>(ven02.cycles.open.keeperTransactions[0]!.transaction.path);
-const ven02CloseKeeper = readRepoJson<RawKeeperTransaction>(ven02.cycles.close.keeperTransactions[0]!.transaction.path);
+const ven02OpenKeeper = readRepoJson<RpcTransaction>(ven02.cycles.open.keeperTransactions[0]!.transaction.path);
+const ven02CloseKeeper = readRepoJson<RpcTransaction>(ven02.cycles.close.keeperTransactions[0]!.transaction.path);
 const j1 = readRepoJson<J1Proof>('proof/gates/j1.json');
-const j1RefundKeeper = readRepoJson<RawKeeperTransaction>(j1.requests.unfillable.keeperTransactions[0]!.transaction.path);
+const j1RefundKeeper = readRepoJson<RpcTransaction>(j1.requests.unfillable.keeperTransactions[0]!.transaction.path);
 
 const EP_A = 'https://rpc-primary.example/';
 const EP_B = 'https://rpc-secondary.example/';
@@ -96,6 +96,33 @@ async function encodedPosition(
   };
 }
 
+type HistoryFixture = Record<string, {
+  signatures: Record<Address, Array<{ signature: Sig; slot: number; err: unknown }>>;
+  transactions: Record<Sig, RpcTransaction | null>;
+}>;
+
+function makeHistoryTransport(perEndpoint: HistoryFixture): typeof fetch {
+  return async (input, init) => {
+    const endpoint = String(input);
+    const raw = JSON.parse(String(init?.body)) as { id: number; method: string; params: unknown[] } | Array<{ id: number; method: string; params: unknown[] }>;
+    const requests = Array.isArray(raw) ? raw : [raw];
+    const cfg = perEndpoint[endpoint];
+    if (!cfg) return new Response('', { status: 503 });
+    const replies = requests.map(body => {
+      if (body.method === 'getSignaturesForAddress') {
+        const address = String(body.params[0]);
+        return { jsonrpc: '2.0', id: body.id, result: cfg.signatures[address] ?? [] };
+      }
+      if (body.method === 'getTransaction') {
+        const sig = String(body.params[0]);
+        return { jsonrpc: '2.0', id: body.id, result: cfg.transactions[sig] ?? null };
+      }
+      return { jsonrpc: '2.0', id: body.id, error: { code: -32601, message: 'Method not found' } };
+    });
+    return new Response(JSON.stringify(Array.isArray(raw) ? replies : replies[0]), { status: 200 });
+  };
+}
+
 function makeTwoEndpointCtx(params: {
   slot: number;
   nowMs: number;
@@ -104,12 +131,16 @@ function makeTwoEndpointCtx(params: {
   accounts: Map<Address, AccountInfo>;
   endpoints?: [string, string];
   match?: boolean;
+  history?: HistoryFixture;
 }): Ctx {
   const endpoints = params.endpoints ?? [EP_A, EP_B];
   const base = context([], `${endpoints[0]}#${Math.random()}`);
   const store = new Map(base.store);
   for (const [k, v] of store.entries()) store.set(k, { ...v, slot: params.slot });
   for (const [k, v] of params.accounts.entries()) store.set(k, v);
+  const historyClient = params.history
+    ? new SolanaRpc(endpoints, { fetch: makeHistoryTransport(params.history), retries: 0, retryDelayMs: 0 })
+    : undefined;
   const rpc: Rpc = {
     ...base.rpc,
     endpoint: endpoints[0],
@@ -138,33 +169,12 @@ function makeTwoEndpointCtx(params: {
         ? { signature, slot: params.executeSlot, confirmationStatus: 'finalized', err: null }
         : null,
     ),
+    ...(historyClient ? {
+      getSignaturesForAddressVerified: (addr, opts) => historyClient.getSignaturesForAddressVerified(addr, opts),
+      getTransactionVerified: (sig, opts) => historyClient.getTransactionVerified(sig, opts),
+    } : {}),
   };
   return { rpc, now: params.nowMs };
-}
-
-function makeHistoryFetch(
-  perEndpoint: Record<string, {
-    signatures: Record<Address, Array<{ signature: Sig; slot: number; err: unknown }>>;
-    transactions: Record<Sig, RawKeeperTransaction | null>;
-  }>,
-): typeof fetch {
-  return async (input, init) => {
-    const endpoint = String(input);
-    const body = JSON.parse(String(init?.body)) as { id: number; method: string; params: unknown[] };
-    const cfg = perEndpoint[endpoint];
-    if (!cfg) return new Response('', { status: 503 });
-    let result: unknown = null;
-    if (body.method === 'getSignaturesForAddress') {
-      const address = String(body.params[0]);
-      result = cfg.signatures[address] ?? [];
-    } else if (body.method === 'getTransaction') {
-      const sig = String(body.params[0]);
-      result = cfg.transactions[sig] ?? null;
-    } else {
-      return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32601, message: 'Method not found' } }), { status: 200 });
-    }
-    return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }), { status: 200 });
-  };
 }
 
 test('CR-2 vector (filled open, proof/ven02.json): resolves conclusively via two-endpoint keeper history and via pre-execute baseline', async () => {
@@ -186,8 +196,8 @@ test('CR-2 vector (filled open, proof/ven02.json): resolves conclusively via two
     keeper.slot,
   );
 
-  // 1) Fast fill with NO baseline (request PDA already closed before first poll), verified from two HTTP endpoints.
-  const historyFetch = makeHistoryFetch({
+  // 1) Fast fill with NO baseline (request PDA already closed before first poll), verified via injected SolanaRpc.
+  const history: HistoryFixture = {
     [EP_A]: {
       signatures: {
         [ven02.cycles.open.requestPda]: [
@@ -206,17 +216,24 @@ test('CR-2 vector (filled open, proof/ven02.json): resolves conclusively via two
       },
       transactions: { [keeper.signature]: ven02OpenKeeper },
     },
-  });
+  };
   const ctxNoBaseline = makeTwoEndpointCtx({
     slot: keeper.slot + 5,
     nowMs: (keeper.blockTime + 5) * 1000,
     executeSig: execStep.signature,
     executeSlot: execStep.slot,
     accounts: new Map([[ven02.position, postPos]]), // requestPda intentionally absent
+    history,
   });
-  const fromHistory = await settlement(ctxNoBaseline, ref, execStep.signature, { fetch: historyFetch });
-  assert.deepEqual(fromHistory, { state: 'filled', fillSig: keeper.signature });
-  assert.equal(SettlementSchema.safeParse(fromHistory).success, true);
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('settlement must route history through injected Rpc, never plain fetch'); };
+  try {
+    const fromHistory = await settlement(ctxNoBaseline, ref, execStep.signature);
+    assert.deepEqual(fromHistory, { state: 'filled', fillSig: keeper.signature });
+    assert.equal(SettlementSchema.safeParse(fromHistory).success, true);
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
 
   // 2) Fast fill resolved via pre-execute baseline (position absent before execute -> size 11 USD after), even without HTTP history.
   const preCtx = makeTwoEndpointCtx({
@@ -272,8 +289,8 @@ test('CR-2 vector (filled close, proof/ven02.json): resolves conclusively via tw
     closeKeeper.slot + 7,
   );
 
-  // 1) Two-endpoint keeper history returns filled with exact close keeper signature.
-  const historyFetch = makeHistoryFetch({
+  // 1) Two-endpoint keeper history via injected Rpc returns filled with exact close keeper signature.
+  const history: HistoryFixture = {
     [EP_A]: {
       signatures: {
         [ven02.cycles.close.requestPda]: [
@@ -292,15 +309,16 @@ test('CR-2 vector (filled close, proof/ven02.json): resolves conclusively via tw
       },
       transactions: { [closeKeeper.signature]: ven02CloseKeeper },
     },
-  });
+  };
   const ctx = makeTwoEndpointCtx({
     slot: closeKeeper.slot + 7,
     nowMs: (closeKeeper.blockTime + 5) * 1000,
     executeSig: execStep.signature,
     executeSlot: execStep.slot,
     accounts: new Map([[ven02.position, postPos]]),
+    history,
   });
-  const fromHistory = await settlement(ctx, ref, execStep.signature, { fetch: historyFetch });
+  const fromHistory = await settlement(ctx, ref, execStep.signature);
   assert.deepEqual(fromHistory, { state: 'filled', fillSig: closeKeeper.signature });
   assert.equal(SettlementSchema.safeParse(fromHistory).success, true);
 
@@ -352,8 +370,8 @@ test('CR-2 vector (refunded request, proof/gates/j1.json): resolves refunded wit
   // After unfillable execute + keeper closePositionRequest3, Position PDA exists at size 0, updated 0.
   const zeroPos = await encodedPosition(j1.vault, j1.position, '0', '0', 0, keeper.slot + 2);
 
-  // 1) Two-endpoint keeper history extracts refundSig and exact keeper memo reason.
-  const historyFetch = makeHistoryFetch({
+  // 1) Two-endpoint keeper history via injected Rpc extracts refundSig and exact keeper memo reason.
+  const history: HistoryFixture = {
     [EP_A]: {
       signatures: {
         [j1.requests.unfillable.address]: [
@@ -372,15 +390,16 @@ test('CR-2 vector (refunded request, proof/gates/j1.json): resolves refunded wit
       },
       transactions: { [keeper.signature]: j1RefundKeeper },
     },
-  });
+  };
   const ctx = makeTwoEndpointCtx({
     slot: keeper.slot + 2,
     nowMs: (keeper.blockTime + 5) * 1000,
     executeSig: execStep.signature,
     executeSlot: execStep.slot,
     accounts: new Map([[j1.position, zeroPos]]),
+    history,
   });
-  const fromHistory = await settlement(ctx, ref, execStep.signature, { fetch: historyFetch });
+  const fromHistory = await settlement(ctx, ref, execStep.signature);
   assert.deepEqual(fromHistory, {
     state: 'refunded',
     reason: '6021 Price slippage limit exceeded',
@@ -490,28 +509,28 @@ test('CR-2 vector (endpoints disagreeing): never claims filled or refunded and r
   assert.deepEqual(accRes, { state: 'failed', code: 'SETTLEMENT_ENDPOINT_MISMATCH', retryable: true });
 
   // 2) Endpoints disagree on signature history: primary sees fill, secondary returns empty history.
-  const oneSidedFetch = makeHistoryFetch({
-    [EP_A]: {
-      signatures: { [ven02.cycles.open.requestPda]: [{ signature: keeper.signature, slot: keeper.slot, err: null }] },
-      transactions: { [keeper.signature]: ven02OpenKeeper },
-    },
-    [EP_B]: {
-      signatures: { [ven02.cycles.open.requestPda]: [] },
-      transactions: {},
-    },
-  });
-  const histMismatchCtx = makeTwoEndpointCtx({
+  const oneSidedCtx = makeTwoEndpointCtx({
     slot: keeper.slot + 1,
     nowMs: (keeper.blockTime + 5) * 1000,
     executeSig: execStep.signature,
     executeSlot: execStep.slot,
     accounts: new Map([[ven02.position, postPos]]),
+    history: {
+      [EP_A]: {
+        signatures: { [ven02.cycles.open.requestPda]: [{ signature: keeper.signature, slot: keeper.slot, err: null }] },
+        transactions: { [keeper.signature]: ven02OpenKeeper },
+      },
+      [EP_B]: {
+        signatures: { [ven02.cycles.open.requestPda]: [] },
+        transactions: {},
+      },
+    },
   });
-  const oneSided = await settlement(histMismatchCtx, ref, execStep.signature, { fetch: oneSidedFetch });
+  const oneSided = await settlement(oneSidedCtx, ref, execStep.signature);
   assert.deepEqual(oneSided, { state: 'failed', code: 'SETTLEMENT_ENDPOINT_MISMATCH', retryable: true });
 
   // 3) Endpoints contradict each other (primary claims fill, secondary claims close-only refund).
-  const closeOnlyKeeper: RawKeeperTransaction = {
+  const closeOnlyKeeper: RpcTransaction = {
     ...ven02OpenKeeper,
     transaction: {
       signatures: [keeper.signature],
@@ -522,17 +541,24 @@ test('CR-2 vector (endpoints disagreeing): never claims filled or refunded and r
       },
     },
   };
-  const contradictingFetch = makeHistoryFetch({
-    [EP_A]: {
-      signatures: { [ven02.cycles.open.requestPda]: [{ signature: keeper.signature, slot: keeper.slot, err: null }] },
-      transactions: { [keeper.signature]: ven02OpenKeeper },
-    },
-    [EP_B]: {
-      signatures: { [ven02.cycles.open.requestPda]: [{ signature: keeper.signature, slot: keeper.slot, err: null }] },
-      transactions: { [keeper.signature]: closeOnlyKeeper },
+  const contradictingCtx = makeTwoEndpointCtx({
+    slot: keeper.slot + 1,
+    nowMs: (keeper.blockTime + 5) * 1000,
+    executeSig: execStep.signature,
+    executeSlot: execStep.slot,
+    accounts: new Map([[ven02.position, postPos]]),
+    history: {
+      [EP_A]: {
+        signatures: { [ven02.cycles.open.requestPda]: [{ signature: keeper.signature, slot: keeper.slot, err: null }] },
+        transactions: { [keeper.signature]: ven02OpenKeeper },
+      },
+      [EP_B]: {
+        signatures: { [ven02.cycles.open.requestPda]: [{ signature: keeper.signature, slot: keeper.slot, err: null }] },
+        transactions: { [keeper.signature]: closeOnlyKeeper },
+      },
     },
   });
-  const contradicted = await settlement(histMismatchCtx, ref, execStep.signature, { fetch: contradictingFetch });
+  const contradicted = await settlement(contradictingCtx, ref, execStep.signature);
   assert.deepEqual(contradicted, { state: 'failed', code: 'SETTLEMENT_ENDPOINT_MISMATCH', retryable: true });
 
   // 4) Two endpoints under the same registrable domain are refused as non-independent.
@@ -544,11 +570,11 @@ test('CR-2 vector (endpoints disagreeing): never claims filled or refunded and r
     accounts: new Map([[ven02.position, postPos]]),
     endpoints: ['https://a.one-provider.example/', 'https://b.one-provider.example/'],
   });
-  const sameDomain = await settlement(sameDomainCtx, ref, execStep.signature, { fetch: oneSidedFetch });
+  const sameDomain = await settlement(sameDomainCtx, ref, execStep.signature);
   assert.deepEqual(sameDomain, { state: 'failed', code: 'SETTLEMENT_ENDPOINT_MISMATCH', retryable: true });
 });
 
-test('CR-2: inconclusive state returns retryable not-yet-observed (never terminal failure); split keeper txs and failed keeper races resolve cleanly', async () => {
+test('CR-2: inconclusive state returns non-terminal notObserved (never failed); split keeper txs and failed keeper races resolve cleanly', async () => {
   const execStep = ven02.steps['open-execute']!;
   const keeper = ven02.cycles.open.keeperTransactions[0]!;
   const ref: VaultTxRef = {
@@ -557,26 +583,32 @@ test('CR-2: inconclusive state returns retryable not-yet-observed (never termina
     actions: ven02.cycles.open.plan.actions,
   };
 
-  // 1) Request gone, no baseline, both endpoints have no keeper history yet -> retryable SETTLEMENT_NOT_YET_OBSERVED.
-  const emptyFetch = makeHistoryFetch({
-    [EP_A]: { signatures: { [ven02.cycles.open.requestPda]: [] }, transactions: {} },
-    [EP_B]: { signatures: { [ven02.cycles.open.requestPda]: [] }, transactions: {} },
-  });
+  // 1) Request gone, no baseline, both endpoints have no keeper history yet -> non-terminal notObserved.
   const inconclusiveCtx = makeTwoEndpointCtx({
     slot: execStep.slot + 1,
     nowMs: (execStep.blockTime + 1) * 1000,
     executeSig: execStep.signature,
     executeSlot: execStep.slot,
     accounts: new Map(),
+    history: {
+      [EP_A]: { signatures: { [ven02.cycles.open.requestPda]: [] }, transactions: {} },
+      [EP_B]: { signatures: { [ven02.cycles.open.requestPda]: [] }, transactions: {} },
+    },
   });
-  const notYet = await settlement(inconclusiveCtx, ref, execStep.signature, { fetch: emptyFetch });
-  assert.deepEqual(notYet, { state: 'failed', code: 'SETTLEMENT_NOT_YET_OBSERVED', retryable: true });
+  const notYet = await settlement(inconclusiveCtx, ref, execStep.signature);
+  assert.deepEqual(notYet, {
+    state: 'notObserved',
+    request: ven02.cycles.open.requestPda,
+    retryable: true,
+    reason: 'Settlement not yet observed on chain',
+  });
+  assert.equal(SettlementV14Schema.safeParse(notYet).success, true);
 
   // 2) Failed keeper race tx (Anchor 3012) is skipped, and split fill + later cleanup tx still resolves filled.
   const fillOnlySig = '2'.repeat(64);
   const cleanupOnlySig = '3'.repeat(64);
   const failedRaceSig = '4'.repeat(64);
-  const fillOnlyTx: RawKeeperTransaction = {
+  const fillOnlyTx: RpcTransaction = {
     ...ven02OpenKeeper,
     slot: keeper.slot,
     transaction: {
@@ -587,7 +619,7 @@ test('CR-2: inconclusive state returns retryable not-yet-observed (never termina
       },
     },
   };
-  const cleanupOnlyTx: RawKeeperTransaction = {
+  const cleanupOnlyTx: RpcTransaction = {
     ...ven02OpenKeeper,
     slot: keeper.slot + 1,
     transaction: {
@@ -598,35 +630,84 @@ test('CR-2: inconclusive state returns retryable not-yet-observed (never termina
       },
     },
   };
-  const splitFetch = makeHistoryFetch({
-    [EP_A]: {
-      signatures: {
-        [ven02.cycles.open.requestPda]: [
-          { signature: cleanupOnlySig, slot: keeper.slot + 1, err: null },
-          { signature: failedRaceSig, slot: keeper.slot, err: { InstructionError: [0, { Custom: 3012 }] } },
-          { signature: fillOnlySig, slot: keeper.slot, err: null },
-        ],
-      },
-      transactions: { [cleanupOnlySig]: cleanupOnlyTx, [fillOnlySig]: fillOnlyTx },
-    },
-    [EP_B]: {
-      signatures: {
-        [ven02.cycles.open.requestPda]: [
-          { signature: cleanupOnlySig, slot: keeper.slot + 1, err: null },
-          { signature: failedRaceSig, slot: keeper.slot, err: { InstructionError: [0, { Custom: 3012 }] } },
-          { signature: fillOnlySig, slot: keeper.slot, err: null },
-        ],
-      },
-      transactions: { [cleanupOnlySig]: cleanupOnlyTx, [fillOnlySig]: fillOnlyTx },
-    },
-  });
   const splitCtx = makeTwoEndpointCtx({
     slot: keeper.slot + 3,
     nowMs: (keeper.blockTime + 5) * 1000,
     executeSig: execStep.signature,
     executeSlot: execStep.slot,
     accounts: new Map(),
+    history: {
+      [EP_A]: {
+        signatures: {
+          [ven02.cycles.open.requestPda]: [
+            { signature: cleanupOnlySig, slot: keeper.slot + 1, err: null },
+            { signature: failedRaceSig, slot: keeper.slot, err: { InstructionError: [0, { Custom: 3012 }] } },
+            { signature: fillOnlySig, slot: keeper.slot, err: null },
+          ],
+        },
+        transactions: { [cleanupOnlySig]: cleanupOnlyTx, [fillOnlySig]: fillOnlyTx },
+      },
+      [EP_B]: {
+        signatures: {
+          [ven02.cycles.open.requestPda]: [
+            { signature: cleanupOnlySig, slot: keeper.slot + 1, err: null },
+            { signature: failedRaceSig, slot: keeper.slot, err: { InstructionError: [0, { Custom: 3012 }] } },
+            { signature: fillOnlySig, slot: keeper.slot, err: null },
+          ],
+        },
+        transactions: { [cleanupOnlySig]: cleanupOnlyTx, [fillOnlySig]: fillOnlyTx },
+      },
+    },
   });
-  const splitRes = await settlement(splitCtx, ref, execStep.signature, { fetch: splitFetch });
+  const splitRes = await settlement(splitCtx, ref, execStep.signature);
   assert.deepEqual(splitRes, { state: 'filled', fillSig: fillOnlySig });
+});
+
+test('CR-2: an Rpc without the optional v1.4 history methods fails closed to notObserved, never a single-endpoint history read', async () => {
+  const execStep = ven02.steps['open-execute']!;
+  const keeper = ven02.cycles.open.keeperTransactions[0]!;
+  const ref: VaultTxRef = {
+    multisig: ven02.multisig,
+    transactionIndex: ven02.cycles.open.index,
+    actions: ven02.cycles.open.plan.actions,
+  };
+  const postPos = await encodedPosition(ven02.vault, ven02.position, '11000000', '9989855', keeper.blockTime, keeper.slot);
+  // Same filled-open state as the history-backed vector, but the injected Rpc has no history methods (v1.3 implementer).
+  const ctx = makeTwoEndpointCtx({
+    slot: keeper.slot + 5,
+    nowMs: (keeper.blockTime + 5) * 1000,
+    executeSig: execStep.signature,
+    executeSlot: execStep.slot,
+    accounts: new Map([[ven02.position, postPos]]),
+  });
+  assert.equal(ctx.rpc.getSignaturesForAddressVerified, undefined);
+  assert.equal(ctx.rpc.getTransactionVerified, undefined);
+
+  const savedFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched += 1; throw new Error('absent history methods must not fall back to a direct RPC read'); };
+  try {
+    assert.deepEqual(
+      await readKeeperHistory(ctx.rpc, ven02.cycles.open.requestPda, ven02.position, true, execStep.signature, execStep.slot),
+      { status: 'unavailable' },
+    );
+    // Only one of the two methods present is still treated as absent.
+    const half: Rpc = { ...ctx.rpc, getSignaturesForAddressVerified: async () => { throw new Error('must not be called without getTransactionVerified'); } };
+    assert.deepEqual(
+      await readKeeperHistory(half, ven02.cycles.open.requestPda, ven02.position, true, execStep.signature, execStep.slot),
+      { status: 'unavailable' },
+    );
+
+    const res = await settlement(ctx, ref, execStep.signature);
+    assert.deepEqual(res, {
+      state: 'notObserved',
+      request: ven02.cycles.open.requestPda,
+      retryable: true,
+      reason: 'Settlement not yet observed on chain',
+    });
+    assert.equal(SettlementV14Schema.safeParse(res).success, true);
+    assert.equal(fetched, 0);
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
 });
