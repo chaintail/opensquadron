@@ -73,6 +73,9 @@ public struct SignSheetView: View {
         .onOpenURL { url in
             _ = DeeplinkWalletManager.shared.handleRedirect(url)
         }
+        .onDisappear {
+            controller.cancelActiveBroadcast()
+        }
         .kitTestId("s11")
     }
 

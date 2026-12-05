@@ -80,6 +80,11 @@ public protocol SignChainBackend: Sendable {
         _ signature: String,
         lastValidBlockHeight: UInt64
     ) async throws -> SignatureCheckOutcome
+    func confirmSignatureWithExpiry(
+        _ signature: String,
+        lastValidBlockHeight: UInt64,
+        signedTransactionB64: String?
+    ) async throws -> SignatureCheckOutcome
     func fetchSettlement(multisig: String, index: String) async throws -> Settlement?
 }
 
@@ -123,6 +128,15 @@ public extension SignChainBackend {
         try await checkSignatureStatus(signature, lastValidBlockHeight: lastValidBlockHeight)
     }
 
+    func confirmSignatureWithExpiry(
+        _ signature: String,
+        lastValidBlockHeight: UInt64,
+        signedTransactionB64: String?
+    ) async throws -> SignatureCheckOutcome {
+        _ = signedTransactionB64
+        return try await confirmSignatureWithExpiry(signature, lastValidBlockHeight: lastValidBlockHeight)
+    }
+
     func fetchSettlement(multisig: String, index: String) async throws -> Settlement? {
         nil
     }
@@ -132,6 +146,8 @@ public extension SignChainBackend {
 /// `StoredMessages`, `ConfigDecoder`, `VoteTransactionBuilder` and `ExecuteTransactionBuilder`.
 public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     public let rpc: SolanaRpcClient
+    public let sender: TransactionSender
+    public let broadcastConfig: TransactionBroadcastConfig
     public let commitment: Commitment
     public let programId: String
     public let decodeContext: DecodeContext
@@ -141,9 +157,8 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     public let pollIntervalNanoseconds: UInt64
     public let confirmTimeoutMs: Int64
     private let core: EmbeddedCore?
-    private let heightTrackingLock = NSLock()
-    private var previousHeightsBySignature: [String: (EndpointHeightReading, EndpointHeightReading)] = [:]
-    private static let maxTrackedSignatures = 64
+    private let statsLock = NSLock()
+    private var latestBroadcastStats: TransactionBroadcastStats?
 
     public init(
         rpc: SolanaRpcClient,
@@ -152,12 +167,31 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         decodeContext: DecodeContext = DecodeContext(),
         configContext: ConfigContext = ConfigContext(),
         core: EmbeddedCore? = nil,
-        pollIntervalNanoseconds: UInt64 = 500_000_000,
-        confirmTimeoutMs: Int64 = 90_000,
+        pollIntervalNanoseconds: UInt64 = UInt64(TransactionBroadcastConfig.defaultPollIntervalMs) * 1_000_000,
+        confirmTimeoutMs: Int64 = TransactionBroadcastConfig.defaultConfirmTimeoutMs,
+        resendIntervalMs: Int64 = TransactionBroadcastConfig.defaultResendIntervalMs,
+        expiryPollIntervalMs: Int64? = nil,
+        rpcTimeoutMs: Int64 = TransactionBroadcastConfig.defaultRpcTimeoutMs,
         nowProvider: @escaping @Sendable () -> Int64 = { KitTime.unixMs(Date()) },
         settlementProvider: (@Sendable (String, String) async throws -> Settlement?)? = nil
     ) {
+        let pollMs = max(1, Int64(pollIntervalNanoseconds / 1_000_000))
+        let resolvedExpiryPollMs = expiryPollIntervalMs ?? (
+            pollMs == TransactionBroadcastConfig.defaultPollIntervalMs
+                ? TransactionBroadcastConfig.defaultExpiryPollIntervalMs
+                : pollMs * 2
+        )
+        let config = TransactionBroadcastConfig(
+            resendIntervalMs: resendIntervalMs,
+            confirmTimeoutMs: confirmTimeoutMs,
+            pollIntervalMs: pollMs,
+            expiryPollIntervalMs: resolvedExpiryPollMs,
+            rpcTimeoutMs: rpcTimeoutMs,
+            commitment: commitment
+        )
         self.rpc = rpc
+        self.broadcastConfig = config
+        self.sender = TransactionSender(rpc: rpc, config: config)
         self.commitment = commitment
         self.programId = programId
         self.decodeContext = decodeContext
@@ -167,6 +201,10 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         self.confirmTimeoutMs = confirmTimeoutMs
         self.nowProvider = nowProvider
         self.settlementProvider = settlementProvider
+    }
+
+    public var lastBroadcastStats: TransactionBroadcastStats? {
+        statsLock.withLock { latestBroadcastStats }
     }
 
     public func readProposal(multisig: String, index: String) async throws -> SignReadOutcome {
@@ -552,7 +590,7 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     }
 
     public func sendSignedTransaction(_ signedB64: String) async throws -> String {
-        try await rpc.send(txB64: signedB64, options: SendOptions(maxRetries: 0))
+        try await sender.broadcastFirstRound(signedB64: signedB64)
     }
 
     /// Reads signature status from both independent RPC endpoints and declares expiry ONLY when
@@ -562,96 +600,52 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         _ signature: String,
         lastValidBlockHeight: UInt64
     ) async throws -> SignatureCheckOutcome {
-        do {
-            let pair = try await rpc.readVerifiedSignatureStatus(signature)
-            switch Self.evaluateStatusPair(pair) {
-            case .decided(let outcome):
-                clearTrackedHeights(for: signature)
-                return outcome
-            case .undecided:
-                return .unknown(reason: BlockhashExpiry.unknownReason)
-            case .bothMissing, .singleFinalized:
-                let previous = trackedHeights(for: signature)
-                let (expiry, agreedReadings) = try await rpc.checkBlockhashExpiry(
-                    lastValidBlockHeight: lastValidBlockHeight,
-                    commitment: commitment,
-                    previousFirst: previous?.0,
-                    previousSecond: previous?.1
-                )
-                if let agreedReadings {
-                    saveTrackedHeights(agreedReadings, for: signature)
-                }
-                guard case .expired(_, let primaryHeight, let secondaryHeight, _, _, _) = expiry else {
-                    return .unknown(reason: BlockhashExpiry.unknownReason)
-                }
-                // Re-read signature status on both independent endpoints after verifying block
-                // height past expiry so a transaction that landed right before expiry is never
-                // falsely declared expired.
-                let recheckPair = try await rpc.readVerifiedSignatureStatus(signature)
-                switch Self.evaluateStatusPair(recheckPair) {
-                case .decided(let outcome):
-                    clearTrackedHeights(for: signature)
-                    return outcome
-                case .bothMissing:
-                    clearTrackedHeights(for: signature)
-                    return .expired(primaryBlockHeight: primaryHeight, secondaryBlockHeight: secondaryHeight)
-                case .singleFinalized(let observed):
-                    clearTrackedHeights(for: signature)
-                    return .staleAsymmetric(
-                        observedStatus: observed,
-                        primaryBlockHeight: primaryHeight,
-                        secondaryBlockHeight: secondaryHeight
-                    )
-                case .undecided:
-                    return .unknown(reason: BlockhashExpiry.unknownReason)
-                }
-            }
-        } catch let cancelled as CancellationError {
-            throw cancelled
-        } catch {
-            return .unknown(reason: BlockhashExpiry.unknownReason)
-        }
+        Self.mapConfirmationOutcome(
+            try await sender.checkStatusOnce(
+                signature: signature,
+                lastValidBlockHeight: lastValidBlockHeight
+            )
+        )
     }
 
     /// Dual-endpoint signature check without block-height expiry (used to reconcile unreadable
     /// pending submission records that may be missing a trustworthy `lastValidBlockHeight`, AND-12).
     public func checkSignatureStatusWithoutExpiry(_ signature: String) async throws -> SignatureCheckOutcome {
-        do {
-            let pair = try await rpc.readVerifiedSignatureStatus(signature)
-            if case .decided(let outcome) = Self.evaluateStatusPair(pair) {
-                return outcome
-            }
-            return .unknown(reason: BlockhashExpiry.unknownReason)
-        } catch let cancelled as CancellationError {
-            throw cancelled
-        } catch {
-            return .unknown(reason: BlockhashExpiry.unknownReason)
-        }
+        Self.mapConfirmationOutcome(
+            try await sender.checkStatusWithoutExpiry(signature: signature)
+        )
     }
 
     public func confirmSignatureWithExpiry(
         _ signature: String,
         lastValidBlockHeight: UInt64
     ) async throws -> SignatureCheckOutcome {
-        let deadline = nowProvider() + confirmTimeoutMs
-        while true {
-            let checked = try await checkSignatureStatus(signature, lastValidBlockHeight: lastValidBlockHeight)
-            switch checked {
-            case .landed, .failedOnChain, .expired, .staleAsymmetric:
-                return checked
-            case .unknown:
-                if nowProvider() >= deadline {
-                    return .unknown(reason: BlockhashExpiry.unknownReason)
-                }
-                try await Task.sleep(nanoseconds: pollIntervalNanoseconds)
-            }
-        }
+        try await confirmSignatureWithExpiry(
+            signature,
+            lastValidBlockHeight: lastValidBlockHeight,
+            signedTransactionB64: nil
+        )
+    }
+
+    public func confirmSignatureWithExpiry(
+        _ signature: String,
+        lastValidBlockHeight: UInt64,
+        signedTransactionB64: String?
+    ) async throws -> SignatureCheckOutcome {
+        let result = try await sender.confirm(
+            signature: signature,
+            lastValidBlockHeight: lastValidBlockHeight,
+            signedB64: signedTransactionB64
+        )
+        statsLock.withLock { latestBroadcastStats = result.stats }
+        return Self.mapConfirmationOutcome(result.outcome)
     }
 
     public func confirmSignature(_ signature: String) async throws -> RpcSignatureStatus {
         let checked = try await confirmSignatureWithExpiry(
             signature,
-            lastValidBlockHeight: BlockhashExpiry.maxSafeInteger
+            lastValidBlockHeight: BlockhashExpiry.maxSafeInteger,
+            signedTransactionB64: nil
         )
         switch checked {
         case .landed(let status):
@@ -665,55 +659,22 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         }
     }
 
-    private enum StatusPairEvaluation {
-        case decided(SignatureCheckOutcome)
-        case bothMissing
-        case singleFinalized(RpcSignatureStatus)
-        case undecided
-    }
-
-    private static func evaluateStatusPair(_ pair: VerifiedSignatureStatusPair) -> StatusPairEvaluation {
-        switch (pair.primary, pair.secondary) {
-        case (nil, nil):
-            return .bothMissing
-        case (let first?, nil):
-            return first.confirmationStatus == .finalized ? .singleFinalized(first) : .undecided
-        case (nil, let second?):
-            return second.confirmationStatus == .finalized ? .singleFinalized(second) : .undecided
-        case (let first?, let second?):
-            let firstConfirmed = first.confirmationStatus == .confirmed || first.confirmationStatus == .finalized
-            let secondConfirmed = second.confirmationStatus == .confirmed || second.confirmationStatus == .finalized
-            guard firstConfirmed && secondConfirmed && first.slot == second.slot else {
-                return .undecided
-            }
-            if first.err == nil && second.err == nil {
-                return .decided(.landed(first))
-            }
-            if let firstErr = first.err, second.err != nil {
-                return .decided(.failedOnChain(message: firstErr, status: first))
-            }
-            return .undecided
-        }
-    }
-
-    private func trackedHeights(for signature: String) -> (EndpointHeightReading, EndpointHeightReading)? {
-        heightTrackingLock.withLock { previousHeightsBySignature[signature] }
-    }
-
-    private func saveTrackedHeights(_ readings: (EndpointHeightReading, EndpointHeightReading), for signature: String) {
-        heightTrackingLock.withLock {
-            if previousHeightsBySignature.count >= Self.maxTrackedSignatures,
-               previousHeightsBySignature[signature] == nil
-            {
-                previousHeightsBySignature.removeAll()
-            }
-            previousHeightsBySignature[signature] = readings
-        }
-    }
-
-    private func clearTrackedHeights(for signature: String) {
-        heightTrackingLock.withLock {
-            _ = previousHeightsBySignature.removeValue(forKey: signature)
+    private static func mapConfirmationOutcome(_ outcome: TransactionConfirmationOutcome) -> SignatureCheckOutcome {
+        switch outcome {
+        case .landed(let status):
+            return .landed(status)
+        case .failedOnChain(let message, let status):
+            return .failedOnChain(message: message, status: status)
+        case .expired(let primaryHeight, let secondaryHeight):
+            return .expired(primaryBlockHeight: primaryHeight, secondaryBlockHeight: secondaryHeight)
+        case .staleAsymmetric(let observed, let primaryHeight, let secondaryHeight):
+            return .staleAsymmetric(
+                observedStatus: observed,
+                primaryBlockHeight: primaryHeight,
+                secondaryBlockHeight: secondaryHeight
+            )
+        case .unknown(let reason):
+            return .unknown(reason: reason)
         }
     }
 
@@ -825,6 +786,18 @@ public final class SignSessionController: ObservableObject {
     public let onCompleted: ((VerifiedSigningRead, String) -> Void)?
 
     private var preparedLastValidBlockHeight: UInt64 = 0
+    private let broadcastLifecycle = ActiveBroadcastTaskBox()
+
+    deinit {
+        broadcastLifecycle.cancelCurrent()
+    }
+
+    /// Cancels any active broadcast/re-send loop immediately (for explicit cancellation or when the
+    /// sign view disappears). Keeps any durable `.sending` record intact on disk so a relaunch or
+    /// reopen watches the same signature without opening another wallet session.
+    public func cancelActiveBroadcast() {
+        broadcastLifecycle.cancelCurrent()
+    }
 
     public init(
         multisig: String,
@@ -1217,27 +1190,56 @@ public final class SignSessionController: ObservableObject {
         // Synchronously enter `.sending` BEFORE network broadcast starts so Back/retry cannot cancel.
         phase = .sending(read: activeRead, signature: verifiedSignature, pendingSigner: nil)
 
+        let broadcastTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.runBroadcastAndConfirm(
+                signedTransactionB64: signedTransactionB64,
+                verifiedSignature: verifiedSignature,
+                lastValidBlockHeight: lastValidBlockHeight,
+                sendingRecord: sendingRecord,
+                activeRead: activeRead,
+                memberKey: memberKey
+            )
+        }
+        broadcastLifecycle.set(broadcastTask)
+        await withTaskCancellationHandler {
+            await broadcastTask.value
+        } onCancel: {
+            broadcastTask.cancel()
+        }
+        broadcastLifecycle.clearIfMatching(broadcastTask)
+    }
+
+    private func runBroadcastAndConfirm(
+        signedTransactionB64: String,
+        verifiedSignature: String,
+        lastValidBlockHeight: UInt64,
+        sendingRecord: PendingSubmissionRecord,
+        activeRead: VerifiedSigningRead,
+        memberKey: String
+    ) async {
+        var unexpectedSignatureReply = false
         do {
             let sentSig = try await backend.sendSignedTransaction(signedTransactionB64)
-            guard sentSig == verifiedSignature else {
-                // Unexpected node reply after post: keep pending record and reconcile across both endpoints.
-                let outcome = (try? await backend.checkSignatureStatus(
-                    verifiedSignature,
-                    lastValidBlockHeight: lastValidBlockHeight
-                )) ?? .unknown(reason: BlockhashExpiry.unknownReason)
-                await applySettlementOutcome(
-                    outcome,
-                    record: sendingRecord,
-                    connectedSigner: memberKey,
-                    read: activeRead
-                )
-                return
+            if sentSig != verifiedSignature {
+                unexpectedSignatureReply = true
             }
-        } catch let rpcErr as RpcError {
-            if case .rpcResponse = rpcErr {
-                // Explicit JSON-RPC preflight refusal: confirm neither endpoint saw it before reporting "Not sent".
-                let check = (try? await backend.checkSignatureStatusWithoutExpiry(verifiedSignature))
-                    ?? .unknown(reason: BlockhashExpiry.unknownReason)
+        } catch is CancellationError {
+            return
+        } catch {
+            if Task.isCancelled { return }
+            if TransactionSender.isDefiniteFirstRoundRefusal(error) {
+                // Explicit preflight/method refusal on every attempted endpoint: confirm neither
+                // endpoint saw the signature before clearing pending state and reporting "Not sent".
+                let check: SignatureCheckOutcome
+                do {
+                    check = try await backend.checkSignatureStatusWithoutExpiry(verifiedSignature)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    check = .unknown(reason: BlockhashExpiry.unknownReason)
+                }
+                if Task.isCancelled { return }
                 switch check {
                 case .landed, .failedOnChain:
                     await applySettlementOutcome(check, record: sendingRecord, connectedSigner: memberKey, read: activeRead)
@@ -1246,7 +1248,7 @@ public final class SignSessionController: ObservableObject {
                     phase = .failed(
                         read: activeRead,
                         word: "Not sent",
-                        message: rpcErr.localizedDescription,
+                        message: error.localizedDescription,
                         signature: nil,
                         unsettled: false,
                         pendingSigner: nil
@@ -1254,32 +1256,35 @@ public final class SignSessionController: ObservableObject {
                 }
                 return
             }
-            // Transport or protocol failure during broadcast may have occurred after delivery:
-            // never report "Not sent"; reconcile against both endpoints.
-            let check = (try? await backend.checkSignatureStatus(
-                verifiedSignature,
-                lastValidBlockHeight: lastValidBlockHeight
-            )) ?? .unknown(reason: BlockhashExpiry.unknownReason)
-            await applySettlementOutcome(check, record: sendingRecord, connectedSigner: memberKey, read: activeRead)
-            return
-        } catch {
-            let check = (try? await backend.checkSignatureStatus(
-                verifiedSignature,
-                lastValidBlockHeight: lastValidBlockHeight
-            )) ?? .unknown(reason: BlockhashExpiry.unknownReason)
-            await applySettlementOutcome(check, record: sendingRecord, connectedSigner: memberKey, read: activeRead)
-            return
+            // Ambiguous round-1 failure (timeout, network error, HTTP 5xx, -32005, AlreadyProcessed):
+            // never report "Not sent"; keep the pending record and continue bounded confirmation
+            // with identical-byte re-sending (matching web FIX-SEND).
         }
+
+        if Task.isCancelled { return }
 
         let confirmOutcome: SignatureCheckOutcome
         do {
-            confirmOutcome = try await backend.confirmSignatureWithExpiry(
-                verifiedSignature,
-                lastValidBlockHeight: lastValidBlockHeight
-            )
+            if unexpectedSignatureReply {
+                confirmOutcome = try await backend.checkSignatureStatus(
+                    verifiedSignature,
+                    lastValidBlockHeight: lastValidBlockHeight
+                )
+            } else {
+                confirmOutcome = try await backend.confirmSignatureWithExpiry(
+                    verifiedSignature,
+                    lastValidBlockHeight: lastValidBlockHeight,
+                    signedTransactionB64: signedTransactionB64
+                )
+            }
+        } catch is CancellationError {
+            return
         } catch {
+            if Task.isCancelled { return }
             confirmOutcome = .unknown(reason: BlockhashExpiry.unknownReason)
         }
+
+        if Task.isCancelled { return }
         await applySettlementOutcome(
             confirmOutcome,
             record: sendingRecord,
@@ -1748,5 +1753,36 @@ public final class SignSessionController: ObservableObject {
         case .execute, .approveAndExecute:
             return read.status == .executed
         }
+    }
+}
+
+private final class ActiveBroadcastTaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var currentTask: Task<Void, Never>?
+
+    func set(_ task: Task<Void, Never>) {
+        let previous: Task<Void, Never>? = lock.withLock {
+            let old = currentTask
+            currentTask = task
+            return old
+        }
+        previous?.cancel()
+    }
+
+    func clearIfMatching(_ task: Task<Void, Never>) {
+        lock.withLock {
+            if currentTask == task {
+                currentTask = nil
+            }
+        }
+    }
+
+    func cancelCurrent() {
+        let toCancel: Task<Void, Never>? = lock.withLock {
+            let task = currentTask
+            currentTask = nil
+            return task
+        }
+        toCancel?.cancel()
     }
 }
