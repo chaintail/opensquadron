@@ -233,11 +233,11 @@ test("server starts and stops cleanly without an agent key and shares one host w
   const wallet = makeWallet();
   const multisigAddr = "11111111111111111111111111111112" as Address;
 
-  const runtime = await startServer(baseConfig(), {
+  const runtime = await startServer(baseConfig({ AGENT_SQUADRONS: multisigAddr }), {
     socketPath,
     now: () => NOW,
     readMember: async (ms, key) => ms === multisigAddr && key === wallet.address ? { key, initiate: true, vote: true, execute: true } : null,
-    agent: { env: {} },
+    agent: { env: { AGENT_SQUADRONS: multisigAddr } },
   });
   t.after(() => runtime.close());
 
@@ -359,7 +359,7 @@ test("full fixture server wires one host, auditor verdict notification with body
         return Response.json({ ok: true });
       },
       agent: {
-        env,
+        env: { ...env, AGENT_SQUADRONS: `${multisigA},${multisigB}` },
         intervalMs: 600_000,
         briefingIntervalMs: 86_400_000,
         rpc: rpcHarness.rpc,
@@ -549,6 +549,7 @@ test("AG-11: createServerAgentHost wires two-endpoint executeSignature by defaul
   const env = {
     AGENT_KEY_SECRET: randomBytes(32).toString("hex"),
     AGENT_KEYS_DIR: join(dir, "keys"),
+    AGENT_SQUADRONS: msAddr,
     READ_RPC_SECONDARY: "https://rpc-secondary.test",
   };
   const issued = AgentKeyService.fromEnv(env).create(msAddr);
@@ -730,4 +731,90 @@ test("AG-11: createServerAgentHost wires two-endpoint executeSignature by defaul
   assert.equal(r2.status, "proposed");
   assert.equal(r2.proposal?.index, "2");
   assert.ok(seenEndpoints.has(primaryUrl) && seenEndpoints.has(secondaryUrl), "lookup must verify across both RPC endpoints");
+});
+
+test("FIX-QA03C7 point 1: AGENT_SQUADRONS validates canonical base58 public keys, rejects duplicates/malformed entries, serves none when empty or unset even with AGENT_KEY_SECRET, and prints count-only startup line", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "os-agent-allowlist-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sq1 = Keypair.generate().publicKey.toBase58();
+  const sq2 = Keypair.generate().publicKey.toBase58();
+  const sq3 = Keypair.generate().publicKey.toBase58();
+
+  // 1. Validation at start-up (`loadConfig`): valid comma-separated list (with whitespace) succeeds; invalid keys, empty segments, and duplicates are rejected without echoing values.
+  const cfgTwo = baseConfig({ AGENT_SQUADRONS: ` ${sq1} , ${sq2} ` });
+  assert.deepEqual(cfgTwo.agentSquadrons, [sq1, sq2]);
+  assert.deepEqual(baseConfig({ AGENT_SQUADRONS: "" }).agentSquadrons, []);
+  assert.deepEqual(baseConfig({ AGENT_SQUADRONS: "   " }).agentSquadrons, []);
+  assert.deepEqual(baseConfig().agentSquadrons, []);
+
+  for (const bad of [
+    "not-a-pubkey",
+    `${sq1},${sq1}`,
+    `${sq1},`,
+    `,${sq1}`,
+    `${sq1},,${sq2}`,
+    ",",
+    "0OIl".repeat(11),
+    "1111111111111111111111111111111", // 31 bytes / invalid canonical length
+  ]) {
+    assert.throws(
+      () => baseConfig({ AGENT_SQUADRONS: bad }),
+      (error: unknown) =>
+        error instanceof Error
+        && error.message.includes("AGENT_SQUADRONS")
+        && !error.message.includes(sq1),
+      `expected AGENT_SQUADRONS=${bad} to be rejected without echoing addresses`,
+    );
+  }
+
+  // 2. With AGENT_KEY_SECRET set and AGENT_SQUADRONS unset/empty, host is active for NONE and prints one line with count 0 (never any address or secret).
+  const secretHex = randomBytes(32).toString("hex");
+  const keysDir = join(dir, "keys");
+  AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretHex, AGENT_KEYS_DIR: keysDir }).create(sq1);
+  const unsetLines: string[] = [];
+  const socketPath = join(dir, "unset.sock");
+  let readMemberCalls = 0;
+  const runtime = await startServer(baseConfig(), {
+    socketPath,
+    now: () => NOW,
+    readMember: async () => { readMemberCalls++; return { key: sq3, initiate: true, vote: true, execute: true }; },
+    agent: {
+      env: { AGENT_KEY_SECRET: secretHex, AGENT_KEYS_DIR: keysDir },
+      intervalMs: 600_000,
+      log: (line) => unsetLines.push(line),
+    },
+  });
+  t.after(() => runtime.close());
+
+  assert.equal(runtime.agentHost.hasKeys, true);
+  assert.deepEqual(runtime.agentHost.offeredSquadrons(), []);
+  assert.equal(runtime.agentHost.isOffered(sq1), false);
+  assert.equal(unsetLines.length, 1);
+  assert.match(unsetLines[0]!, /\b0 squadrons\b/);
+  assert.ok(!unsetLines[0]!.includes(sq1) && !unsetLines[0]!.includes(secretHex), "startup line must never print addresses or secrets");
+
+  // Even though sq1 has a sealed key on disk, pollAll serves 0 squadrons and HTTP routes answer 404 AGENT_NOT_OFFERED.
+  assert.deepEqual(await runtime.agentHost.pollAll(), { squadrons: 0, proposed: 0, advised: 0, errors: [] });
+  const getAgentRes = await callSocket(socketPath, `/v1/squadrons/${sq1}/agent`);
+  assert.equal(getAgentRes.status, 404);
+  assert.equal(ApiErrorSchema.parse(getAgentRes.body).error.code, "AGENT_NOT_OFFERED");
+  assert.equal(readMemberCalls, 0);
+
+  // 3. With AGENT_SQUADRONS listing two squadrons, startup prints one line with count 2 and NEVER prints either address.
+  const listedLines: string[] = [];
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const core = { config: cfgTwo, store, auth: new Auth(cfgTwo, store, async () => null, () => NOW), env: {} };
+  const host = createServerAgentHost(core, {
+    env: { AGENT_KEY_SECRET: secretHex, AGENT_KEYS_DIR: keysDir, AGENT_SQUADRONS: `${sq1},${sq2}` },
+    log: (line) => listedLines.push(line),
+  });
+  t.after(() => host.close());
+  assert.deepEqual(host.offeredSquadrons(), [sq1, sq2]);
+  assert.equal(host.isOffered(sq1), true);
+  assert.equal(host.isOffered(sq2), true);
+  assert.equal(host.isOffered(sq3), false);
+  assert.equal(listedLines.length, 1);
+  assert.match(listedLines[0]!, /\b2 squadrons\b/);
+  assert.ok(!listedLines[0]!.includes(sq1) && !listedLines[0]!.includes(sq2) && !listedLines[0]!.includes(secretHex));
 });

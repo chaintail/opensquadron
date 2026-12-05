@@ -138,7 +138,7 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
       readMember,
       {
         ...(options.mcp ?? {}),
-        readAgent: options.mcp?.readAgent ?? ((multisig) => agentHost!.getAgent(multisig)),
+        readAgent: options.mcp?.readAgent ?? ((multisig) => (agentHost!.isOffered(multisig) ? agentHost!.getAgent(multisig) : Promise.resolve(null))),
       },
       options.fetcher,
       now,
@@ -237,7 +237,7 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
         // valid non-expired session, and enforces strict per-session-per-squadron and per-session pause
         // limits BEFORE any outbound membership RPC read (AG-12, AG-21).
         const pauseMultisig = purePauseMultisig(req);
-        if (pauseMultisig !== null && sessionAddress !== null) {
+        if (pauseMultisig !== null && sessionAddress !== null && agentHost!.isOffered(pauseMultisig)) {
           maybePrune(time);
           const deniedStatus = store.rateLimitStatus(`pause:denied:${sessionAddress}`, config.sessionRateLimitMax, time);
           if (!deniedStatus.allowed) {

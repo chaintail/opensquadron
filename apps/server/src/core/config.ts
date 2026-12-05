@@ -2,6 +2,9 @@ import { createPrivateKey } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isIP } from "node:net";
 import { resolve } from "node:path";
+import { PublicKey } from "@solana/web3.js";
+import { AddressSchema } from "@opensquadron/contracts";
+import type { Address } from "@opensquadron/contracts";
 import { checkEndpointPair } from "@opensquadron/solana";
 import { z } from "zod";
 import "./test-offline-guard.ts";
@@ -66,6 +69,57 @@ const cookieKeysSchema = z.string().transform((value, context) => {
   return keys;
 });
 
+/** Validates a canonical 32-byte base58 Solana public key. */
+export function isCanonicalPublicKey(value: string): value is Address {
+  if (!AddressSchema.safeParse(value).success) return false;
+  try {
+    return new PublicKey(value).toBase58() === value;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates an explicit list of operator-configured agent squadron addresses (base58 public keys, no duplicates).
+ * Throws `Error("Invalid server configuration: AGENT_SQUADRONS")` without echoing values on any invalid entry.
+ */
+export function validateAgentSquadrons(addresses: readonly string[]): readonly Address[] {
+  const seen = new Set<Address>();
+  const out: Address[] = [];
+  for (const raw of addresses) {
+    if (typeof raw !== "string" || !isCanonicalPublicKey(raw) || seen.has(raw)) {
+      throw new Error("Invalid server configuration: AGENT_SQUADRONS");
+    }
+    seen.add(raw);
+    out.push(raw);
+  }
+  return Object.freeze(out);
+}
+
+/**
+ * Parses comma-separated `AGENT_SQUADRONS` into a frozen list of unique canonical base58 public keys.
+ * Empty or whitespace-only input yields an empty list (host serves no squadrons).
+ */
+export function parseAgentSquadrons(raw: string | undefined): readonly Address[] {
+  if (raw === undefined) return Object.freeze([]);
+  const trimmed = raw.trim();
+  if (trimmed === "") return Object.freeze([]);
+  const parts = trimmed.split(",").map((item) => item.trim());
+  if (parts.some((item) => item.length === 0)) {
+    throw new Error("Invalid server configuration: AGENT_SQUADRONS");
+  }
+  return validateAgentSquadrons(parts);
+}
+
+const agentSquadronsSchema = z.string().transform((value, context) => {
+  try {
+    return parseAgentSquadrons(value);
+  } catch {
+    context.addIssue({ code: "custom", message: "AGENT_SQUADRONS must be unique comma-separated base58 public keys" });
+    return z.NEVER;
+  }
+});
+
 const MAX_SERVICE_ACCOUNT_BYTES = 64 * 1024;
 function loadServiceAccountFile(path: string): ServiceAccount {
   try {
@@ -114,6 +168,7 @@ const environment = z.object({
   MCP_ISSUER: optionalSetting(originUrl),
   MCP_COOKIE_KEYS: emptyAsUndefined(cookieKeysSchema.optional()),
   MCP_TRUST_PROXY: emptyAsUndefined(z.enum(["true", "false"]).default("false")).transform((value) => value === "true"),
+  AGENT_SQUADRONS: emptyAsUndefined(agentSquadronsSchema.optional()),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -164,6 +219,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       cookieKeys: c.MCP_COOKIE_KEYS ? Object.freeze([...c.MCP_COOKIE_KEYS]) : undefined,
       trustProxy: c.MCP_TRUST_PROXY,
     }),
+    agentSquadrons: c.AGENT_SQUADRONS ?? Object.freeze([] as Address[]),
   });
 }
 

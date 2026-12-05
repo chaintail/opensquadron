@@ -47,6 +47,7 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
   const agentEnv = {
     AGENT_KEY_SECRET: randomBytes(32).toString("hex"),
     AGENT_KEYS_DIR: join(dir, "keys"),
+    AGENT_SQUADRONS: `${multisig},${victim2}`,
     READ_RPC_SECONDARY: "http://127.0.0.2:9/",
   };
   AgentKeyService.fromEnv(agentEnv).create(multisig);
@@ -259,6 +260,7 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
   const agentEnv = {
     AGENT_KEY_SECRET: randomBytes(32).toString("hex"),
     AGENT_KEYS_DIR: join(dir, "keys"),
+    AGENT_SQUADRONS: `${ownMultisig1},${ownMultisig2},${ownMultisig3},${victimMultisig}`,
     READ_RPC_SECONDARY: "http://127.0.0.2:9/",
     AGENT_WRITE_RATE_MAX: "3",
     AGENT_WRITE_SESSION_RATE_MAX: "5",
@@ -410,4 +412,25 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
   });
   assert.equal(sessionWriteLimited.status, 429);
   assert.equal(readMemberCalls, callsBeforeWrites + 5, "per-session write limit must run before readMember");
+
+  // 5. FIX-QA03C7 point 2: unlisted pure-pause requests through createApp do NOT touch agent:pause:* or readMember!
+  const unlistedMultisig = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+  const callsBeforeUnlisted = readMemberCalls;
+  for (let i = 0; i < 40; i++) {
+    const res = await fetch(`${base}/v1/squadrons/${unlistedMultisig}/agent`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: `Bearer ${victimToken}` },
+      body: '{"paused":true}',
+    });
+    assert.equal(res.status, 404);
+    assert.equal(ApiErrorSchema.parse(await res.json()).error.code, "AGENT_NOT_OFFERED");
+  }
+  assert.equal(readMemberCalls, callsBeforeUnlisted, "unlisted pauses must trigger zero outbound membership reads");
+  // Victim's agent:pause:session budget is completely untouched (can still pause victimMultisig 14 more times after the 1 earlier).
+  const victimStillPauses = await fetch(`${base}/v1/squadrons/${victimMultisig}/agent`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${victimToken}` },
+    body: '{"paused":true}',
+  });
+  assert.equal(victimStillPauses.status, 200, "unlisted pauses must not spend a listed member's pause session limit");
 });
