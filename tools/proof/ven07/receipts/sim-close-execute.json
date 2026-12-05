@@ -1,0 +1,42 @@
+{
+  "err": null,
+  "logs": [
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+    "Program log: Instruction: VaultTransactionExecute",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+    "Program log: Phoenix Eternal: Place Market Order",
+    "Program log: Attempting to add position to trader",
+    "Program log: BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+    "Program log: Successfully added position to selected trader",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 256969 compute units",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 255285 compute units",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 105373 of 359956 compute units",
+    "Program return: EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih AAAAAAAAAAAAAAAAAAAAADfSCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    "Program EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih success",
+    "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 146416 of 399550 compute units",
+    "Program return: SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf AAAAAAAAAAAAAAAAAAAAADfSCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+  ],
+  "slot": 477564475,
+  "unitsConsumed": 146922,
+  "accounts": [
+    {
+      "address": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "owner": "11111111111111111111111111111111",
+      "lamports": "275677290",
+      "executable": false,
+      "dataB64": "",
+      "slot": 477564475
+    }
+  ]
+}

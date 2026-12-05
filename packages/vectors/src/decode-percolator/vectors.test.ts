@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PublicKey } from '@solana/web3.js';
-import { DecodedActionSchema, IxSchema } from '@opensquadron/contracts';
+import { DecodedActionSchema, IxSchema, RiskFlagSchema } from '@opensquadron/contracts';
 import type { Ix } from '@opensquadron/contracts';
 import type { DecodeFile } from './corpus.ts';
+import type { Ven04DecodeFile } from './ven04.ts';
 import { generate, outputDirectory } from './generate.ts';
 import { BTC, DEX, ETH, OWNER, PROGRAM, VAULT, encode, instruction, provenance, sha256 } from './oracle.ts';
 import type { Parameters } from './oracle.ts';
 
 const read = async (): Promise<DecodeFile> => JSON.parse(await readFile(new URL('ix.json', outputDirectory), 'utf8')) as DecodeFile;
+const readVen04 = async (): Promise<Ven04DecodeFile> => JSON.parse(await readFile(new URL('ven04.json', outputDirectory), 'utf8')) as Ven04DecodeFile;
 // Independent wire instrument: no vendored writer or production decoder is used.
 function u64(raw: string): Buffer { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(raw)); return b; }
 function wire(p: Parameters): Buffer {
@@ -40,9 +42,9 @@ function units(raw: string): string {
   return digits.slice(0, -6) + (fraction ? `.${fraction}` : '');
 }
 
-test('Percolator pinned CLI corpus regenerates byte for byte without network access', async () => {
+test('Percolator pinned CLI and ven04 corpora regenerate byte for byte without network access', async () => {
   const result = await generate(true);
-  assert.deepEqual(result, { files: 2, cases: 28, sha: sha256(await readFile(new URL('manifest.json', outputDirectory))) });
+  assert.deepEqual(result, { files: 3, cases: 48, sha: sha256(await readFile(new URL('manifest.json', outputDirectory))) });
 });
 
 test('Percolator manifest pins oracle source, license, canonical outputs and seven operations', async () => {
@@ -57,14 +59,26 @@ test('Percolator manifest pins oracle source, license, canonical outputs and sev
   assert.deepEqual(manifest.coverage.ops, [5, 6, 7, 10, 11, 19, 23]);
   const corpus = await readFile(new URL('ix.json', outputDirectory));
   const document = await read();
+  const ven04Bytes = await readFile(new URL('ven04.json', outputDirectory));
+  const ven04Doc = await readVen04();
   assert.equal(encode(document), corpus.toString());
+  assert.equal(encode(ven04Doc), ven04Bytes.toString());
   assert.equal(document.format, 'vectors-decode-v1');
+  assert.equal(ven04Doc.format, 'vectors-decode-v1');
   assert.equal(manifest.format, document.format);
   assert.equal(document.programId, PROGRAM);
-  assert.equal(manifest.coverage.cases, document.cases.length);
-  assert.deepEqual(manifest.files, { 'ix.json': { sha256: sha256(corpus), bytes: corpus.length, cases: document.cases.length } });
+  assert.equal(ven04Doc.programId, PROGRAM);
+  assert.equal(manifest.coverage.cases, document.cases.length + ven04Doc.cases.length);
+  assert.deepEqual(manifest.files, {
+    'ix.json': { sha256: sha256(corpus), bytes: corpus.length, cases: document.cases.length },
+    'ven04.json': { sha256: sha256(ven04Bytes), bytes: ven04Bytes.length, cases: ven04Doc.cases.length },
+  });
   assert.deepEqual([...new Set(document.cases.map(c => c.parameters.op))].sort((a, b) => a - b), manifest.coverage.ops);
   assert.equal(new Set(document.cases.map(c => c.name)).size, document.cases.length);
+  assert.equal(new Set(ven04Doc.cases.map(c => c.name)).size, ven04Doc.cases.length);
+  assert.equal(document.cases.length, 33);
+  assert.equal(ven04Doc.storedMessages.length, 4);
+  assert.equal(ven04Doc.cases.length, 15);
   assert.equal(PublicKey.isOnCurve(new PublicKey(OWNER)), false);
   assert.equal(PublicKey.findProgramAddressSync([Buffer.from('dvlt'), new PublicKey(DEX).toBuffer()], new PublicKey(PROGRAM))[0].toBase58(), VAULT);
 });
@@ -82,19 +96,34 @@ test('Percolator independent wire layout and ordered signer/writable metas agree
   }
 });
 
-test('Percolator contract expectations preserve exact amounts, trade sides and raw unsupported semantics', async () => {
+test('Percolator contract expectations preserve exact amounts, trade sides, counterparty legs and refusal reasons', async () => {
   for (const c of (await read()).cases) {
-    IxSchema.parse(c.input); DecodedActionSchema.parse(c.expected);
+    IxSchema.parse(c.input);
+    DecodedActionSchema.parse(c.expected);
+    for (const f of c.expectedFlags) RiskFlagSchema.parse(f);
     const p = c.parameters, a = c.expected;
     if (a.kind === 'unknown') {
       assert.deepEqual(a, { kind: 'unknown', programId: PROGRAM, accounts: c.input.keys, dataHex: wire(p).toString('hex') }, c.name);
-      assert(p.op === 10 || (p.op === 11 && p.execPrice === undefined) || (p.op === 23 &&
-        (p.legs.length !== 1 || p.legs[0]!.mode === 4 || p.legs[0]!.limitPrice === undefined)), c.name);
+      assert(c.expectedFlags.length === 1 && c.expectedFlags[0]!.code === 'UNKNOWN_PROGRAM', c.name);
+      assert(
+        p.op === 10 ||
+        (p.op === 11 && (p.execPrice === undefined || c.name === 'bilateral_vault_both_legs' ||
+          c.name === 'bilateral_vault_neither_leg' || c.name === 'bilateral_squadron_counterparty' ||
+          c.name === 'bilateral_owner_unverified')) ||
+        (p.op === 19 && p.destination !== p.authority) ||
+        (p.op === 23 && (p.legs.length !== 1 || p.legs[0]!.mode === 4 || p.legs[0]!.limitPrice === undefined)),
+        c.name,
+      );
     } else if (p.op === 5 || p.op === 19) {
       assert.equal(a.kind, 'perp.account', c.name);
       assert(a.kind === 'perp.account');
       assert.equal(a.account, p.op === 5 ? p.portfolio : p.account, c.name);
       assert.equal(a.op, p.op === 5 ? 'create' : 'close', c.name);
+      if (p.op === 19) {
+        assert.equal(a.rentRecipient, p.destination, c.name);
+        assert.equal(p.destination, p.authority, c.name);
+      }
+      assert.deepEqual(c.expectedFlags, [], c.name);
     } else if (p.op === 6 || p.op === 7) {
       assert(a.kind === 'perp.collateral');
       assert.equal(a.direction, p.op === 6 ? 'deposit' : 'withdraw', c.name);
@@ -102,19 +131,32 @@ test('Percolator contract expectations preserve exact amounts, trade sides and r
       assert.equal(a.asset.mint, p.mint, c.name);
       assert.equal(a.asset.decimals, 6, c.name);
       assert.equal(a.account, p.portfolio, c.name);
+      assert.deepEqual(c.expectedFlags, [], c.name);
     } else {
       assert(a.kind === 'perp.open' || a.kind === 'perp.close');
       assert(p.op === 11 || p.op === 23);
       const leg = p.op === 23 ? p.legs[0]! : null;
       assert.equal(a.kind, (leg?.mode ?? (p.op === 11 ? p.mode : -1)) === 0 ? 'perp.open' : 'perp.close', c.name);
-      assert.equal(a.side, leg ? (leg.takerIsLong ? 'long' : 'short') : 'long', c.name);
+      if (p.op === 11) {
+        const vaultIsLong = c.context.vault === p.longOwner;
+        assert.equal(a.side, vaultIsLong ? 'long' : 'short', c.name);
+        assert.equal(a.account, vaultIsLong ? p.longPortfolio : p.shortPortfolio, c.name);
+        assert.deepEqual(a.counterparty, {
+          account: vaultIsLong ? p.shortPortfolio : p.longPortfolio,
+          side: vaultIsLong ? 'short' : 'long',
+        }, c.name);
+      } else {
+        assert.equal(a.side, leg!.takerIsLong ? 'long' : 'short', c.name);
+        assert.equal(a.account, p.takerPortfolio, c.name);
+        assert.equal(a.counterparty, undefined, c.name);
+      }
       assert.equal(a.market, (leg?.market ?? (p.op === 11 ? p.market : '')) === BTC ? 'BTC' : 'ETH', c.name);
-      assert.equal(a.account, p.op === 11 ? p.longPortfolio : p.takerPortfolio, c.name);
       assert.equal(a.sizeBase, units(p.op === 11 ? p.qty : leg!.maxQty), c.name);
       assert.equal(a.limitPrice, units(p.op === 11 ? p.execPrice! : leg!.limitPrice!), c.name);
       assert.equal(a.settle, 'sync', c.name);
       assert.equal(a.sizeUsd, undefined, 'no external price or exposure state');
       assert.equal(a.collateral, undefined, 'trade instruction does not move collateral');
+      assert.deepEqual(c.expectedFlags, [], c.name);
     }
     if (a.kind !== 'unknown') { assert('venue' in a); assert.equal(a.venue, 'percolator'); }
   }
@@ -136,4 +178,12 @@ test('Percolator coverage includes precision boundaries, optional authorities, l
   assert(params.some(p => p.op === 23 && p.extraAccounts === undefined));
   assert(params.some(p => p.op === 19 && p.destination !== p.authority));
   assert(params.some(p => p.op === 11 && p.execPrice === undefined));
+  const names = new Set(cases.map(c => c.name));
+  for (const required of [
+    'bilateral_open_short_vault',
+    'bilateral_vault_both_legs',
+    'bilateral_vault_neither_leg',
+    'bilateral_squadron_counterparty',
+    'bilateral_owner_unverified',
+  ]) assert(names.has(required), required);
 });

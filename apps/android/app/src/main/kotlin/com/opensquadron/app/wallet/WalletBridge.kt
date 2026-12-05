@@ -99,9 +99,6 @@ class WalletBridge(
         if (!authorization.account.sameKey(wire.feePayer)) {
             return SignOutcome.Refused("wrongFeePayer", "the fee payer is not the connected account")
         }
-        if (route == SignRoute.SignOnly && !authorization.capabilities.signTransactions) {
-            return SignOutcome.Unsupported("the wallet does not offer signTransactions")
-        }
 
         if (!session.tryLock()) return SignOutcome.Busy
         trips.begin()
@@ -128,21 +125,41 @@ class WalletBridge(
                     if (capabilities.versions.isNotEmpty() && wire.version !in capabilities.versions) {
                         return@associate SignOutcome.Unsupported("the wallet does not take ${wire.version} transactions")
                     }
-                    if (route == SignRoute.SignOnly && !capabilities.signTransactions) {
-                        return@associate SignOutcome.Unsupported("the wallet does not offer signTransactions")
+                    val effectiveRoute = when (route) {
+                        SignRoute.SignOnly -> {
+                            if (!capabilities.signTransactions) {
+                                return@associate SignOutcome.Unsupported(
+                                    message = "This wallet cannot sign without sending. Use another wallet.",
+                                    signOnlyUnavailable = true,
+                                )
+                            }
+                            SignRoute.SignOnly
+                        }
+                        SignRoute.PreferSignOnly -> {
+                            if (capabilities.signTransactions) SignRoute.SignOnly else SignRoute.SignAndSend
+                        }
+                        SignRoute.SignAndSend -> SignRoute.SignAndSend
                     }
                     val release: Release = ClearedRelease(cleared, wire.version)
                     requested = true
-                    when (route) {
+                    when (effectiveRoute) {
                         SignRoute.SignAndSend -> {
                             val signature = signAndSend(release)
-                            if (signature.size == 64 && !TransactionWire.isEmptySignature(signature)) {
+                            if (signature.size == 64 &&
+                                !TransactionWire.isEmptySignature(signature) &&
+                                Ed25519.verify(authorization.account.publicKey, wire.message, signature)
+                            ) {
                                 SignOutcome.Sent(Base58.encode(signature))
                             } else {
-                                SignOutcome.Unsettled("the wallet answered without a signature")
+                                store.clear()
+                                SignOutcome.Unsettled(
+                                    message = "the wallet returned a signature that does not verify against the cleared transaction",
+                                    retryable = false,
+                                )
                             }
                         }
-                        SignRoute.SignOnly -> checkSigned(signTransactions(release), wire)
+                        SignRoute.SignOnly -> checkSigned(signTransactions(release), wire, authorization.account)
+                        SignRoute.PreferSignOnly -> error("unreachable")
                     }
                 }
             }
@@ -189,8 +206,19 @@ class WalletBridge(
         }
     }
 
-    /** A transaction back from `signTransactions` must carry the cleared message unchanged and our signature. */
-    private fun checkSigned(signed: ByteArray, cleared: TransactionWire.Parsed): SignOutcome {
+    /**
+     * A transaction back from `signTransactions` must carry the cleared message unchanged, the exact
+     * expected signature slots, any preserved pre-existing signatures, and cryptographically valid
+     * Ed25519 signatures for every required signer (with slot 0 matching [expectedSigner]).
+     */
+    private fun checkSigned(
+        signed: ByteArray,
+        cleared: TransactionWire.Parsed,
+        expectedSigner: WalletAccount,
+    ): SignOutcome {
+        if (signed.size > MAX_TRANSACTION_BYTES) {
+            return SignOutcome.Altered("the wallet returned a transaction exceeding $MAX_TRANSACTION_BYTES bytes")
+        }
         val back = TransactionWire.parse(signed)
             ?: return SignOutcome.Altered("the wallet returned bytes that do not parse")
         if (!back.message.contentEquals(cleared.message)) {
@@ -199,16 +227,24 @@ class WalletBridge(
         if (back.signatures.size != cleared.signatures.size) {
             return SignOutcome.Altered("the wallet changed the signature count")
         }
+        if (!expectedSigner.sameKey(back.feePayer)) {
+            return SignOutcome.Altered("the wallet changed the fee payer")
+        }
         cleared.signatures.forEachIndexed { index, before ->
             if (!TransactionWire.isEmptySignature(before) && !before.contentEquals(back.signatures[index])) {
                 return SignOutcome.Altered("the wallet replaced an existing signature")
             }
         }
-        val ours = back.signatures[0]
-        if (TransactionWire.isEmptySignature(ours)) {
-            return SignOutcome.Altered("the wallet returned the transaction without our signature")
+        back.signatures.forEachIndexed { index, sig ->
+            if (TransactionWire.isEmptySignature(sig)) {
+                return SignOutcome.Altered("the wallet returned the transaction without our signature")
+            }
+            val signerKey = if (index == 0) expectedSigner.publicKey else back.signerKeys[index]
+            if (!Ed25519.verify(signerKey, cleared.message, sig)) {
+                return SignOutcome.Altered("the wallet returned a signature that does not verify against the cleared transaction")
+            }
         }
-        return SignOutcome.Signed(signed, Base58.encode(ours))
+        return SignOutcome.Signed(signed, Base58.encode(back.signatures[0]))
     }
 }
 
@@ -255,7 +291,10 @@ sealed interface SignOutcome {
     data object Declined : SignOutcome
 
     /** The wallet cannot take this request as asked. Nothing was signed. */
-    data class Unsupported(val message: String) : SignOutcome
+    data class Unsupported(
+        val message: String,
+        val signOnlyUnavailable: Boolean = false,
+    ) : SignOutcome
 
     /**
      * The session ran out of time. When [requestSent] is false, nothing was signed. When it is
@@ -264,7 +303,10 @@ sealed interface SignOutcome {
     data class TimedOut(val requestSent: Boolean) : SignOutcome
 
     /** The request reached the wallet and the answer does not say whether it was submitted. Read the proposal from chain before signing again. */
-    data class Unsettled(val message: String) : SignOutcome
+    data class Unsettled(
+        val message: String,
+        val retryable: Boolean = true,
+    ) : SignOutcome
 
     /** `signTransactions` returned something other than the cleared transaction with our signature. Never submit it. */
     data class Altered(val message: String) : SignOutcome

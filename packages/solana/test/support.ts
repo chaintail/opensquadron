@@ -12,6 +12,14 @@ export const rawAccount = (data = 'AQID', extra: Record<string, unknown> = {}) =
   data: [data, 'base64'], owner: SYS, executable: false, lamports: 18446744073709551615n, rentEpoch: 0, ...extra,
 });
 export const withContext = (value: unknown, slot = 100) => ({ context: { slot }, value });
+export const epochInfo = (blockHeight: number, absoluteSlot = blockHeight + 200) => ({
+  absoluteSlot,
+  blockHeight,
+  epoch: Math.floor(absoluteSlot / 432_000),
+  slotIndex: absoluteSlot % 432_000,
+  slotsInEpoch: 432_000,
+  transactionCount: 1_000_000n,
+});
 export function encode(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) => typeof item === 'bigint' ? `__integer:${item}` : item).replace(/"__integer:(-?\d+)"/g, '$1');
 }

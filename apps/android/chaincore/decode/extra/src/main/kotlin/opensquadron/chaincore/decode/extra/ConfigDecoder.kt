@@ -10,10 +10,32 @@ import opensquadron.chaincore.model.*
 import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.tx.wire.SquadsPda
 
-/** Mint metadata from the caller's verified reads. Without it amounts are shown in raw units. */
+/** Whether `SquadronSnapshot.spendingLimits` is a complete two-endpoint verified baseline. */
+enum class SpendingLimitBaseline {
+    /** Both independent RPC endpoints agreed on the complete spending-limit set. */
+    Verified,
+    /** Spending limits were not verified from both endpoints; absence must never be assumed. */
+    Unknown,
+}
+
+/**
+ * Mint metadata and spending-limit baseline provenance from the caller's verified reads.
+ *
+ * Defaults to [SpendingLimitBaseline.Unknown] so partial snapshots cannot fabricate absence of
+ * spending limits or conceal retained spending rights on member removal.
+ */
 data class ConfigContext(
     val assets: Map<String, AssetRef> = emptyMap(),
+    val spendingLimitBaseline: SpendingLimitBaseline = SpendingLimitBaseline.Unknown,
 )
+
+/** True when any config action in [actions] depends on the squadron's spending-limit baseline. */
+fun dependsOnSpendingLimitBaseline(actions: List<ConfigAction>): Boolean =
+    actions.any {
+        it is ConfigActionRemoveMember ||
+            it is ConfigActionAddSpendingLimit ||
+            it is ConfigActionRemoveSpendingLimit
+    }
 
 data class ConfigProposalInput(
     val creator: Address,
@@ -231,8 +253,17 @@ private fun step(action: ConfigAction, state: ConfigState, context: ConfigContex
                 state.members.removeAll { it.key == old.key }
                 val notes = mutableListOf(memberCountWords(state.members.size))
                 val naming = state.spendingLimits.count { old.key in it.members }
-                if (naming > 0) {
-                    notes.add("${plural(naming.toLong(), "spending limit")} still ${if (naming == 1) "names" else "name"} this key")
+                if (context.spendingLimitBaseline == SpendingLimitBaseline.Verified) {
+                    if (naming > 0) {
+                        notes.add("${plural(naming.toLong(), "spending limit")} still ${if (naming == 1) "names" else "name"} this key")
+                    }
+                } else if (naming > 0) {
+                    notes.add(
+                        "${plural(naming.toLong(), "known spending limit")} still ${if (naming == 1) "names" else "name"} this key; " +
+                            "other spending limits could not be verified from both endpoints",
+                    )
+                } else {
+                    notes.add("spending limits could not be verified from both endpoints; retained spending rights are unknown")
                 }
                 val remainingVoters = voters(state.members).toLong()
                 if (state.threshold > remainingVoters) {
@@ -262,7 +293,12 @@ private fun step(action: ConfigAction, state: ConfigState, context: ConfigContex
         }
         is ConfigActionAddSpendingLimit -> {
             require(action.vaultIndex in 0L..255L) { "Invalid vault index" }
-            val before = plural(state.spendingLimits.size.toLong(), "spending limit")
+            val verified = context.spendingLimitBaseline == SpendingLimitBaseline.Verified
+            val before = if (verified) {
+                plural(state.spendingLimits.size.toLong(), "spending limit")
+            } else {
+                "spending limits not verified from both endpoints"
+            }
             state.spendingLimits.add(
                 LimitEntry(
                     address = "new:${action.createKey.value}",
@@ -283,21 +319,39 @@ private fun step(action: ConfigAction, state: ConfigState, context: ConfigContex
                 destinations = action.destinations,
                 context = context,
             )
+            val afterPrefix = if (verified) {
+                plural(state.spendingLimits.size.toLong(), "spending limit")
+            } else {
+                "unknown spending limit total"
+            }
             done(
                 ConfigOp.V_addSpendingLimit,
                 before,
-                "${plural(state.spendingLimits.size.toLong(), "spending limit")}; new: $description",
+                "$afterPrefix; new: $description",
             )
         }
         is ConfigActionRemoveSpendingLimit -> {
+            val verified = context.spendingLimitBaseline == SpendingLimitBaseline.Verified
             val found = state.spendingLimits.find { it.address == action.spendingLimit.value }
-            val before = plural(state.spendingLimits.size.toLong(), "spending limit")
+            val beforeCount = if (verified) {
+                plural(state.spendingLimits.size.toLong(), "spending limit")
+            } else {
+                "spending limits not verified from both endpoints"
+            }
             if (found == null) {
-                done(
-                    ConfigOp.V_removeSpendingLimit,
-                    before,
-                    "No change: ${action.spendingLimit.value} is not a spending limit of this squadron and the action fails",
-                )
+                if (verified) {
+                    done(
+                        ConfigOp.V_removeSpendingLimit,
+                        beforeCount,
+                        "No change: ${action.spendingLimit.value} is not a spending limit of this squadron and the action fails",
+                    )
+                } else {
+                    done(
+                        ConfigOp.V_removeSpendingLimit,
+                        beforeCount,
+                        "Unknown effect: removes spending limit ${action.spendingLimit.value} if present (spending limits not verified from both endpoints)",
+                    )
+                }
             } else {
                 state.spendingLimits.remove(found)
                 val description = limitWords(
@@ -309,10 +363,15 @@ private fun step(action: ConfigAction, state: ConfigState, context: ConfigContex
                     destinations = found.destinations,
                     context = context,
                 )
+                val afterPrefix = if (verified) {
+                    plural(state.spendingLimits.size.toLong(), "spending limit")
+                } else {
+                    "unknown spending limit total"
+                }
                 done(
                     ConfigOp.V_removeSpendingLimit,
-                    "$before; $description (${found.address})",
-                    "${plural(state.spendingLimits.size.toLong(), "spending limit")}; ${found.address} removed",
+                    "$beforeCount; $description (${found.address})",
+                    "$afterPrefix; ${found.address} removed",
                 )
             }
         }
@@ -395,10 +454,26 @@ fun configActionFromChain(action: StoredConfigAction): ConfigAction = when (acti
         ConfigActionSetRentCollector(newRentCollector = action.newRentCollector?.let(::checkedAddress))
 }
 
-/** Actions with before and after, and the flags the creator's permissions raise. */
+private fun unverifiedBaselineFlags(actions: List<ConfigAction>, context: ConfigContext): List<RiskFlag> {
+    if (context.spendingLimitBaseline == SpendingLimitBaseline.Verified) return emptyList()
+    if (!dependsOnSpendingLimitBaseline(actions)) return emptyList()
+    return listOf(
+        RiskFlag(
+            code = RiskCode.V_UNKNOWN_PROGRAM,
+            severity = Severity.V_danger,
+            enforcement = RiskFlagEnforcement.V_advisory,
+            evidence = mapOf(
+                "kind" to "config",
+                "reason" to "unverifiedSpendingLimitBaseline",
+            ),
+        ),
+    )
+}
+
+/** Actions with before and after, and the flags the creator's permissions and baseline completeness raise. */
 fun decodeConfigProposal(input: ConfigProposalInput): DecodeResult = DecodeResult(
     actions = describeConfigActions(input.actions, input.snapshot, input.context),
-    flags = configProposalFlags(input.creator, input.snapshot),
+    flags = configProposalFlags(input.creator, input.snapshot) + unverifiedBaselineFlags(input.actions, input.context),
 )
 
 /**
@@ -437,7 +512,7 @@ fun decodeConfigTransaction(
     val configActions = account.actions.map(::configActionFromChain)
     val creator = checkedAddress(account.creator)
     val actions = describeConfigActions(configActions, snapshot, context)
-    val flags = configProposalFlags(creator, snapshot)
+    val flags = configProposalFlags(creator, snapshot) + unverifiedBaselineFlags(configActions, context)
     return DecodedConfigTransaction(
         actions = actions,
         flags = flags,

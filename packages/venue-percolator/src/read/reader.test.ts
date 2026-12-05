@@ -12,7 +12,7 @@ import type { OracleAmmQuoteInput, OracleAmmQuote } from '../../vendor/parsers.t
 import { legEffQty, marginWithFloor, unsettledPnl } from '../../vendor/settlement.ts';
 import type { LegState, MktState, PflState } from '../../vendor/settlement.ts';
 import { closePath, snapshot } from './state.ts';
-import { atPrice, exact, liquidationPrice, marginAt } from './math.ts';
+import { atPrice, exact, isWithinSlippageBand, liquidationPrice, marginAt, slippageLimitAtoms } from './math.ts';
 
 const recording = JSON.parse(readFileSync(new URL('./fixtures/mainnet.json', import.meta.url), 'utf8')) as {
   slot: number; blockTime: number; accounts: Record<string, { owner: string; data: string; executable: boolean; lamports: string }> };
@@ -113,6 +113,13 @@ test('contract quote matches the pinned CLI price, fill size and protocol fee; i
   assert.ok(q.warnings.some(w => w.includes('closePath: false')));
   const feeBase = (expected.fillQty * m.market.markPrice + 999999n) / 1000000n;
   assert.equal(q.feeUsd, exact((feeBase * m.market.tradeFeeBps + 9999n) / 10000n));
+  const limitAtoms = slippageLimitAtoms(expected.execPrice, request.maxSlippageBps, false);
+  assert.equal(q.limitPrice, exact(limitAtoms));
+  assert.equal(isWithinSlippageBand(limitAtoms, expected.execPrice, request.maxSlippageBps, false), true);
+  assert.equal(isWithinSlippageBand(limitAtoms - 1n, expected.execPrice, request.maxSlippageBps, false), false);
+  // Odd price boundary: buy rounds down (floor), sell rounds up (ceil) so neither exceeds the bps band.
+  assert.equal(slippageLimitAtoms(45_669_456_772n, 200, false), 44_756_067_637n);
+  assert.equal(slippageLimitAtoms(45_669_456_772n, 200, true), 46_582_845_907n);
 });
 test('quote refuses an increasing fill during ADL, stale feeds, excess precision and insufficient margin', async () => {
   const { c } = context();

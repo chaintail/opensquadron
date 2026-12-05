@@ -1,0 +1,25 @@
+{
+  "err": null,
+  "logs": [
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1399 of 399700 compute units",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [1]",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 1309 of 398301 compute units",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+    "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+    "Program log: Instruction: VaultTransactionExecute",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB invoke [2]",
+    "Program log: 0x2, 0x101, 0x64, 0xa6b939151, 0xa6098e794",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB consumed 3277 of 373699 compute units",
+    "Program EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB success",
+    "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 27900 of 396992 compute units",
+    "Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success"
+  ],
+  "slot": 477555858,
+  "unitsConsumed": 30908
+}

@@ -6,9 +6,11 @@ import XCTest
 /// QA-02b Swift differential decode suite.
 ///
 /// Mirrors tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt
-/// across all 667 cases:
+/// across all 783 cases:
 /// - 95 committed decode-core vectors (packages/vectors/out/decode-core/*.json)
 /// - 12 committed decode-jupiter vectors (packages/vectors/out/decode-jupiter/ix.json)
+/// - 52 committed decode-percolator vectors (33 ix.json, 15 ven04.json single, 4 ven04.json compiled messages)
+/// - 64 committed decode-phoenix vectors (40 ix.json, 6 withdraw-approval.json, 10 ven07.json single, 8 ven07.json compiled messages)
 /// - 10 committed squads/message.json stored-message cases (5 vectors x borsh/compact)
 /// - 550 deterministic generated Squads v4 stored messages (tools/proof/diff/corpus/generated-500.json)
 ///
@@ -147,9 +149,24 @@ final class DifferentialDecodeTests: XCTestCase {
             }
             return out
         }
+        let vault = dict["vault"]?.stringValue
+        var owners: [String: String] = [:]
+        if case .some(.object(let rawOwners)) = dict["portfolioOwners"] {
+            for (k, v) in rawOwners {
+                if let owner = v.stringValue {
+                    owners[k] = owner
+                }
+            }
+        }
+        let squadronKeys = Set((dict["squadronKeys"]?.arrayValue ?? []).compactMap(\.stringValue))
+        let requireVerified = dict["requireVerifiedOwners"]?.boolValue ?? false
         return DecodeContext(
             assets: try mapAssets("assets"),
-            tokenAccounts: try mapAssets("tokenAccounts")
+            tokenAccounts: try mapAssets("tokenAccounts"),
+            vault: vault,
+            percolatorPortfolioOwners: owners,
+            requireVerifiedPortfolioOwners: requireVerified,
+            squadronKeys: squadronKeys
         )
     }
 
@@ -256,16 +273,18 @@ final class DifferentialDecodeTests: XCTestCase {
         XCTAssertEqual(memoValue["detail"]?.stringValue, "\u{FEFF}Double BOM note")
     }
 
-    func testSwiftMatchesTypeScriptAndKotlinCanonicalHashesOnAll667Cases() throws {
+    func testSwiftMatchesTypeScriptAndKotlinCanonicalHashesOnAll783Cases() throws {
         let loader = try VectorLoader()
         let root = try repositoryRoot()
 
         var allRecords: [JSONValue] = []
         var coreRecords: [JSONValue] = []
         var jupiterRecords: [JSONValue] = []
+        var percolatorRecords: [JSONValue] = []
+        var phoenixRecords: [JSONValue] = []
         var squadsRecords: [JSONValue] = []
         var generatedRecords: [JSONValue] = []
-        allRecords.reserveCapacity(667)
+        allRecords.reserveCapacity(783)
 
         // 1. Committed F-05 decode-core vectors (95 cases)
         try verifyManifest(family: "decode-core", loader: loader)
@@ -314,6 +333,150 @@ final class DifferentialDecodeTests: XCTestCase {
             }
         }
         XCTAssertEqual(jupiterRecords.count, 12)
+
+        // 2a. Committed F-12 / DEC-MIRROR decode-percolator vectors (33 ix + 15 ven04 + 4 ven04 messages = 52 cases)
+        try verifyManifest(family: "decode-percolator", loader: loader)
+        do {
+            let ixDoc = try JSONValue.parse(try loader.data("decode-percolator/ix.json"))
+            let ixCases = try XCTUnwrap(ixDoc["cases"]?.arrayValue)
+            for item in ixCases {
+                let name = try XCTUnwrap(item["name"]?.stringValue)
+                let ixValue = try XCTUnwrap(item["input"])
+                let ix = try ContractJson.decode(Ix.self, shape: "Ix", from: ixValue.jsonData())
+                let ctx = try parseContext(item["context"])
+                let decoded = try registry.decode(ix, context: ctx)
+                let record = try buildRecord(
+                    id: "decode-percolator/ix.json/\(name)",
+                    section: "decodePercolator",
+                    resolved: nil,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                percolatorRecords.append(record)
+                allRecords.append(record)
+            }
+
+            let ven04Doc = try JSONValue.parse(try loader.data("decode-percolator/ven04.json"))
+            let ven04Cases = try XCTUnwrap(ven04Doc["cases"]?.arrayValue)
+            for item in ven04Cases {
+                let name = try XCTUnwrap(item["name"]?.stringValue)
+                let ixValue = try XCTUnwrap(item["input"])
+                let ix = try ContractJson.decode(Ix.self, shape: "Ix", from: ixValue.jsonData())
+                let ctx = try parseContext(item["context"])
+                let decoded = try registry.decode(ix, context: ctx)
+                let record = try buildRecord(
+                    id: "decode-percolator/ven04.json/\(name)",
+                    section: "decodePercolator",
+                    resolved: nil,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                percolatorRecords.append(record)
+                allRecords.append(record)
+            }
+
+            let ven04Messages = try XCTUnwrap(ven04Doc["storedMessages"]?.arrayValue)
+            for msg in ven04Messages {
+                let name = try XCTUnwrap(msg["name"]?.stringValue)
+                let encoding: StoredMessageEncoding = (msg["encoding"]?.stringValue == "compact") ? .compact : .borsh
+                let wire = try ByteCodec.hexDecode(try XCTUnwrap(msg["compactHex"]?.stringValue))
+                let resolved = try StoredMessages.decompile(wire, encoding: encoding)
+                let ctx = try parseContext(msg["context"])
+                let decoded = try registry.decodeAll(resolved, context: ctx)
+                let record = try buildRecord(
+                    id: "decode-percolator/ven04.json/msg/\(name)",
+                    section: "decodePercolator",
+                    resolved: resolved,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                percolatorRecords.append(record)
+                allRecords.append(record)
+            }
+        }
+        XCTAssertEqual(percolatorRecords.count, 52)
+
+        // 2b. Committed VEN-07 decode-phoenix single (40), sequence (6), ven07 single (10) and ven07 messages (8) = 64 cases
+        try verifyManifest(family: "decode-phoenix", loader: loader)
+        do {
+            let singleDoc = try JSONValue.parse(try loader.data("decode-phoenix/ix.json"))
+            let singleCases = try XCTUnwrap(singleDoc["cases"]?.arrayValue)
+            for item in singleCases {
+                let name = try XCTUnwrap(item["name"]?.stringValue)
+                let ixValue = try XCTUnwrap(item["input"])
+                let ix = try ContractJson.decode(Ix.self, shape: "Ix", from: ixValue.jsonData())
+                let decoded = try PhoenixDecoder.decodeInstruction(ix)
+                let record = try buildRecord(
+                    id: "decode-phoenix/ix.json/\(name)",
+                    section: "decodePhoenix",
+                    resolved: nil,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                phoenixRecords.append(record)
+                allRecords.append(record)
+            }
+
+            let seqDoc = try JSONValue.parse(try loader.data("decode-phoenix/withdraw-approval.json"))
+            let seqCases = try XCTUnwrap(seqDoc["cases"]?.arrayValue)
+            for item in seqCases {
+                let name = try XCTUnwrap(item["name"]?.stringValue)
+                let ixs = try XCTUnwrap(item["inputs"]?.arrayValue).map { value in
+                    try ContractJson.decode(Ix.self, shape: "Ix", from: value.jsonData())
+                }
+                let decoded = try registry.decodeAllWithPhoenix(ixs)
+                XCTAssertEqual(try PhoenixDecoder.decodeInstructions(ixs), decoded, "Phoenix standalone vs registry parity: \(name)")
+                XCTAssertEqual(try registry.decodeAll(ixs), decoded, "Registry decodeAll parity: \(name)")
+                let record = try buildRecord(
+                    id: "decode-phoenix/withdraw-approval.json/\(name)",
+                    section: "decodePhoenix",
+                    resolved: nil,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                phoenixRecords.append(record)
+                allRecords.append(record)
+            }
+
+            let ven07Doc = try JSONValue.parse(try loader.data("decode-phoenix/ven07.json"))
+            let ven07Cases = try XCTUnwrap(ven07Doc["cases"]?.arrayValue)
+            for item in ven07Cases {
+                let name = try XCTUnwrap(item["name"]?.stringValue)
+                let ixValue = try XCTUnwrap(item["input"])
+                let ix = try ContractJson.decode(Ix.self, shape: "Ix", from: ixValue.jsonData())
+                let decoded = try PhoenixDecoder.decodeInstruction(ix)
+                let record = try buildRecord(
+                    id: "decode-phoenix/ven07.json/\(name)",
+                    section: "decodePhoenix",
+                    resolved: nil,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                phoenixRecords.append(record)
+                allRecords.append(record)
+            }
+
+            let ven07Messages = try XCTUnwrap(ven07Doc["storedMessages"]?.arrayValue)
+            for msg in ven07Messages {
+                let name = try XCTUnwrap(msg["name"]?.stringValue)
+                let encoding: StoredMessageEncoding = (msg["encoding"]?.stringValue == "compact") ? .compact : .borsh
+                let wire = try ByteCodec.hexDecode(try XCTUnwrap(msg["compactHex"]?.stringValue))
+                let resolved = try StoredMessages.decompile(wire, encoding: encoding)
+                let decoded = try registry.decodeAllWithPhoenix(resolved)
+                XCTAssertEqual(try PhoenixDecoder.decodeInstructions(resolved), decoded, "Phoenix ven07 standalone vs registry parity: \(name)")
+                XCTAssertEqual(try registry.decodeAll(resolved), decoded, "Phoenix ven07 decodeAll parity: \(name)")
+                let record = try buildRecord(
+                    id: "decode-phoenix/ven07.json/msg/\(name)",
+                    section: "decodePhoenix",
+                    resolved: resolved,
+                    actions: decoded.actions,
+                    flags: decoded.flags
+                )
+                phoenixRecords.append(record)
+                allRecords.append(record)
+            }
+        }
+        XCTAssertEqual(phoenixRecords.count, 64)
 
         // 3. Committed F-03 squads/message.json stored-message vectors (5 cases x 2 encodings = 10 cases)
         try verifyManifest(family: "squads", loader: loader)
@@ -401,7 +564,7 @@ final class DifferentialDecodeTests: XCTestCase {
             allRecords.append(record)
         }
         XCTAssertEqual(generatedRecords.count, 550)
-        XCTAssertEqual(allRecords.count, 667)
+        XCTAssertEqual(allRecords.count, 783)
 
         func summarize(_ list: [JSONValue]) -> (sha: String, byId: [String: String], recordById: [String: JSONValue]) {
             let sha = sha256Hex(canonicalJson(.array(list)))
@@ -419,6 +582,8 @@ final class DifferentialDecodeTests: XCTestCase {
 
         let coreSummary = summarize(coreRecords)
         let jupiterSummary = summarize(jupiterRecords)
+        let percolatorSummary = summarize(percolatorRecords)
+        let phoenixSummary = summarize(phoenixRecords)
         let squadsSummary = summarize(squadsRecords)
         let generatedSummary = summarize(generatedRecords)
         let overallSha = sha256Hex(canonicalJson(.array(allRecords)))
@@ -431,6 +596,8 @@ final class DifferentialDecodeTests: XCTestCase {
         let actualBySection: [(String, [String: String], [String: JSONValue])] = [
             ("decodeCore", coreSummary.byId, coreSummary.recordById),
             ("decodeJupiter", jupiterSummary.byId, jupiterSummary.recordById),
+            ("decodePercolator", percolatorSummary.byId, percolatorSummary.recordById),
+            ("decodePhoenix", phoenixSummary.byId, phoenixSummary.recordById),
             ("squadsMessages", squadsSummary.byId, squadsSummary.recordById),
             ("generatedMessages", generatedSummary.byId, generatedSummary.recordById),
         ]
@@ -460,6 +627,7 @@ final class DifferentialDecodeTests: XCTestCase {
         print(
             "QA02B-SWIFT-DIFF cases=\(allRecords.count) overallSha256=\(overallSha) "
                 + "decodeCore=\(coreSummary.sha) decodeJupiter=\(jupiterSummary.sha) "
+                + "decodePercolator=\(percolatorSummary.sha) decodePhoenix=\(phoenixSummary.sha) "
                 + "squadsMessages=\(squadsSummary.sha) generatedMessages=\(generatedSummary.sha) "
                 + "mismatches=\(mismatches.count)"
         )

@@ -6,7 +6,7 @@ import { oracleAmmQuote, parsePortfolio } from '../../vendor/parsers.ts';
 import { legEffQty, legNotional, portfolioState, unsettledPnl } from '../../vendor/settlement.ts';
 import type { LegState, PflState } from '../../vendor/settlement.ts';
 import * as pins from '../pins.ts';
-import { atoms, exact, initialMargin, liquidationPrice, marginAt, ratio } from './math.ts';
+import { atoms, exact, initialMargin, liquidationPrice, marginAt, ratio, slippageLimitAtoms } from './math.ts';
 import { closePath, data, ownerKey, required, snapshot, ramping } from './state.ts';
 import type { Snapshot } from './state.ts';
 
@@ -111,8 +111,7 @@ async function quote(c: Ctx, request: HedgeRequest): Promise<PerpQuote> {
   if (collateral <= fee + spread) throw new Error('Collateral is below initial margin after fees');
   const margin = marginAt(portfolio, 0, stateMap(s), s.slot);
   if (collateral <= fee + spread || margin.equity < initialMargin(p.state, leg)) throw new Error('Collateral is below initial margin after fees');
-  const limit = r.side === 'long' ? (q.execPrice * (BPS_DEN + BigInt(r.maxSlippageBps)) + BPS_DEN - 1n) / BPS_DEN
-    : q.execPrice * (BPS_DEN - BigInt(r.maxSlippageBps)) / BPS_DEN;
+  const limit = slippageLimitAtoms(q.execPrice, r.maxSlippageBps, r.side === 'long');
   const warnings = ['The quote assumes the execute prelude refreshes the LP leg; execution can reprice.', 'Liquidation price holds ADL and funding fixed; 0 means no crossing in the supported price range.'];
   if (!closePath(p.market, s.amm, s.lp, s.slot, r.side)) warnings.push('closePath: false — the AMM refuses an inventory-increasing close.');
   if (q.fillQty < qty) warnings.push('The AMM caps this fill below the requested size.');

@@ -1,52 +1,16 @@
-import type { Address, Ctx, DecodedAction, PerpsVenue, Settlement, Sig, U64, VaultTxRef } from '@opensquadron/contracts';
+import type {
+  Address, Ctx, DecodedAction, PerpsVenue, Settlement, SettlementBaseline, SettlementOptions,
+  SettlementV14, Sig, VaultTxRef,
+} from '@opensquadron/contracts';
 import { custodyMetadata, positionState, requestLifetime, requestState } from './accounts.ts';
-import { createHttpHistoryPair, readKeeperHistoryPair } from './history.ts';
-import type { KeeperHistoryReader } from './history.ts';
+import { endpointsAgree, isEndpointDisagreementError, readKeeperHistory } from './history.ts';
 import { CUSTODIES, POOL, USDC_CUSTODY, atoms, counter, requestAddress } from './wire.ts';
 
 const U64_TEXT = /^(0|[1-9][0-9]{0,19})$/;
 const I64_TEXT = /^-?(0|[1-9][0-9]{0,18})$/;
 const U64_MAX = 18446744073709551615n;
 
-export type { KeeperHistoryReader };
-
-/**
- * Pre-execute snapshot of the position and custody accounts captured from two agreeing endpoints.
- * Pass it to `settlement(ctx, ref, executeSig, { baseline })` so fast keeper fills/refunds that
- * close the request PDA before the first poll can be verified conclusively without racing the keeper.
- */
-export interface SettlementBaseline {
-  readonly slot: number;
-  readonly position: Address;
-  readonly custody: Address;
-  readonly collateralCustody?: Address;
-  readonly positionState: {
-    readonly owner: Address;
-    readonly custody: Address;
-    readonly collateralCustody: Address;
-    readonly side: 'long' | 'short';
-    readonly sizeUsdRaw: U64;
-    readonly collateralUsdRaw: U64;
-    readonly updatedAt: string;
-  } | null;
-  readonly custodyState?: {
-    readonly address: Address;
-    readonly mint: Address;
-    readonly decimals: number;
-    readonly slot: number;
-  };
-  readonly observedAtSec?: string;
-}
-
-/** Optional additive inputs for `settlement()`. */
-export interface SettlementOptions {
-  /** Position and custody baseline captured before executing the proposal. */
-  baseline?: SettlementBaseline;
-  /** Optional two-endpoint keeper history reader; defaults to querying both HTTP endpoints from `readVerified`. */
-  history?: KeeperHistoryReader;
-  /** Optional Fetch implementation used when querying two HTTP(S) endpoints for keeper signature history. */
-  fetch?: typeof fetch;
-}
+export type { SettlementBaseline, SettlementOptions };
 
 type Observation = {
   size: bigint; updated: bigint; opened: bigint; delta: bigint; entire: boolean;
@@ -55,6 +19,12 @@ type Observation = {
 // Read-path observations scoped per RPC client instance. A new client or process restart never invents attribution.
 const observationsByRpc = new WeakMap<object, Map<string, Observation>>();
 const failed = (code: string, retryable = true): Settlement => ({ state: 'failed', code, retryable });
+const notObserved = (request: Address, reason: string): SettlementV14 => ({
+  state: 'notObserved',
+  request,
+  retryable: true,
+  reason,
+});
 
 function rpcObservations(rpc: object): Map<string, Observation> {
   let map = observationsByRpc.get(rpc);
@@ -163,12 +133,6 @@ function parseBaseline(
   };
 }
 
-function isMismatchError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if ((error as { code?: unknown }).code === 'ENDPOINT_MISMATCH' || error.name === 'SigningReadError') return true;
-  return /endpoint.*mismatch|endpoints did not match|two independent endpoints must agree/i.test(error.message);
-}
-
 /**
  * Captures the pre-execute baseline of the target position and custody accounts from two agreeing endpoints.
  * Call immediately before executing a Jupiter Perps proposal and pass the result to `settlement()`.
@@ -179,7 +143,7 @@ export async function captureSettlementBaseline(c: Ctx, t: VaultTxRef): Promise<
   const { action, custody, collateralCustody } = parsed;
   const verified = await c.rpc.readVerified([action.account, custody]);
   const [first, second] = verified.read.endpoints;
-  if (!verified.read.match || !first || !second || first === second) {
+  if (!verified.read.match || !endpointsAgree([first, second])) {
     throw new Error('Endpoint mismatch while capturing settlement baseline');
   }
   if (verified.accounts.length !== 2) throw new Error('Account count mismatch while capturing settlement baseline');
@@ -227,19 +191,15 @@ export async function captureSettlementBaseline(c: Ctx, t: VaultTxRef): Promise<
  * When the request PDA is still on chain, reports `pending`, `refundPending`, or `filled` (if
  * `executed === true`) from a two-endpoint verified read. When the request PDA is already gone,
  * resolves conclusively from:
- *   1. the request PDA's keeper fill/refund signature history verified across two independent endpoints, and
+ *   1. the request PDA's keeper fill/refund signature history verified through the injected `Rpc`
+ *      across two independent endpoints, and
  *   2. the verified position/custody change against a pre-execute `baseline` (or prior pending observation).
  *
- * Only when neither source is conclusive returns a retryable `SETTLEMENT_NOT_YET_OBSERVED`
- * (never a terminal non-retryable failure). Endpoint disagreements return retryable
+ * When neither source is conclusive yet, returns non-terminal `{ state: 'notObserved', request,
+ * retryable: true, reason }` (never a terminal failure). Endpoint disagreements return retryable
  * `SETTLEMENT_ENDPOINT_MISMATCH` without claiming a fill or refund.
  */
-export const settlement: (
-  c: Ctx,
-  t: VaultTxRef,
-  executeSig: Sig,
-  options?: SettlementOptions,
-) => Promise<Settlement> = async (c, t, executeSig, options) => {
+export const settlement: PerpsVenue['settlement'] = async (c, t, executeSig, options) => {
   const jupiterActions = t.actions.filter(a => (a.kind === 'perp.open' || a.kind === 'perp.close') && a.venue === 'jupiter');
   if (jupiterActions.length !== 1) return failed('AMBIGUOUS_JUPITER_ACTIONS', false);
   const parsed = extractAction(t);
@@ -265,11 +225,11 @@ export const settlement: (
   try {
     verified = await c.rpc.readVerified(targetAddresses, { minContextSlot: minSlot });
   } catch (error) {
-    if (isMismatchError(error)) return failed('SETTLEMENT_ENDPOINT_MISMATCH', true);
+    if (isEndpointDisagreementError(error)) return failed('SETTLEMENT_ENDPOINT_MISMATCH', true);
     throw error;
   }
   const [ep0, ep1] = verified.read.endpoints;
-  if (!verified.read.match || verified.read.endpoints.length !== 2 || !ep0 || !ep1 || ep0 === ep1) {
+  if (!verified.read.match || verified.read.endpoints.length !== 2 || !endpointsAgree([ep0, ep1])) {
     return failed('SETTLEMENT_ENDPOINT_MISMATCH', true);
   }
   const accounts = verified.accounts;
@@ -321,19 +281,14 @@ export const settlement: (
       return storeTerminal(observations, cacheKey, observation, { state: 'filled' }, observation.slot, action, custody);
     }
 
-    // Request account is gone. First check two-endpoint keeper signature history when available.
-    const historyPair = options?.history
-      ?? createHttpHistoryPair([ep0, ep1], { fetch: options?.fetch });
-    if (historyPair === 'mismatch') return failed('SETTLEMENT_ENDPOINT_MISMATCH', true);
-    if (historyPair !== null) {
-      const verdict = await readKeeperHistoryPair(historyPair, request, action.account, increase, executeSig, status.slot);
-      if (verdict.status === 'mismatch') return failed('SETTLEMENT_ENDPOINT_MISMATCH', true);
-      if (verdict.status === 'filled') {
-        return storeTerminal(observations, cacheKey, observation, { state: 'filled', fillSig: verdict.fillSig }, Math.max(minSlot, positionAccount?.slot ?? 0), action, custody);
-      }
-      if (verdict.status === 'refunded') {
-        return storeTerminal(observations, cacheKey, observation, { state: 'refunded', reason: verdict.reason, refundSig: verdict.refundSig }, Math.max(minSlot, positionAccount?.slot ?? 0), action, custody);
-      }
+    // Request account is gone. First check two-endpoint keeper signature history through the injected Rpc.
+    const verdict = await readKeeperHistory(c.rpc, request, action.account, increase, executeSig, status.slot);
+    if (verdict.status === 'mismatch') return failed('SETTLEMENT_ENDPOINT_MISMATCH', true);
+    if (verdict.status === 'filled') {
+      return storeTerminal(observations, cacheKey, observation, { state: 'filled', fillSig: verdict.fillSig }, Math.max(minSlot, positionAccount?.slot ?? 0), action, custody);
+    }
+    if (verdict.status === 'refunded') {
+      return storeTerminal(observations, cacheKey, observation, { state: 'refunded', reason: verdict.reason, refundSig: verdict.refundSig }, Math.max(minSlot, positionAccount?.slot ?? 0), action, custody);
     }
 
     // Next decide from an observed pending snapshot (from an earlier poll) if we have one.
@@ -348,7 +303,7 @@ export const settlement: (
       if (position && size === observation.size && position.updated === observation.updated) {
         return storeTerminal(observations, cacheKey, observation, { state: 'refunded', reason: 'Request closed without changing the position' }, readSlot, action, custody);
       }
-      return failed('SETTLEMENT_NOT_YET_OBSERVED', true);
+      return notObserved(request, 'Request closed without a conclusive position delta yet');
     }
 
     // Finally decide from the caller-supplied pre-execute baseline if one was provided.
@@ -377,12 +332,9 @@ export const settlement: (
       }
     }
 
-    // Neither signature history nor baseline is conclusive yet: report retryable "not yet observed".
-    return failed('SETTLEMENT_NOT_YET_OBSERVED', true);
+    // Neither signature history nor baseline is conclusive yet: report non-terminal "not observed".
+    return notObserved(request, 'Settlement not yet observed on chain');
   } catch {
     return failed('INVALID_SETTLEMENT_ACCOUNT', false);
   }
 };
-// Ensure our exported function remains assignable to the frozen PerpsVenue contract.
-const _assertContract: PerpsVenue['settlement'] = settlement;
-void _assertContract;

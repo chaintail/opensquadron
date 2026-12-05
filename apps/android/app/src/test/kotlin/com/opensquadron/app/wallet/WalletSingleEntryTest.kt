@@ -120,7 +120,8 @@ class WalletSingleEntryTest {
 
     @Test
     fun verifierAlwaysRunsBeforeTransportAndWalletReceivesOnlyClearedBytes() = runTest {
-        val signer = WalletTestData.account(10)
+        val signerPair = WalletTestData.keyPair(10)
+        val signer = signerPair.account("Signer 10")
         val rawPreparedTx = WalletTestData.buildWireTx(signer.publicKey, extraData = byteArrayOf(0x01))
         val verifierClearedBytes = WalletTestData.buildWireTx(signer.publicKey, extraData = byteArrayOf(0x02))
         val verifierSnapshot = verifierClearedBytes.copyOf()
@@ -150,7 +151,7 @@ class WalletSingleEntryTest {
                         // Mutating the array returned by release.transaction() must not alter internal state.
                         walletSeenBytes!![0] = (walletSeenBytes!![0].toInt() xor 0xff).toByte()
                         assertContentEquals(verifierSnapshot, release.transaction())
-                        return WalletTestData.signature(1)
+                        return signerPair.signTxMessage(release.transaction())
                     }
                     override suspend fun signTransactions(release: Release): ByteArray = error("unused")
                 }

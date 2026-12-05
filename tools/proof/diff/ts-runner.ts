@@ -6,6 +6,8 @@ import type { AssetRef, DecodedAction, Ix, RiskFlag } from '@opensquadron/contra
 import { createDecoderRegistry, decodeInstructions, decompileStoredMessage, describe } from '@opensquadron/decode';
 import type { DecodeContext, Description } from '@opensquadron/decode';
 import { JUPITER_PROGRAM_ID, decode as decodeJupiter } from '@opensquadron/venue-jupiter';
+import { decodePercolatorInstruction } from '@opensquadron/venue-percolator';
+import { decodePhoenixInstruction, decodePhoenixInstructions } from '@opensquadron/venue-phoenix';
 import { canonicalJson, diffJson, sha256Hex } from './canonical.ts';
 import type { JsonDifference } from './canonical.ts';
 import type { GeneratedCorpus, LookupTableSpec, SerializedDecodeContext } from './generator.ts';
@@ -21,7 +23,7 @@ export const CORE_VECTOR_FILES = [
 
 export interface DiffCaseRecord {
   id: string;
-  section: 'decodeCore' | 'decodeJupiter' | 'squadsMessages' | 'generatedMessages';
+  section: 'decodeCore' | 'decodeJupiter' | 'decodePercolator' | 'decodePhoenix' | 'squadsMessages' | 'generatedMessages';
   resolvedInstructions?: Ix[];
   decompileRejected?: boolean;
   actions: DecodedAction[];
@@ -44,6 +46,8 @@ export interface DiffHashManifest {
   sections: {
     decodeCore: DiffSectionSummary;
     decodeJupiter: DiffSectionSummary;
+    decodePercolator: DiffSectionSummary;
+    decodePhoenix: DiffSectionSummary;
     squadsMessages: DiffSectionSummary;
     generatedMessages: DiffSectionSummary;
   };
@@ -63,6 +67,13 @@ export interface TsDiffRunResult {
   vectorExpectationChecks: {
     decodeCoreMatched: number;
     decodeJupiterMatched: number;
+    decodePercolatorMatched: number;
+    decodePercolatorVen04Matched: number;
+    decodePercolatorMessagesMatched: number;
+    decodePhoenixSingleMatched: number;
+    decodePhoenixSequenceMatched: number;
+    decodePhoenixVen07Matched: number;
+    decodePhoenixVen07MessagesMatched: number;
     squadsMessagesMatched: number;
   };
 }
@@ -74,13 +85,24 @@ export function createDifferentialTsRegistry() {
   });
 }
 
-function toDecodeContext(raw?: SerializedDecodeContext): DecodeContext {
+interface SerializedPercolatorContext {
+  vault?: string;
+  portfolioOwners?: Record<string, string>;
+  squadronKeys?: string[];
+  requireVerifiedOwners?: boolean;
+}
+
+function toDecodeContext(raw?: Partial<SerializedDecodeContext> & SerializedPercolatorContext): DecodeContext {
   if (!raw) return {};
   const toMap = (entries: Record<string, unknown>): Map<string, AssetRef> =>
     new Map(Object.entries(entries).map(([k, v]) => [k, AssetRefSchema.parse(v)]));
   return {
-    assets: toMap(raw.assets ?? {}),
-    tokenAccounts: toMap(raw.tokenAccounts ?? {}),
+    ...(raw.assets ? { assets: toMap(raw.assets) } : {}),
+    ...(raw.tokenAccounts ? { tokenAccounts: toMap(raw.tokenAccounts) } : {}),
+    ...(raw.vault !== undefined ? { vault: raw.vault } : {}),
+    ...(raw.portfolioOwners !== undefined ? { percolatorPortfolioOwners: new Map(Object.entries(raw.portfolioOwners)) } : {}),
+    ...(raw.squadronKeys !== undefined ? { squadronKeys: new Set(raw.squadronKeys) } : {}),
+    ...(raw.requireVerifiedOwners !== undefined ? { requireVerifiedPortfolioOwners: raw.requireVerifiedOwners } : {}),
   };
 }
 
@@ -134,7 +156,15 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
   const records: DiffCaseRecord[] = [];
   let decodeCoreMatched = 0;
   let decodeJupiterMatched = 0;
+  let decodePercolatorMatched = 0;
+  let decodePercolatorVen04Matched = 0;
+  let decodePercolatorMessagesMatched = 0;
+  let decodePhoenixSingleMatched = 0;
+  let decodePhoenixSequenceMatched = 0;
+  let decodePhoenixVen07Matched = 0;
+  let decodePhoenixVen07MessagesMatched = 0;
   let squadsMessagesMatched = 0;
+  const instructionCountsByCase = new Map<string, number>();
 
   // 1. Committed F-05 decode-core vectors (95 cases)
   const coreManifest = await verifyManifest(repoRoot, 'packages/vectors/out/decode-core', inputs);
@@ -196,6 +226,277 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
       records.push({
         id: `decode-jupiter/ix.json/${c.name}`,
         section: 'decodeJupiter',
+        actions: result.actions,
+        flags: result.flags,
+        descriptions,
+      });
+    }
+  }
+
+  // 2a. Committed F-12 / DEC-MIRROR decode-percolator vectors (33 ix + 15 ven04 + 4 ven04 messages = 52 cases)
+  const percManifest = await verifyManifest(repoRoot, 'packages/vectors/out/decode-percolator', inputs);
+  {
+    const ixRelPath = 'packages/vectors/out/decode-percolator/ix.json';
+    const ixDoc = await readVerifiedJson(repoRoot, ixRelPath, inputs) as {
+      cases: Array<{
+        name: string;
+        context?: SerializedPercolatorContext;
+        input: Ix;
+        expected: DecodedAction;
+        expectedFlags: RiskFlag[];
+      }>;
+    };
+    const ixEntry = percManifest['ix.json'];
+    if (!ixEntry || inputs[ixRelPath] !== ixEntry.sha256) {
+      throw new Error(`Manifest hash mismatch for ${ixRelPath}`);
+    }
+    if (ixEntry.cases !== undefined && ixDoc.cases.length !== ixEntry.cases) {
+      throw new Error(`Manifest case count mismatch for ${ixRelPath}`);
+    }
+    for (const c of ixDoc.cases) {
+      const ix = IxSchema.parse(c.input);
+      const ctx = toDecodeContext(c.context);
+      const coreResult = registry.decode(ix, ctx);
+      const venueResult = decodePercolatorInstruction(ix, ctx);
+      const parityDiffs = diffJson(coreResult, venueResult);
+      if (parityDiffs.length > 0) {
+        throw new Error(`decode-percolator/ix.json/${c.name} core vs venue decoder mismatch: ${canonicalJson(parityDiffs[0])}`);
+      }
+      const expActionDiffs = diffJson([c.expected], coreResult.actions);
+      if (expActionDiffs.length > 0) {
+        throw new Error(`decode-percolator/ix.json/${c.name} disagreed with vector expected: ${canonicalJson(expActionDiffs[0])}`);
+      }
+      const expFlagDiffs = diffJson(c.expectedFlags, coreResult.flags);
+      if (expFlagDiffs.length > 0) {
+        throw new Error(`decode-percolator/ix.json/${c.name} disagreed with vector expectedFlags: ${canonicalJson(expFlagDiffs[0])}`);
+      }
+      const descriptions = validateAndDescribe(coreResult.actions, coreResult.flags);
+      decodePercolatorMatched++;
+      records.push({
+        id: `decode-percolator/ix.json/${c.name}`,
+        section: 'decodePercolator',
+        actions: coreResult.actions,
+        flags: coreResult.flags,
+        descriptions,
+      });
+    }
+
+    const ven04RelPath = 'packages/vectors/out/decode-percolator/ven04.json';
+    const ven04Doc = await readVerifiedJson(repoRoot, ven04RelPath, inputs) as {
+      cases: Array<{
+        name: string;
+        context?: SerializedPercolatorContext;
+        input: Ix;
+        expected: DecodedAction;
+        expectedFlags: RiskFlag[];
+      }>;
+      storedMessages: Array<{
+        name: string;
+        encoding: 'borsh' | 'compact';
+        compactHex: string;
+        context?: SerializedPercolatorContext;
+        expectedActions: DecodedAction[];
+        expectedFlags: RiskFlag[];
+      }>;
+    };
+    const ven04Entry = percManifest['ven04.json'];
+    if (!ven04Entry || inputs[ven04RelPath] !== ven04Entry.sha256) {
+      throw new Error(`Manifest hash mismatch for ${ven04RelPath}`);
+    }
+    if (ven04Entry.cases !== undefined && ven04Doc.cases.length !== ven04Entry.cases) {
+      throw new Error(`Manifest case count mismatch for ${ven04RelPath}`);
+    }
+    for (const c of ven04Doc.cases) {
+      const ix = IxSchema.parse(c.input);
+      const ctx = toDecodeContext(c.context);
+      const coreResult = registry.decode(ix, ctx);
+      const venueResult = decodePercolatorInstruction(ix, ctx);
+      const parityDiffs = diffJson(coreResult, venueResult);
+      if (parityDiffs.length > 0) {
+        throw new Error(`decode-percolator/ven04.json/${c.name} core vs venue decoder mismatch: ${canonicalJson(parityDiffs[0])}`);
+      }
+      const expActionDiffs = diffJson([c.expected], coreResult.actions);
+      if (expActionDiffs.length > 0) {
+        throw new Error(`decode-percolator/ven04.json/${c.name} disagreed with vector expected: ${canonicalJson(expActionDiffs[0])}`);
+      }
+      const expFlagDiffs = diffJson(c.expectedFlags, coreResult.flags);
+      if (expFlagDiffs.length > 0) {
+        throw new Error(`decode-percolator/ven04.json/${c.name} disagreed with vector expectedFlags: ${canonicalJson(expFlagDiffs[0])}`);
+      }
+      const descriptions = validateAndDescribe(coreResult.actions, coreResult.flags);
+      decodePercolatorVen04Matched++;
+      records.push({
+        id: `decode-percolator/ven04.json/${c.name}`,
+        section: 'decodePercolator',
+        actions: coreResult.actions,
+        flags: coreResult.flags,
+        descriptions,
+      });
+    }
+    for (const msg of ven04Doc.storedMessages) {
+      const bytes = new Uint8Array(Buffer.from(msg.compactHex, 'hex'));
+      const resolved = decompileStoredMessage(bytes, { encoding: msg.encoding });
+      const decoded = decodeInstructions(resolved, toDecodeContext(msg.context), registry);
+      const expActionDiffs = diffJson(msg.expectedActions, decoded.actions);
+      if (expActionDiffs.length > 0) {
+        throw new Error(`decode-percolator/ven04.json/msg/${msg.name} disagreed with expectedActions: ${canonicalJson(expActionDiffs[0])}`);
+      }
+      const expFlagDiffs = diffJson(msg.expectedFlags, decoded.flags);
+      if (expFlagDiffs.length > 0) {
+        throw new Error(`decode-percolator/ven04.json/msg/${msg.name} disagreed with expectedFlags: ${canonicalJson(expFlagDiffs[0])}`);
+      }
+      const descriptions = validateAndDescribe(decoded.actions, decoded.flags);
+      decodePercolatorMessagesMatched++;
+      records.push({
+        id: `decode-percolator/ven04.json/msg/${msg.name}`,
+        section: 'decodePercolator',
+        resolvedInstructions: resolved,
+        actions: decoded.actions,
+        flags: decoded.flags,
+        descriptions,
+      });
+    }
+  }
+
+  // 2b. Committed VEN-07 decode-phoenix single (40), sequence (6), ven07 single (10) and ven07 messages (8) = 64 cases
+  const phxManifest = await verifyManifest(repoRoot, 'packages/vectors/out/decode-phoenix', inputs);
+  {
+    const singleRelPath = 'packages/vectors/out/decode-phoenix/ix.json';
+    const singleDoc = await readVerifiedJson(repoRoot, singleRelPath, inputs) as {
+      cases: Array<{ name: string; input: Ix; expected: DecodedAction; expectedFlags: RiskFlag[] }>;
+    };
+    const singleEntry = phxManifest['ix.json'];
+    if (!singleEntry || inputs[singleRelPath] !== singleEntry.sha256) {
+      throw new Error(`Manifest hash mismatch for ${singleRelPath}`);
+    }
+    if (singleEntry.cases !== undefined && singleDoc.cases.length !== singleEntry.cases) {
+      throw new Error(`Manifest case count mismatch for ${singleRelPath}`);
+    }
+    for (const c of singleDoc.cases) {
+      const ix = IxSchema.parse(c.input);
+      const coreResult = registry.decode(ix, {});
+      const venueResult = decodePhoenixInstruction(ix);
+      const parityDiffs = diffJson(coreResult, venueResult);
+      if (parityDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ix.json/${c.name} core vs venue decoder mismatch: ${canonicalJson(parityDiffs[0])}`);
+      }
+      const expActionDiffs = diffJson([c.expected], coreResult.actions);
+      if (expActionDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ix.json/${c.name} disagreed with vector expected: ${canonicalJson(expActionDiffs[0])}`);
+      }
+      const expFlagDiffs = diffJson(c.expectedFlags, coreResult.flags);
+      if (expFlagDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ix.json/${c.name} disagreed with vector expectedFlags: ${canonicalJson(expFlagDiffs[0])}`);
+      }
+      const descriptions = validateAndDescribe(coreResult.actions, coreResult.flags);
+      decodePhoenixSingleMatched++;
+      records.push({
+        id: `decode-phoenix/ix.json/${c.name}`,
+        section: 'decodePhoenix',
+        actions: coreResult.actions,
+        flags: coreResult.flags,
+        descriptions,
+      });
+    }
+
+    const seqRelPath = 'packages/vectors/out/decode-phoenix/withdraw-approval.json';
+    const seqDoc = await readVerifiedJson(repoRoot, seqRelPath, inputs) as {
+      cases: Array<{ name: string; inputs: Ix[]; expectedActions: DecodedAction[]; expectedFlags: RiskFlag[] }>;
+    };
+    const seqEntry = phxManifest['withdraw-approval.json'];
+    if (!seqEntry || inputs[seqRelPath] !== seqEntry.sha256) {
+      throw new Error(`Manifest hash mismatch for ${seqRelPath}`);
+    }
+    if (seqEntry.cases !== undefined && seqDoc.cases.length !== seqEntry.cases) {
+      throw new Error(`Manifest case count mismatch for ${seqRelPath}`);
+    }
+    for (const c of seqDoc.cases) {
+      const ixs = c.inputs.map(item => IxSchema.parse(item));
+      const result = decodePhoenixInstructions(ixs);
+      const expActionDiffs = diffJson(c.expectedActions, result.actions);
+      if (expActionDiffs.length > 0) {
+        throw new Error(`decode-phoenix/withdraw-approval.json/${c.name} disagreed with expectedActions: ${canonicalJson(expActionDiffs[0])}`);
+      }
+      const expFlagDiffs = diffJson(c.expectedFlags, result.flags);
+      if (expFlagDiffs.length > 0) {
+        throw new Error(`decode-phoenix/withdraw-approval.json/${c.name} disagreed with expectedFlags: ${canonicalJson(expFlagDiffs[0])}`);
+      }
+      const descriptions = validateAndDescribe(result.actions, result.flags);
+      decodePhoenixSequenceMatched++;
+      const id = `decode-phoenix/withdraw-approval.json/${c.name}`;
+      instructionCountsByCase.set(id, ixs.length);
+      records.push({
+        id,
+        section: 'decodePhoenix',
+        actions: result.actions,
+        flags: result.flags,
+        descriptions,
+      });
+    }
+
+    const ven07RelPath = 'packages/vectors/out/decode-phoenix/ven07.json';
+    const ven07Doc = await readVerifiedJson(repoRoot, ven07RelPath, inputs) as {
+      cases: Array<{ name: string; input: Ix; expected: DecodedAction; expectedFlags: RiskFlag[] }>;
+      storedMessages: Array<{
+        name: string;
+        encoding: 'borsh' | 'compact';
+        compactHex: string;
+        inputs: Ix[];
+        expectedActions: DecodedAction[];
+        expectedFlags: RiskFlag[];
+      }>;
+    };
+    const ven07Entry = phxManifest['ven07.json'];
+    if (!ven07Entry || inputs[ven07RelPath] !== ven07Entry.sha256) {
+      throw new Error(`Manifest hash mismatch for ${ven07RelPath}`);
+    }
+    if (ven07Entry.cases !== undefined && ven07Doc.cases.length !== ven07Entry.cases) {
+      throw new Error(`Manifest case count mismatch for ${ven07RelPath}`);
+    }
+    for (const c of ven07Doc.cases) {
+      const ix = IxSchema.parse(c.input);
+      const result = decodePhoenixInstruction(ix);
+      const expActionDiffs = diffJson([c.expected], result.actions);
+      if (expActionDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ven07.json/${c.name} disagreed with vector expected: ${canonicalJson(expActionDiffs[0])}`);
+      }
+      const expFlagDiffs = diffJson(c.expectedFlags, result.flags);
+      if (expFlagDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ven07.json/${c.name} disagreed with vector expectedFlags: ${canonicalJson(expFlagDiffs[0])}`);
+      }
+      const descriptions = validateAndDescribe(result.actions, result.flags);
+      decodePhoenixVen07Matched++;
+      records.push({
+        id: `decode-phoenix/ven07.json/${c.name}`,
+        section: 'decodePhoenix',
+        actions: result.actions,
+        flags: result.flags,
+        descriptions,
+      });
+    }
+    for (const msg of ven07Doc.storedMessages) {
+      const bytes = new Uint8Array(Buffer.from(msg.compactHex, 'hex'));
+      const resolved = decompileStoredMessage(bytes, { encoding: msg.encoding });
+      const expectedInputs = msg.inputs.map(item => IxSchema.parse(item));
+      const resDiffs = diffJson(expectedInputs, resolved);
+      if (resDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ven07.json/msg/${msg.name} resolved mismatch: ${canonicalJson(resDiffs[0])}`);
+      }
+      const result = decodePhoenixInstructions(resolved);
+      const expActionDiffs = diffJson(msg.expectedActions, result.actions);
+      if (expActionDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ven07.json/msg/${msg.name} disagreed with expectedActions: ${canonicalJson(expActionDiffs[0])}`);
+      }
+      const expFlagDiffs = diffJson(msg.expectedFlags, result.flags);
+      if (expFlagDiffs.length > 0) {
+        throw new Error(`decode-phoenix/ven07.json/msg/${msg.name} disagreed with expectedFlags: ${canonicalJson(expFlagDiffs[0])}`);
+      }
+      const descriptions = validateAndDescribe(result.actions, result.flags);
+      decodePhoenixVen07MessagesMatched++;
+      records.push({
+        id: `decode-phoenix/ven07.json/msg/${msg.name}`,
+        section: 'decodePhoenix',
+        resolvedInstructions: resolved,
         actions: result.actions,
         flags: result.flags,
         descriptions,
@@ -297,6 +598,8 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
   const sectionBuckets: Record<DiffCaseRecord['section'], DiffCaseRecord[]> = {
     decodeCore: [],
     decodeJupiter: [],
+    decodePercolator: [],
+    decodePhoenix: [],
     squadsMessages: [],
     generatedMessages: [],
   };
@@ -309,7 +612,9 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
 
   for (const rec of records) {
     sectionBuckets[rec.section].push(rec);
-    totalInstructions += rec.decompileRejected ? 0 : (rec.resolvedInstructions ? rec.resolvedInstructions.length : 1);
+    totalInstructions += rec.decompileRejected
+      ? 0
+      : (instructionCountsByCase.get(rec.id) ?? (rec.resolvedInstructions ? rec.resolvedInstructions.length : 1));
     totalActions += rec.actions.length;
     totalFlags += rec.flags.length;
     for (const a of rec.actions) {
@@ -336,6 +641,8 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
   const sections = {
     decodeCore: summarize(sectionBuckets.decodeCore),
     decodeJupiter: summarize(sectionBuckets.decodeJupiter),
+    decodePercolator: summarize(sectionBuckets.decodePercolator),
+    decodePhoenix: summarize(sectionBuckets.decodePhoenix),
     squadsMessages: summarize(sectionBuckets.squadsMessages),
     generatedMessages: summarize(sectionBuckets.generatedMessages),
   };
@@ -368,6 +675,13 @@ export async function runTypeScriptDiff(repoRoot: string, corpusRelPath = 'tools
     vectorExpectationChecks: {
       decodeCoreMatched,
       decodeJupiterMatched,
+      decodePercolatorMatched,
+      decodePercolatorVen04Matched,
+      decodePercolatorMessagesMatched,
+      decodePhoenixSingleMatched,
+      decodePhoenixSequenceMatched,
+      decodePhoenixVen07Matched,
+      decodePhoenixVen07MessagesMatched,
       squadsMessagesMatched,
     },
   };
@@ -388,7 +702,7 @@ export function compareHashManifests(
 ): HashComparisonResult {
   const sectionMismatches: HashComparisonResult['sectionMismatches'] = [];
   const caseMismatches: HashComparisonResult['caseMismatches'] = [];
-  const sectionNames = ['decodeCore', 'decodeJupiter', 'squadsMessages', 'generatedMessages'] as const;
+  const sectionNames = ['decodeCore', 'decodeJupiter', 'decodePercolator', 'decodePhoenix', 'squadsMessages', 'generatedMessages'] as const;
 
   for (const section of sectionNames) {
     const tsSec = ts.sections[section];
@@ -455,6 +769,8 @@ export interface ParsedKotlinGateDigest {
   overallSha256: string;
   decodeCore: string;
   decodeJupiter: string;
+  decodePercolator: string;
+  decodePhoenix: string;
   squadsMessages: string;
   generatedMessages: string;
   mismatches: number;
@@ -463,7 +779,7 @@ export interface ParsedKotlinGateDigest {
 /** Parses the single marker line emitted by DifferentialDecodeTest.kt inside the Android gate log. */
 export function parseKotlinGateDigest(logText: string): ParsedKotlinGateDigest | null {
   const match = logText.match(
-    /^QA02-KOTLIN-DIFF cases=(\d+) overallSha256=([0-9a-f]{64}) decodeCore=([0-9a-f]{64}) decodeJupiter=([0-9a-f]{64}) squadsMessages=([0-9a-f]{64}) generatedMessages=([0-9a-f]{64}) mismatches=(\d+)$/m,
+    /^QA02-KOTLIN-DIFF cases=(\d+) overallSha256=([0-9a-f]{64}) decodeCore=([0-9a-f]{64}) decodeJupiter=([0-9a-f]{64}) decodePercolator=([0-9a-f]{64}) decodePhoenix=([0-9a-f]{64}) squadsMessages=([0-9a-f]{64}) generatedMessages=([0-9a-f]{64}) mismatches=(\d+)$/m,
   );
   if (!match) return null;
   return {
@@ -471,8 +787,10 @@ export function parseKotlinGateDigest(logText: string): ParsedKotlinGateDigest |
     overallSha256: match[2]!,
     decodeCore: match[3]!,
     decodeJupiter: match[4]!,
-    squadsMessages: match[5]!,
-    generatedMessages: match[6]!,
-    mismatches: Number(match[7]),
+    decodePercolator: match[5]!,
+    decodePhoenix: match[6]!,
+    squadsMessages: match[7]!,
+    generatedMessages: match[8]!,
+    mismatches: Number(match[9]),
   };
 }

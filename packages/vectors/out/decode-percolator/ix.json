@@ -11,8 +11,7 @@
     "markets": {
       "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp": "BTC",
       "74R9JRiAPgt1J7Aq9UVS2uhzY8hNds6J5tEjGwqAbB16": "ETH"
-    },
-    "bilateralView": "longPortfolio"
+    }
   },
   "cases": [
     {
@@ -23,6 +22,16 @@
         "portfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
         "owner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
         "builder": "initPortfolio"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -50,7 +59,8 @@
         "venue": "percolator",
         "op": "create",
         "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "deposit_three_usdc",
@@ -64,6 +74,16 @@
         "op": 6,
         "amount": "3000000",
         "builder": "depositCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -117,7 +137,8 @@
           "decimals": 6
         },
         "amount": "3"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "withdraw_three_usdc",
@@ -131,6 +152,16 @@
         "op": 7,
         "amount": "3000000",
         "builder": "withdrawCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -184,7 +215,8 @@
           "decimals": 6
         },
         "amount": "3"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "deposit_one_micro",
@@ -198,6 +230,16 @@
         "op": 6,
         "amount": "1",
         "builder": "depositCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -251,7 +293,8 @@
           "decimals": 6
         },
         "amount": "0.000001"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "withdraw_one_micro",
@@ -265,6 +308,16 @@
         "op": 7,
         "amount": "1",
         "builder": "withdrawCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -318,7 +371,8 @@
           "decimals": 6
         },
         "amount": "0.000001"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "deposit_above_2p53",
@@ -332,6 +386,16 @@
         "op": 6,
         "amount": "9007199254740993",
         "builder": "depositCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -385,7 +449,8 @@
           "decimals": 6
         },
         "amount": "9007199254.740993"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "withdraw_above_2p53",
@@ -399,6 +464,16 @@
         "op": 7,
         "amount": "9007199254740993",
         "builder": "withdrawCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -452,7 +527,8 @@
           "decimals": 6
         },
         "amount": "9007199254.740993"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "deposit_u64_max",
@@ -466,6 +542,16 @@
         "op": 6,
         "amount": "18446744073709551615",
         "builder": "depositCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -519,7 +605,8 @@
           "decimals": 6
         },
         "amount": "18446744073709.551615"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "withdraw_u64_max",
@@ -533,6 +620,16 @@
         "op": 7,
         "amount": "18446744073709551615",
         "builder": "withdrawCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -586,7 +683,8 @@
           "decimals": 6
         },
         "amount": "18446744073709.551615"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "deposit_from_other_owner",
@@ -600,6 +698,16 @@
         "op": 6,
         "amount": "1000000",
         "builder": "depositCollateral"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -653,7 +761,8 @@
           "decimals": 6
         },
         "amount": "1"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "refresh_permissionless",
@@ -664,6 +773,16 @@
         "portfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
         "flag": 0,
         "builder": "refreshLeg"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -707,7 +826,22 @@
           }
         ],
         "dataHex": "0a00"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "noContractAction",
+            "op": "refreshLeg",
+            "mode": "refresh",
+            "market": "BTC",
+            "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
+          }
+        }
+      ]
     },
     {
       "name": "refresh_force_haircut",
@@ -719,6 +853,16 @@
         "flag": 1,
         "owner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
         "builder": "refreshLeg"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -772,7 +916,23 @@
           }
         ],
         "dataHex": "0a01"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "noContractAction",
+            "op": "refreshLeg",
+            "mode": "forceHaircut",
+            "market": "BTC",
+            "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "owner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+          }
+        }
+      ]
     },
     {
       "name": "refresh_bankruptcy_probe",
@@ -783,6 +943,16 @@
         "portfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
         "flag": 2,
         "builder": "refreshLegProbe"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -826,7 +996,22 @@
           }
         ],
         "dataHex": "0a02"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "noContractAction",
+            "op": "refreshLeg",
+            "mode": "probeBankrupt",
+            "market": "BTC",
+            "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
+          }
+        }
+      ]
     },
     {
       "name": "bilateral_open",
@@ -842,6 +1027,17 @@
         "qty": "100",
         "execPrice": "50684100000",
         "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -887,8 +1083,13 @@
         "sizeBase": "0.0001",
         "limitPrice": "50684.1",
         "settle": "sync",
-        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "counterparty": {
+          "account": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+          "side": "short"
+        }
+      },
+      "expectedFlags": []
     },
     {
       "name": "bilateral_close",
@@ -904,6 +1105,17 @@
         "qty": "100",
         "execPrice": "50684100000",
         "builder": "tradeClose"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -949,8 +1161,13 @@
         "sizeBase": "0.0001",
         "limitPrice": "50684.1",
         "settle": "sync",
-        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "counterparty": {
+          "account": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+          "side": "short"
+        }
+      },
+      "expectedFlags": []
     },
     {
       "name": "bilateral_precision",
@@ -966,6 +1183,17 @@
         "qty": "9007199254740993",
         "execPrice": "18446744073709551615",
         "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1011,8 +1239,13 @@
         "sizeBase": "9007199254.740993",
         "limitPrice": "18446744073709.551615",
         "settle": "sync",
-        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "counterparty": {
+          "account": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+          "side": "short"
+        }
+      },
+      "expectedFlags": []
     },
     {
       "name": "bilateral_at_mark",
@@ -1027,6 +1260,17 @@
         "mode": 0,
         "qty": "100",
         "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1100,7 +1344,538 @@
           }
         ],
         "dataHex": "0b0064000000000000000000000000000000"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "unsupportedOrMalformedInstruction"
+          }
+        }
+      ]
+    },
+    {
+      "name": "bilateral_open_short_vault",
+      "parameters": {
+        "dex": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+        "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+        "longPortfolio": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+        "longOwner": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+        "shortPortfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "shortOwner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "op": 11,
+        "mode": 0,
+        "qty": "100",
+        "execPrice": "50684100000",
+        "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
+      },
+      "input": {
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "keys": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "CwBkAAAAAAAAAKD9Ac0LAAAA"
+      },
+      "expected": {
+        "kind": "perp.open",
+        "venue": "percolator",
+        "market": "BTC",
+        "side": "short",
+        "sizeBase": "0.0001",
+        "limitPrice": "50684.1",
+        "settle": "sync",
+        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "counterparty": {
+          "account": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+          "side": "long"
+        }
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "bilateral_vault_both_legs",
+      "parameters": {
+        "dex": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+        "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+        "longPortfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "longOwner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "shortPortfolio": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+        "shortOwner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "op": 11,
+        "mode": 0,
+        "qty": "100",
+        "execPrice": "50684100000",
+        "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
+      },
+      "input": {
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "keys": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "CwBkAAAAAAAAAKD9Ac0LAAAA"
+      },
+      "expected": {
+        "kind": "unknown",
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "accounts": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataHex": "0b006400000000000000a0fd01cd0b000000"
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "bilateralVaultOwnsBothLegs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "bilateral_vault_neither_leg",
+      "parameters": {
+        "dex": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+        "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+        "longPortfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "longOwner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "shortPortfolio": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+        "shortOwner": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+        "op": 11,
+        "mode": 0,
+        "qty": "100",
+        "execPrice": "50684100000",
+        "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "HPyK3pepnZE6g2L1CRXV36hMkbqAxu1HjoCZPwQtHevS",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK"
+        },
+        "squadronKeys": [
+          "HPyK3pepnZE6g2L1CRXV36hMkbqAxu1HjoCZPwQtHevS"
+        ],
+        "requireVerifiedOwners": true
+      },
+      "input": {
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "keys": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "CwBkAAAAAAAAAKD9Ac0LAAAA"
+      },
+      "expected": {
+        "kind": "unknown",
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "accounts": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataHex": "0b006400000000000000a0fd01cd0b000000"
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "bilateralVaultOwnsNeitherLeg"
+          }
+        }
+      ]
+    },
+    {
+      "name": "bilateral_squadron_counterparty",
+      "parameters": {
+        "dex": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+        "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+        "longPortfolio": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+        "longOwner": "Ba5XZZhfN1eWzDe1tk1gcsRghkBvtxr2J2ZaToYAbF7v",
+        "shortPortfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "shortOwner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "op": 11,
+        "mode": 0,
+        "qty": "100",
+        "execPrice": "50684100000",
+        "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY": "Ba5XZZhfN1eWzDe1tk1gcsRghkBvtxr2J2ZaToYAbF7v",
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+          "Ba5XZZhfN1eWzDe1tk1gcsRghkBvtxr2J2ZaToYAbF7v"
+        ],
+        "requireVerifiedOwners": true
+      },
+      "input": {
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "keys": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "Ba5XZZhfN1eWzDe1tk1gcsRghkBvtxr2J2ZaToYAbF7v",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "CwBkAAAAAAAAAKD9Ac0LAAAA"
+      },
+      "expected": {
+        "kind": "unknown",
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "accounts": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "Ba5XZZhfN1eWzDe1tk1gcsRghkBvtxr2J2ZaToYAbF7v",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataHex": "0b006400000000000000a0fd01cd0b000000"
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "bilateralSquadronCounterparty"
+          }
+        }
+      ]
+    },
+    {
+      "name": "bilateral_owner_unverified",
+      "parameters": {
+        "dex": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+        "market": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+        "longPortfolio": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "longOwner": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "shortPortfolio": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+        "shortOwner": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+        "op": 11,
+        "mode": 0,
+        "qty": "100",
+        "execPrice": "50684100000",
+        "builder": "tradeOpen"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {},
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
+      },
+      "input": {
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "keys": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "CwBkAAAAAAAAAKD9Ac0LAAAA"
+      },
+      "expected": {
+        "kind": "unknown",
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "accounts": [
+          {
+            "pubkey": "6ogqEo6qbCY5dmjkBQNXntoESE4HDHwKQGnushbPysFn",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HWCWpjeadmHgF2fJTrWhkzyReu83h4B7yEBHkgDcynnY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "82CtMf4o81g6SaCrdnEB9hdxpAZzdZ7wY7vxxgpm9EBK",
+            "isSigner": true,
+            "isWritable": false
+          }
+        ],
+        "dataHex": "0b006400000000000000a0fd01cd0b000000"
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "bilateralOwnerUnverified"
+          }
+        }
+      ]
     },
     {
       "name": "close_to_owner",
@@ -1110,6 +1885,16 @@
         "authority": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
         "destination": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
         "builder": "closeAccount"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1136,8 +1921,10 @@
         "kind": "perp.account",
         "venue": "percolator",
         "op": "close",
-        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+        "rentRecipient": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+      },
+      "expectedFlags": []
     },
     {
       "name": "close_to_other_recipient",
@@ -1147,6 +1934,16 @@
         "authority": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
         "destination": "DzHZFEr6TLztr7EsqJLNSadpMvrkWQyFTy3hSSC8WdoZ",
         "builder": "closeAccount"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1170,11 +1967,38 @@
         "dataB64": "Ew=="
       },
       "expected": {
-        "kind": "perp.account",
-        "venue": "percolator",
-        "op": "close",
-        "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+        "kind": "unknown",
+        "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+        "accounts": [
+          {
+            "pubkey": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+            "isSigner": true,
+            "isWritable": false
+          },
+          {
+            "pubkey": "DzHZFEr6TLztr7EsqJLNSadpMvrkWQyFTy3hSSC8WdoZ",
+            "isSigner": false,
+            "isWritable": true
+          }
+        ],
+        "dataHex": "13"
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "closeRentRecipientNotVault"
+          }
+        }
+      ]
     },
     {
       "name": "matcher_open_short",
@@ -1200,6 +2024,16 @@
           "74R9JRiAPgt1J7Aq9UVS2uhzY8hNds6J5tEjGwqAbB16"
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1261,7 +2095,8 @@
         "limitPrice": "49670.418",
         "settle": "sync",
         "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "matcher_open_long",
@@ -1287,6 +2122,16 @@
           "74R9JRiAPgt1J7Aq9UVS2uhzY8hNds6J5tEjGwqAbB16"
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1348,7 +2193,8 @@
         "limitPrice": "49670.418",
         "settle": "sync",
         "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "matcher_close_short",
@@ -1374,6 +2220,16 @@
           "74R9JRiAPgt1J7Aq9UVS2uhzY8hNds6J5tEjGwqAbB16"
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1435,7 +2291,8 @@
         "limitPrice": "49670.418",
         "settle": "sync",
         "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "matcher_close_long",
@@ -1461,6 +2318,16 @@
           "74R9JRiAPgt1J7Aq9UVS2uhzY8hNds6J5tEjGwqAbB16"
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1522,7 +2389,8 @@
         "limitPrice": "49670.418",
         "settle": "sync",
         "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "matcher_eth_precision",
@@ -1544,6 +2412,16 @@
           }
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1595,7 +2473,8 @@
         "limitPrice": "9007199254.740993",
         "settle": "sync",
         "account": "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A"
-      }
+      },
+      "expectedFlags": []
     },
     {
       "name": "matcher_netted_sell",
@@ -1617,6 +2496,16 @@
           }
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1700,7 +2589,18 @@
           }
         ],
         "dataHex": "170104006400000000000000506e96900b000000"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "unsupportedOrMalformedInstruction"
+          }
+        }
+      ]
     },
     {
       "name": "matcher_netted_buy",
@@ -1722,6 +2622,16 @@
           }
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1805,7 +2715,18 @@
           }
         ],
         "dataHex": "170104016400000000000000506e96900b000000"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "unsupportedOrMalformedInstruction"
+          }
+        }
+      ]
     },
     {
       "name": "matcher_two_leg_basket",
@@ -1834,6 +2755,16 @@
           }
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -1927,7 +2858,18 @@
           }
         ],
         "dataHex": "170200006400000000000000506e96900b000000000150c300000000000000105e5f00000000"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "unsupportedOrMalformedInstruction"
+          }
+        }
+      ]
     },
     {
       "name": "matcher_no_limit",
@@ -1948,6 +2890,16 @@
           }
         ],
         "builder": "tradeWithMatcher"
+      },
+      "context": {
+        "vault": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9",
+        "portfolioOwners": {
+          "8L7S8A6CjA2SwUGiqsRN2414rC7GuQuTD2mS9Gb2sE9A": "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        },
+        "squadronKeys": [
+          "3iCJJVnfTfYPeAWz7MZrKbz9AivwT9BGri1mFyDhVkr9"
+        ],
+        "requireVerifiedOwners": true
       },
       "input": {
         "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
@@ -2031,7 +2983,18 @@
           }
         ],
         "dataHex": "1701000064000000000000000000000000000000"
-      }
+      },
+      "expectedFlags": [
+        {
+          "code": "UNKNOWN_PROGRAM",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "programId": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+            "reason": "unsupportedOrMalformedInstruction"
+          }
+        }
+      ]
     }
   ]
 }

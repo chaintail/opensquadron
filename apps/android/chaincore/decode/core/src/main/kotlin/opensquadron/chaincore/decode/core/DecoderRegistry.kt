@@ -7,6 +7,14 @@ import opensquadron.chaincore.rpc.Base58
 data class DecodeContext(
     val assets: Map<String, AssetRef> = emptyMap(),
     val tokenAccounts: Map<String, AssetRef> = emptyMap(),
+    /** Locally derived Squads vault address for the proposal being decoded, when known. */
+    val vault: String? = null,
+    /** Two-endpoint verified Percolator portfolio address -> owner address. */
+    val percolatorPortfolioOwners: Map<String, String> = emptyMap(),
+    /** When true, Percolator bilateral trades and portfolio closes require verified portfolio ownership. */
+    val requireVerifiedPortfolioOwners: Boolean = false,
+    /** Squadron-derived keys (vault PDAs and ephemeral signers) refused as bilateral counterparties. */
+    val squadronKeys: Set<String> = emptySet(),
 )
 
 data class DecodeResult(val actions: List<DecodedAction>, val flags: List<RiskFlag> = emptyList())

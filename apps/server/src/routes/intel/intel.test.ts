@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { AddressLookupTableAccount, PublicKey } from "@solana/web3.js";
-import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema } from "@opensquadron/contracts";
-import type { AccountInfo, Address, DecodedAction, Finding, ProposalView, Reading, RpcClient, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
+import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
+import type { AccountInfo, Address, DecodedAction, Finding, ProposalView, Reading, Rpc, RpcClient, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
+import { TOKEN_2022_EXTENSION, createCmcTokenClient, encodeBase58 } from "@opensquadron/intel";
+import { createCoinGecko } from "@opensquadron/market";
+import { SolanaRpc } from "@opensquadron/solana";
 import messages from "@opensquadron/vectors/out/squads/message.json" with { type: "json" };
 import { withReadHttp } from "../read/http-proof.ts";
 import { createIntelRouter } from "./router.ts";
 import { perpReferenceKey, proposalFindings, treasuryShare } from "./compute.ts";
-import type { IntelMarket } from "./compute.ts";
+import type { IntelMarket, IntelTokenClients } from "./compute.ts";
 import { decodeProposalView, UnsupportedProposal } from "./source.ts";
 import type { IntelSource } from "./source.ts";
 
@@ -53,7 +58,8 @@ function source(over: Partial<Omit<IntelSource, "proposal">> & { proposal?: Prop
 const swap = (minBuyAmount: string): DecodedAction => ({ kind: "swap", sell: { mint: USDC, symbol: "USDC", decimals: 6 }, buy: { mint: "SOL", symbol: "SOL", decimals: 9 }, sellAmount: "1000", minBuyAmount, route: "Jupiter: USDC > SOL" });
 const withActions = (base: ProposalView, actions: DecodedAction[], index = "9"): ProposalView => ({ ...base, index, status: "active", actions, flags: [] });
 const get = async (router: ReturnType<typeof createIntelRouter>, url: string) => withReadHttp(router, (fetchJson) => fetchJson(url));
-const router = (over: Parameters<typeof source>[0] = {}, m: IntelMarket = market()) => createIntelRouter({ source: source(over), market: m, now: () => instant });
+const router = (over: Parameters<typeof source>[0] = {}, m: IntelMarket = market(), tokens?: IntelTokenClients, nowFn: () => number = () => instant) =>
+  createIntelRouter({ source: source(over), market: m, ...(tokens ? { tokens } : {}), now: nowFn });
 const named = (findings: Finding[], check: string) => findings.find((f) => f.check === check)!;
 
 test("a fixture transfer proposal validates against the Finding schema with all nine transaction checks", async () => {
@@ -225,4 +231,260 @@ test("createRouter builds from the server environment with no keys and registers
   assert.deepEqual(paths, ["/squadrons/:multisig/proposals/:index/intel"]);
   assert.throws(() => createRouter({ config } as never, { COINGECKO_API_KEY: "k", COINGECKO_PLAN: "other" }), /COINGECKO_PLAN/);
   assert.throws(() => createRouter({ config } as never, { READ_VAULT_INDEXES: "300" }), /READ_VAULT_INDEXES/);
+
+  const dir = await mkdtemp(join(tmpdir(), "intel-gate-"));
+  try {
+    const badM2 = join(dir, "bad-m2.json");
+    await writeFile(badM2, "{not-json");
+    assert.throws(() => createRouter({ config } as never, { COINGECKO_GATE_FILE: badM2 }), /COINGECKO_GATE_FILE/);
+    const okMissing = createRouter({ config } as never, { COINGECKO_GATE_FILE: join(dir, "missing.json"), CMC_GATE_FILE: join(dir, "missing-m1.json") });
+    assert.equal(okMissing.stack.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- token security and holder checks wired through inspectProposalTokens ----
+
+const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const TOKEN_NOW = Date.parse("2026-12-04T23:04:30.000Z");
+const RPC_PRIMARY = "https://rpc-primary.example.org/?api-key=KEY_PRIMARY";
+const RPC_SECONDARY = "https://rpc-secondary.example.net/?api-key=KEY_SECOND";
+const FREEZE_AUTH_BYTES = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+const FREEZE_AUTH_ADDR = encodeBase58(FREEZE_AUTH_BYTES);
+const HOOK_PROG_BYTES = Uint8Array.from({ length: 32 }, (_, i) => 0x80 + i);
+const HOOK_PROG_ADDR = encodeBase58(HOOK_PROG_BYTES);
+
+const tokenFixture = async (name: string) =>
+  readFile(new URL(`../../../../../packages/intel/src/token/fixtures/${name}.json`, import.meta.url), "utf8");
+const realM1Gate = JSON.parse(await readFile(new URL("../../../../../proof/gates/m1.json", import.meta.url), "utf8")) as unknown;
+const realM2Gate = JSON.parse(await readFile(new URL("../../../../../proof/gates/m2.json", import.meta.url), "utf8")) as unknown;
+
+function buildMintBytes(opts: {
+  mintAuthority?: Uint8Array | null;
+  freezeAuthority?: Uint8Array | null;
+  decimals?: number;
+  extensions?: { type: number; data: Uint8Array }[];
+} = {}): Uint8Array {
+  const exts = opts.extensions ?? [];
+  const hasTlv = exts.length > 0;
+  const tlvLen = exts.reduce((acc, e) => acc + 4 + e.data.length, 0);
+  const out = new Uint8Array(hasTlv ? 166 + tlvLen : 82);
+  const view = new DataView(out.buffer);
+  if (opts.mintAuthority) {
+    view.setUint32(0, 1, true);
+    out.set(opts.mintAuthority, 4);
+  }
+  view.setBigUint64(36, 1_000_000_000n, true);
+  out[44] = opts.decimals ?? 6;
+  out[45] = 1;
+  if (opts.freezeAuthority) {
+    view.setUint32(46, 1, true);
+    out.set(opts.freezeAuthority, 50);
+  }
+  if (hasTlv) {
+    out[165] = 1;
+    let off = 166;
+    for (const ext of exts) {
+      view.setUint16(off, ext.type, true);
+      view.setUint16(off + 2, ext.data.length, true);
+      out.set(ext.data, off + 4);
+      off += 4 + ext.data.length;
+    }
+  }
+  return out;
+}
+
+function buildTransferFeeData(olderBps: number, newerBps: number): Uint8Array {
+  const buf = new Uint8Array(108);
+  const view = new DataView(buf.buffer);
+  buf.set(FREEZE_AUTH_BYTES, 0);
+  view.setBigUint64(72, 600n, true);
+  view.setBigUint64(80, 1_000_000n, true);
+  view.setUint16(88, olderBps, true);
+  view.setBigUint64(90, 650n, true);
+  view.setBigUint64(98, 1_000_000n, true);
+  view.setUint16(106, newerBps, true);
+  return buf;
+}
+
+function buildTransferHookData(programId: Uint8Array): Uint8Array {
+  const buf = new Uint8Array(64);
+  buf.set(FREEZE_AUTH_BYTES, 0);
+  buf.set(programId, 32);
+  return buf;
+}
+
+function twoEndpointMintRpc(
+  resolveAccount: (origin: string, mint: Address) => { owner: Address; data: Uint8Array } | null,
+): Rpc {
+  const offlineFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const origin = new URL(url).origin;
+    const req = JSON.parse(String(init?.body ?? "{}")) as { id: number; method: string; params: [string[]] };
+    assert.equal(req.method, "getMultipleAccounts");
+    const values = req.params[0].map((key) => {
+      const info = resolveAccount(origin, key);
+      if (!info) return null;
+      return { owner: info.owner, lamports: 1461600, executable: false, data: [Buffer.from(info.data).toString("base64"), "base64"] };
+    });
+    return Response.json({ jsonrpc: "2.0", id: req.id, result: { context: { slot: snapshot.slot + 10 }, value: values } });
+  };
+  return new SolanaRpc([RPC_PRIMARY, RPC_SECONDARY], { fetch: offlineFetch, retries: 0 });
+}
+
+function fixtureCmcClient(mode: "bonk" | "usdc" | "down") {
+  const fetchCmc: typeof fetch = async (input) => {
+    if (mode === "down") return new Response("service down", { status: 503 });
+    const url = String(input);
+    if (url.includes("/v1/dex/security/detail")) return new Response(await tokenFixture(`cmc-security-${mode}`), { status: 200 });
+    if (url.includes("/v1/dex/holders/list")) return new Response(await tokenFixture(`cmc-holders-list-${mode}`), { status: 200 });
+    if (url.includes("/v1/dex/holders/count")) return new Response(await tokenFixture(`cmc-holders-count-${mode}`), { status: 200 });
+    return new Response("not found", { status: 404 });
+  };
+  return createCmcTokenClient({ gate: realM1Gate, apiKey: "offline-cmc-key", fetch: fetchCmc, now: () => TOKEN_NOW });
+}
+
+function fixtureCoinGecko(mode: "bonk" | "usdc" | "down") {
+  const fetchCg: typeof fetch = async (input) => {
+    if (mode === "down") return new Response("upstream down", { status: 503 });
+    const url = String(input);
+    if (url.includes("/info")) return new Response(await tokenFixture(`cg-token-info-${mode}`), { status: 200 });
+    return new Response("not found", { status: 404 });
+  };
+  return createCoinGecko({ plan: "pro", apiKey: "offline-cg-key", fetch: fetchCg, now: () => TOKEN_NOW });
+}
+
+const tokenTransfer = (mint: Address, symbol = "TKN"): DecodedAction => ({
+  kind: "transfer",
+  asset: { mint, symbol, decimals: 6 },
+  from: vault,
+  to: "GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP",
+  amount: "10",
+});
+
+test("token security check marks a proposal touching a mint with an active freeze authority as Review with reason in panel data", async () => {
+  const frozenMint = buildMintBytes({ freezeAuthority: FREEZE_AUTH_BYTES });
+  const tokens: IntelTokenClients = {
+    rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_PROGRAM_ID, data: frozenMint })),
+    coingecko: fixtureCoinGecko("usdc"),
+    coingeckoGate: realM2Gate,
+    cmc: fixtureCmcClient("usdc"),
+  };
+  const proposal = withActions(byIndex("2"), [tokenTransfer(USDC, "USDC")], "20");
+  const response = await get(router({ proposal }, market(), tokens, () => TOKEN_NOW), path("20"));
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  const rawText = JSON.stringify(response.body);
+  assert.ok(!rawText.includes("KEY_PRIMARY") && !rawText.includes("KEY_SECOND"), "RPC credentials must not leak into findings");
+  const findings = FindingSchema.array().parse(response.body);
+  const sec = named(findings, "token.security");
+  assert.ok(sec, "expected token.security finding");
+  assert.equal(sec.verdict, "review");
+  assert.equal(sec.code, "TOKEN_SECURITY");
+  assert.equal(sec.inputs.freezeAuthority, FREEZE_AUTH_ADDR);
+  assert.equal(sec.inputs.reason, "freezeAuthorityActive");
+  assert.ok(JSON.parse(sec.inputs.reasons!).includes("freezeAuthorityActive"));
+});
+
+test("token security check marks Token-2022 transfer fee and transfer hook mints as Review with reasons in panel data", async () => {
+  const feeMint = buildMintBytes({
+    extensions: [{ type: TOKEN_2022_EXTENSION.TransferFeeConfig, data: buildTransferFeeData(150, 250) }],
+  });
+  const feeProposal = withActions(byIndex("2"), [tokenTransfer(BONK, "FEE")], "21");
+  const feeTokens: IntelTokenClients = {
+    rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_2022_PROGRAM_ID, data: feeMint })),
+    coingecko: fixtureCoinGecko("bonk"),
+    coingeckoGate: realM2Gate,
+    cmc: fixtureCmcClient("bonk"),
+  };
+  const feeRes = await get(router({ proposal: feeProposal }, market(), feeTokens, () => TOKEN_NOW), path("21"));
+  assert.equal(feeRes.status, 200);
+  const feeSec = named(FindingSchema.array().parse(feeRes.body), "token.security");
+  assert.equal(feeSec.verdict, "review");
+  assert.equal(feeSec.code, "TOKEN_SECURITY");
+  assert.ok(JSON.parse(feeSec.inputs.reasons!).includes("token2022TransferFee"));
+  assert.equal(feeSec.inputs.transferFeeOlderBps, "150");
+  assert.equal(feeSec.inputs.transferFeeNewerBps, "250");
+
+  const hookMint = buildMintBytes({
+    extensions: [{ type: TOKEN_2022_EXTENSION.TransferHook, data: buildTransferHookData(HOOK_PROG_BYTES) }],
+  });
+  const hookProposal = withActions(byIndex("2"), [tokenTransfer(BONK, "HOOK")], "22");
+  const hookTokens: IntelTokenClients = {
+    rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_2022_PROGRAM_ID, data: hookMint })),
+    coingecko: fixtureCoinGecko("bonk"),
+    coingeckoGate: realM2Gate,
+    cmc: fixtureCmcClient("bonk"),
+  };
+  const hookRes = await get(router({ proposal: hookProposal }, market(), hookTokens, () => TOKEN_NOW), path("22"));
+  assert.equal(hookRes.status, 200);
+  const hookSec = named(FindingSchema.array().parse(hookRes.body), "token.security");
+  assert.equal(hookSec.verdict, "review");
+  assert.equal(hookSec.code, "TOKEN_SECURITY");
+  assert.ok(JSON.parse(hookSec.inputs.reasons!).includes("token2022TransferHook"));
+  assert.equal(hookSec.inputs.transferHookProgram, HOOK_PROG_ADDR);
+});
+
+test("token security and holder checks pass for a clean SPL mint with fresh proved providers and fail closed to Review when any provider is down", async () => {
+  const cleanMint = buildMintBytes({ decimals: 5 });
+  const proposal = withActions(byIndex("2"), [tokenTransfer(BONK, "BONK")], "23");
+
+  // Clean mint + fresh proved CoinGecko and CMC fixtures -> Pass.
+  const okTokens: IntelTokenClients = {
+    rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_PROGRAM_ID, data: cleanMint })),
+    coingecko: fixtureCoinGecko("bonk"),
+    coingeckoGate: realM2Gate,
+    cmc: fixtureCmcClient("bonk"),
+  };
+  const okFindings = FindingSchema.array().parse((await get(router({ proposal }, market(), okTokens, () => TOKEN_NOW), path("23"))).body);
+  assert.equal(named(okFindings, "token.security").verdict, "pass");
+  assert.equal(named(okFindings, "token.holders").verdict, "pass");
+
+  // CoinGecko down (HTTP 503) -> Review with reason, never Pass.
+  const cgDown: IntelTokenClients = { ...okTokens, coingecko: fixtureCoinGecko("down") };
+  const cgDownSec = named(FindingSchema.array().parse((await get(router({ proposal }, market(), cgDown, () => TOKEN_NOW), path("23"))).body), "token.security");
+  assert.equal(cgDownSec.verdict, "review");
+  assert.equal(cgDownSec.code, "DATA_STALE");
+  assert.match(cgDownSec.inputs.reasons ?? "", /coingecko:http_503/);
+
+  // CoinGecko auto-detection failure -> Review with reason, never Pass.
+  const cgPlanDown: IntelTokenClients = {
+    ...okTokens,
+    coingecko: async () => { throw new Error("https://secret-cg.example/key"); },
+  };
+  const cgPlanRes = await get(router({ proposal }, market(), cgPlanDown, () => TOKEN_NOW), path("23"));
+  assert.ok(!JSON.stringify(cgPlanRes.body).includes("secret-cg.example"));
+  const cgPlanSec = named(FindingSchema.array().parse(cgPlanRes.body), "token.security");
+  assert.equal(cgPlanSec.verdict, "review");
+  assert.match(cgPlanSec.inputs.reasons ?? "", /coingecko:providerDown/);
+
+  // CMC down (HTTP 503) -> Review with reason, never Pass.
+  const cmcDown: IntelTokenClients = { ...okTokens, cmc: fixtureCmcClient("down") };
+  const cmcDownSec = named(FindingSchema.array().parse((await get(router({ proposal }, market(), cmcDown, () => TOKEN_NOW), path("23"))).body), "token.security");
+  assert.equal(cmcDownSec.verdict, "review");
+  assert.match(cmcDownSec.inputs.reasons ?? "", /cmc:http_503/);
+
+  // RPC down -> Review with reason, never Pass.
+  const rpcDown: IntelTokenClients = {
+    ...okTokens,
+    rpc: { readVerified: async () => { throw new Error("https://secret-rpc.example/key"); } },
+  };
+  const rpcDownRes = await get(router({ proposal }, market(), rpcDown, () => TOKEN_NOW), path("23"));
+  assert.ok(!JSON.stringify(rpcDownRes.body).includes("secret-rpc.example"));
+  const rpcDownSec = named(FindingSchema.array().parse(rpcDownRes.body), "token.security");
+  assert.equal(rpcDownSec.verdict, "review");
+  assert.match(rpcDownSec.inputs.reasons ?? "", /chain:rpcReadFailed/);
+
+  // Two RPC endpoints disagreeing on mint bytes -> unacknowledgeable Stop.
+  const mismatchTokens: IntelTokenClients = {
+    ...okTokens,
+    rpc: twoEndpointMintRpc((origin) => ({
+      owner: TOKEN_PROGRAM_ID,
+      data: origin.includes("primary") ? cleanMint : buildMintBytes({ freezeAuthority: FREEZE_AUTH_BYTES, decimals: 5 }),
+    })),
+  };
+  const mismatchSec = named(FindingSchema.array().parse((await get(router({ proposal }, market(), mismatchTokens, () => TOKEN_NOW), path("23"))).body), "token.security");
+  assert.equal(mismatchSec.verdict, "stop");
+  assert.equal(mismatchSec.code, "ENDPOINT_MISMATCH");
+  assert.equal(mismatchSec.inputs.acknowledgeable, "false");
 });

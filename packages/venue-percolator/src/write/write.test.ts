@@ -5,11 +5,15 @@ import { ComputeBudgetProgram, Keypair, PublicKey } from '@solana/web3.js';
 import type { Connection } from '@solana/web3.js';
 import * as multisig from '@sqds/multisig';
 import type { InnerPlan, VaultTxRef } from '@opensquadron/contracts';
-import { InnerPlanSchema } from '@opensquadron/contracts';
+import { InnerPlanSchema, IxSchema } from '@opensquadron/contracts';
 import { advance, approve, createVaultTransaction, execute, fundVaultUsdc, propose, requireSuccess, runVaultTx, sendV0, shimConnection, tokenAmount } from '@opensquadron/testkit';
-import { buildClose, buildExit, buildOpen, buildOuterPrelude, createPercolatorWrite } from './builders.ts';
-import { decode, explainError } from './decode.ts';
-import { PercolatorWriteError, portfolio } from './state.ts';
+import percolatorVectors from '@opensquadron/vectors/out/decode-percolator/ix.json' with { type: 'json' };
+import percolatorVen04 from '@opensquadron/vectors/out/decode-percolator/ven04.json' with { type: 'json' };
+import { createPercolatorReader } from '../read/index.ts';
+import { buildClose, buildExit, buildOpen, buildOuterPrelude, buildSettleCrank, createPercolatorWrite } from './builders.ts';
+import { bilateralDecoder, decode, decodePercolatorInstruction, decodeRefreshLeg, explainError, parsePercolatorPortfolioOwner } from './decode.ts';
+import type { PercolatorDecodeContext } from './decode.ts';
+import { ownedPortfolios, PercolatorWriteError, portfolio } from './state.ts';
 import { CORE, DEX, LP, MARKETS, atoms, bilateralTrade, createAccount, decimal, init, collateral, refresh } from './wire.ts';
 import { environment, instructions, position, quote, rig, toSdk } from './test-support.ts';
 
@@ -161,6 +165,240 @@ test('exit refuses unsettled flat state and closes zero capital without a withdr
   await assert.rejects(buildExit(r.c, e.vault, environment(r.squad)), (err: unknown) => err instanceof PercolatorWriteError && err.reason === 'unsettledCapital');
   a.data.fill(0, 144, 248); a.data.writeUInt32LE(0, 4); r.svm.setAccount(key, a);
   const exit = await buildExit(r.c, e.vault, environment(r.squad));
-  assert.equal(exit.instructions.length, 1); assert.equal(exit.actions[0]!.kind, 'perp.account');
+  assert.equal(exit.instructions.length, 1);
+  assert.deepEqual(exit.actions[0], { kind: 'perp.account', venue: 'percolator', op: 'close', account, rentRecipient: e.vault });
   await runVaultTx(r.svm, r.squad, instructions(exit)); assert.equal(r.svm.getAccount(key), null);
+});
+
+test('reader.quote() passes directly to buildOpen() with unified 1-atom inward rounding and non-empty ownedPortfolios readVerified', async () => {
+  const r = rig(), e = environment(r.squad);
+  const reader = createPercolatorReader();
+  const seenReads: string[][] = [];
+  const origVerified = r.c.rpc.readVerified.bind(r.c.rpc);
+  r.c.rpc.readVerified = async (addresses, opts) => {
+    seenReads.push([...addresses]);
+    return origVerified(addresses, opts);
+  };
+  // Vault has 0 existing portfolios: ownedPortfolios must still pass [DEX, vault] to readVerified, never [].
+  assert.deepEqual(await ownedPortfolios(r.c, e.vault), []);
+  assert.ok(seenReads.every(batch => batch.length > 0), 'readVerified must never be called with []');
+  assert.deepEqual(seenReads[0], [DEX, e.vault]);
+
+  // Live snapshot quote passes directly into buildOpen without any 1-atom tightening workaround.
+  const q = await reader.quote(r.c, { symbol: 'BTC', side: 'short', notionalUsd: '5', collateralUsd: '3', maxSlippageBps: 200 });
+  const plan = await buildOpen(r.c, q, e);
+  InnerPlanSchema.parse(plan);
+  assert.equal(plan.instructions.length, 4);
+  assert.ok(seenReads.every(batch => batch.length > 0));
+});
+
+test('losing-leg RefreshLeg crank funds realizedPool on a ramping market so unsettled winner posPnl settles before exit', async () => {
+  const r = rig(), btcKey = new PublicKey(MARKETS.BTC.address);
+  // Create vault portfolio + solvent losing long portfolio + bankrupt losing long portfolio.
+  const e = environment(r.squad), vaultPfl = e.ephemeralSigners[0]!;
+  const open = await buildOpen(r.c, quote(r.svm, '3'), e);
+  await runVaultTx(r.svm, r.squad, instructions({ ...open, instructions: open.instructions.slice(0, 3) }), { ephemeralSigners: 1 });
+  r.remember(open);
+
+  const mkPortfolio = (depositUsdc: bigint) => {
+    const owner = Keypair.generate(), pfl = Keypair.generate();
+    r.svm.airdrop(owner.publicKey, 1_000_000_000n);
+    fundVaultUsdc(r.svm, { ...r.squad, vaultPda: owner.publicKey }, depositUsdc);
+    const addr = pfl.publicKey.toBase58(), ownerAddr = owner.publicKey.toBase58();
+    requireSuccess(sendV0(r.svm, owner, [owner, pfl], [
+      toSdk(createAccount(addr, ownerAddr, r.svm.minimumBalanceForRentExemption(976))),
+      toSdk(init(addr, ownerAddr)),
+      toSdk(collateral(addr, ownerAddr, depositUsdc, true)),
+    ], 'create portfolio'));
+    advance(r.svm);
+    r.known.add(addr);
+    return { owner, pfl, addr, ownerAddr };
+  };
+  const solventLoser = mkPortfolio(4_000_000n);
+  const bankruptLoser = mkPortfolio(800_000n);
+  const counterparty = mkPortfolio(4_000_000n);
+
+  // Open a real bilateral long on solventLoser and bankruptLoser against counterparty so on-chain OI/basis are valid.
+  const btcMark = r.svm.getAccount(btcKey)!.data.readBigUInt64LE(112);
+  const openLong = (loser: ReturnType<typeof mkPortfolio>, qty: bigint, refreshCp = false) => {
+    const tradeIx = bilateralTrade(loser.addr, loser.ownerAddr, counterparty.addr, counterparty.ownerAddr, 'BTC', true, 0, qty, btcMark);
+    requireSuccess(sendV0(r.svm, loser.owner, [loser.owner, counterparty.owner], [
+      ...(refreshCp ? [toSdk(refresh(MARKETS.BTC.address, counterparty.addr))] : []),
+      toSdk(refresh(MARKETS.BTC.address, LP)),
+      toSdk(tradeIx),
+    ], 'open losing long'));
+    advance(r.svm);
+  };
+  openLong(solventLoser, 100n, false);
+  openLong(bankruptLoser, 100n, true);
+
+  // Put BTC market into a ramping-market winner-PnL deficit:
+  // - drop kLong by $10,000 -> 100 atoms loses 1,000,000 raw USDC:
+  //   solventLoser (4,000,000 capital) is solvent; bankruptLoser (800,000 capital) would revert RefreshLeg with 107!
+  // - set realizedPool = 0 and totalPosPnl = 20_000n, and put a flat leg with posPnl = 20_000n on vaultPfl.
+  const mkt = r.svm.getAccount(btcKey)!;
+  const kLongBefore = mkt.data.readBigUInt64LE(304);
+  const kDrop = 10_000_000_000n;
+  mkt.data.writeBigUInt64LE(kLongBefore - kDrop, 304);
+  mkt.data.writeBigUInt64LE(0n, 216); // realizedPool = 0
+  mkt.data.writeBigUInt64LE(20_000n, 240); // totalPosPnl = 20_000
+  r.svm.setAccount(btcKey, mkt);
+
+  const vp = r.svm.getAccount(new PublicKey(vaultPfl))!;
+  const capBefore = vp.data.readBigUInt64LE(88);
+  vp.data.writeUInt32LE(1, 4); // legCount = 1
+  vp.data[144] = 1; // active
+  vp.data[145] = 0; // FLAT
+  vp.data.writeBigUInt64LE(mkt.data.readBigUInt64LE(8), 144 + 8); // marketId
+  btcKey.toBuffer().copy(vp.data, 144 + 16);
+  vp.data.writeBigUInt64LE(0n, 144 + 48); // rawBasis = 0
+  vp.data.writeBigUInt64LE(20_000n, 144 + 64); // posPnl = 20_000
+  r.svm.setAccount(new PublicKey(vaultPfl), vp);
+
+  // Before crank: buildExit refuses unsettledCapital.
+  await assert.rejects(buildExit(r.c, e.vault, environment(r.squad)), (err: unknown) => err instanceof PercolatorWriteError && err.reason === 'unsettledCapital');
+
+  // buildSettleCrank picks solventLoser (skipping bankruptLoser!) BEFORE vaultPfl.
+  const crank = await buildSettleCrank(r.c, vaultPfl);
+  assert.deepEqual(
+    crank.instructions.map(ix => ix.keys[2]!.pubkey),
+    [solventLoser.addr, vaultPfl],
+  );
+  // buildOuterPrelude for a withdraw/close action emits the exact same crank order.
+  const exitPrelude = await buildOuterPrelude(r.c, {
+    multisig: e.multisig,
+    transactionIndex: '9',
+    actions: [{ kind: 'perp.account', venue: 'percolator', op: 'close', account: vaultPfl }],
+  });
+  assert.deepEqual(exitPrelude.instructions, crank.instructions);
+
+  // Execute the permissionless crank on LiteSVM: loser settles into realizedPool, winner posPnl realizes into capital, legCount -> 0!
+  requireSuccess(sendV0(r.svm, r.squad.member, [r.squad.member], crank.instructions.map(toSdk), 'run losing-leg settle crank'));
+  advance(r.svm);
+
+  const vpAfter = r.svm.getAccount(new PublicKey(vaultPfl))!;
+  assert.equal(vpAfter.data.readUInt32LE(4), 0, 'flat leg cleared after crank');
+  assert.equal(vpAfter.data.readBigUInt64LE(88), capBefore + 20_000n, 'winner posPnl realized into capital');
+
+  // Now buildExit succeeds and closes the portfolio cleanly!
+  const exit = await buildExit(r.c, e.vault, environment(r.squad));
+  await runVaultTx(r.svm, r.squad, instructions(exit));
+  assert.equal(r.svm.getAccount(new PublicKey(vaultPfl)), null);
+});
+
+test('buildOuterPrelude prepends losing-leg RefreshLeg crank on perp.close when unsettled gain exceeds realizedPool', async () => {
+  const r = rig(), btcKey = new PublicKey(MARKETS.BTC.address);
+  const mkPortfolio = (depositUsdc: bigint) => {
+    const owner = Keypair.generate(), pfl = Keypair.generate();
+    r.svm.airdrop(owner.publicKey, 1_000_000_000n);
+    fundVaultUsdc(r.svm, { ...r.squad, vaultPda: owner.publicKey }, depositUsdc);
+    const addr = pfl.publicKey.toBase58(), ownerAddr = owner.publicKey.toBase58();
+    requireSuccess(sendV0(r.svm, owner, [owner, pfl], [
+      toSdk(createAccount(addr, ownerAddr, r.svm.minimumBalanceForRentExemption(976))),
+      toSdk(init(addr, ownerAddr)),
+      toSdk(collateral(addr, ownerAddr, depositUsdc, true)),
+    ], 'create portfolio'));
+    advance(r.svm);
+    r.known.add(addr);
+    return { owner, pfl, addr, ownerAddr };
+  };
+  const cp = mkPortfolio(3_000_000n);
+  const externalLoser = mkPortfolio(4_000_000n);
+  const otherCp = mkPortfolio(4_000_000n);
+  const btcMark = r.svm.getAccount(btcKey)!.data.readBigUInt64LE(112);
+  requireSuccess(sendV0(r.svm, externalLoser.owner, [externalLoser.owner, otherCp.owner], [
+    toSdk(refresh(MARKETS.BTC.address, LP)),
+    toSdk(bilateralTrade(externalLoser.addr, externalLoser.ownerAddr, otherCp.addr, otherCp.ownerAddr, 'BTC', true, 0, 200n, btcMark)),
+  ], 'open external losing long'));
+  advance(r.svm);
+
+  // Open vault short bilaterally against cp.
+  const venue = createPercolatorWrite({ bilateral: { portfolio: cp.addr, owner: cp.ownerAddr } });
+  const e = environment(r.squad), vaultPfl = e.ephemeralSigners[0]!;
+  const open = await venue.buildOpen(r.c, quote(r.svm, '3'), e);
+  createVaultTransaction(r.svm, r.squad, instructions(open), { ephemeralSigners: open.ephemeralSigners });
+  requireSuccess(propose(r.svm, r.squad)); requireSuccess(approve(r.svm, r.squad));
+  const openPre = await venue.buildOuterPrelude(r.c, ref(open, e.multisig));
+  const { instruction: execIx } = await multisig.instructions.vaultTransactionExecute({
+    connection: shimConnection(r.svm) as Connection, multisigPda: r.squad.multisigPda, transactionIndex: r.squad.index, member: r.squad.member.publicKey,
+  });
+  requireSuccess(sendV0(r.svm, r.squad.member, [r.squad.member, cp.owner], [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 400000 }), ...openPre.instructions.map(toSdk), execIx,
+  ], 'open vault short'));
+  advance(r.svm);
+  r.remember(open);
+
+  // Move BTC kShort up (vault short wins +500_000) and kLong down (longs lose), with realizedPool = 0 and existing totalPosPnl = 1_000_000
+  // so cp alone (100 atoms loss = 500_000) cannot cover 1_500_000 totalPosPnl -> buildOuterPrelude must also crank externalLoser!
+  const mkt = r.svm.getAccount(btcKey)!;
+  mkt.data.writeBigUInt64LE(mkt.data.readBigUInt64LE(304) - 5_000_000_000n, 304); // kLong - 5000 -> externalLoser (200) loses 1_000_000, cp (100) loses 500_000
+  mkt.data.writeBigUInt64LE(mkt.data.readBigUInt64LE(312) + 5_000_000_000n, 312); // kShort + 5000 -> vault short (100) gains 500_000
+  mkt.data.writeBigUInt64LE(0n, 216); // realizedPool = 0
+  mkt.data.writeBigUInt64LE(1_000_000n, 240); // existing totalPosPnl = 1_000_000
+  r.svm.setAccount(btcKey, mkt);
+
+  const close = await venue.buildClose(r.c, position(r.svm, vaultPfl, e.vault), '1', 200, environment(r.squad));
+  const closePre = await venue.buildOuterPrelude(r.c, ref(close, e.multisig));
+  const refreshedPortfolios = closePre.instructions.map(ix => ix.keys[2]!.pubkey);
+  assert.ok(refreshedPortfolios.includes(cp.addr), 'counterparty refreshed');
+  assert.ok(refreshedPortfolios.includes(externalLoser.addr), 'external solvent losing leg cranked when unsettled profit exceeds realizedPool');
+});
+
+interface PercolatorVectorContext {
+  vault?: string;
+  portfolioOwners?: Record<string, string | undefined>;
+  squadronKeys?: string[];
+  requireVerifiedOwners?: boolean;
+}
+
+const toPercolatorContext = (ctx?: PercolatorVectorContext): PercolatorDecodeContext => {
+  if (!ctx) return {};
+  const owners = ctx.portfolioOwners
+    ? new Map(Object.entries(ctx.portfolioOwners).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : undefined;
+  return {
+    ...(ctx.vault !== undefined ? { vault: ctx.vault } : {}),
+    ...(owners !== undefined ? { percolatorPortfolioOwners: owners } : {}),
+    ...(ctx.squadronKeys !== undefined ? { squadronKeys: new Set(ctx.squadronKeys) } : {}),
+    ...(ctx.requireVerifiedOwners !== undefined ? { requireVerifiedPortfolioOwners: ctx.requireVerifiedOwners } : {}),
+  };
+};
+
+test('venue-percolator decodePercolatorInstruction, bilateralDecoder and decodeRefreshLeg match all 33 CLI and 15 ven04 vectors', () => {
+  assert.equal(percolatorVectors.cases.length, 33);
+  for (const c of percolatorVectors.cases) {
+    const ix = IxSchema.parse(c.input);
+    const res = decodePercolatorInstruction(ix, toPercolatorContext(c.context));
+    assert.deepEqual(res.actions, [c.expected], c.name);
+    assert.deepEqual(res.flags, c.expectedFlags as unknown, c.name);
+    if (c.parameters.op === 10) assert.ok(decodeRefreshLeg(ix), c.name);
+  }
+  for (const c of percolatorVen04.cases) {
+    const ix = IxSchema.parse(c.input);
+    const res = decodePercolatorInstruction(ix, toPercolatorContext(c.context));
+    assert.deepEqual(res.actions, [c.expected], c.name);
+    assert.deepEqual(res.flags, c.expectedFlags as unknown, c.name);
+    if (c.expectedRefresh) assert.deepEqual(decodeRefreshLeg(ix), c.expectedRefresh, c.name);
+  }
+  const cp = percolatorVen04.context.counterpartyPortfolio;
+  const openCase = percolatorVen04.cases.find(c => c.name === 'ven04_vt_open_bilateral_short')!;
+  const openIx = IxSchema.parse(openCase.input);
+  // Context-free decode() fails closed on bilateral op-11 (no default side, no heuristic).
+  assert.equal(decode(openIx)?.kind, 'unknown');
+  assert.equal(decodePercolatorInstruction(openIx, {}).flags[0]?.evidence.reason, 'bilateralNoVault');
+  // Context-free decode() refuses close to a third-party rent recipient.
+  const closeOther = IxSchema.parse(percolatorVectors.cases.find(c => c.name === 'close_to_other_recipient')!.input);
+  assert.equal(decode(closeOther)?.kind, 'unknown');
+  // Bound counterparty decoder resolves the vault side and includes counterparty.
+  assert.deepEqual(bilateralDecoder(cp)(openIx), openCase.expected);
+  assert.deepEqual(bilateralDecoder(cp, toPercolatorContext(openCase.context))(openIx), openCase.expected);
+
+  // parsePercolatorPortfolioOwner validates program/magic/dex/owner.
+  const owner = Keypair.generate().publicKey;
+  const buf = new Uint8Array(976);
+  new DataView(buf.buffer).setUint32(0, 0x4f4c4650, true);
+  buf.set(new PublicKey(DEX).toBytes(), 24);
+  buf.set(owner.toBytes(), 56);
+  assert.equal(parsePercolatorPortfolioOwner(CORE, false, buf), owner.toBase58());
+  assert.equal(parsePercolatorPortfolioOwner(CORE, true, buf), null);
 });

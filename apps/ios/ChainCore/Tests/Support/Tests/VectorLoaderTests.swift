@@ -43,7 +43,7 @@ final class VectorLoaderTests: XCTestCase {
         for case let file as URL in entries where file.pathExtension == "json" && file.lastPathComponent != "manifest.json" {
             let path = String(file.path.dropFirst(loader.vectorRoot.path.count + 1))
             let document = try loader.decode(path, as: Document.self)
-            XCTAssertTrue(["vectors-v1", "vectors-decode-v1"].contains(document.format), path)
+            XCTAssertTrue(["vectors-v1", "vectors-decode-v1", "vectors-decode-sequence-v1"].contains(document.format), path)
             XCTAssertFalse(document.cases.isEmpty, path)
             XCTAssertTrue(document.cases.allSatisfy { !$0.name.isEmpty }, path)
             count += 1

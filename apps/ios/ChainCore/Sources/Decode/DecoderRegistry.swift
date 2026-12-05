@@ -12,6 +12,8 @@ public enum DecodePrograms {
     public static let vote = "Vote111111111111111111111111111111111111111"
     public static let jupiterPerps = "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu"
     public static let percolator = "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB"
+    public static let phoenixEternal = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+    public static let phoenixEmber = "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
     public static let memos: [String] = [
         "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
         "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
@@ -19,25 +21,49 @@ public enum DecodePrograms {
     ]
 }
 
-/// Verified token and mint metadata supplied by the caller from two-endpoint device reads.
+/// Verified token, mint, vault and Percolator portfolio metadata supplied by the caller from two-endpoint device reads.
 public struct DecodeContext: Sendable, Equatable {
     public let assets: [String: AssetRef]
     public let tokenAccounts: [String: AssetRef]
+    /// Locally derived Squads vault address for the proposal being decoded, when known.
+    public let vault: String?
+    /// Two-endpoint verified Percolator portfolio address -> owner address.
+    public let percolatorPortfolioOwners: [String: String]
+    /// When true, Percolator bilateral trades and portfolio closes require verified portfolio ownership.
+    public let requireVerifiedPortfolioOwners: Bool
+    /// Squadron-derived keys (vault PDAs and ephemeral signers) refused as bilateral counterparties.
+    public let squadronKeys: Set<String>
 
     public init(
         assets: [String: AssetRef] = [:],
-        tokenAccounts: [String: AssetRef] = [:]
+        tokenAccounts: [String: AssetRef] = [:],
+        vault: String? = nil,
+        percolatorPortfolioOwners: [String: String] = [:],
+        requireVerifiedPortfolioOwners: Bool = false,
+        squadronKeys: Set<String> = []
     ) {
         self.assets = assets
         self.tokenAccounts = tokenAccounts
+        self.vault = vault
+        self.percolatorPortfolioOwners = percolatorPortfolioOwners
+        self.requireVerifiedPortfolioOwners = requireVerifiedPortfolioOwners
+        self.squadronKeys = squadronKeys
     }
 
     public init(
         assets: [Address: AssetRef],
-        tokenAccounts: [Address: AssetRef] = [:]
+        tokenAccounts: [Address: AssetRef] = [:],
+        vault: String? = nil,
+        percolatorPortfolioOwners: [String: String] = [:],
+        requireVerifiedPortfolioOwners: Bool = false,
+        squadronKeys: Set<String> = []
     ) {
         self.assets = Dictionary(uniqueKeysWithValues: assets.map { ($0.key.value, $0.value) })
         self.tokenAccounts = Dictionary(uniqueKeysWithValues: tokenAccounts.map { ($0.key.value, $0.value) })
+        self.vault = vault
+        self.percolatorPortfolioOwners = percolatorPortfolioOwners
+        self.requireVerifiedPortfolioOwners = requireVerifiedPortfolioOwners
+        self.squadronKeys = squadronKeys
     }
 }
 
@@ -69,15 +95,20 @@ internal enum DecodeFlags {
         instruction: Ix,
         rawBytes: [UInt8],
         reason: String,
+        extraEvidence: [String: String] = [:],
         extraFlags: [RiskFlag] = []
     ) -> DecodeResult {
+        var evidence: [String: String] = [
+            "programId": instruction.programId.value,
+            "reason": reason,
+        ]
+        for (k, v) in extraEvidence {
+            evidence[k] = v
+        }
         var flags = [
             danger(
                 .UNKNOWN_PROGRAM,
-                evidence: [
-                    "programId": instruction.programId.value,
-                    "reason": reason,
-                ]
+                evidence: evidence
             ),
         ]
         flags.append(contentsOf: extraFlags)
@@ -154,7 +185,18 @@ public final class DecoderRegistry: @unchecked Sendable {
     }
 
     /// Decodes a list of instructions, preserving action and risk-flag ordering.
+    /// When both Phoenix Eternal and Ember are registered, applies Phoenix withdrawal-triple and
+    /// deposit-pair collapsing while delegating all other instructions to this registry.
     public func decodeAll(_ instructions: [Ix], context: DecodeContext = DecodeContext()) throws -> DecodeResult {
+        let hasPhoenix: Bool = {
+            lock.lock()
+            defer { lock.unlock() }
+            return decoders[DecodePrograms.phoenixEternal] != nil
+                && decoders[DecodePrograms.phoenixEmber] != nil
+        }()
+        if hasPhoenix {
+            return try PhoenixDecoder.decodeAll(instructions, registry: self, context: context)
+        }
         var actions: [DecodedAction] = []
         var flags: [RiskFlag] = []
         actions.reserveCapacity(instructions.count)
@@ -201,8 +243,8 @@ public extension Ix {
     }
 }
 
-/// Creates a fresh caller-owned registry with all built-in core, authority-warning, Jupiter Perps
-/// and Percolator instruction decoders registered.
+/// Creates a fresh caller-owned registry with all built-in core, authority-warning, Jupiter Perps,
+/// Percolator and Phoenix instruction decoders registered.
 public func createDecoderRegistry(core: EmbeddedCore? = nil) -> DecoderRegistry {
     let registry = DecoderRegistry()
     do {
@@ -210,6 +252,7 @@ public func createDecoderRegistry(core: EmbeddedCore? = nil) -> DecoderRegistry 
             .register(DecodePrograms.percolator) { ix, context in
                 try PercolatorDecoder.decode(ix, context: context, core: core)
             }
+            .registerPhoenix(core: core)
             .register(DecodePrograms.system) { ix, context in
                 try BuiltinDecoders.decodeSystem(ix, context: context)
             }

@@ -1,0 +1,41 @@
+{
+  "data": [
+    {
+      "platformName": "Solana",
+      "platformId": 16,
+      "tokenContractAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      "securityLevel": "danger",
+      "categoryLevel": "danger",
+      "extra": {
+        "buyTax": "5.5",
+        "sellTax": "12.25",
+        "source": "GOPLUS"
+      },
+      "securityItems": [
+        {
+          "code": "Honeypot Detected",
+          "riskCode": "honeypot",
+          "riskyLevel": "r",
+          "isHit": true,
+          "order": 1,
+          "des": "Tokens cannot be sold after purchase.",
+          "groupId": "CONTRACT_RISK"
+        }
+      ],
+      "solanaDisplay": {
+        "mintableStatus": "No",
+        "freezableStatus": "Yes",
+        "rugPullStatus": "Yes",
+        "fakeTokenStatus": "No"
+      },
+      "tags": []
+    }
+  ],
+  "status": {
+    "timestamp": "2026-12-04T23:04:15.022Z",
+    "error_code": "0",
+    "error_message": "",
+    "elapsed": 140,
+    "credit_count": 1
+  }
+}

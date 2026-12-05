@@ -8,7 +8,7 @@ import {
   VersionedTransaction,
 } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
-import type { PreparedTx, RpcHelpers } from '@opensquadron/contracts';
+import type { PreparedTx, PriorityFeeOptions, RpcHelpers, WriteBuilderOptions } from '@opensquadron/contracts';
 import {
   DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
   DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
@@ -151,6 +151,13 @@ test('CR-1: prepare clamps custom RPC helpers returning 0 or spikes and always r
 
 test('CR-1: rebuilding after an expired unlanded blockhash uses a fresh blockhash and passes verifyPrepared', async () => {
   const f = pairedFixture({ priorityFee: () => 0n });
+  // Contract PriorityFeeOptions and WriteBuilderOptions flow directly into createSquadsWriteBuilders.
+  const contractFee: PriorityFeeOptions = { floorMicroLamports: '12000', ceilingMicroLamports: '40000' };
+  const contractOptions: WriteBuilderOptions = { priorityFee: contractFee, maxPriorityFeeLamports: 20_000n };
+  const customBuilders = createSquadsWriteBuilders(f.rpc, undefined, contractOptions);
+  const [customCreated] = await customBuilders.createProposal(f.createArgs);
+  assert.equal(budget(customCreated!).price, 12_000n);
+  assert.ok(verifyPrepared(customCreated!, f.member, shown('vault.create', f.multisig, 1n, f.payload), { maxPriorityFeeLamports: 20_000n }).ok);
   const [first] = await f.builders.createProposal(f.createArgs);
   assert.ok(first);
   const firstHash = VersionedTransaction.deserialize(Buffer.from(first.txB64, 'base64')).message.recentBlockhash;

@@ -95,7 +95,7 @@ SRV-02: apps/server/src/routes/market/**
 SRV-03: apps/server/src/routes/read/**
 SRV-04: apps/server/src/routes/compile/**
 SRV-05: apps/server/src/watcher/** apps/server/src/notify/**
-SRV-06: apps/server/ops/** .github/workflows/server-deploy.yml
+SRV-06: apps/server/ops/** .github/workflows/server-deploy.yml apps/web/ops/**
 SRV-07: apps/server/src/routes/rpc/**
 SRV-08: apps/server/src/routes/market-cmc/**
 SRV-09: apps/server/src/routes/intel/**

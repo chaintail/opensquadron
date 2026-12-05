@@ -1,0 +1,96 @@
+{
+  "checkedAt": "2026-12-04T23:19:49.991Z",
+  "endpoints": [
+    "https://solana-rpc.publicnode.com",
+    "https://api.mainnet-beta.solana.com"
+  ],
+  "transactionIndex": "2",
+  "threshold": 2,
+  "timeLockSec": 60,
+  "members": [
+    {
+      "key": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+      "initiate": true,
+      "vote": true,
+      "execute": true
+    },
+    {
+      "key": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH",
+      "initiate": true,
+      "vote": true,
+      "execute": true
+    },
+    {
+      "key": "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa",
+      "initiate": true,
+      "vote": false,
+      "execute": false
+    }
+  ],
+  "balances": {
+    "rigLamports": "286373540",
+    "rigUsdcRaw": "21031874",
+    "vaultLamports": "498252480",
+    "vaultUsdcRaw": "24977226",
+    "voter1Lamports": "79973000",
+    "voter2Lamports": "39989000",
+    "agentLamports": "7150840",
+    "slots": [
+      477555861,
+      477555861,
+      477555861,
+      477555861,
+      477555861,
+      477555861,
+      477555861
+    ]
+  },
+  "clock": {
+    "slot": 477555859,
+    "epoch": 1105,
+    "unixTimestamp": 1796426386
+  },
+  "sampleBuild": {
+    "attempt": "routed",
+    "dexLabels": [
+      "Byreal",
+      "Raydium CLMM"
+    ],
+    "dexProgramIds": [
+      "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2",
+      "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"
+    ],
+    "lookupTables": [
+      "5A5XJTxSYiFzmYtMiFwjqH9Cu3Lan6wFsjMuLTSjsGLB",
+      "FwFUpbw1uxhE2T8RQN3dhW7wvWj4dHAkV5gt39qt79E6"
+    ],
+    "stripped": {
+      "computeBudgetCount": 1,
+      "tipCount": 0,
+      "strippedProgramIds": [
+        "ComputeBudget111111111111111111111111111111"
+      ],
+      "strippedAccounts": []
+    },
+    "quotedOutRaw": "17781102",
+    "frozenMinOutRaw": "17692196",
+    "route": "Jupiter: USDC > SOL via Byreal, Raydium CLMM",
+    "distinctAccounts": 39,
+    "jupiterRequestsUsed": 2
+  },
+  "innerSimulation": {
+    "slot": 477555871,
+    "unitsConsumed": 154810,
+    "simulatedOutRaw": "17786201",
+    "usdcDeltaRaw": "-1000000",
+    "check": {
+      "ok": true,
+      "quotedOutRaw": "17781102",
+      "frozenMinOutRaw": "17692196",
+      "simulatedOutRaw": "17786201",
+      "meetsFrozenMinimum": true,
+      "belowQuoteBps": 0,
+      "maxBelowQuoteBps": 100
+    }
+  }
+}

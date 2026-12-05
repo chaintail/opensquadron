@@ -1,0 +1,90 @@
+# OpenSquadron server clean-container build and test workflow.
+#
+# Triggered manually via workflow_dispatch only. Runs on the self-hosted CI
+# runner set ([self-hosted, linux, x64, opensquadron-ci]), never on a hosted
+# runner. Runs server typecheck, offline server tests, deploy preflight and a
+# clean-container build with an ephemeral loopback health check. Deploys nothing
+# and requires no secret.
+name: server-deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server-build-and-test:
+    name: Server build and tests
+    runs-on: [self-hosted, linux, x64, opensquadron-ci]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Node 24 toolchain
+        run: |
+          node -v
+          npm -v
+          node -v | grep -q '^v24\.' || { echo "expected Node 24, got $(node -v)"; exit 1; }
+
+      - name: Install workspace dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck and test @opensquadron/server
+        run: |
+          npm -w @opensquadron/server run typecheck
+          npm -w @opensquadron/server test
+
+      - name: Verify deploy preflight check
+        run: apps/server/ops/deploy.sh --check
+
+      - name: Validate Compose configuration
+        env:
+          OPENSQUADRON_ENV_FILE: ${{ github.workspace }}/apps/server/ops/server.env.example
+        run: |
+          docker version
+          docker compose -f apps/server/ops/compose.yml config -q
+
+      - name: Build clean server container image
+        run: >-
+          docker build
+          --no-cache
+          --pull
+          -f apps/server/ops/Dockerfile
+          -t opensquadron-server:ci
+          .
+
+      - name: Smoke-test container /v1/health
+        run: |
+          docker run --rm --init --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -e HOST=127.0.0.1 \
+            -e PORT=27461 \
+            -e DATABASE_PATH=:memory: \
+            -e SIWS_ORIGIN=https://app.opensquadron.com \
+            opensquadron-server:ci \
+            sh -eu -c '
+              node apps/server/src/core/index.ts &
+              pid=$!
+              ok=0
+              for _ in $(seq 1 30); do
+                if node -e "fetch(\"http://127.0.0.1:27461/v1/health\", { signal: AbortSignal.timeout(2000) }).then(async (r) => { if (!r.ok) process.exit(1); const b = await r.json(); process.exit(typeof b.version === \"string\" && Array.isArray(b.providers) ? 0 : 1); }).catch(() => process.exit(1))"; then
+                  ok=1
+                  break
+                fi
+                sleep 0.5
+              done
+              kill -TERM "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+              test "$ok" -eq 1
+            '
+
+      - name: Remove temporary CI image
+        if: always()
+        run: docker rmi -f opensquadron-server:ci >/dev/null 2>&1 || true

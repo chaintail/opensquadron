@@ -109,13 +109,23 @@ data class Authorization(
     val capabilities: WalletCapabilities,
 )
 
-/** The two ways a cleared transaction leaves the app. */
+/** The ways a cleared transaction leaves the app. */
 enum class SignRoute {
-    /** `signAndSendTransactions`: the wallet signs and submits. The default. */
+    /** `signAndSendTransactions`: the wallet signs and submits. */
     SignAndSend,
 
-    /** `signTransactions`: the wallet signs and returns the transaction; the app submits. Only when the wallet reports it. */
+    /**
+     * `signTransactions`: the wallet signs and returns the transaction; the app verifies and
+     * submits it. Decided from the live wallet session's `capabilities()` answer, never saved
+     * settings; refused if the wallet does not report `solana:signTransactions`.
+     */
     SignOnly,
+
+    /**
+     * Decided inside the live wallet session from `capabilities()`: uses `signTransactions` when
+     * reported, otherwise falls back to `signAndSendTransactions` with after-the-fact verification.
+     */
+    PreferSignOnly,
 }
 
 /** Session limits. The whole association, from opening the wallet to its last answer, must fit [sessionMillis]. */

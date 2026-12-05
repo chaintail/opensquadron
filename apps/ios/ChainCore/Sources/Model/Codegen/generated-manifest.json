@@ -31,7 +31,7 @@
     "packages/contracts/schema/core/CreateConfigProposalArgs.json": "db0b9c09575697634593c8deee0fcff8c452bd3c29d69268953e5a6dd611eb3f",
     "packages/contracts/schema/core/CreateProposalArgs.json": "13d1f6ffcb11ce9054f7ac21a55747dfb3cd7d903959c962f41a6608d16292b6",
     "packages/contracts/schema/core/CreateSquadronArgs.json": "e9efa1057be8e8edb6cb53a51670e97c1ab764b5382ee718d5c609d027807046",
-    "packages/contracts/schema/core/DecodedAction.json": "d11bddc2ac90dbab34dda96d07e16bb351706b5e8cd6155cdbaea9f6d9b7c278",
+    "packages/contracts/schema/core/DecodedAction.json": "cf20290815af51d89b04791d03c6758d3021ddedd8c96a7d33d7a55f108bab65",
     "packages/contracts/schema/core/DecodedActionV13.json": "69f1cd556d741fdeceb7bd912fcef36e91a51cf41f1cb0978c1b9ca13006051d",
     "packages/contracts/schema/core/DetailPanelId.json": "aaefd4fe381d4984f8d480ec26423a914451777d5c4d62f19e4ce7f0f91752c2",
     "packages/contracts/schema/core/DetailPanelInput.json": "d35c600d3b5e4cb92a75869faf86b3f9c8cd00aaafeb14c6decd087d798f1fa8",
@@ -119,12 +119,12 @@
     "packages/contracts/schema/core/VoteArgs.json": "09d9e539367f33fc826b52ac413e79ca133f4e25793591297ad0ba568200d66d",
     "packages/contracts/schema/core/WordingEntry.json": "302fb57e9614a42882bbf3b3fe000e51695e98ad408fcb80768422b3693f5ecd",
     "packages/contracts/schema/core/WordingTable.json": "6698525cb55cc469abfc8d14fb3b6efac83dde1562590d9842f2930bee8dcd33",
-    "packages/contracts/schema/core/core.schema.json": "0f189c48df2842fd16185e3acb4e35ca441deabb187327b714d56ac33a413cd8"
+    "packages/contracts/schema/core/core.schema.json": "b4c596fdf9c434f20b444f835f3b5cc4bf7bacbf6b297f0c941b96188a3d3746"
   },
   "outputs": {
     "apps/ios/ChainCore/Sources/Model/CoreFixtureLoader.swift": "3042973cee6728a2d45a5156ccd8867e26c76c9453f4a40aee8d1442039b5f7a",
-    "apps/ios/ChainCore/Sources/Model/GeneratedCoreSchema.swift": "f7d7b78c75fefdfcb7b22ed48c71e7ff8e107555ba478bfdba456f6284d7695c",
-    "apps/ios/ChainCore/Sources/Model/GeneratedModels.swift": "2f89016034b06ec36a6881a5025068257a26be6f4d947c33f772dc95c00592a3",
+    "apps/ios/ChainCore/Sources/Model/GeneratedCoreSchema.swift": "95eaaaa4d02e4a708d9e6be2d7675cce95e5c06b00e01d5da5121185062fefe4",
+    "apps/ios/ChainCore/Sources/Model/GeneratedModels.swift": "1a59f94e2f2e062f8efb0b1388a5921e4806fe2302dd918b0b9ce74ebfc81112",
     "apps/ios/ChainCore/Sources/Model/Tests/GeneratedFixtureTests.swift": "5b3837ac82ab08c2d2e2b6e77762d70f04e66466165fd5ee5b0492af4c3f89d9"
   }
 }

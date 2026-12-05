@@ -1,0 +1,14 @@
+{
+  "data": {
+    "platformId": 16,
+    "count": "9857223",
+    "tokenAddress": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+  },
+  "status": {
+    "timestamp": "2026-12-04T23:04:19.429Z",
+    "error_code": "0",
+    "error_message": "",
+    "elapsed": 307,
+    "credit_count": 1
+  }
+}

@@ -15,8 +15,11 @@ import org.junit.Test
 
 class WalletBridgeTest {
 
-    private val signer = WalletTestData.account(1)
-    private val otherSigner = WalletTestData.account(2)
+    private val signerPair = WalletTestData.keyPair(1)
+    private val otherSignerPair = WalletTestData.keyPair(2)
+    private val coSignerPair = WalletTestData.keyPair(3)
+    private val signer = signerPair.account("Signer 1")
+    private val otherSigner = otherSignerPair.account("Signer 2")
     private val defaultCaps = WalletCapabilities(
         maxTransactionsPerRequest = 10,
         versions = setOf(TxVersion.Legacy, TxVersion.V0),
@@ -45,10 +48,10 @@ class WalletBridgeTest {
         }
     }
 
-    private class FakeChannel(
+    private inner class FakeChannel(
         var onAuthorize: suspend (AppIdentity, String, String?) -> WalletGrant,
         var onCapabilities: suspend () -> WalletCapabilities,
-        var onSignAndSend: suspend (Release) -> ByteArray = { WalletTestData.signature(7) },
+        var onSignAndSend: suspend (Release) -> ByteArray = { release -> signerPair.signTxMessage(release.transaction()) },
         var onSignTransactions: suspend (Release) -> ByteArray = { error("unexpected signTransactions") },
     ) : WalletChannel {
         val authTokensSeen = mutableListOf<String?>()
@@ -278,7 +281,7 @@ class WalletBridgeTest {
     @Test
     fun signAndSendPassesExactClearedBytesAndReturnsBase58Signature() = runTest {
         val cleared = WalletTestData.buildWireTx(signer.publicKey, TxVersion.V0)
-        val expectedSig = WalletTestData.signature(42)
+        val expectedSig = signerPair.signTxMessage(cleared)
         val trips = RecordingTrips()
         var capturedConnectedKey: String? = null
         val channel = FakeChannel(
@@ -289,7 +292,7 @@ class WalletBridgeTest {
             onCapabilities = { defaultCaps },
             onSignAndSend = { release ->
                 assertEquals(TxVersion.V0, release.version)
-                expectedSig
+                signerPair.signTxMessage(release.transaction())
             },
         )
         val store = connectedStore(authToken = "tok-1")
@@ -329,40 +332,78 @@ class WalletBridgeTest {
             v0Bridge.sign(WalletTestData.preparedTx(v0Tx, signer), WalletTestData.signIntent()),
         )
 
-        // Pre-check before opening wallet when stored caps lack signTransactions.
-        val noSignOnlyStore = connectedStore(capabilities = defaultCaps.copy(signTransactions = false))
-        val (preCheckBridge, preCheckTransport) = simpleBridge(channel, store = noSignOnlyStore)
-        assertIs<SignOutcome.Unsupported>(
-            preCheckBridge.sign(WalletTestData.preparedTx(v0Tx, signer), WalletTestData.signIntent(), SignRoute.SignOnly),
+        // Live session capabilities decide SignOnly (never saved settings): saved signTransactions=false
+        // still succeeds when the live wallet session reports signTransactions=true.
+        val liveSignOnlyChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps.copy(signTransactions = true) },
+            onSignAndSend = { error("must not fall back to signAndSend") },
+            onSignTransactions = { release -> signerPair.signTransaction(release.transaction(), slot = 0) },
         )
-        assertEquals(0, preCheckTransport.associations)
+        val staleSavedStore = connectedStore(capabilities = defaultCaps.copy(signTransactions = false))
+        val (liveCheckBridge, liveCheckTransport) = simpleBridge(liveSignOnlyChannel, store = staleSavedStore)
+        assertIs<SignOutcome.Signed>(
+            liveCheckBridge.sign(WalletTestData.preparedTx(v0Tx, signer), WalletTestData.signIntent(), SignRoute.SignOnly),
+        )
+        assertEquals(1, liveCheckTransport.associations)
+        assertTrue(staleSavedStore.load()?.capabilities?.signTransactions == true)
 
-        // Re-check inside session if wallet stopped advertising signTransactions.
+        // Live session lacking signTransactions refuses SignOnly before handing anything to the wallet,
+        // even if saved settings previously recorded signTransactions=true.
         val droppedCapsChannel = FakeChannel(
             onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
             onCapabilities = { defaultCaps.copy(signTransactions = false) },
+            onSignAndSend = { error("must not fall back to signAndSend") },
             onSignTransactions = { error("must not signTransactions") },
         )
-        val (inSessionBridge, _) = simpleBridge(droppedCapsChannel, store = connectedStore(capabilities = defaultCaps))
-        assertIs<SignOutcome.Unsupported>(
+        val savedTrueStore = connectedStore(capabilities = defaultCaps.copy(signTransactions = true))
+        val (inSessionBridge, _) = simpleBridge(droppedCapsChannel, store = savedTrueStore)
+        val unsupported = assertIs<SignOutcome.Unsupported>(
             inSessionBridge.sign(WalletTestData.preparedTx(v0Tx, signer), WalletTestData.signIntent(), SignRoute.SignOnly),
+        )
+        assertTrue(unsupported.signOnlyUnavailable)
+        assertTrue(droppedCapsChannel.signOnlyBytes.isEmpty())
+        assertTrue(droppedCapsChannel.signAndSendBytes.isEmpty())
+        assertFalse(savedTrueStore.load()?.capabilities?.signTransactions == true)
+
+        // PreferSignOnly chooses from live capabilities inside the association: uses signTransactions
+        // when live reports it (ignoring saved false) and falls back to signAndSend when live omits it.
+        val preferOnlyStore = connectedStore(capabilities = defaultCaps.copy(signTransactions = false))
+        val preferOnlyChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps.copy(signTransactions = true) },
+            onSignAndSend = { error("must prefer signTransactions when live supports it") },
+            onSignTransactions = { release -> signerPair.signTransaction(release.transaction(), slot = 0) },
+        )
+        assertIs<SignOutcome.Signed>(
+            simpleBridge(preferOnlyChannel, store = preferOnlyStore).first
+                .sign(WalletTestData.preparedTx(v0Tx, signer), WalletTestData.signIntent(), SignRoute.PreferSignOnly),
+        )
+
+        val preferFallbackStore = connectedStore(capabilities = defaultCaps.copy(signTransactions = true))
+        val preferFallbackChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps.copy(signTransactions = false) },
+            onSignAndSend = { release -> signerPair.signTxMessage(release.transaction()) },
+            onSignTransactions = { error("must not call signTransactions when live omits it") },
+        )
+        assertIs<SignOutcome.Sent>(
+            simpleBridge(preferFallbackChannel, store = preferFallbackStore).first
+                .sign(WalletTestData.preparedTx(v0Tx, signer), WalletTestData.signIntent(), SignRoute.PreferSignOnly),
         )
     }
 
     @Test
     fun signOnlyPreservesPartialSignaturesAndRejectsAlteredResponses() = runTest {
-        val coSignerSig = WalletTestData.signature(9)
-        val unsigned = WalletTestData.buildWireTx(
+        val template = WalletTestData.buildWireTx(
             feePayer = signer.publicKey,
             version = TxVersion.Legacy,
-            signatures = listOf(WalletTestData.zeroSignature(), coSignerSig),
+            signatures = listOf(WalletTestData.zeroSignature(), WalletTestData.zeroSignature()),
+            extraSignerKeys = listOf(coSignerPair.publicKey),
         )
-        val ourSig = WalletTestData.signature(3)
-        val properlySigned = WalletTestData.buildWireTx(
-            feePayer = signer.publicKey,
-            version = TxVersion.Legacy,
-            signatures = listOf(ourSig, coSignerSig),
-        )
+        val unsigned = coSignerPair.signTransaction(template, slot = 1)
+        val properlySigned = signerPair.signTransaction(unsigned, slot = 0)
+        val ourSig = signerPair.signTxMessage(unsigned)
         val prepared = WalletTestData.preparedTx(unsigned, signer)
         val intent = WalletTestData.signIntent()
 
@@ -391,6 +432,7 @@ class WalletBridgeTest {
             feePayer = signer.publicKey,
             version = TxVersion.Legacy,
             signatures = listOf(ourSig, WalletTestData.signature(88)),
+            extraSignerKeys = listOf(coSignerPair.publicKey),
         )
         val replacedCoSigChannel = FakeChannel(
             onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
@@ -406,6 +448,42 @@ class WalletBridgeTest {
             onSignTransactions = { unsigned },
         )
         assertIs<SignOutcome.Altered>(simpleBridge(missingOurSigChannel).first.sign(prepared, intent, SignRoute.SignOnly))
+
+        // Returned with wrong-key signature or bogus non-zero bytes in slot 0.
+        val wrongKeySigned = otherSignerPair.signTransaction(unsigned, slot = 0)
+        val wrongKeyChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps },
+            onSignTransactions = { wrongKeySigned },
+        )
+        assertIs<SignOutcome.Altered>(simpleBridge(wrongKeyChannel).first.sign(prepared, intent, SignRoute.SignOnly))
+
+        val bogusSigTx = unsigned.copyOf().also { for (i in 1..64) it[i] = 1 }
+        val bogusSigChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps },
+            onSignTransactions = { bogusSigTx },
+        )
+        assertIs<SignOutcome.Altered>(simpleBridge(bogusSigChannel).first.sign(prepared, intent, SignRoute.SignOnly))
+
+        // Unverified / bogus co-signer signature when co-signer slot started empty.
+        val bothEmpty = template
+        val preparedBothEmpty = WalletTestData.preparedTx(bothEmpty, signer)
+        val missingCoSigSigned = signerPair.signTransaction(bothEmpty, slot = 0)
+        val missingCoSigChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps },
+            onSignTransactions = { missingCoSigSigned },
+        )
+        assertIs<SignOutcome.Altered>(simpleBridge(missingCoSigChannel).first.sign(preparedBothEmpty, intent, SignRoute.SignOnly))
+
+        val badCoSigSigned = missingCoSigSigned.copyOf().also { for (i in 65..128) it[i] = 7 }
+        val badCoSigChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps },
+            onSignTransactions = { badCoSigSigned },
+        )
+        assertIs<SignOutcome.Altered>(simpleBridge(badCoSigChannel).first.sign(preparedBothEmpty, intent, SignRoute.SignOnly))
 
         // Unparseable response.
         val garbageChannel = FakeChannel(
@@ -439,7 +517,7 @@ class WalletBridgeTest {
                 WalletGrant("tok-refreshed", listOf(signer), null)
             },
             onCapabilities = { defaultCaps },
-            onSignAndSend = { WalletTestData.signature(11) },
+            onSignAndSend = { release -> signerPair.signTxMessage(release.transaction()) },
         )
         val staleStore = connectedStore(authToken = "tok-old")
         val (staleBridge, staleTransport) = simpleBridge(staleChannel, store = staleStore)
@@ -483,13 +561,48 @@ class WalletBridgeTest {
         assertIs<SignOutcome.Failed>(signWithFailure(true, WalletFailure.Other("connect broke")))
         assertIs<SignOutcome.Unsettled>(signWithFailure(false, WalletFailure.Other("socket dropped")))
 
-        // Empty (all-zero) signature from signAndSend -> Unsettled.
+        // Empty (all-zero), bogus, wrong-key, or wrong-message signature from signAndSend ->
+        // Unsettled (not retryable) and forgets the session's authorization.
+        val zeroSigStore = connectedStore()
         val zeroSigChannel = FakeChannel(
             onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
             onCapabilities = { defaultCaps },
             onSignAndSend = { WalletTestData.zeroSignature() },
         )
-        assertIs<SignOutcome.Unsettled>(simpleBridge(zeroSigChannel).first.sign(prepared, intent))
+        val zeroOut = assertIs<SignOutcome.Unsettled>(simpleBridge(zeroSigChannel, store = zeroSigStore).first.sign(prepared, intent))
+        assertFalse(zeroOut.retryable)
+        assertNull(zeroSigStore.load())
+
+        val bogusSigStore = connectedStore()
+        val bogusSigChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps },
+            onSignAndSend = { ByteArray(64) { 1 } },
+        )
+        val bogusOut = assertIs<SignOutcome.Unsettled>(simpleBridge(bogusSigChannel, store = bogusSigStore).first.sign(prepared, intent))
+        assertFalse(bogusOut.retryable)
+        assertNull(bogusSigStore.load())
+
+        val wrongKeyStore = connectedStore()
+        val wrongKeyChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps },
+            onSignAndSend = { release -> otherSignerPair.signTxMessage(release.transaction()) },
+        )
+        val wrongKeyOut = assertIs<SignOutcome.Unsettled>(simpleBridge(wrongKeyChannel, store = wrongKeyStore).first.sign(prepared, intent))
+        assertFalse(wrongKeyOut.retryable)
+        assertNull(wrongKeyStore.load())
+
+        val unrelatedMessageSig = signerPair.sign("unrelated transaction message".toByteArray())
+        val wrongMsgStore = connectedStore()
+        val wrongMsgChannel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
+            onCapabilities = { defaultCaps },
+            onSignAndSend = { unrelatedMessageSig },
+        )
+        val wrongMsgOut = assertIs<SignOutcome.Unsettled>(simpleBridge(wrongMsgChannel, store = wrongMsgStore).first.sign(prepared, intent))
+        assertFalse(wrongMsgOut.retryable)
+        assertNull(wrongMsgStore.load())
 
         // Timeout before requestSent vs after requestSent.
         val preTimeoutChannel = FakeChannel(
@@ -526,9 +639,9 @@ class WalletBridgeTest {
         val busyChannel = FakeChannel(
             onAuthorize = { _, _, _ -> WalletGrant("tok-1", listOf(signer), null) },
             onCapabilities = { defaultCaps },
-            onSignAndSend = {
+            onSignAndSend = { release ->
                 blocker.await()
-                WalletTestData.signature(5)
+                signerPair.signTxMessage(release.transaction())
             },
         )
         val (busyBridge, _) = simpleBridge(busyChannel)

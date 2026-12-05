@@ -550,6 +550,12 @@ data class DecodedActionPerpOpenCollateral(
 )
 
 @Serializable
+data class DecodedActionPerpOpenCounterparty(
+    @SerialName("account") val `account`: Address,
+    @SerialName("side") val `side`: Side
+)
+
+@Serializable
 data class DecodedActionPerpOpen(
     @EncodeDefault
     @SerialName("kind") override val `kind`: String = "perp.open",
@@ -561,7 +567,8 @@ data class DecodedActionPerpOpen(
     @SerialName("collateral") val `collateral`: DecodedActionPerpOpenCollateral? = null,
     @SerialName("limitPrice") val `limitPrice`: Exact,
     @SerialName("settle") val `settle`: SettleMode,
-    @SerialName("account") val `account`: Address
+    @SerialName("account") val `account`: Address,
+    @SerialName("counterparty") val `counterparty`: DecodedActionPerpOpenCounterparty? = null
 ) : DecodedAction {
     init { require(`kind` == "perp.open") }
 }
@@ -570,6 +577,12 @@ data class DecodedActionPerpOpen(
 data class DecodedActionPerpCloseCollateral(
     @SerialName("asset") val `asset`: AssetRef,
     @SerialName("amount") val `amount`: Exact
+)
+
+@Serializable
+data class DecodedActionPerpCloseCounterparty(
+    @SerialName("account") val `account`: Address,
+    @SerialName("side") val `side`: Side
 )
 
 @Serializable
@@ -584,7 +597,8 @@ data class DecodedActionPerpClose(
     @SerialName("collateral") val `collateral`: DecodedActionPerpCloseCollateral? = null,
     @SerialName("limitPrice") val `limitPrice`: Exact,
     @SerialName("settle") val `settle`: SettleMode,
-    @SerialName("account") val `account`: Address
+    @SerialName("account") val `account`: Address,
+    @SerialName("counterparty") val `counterparty`: DecodedActionPerpCloseCounterparty? = null
 ) : DecodedAction {
     init { require(`kind` == "perp.close") }
 }
@@ -620,7 +634,8 @@ data class DecodedActionPerpAccount(
     @SerialName("kind") override val `kind`: String = "perp.account",
     @SerialName("venue") val `venue`: VenueId,
     @SerialName("op") val `op`: DecodedActionPerpAccountOp,
-    @SerialName("account") val `account`: Address
+    @SerialName("account") val `account`: Address,
+    @SerialName("rentRecipient") val `rentRecipient`: Address? = null
 ) : DecodedAction {
     init { require(`kind` == "perp.account") }
 }

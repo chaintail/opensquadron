@@ -1,0 +1,57 @@
+# OpenSquadron server deployment definition.
+# Publishes strictly on host loopback 127.0.0.1:27461 behind the Cloudflare tunnel
+# (and optional host Caddy reverse proxy). Configuration is loaded from one private
+# host file outside the repository (/home/claude/.config/opensquadron/server.env,
+# mode 0600).
+
+name: opensquadron-server
+
+services:
+  server:
+    build:
+      context: ../../..
+      dockerfile: apps/server/ops/Dockerfile
+    image: opensquadron-server:local
+    container_name: opensquadron-server
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      - "127.0.0.1:${OPENSQUADRON_PORT:-27461}:27461"
+    env_file:
+      - ${OPENSQUADRON_ENV_FILE:-/home/claude/.config/opensquadron/server.env}
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "27461"
+      DATABASE_PATH: "/var/lib/opensquadron/opensquadron.sqlite"
+      AGENT_KEYS_DIR: "/var/lib/opensquadron/agent-keys"
+    volumes:
+      - opensquadron-state:/var/lib/opensquadron
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:27461/v1/health',{signal:AbortSignal.timeout(4000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  opensquadron-state:

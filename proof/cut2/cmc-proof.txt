@@ -1,0 +1,56 @@
+CoinMarketCap Live API Proof
+Timestamp: 2026-12-04T23:05:11.024Z
+Host: https://pro-api.coinmarketcap.com
+Gate: proof/gates/m1.json
+Endpoints: 7
+
+[1/7] GET /v2/cryptocurrency/info?address=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
+Key: 2e52****************************
+HTTP Status: 200
+Credits Used: 1
+Body (first 400 chars):
+{"data":{"3408":{"id":3408,"name":"USDC","symbol":"USDC","category":"token","description":"USDC (USDC) is a cryptocurrency launched in 2024and operates on the Ethereum platform. USDC has a current supply of 68,438,191,291.37691407. The last known price of USDC is 0.99998405 USD and is up 0.04 over the last 24 hours. It is currently trading on 48037 active market(s) with $30,611,972,573.52 traded o
+
+[2/7] GET /v1/cryptocurrency/map?aux=platform&limit=100&start=1
+Key: 2e52****************************
+HTTP Status: 200
+Credits Used: 0
+Body (first 400 chars):
+{"data":[{"id":1,"name":"Bitcoin","symbol":"BTC","slug":"bitcoin","rank":1,"platform":null},{"id":2,"name":"Litecoin","symbol":"LTC","slug":"litecoin","rank":23,"platform":null},{"id":3,"name":"Namecoin","symbol":"NMC","slug":"namecoin","rank":948,"platform":null},{"id":4,"name":"Terracoin","symbol":"TRC","slug":"terracoin","rank":5827,"platform":null},{"id":5,"name":"Peercoin","symbol":"PPC","slu
+
+[3/7] GET /v3/cryptocurrency/quotes/latest?convert=USD&id=23095%2C3408%2C5426
+Key: 2e52****************************
+HTTP Status: 200
+Credits Used: 1
+Body (first 400 chars):
+{"data":[{"tags":[{"slug":"medium-of-exchange","name":"Medium of Exchange","category":"INDUSTRY"},{"slug":"stablecoin","name":"Stablecoin","category":"CATEGORY"},{"slug":"asset-backed-stablecoin","name":"Asset-Backed Stablecoin","category":"CATEGORY"},{"slug":"stellar-ecosystem","name":"Stellar Ecosystem","category":"PLATFORM"},{"slug":"coinbase-ventures-portfolio","name":"Coinbase Ventures Portfo
+
+[4/7] GET /v1/global-metrics/quotes/latest?convert=USD
+Key: 2e52****************************
+HTTP Status: 200
+Credits Used: 1
+Body (first 400 chars):
+{"data":{"quote":{"USD":{"total_market_cap":1667420501005.0288000000,"total_volume_24h":161017547438.7100000000,"total_volume_24h_reported":1043753444867.1300000000,"altcoin_volume_24h":76092355617.3387100000,"altcoin_volume_24h_reported":584435997175.7615000000,"altcoin_market_cap":749912252061.7039000000,"defi_volume_24h":17908192560.8420830000,"defi_market_cap":51853864201.7388840000,"defi_volu
+
+[5/7] GET /v3/fear-and-greed/latest
+Key: 2e52****************************
+HTTP Status: 200
+Credits Used: 1
+Body (first 400 chars):
+{"data":{"value":3,"update_time":"2026-12-04T22:53:10.032Z","value_classification":"Extreme fear"},"status":{"timestamp":"2026-12-04T23:05:18.773Z","error_code":"0","error_message":"","elapsed":10,"credit_count":1}}
+
+[6/7] GET /v4/dex/spot-pairs/latest?base_asset_contract_address=So11111111111111111111111111111111111111112&convert_id=2781&dex_slug=raydium%2Corca%2Cmeteora&limit=100&network_slug=solana
+Key: 2e52****************************
+HTTP Status: 200
+Credits Used: 1
+Body (first 400 chars):
+{"data":[{"quote":[{"convert_id":"2781","price":56.32278915654409,"price_by_quote_asset":0.431305343943575804,"last_updated":"2026-12-04T23:05:10.000Z","volume_24h":3006214.659584192667702594,"percent_change_price_1h":-0.0724,"percent_change_price_24h":-0.1898,"liquidity":123283.055648436106553722,"fully_diluted_value":null}],"scroll_id":"MTAw","contract_address":"58iQRQbAKgPU2ADzRLS4QJxBS2RsdUTEd
+
+[7/7] GET /v4/dex/pairs/quotes/latest?contract_address=58iQRQbAKgPU2ADzRLS4QJxBS2RsdUTEd567dPpMcLHe&convert_id=2781&network_slug=solana
+Key: 2e52****************************
+HTTP Status: 200
+Credits Used: 1
+Body (first 400 chars):
+{"data":[{"quote":[{"convert_id":"2781","price":56.40626576153081,"price_by_quote_asset":0.431658328211994913,"last_updated":"2026-12-04T23:04:56.422Z","volume_24h":3008244.862590259536637504,"percent_change_price_1h":-0.069,"percent_change_price_24h":-0.1891,"liquidity":123483.838248276779872983,"fully_diluted_value":null}],"contract_address":"58iQRQbAKgPU2ADzRLS4QJxBS2RsdUTEd567dPpMcLHe","name":
+
+Summary: PASS 7/7 endpoints returned HTTP 200 | Total credits used: 6

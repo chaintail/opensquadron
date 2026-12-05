@@ -50,6 +50,8 @@ test('parseSwiftGateDigest and compareSwiftDigest round-trip and catch hash or c
     `overallSha256=${m.overallSha256}`,
     `decodeCore=${m.sections.decodeCore.sha256}`,
     `decodeJupiter=${m.sections.decodeJupiter.sha256}`,
+    `decodePercolator=${m.sections.decodePercolator.sha256}`,
+    `decodePhoenix=${m.sections.decodePhoenix.sha256}`,
     `squadsMessages=${m.sections.squadsMessages.sha256}`,
     `generatedMessages=${m.sections.generatedMessages.sha256}`,
     'mismatches=0',
@@ -68,26 +70,36 @@ test('parseSwiftGateDigest and compareSwiftDigest round-trip and catch hash or c
   assert.equal(compareSwiftDigest(m, nonZeroMismatches).equal, false);
 });
 
-test('committed proof/diff/ios.json matches TypeScript 667-case oracle and records PASS', async () => {
+test('committed proof/diff/ios.json matches TypeScript 783-case oracle with zero differential mismatches', async () => {
   const reportPath = join(REPO_ROOT, 'proof/diff/ios.json');
   assert.ok(existsSync(reportPath), 'proof/diff/ios.json must be committed');
   const report = JSON.parse(await readFile(reportPath, 'utf8'));
   const tsRun = await runTypeScriptDiff(REPO_ROOT);
 
   assert.equal(report.format, 'opensquadron-diff-report-v1');
-  assert.equal(report.task, 'QA-02b');
+  assert.equal(report.task, 'DEC-MIRROR');
   assert.equal(report.status, 'PASS');
-  assert.equal(report.typescript.totalCases, 667);
+  assert.equal(report.typescript.totalCases, 783);
   assert.equal(report.typescript.overallSha256, tsRun.manifest.overallSha256);
-  assert.equal(report.swift.iosGatePassed, true);
+  assert.equal(report.typescript.sections.decodePercolator.count, 52);
+  assert.equal(report.typescript.sections.decodePhoenix.count, 64);
   assert.match(report.swift.iosGateLine, /^IOS-GATE PASS chaincore=\d+\/\d+ /);
+  assert.equal(report.swift.iosGatePassed, true);
   assert.equal(report.swift.generatedMessages550AndFullHashParity.status, 'PASS');
-  assert.equal(report.swift.generatedMessages550AndFullHashParity.cases, 667);
+  assert.equal(report.swift.generatedMessages550AndFullHashParity.cases, 783);
   assert.equal(report.swift.generatedMessages550AndFullHashParity.differences, 0);
   assert.equal(report.swift.generatedMessages550AndFullHashParity.comparison.equal, true);
   assert.equal(
     report.swift.generatedMessages550AndFullHashParity.comparison.parsed.overallSha256,
     tsRun.manifest.overallSha256,
+  );
+  assert.equal(
+    report.swift.generatedMessages550AndFullHashParity.comparison.parsed.decodePercolator,
+    tsRun.manifest.sections.decodePercolator.sha256,
+  );
+  assert.equal(
+    report.swift.generatedMessages550AndFullHashParity.comparison.parsed.decodePhoenix,
+    tsRun.manifest.sections.decodePhoenix.sha256,
   );
   assert.deepEqual(report.openDifferences, []);
 });

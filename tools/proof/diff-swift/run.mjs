@@ -98,17 +98,20 @@ const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encodi
 
 if (writeReport) {
   const gatePass = typeof gateLineArg === 'string' && gateLineArg.startsWith('IOS-GATE PASS ');
-  const fullSwiftVerified = gatePass && swiftComparison !== null && swiftComparison.equal === true;
+  const diffVerified = swiftComparison !== null && swiftComparison.equal === true;
+  const fullSwiftVerified = gatePass && diffVerified;
 
   const report = {
     format: 'opensquadron-diff-report-v1',
-    task: 'QA-02b',
+    task: 'DEC-MIRROR',
     status: fullSwiftVerified ? 'PASS' : 'BLOCKED',
     baseHead: head,
     nodeVersion: process.version,
     summary: fullSwiftVerified
-      ? `Zero differences between TypeScript, Kotlin and Swift across all 107 decode vectors, 10 Squads stored-message cases and ${tsRun.manifest.sections.generatedMessages.count} generated messages (${tsRun.manifest.totalCases} total cases, including DIV-01..DIV-07 closure cases).`
-      : `TypeScript pinned all ${tsRun.manifest.totalCases} cases; run ops/dev-mac/ios-gate.sh and supply --swift-log (or --swift-digest) and --gate-line to verify Swift parity.`,
+      ? `Zero differences between TypeScript, Kotlin and Swift across all 223 decode vectors/messages (95 core, 12 Jupiter, 33 Percolator CLI + 15 VEN-04 single + 4 VEN-04 compiled messages, 40 Phoenix single + 6 sequences + 10 VEN-07 single + 8 VEN-07 compiled messages), 10 Squads stored-message cases and ${tsRun.manifest.sections.generatedMessages.count} generated messages (${tsRun.manifest.totalCases} total cases).`
+      : diffVerified
+        ? `Swift differential suite passed with zero differences across all ${tsRun.manifest.totalCases} cases, but IOS-GATE did not report PASS.`
+        : `TypeScript pinned all ${tsRun.manifest.totalCases} cases; run ops/dev-mac/ios-gate.sh and supply --swift-log (or --swift-digest) and --gate-line to verify Swift parity.`,
     typescript: {
       status: 'PASS',
       totalCases: tsRun.manifest.totalCases,
@@ -116,6 +119,8 @@ if (writeReport) {
       sections: {
         decodeCore: { count: tsRun.manifest.sections.decodeCore.count, sha256: tsRun.manifest.sections.decodeCore.sha256 },
         decodeJupiter: { count: tsRun.manifest.sections.decodeJupiter.count, sha256: tsRun.manifest.sections.decodeJupiter.sha256 },
+        decodePercolator: { count: tsRun.manifest.sections.decodePercolator.count, sha256: tsRun.manifest.sections.decodePercolator.sha256 },
+        decodePhoenix: { count: tsRun.manifest.sections.decodePhoenix.count, sha256: tsRun.manifest.sections.decodePhoenix.sha256 },
         squadsMessages: { count: tsRun.manifest.sections.squadsMessages.count, sha256: tsRun.manifest.sections.squadsMessages.sha256 },
         generatedMessages: { count: tsRun.manifest.sections.generatedMessages.count, sha256: tsRun.manifest.sections.generatedMessages.sha256 },
       },
@@ -128,27 +133,41 @@ if (writeReport) {
       verifiedViaExistingChaincoreSuites: {
         decodeVectorsActions: {
           cases: 107,
-          differences: gatePass ? 0 : null,
-          verified: gatePass,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
           suite: 'ChainCoreDecodeTests.DecodeVectorsTests',
           note: 'Both TS and Swift assert exact JSON equality of DecodedAction[] against the same 107 committed vector expected values.',
         },
+        decodePercolatorVectors: {
+          cases: 52,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
+          suite: 'ChainCoreDecodeTests.DecodeVectorsTests',
+          note: 'Both TS and Swift assert exact JSON equality of DecodedAction[] and RiskFlag[] against all 33 ix.json, 15 ven04.json single and 4 ven04.json compiled stored-message vectors under ruling (b).',
+        },
+        decodePhoenixVectors: {
+          cases: 64,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
+          suite: 'ChainCoreDecodeTests.PhoenixDecoderTests',
+          note: 'Both TS and Swift assert exact JSON equality of DecodedAction[] and RiskFlag[] against all 40 single, 6 sequence, 10 ven07.json single and 8 ven07.json compiled stored-message vectors.',
+        },
         squadsMessagesDecompile: {
           cases: 10,
-          differences: gatePass ? 0 : null,
-          verified: gatePass,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
           suite: 'ChainCoreDecodeTests.StoredMessagesTests',
           note: 'Both TS and Swift assert exact JSON equality of resolved instructions for all 5 vectors in Borsh and compact encodings.',
         },
         wordingSnapshots: {
           cases: 22,
-          differences: gatePass ? 0 : null,
-          verified: gatePass,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
           suite: 'ChainCoreDecodeTests.WordingRendererTests',
           note: 'Swift asserts exact JSON equality for 14 action kinds and 8 push types against packages/decode/src/words/words.test.ts.snapshot.',
         },
       },
-      generatedMessages550AndFullHashParity: fullSwiftVerified
+      generatedMessages550AndFullHashParity: diffVerified
         ? {
             status: 'PASS',
             cases: tsRun.manifest.totalCases,
@@ -217,7 +236,7 @@ if (writeReport) {
 const summary = [
   swiftComparison ? (swiftComparison.equal ? 'PASS' : 'FAIL') : 'TS-PASS',
   `cases=${tsRun.manifest.totalCases}`,
-  `vectors=${tsRun.vectorExpectationChecks.decodeCoreMatched + tsRun.vectorExpectationChecks.decodeJupiterMatched}`,
+  `vectors=${tsRun.vectorExpectationChecks.decodeCoreMatched + tsRun.vectorExpectationChecks.decodeJupiterMatched + tsRun.vectorExpectationChecks.decodePercolatorMatched + tsRun.vectorExpectationChecks.decodePercolatorVen04Matched + tsRun.vectorExpectationChecks.decodePercolatorMessagesMatched + tsRun.vectorExpectationChecks.decodePhoenixSingleMatched + tsRun.vectorExpectationChecks.decodePhoenixSequenceMatched + tsRun.vectorExpectationChecks.decodePhoenixVen07Matched + tsRun.vectorExpectationChecks.decodePhoenixVen07MessagesMatched}`,
   `squadsMsgs=${tsRun.vectorExpectationChecks.squadsMessagesMatched}`,
   `generated=${tsRun.manifest.sections.generatedMessages.count}`,
   `tsSha256=${tsRun.manifest.overallSha256}`,

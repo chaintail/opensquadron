@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ProtocolError } from '../src/index.ts';
-import { A, SIG, ENDPOINTS, fixture, rawAccount, withContext } from './support.ts';
+import { A, SIG, ENDPOINTS, epochInfo, fixture, rawAccount, withContext } from './support.ts';
 
 // Ports the review's F-RPC cases as desired-behavior regressions. All RPCs are fixtures.
 for (const endpoints of [
@@ -136,50 +136,54 @@ const status = (confirmationStatus = 'confirmed', err: unknown = null) => ({ slo
 
 test('F-RPC-3: recheck history after height passes expiry and return a last-block landing', async () => {
   let polls = 0;
-  const { rpc, calls } = fixture(call => call.method === 'getBlockHeight' ? 1001
-    : withContext([++polls === 1 ? null : status()]));
+  const { rpc, calls } = fixture(call => call.method === 'getEpochInfo' ? epochInfo(1001, 1200)
+    : withContext([++polls === 1 ? null : status()], 1200));
   assert.equal((await rpc.confirm(SIG, { lastValidBlockHeight: 1000, pollIntervalMs: 0 })).confirmationStatus, 'confirmed');
-  assert.equal(polls, 2);
+  assert.ok(polls >= 2);
   assert.ok(calls.filter(c => c.method === 'getSignatureStatuses').every(c => c.params[1].searchTransactionHistory === true));
 });
 
-test('MEDIUM-5: expiry history recheck pins to the endpoint that supplied the height', async () => {
+test('MEDIUM-5: expiry history recheck pins to the endpoints that supplied the agreed height', async () => {
+  const third = 'https://three.example/';
   const { rpc, calls } = fixture(call => {
-    if (call.method === 'getBlockHeight') return call.endpoint === ENDPOINTS[0] ? new Response('', { status: 503 }) : 1001;
-    return withContext([call.endpoint === ENDPOINTS[0] ? null : status()]);
-  });
+    if (call.method === 'getEpochInfo') return call.endpoint === ENDPOINTS[0] ? new Response('', { status: 503 }) : epochInfo(1001, 1200);
+    return withContext([call.endpoint === ENDPOINTS[0] ? null : status()], 1200);
+  }, {}, [...ENDPOINTS, third]);
   assert.equal((await rpc.confirm(SIG, { lastValidBlockHeight: 1000 })).confirmationStatus, 'confirmed');
-  assert.equal(calls.at(-1)?.endpoint, ENDPOINTS[1]);
-  assert.equal(calls.at(-1)?.method, 'getSignatureStatuses');
+  const rechecks = calls.filter(c => c.method === 'getSignatureStatuses').slice(1);
+  assert.deepEqual(new Set(rechecks.map(c => c.endpoint)), new Set([ENDPOINTS[1], third]));
 });
 
 test('MEDIUM-5: execution failure from the expiry recheck is not reported as expiry', async () => {
   let polls = 0;
-  const { rpc } = fixture(call => call.method === 'getBlockHeight' ? 1001
-    : withContext([++polls === 1 ? null : status('confirmed', { InstructionError: [0, 'InvalidArgument'] })]));
+  const { rpc } = fixture(call => call.method === 'getEpochInfo' ? epochInfo(1001, 1200)
+    : withContext([++polls === 1 ? null : status('confirmed', { InstructionError: [0, 'InvalidArgument'] })], 1200));
   await assert.rejects(rpc.confirm(SIG, { lastValidBlockHeight: 1000 }), /Transaction failed/);
-  assert.equal(polls, 2);
+  assert.ok(polls >= 2);
 });
 
 test('MEDIUM-5: an observed landing remains landed when a later poll omits it', async () => {
   let polls = 0;
-  const { rpc } = fixture(call => call.method === 'getBlockHeight' ? 1001
-    : withContext([++polls === 2 || polls === 3 ? null : status(polls >= 4 ? 'finalized' : 'processed')]));
+  const { rpc } = fixture(call => call.method === 'getEpochInfo' ? epochInfo(1001, 1200)
+    : withContext([++polls === 2 || polls === 3 ? null : status(polls >= 4 ? 'finalized' : 'processed')], 1200));
   assert.equal((await rpc.confirm(SIG, { commitment: 'finalized', lastValidBlockHeight: 1000, pollIntervalMs: 0 })).confirmationStatus, 'finalized');
 });
 
-test('MEDIUM-5: only a null history recheck permits expiry', async () => {
-  const { rpc, calls } = fixture(call => call.method === 'getBlockHeight' ? 1001 : withContext([null]));
+test('MEDIUM-5: only a null history recheck on both agreed endpoints permits expiry', async () => {
+  const { rpc, calls } = fixture(call => call.method === 'getEpochInfo' ? epochInfo(1001, 1200) : withContext([null], 1200));
   await assert.rejects(rpc.confirm(SIG, { lastValidBlockHeight: 1000 }), /blockhash expired/);
-  assert.equal(calls.filter(c => c.method === 'getSignatureStatuses').length, 2);
+  const statusCalls = calls.filter(c => c.method === 'getSignatureStatuses');
+  assert.equal(statusCalls.length, 3);
+  assert.deepEqual(new Set(statusCalls.slice(1).map(c => c.endpoint)), new Set(ENDPOINTS));
 });
 
 test('MEDIUM-5: a failed expiry recheck cannot become an expiry or fail over', async () => {
+  const third = 'https://three.example/';
   let polls = 0;
-  const { rpc, calls } = fixture(call => call.method === 'getBlockHeight' ? 1001
-    : ++polls === 1 ? withContext([null]) : new Response('', { status: 503 }));
+  const { rpc, calls } = fixture(call => call.method === 'getEpochInfo' ? epochInfo(1001, 1200)
+    : ++polls === 1 ? withContext([null], 1200) : new Response('', { status: 503 }), {}, [...ENDPOINTS, third]);
   await assert.rejects(rpc.confirm(SIG, { lastValidBlockHeight: 1000 }), /unavailable/);
-  assert.ok(calls.every(c => c.endpoint === ENDPOINTS[0]));
+  assert.ok(calls.every(c => c.endpoint !== third));
 });
 
 for (const endpoints of [

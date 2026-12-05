@@ -1,0 +1,58 @@
+{
+  "data": [
+    {
+      "platformName": "Solana",
+      "platformId": 16,
+      "tokenContractAddress": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "securityLevel": "safe",
+      "categoryLevel": "safe",
+      "extra": {
+        "buyTax": "0",
+        "sellTax": "0",
+        "source": "BINANCE"
+      },
+      "securityItems": [
+        {
+          "code": "Non-Transferable Not Found",
+          "riskCode": "non_transferable",
+          "riskyLevel": "g",
+          "isHit": false,
+          "order": 2,
+          "des": "Non-transferable means that the token may be restricted from transferring.",
+          "groupId": "CONTRACT_RISK"
+        },
+        {
+          "code": "Freezable Authority Accounts Not Found",
+          "riskyLevel": "g",
+          "isHit": false,
+          "order": 3,
+          "des": "Such accounts means your tokens may be frozen, resulting in potential asset loss.",
+          "groupId": "CONTRACT_RISK"
+        },
+        {
+          "code": "Mintable Detected",
+          "riskCode": "mintable",
+          "riskyLevel": "y",
+          "isHit": true,
+          "order": 5,
+          "des": "Mintable function means token total supply can be increased, which may affect token price.",
+          "groupId": "CONTRACT_RISK"
+        }
+      ],
+      "solanaDisplay": {
+        "mintableStatus": "Yes",
+        "freezableStatus": "Unknown",
+        "rugPullStatus": "Unknown",
+        "fakeTokenStatus": "Unknown"
+      },
+      "tags": ["STABLE_COIN"]
+    }
+  ],
+  "status": {
+    "timestamp": "2026-12-04T23:04:13.039Z",
+    "error_code": "0",
+    "error_message": "",
+    "elapsed": 183,
+    "credit_count": 1
+  }
+}

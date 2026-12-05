@@ -1,0 +1,992 @@
+/**
+ * Offline runner tests on `@opensquadron/testkit` (real LiteSVM with the Squads v4 program):
+ * - AGT-02 acceptance: breached fixture treasury gets exactly one proposal across three runs (including
+ *   restart), with memo `agent:<runId>` and stored `AgentRunRecord`s in the append-only audit store.
+ * - Permission gate: refuses to start or run if the agent key holds Vote, Execute, or a spending limit.
+ * - Mid-way cut-off crash safety: an interrupted run never produces a second proposal on the next run.
+ * - Per-day cap across restarts and UTC day rollovers.
+ * - Guard refusal, no-CoinGecko advised mode, policy signature verification, schedule, watcher triggers,
+ *   concurrent serialization, tranche progression after execution, and index-collision retry.
+ */
+import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, sign as edSign } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import {
+  Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction,
+} from "@solana/web3.js";
+import * as multisig from "@sqds/multisig";
+import type {
+  AccountInfo, Address, InnerPlan, MarketData, PreparedTx, Rpc, Sig, SignatureStatus,
+  SquadronSnapshot, ValuedBalance,
+} from "@opensquadron/contracts";
+import { AgentRunRecordSchema, agentMemo } from "@opensquadron/contracts/agentic";
+import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
+import { preparePolicy } from "@opensquadron/policy";
+import { fromRaw } from "@opensquadron/risk";
+import { accountFilters, loadSquadron } from "@opensquadron/squads";
+import {
+  SQUADS_PROGRAM_ID, parseTransaction, squadsInstructionName,
+} from "@opensquadron/txcheck";
+import {
+  advance, approve, createVaultTransaction, execute, makeSvm, propose, requireSuccess,
+  setupMultisig, systemTransferData,
+} from "@opensquadron/testkit";
+import type { Svm, TestMultisig } from "@opensquadron/testkit";
+import type { AgentSigner } from "../guard/server.ts";
+import { USDC_MINT, WRAPPED_SOL_MINT } from "../tools/index.ts";
+import type { SwapPlanRequest, TreasurySource } from "../tools/index.ts";
+import {
+  AgentPermissionError,
+  FileAuditStore,
+  computeInputsHash,
+  createAgentRunner,
+  signerFromAgentSigner,
+} from "./server.ts";
+import type { AgentRunnerNotification, ProposalChainState } from "./server.ts";
+
+const NOW = 1_765_000_000_000;
+const DAY_MS = 86_400_000;
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const SWAP_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+const SOL_POOL = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (4 * 31 + i * 7) % 256)).toBase58();
+const THIN_MINT = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (3 * 31 + i * 7) % 256)).toBase58();
+const THIN_POOL = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (5 * 31 + i * 7) % 256)).toBase58();
+
+const roots: string[] = [];
+after(() => {
+  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix = "agt02-"): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  roots.push(dir);
+  return dir;
+}
+
+function base58(bytes: Uint8Array): string {
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let out = "";
+  while (n > 0n) {
+    out = ALPHABET[Number(n % 58n)] + out;
+    n /= 58n;
+  }
+  for (const b of bytes) {
+    if (b !== 0) break;
+    out = "1" + out;
+  }
+  return out;
+}
+
+interface EdWallet {
+  keypair: Keypair;
+  address: Address;
+  signMessage(message: string): Sig;
+  signer(): AgentSigner;
+}
+
+function makeWallet(): EdWallet {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const seed = Buffer.from(privateKey.export({ format: "jwk" }).d as string, "base64url");
+  const keypair = Keypair.fromSeed(seed);
+  const address = keypair.publicKey.toBase58();
+  return {
+    keypair,
+    address,
+    signMessage(message: string): Sig {
+      return base58(edSign(null, Buffer.from(message, "utf8"), privateKey));
+    },
+    signer(): AgentSigner {
+      return { address, sign: async (bytes) => edSign(null, bytes, privateKey) };
+    },
+  };
+}
+
+interface LocalRpcHarness {
+  rpc: Rpc;
+  sent: { sig: Sig; txB64: string }[];
+  failReadMismatch: boolean;
+}
+
+/** Full local two-endpoint RPC backed by LiteSVM for offline acceptance and failure testing. */
+function makeLocalRpc(svm: Svm): LocalRpcHarness {
+  const sent: { sig: Sig; txB64: string }[] = [];
+  const statuses = new Map<Sig, SignatureStatus>();
+  const harness: LocalRpcHarness = {
+    sent,
+    failReadMismatch: false,
+    rpc: null as unknown as Rpc,
+  };
+
+  const readAccount = (address: Address): AccountInfo | null => {
+    const a = svm.getAccount(new PublicKey(address));
+    if (!a) return null;
+    return {
+      address,
+      owner: a.owner.toBase58(),
+      lamports: a.lamports.toString(),
+      executable: a.executable,
+      dataB64: a.data.toString("base64"),
+      slot: Number(svm.getClock().slot),
+    };
+  };
+
+  harness.rpc = {
+    endpoint: "http://local-rpc-1.test",
+    async getAccount(address) {
+      return readAccount(address);
+    },
+    async getAccounts(addresses) {
+      return addresses.map(readAccount);
+    },
+    async readVerified(addresses) {
+      const accounts = addresses.map(readAccount);
+      const receipts = accounts.flatMap((a) =>
+        a
+          ? [{
+              address: a.address,
+              slot: a.slot,
+              dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex"),
+            }]
+          : [],
+      );
+      return {
+        accounts,
+        read: {
+          accounts: receipts,
+          endpoints: ["http://local-rpc-1.test", "http://local-rpc-2.test"],
+          match: !harness.failReadMismatch,
+        },
+      };
+    },
+    async getProgramAccounts(_programId, filters) {
+      const spendingLimitFilter = accountFilters("SpendingLimit")[0]!;
+      const first = filters[0];
+      if (first && "memcmp" in first && "memcmp" in spendingLimitFilter && first.memcmp.bytesB58 === spendingLimitFilter.memcmp.bytesB58) {
+        return [];
+      }
+      // Force fallback to deterministic PDA index walk in loadProposals (works cleanly on LiteSVM).
+      throw new Error("Proposal GPA disabled on local harness");
+    },
+    async getLatestBlockhash() {
+      return {
+        blockhash: svm.latestBlockhash(),
+        lastValidBlockHeight: 999_999_999,
+        slot: Number(svm.getClock().slot),
+      };
+    },
+    async simulate(txB64) {
+      svm.inner.setSigverify(false);
+      try {
+        const result = svm.inner.simulateVersionedTransaction(Buffer.from(txB64, "base64"));
+        const meta = result.meta();
+        return {
+          err: "err" in result ? result.toString() : null,
+          logs: meta.logs(),
+          unitsConsumed: Math.max(1, Number(meta.computeUnitsConsumed())),
+          slot: Number(svm.getClock().slot),
+        };
+      } finally {
+        svm.inner.setSigverify(true);
+      }
+    },
+    async send(txB64) {
+      const tx = VersionedTransaction.deserialize(Buffer.from(txB64, "base64"));
+      const sigBytes = tx.signatures[0];
+      if (!sigBytes) throw new Error("Missing transaction signature");
+      const sig = base58(sigBytes);
+      const result = svm.sendTransaction(tx);
+      const slot = Number(svm.getClock().slot);
+      advance(svm);
+      if ("err" in result) {
+        statuses.set(sig, { signature: sig, slot, confirmationStatus: "confirmed", err: result.toString() });
+        throw new Error(`Send failed: ${result.toString()}`);
+      }
+      sent.push({ sig, txB64 });
+      statuses.set(sig, { signature: sig, slot, confirmationStatus: "confirmed", err: null });
+      return sig;
+    },
+    async getSignatureStatuses(sigs) {
+      return sigs.map((s) => statuses.get(s) ?? null);
+    },
+  };
+
+  return harness;
+}
+
+/** Extracts the Squads memo argument from a signed proposal-create transaction's wire bytes. */
+function extractCreateMemo(txB64: string): string | null {
+  const parsed = parseTransaction(Uint8Array.from(Buffer.from(txB64, "base64")));
+  for (let i = 0; i < parsed.message.instructions.length; i++) {
+    const ix = parsed.message.instructions[i]!;
+    if (parsed.message.staticKeys[ix.programIdIndex] !== SQUADS_PROGRAM_ID) continue;
+    const name = squadsInstructionName(ix.data);
+    if (name === "vault_transaction_create" || name === "vault_transaction_create_from_buffer") {
+      // Borsh layout: 8-byte discriminator, u8 vaultIndex, u8 ephemeralSigners, u32 LE msgLen + msg, Option<String> memo.
+      const buf = Buffer.from(ix.data);
+      const msgLen = buf.readUInt32LE(10);
+      const optOffset = 14 + msgLen;
+      if (buf[optOffset] === 0) return null;
+      assert.equal(buf[optOffset], 1);
+      const memoLen = buf.readUInt32LE(optOffset + 1);
+      return buf.subarray(optOffset + 5, optOffset + 5 + memoLen).toString("utf8");
+    }
+  }
+  return null;
+}
+
+async function signedPolicy(multisigAddr: Address, signer: EdWallet, overrides: Partial<PolicyBody> = {}): Promise<Policy> {
+  const body: PolicyBody = {
+    version: 1,
+    monthlySpendUsd: "10000",
+    minRunwayMonths: 6,
+    maxSingleAssetPct: 40,
+    maxExecutionDiscountBps: 300,
+    maxProviderSpreadBps: 100,
+    maxPoolImpactBps: 100,
+    hedgeBandPct: [{ symbol: "SOL", min: 0, max: 100 }],
+    maxLeverage: "3",
+    agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["swap"] },
+    ...overrides,
+  };
+  const { hash, message } = await preparePolicy(multisigAddr, body);
+  return { ...body, hash, signedBy: signer.address, sig: signer.signMessage(message) };
+}
+
+function makeCoinGecko(nowRef: () => number): MarketData {
+  const prices: Record<string, string> = { SOL: "150", [USDC_MINT]: "1", [THIN_MINT]: "0.02" };
+  const reserves: Record<string, string> = { [WRAPPED_SOL_MINT]: "40000000", [THIN_MINT]: "400000" };
+  return {
+    id: "coingecko",
+    attribution: { text: "Powered by CoinGecko API", url: "https://www.coingecko.com/en/api/" },
+    async prices(mints) {
+      const t = nowRef();
+      const out: Record<string, { value: string; source: "coingecko"; observedAt: number; sourceAt: number; stale: boolean; endpoint: string }> = {};
+      for (const mint of mints) {
+        const value = prices[mint];
+        if (value !== undefined) {
+          out[mint] = { value, source: "coingecko", observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/api/v3/simple/price" };
+        }
+      }
+      return out;
+    },
+    async pools(mint) {
+      const reserve = reserves[mint];
+      if (reserve === undefined) return [];
+      return [{
+        pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL,
+        dex: "raydium",
+        baseMint: mint,
+        quoteMint: USDC_MINT,
+        reserveUsd: reserve,
+        volume24hUsd: "1000000",
+        source: "coingecko",
+        observedAt: nowRef() - 5_000,
+      }];
+    },
+    async history() { return []; },
+    async tokenInfo() { return { flags: [] }; },
+  };
+}
+
+/** Deterministic local swap planner producing a Squads-compatible vault transfer instruction representing the swap. */
+function makeSwapPlanner() {
+  const requests: SwapPlanRequest[] = [];
+  const planner = async (r: SwapPlanRequest): Promise<InnerPlan> => {
+    requests.push(r);
+    return {
+      vaultIndex: r.env.vaultIndex,
+      instructions: [{
+        programId: SWAP_PROGRAM,
+        keys: [
+          { pubkey: r.env.vault, isSigner: true, isWritable: true },
+          { pubkey: THIN_POOL, isSigner: false, isWritable: true },
+        ],
+        dataB64: Buffer.from(`swap:${r.sellAmount}:${r.minBuyAmount}`).toString("base64"),
+      }],
+      lookupTables: [],
+      ephemeralSigners: 0,
+      actions: [{
+        kind: "swap",
+        sell: r.sell,
+        buy: r.buy,
+        sellAmount: fromRaw(r.sellAmount, r.sell.decimals),
+        minBuyAmount: fromRaw(r.minBuyAmount, r.buy.decimals),
+        route: "raydium",
+      }],
+    };
+  };
+  return { planner, requests };
+}
+
+interface SquadronFixture {
+  svm: Svm;
+  rpcHarness: LocalRpcHarness;
+  squad: TestMultisig;
+  multisigAddr: Address;
+  vault0: Address;
+  human1: EdWallet;
+  human2: EdWallet;
+  agent: EdWallet;
+  source(balances: ValuedBalance[]): TreasurySource;
+  onChainTransactionIndex(): bigint;
+  onChainProposalStatus(index: bigint): string | null;
+}
+
+function setupSquadron(options: {
+  agentPermissions?: multisig.types.Permission[];
+  threshold?: number;
+  timeLock?: number;
+} = {}): SquadronFixture {
+  const svm = makeSvm();
+  const human1 = makeWallet();
+  const human2 = makeWallet();
+  const agent = makeWallet();
+  const agentPerms = options.agentPermissions ?? [multisig.types.Permission.Initiate];
+  const squad = setupMultisig(svm, {
+    member: human1.keypair,
+    threshold: options.threshold ?? 2,
+    timeLock: options.timeLock ?? 60,
+    members: [
+      { key: human1.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: human2.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      ...(agentPerms.length > 0
+        ? [{ key: agent.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions(agentPerms) }]
+        : []),
+    ],
+  });
+  svm.airdrop(agent.keypair.publicKey, 1_000_000_000n);
+  svm.airdrop(human2.keypair.publicKey, 1_000_000_000n);
+  svm.airdrop(squad.vaultPda, 1_000_000_000n);
+  const rpcHarness = makeLocalRpc(svm);
+  const multisigAddr = squad.multisigPda.toBase58();
+  const vault0 = squad.vaultPda.toBase58();
+
+  return {
+    svm,
+    rpcHarness,
+    squad,
+    multisigAddr,
+    vault0,
+    human1,
+    human2,
+    agent,
+    source(balances: ValuedBalance[]): TreasurySource {
+      return {
+        async snapshot(addr) {
+          return loadSquadron(rpcHarness.rpc, addr, { agentKeys: [agent.address] });
+        },
+        async balances() {
+          return balances.map((b) => ({ ...b }));
+        },
+        async positions() {
+          return [];
+        },
+      };
+    },
+    onChainTransactionIndex() {
+      const account = svm.getAccount(squad.multisigPda)!;
+      return BigInt(multisig.accounts.Multisig.deserialize(account.data)[0].transactionIndex.toString());
+    },
+    onChainProposalStatus(index: bigint) {
+      const [pda] = multisig.getProposalPda({ multisigPda: squad.multisigPda, transactionIndex: index });
+      const account = svm.getAccount(pda);
+      return account ? multisig.accounts.Proposal.deserialize(account.data)[0].status.__kind : null;
+    },
+  };
+}
+
+function thinBreachBalances(vault0: Address): ValuedBalance[] {
+  // 400 SOL ($60k) + 100k USDC ($100k) + 7M THIN ($140k) -> THIN is 46.67% > 40%, runway = 10 mo >= 6 mo.
+  return [
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "400000000000" },
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: "100000000000" },
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: THIN_MINT, symbol: "THIN", decimals: 5 }, amount: "700000000000" },
+  ];
+}
+
+function multiBreachBalances(vault0: Address): ValuedBalance[] {
+  // Low USDC ($50k -> 2.5 mo runway < 6 mo) + heavy SOL ($150k -> 50% > 40%) + THIN ($100k -> 33%).
+  return [
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "1000000000000" },
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: "50000000000" },
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: THIN_MINT, symbol: "THIN", decimals: 5 }, amount: "500000000000" },
+  ];
+}
+
+test("AGT-02 acceptance: breached fixture treasury gets exactly one proposal across three runs (with restart), memo agent:<runId>, and stored AgentRunRecord", async () => {
+  const fx = setupSquadron();
+  const auditDir = join(tempDir("agt02-acc-"), "audit");
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  const notifications: AgentRunnerNotification[] = [];
+  let now = NOW;
+
+  const makeRunner = () => createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(auditDir),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    onNotify: (n) => { notifications.push(n); },
+    now: () => now,
+  });
+
+  // Run 1: creates proposal #1 with memo `agent:<runId>`.
+  const runner1 = makeRunner();
+  await runner1.verifyStart();
+  const r1 = await runner1.run("schedule");
+  assert.ok(r1);
+  AgentRunRecordSchema.parse(r1);
+  assert.equal(r1.status, "proposed");
+  assert.equal(r1.chosen?.by, "rule");
+  assert.equal(r1.proposal?.index, "1");
+  assert.equal(r1.inputsHash, computeInputsHash(r1.inputs));
+  assert.equal(r1.policyHash, pol.hash);
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+  assert.equal(fx.onChainProposalStatus(1n), "Active");
+  assert.equal(fx.rpcHarness.sent.length, 1);
+  assert.equal(fx.rpcHarness.sent[0]!.sig, r1.proposal.sig);
+  assert.equal(extractCreateMemo(fx.rpcHarness.sent[0]!.txB64), agentMemo(r1.runId));
+  assert.equal(r1.options.find((o) => o.id === r1.chosen!.id)?.plan.memo, `agent:${r1.runId}`);
+
+  // Run 2 (same instance): deduped on breach key.
+  now += 30_000;
+  const r2 = await runner1.run("schedule");
+  assert.ok(r2);
+  AgentRunRecordSchema.parse(r2);
+  assert.equal(r2.status, "advised");
+  assert.equal(r2.proposal, undefined);
+
+  // Run 3 (fresh runner + fresh FileAuditStore simulating restart): still deduped on breach key.
+  now += 30_000;
+  const runnerAfterRestart = makeRunner();
+  const r3 = await runnerAfterRestart.run("runNow");
+  assert.ok(r3);
+  AgentRunRecordSchema.parse(r3);
+  assert.equal(r3.status, "advised");
+  assert.equal(r3.proposal, undefined);
+
+  // Exactly one proposal on chain across all three runs.
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+  assert.equal(fx.rpcHarness.sent.length, 1);
+  assert.equal(notifications.filter((n) => n.type === "agent.proposal").length, 1);
+
+  // Verify append-only store permissions, persistence, newest-first listing and pagination.
+  const store = new FileAuditStore(auditDir);
+  assert.equal(statSync(auditDir).mode & 0o077, 0);
+  const file = join(auditDir, `${fx.multisigAddr}.jsonl`);
+  assert.equal(statSync(file).mode & 0o077, 0);
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  assert.equal(lines.length, 4); // 1 attempt + 3 run records
+
+  const listed = store.listRuns(fx.multisigAddr);
+  assert.deepEqual(listed.map((r) => r.runId), [r3.runId, r2.runId, r1.runId]);
+  assert.deepEqual(store.listRuns(fx.multisigAddr, { limit: 1, before: r3.runId }).map((r) => r.runId), [r2.runId]);
+  assert.deepEqual(store.getRun(fx.multisigAddr, r1.runId), r1);
+  assert.deepEqual(store.stats(fx.multisigAddr), { lastRunId: r3.runId, lastRunAt: r3.at, proposalsCreated: 1 });
+});
+
+test("runner refuses to start or run when on-chain agent permissions include Vote or Execute or when absent", async () => {
+  for (const [label, perms, expectedCode] of [
+    ["Initiate + Vote", [multisig.types.Permission.Initiate, multisig.types.Permission.Vote], "AGENT_OVERPRIVILEGED"],
+    ["Initiate + Execute", [multisig.types.Permission.Initiate, multisig.types.Permission.Execute], "AGENT_OVERPRIVILEGED"],
+    ["All permissions", [multisig.types.Permission.Initiate, multisig.types.Permission.Vote, multisig.types.Permission.Execute], "AGENT_OVERPRIVILEGED"],
+    ["Vote only", [multisig.types.Permission.Vote], "AGENT_OVERPRIVILEGED"],
+    ["Not a member", [], "AGENT_NOT_MEMBER"],
+  ] as const) {
+    const fx = setupSquadron({ agentPermissions: [...perms] });
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => NOW),
+      swap: makeSwapPlanner().planner,
+      store: new FileAuditStore(join(tempDir("agt02-perm-"), "audit")),
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => NOW,
+    });
+    await assert.rejects(
+      runner.verifyStart(),
+      (e: unknown) => e instanceof AgentPermissionError && e.code === expectedCode,
+      label,
+    );
+    await assert.rejects(
+      runner.start({ intervalMs: 500 }),
+      (e: unknown) => e instanceof AgentPermissionError && e.code === expectedCode,
+      label,
+    );
+    await assert.rejects(
+      runner.run("runNow"),
+      (e: unknown) => e instanceof AgentPermissionError && e.code === expectedCode,
+      label,
+    );
+    assert.equal(fx.rpcHarness.sent.length, 0, label);
+  }
+});
+
+test("runner refuses to run when the agent key is authorized on a spending limit or RPC endpoints disagree", async () => {
+  const fx = setupSquadron();
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  const baseSource = fx.source(thinBreachBalances(fx.vault0));
+  const runnerWithLimit = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: {
+      ...baseSource,
+      async snapshot(m) {
+        const snap = await baseSource.snapshot(m);
+        return {
+          ...snap,
+          spendingLimits: [{
+            address: Keypair.generate().publicKey.toBase58(),
+            vaultIndex: 0,
+            mint: "SOL",
+            amount: "1000000",
+            remaining: "1000000",
+            period: "day",
+            members: [fx.agent.address],
+            destinations: [],
+          }],
+        };
+      },
+    },
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(join(tempDir("agt02-limit-"), "audit")),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW,
+  });
+  await assert.rejects(
+    runnerWithLimit.verifyStart(),
+    (e: unknown) => e instanceof AgentPermissionError && e.code === "AGENT_SPENDING_LIMIT",
+  );
+
+  // Two-endpoint mismatch refuses to start.
+  fx.rpcHarness.failReadMismatch = true;
+  const runnerMismatch = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: baseSource,
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(join(tempDir("agt02-mismatch-"), "audit")),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW,
+  });
+  await assert.rejects(runnerMismatch.verifyStart(), /disagree/);
+});
+
+test("mid-way cut-off after proposal lands on chain (before AgentRunRecord is appended) never produces a second proposal on restart", async () => {
+  const fx = setupSquadron();
+  const auditDir = join(tempDir("agt02-crash-after-send-"), "audit");
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  let now = NOW;
+
+  const crashedRunner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(auditDir),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+    hooks: {
+      afterProposalSent() {
+        throw new Error("Simulated abrupt process termination after chain confirmation");
+      },
+    },
+  });
+
+  await assert.rejects(crashedRunner.run("schedule"), /Simulated abrupt process termination/);
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+  assert.equal(fx.rpcHarness.sent.length, 1);
+
+  // Restart with a clean runner reading the same append-only file.
+  now += 10_000;
+  const restarted = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(auditDir),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  const next = await restarted.run("schedule");
+  assert.ok(next);
+  assert.equal(next.status, "advised");
+  assert.equal(next.proposal, undefined);
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+  assert.equal(fx.rpcHarness.sent.length, 1);
+});
+
+test("mid-way cut-off right after persisting attempt (before signing/sending) fails closed on the next run", async () => {
+  const fx = setupSquadron();
+  const auditDir = join(tempDir("agt02-crash-before-send-"), "audit");
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  let now = NOW;
+
+  const crashed = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(auditDir),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+    hooks: {
+      afterAttemptPersisted() {
+        throw new Error("Simulated process kill mid-run");
+      },
+    },
+  });
+
+  await assert.rejects(crashed.run("schedule"), /Simulated process kill/);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+
+  now += 10_000;
+  const restarted = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(auditDir),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+  const next = await restarted.run("schedule");
+  assert.ok(next);
+  assert.equal(next.status, "advised");
+  assert.equal(fx.rpcHarness.sent.length, 0);
+});
+
+test("per-day proposal cap enforces policy limit across restarts and resets on the next UTC day", async () => {
+  const fx = setupSquadron();
+  const auditDir = join(tempDir("agt02-cap-"), "audit");
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1, {
+    monthlySpendUsd: "20000",
+    agent: { mayPropose: true, maxProposalsPerDay: 1, actions: ["swap"] },
+  });
+  let now = NOW;
+
+  const makeRunner = () => createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(multiBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(auditDir),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  // Run 1 proposes for `runway` (first in rule order).
+  const r1 = await makeRunner().run("schedule");
+  assert.equal(r1?.status, "proposed");
+  assert.equal(r1?.proposal?.index, "1");
+
+  // Run 2 on the same UTC day (fresh instance): `singleAsset:SOL` is still unblocked, but daily cap 1/1 binds.
+  now += 60_000;
+  const r2 = await makeRunner().run("schedule");
+  assert.equal(r2?.status, "advised");
+  assert.equal(r2?.proposal, undefined);
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+
+  // Advance past midnight UTC -> daily cap resets and `singleAsset:SOL` may now propose!
+  now += DAY_MS;
+  const r3 = await makeRunner().run("schedule");
+  assert.equal(r3?.status, "proposed");
+  assert.equal(r3?.proposal?.index, "2");
+  assert.equal(fx.onChainTransactionIndex(), 2n);
+});
+
+test("executing proposal #1 unblocks the breach key for tranche 2", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const auditDir = join(tempDir("agt02-tranche-"), "audit");
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  let now = NOW;
+  const recipient = Keypair.generate().publicKey;
+
+  // Use a real executable SystemProgram transfer inside the swap fixture plan so LiteSVM can execute proposal #1.
+  const executableSwap = async (r: SwapPlanRequest): Promise<InnerPlan> => ({
+    vaultIndex: r.env.vaultIndex,
+    instructions: [{
+      programId: SystemProgram.programId.toBase58(),
+      keys: [
+        { pubkey: r.env.vault, isSigner: true, isWritable: true },
+        { pubkey: recipient.toBase58(), isSigner: false, isWritable: true },
+      ],
+      dataB64: systemTransferData(1_000_000n).toString("base64"),
+    }],
+    lookupTables: [],
+    ephemeralSigners: 0,
+    actions: [{
+      kind: "swap",
+      sell: r.sell,
+      buy: r.buy,
+      sellAmount: fromRaw(r.sellAmount, r.sell.decimals),
+      minBuyAmount: fromRaw(r.minBuyAmount, r.buy.decimals),
+      route: "raydium",
+    }],
+  });
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: executableSwap,
+    store: new FileAuditStore(auditDir),
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  const r1 = await runner.run("schedule");
+  assert.equal(r1?.status, "proposed");
+  assert.equal(r1?.proposal?.index, "1");
+
+  // Human approves and executes proposal #1 on LiteSVM.
+  requireSuccess(approve(fx.svm, fx.squad, 1n, fx.human1.keypair));
+  requireSuccess(await execute(fx.svm, fx.squad, { transactionIndex: 1n, member: fx.human1.keypair }));
+  assert.equal(fx.onChainProposalStatus(1n), "Executed");
+
+  // Breach still persists -> tranche 2 is now allowed!
+  now += 60_000;
+  const r2 = await runner.run("schedule");
+  assert.equal(r2?.status, "proposed");
+  assert.equal(r2?.proposal?.index, "2");
+  assert.equal(fx.onChainTransactionIndex(), 2n);
+});
+
+test("proposal-only guard refuses forged vote or config proposal before signer is ever called", async () => {
+  const fx = setupSquadron();
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  let signerCalls = 0;
+
+  const forgedVoteBuilder = {
+    async createProposal(): Promise<PreparedTx[]> {
+      const ix = multisig.instructions.proposalApprove({
+        multisigPda: fx.squad.multisigPda,
+        transactionIndex: 1n,
+        member: fx.agent.keypair.publicKey,
+      });
+      const msg = new TransactionMessage({
+        payerKey: fx.agent.keypair.publicKey,
+        recentBlockhash: fx.svm.latestBlockhash(),
+        instructions: [ix],
+      }).compileToV0Message();
+      return [{
+        txB64: Buffer.from(new VersionedTransaction(msg).serialize()).toString("base64"),
+        purpose: "proposal.create",
+        multisig: fx.multisigAddr,
+        transactionIndex: "1",
+        feePayer: fx.agent.address,
+        requiredSigners: [fx.agent.address],
+        squadsInstructions: ["proposal_approve"],
+        preludePrograms: [],
+        computeUnitLimit: 0,
+        lastValidBlockHeight: 999_999_999,
+      }];
+    },
+  };
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    builders: forgedVoteBuilder,
+    store: new FileAuditStore(join(tempDir("agt02-guard-"), "audit")),
+    signStep: async (step, buf) => {
+      signerCalls++;
+      return signerFromAgentSigner(fx.agent.signer())(step, buf);
+    },
+    now: () => NOW,
+  });
+
+  const record = await runner.run("runNow");
+  assert.ok(record);
+  assert.equal(record.status, "refused-by-guard");
+  assert.equal(record.proposal, undefined);
+  assert.equal(signerCalls, 0);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+});
+
+test("no CoinGecko reading returns advised with zero proposals; bad policy signature is refused", async () => {
+  const fx = setupSquadron();
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  const store = new FileAuditStore(join(tempDir("agt02-nocg-"), "audit"));
+
+  const noCgRunner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: undefined,
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW,
+  });
+  const advised = await noCgRunner.run("schedule");
+  assert.equal(advised?.status, "advised");
+  assert.deepEqual(advised?.options, []);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+
+  // Policy signed by the agent key (not a human member) is refused.
+  const agentSignedPolicy = await signedPolicy(fx.multisigAddr, fx.agent);
+  const badPolicyRunner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => agentSignedPolicy,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW + 1_000,
+  });
+  const errored = await badPolicyRunner.run("runNow");
+  assert.equal(errored?.status, "error");
+  assert.match(errored?.error ?? "", /SIGNER_IS_AGENT/);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+});
+
+test("schedule, watcher triggers and concurrent run calls serialize to one proposal", async () => {
+  const fx = setupSquadron();
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  const store = new FileAuditStore(join(tempDir("agt02-sched-"), "audit"));
+  let now = NOW;
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => (now += 1_000),
+  });
+
+  // Concurrent triggers race simultaneously -> strictly serialized, only one proposal created.
+  const [a, b, c] = await Promise.all([
+    runner.run("schedule"),
+    runner.handleWatcherEvent({ kind: "watcher.balance", multisig: fx.multisigAddr, detail: "vault0" }),
+    runner.run("runNow"),
+  ]);
+  const statuses = [a?.status, b?.status, c?.status];
+  assert.equal(statuses.filter((s) => s === "proposed").length, 1);
+  assert.equal(statuses.filter((s) => s === "advised").length, 2);
+  assert.equal(b?.trigger, "watcher.balance:vault0");
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+
+  // Watcher event for a different squadron is ignored.
+  const ignored = await runner.handleWatcherEvent({
+    kind: "watcher.position",
+    multisig: Keypair.generate().publicKey.toBase58(),
+  });
+  assert.equal(ignored, null);
+
+  // Schedule loop starts, runs at least one tick, and closes cleanly.
+  const runs: string[] = [];
+  const handle = await runner.start({
+    intervalMs: 100,
+    onRun: (rec) => { if (rec) runs.push(rec.runId); },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  await handle.close();
+  assert.ok(runs.length >= 1);
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+});
+
+test("index collision won by another member retries at the next index and lands cleanly", async () => {
+  const fx = setupSquadron();
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+  const store = new FileAuditStore(join(tempDir("agt02-collide-"), "audit"));
+  let injected = false;
+  let now = NOW;
+
+  const recipient = Keypair.generate().publicKey;
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => (now += 1_000),
+    hooks: {
+      afterAttemptPersisted() {
+        if (injected) return;
+        injected = true;
+        // Another member wins transaction index 1 right before the agent broadcasts!
+        const transferIx = new TransactionInstruction({
+          programId: SystemProgram.programId,
+          data: systemTransferData(10_000n),
+          keys: [
+            { pubkey: fx.squad.vaultPda, isSigner: true, isWritable: true },
+            { pubkey: recipient, isSigner: false, isWritable: true },
+          ],
+        });
+        createVaultTransaction(fx.svm, fx.squad, [transferIx]);
+        requireSuccess(propose(fx.svm, fx.squad, 1n));
+      },
+    },
+  });
+
+  const record = await runner.run("schedule");
+  assert.ok(record);
+  assert.equal(record.status, "proposed");
+  assert.equal(record.proposal?.index, "2");
+  assert.equal(fx.onChainTransactionIndex(), 2n);
+  assert.equal(fx.onChainProposalStatus(2n), "Active");
+  assert.equal(extractCreateMemo(fx.rpcHarness.sent.at(-1)!.txB64), agentMemo(record.runId));
+});
+
+test("computeInputsHash matches the frozen agentic contract fixture", () => {
+  const fixturePath = new URL("../../../contracts/fixtures/agentic/agent-run.json", import.meta.url);
+  const fixture = AgentRunRecordSchema.parse(JSON.parse(readFileSync(fixturePath, "utf8")));
+  assert.equal(computeInputsHash(fixture.inputs), fixture.inputsHash);
+});

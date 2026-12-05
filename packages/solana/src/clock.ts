@@ -1,5 +1,7 @@
-import type { AccountInfo } from '@opensquadron/contracts';
+import type { AccountInfo, Clock, ClockRead } from '@opensquadron/contracts';
 import { bytes } from './accounts.ts';
+
+export type { Clock, ClockRead };
 
 export const CLOCK_SYSVAR = 'SysvarC1ock11111111111111111111111111111111';
 export const SYSVAR_OWNER = 'Sysvar1111111111111111111111111111111111111';
@@ -7,18 +9,6 @@ export const SYSVAR_OWNER = 'Sysvar1111111111111111111111111111111111111';
 export const MAX_SLOT_GAP = 150;
 /** Largest Clock `unix_timestamp` gap, in seconds, between the two endpoints of one clock read. */
 export const MAX_CLOCK_SECONDS_GAP = 150;
-
-export interface Clock {
-  slot: number;
-  epoch: number;
-  /** Seconds since the Unix epoch, as the runtime's Clock sysvar states it. */
-  unixTimestamp: number;
-}
-export interface ClockRead {
-  /** The earlier of the two clocks, or null when the two readings do not satisfy the clock rule. */
-  clock: Clock | null;
-  read: { match: boolean; endpoints: [string, string]; slots: [number, number] };
-}
 
 function safe(value: bigint): number | null {
   return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : null;
