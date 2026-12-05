@@ -61,33 +61,41 @@ const server = await createServer({ root: WEB_ROOT, logLevel: "error", server: {
 await server.listen();
 const base = server.resolvedUrls?.local[0] ?? "http://localhost:5224/";
 const browser = await chromium.launch();
+const themes: ("day" | "night")[] = process.env.THEMES === "both" ? ["day", "night"] : ["day"];
 let failed = 0;
 try {
-  for (const s of shots) {
-    for (const w of s.widths) {
-      const name = s.name.replace("{w}", String(w));
-      if (only && !name.includes(only)) continue;
-      const context = await browser.newContext({ viewport: { width: w, height: w >= 900 ? 800 : 844 }, deviceScaleFactor: 2, hasTouch: w < 900 });
-      const page = await context.newPage();
-      await page.clock.setFixedTime(PINNED_NOW);
-      if (s.who === "watch") await page.addInitScript(injectWatch, KEYS.director);
-      else await page.addInitScript(injectWallet, { key: KEYS.controller, name: WALLET_NAME });
-      try {
-        await page.goto(new URL(urlFor(s.scenario, s.index), base).toString());
-        await page.getByTestId(s.wait).first().waitFor({ state: "attached", timeout: 20_000 });
-        await page.evaluate(() => document.fonts.ready);
-        if (s.act) await s.act(page);
-        await page.waitForTimeout(300);
-        await page.screenshot({ path: `${out}/${name}.png`, fullPage: true });
-        const panel = page.locator("section.wy");
-        if ((await panel.count()) > 0) await panel.first().screenshot({ path: `${out}/${name}-panel.png` });
-        console.log(`ok ${name}`);
-      } catch (e) {
-        failed++;
-        console.log(`FAIL ${name}: ${(e as Error).message.split("\n")[0]}`);
-        await page.screenshot({ path: `${out}/${name}-FAIL.png` }).catch(() => undefined);
+  for (const theme of themes) {
+    for (const s of shots) {
+      for (const w of s.widths) {
+        const name = s.name.replace("{w}", String(w)).replace("-day-", `-${theme}-`);
+        if (only && !name.includes(only)) continue;
+        const context = await browser.newContext({
+          viewport: { width: w, height: w >= 900 ? 800 : 844 },
+          deviceScaleFactor: 2,
+          hasTouch: w < 900,
+          colorScheme: theme === "day" ? "light" : "dark",
+        });
+        const page = await context.newPage();
+        await page.clock.setFixedTime(PINNED_NOW);
+        if (s.who === "watch") await page.addInitScript(injectWatch, KEYS.director);
+        else await page.addInitScript(injectWallet, { key: KEYS.controller, name: WALLET_NAME });
+        try {
+          await page.goto(new URL(urlFor(s.scenario, s.index), base).toString());
+          await page.getByTestId(s.wait).first().waitFor({ state: "attached", timeout: 20_000 });
+          await page.evaluate(() => document.fonts.ready);
+          if (s.act) await s.act(page);
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: `${out}/${name}.png`, fullPage: true });
+          const panel = page.locator("section.wy");
+          if ((await panel.count()) > 0) await panel.first().screenshot({ path: `${out}/${name}-panel.png` });
+          console.log(`ok ${name}`);
+        } catch (e) {
+          failed++;
+          console.log(`FAIL ${name}: ${(e as Error).message.split("\n")[0]}`);
+          await page.screenshot({ path: `${out}/${name}-FAIL.png` }).catch(() => undefined);
+        }
+        await context.close();
       }
-      await context.close();
     }
   }
 } finally {

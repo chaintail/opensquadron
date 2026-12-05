@@ -53,6 +53,11 @@ export function unlocked(p: ProposalView, now: UnixMs): boolean {
   return p.status === "approved" && (p.executableAt === undefined || p.executableAt <= now);
 }
 
+/** True when the proposal holds any undecoded instruction or an unknown-program flag. */
+export function hasUnknownInstruction(p: ProposalView): boolean {
+  return p.actions.some((a) => a.kind === "unknown") || p.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
+}
+
 /** A stop flag, a contradicted simulation, a governance change or an agent's settings proposal. */
 export function isFlagged(p: ProposalView): boolean {
   if (p.flags.some((f) => f.severity === "danger" || f.code === "AGENT_CONFIG_PROPOSAL")) return true;
@@ -371,6 +376,7 @@ export type SignAction = "approve" | "reject" | "approve-anyway" | "approve-exec
 export type DockState =
   | { kind: "none" }
   | { kind: "vote"; flagged: boolean; approveExecute: boolean }
+  | { kind: "unknown"; canReject: boolean; canCancel: boolean }
   | { kind: "mismatch" }
   | { kind: "waiting"; more: number }
   | { kind: "locked"; executableAt: UnixMs; canCancel: boolean }
@@ -389,6 +395,10 @@ export function dockState(p: ProposalView, snapshot: SquadronSnapshot, viewer: V
   if (isWatchOnly(viewer)) return { kind: "watch" };
   const me = memberOf(snapshot, viewer.key);
   if (!me) return { kind: "none" };
+  if (hasUnknownInstruction(p)) {
+    if (p.status === "active") return { kind: "unknown", canReject: me.vote && !hasVoted(p, me.key), canCancel: false };
+    return { kind: "unknown", canReject: false, canCancel: me.vote && !p.cancelled.includes(me.key) };
+  }
   if (p.status === "active") {
     if (me.vote && !hasVoted(p, me.key)) {
       const meets = p.approved.length + 1 >= p.threshold;

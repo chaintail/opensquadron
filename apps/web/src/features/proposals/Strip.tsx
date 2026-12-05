@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
-import { CheckChip, CountdownChip, FlightStrip, Formation, ToneTag } from "@opensquadron/ui-web";
+import { CheckChip, CountdownChip, FlightStrip, Formation, Tag, ToneTag } from "@opensquadron/ui-web";
 import { FLAG_TITLES, W } from "./words.ts";
 import { formationInput, isFinished, kindWord, leadAction, memberOf, simView, stripAge, stripAmount, stripState, warningFlag } from "./model.ts";
 
@@ -31,9 +31,7 @@ function checks(p: ProposalView, snapshot: SquadronSnapshot): ReactNode[] {
   if (!isFinished(p)) {
     const sim = simView(p);
     for (const id of sim.tags) {
-      const tone = id === "fillByKeeper" ? "none" : sim.verdict;
-      const word = id === "fillByKeeper" ? W.fillByKeeper : sim.title;
-      out.push(<CheckChip key={id} tone={tone}>{word}</CheckChip>);
+      out.push(<Tag key={id} id={id} />);
     }
   }
   if (p.stale) {
@@ -55,7 +53,7 @@ function end(p: ProposalView, snapshot: SquadronSnapshot, needs: boolean): React
   return <Formation {...formationInput(p, snapshot, needs)} testId={`s09-row-${p.index}-approvals`} />;
 }
 
-export function ProposalStrip({ p, snapshot, needs, now, href }: { p: ProposalView; snapshot: SquadronSnapshot; needs: boolean; now: UnixMs; href: string }) {
+export function ProposalStrip({ p, snapshot, needs, now, href, selected }: { p: ProposalView; snapshot: SquadronSnapshot; needs: boolean; now: UnixMs; href: string; selected?: boolean }) {
   const creator = memberOf(snapshot, p.creator);
   return (
     <FlightStrip
@@ -70,6 +68,7 @@ export function ProposalStrip({ p, snapshot, needs, now, href }: { p: ProposalVi
       checks={checks(p, snapshot)}
       end={end(p, snapshot, needs)}
       href={href}
+      selected={selected}
       testId={`s09-row-${p.index}`}
     />
   );
@@ -78,7 +77,7 @@ export function ProposalStrip({ p, snapshot, needs, now, href }: { p: ProposalVi
 /** Stand-in strips with the real strip's rows, so nothing moves when data arrives. */
 export function StripSkeleton({ n }: { n: number }) {
   return (
-    <div className="pp-list pp-skel" aria-hidden="true">
+    <div className="os-strips pp-skel" aria-hidden="true">
       {Array.from({ length: n }, (_, i) => (
         <FlightStrip
           key={i}
