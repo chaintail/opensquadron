@@ -142,3 +142,166 @@ Verification after fix (`efcb8be`): `ANDROID-GATE PASS chaincore=621/621 app=OK 
   - **Fix:** Updated `PercolatorDecoder` (`OP_CLOSE_ACCOUNT`) to accept `DecodedActionPerpAccount(V_close, portfolio)` only when `recipient == authority` (supporting both raw `(signer=true, writable=false)+(signer=false, writable=true)` and compiled `StoredMessage`-merged `(signer=true, writable=true)+(signer=true, writable=true)` privilege pairs) and, when `context.vault` is present, requiring `authority == recipient == vault` plus matching verified portfolio ownership. Any third-party rent recipient returns `null`, preserving `DecodedActionUnknown` with `accounts[2]` intact and `RiskCode.V_UNKNOWN_PROGRAM` so `AND-01` blocks signing.
   - **Tests:** `Qa03bRegressionTest.closeRentDestinationCannotDisappearFromDecodedIntent`, `PercolatorDecoderTest.close account requires rent to authority and expected vault and preserves third-party recipients`, `SignLivePipelineTest.livePercolatorBilateralAndCloseRespectVaultPerspectivePortfolioOwnershipAndRentRecipient`.
   - **Decisions / notes:** Followed the proposed fix within the frozen `DecodedActionPerpAccount` schema (`packages/contracts/schema/core/DecodedAction.json` has `additionalProperties: false` and no `recipient` field); adding an optional `recipient` field is filed as a contract change request. Adapted `Qa03bRegressionTest.closeRentDestinationCannotDisappearFromDecodedIntent` to decode through `DecoderRegistry` so distinct third-party rent destinations remain distinguishable in `DecodedActionUnknown.accounts[2]` and emit `V_UNKNOWN_PROGRAM`. One frozen vector case (`packages/vectors/out/decode-percolator/ix.json`: `close_to_other_recipient`) changes to `unknown` (matching `packages/venue-percolator/src/write/decode.ts:21`) and requires alignment across TypeScript, Swift, and vectors.
+
+## Second pass
+
+Baseline: branch `task/FIX-QA03B`, head `9c68036` (fix commits `efcb8be`, `9c68036` over `5f51aaf`). This pass is based on reading the source and the test sources only. Gradle, Kotlin, wallet, RPC and network were not run. The fix round's gate line (`ANDROID-GATE PASS chaincore=621/621 app=OK apptests=82/82`) is taken as reported, not reproduced. Two proposed regression methods are in `/tmp/claude-1000/opensquadron-review/qa03b-pass2/Qa03bPass2Test.kt` (SHA-256 `d116007c1f03945dce7e31b83a8d4b3b23382bf5ef26c4110e6feabe54453310`). They are uncompiled and unrun.
+
+| Finding | Verdict | What is left |
+|---|---|---|
+| AND-01 | Fixed correctly (Android) | Nothing on Android. The web has the same defect (ruling c); it is not counted below. |
+| AND-02 | Fixed partly | Signature binding is correct on both routes, and SignOnly verifies before sending. The SignAndSend fallback is still chosen for Approve, Execute and ApproveAndExecute whenever the stored capability lacks `solana:signTransactions` (`SignUseCases.kt:338-342`); in that case the wallet broadcasts before any check. See ruling a. Open: Medium. |
+| AND-03 | Fixed correctly | Nothing that is a security issue. If either provider refuses `getProgramAccounts`, member removal and spending-limit changes are hard-blocked (fail closed). That costs availability, not safety. |
+| AND-04 | Fixed partly | The vault's leg is now chosen from the derived vault and verified ownership. Two gaps remain. (1) The counterparty leg is never shown. (2) A counterparty owned by a squadron-controlled key is not treated as ambiguous; the fix round's own case (long owner = this transaction's ephemeral signer, `Qa03bRegressionTest.kt:95-111`) decodes as a plain "short". TypeScript and Swift still decode as long (ruling b). Open on Android: Low. |
+| AND-05 | Fixed correctly | A third-party rent recipient now fails closed to unknown plus `UNKNOWN_PROGRAM`, so AND-01 blocks it. Showing an explicit recipient waits on the contract change (ruling b). |
+
+### Trace of the fixes
+
+- **AND-01.** `SignRules.blockFor` returns `IncompleteDecode` for Approve (`SignUiState.kt:453-455`), Execute (`:500-502`, before the time-lock branch) and ApproveAndExecute (`:559-561`). The predicate `hasIncompleteDecode` (`:571-573`) is true for any `DecodedActionUnknown` or any `V_UNKNOWN_PROGRAM` flag in the device-verified snapshot. It ignores the projection, so a server cannot clear it. The same predicate is re-checked at:
+  - `PrepareSignUseCase` on Pass (`SignUseCases.kt:190-208`);
+  - `SubmitSignedActionUseCase` before and after the freshness refresh (`:273-279`, `:309-315`);
+  - `applyPrepareOutcome`, `acknowledge` and `canStartOrAdvanceHold` (`SignFlowStateHolder.kt`).
+
+  Every route into unknown output carries one of the two markers:
+  - `DecoderRegistry.decode` turns a null result, an empty result or a thrown decoder into Unknown plus `UNKNOWN_PROGRAM` (`DecoderRegistry.kt:35-46`);
+  - a config transaction with no decoder gets `UNKNOWN_PROGRAM` (`VerifiedChainReader.kt:462-475`);
+  - an unverified spending-limit baseline gets `UNKNOWN_PROGRAM` (`ConfigDecoder.kt`, `unverifiedBaselineFlags`).
+
+  No path to Ready bypasses the check.
+- **AND-02.**
+  - `Ed25519.kt` is RFC 8032 cofactorless verification:
+    - it rejects non-canonical `S` and `y`;
+    - point decoding handles x=0 with the sign bit set and the sqrt(-1) branch;
+    - addition uses the unified a=-1 extended formulas, which also cover doubling;
+    - comparison is projective;
+    - it rejects small-order `A`. It does not reject small-order `R`. A valid signature with small-order `R` cannot be produced without the key, and the cluster would refuse it, so this is not exploitable.
+  - Key and message:
+    - SignAndSend verifies against `authorization.account.publicKey` (`WalletBridge.kt:139-142`). That key equals the cleared fee payer (`:99`), and the message is `wire.message`, the cleared bytes.
+    - SignOnly checks that the message is unchanged, the slot count is the same, the fee payer is unchanged and existing signatures are preserved. It then verifies every slot: slot 0 against the connected key and the others against the message's own signer keys (`:200-233`).
+    - The use case re-verifies against `preparedTx.txB64` and checks that the RPC returns the same signature before confirming (`SignUseCases.kt:362-406`, `:512-536`).
+  - A signature from the wrong key or over a different message is refused on both routes. `WalletBridgeTest.kt:523-551` covers wrong key and wrong message with real JCA Ed25519 key pairs, and `:411-418` covers a wrong-key SignOnly response.
+- **AND-03.** For config proposals, `loadConfigSpendingLimits` reads the complete limit set: `readVerifiedProgramAccounts` (both endpoints, union of keys, full account equality, gap of at most 150 slots, `SolanaRpc.kt`), then `readVerifiedChunks`. A mismatch becomes `EndpointMismatch`. A transport, response or protocol error becomes `Unknown` plus a hard block. Decoding with `Verified` alone reproduces the old "No change" wording, and only from verified absence.
+- **AND-04 / AND-05.**
+  - `VerifiedChainReader.kt:390-399` derives the vault locally and builds the context with `requireVerifiedPortfolioOwners = true`.
+  - Ownership comes from two-endpoint reads of every op-11 and op-19 portfolio (`:596-665`). A portfolio absent on chain is accepted only through an op-5 initialisation in the same message.
+  - Op 11 refuses when the portfolios are the same, when a verified owner disagrees, when there is no vault, or when the vault owns neither or both legs (`PercolatorDecoder.kt:211-246`).
+  - Op 19 refuses unless the recipient is the authority, and with vault context unless authority = recipient = vault and the verified owner is the vault (`:112-143`).
+
+### Regression tests added by the fix round
+
+Verdicts below reason from the source of `5f51aaf` against `9c68036`; none of these tests was run in this pass.
+
+- `unknownInstructionCannotBeApproved`, `unknownInstructionCannotBeExecutedEvenAfterSuccessfulSimulation` (`Qa03bRegressionTest.kt:46-55`): fail on old code (`blockFor` returned null) and pass on new code for the right reason (Unknown in the snapshot gives `IncompleteDecode`). The second test's name overstates it: it never runs a simulation, but `blockFor` runs before the simulation gate, so the claim holds. `SignFlowStateHolderTest` adds the end-to-end versions (holder, ApproveAndExecute, Execute after simulation, manual submit). Each asserts `wallet.sessionCount == 0`.
+- `bogusSignatureIsNotASentReceipt`, `bogusSignatureIsNotASignedTransaction` (`:82-90`): fail on old code (Sent/Signed) and pass on new code because Ed25519 rejects 64 bytes of `01`. The assertions are negative only ("not Sent", "not Signed"), so they would also pass if an unrelated refusal occurred. The positive controls and the wrong-key and wrong-message cases are in `WalletBridgeTest` with real key pairs, so the cryptographic claim is covered there and not here.
+- `bilateralShortVaultCannotBeDescribedAsLong` (`:92-112`): fails on old code (the context-free decode was non-null and long, and context was ignored) and passes on new code for the right reason. It does not set `requireVerifiedPortfolioOwners`; the ownership path is covered by `PercolatorDecoderTest` and `SignLivePipelineTest`. The test also records the gap in AND-04 (1) and (2): an ephemeral-owned counterparty is accepted silently.
+- `closeRentDestinationCannotDisappearFromDecodedIntent` (`:114-125`): fails on old code (identical `PerpAccount`) and passes on new code for the right reason (Unknown keeps `accounts[2]`, plus `UNKNOWN_PROGRAM`).
+- `unqueriedSpendingLimitCannotBeDeclaredNonexistent` (`:127-132`): fails on old code and passes on new code because the default `ConfigContext` is now `Unknown`. It checks only the decoder default; the live wiring is checked by `SignLivePipelineTest.liveConfigProposalVerifies...`.
+- Tests changed or removed:
+  - `SignFlowStateHolderTest` dropped two cases that let `UNKNOWN_PROGRAM` pass after an acknowledgement. Dropping them is correct; the hard-block test replaces them.
+  - `ConfigDecoderTest` existing cases now pass `SpendingLimitBaseline.Verified` explicitly. Their wording expectations are unchanged.
+  - `PercolatorDecoderTest` overrides the frozen vector expectations for `close_to_other_recipient`, which it asserts as unknown. It drops that case from the mutation sweeps and decodes op-11 vectors with `vault = longOwner` injected. These are deliberate divergences from `packages/vectors`, not silent loosening, but the vector file now disagrees with Kotlin (ruling b).
+  - Fake signatures in the wallet tests were replaced by real Ed25519 signatures. That makes them stricter.
+
+### New findings
+
+| Id | Severity | File and line | Defect |
+|---|---|---|---|
+| AND-06 | Low | `apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign/SignUseCases.kt:383-413`, `SignChainGateway.kt:507-518`, `SignFlowStateHolder.kt:293-296` | On the SignOnly route the app's own broadcast runs while the phase is still `Wallet`, and a failure that may come after delivery is reported as "Not sent" with `unsettled = false`. |
+
+**AND-06. Case.**
+1. A wallet that offers `solana:signTransactions` returns a correctly signed approve.
+2. `verifySignedBytesBeforeSend` passes and `gateway.sendSignedTransaction` (`SignUseCases.kt:383`) posts it.
+3. The HTTP read times out after the request was written. `LiveSignChainGateway` maps every exception to `SendResult.Failure` (`SignChainGateway.kt:515-516`).
+4. The use case returns `Failed("Not sent", retryable = true, unsettled = false, signature = null)` (`SignUseCases.kt:408-413`).
+5. Alternatively, the person presses Back during the same window. `SubmitProgress.Sending` is emitted only after the RPC answers (`:405`), so the phase is still `SignPhase.Wallet` (set at `:337`, `SignFlowStateHolder.kt:536-541`). `retry()` cancels the job (`:293-296`), `runInterruptible` interrupts the in-flight post, and preparation restarts.
+6. In both cases a fresh read taken before the first transaction lands is Ready again. A second wallet session signs a second transaction for the same action, while the first can still land. The screen said "Not sent".
+
+Squads refuses the duplicate approve or execute, so nothing executes twice. The defects are a false "Not sent" and a second signature requested for an action that may already be done.
+
+**Smallest fix.**
+- Take the signature from the verified bytes and emit `SubmitProgress.Sending(expectedSig)` before calling `sendSignedTransaction`, so `retry()` is ignored during the broadcast.
+- Treat only an explicit JSON-RPC preflight error as "Not sent".
+- Map transport errors and unparsed failures to `Failed(headline = "Check proposal", unsettled = true, signature = expectedSig)` and call `confirmSignature(expectedSig, ...)` before allowing a retry.
+
+Regression source: `appBroadcastWindowIsSendingAndAmbiguousFailureIsUnsettled` in `/tmp/claude-1000/opensquadron-review/qa03b-pass2/Qa03bPass2Test.kt` (not run).
+
+Other regression checks with no defect found:
+- `TransactionWire.parse` is stricter: canonical short-vec, and `keyCount >= requiredSignatures`.
+- MWA results now require exactly one signature or payload.
+- Every new error path returns before `walletBridge.sign` or after it, never into a second wallet call.
+- The new state is process-local except the persisted `signTransactions` boolean, which is ruling a.
+- Cancellation is rethrown on every new suspend path.
+- No assertion was weakened apart from the vector divergences listed above.
+
+### Rulings on the three open points
+
+**a. SignAndSend fallback (AND-02).**
+- It is reachable for Approve, Execute and ApproveAndExecute. `SignFlowStateHolder.live` passes `signRoute = null`, and `SubmitSignedActionUseCase` resolves null to SignAndSend whenever `walletBridge.authorization?.capabilities?.signTransactions != true` (`SignUseCases.kt:338-342`), whatever the action. Any MWA 2.0 wallet that does not list the optional `solana:signTransactions` therefore broadcasts the approval or execute itself.
+- The route is chosen from the capability persisted at the last connect (`AuthorizationStore.kt:51`), not from the session in which the signing happens. The bridge re-reads capabilities at `WalletBridge.kt:120` but only to refuse SignOnly.
+- With that route the app can only detect a substituted or modified transaction after it is on the network (`Unsettled` at `WalletBridge.kt:145`). It cannot stop it.
+- Smallest safe rule: Approve, Execute and ApproveAndExecute use SignOnly only. The route is decided inside the association from the live `capabilities()` result. A wallet without `signTransactions` gets `Unsupported` ("this wallet cannot be used to approve or execute") before `signAndSend` is called. No fallback.
+- Reject and Cancel may keep SignAndSend, since they move nothing. If they do, they keep the existing after-the-fact checks:
+  - Ed25519 against (connected key, cleared message);
+  - on mismatch, `Unsettled`, not retryable, and forget the session's authorization;
+  - confirmation only by that verified signature.
+
+Regression source: `approveNeverFallsBackToWalletBroadcastWhenSignOnlyIsMissing` (not run).
+
+**b. One Percolator behaviour for Kotlin, TypeScript and Swift (AND-04, AND-05).**
+
+Decoder input: the instruction plus a context with these fields:
+- `vault` (the locally derived vault of the proposal, or null);
+- `portfolioOwners` (portfolio to owner, read from both endpoints, or set by an op-5 init earlier in the same message);
+- `squadronKeys` (every vault PDA of the multisig and every ephemeral signer PDA of this transaction that appears in the message);
+- `requireVerifiedOwners` (true on every signing and verified-read path).
+
+Op 11 (bilateral, 18 bytes, the current 6-account shape) decodes only when all of these hold:
+1. `longPortfolio != shortPortfolio` and `longOwner != shortOwner`.
+2. For each leg, the verified owner equals the listed owner. If the owner is missing and `requireVerifiedOwners` is set, refuse.
+3. `vault` is non-null and equals exactly one of `longOwner` and `shortOwner`.
+4. The other leg's owner is not in `squadronKeys`. Otherwise the squadron is on both sides, and the vault-leg exposure is not its net effect.
+
+The output is the vault's leg: `side` = that leg's side and `account` = the vault's portfolio. It also carries the counterparty as `counterparty: {account, owner}`, which needs an additive optional field on `perp.open` and `perp.close` (contract change). Until that field exists, all three decoders emit only the vault leg; this is Kotlin's behaviour at `9c68036` plus condition 4. In every other case the result is null, which becomes unknown plus `UNKNOWN_PROGRAM` and hard-blocks under AND-01. No decoder may fall back to "long".
+
+Op 19 (close, 1 byte, 3 accounts, portfolio writable, authority signer) decodes only when all of these hold:
+- the authority equals `vault`;
+- the verified portfolio owner equals `vault`.
+
+The action shows the recipient as `recipient: Address` on `perp.account` with op `close` (contract change). A recipient other than the vault is shown and needs the acknowledgement. Until the field exists, any recipient other than the authority (= vault) is unknown, as Kotlin does now.
+
+Changes needed:
+- TypeScript: `packages/decode/src/core/percolator.ts:40-44` (accepts any recipient) and `:57-64` (always long); `packages/venue-percolator/src/write/decode.ts:21` (no vault check) and `:28-32` (always long).
+- Swift: `apps/ios/ChainCore/Sources/Decode/PercolatorDecoder.swift:97` (close) and `:204-207` (defaults to long).
+
+Vectors (`packages/vectors/out/decode-percolator/ix.json`):
+- Replace the global `"bilateralView": "longPortfolio"` with a per-case `context` of `{vault, portfolioOwners, requireVerifiedOwners: true}`.
+- `bilateral_open`, `bilateral_close`, `bilateral_precision`: set context `vault = longOwner` and `portfolioOwners = {longPortfolio: longOwner, shortPortfolio: shortOwner}`. Expected stays as now (long, `longPortfolio`), plus `counterparty: {account: shortPortfolio, owner: shortOwner}` once the contract has the field.
+- Add these cases:
+
+  | Case | Context | Expected |
+  |---|---|---|
+  | `bilateral_open_short_vault` | `vault = shortOwner` | short, `shortPortfolio` |
+  | `bilateral_no_vault` | `vault = null` | `unknown` |
+  | `bilateral_vault_neither` | vault owns neither leg | `unknown` |
+  | `bilateral_owner_unverified` | `portfolioOwners = {}` | `unknown` |
+  | `bilateral_squadron_counterparty` | other owner in `squadronKeys` | `unknown` |
+
+- `close_to_owner`: set context `vault = authority` and owners `{account: authority}`. Expected `perp.account close`, plus `recipient = authority` after the contract change.
+- `close_to_other_recipient`: expected `unknown` until the contract change; after it, `perp.account close` with `recipient = DzHZFEr6TLztr7EsqJLNSadpMvrkWQyFTy3hSSC8WdoZ`.
+- Kotlin's test overrides (`PercolatorDecoderTest`, `contextForCase` and the `close_to_other_recipient` special case) are then removed in favour of the vector contexts.
+
+**c. Web sign flow (AND-01 on web): confirmed.**
+- `apps/web/src/features/sign/model.ts:80-119` (`blockFor`) has no check for an unknown action or for `UNKNOWN_PROGRAM` on approve, execute or approveAndExecute.
+- `model.ts:205-211` (`needsAck`) turns the danger flag into a checkbox. `SignSheet.tsx:71` disables the hold only while `needs && !acknowledged`.
+- `useSignFlow.ts:96` is the only eligibility gate before `engine.prepare`, and `useSignFlow.ts:119` (`checkBeforeWallet`) then passes.
+- `engine.test.ts:347` asserts `needsAck("approve", r) === true` for an unknown Percolator instruction.
+
+Concrete case: a vault transaction whose only instruction is a Percolator op-23 matcher trade (the `engine.test.ts:337` fixture), active, member not yet approved. It reaches `ready`. After the checkbox and the hold, `signTransaction` opens.
+
+`packages/txcheck` does not decide this and does not need to change:
+- `verifyPrepared(prepared, key, intent, options)` (`packages/txcheck/src/verify.ts:637-643`) takes no decoded actions; `VerifyOptions` (`packages/contracts/src/core/txcheck.ts:161-172`) has no such field.
+- What txcheck guarantees is that the signed vote or execute targets the transaction account whose payload hashes to the payload the sheet decoded (`verify.ts:222-231`, `payloadIs` at `:233-236`).
+
+So the web can refuse in its own code by adding a closed block in `model.ts` `blockFor` for approve, execute and approveAndExecute when `read.actions` has kind `unknown` or `read.flags` has `UNKNOWN_PROGRAM`. Mirror it in `useSignFlow.ts` `confirm` before `signTransaction`, and change `engine.test.ts:347` to expect the block. No change to the frozen package is needed.
+
+COUNTS2 block=0 high=0 medium=1 low=2
