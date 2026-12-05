@@ -1,0 +1,26 @@
+# OpenSquadron web Cloudflare Tunnel ingress example.
+#
+# Host facts from proof/gates/t0.json and docs/decisions/owner.json (domain):
+#   Tunnel ID:         00000000-0000-0000-0000-000000000000
+#   Tunnel CNAME:      00000000-0000-0000-0000-000000000000.cfargotunnel.com
+#   Host config file:  /etc/cloudflared/config.yml (cloudflared.service, systemd)
+#   Web hostname:      app.opensquadron.com (proxied CNAME to the tunnel target)
+#   Access policy:     app.opensquadron.com sits behind Cloudflare Access until launch.
+#                      The web container proxies /v1/* to 127.0.0.1:27461 on the same
+#                      origin so browser requests carry the Access cookie without CORS.
+#
+# Operator instructions (host step only):
+#   1. Merge ONLY the app.opensquadron.com ingress entry below into
+#      /etc/cloudflared/config.yml directly before the final catch-all
+#      `service: http_status:404`, leaving every other hostname untouched.
+#   2. Validate before reloading:
+#        cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
+#   3. Reload using the zero-downtime handover connector recorded in proof/gates/t0.json,
+#      passing another free loopback metrics port (for example 127.0.0.1:27463) because
+#      127.0.0.1:27462 is held by opensquadron-web.
+
+tunnel: 00000000-0000-0000-0000-000000000000
+ingress:
+  - hostname: app.opensquadron.com
+    service: http://127.0.0.1:27462
+  - service: http_status:404
