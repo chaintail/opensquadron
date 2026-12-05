@@ -2,7 +2,7 @@
   "format": "opensquadron-diff-report-v1",
   "task": "DEC-MIRROR",
   "status": "PASS",
-  "baseHead": "39440b6f115a69d8ec6ce57a1704bb010d255ac5",
+  "baseHead": "e46c4f69c1c1adc5e17e0ab46eed11d23bbfeb7b",
   "nodeVersion": "v24.13.1",
   "summary": "Zero differences between TypeScript, Kotlin and Swift across all 223 decode vectors/messages (95 core, 12 Jupiter, 33 Percolator CLI + 15 VEN-04 single + 4 VEN-04 compiled messages, 40 Phoenix single + 6 sequences + 10 VEN-07 single + 8 VEN-07 compiled messages), 10 Squads stored-message cases and 550 generated messages (783 total cases).",
   "typescript": {
@@ -76,7 +76,7 @@
     }
   },
   "swift": {
-    "iosGateLine": "IOS-GATE PASS chaincore=75/75 app=OK duration=39 log=/Volumes/Work/opensquadron-ci/b15/gate.log",
+    "iosGateLine": "IOS-GATE PASS chaincore=88/88 app=OK duration=53 log=/Volumes/Work/opensquadron-ci/oi3/gate.log",
     "iosGatePassed": true,
     "verifiedViaExistingChaincoreSuites": {
       "decodeVectorsActions": {
