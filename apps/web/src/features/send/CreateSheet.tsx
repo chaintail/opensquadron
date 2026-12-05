@@ -130,7 +130,7 @@ export function CreateSheet(props: {
           <p className="s07-tags"><Tag id="simulatedAsVault" /></p>
         </>
       ) : null}
-      {phase.at === "ready" ? <HoldCreate label={holdLabel} accessible={`${holdLabel} ${symbol}`.trim()} onConfirm={() => void sign(phase.value)} testId="s07-hold" /> : null}
+      {phase.at === "ready" ? <HoldCreate label={holdLabel} accessible={`${holdLabel} ${symbol}`.trim()} onConfirm={() => void sign(phase.value)} waitForSheet testId="s07-hold" /> : null}
       {phase.at === "wallet" ? <div className="os-block" role="status" data-testid="s07-sign-wallet">{ADDED.confirmInWallet(walletName)}</div> : null}
       {phase.at === "sending" ? <div className="os-block" role="status" data-testid="s07-sign-sending">{ADDED.sending}</div> : null}
       {phase.at === "failed" ? (

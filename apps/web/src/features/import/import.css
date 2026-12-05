@@ -363,9 +363,10 @@
 }
 .im-fieldfoot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-3);
+  gap: var(--spacing-2) var(--spacing-3);
   margin-top: var(--spacing-2);
 }
 .im-format {

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 
 /** The fixture data's readings were observed at this time; the page's clock stands 4 s later. */
 const NOW = 1_796_385_604_000;
@@ -240,8 +241,7 @@ test("the drawer opens from the market page and lists the providers in order wit
     const vw = page.viewportSize()!.width;
     expect(Math.abs(drawer!.x + drawer!.width - vw)).toBeLessThanOrEqual(1);
     expect(drawer!.height).toBeGreaterThanOrEqual(vh - 1);
-    expect(drawer!.width).toBeGreaterThanOrEqual(400);
-    expect(drawer!.width).toBeLessThanOrEqual(460);
+    expect(Math.round(drawer!.width)).toBe(tokens.layout.queueMax);
   }
   await expect(page.locator("[data-testid=s17] .os-btn--primary")).toHaveCount(0);
   // No endpoint path breaks inside a word, and nothing scrolls sideways.
