@@ -49,12 +49,15 @@ import {
   computeBlockedBreaches,
   computeInputsHash,
   createAgentRunner,
+  executeLookupCursorMap,
   readVerifiedChunked,
   signerFromAgentSigner,
   trackedProposalIndexes,
   verifyOnChainAgentPermissions,
 } from "./server.ts";
-import type { AgentRunnerNotification, AuditEvent, BlockHeightReading } from "./server.ts";
+import type {
+  AgentRunnerNotification, AuditEvent, BlockHeightReading, ExecuteLookupCursor, ExecuteSignatureLookupHint,
+} from "./server.ts";
 
 const NOW = 1_765_000_000_000;
 const DAY_MS = 86_400_000;
@@ -2667,4 +2670,347 @@ test("AG-20: AgentRunner coalesces concurrent watcher bursts to at most 1 in-fli
   const afterInterval = await runner.handleWatcherEvent({ kind: "watcher.balance", multisig: fx.multisigAddr, detail: "after-interval" });
   assert.equal(afterInterval?.status, "advised");
   assert.equal(store.listRuns(fx.multisigAddr, { limit: 100 }).length, countBeforeThrottle + 2);
+});
+
+test("AG-11: closed stale proposal uses stored last observed state while unobserved close stays rejected for this episode and says so in the run record", async () => {
+  // 1. Pure classifyClosedProposal checks: last observed draft/active + on-chain stale -> stale;
+  //    unobserved close, approved close, and unfinished lookup still fail closed as rejected.
+  assert.equal(
+    classifyClosedProposal({ observed: { index: "5", status: "active", stale: false }, isStale: true }),
+    "stale",
+    "last observed active + staleTransactionIndex >= index must classify as stale",
+  );
+  assert.equal(
+    classifyClosedProposal({ observed: { index: "5", status: "draft", stale: false }, isStale: true }),
+    "stale",
+    "last observed draft + staleTransactionIndex >= index must classify as stale",
+  );
+  assert.equal(
+    classifyClosedProposal({ observed: { index: "5", status: "active", stale: false }, isStale: false }),
+    "rejected",
+    "non-stale active close without execute proof must still fail closed as rejected",
+  );
+  assert.equal(
+    classifyClosedProposal({ observed: { index: "5", status: "approved", stale: false }, isStale: true }),
+    "rejected",
+    "AG-13 invariant: approved cannot close as stale; without execute proof it stays rejected",
+  );
+  assert.equal(
+    classifyClosedProposal({ observed: undefined, isStale: true }),
+    "rejected",
+    "unobserved close must stay rejected for this episode (fail closed)",
+  );
+  assert.equal(
+    classifyClosedProposal({ observed: { index: "5", status: "active", stale: false }, isStale: true, lookupUnfinished: true }),
+    "rejected",
+    "unfinished lookup must fail closed even for previously observed active proposal",
+  );
+
+  // 2. LiteSVM end-to-end Subcase A: proposal #1 observed Active (stale: false) on Run 2, then
+  //    routine config change #2 makes it stale and someone closes it before Run 3 -> unblocks!
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    const store = new FileAuditStore(join(tempDir("agt02-ag11-stale-obs-"), "audit"));
+    let now = NOW;
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+    });
+
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "proposed");
+    assert.equal(r1?.proposal?.index, "1");
+
+    // Run 2 sees #1 on chain as Active (not yet stale) and stores that observation in the append-only log.
+    now += 60_000;
+    const r2 = await runner.run("runNow");
+    assert.equal(r2?.status, "advised");
+    const eventsAfterRun2 = store.readEvents(fx.multisigAddr);
+    assert.ok(
+      eventsAfterRun2.some(
+        (ev) => ev.kind === "run" && ev.observedProposals?.some((o) => o.index === "1" && o.status === "active" && o.stale === false),
+      ),
+      "Run 2 must persist the observed non-stale active state in the append-only store",
+    );
+
+    // Members execute a routine config change (#2) advancing staleTransactionIndex = 2, then anyone closes #1.
+    const cfgCreate = multisig.instructions.configTransactionCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+      actions: [{ __kind: "SetTimeLock", newTimeLock: 30 }],
+    });
+    const cfgProp = multisig.instructions.proposalCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    const cfgApprove = multisig.instructions.proposalApprove({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+    });
+    const cfgExec = multisig.instructions.configTransactionExecute({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [cfgCreate, cfgProp, cfgApprove, cfgExec], "ag11-cfg-2"));
+    advance(fx.svm);
+
+    const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 1n,
+      rentCollector: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [closeIx], "ag11-close-1"));
+    assert.equal(fx.onChainProposalStatus(1n), null);
+
+    // Run 3 uses the stored last observed `active` state + on-chain staleTransactionIndex=2 -> treats as stale -> proposes #3!
+    now += 60_000;
+    const r3 = await runner.run("runNow");
+    assert.equal(r3?.status, "proposed", "closed stale proposal last observed active must unblock instead of being treated as rejected");
+    assert.equal(r3?.proposal?.index, "3");
+  }
+
+  // 3. LiteSVM end-to-end Subcase B: unobserved close (config change + close before any run observed #1)
+  //    stays blocked as "rejected for this episode" (fail closed) AND explicitly says so in the run record.
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    const store = new FileAuditStore(join(tempDir("agt02-ag11-unobs-"), "audit"));
+    let now = NOW;
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+    });
+
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "proposed");
+    assert.equal(r1?.proposal?.index, "1");
+
+    // Immediately make stale + close BEFORE Run 2 ever observes #1.
+    const cfgCreate = multisig.instructions.configTransactionCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+      actions: [{ __kind: "SetTimeLock", newTimeLock: 30 }],
+    });
+    const cfgProp = multisig.instructions.proposalCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    const cfgApprove = multisig.instructions.proposalApprove({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+    });
+    const cfgExec = multisig.instructions.configTransactionExecute({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [cfgCreate, cfgProp, cfgApprove, cfgExec], "ag11-unobs-cfg-2"));
+    advance(fx.svm);
+
+    const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 1n,
+      rentCollector: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [closeIx], "ag11-unobs-close-1"));
+    assert.equal(fx.onChainProposalStatus(1n), null);
+
+    now += 60_000;
+    const r2 = await runner.run("runNow");
+    assert.equal(r2?.status, "advised", "unobserved close must fail closed and not re-propose");
+    assert.equal(r2?.proposal, undefined);
+    assert.ok(
+      r2?.error && /unobserved/i.test(r2.error) && /rejected for this episode/i.test(r2.error),
+      `unobserved close must say so in the run record; got: ${String(r2?.error)}`,
+    );
+  }
+});
+
+test("AG-24: runner remembers decided outcomes, persists incremental lookup cursors, enforces bounded lookup budget, records lookup unfinished and continues with other rules", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1, {
+    version: 1,
+    agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap"] },
+  });
+  const store = new FileAuditStore(join(tempDir("agt02-ag24-budget-"), "audit"));
+  let now = NOW;
+
+  // Track every executeSignature call and its hint (cursor + budget).
+  const lookupCalls: { index: string; hint: ExecuteSignatureLookupHint | undefined }[] = [];
+  const cursorSig1 = "2".repeat(88);
+  const cursorSig2 = "3".repeat(88);
+  let phase: "unfinished-1" | "decided-rejected" = "unfinished-1";
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(multiBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    lookupRpcCallBudget: 12,
+    lookupMaxSignaturesPerProposal: 20,
+    executeSignature: (idx, hint) => {
+      lookupCalls.push({ index: idx, hint });
+      if (phase === "unfinished-1") {
+        // Consume the run lookup budget and return unfinished with a cursor for #1.
+        assert.ok(hint?.budget, "runner must pass a shared per-run lookup budget");
+        assert.equal(hint!.budget!.maxCalls, 12);
+        assert.equal(hint?.maxSignatures, 20);
+        hint!.budget!.tryConsume(12);
+        const cursor: ExecuteLookupCursor = {
+          index: idx,
+          proposal: { primaryBefore: cursorSig1, secondaryBefore: cursorSig1, primaryDone: false, secondaryDone: false },
+          transaction: { primaryBefore: cursorSig2, secondaryBefore: cursorSig2, primaryDone: false, secondaryDone: false },
+          scannedSignatures: 20,
+        };
+        return { status: "unfinished", cursor, reason: "run lookup RPC budget (12 calls) spent" };
+      }
+      return { status: "rejected" };
+    },
+    now: () => now,
+  });
+
+  // Run 1: multiBreachBalances breaches BOTH `runway` and `singleAsset:SOL`; runner proposes #1 for `runway` first.
+  const r1 = await runner.run("schedule");
+  assert.equal(r1?.status, "proposed");
+  assert.equal(r1?.proposal?.index, "1");
+  const firstBreachOption = r1!.chosen!.id;
+  assert.ok(firstBreachOption.startsWith("swap.runway."), `expected runway first, got ${firstBreachOption}`);
+
+  // Reject and close #1 before Run 2 (so #1 is closed and undecided when Run 2 starts).
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [
+    multisig.instructions.proposalReject({ multisigPda: fx.squad.multisigPda, transactionIndex: 1n, member: fx.human1.keypair.publicKey }),
+  ], "ag24-rej-1"));
+  requireSuccess(sendV0(fx.svm, fx.human2.keypair, [fx.human2.keypair], [
+    multisig.instructions.proposalReject({ multisigPda: fx.squad.multisigPda, transactionIndex: 1n, member: fx.human2.keypair.publicKey }),
+  ], "ag24-rej-2"));
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [
+    multisig.instructions.vaultTransactionAccountsClose({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 1n,
+      rentCollector: fx.human1.keypair.publicKey,
+    }),
+  ], "ag24-close-1"));
+  assert.equal(fx.onChainProposalStatus(1n), null);
+
+  // Run 2: lookup for #1 hits budget -> records "lookup unfinished", keeps `runway` blocked (fail closed),
+  // persists the incremental scan cursor, AND CONTINUES with the OTHER breached rule (`singleAsset:SOL`) to propose #2!
+  now += 60_000;
+  const r2 = await runner.run("runNow");
+  assert.equal(r2?.status, "proposed", "unfinished lookup for runway must NOT stop the other rule (singleAsset:SOL) from proposing");
+  assert.equal(r2?.proposal?.index, "2");
+  assert.ok(r2!.chosen!.id.startsWith("swap.singleasset."), `expected other rule to propose, got ${r2!.chosen!.id}`);
+  assert.ok(
+    r2?.error && /lookup unfinished/i.test(r2.error),
+    `Run 2 record must mention "lookup unfinished"; got: ${String(r2?.error)}`,
+  );
+  assert.equal(lookupCalls.length, 1);
+  const storedCursors = executeLookupCursorMap(store.readEvents(fx.multisigAddr));
+  assert.equal(storedCursors.get("1")?.proposal.primaryBefore, cursorSig1);
+  assert.equal(storedCursors.get("1")?.transaction.primaryBefore, cursorSig2);
+
+  // Run 3: resumes #1 from the stored cursor (passing hint.cursor!) and decides `rejected` in the append-only store.
+  phase = "decided-rejected";
+  now += 60_000;
+  const r3 = await runner.run("runNow");
+  assert.equal(r3?.status, "advised");
+  assert.equal(lookupCalls.length, 2);
+  assert.equal(lookupCalls[1]!.index, "1");
+  assert.equal(lookupCalls[1]!.hint?.cursor?.proposal.primaryBefore, cursorSig1, "Run 3 must resume from persisted proposal cursor");
+  assert.equal(lookupCalls[1]!.hint?.cursor?.transaction.primaryBefore, cursorSig2, "Run 3 must resume from persisted transaction cursor");
+
+  // Run 4 & Run 5: #1 is now decided (`rejected`) in the append-only store -> NEVER looked up again!
+  now += 60_000;
+  const r4 = await runner.run("runNow");
+  assert.equal(r4?.status, "advised");
+  now += 60_000;
+  const r5 = await runner.run("runNow");
+  assert.equal(r5?.status, "advised");
+  assert.equal(lookupCalls.length, 2, "once a proposal's final state is decided, runner must NEVER look it up again");
+});
+
+test("AG-24: AgentRunner enforces runDeadlineMs by aborting hung RPC calls, releasing the run slot, and recording the timeout", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1, {
+    version: 1,
+    agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] },
+  });
+  const store = new FileAuditStore(join(tempDir("agt02-ag24-deadline-"), "audit"));
+  let now = NOW;
+  let hangRpc = true;
+
+  const hangingRpc: Rpc = {
+    ...fx.rpcHarness.rpc,
+    readVerified: (addresses, o) => {
+      if (hangRpc) return new Promise(() => {});
+      return fx.rpcHarness.rpc.readVerified(addresses, o);
+    },
+  };
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: hangingRpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    runDeadlineMs: 80,
+    now: () => now,
+  });
+
+  const startedAt = Date.now();
+  const r1 = await runner.run("runNow");
+  const elapsedMs = Date.now() - startedAt;
+  assert.ok(elapsedMs < 2_000, `hung run must abort promptly at runDeadlineMs, took ${elapsedMs} ms`);
+  assert.equal(r1?.status, "error");
+  assert.ok(r1?.error && /timed out/i.test(r1.error), `expected timeout recorded in run error, got: ${String(r1?.error)}`);
+  assert.equal(runner.isBusy, false, "run slot must be released immediately after deadline timeout");
+
+  const storedRuns = store.listRuns(fx.multisigAddr, { limit: 10 });
+  assert.equal(storedRuns.length, 1);
+  assert.equal(storedRuns[0]!.status, "error");
+  assert.ok(storedRuns[0]!.error && /timed out/i.test(storedRuns[0]!.error));
+
+  // Unhang RPC: a subsequent run works cleanly (slot was not wedged).
+  hangRpc = false;
+  now += 60_000;
+  const r2 = await runner.run("runNow");
+  assert.equal(r2?.status, "advised");
 });

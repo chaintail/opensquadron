@@ -8,12 +8,39 @@ import { PERMISSION_MASK } from "@opensquadron/contracts/agentic";
 import { permissionMask } from "@opensquadron/policy";
 import type {
   AgentPermissionCheck, AgentPermissionRefusalCode, AttemptResolution, AuditEvent, BlockHeightExpiryResult,
-  BlockHeightReading, BreachBlock, ClosedProposalDecisionInput, ClosedProposalOutcome, ExecuteSignatureLookupHint,
-  ObservedProposalState, ProposalAttempt, ProposalChainState, UnresolvedAttemptEntry,
+  BlockHeightReading, BreachBlock, ClosedProposalDecisionInput, ClosedProposalOutcome, ExecuteLookupCursor,
+  ExecuteLookupRunBudget, ExecuteSignatureLookupHint, ObservedProposalState, ProposalAttempt, ProposalChainState,
+  UnresolvedAttemptEntry,
 } from "./types.ts";
 
 /** Maximum accounts passed in one `rpc.readVerified` snapshot (matches `SolanaRpc`'s 100-account cap, AG-15). */
 export const MAX_VERIFIED_READ_ACCOUNTS = 100;
+/** Default total RPC calls allowed per agent run across all operations (AG-24). */
+export const DEFAULT_RUN_RPC_BUDGET = 120;
+/** Minimum configurable total RPC call budget per run (AG-24). */
+export const MIN_RUN_RPC_BUDGET = 10;
+/** Maximum configurable total RPC call budget per run (AG-24). */
+export const MAX_RUN_RPC_BUDGET = 2_000;
+/** Default shared RPC call budget per run for all closed-proposal history lookups combined (AG-24). */
+export const DEFAULT_LOOKUP_RUN_RPC_BUDGET = 60;
+/** Minimum configurable lookup RPC call budget per run (AG-24). */
+export const MIN_LOOKUP_RUN_RPC_BUDGET = 2;
+/** Maximum configurable lookup RPC call budget per run (AG-24). */
+export const MAX_LOOKUP_RUN_RPC_BUDGET = 500;
+/** Default maximum signatures scanned per undecided closed proposal per run (25 per PDA, AG-24). */
+export const DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL = 50;
+/** Minimum configurable per-proposal signature scan cap per run (AG-24). */
+export const MIN_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL = 2;
+/** Maximum configurable per-proposal signature scan cap per run (AG-24). */
+export const MAX_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL = 1_000;
+/** Minimum RPC calls reserved within a run for post-lookup rule evaluation and proposal submission (AG-24). */
+export const RESERVED_POST_LOOKUP_RPC_CALLS = 20;
+/** Default wall-clock deadline (30 s) per agent run (AG-24). */
+export const DEFAULT_RUN_DEADLINE_MS = 30_000;
+/** Minimum configurable run deadline (50 ms). */
+export const MIN_RUN_DEADLINE_MS = 50;
+/** Maximum configurable run deadline (5 minutes). */
+export const MAX_RUN_DEADLINE_MS = 300_000;
 /** Solana consensus blockhash lifetime in blocks (`MAX_PROCESSING_AGE`, AG-14). */
 export const SOLANA_BLOCKHASH_VALIDITY_BLOCKS = 150;
 /** Extra blocks required past `lastValidBlockHeight` on both endpoints before releasing an attempt (AG-14). */
@@ -41,6 +68,68 @@ export class AgentPermissionError extends Error {
 
 export function isAgentPermissionError(error: unknown): error is AgentPermissionError {
   return error instanceof AgentPermissionError;
+}
+
+/** Raised when an agent run or audit scan exceeds its configured wall-clock deadline (AG-24). */
+export class RunTimeoutError extends Error {
+  readonly deadlineMs: number;
+  readonly kind: "run" | "audit";
+  constructor(deadlineMs: number, kind: "run" | "audit" = "run", detail?: string) {
+    super(
+      detail
+        ?? `${kind === "audit" ? "Proposal audit scan" : "Agent run"} timed out after ${deadlineMs} ms (deadline exceeded); in-flight RPC calls aborted.`,
+    );
+    this.name = "RunTimeoutError";
+    this.deadlineMs = deadlineMs;
+    this.kind = kind;
+  }
+}
+
+export function isRunTimeoutError(error: unknown): error is RunTimeoutError {
+  return error instanceof RunTimeoutError;
+}
+
+/** Raised when a run exceeds its bounded per-run or host-wide RPC call budget (AG-24). */
+export class RunRpcBudgetError extends Error {
+  readonly maxCalls: number;
+  readonly usedCalls: number;
+  constructor(maxCalls: number, usedCalls: number, detail?: string) {
+    super(detail ?? `Agent run RPC budget exhausted (${usedCalls}/${maxCalls} calls).`);
+    this.name = "RunRpcBudgetError";
+    this.maxCalls = maxCalls;
+    this.usedCalls = usedCalls;
+  }
+}
+
+export function isRunRpcBudgetError(error: unknown): error is RunRpcBudgetError {
+  return error instanceof RunRpcBudgetError;
+}
+
+/** Creates a bounded RPC call budget tracker, optionally nested inside a parent/host budget (AG-24). */
+export function createLookupRunBudget(
+  maxCalls: number,
+  parent?: ExecuteLookupRunBudget,
+): ExecuteLookupRunBudget {
+  if (!Number.isSafeInteger(maxCalls) || maxCalls < 0) {
+    throw new RangeError("maxCalls must be a non-negative safe integer");
+  }
+  const budget: ExecuteLookupRunBudget = {
+    maxCalls,
+    usedCalls: 0,
+    remaining(): number {
+      const local = Math.max(0, maxCalls - budget.usedCalls);
+      return parent ? Math.min(local, parent.remaining()) : local;
+    },
+    tryConsume(calls = 1): boolean {
+      if (!Number.isSafeInteger(calls) || calls < 0) return false;
+      if (calls === 0) return true;
+      if (budget.usedCalls + calls > maxCalls) return false;
+      if (parent && !parent.tryConsume(calls)) return false;
+      budget.usedCalls += calls;
+      return true;
+    },
+  };
+  return budget;
 }
 
 /**
@@ -194,7 +283,7 @@ export function countProposalsOnUtcDay(events: readonly AuditEvent[], at: UnixMs
  *     without ever executing (AG-13). Absence of the account alone never unblocks as executed.
  */
 export function classifyClosedProposal(input: ClosedProposalDecisionInput): ClosedProposalOutcome {
-  const { observed, executeSig } = input;
+  const { observed, executeSig, isStale, lookupUnfinished } = input;
   if (observed?.status === "rejected" || observed?.status === "cancelled") {
     return "rejected";
   }
@@ -205,6 +294,15 @@ export function classifyClosedProposal(input: ClosedProposalDecisionInput): Clos
     return "executed";
   }
   if (observed !== undefined && observed.stale && (observed.status === "draft" || observed.status === "active")) {
+    return "stale";
+  }
+  if (lookupUnfinished === true) {
+    return "rejected";
+  }
+  // AG-11: a proposal last observed as draft/active that became stale on chain before closure
+  // is treated as stale unless verified history showed a reject/cancel; an unobserved close
+  // (`observed === undefined`) and an approved close without execute proof still fail closed as rejected.
+  if (observed !== undefined && isStale === true && (observed.status === "draft" || observed.status === "active")) {
     return "stale";
   }
   return "rejected";
@@ -296,7 +394,8 @@ interface FoldedBreach {
   passedAfter: boolean;
 }
 
-function isTerminalObserved(observed: ObservedProposalState | undefined): boolean {
+/** True when `observed` records a final Squads v4 outcome that needs no further on-chain lookups (AG-15, AG-24). */
+export function isTerminalObservedState(observed: ObservedProposalState | undefined): boolean {
   if (!observed) return false;
   if (
     observed.status === "executed"
@@ -321,6 +420,15 @@ function recordObserved(map: Map<U64, ObservedProposalState>, next: ObservedProp
     if (prev.status === "rejected" || prev.status === "cancelled") {
       return;
     }
+    // Never downgrade a dead-stale draft/active proposal back to non-stale draft/active.
+    if (
+      prev.stale
+      && (prev.status === "draft" || prev.status === "active")
+      && !next.stale
+      && (next.status === "draft" || next.status === "active")
+    ) {
+      return;
+    }
   }
   map.set(next.index, next);
 }
@@ -328,15 +436,18 @@ function recordObserved(map: Map<U64, ObservedProposalState>, next: ObservedProp
 function foldEvents(
   events: readonly AuditEvent[],
   extraResolutions?: readonly AttemptResolution[],
+  extraObserved?: readonly ObservedProposalState[],
 ): {
   entriesByBreach: Map<string, FoldedBreach[]>;
   observedByIndex: Map<U64, ObservedProposalState>;
   closedByStore: Set<U64>;
+  lookupCursorByIndex: Map<U64, ExecuteLookupCursor>;
 } {
   const attempts = new Map<string, ProposalAttempt>();
   const entriesByBreach = new Map<string, FoldedBreach[]>();
   const observedByIndex = new Map<U64, ObservedProposalState>();
   const closedByStore = new Set<U64>();
+  const lookupCursorByIndex = new Map<U64, ExecuteLookupCursor>();
 
   const pushEntry = (breachKey: string, entry: FoldedBreach): void => {
     const list = entriesByBreach.get(breachKey);
@@ -396,6 +507,11 @@ function foldEvents(
     if (event.closedProposals) {
       for (const closedIdx of event.closedProposals) {
         closedByStore.add(closedIdx);
+      }
+    }
+    if (event.executeLookupCursors) {
+      for (const cursor of event.executeLookupCursors) {
+        lookupCursorByIndex.set(cursor.index, cursor);
       }
     }
     if (event.attemptResolutions) {
@@ -466,8 +582,13 @@ function foldEvents(
       applyResolution(res);
     }
   }
+  if (extraObserved) {
+    for (const obs of extraObserved) {
+      recordObserved(observedByIndex, obs);
+    }
+  }
 
-  return { entriesByBreach, observedByIndex, closedByStore };
+  return { entriesByBreach, observedByIndex, closedByStore, lookupCursorByIndex };
 }
 
 /**
@@ -482,7 +603,7 @@ export function trackedProposalIndexes(events: readonly AuditEvent[]): U64[] {
   for (const entries of entriesByBreach.values()) {
     for (const entry of entries) {
       if (entry.index === "0") continue;
-      if (isTerminalObserved(observedByIndex.get(entry.index))) continue;
+      if (isTerminalObservedState(observedByIndex.get(entry.index))) continue;
       if (closedByStore.has(entry.index)) continue;
       indexes.add(entry.index);
     }
@@ -525,7 +646,7 @@ export function closedAwaitingExecuteSignature(events: readonly AuditEvent[], po
     for (const entry of entries) {
       if (entry.index === "0") continue;
       if (!closedByStore.has(entry.index)) continue;
-      if (isTerminalObserved(observedByIndex.get(entry.index))) continue;
+      if (isTerminalObservedState(observedByIndex.get(entry.index))) continue;
       if (entry.policyHash === policyHash && !entry.passedAfter) {
         indexes.add(entry.index);
       }
@@ -537,6 +658,16 @@ export function closedAwaitingExecuteSignature(events: readonly AuditEvent[], po
 /** Map of the strongest observed on-chain state per proposal index in the append-only audit store. */
 export function observedProposalMap(events: readonly AuditEvent[]): Map<U64, ObservedProposalState> {
   return foldEvents(events).observedByIndex;
+}
+
+/** Map of persisted incremental lookup cursors per undecided closed proposal index (AG-24). */
+export function executeLookupCursorMap(events: readonly AuditEvent[]): Map<U64, ExecuteLookupCursor> {
+  return foldEvents(events).lookupCursorByIndex;
+}
+
+/** Set of proposal indexes previously confirmed closed in the append-only audit store. */
+export function closedProposalIndexes(events: readonly AuditEvent[]): Set<U64> {
+  return foldEvents(events).closedByStore;
 }
 
 /**
@@ -573,8 +704,9 @@ export function proposalCreationHints(events: readonly AuditEvent[]): Map<U64, E
 }
 
 function blockPriority(reason: BreachBlock["reason"]): number {
-  if (reason === "open-proposal") return 3;
-  if (reason === "interrupted-attempt") return 2;
+  if (reason === "open-proposal") return 4;
+  if (reason === "interrupted-attempt") return 3;
+  if (reason === "lookup-unfinished") return 2;
   return 1;
 }
 
@@ -620,6 +752,10 @@ export function computeBlockedBreaches(
     agentKey?: Address;
     /** In-memory attempt resolutions computed during the current run before persistence (AG-14). */
     attemptResolutions?: readonly AttemptResolution[];
+    /** In-memory observed proposal states decided during the current run before persistence (AG-11, AG-24). */
+    extraObserved?: readonly ObservedProposalState[];
+    /** Closed proposal indexes whose lookup stopped unfinished in this run; fail closed (AG-24). */
+    unfinishedLookups?: ReadonlySet<U64> | readonly U64[];
   },
 ): Map<string, BreachBlock> {
   const chainMap = options.onChainProposals === undefined
@@ -645,11 +781,20 @@ export function computeBlockedBreaches(
     }
   }
 
-  const { entriesByBreach, observedByIndex, closedByStore } = foldEvents(events, options.attemptResolutions);
+  const { entriesByBreach, observedByIndex, closedByStore } = foldEvents(
+    events,
+    options.attemptResolutions,
+    options.extraObserved,
+  );
   const closedSet = new Set<U64>(closedByStore);
   if (options.closedIndexes !== undefined) {
     for (const idx of options.closedIndexes) closedSet.add(idx);
   }
+  const unfinishedSet: ReadonlySet<U64> = options.unfinishedLookups === undefined
+    ? new Set<U64>()
+    : options.unfinishedLookups instanceof Set
+      ? options.unfinishedLookups
+      : new Set(options.unfinishedLookups);
 
   const executeSigFor = (index: U64): Sig | undefined => {
     const explicit = executeSigMap.get(index);
@@ -688,8 +833,17 @@ export function computeBlockedBreaches(
         return null;
       }
       if (closedSet.has(entry.index)) {
-        const outcome = classifyClosedProposal({ observed, executeSig: executeSigFor(entry.index) });
+        const lookupUnfinished = unfinishedSet.has(entry.index);
+        const outcome = classifyClosedProposal({
+          observed,
+          executeSig: executeSigFor(entry.index),
+          isStale: indexIsStale(entry.index),
+          lookupUnfinished,
+        });
         if (outcome === "executed" || outcome === "stale") return null;
+        if (lookupUnfinished) {
+          return episodeBlocked ? { breachKey, reason: "lookup-unfinished", runId: entry.runId, index: entry.index } : null;
+        }
         return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
       }
       return { breachKey, reason: "interrupted-attempt", runId: entry.runId, index: entry.index };
@@ -711,8 +865,17 @@ export function computeBlockedBreaches(
         return null;
       }
       if (closedSet.has(entry.index)) {
-        const outcome = classifyClosedProposal({ observed, executeSig: executeSigFor(entry.index) });
+        const lookupUnfinished = unfinishedSet.has(entry.index);
+        const outcome = classifyClosedProposal({
+          observed,
+          executeSig: executeSigFor(entry.index),
+          isStale: indexIsStale(entry.index),
+          lookupUnfinished,
+        });
         if (outcome === "executed" || outcome === "stale") return null;
+        if (lookupUnfinished) {
+          return episodeBlocked ? { breachKey, reason: "lookup-unfinished", runId: entry.runId, index: entry.index } : null;
+        }
         return episodeBlocked ? { breachKey, reason: "rejected-episode", runId: entry.runId, index: entry.index } : null;
       }
       // Missing from the on-chain list with no proof it closed or reached a terminal state: fail closed.

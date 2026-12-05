@@ -22,7 +22,7 @@ import { Router } from "express";
 import type { Request, RequestHandler, Response } from "express";
 import { PublicKey } from "@solana/web3.js";
 import { AddressSchema } from "@opensquadron/contracts";
-import type { Address } from "@opensquadron/contracts";
+import type { Address, MemberPermissions } from "@opensquadron/contracts";
 import {
   AgentCreateRequestSchema,
   AgentCreatedSchema,
@@ -48,6 +48,14 @@ import {
 } from "../../agent-host/runner/index.ts";
 import type { AgentHost } from "../../agent-host/runner/index.ts";
 
+/** Default reserved membership-read RPC budget per window exclusively for pure pause (AG-24 point 4). */
+export const DEFAULT_PAUSE_RESERVED_RPC_BUDGET = 60;
+/** Default freshness window (5 min) for falling back to already-verified membership on pure pause when upstream RPC returns 503 (AG-24 point 4). */
+export const DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS = 300_000;
+const MAX_PAUSE_RESERVED_RPC_BUDGET = 2_000;
+const MAX_PAUSE_MEMBERSHIP_FRESHNESS_MS = 3_600_000;
+const MAX_VERIFIED_MEMBERSHIP_CACHE = 4_096;
+
 export interface AgentRouterOptions {
   now?: () => number;
   writeRateMax?: number;
@@ -56,6 +64,10 @@ export interface AgentRouterOptions {
   runNowSessionRateMax?: number;
   pauseRateMax?: number;
   pauseSessionRateMax?: number;
+  /** Reserved per-window membership-read RPC budget exclusively for pure-pause requests (AG-24). Default 60. */
+  pauseReservedRpcBudget?: number;
+  /** Freshness window (ms) for verified-membership fallback on pure pause during upstream 503 (AG-24). Default 300_000. */
+  pauseMembershipFreshnessMs?: number;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -82,6 +94,32 @@ function parsePositiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number
     throw new Error(`Invalid agent route configuration: ${name}`);
   }
   return value;
+}
+
+function parseNonNegativeInt(env: NodeJS.ProcessEnv, name: string, fallback: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > max) {
+    throw new Error(`Invalid agent route configuration: ${name}`);
+  }
+  return value;
+}
+
+function invokeMiddleware(handler: RequestHandler, req: Request, res: Response): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    try {
+      const maybePromise = handler(req, res, (err?: unknown) => {
+        if (err !== undefined && err !== null) reject(err);
+        else resolve();
+      }) as unknown;
+      if (maybePromise && typeof (maybePromise as PromiseLike<unknown>).then === "function") {
+        void (maybePromise as PromiseLike<unknown>).then(undefined, reject);
+      }
+    } catch (error) {
+      reject(error);
+    }
+  });
 }
 
 function parseMultisig(raw: unknown): Address {
@@ -142,6 +180,54 @@ export function createAgentRouter(
     ?? parsePositiveInt(env, "AGENT_PAUSE_RATE_MAX", DEFAULT_AGENT_PAUSE_RATE_MAX, 1_000);
   const pauseSessionRateMax = options.pauseSessionRateMax
     ?? parsePositiveInt(env, "AGENT_PAUSE_SESSION_RATE_MAX", Math.max(DEFAULT_AGENT_PAUSE_SESSION_RATE_MAX, pauseRateMax * 2), 2_000);
+  const pauseReservedRpcBudget = options.pauseReservedRpcBudget
+    ?? parsePositiveInt(env, "AGENT_PAUSE_RESERVED_RPC_BUDGET", DEFAULT_PAUSE_RESERVED_RPC_BUDGET, MAX_PAUSE_RESERVED_RPC_BUDGET);
+  if (!Number.isInteger(pauseReservedRpcBudget) || pauseReservedRpcBudget < 1 || pauseReservedRpcBudget > MAX_PAUSE_RESERVED_RPC_BUDGET) {
+    throw new Error("Invalid agent route configuration: pauseReservedRpcBudget");
+  }
+  const pauseMembershipFreshnessMs = options.pauseMembershipFreshnessMs
+    ?? parseNonNegativeInt(
+      env,
+      "AGENT_PAUSE_MEMBERSHIP_FRESHNESS_MS",
+      DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS,
+      MAX_PAUSE_MEMBERSHIP_FRESHNESS_MS,
+    );
+  if (
+    !Number.isInteger(pauseMembershipFreshnessMs)
+    || pauseMembershipFreshnessMs < 0
+    || pauseMembershipFreshnessMs > MAX_PAUSE_MEMBERSHIP_FRESHNESS_MS
+  ) {
+    throw new Error("Invalid agent route configuration: pauseMembershipFreshnessMs");
+  }
+
+  // Bounded cache of recently verified on-chain squadron memberships (AG-24 point 4):
+  // used ONLY as a freshness-bounded fallback for pure pause if upstream membership RPC answers 503,
+  // and immediately evicted if on-chain verification returns 403 NOT_A_MEMBER.
+  const verifiedMemberships = new Map<string, { member: MemberPermissions; verifiedAt: number }>();
+  const membershipKey = (multisig: Address, address: Address): string => `${multisig}:${address}`;
+  const recordVerifiedMembership = (multisig: Address, address: Address, member: MemberPermissions, time: number): void => {
+    const key = membershipKey(multisig, address);
+    if (verifiedMemberships.has(key)) {
+      verifiedMemberships.delete(key);
+    } else if (verifiedMemberships.size >= MAX_VERIFIED_MEMBERSHIP_CACHE) {
+      const oldest = verifiedMemberships.keys().next().value;
+      if (oldest !== undefined) verifiedMemberships.delete(oldest);
+    }
+    verifiedMemberships.set(key, { member, verifiedAt: time });
+  };
+  const evictVerifiedMembership = (multisig: Address, address: Address): void => {
+    verifiedMemberships.delete(membershipKey(multisig, address));
+  };
+  const freshVerifiedMembership = (multisig: Address, address: Address, time: number): MemberPermissions | null => {
+    if (pauseMembershipFreshnessMs <= 0) return null;
+    const entry = verifiedMemberships.get(membershipKey(multisig, address));
+    if (!entry) return null;
+    if (time < entry.verifiedAt || time - entry.verifiedAt > pauseMembershipFreshnessMs) {
+      verifiedMemberships.delete(membershipKey(multisig, address));
+      return null;
+    }
+    return entry.member;
+  };
 
   const chargeLimit = (res: Response, key: string, max: number): void => {
     const time = now();
@@ -191,7 +277,90 @@ export function createAgentRouter(
     }
   };
 
-  const requireSquadronMember = core.auth.requireMember((req) => req.params.multisig);
+  const baseRequireMember = core.auth.requireMember((req) => req.params.multisig);
+
+  const requireSquadronMember: RequestHandler = async (req, res, next) => {
+    try {
+      await invokeMiddleware(baseRequireMember, req, res);
+      const session = res.locals.session as { address?: Address } | undefined;
+      const member = res.locals.member as MemberPermissions | undefined;
+      const rawMs = req.params.multisig;
+      if (typeof rawMs === "string" && session?.address && member) {
+        recordVerifiedMembership(rawMs, session.address, member, now());
+      }
+      next();
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 403 && typeof core.auth.authenticate === "function") {
+        try {
+          const principal = core.auth.authenticate(req.get("authorization"));
+          const rawMs = req.params.multisig;
+          if (typeof rawMs === "string") evictVerifiedMembership(rawMs, principal.address);
+        } catch {
+          // Ignore auth errors when evicting on 403.
+        }
+      }
+      next(error);
+    }
+  };
+
+  // AG-24 point 4: pure pause NEVER depends on agent run slots or agent RPC budgets.
+  // Its membership check draws exclusively from its own small reserved per-window RPC budget and
+  // falls back to the session's already-verified membership within `pauseMembershipFreshnessMs`
+  // when upstream RPC returns 503 MEMBERSHIP_UNAVAILABLE (always failing closed for unverified callers
+  // and immediately evicting any member that live verification rejects with 403).
+  const requirePauseOrSquadronMember: RequestHandler = async (req, res, next) => {
+    if (!isPurePauseBody(req.body) || typeof core.auth.authenticate !== "function") {
+      await requireSquadronMember(req, res, next);
+      return;
+    }
+    try {
+      const session = core.auth.authenticate(req.get("authorization"));
+      const multisig = parseMultisig(req.params.multisig);
+      const time = now();
+      const reserved = core.store.rateLimit("agent:pause:rpc-reserve", pauseReservedRpcBudget, windowMs, time);
+      if (reserved.allowed) {
+        try {
+          await invokeMiddleware(baseRequireMember, req, res);
+          const member = res.locals.member as MemberPermissions | undefined;
+          if (member) recordVerifiedMembership(multisig, session.address, member, now());
+          next();
+          return;
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 403) {
+            evictVerifiedMembership(multisig, session.address);
+            next(error);
+            return;
+          }
+          if (error instanceof HttpError && error.status === 503 && error.code === "MEMBERSHIP_UNAVAILABLE") {
+            const checkNow = now();
+            const cached = session.expiresAt > checkNow
+              ? freshVerifiedMembership(multisig, session.address, checkNow)
+              : null;
+            if (cached) {
+              res.locals.session = session;
+              res.locals.member = cached;
+              next();
+              return;
+            }
+          }
+          next(error);
+          return;
+        }
+      }
+      // Reserved pause membership RPC budget spent for this window: allow already-verified fresh sessions,
+      // otherwise fail closed.
+      const cached = session.expiresAt > time ? freshVerifiedMembership(multisig, session.address, time) : null;
+      if (cached) {
+        res.locals.session = session;
+        res.locals.member = cached;
+        next();
+        return;
+      }
+      throw new HttpError(503, "MEMBERSHIP_UNAVAILABLE", "Squadron membership could not be checked.");
+    } catch (error) {
+      next(error);
+    }
+  };
 
   const router = Router();
 
@@ -267,7 +436,7 @@ export function createAgentRouter(
     res.status(201).json(AgentCreatedSchema.parse(created));
   });
 
-  router.patch("/squadrons/:multisig/agent", limitAgentWriteBeforeMembership, requireSquadronMember, async (req, res) => {
+  router.patch("/squadrons/:multisig/agent", limitAgentWriteBeforeMembership, requirePauseOrSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
     const parsed = AgentPatchSchema.safeParse(req.body);
     if (!parsed.success) {

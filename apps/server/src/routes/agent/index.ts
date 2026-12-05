@@ -9,7 +9,11 @@ import type { Router } from "express";
 import type { CoreServices } from "../../core/index.ts";
 import { createAgentRouter } from "./router.ts";
 
-export { createAgentRouter } from "./router.ts";
+export {
+  DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS,
+  DEFAULT_PAUSE_RESERVED_RPC_BUDGET,
+  createAgentRouter,
+} from "./router.ts";
 export type { AgentRouterOptions } from "./router.ts";
 export {
   AgentPolicyApprovalSchema,
@@ -19,6 +23,9 @@ export {
   BriefingListQuerySchema,
   BriefingListResponseSchema,
   BriefingResponseSchema,
+  DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW,
+  DEFAULT_AGENT_HOST_RPC_WINDOW_MS,
+  DEFAULT_AUDIT_DEADLINE_MS,
   DEFAULT_BRIEFING_INTERVAL_MS,
   DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_MEMBER_PER_DAY,
   DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_SESSION_PER_DAY,

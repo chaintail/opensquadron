@@ -31,9 +31,14 @@ export {
   DEFAULT_EXECUTE_SIGNATURE_MAX_TX_CHECKS,
   DEFAULT_EXECUTE_SIGNATURE_SCAN_LIMIT,
   createVerifiedExecuteSignatureLookup,
+  preFilterSquadsCandidate,
+  verifyProposalVoteTransaction,
   verifyVaultExecuteTransaction,
 } from "./execute-signature.ts";
-export type { VerifiedExecuteSignatureLookupOptions } from "./execute-signature.ts";
+export type {
+  VerifiedExecuteSignatureLookup,
+  VerifiedExecuteSignatureLookupOptions,
+} from "./execute-signature.ts";
 export {
   createAgentTreasurySource,
   createConfiguredPerpsVenues,
@@ -49,6 +54,9 @@ export {
   BriefingListQuerySchema,
   BriefingListResponseSchema,
   BriefingResponseSchema,
+  DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW,
+  DEFAULT_AGENT_HOST_RPC_WINDOW_MS,
+  DEFAULT_AUDIT_DEADLINE_MS,
   DEFAULT_BRIEFING_INTERVAL_MS,
   DEFAULT_MAX_CONCURRENT_AUDITS,
   DEFAULT_MAX_CONCURRENT_RUNS,

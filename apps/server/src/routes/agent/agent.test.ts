@@ -45,6 +45,7 @@ import { AgentKeyService, ServerSecret } from "../../agent-host/keys/index.ts";
 import { createAgentHost } from "../../agent-host/runner/index.ts";
 import {
   AgentStateViewSchema,
+  DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS,
   PendingPolicyStateResponseSchema,
   PolicyApprovalResponseSchema,
   createAgentRouter,
@@ -1060,4 +1061,235 @@ test("briefing read routes enforce member sessions, pagination and validation an
   assert.equal((await f.call(`${briefingsPath}/bad!id`, "GET", undefined, memberHeaders)).status, 400);
   assert.equal((await f.call(`${briefingsPath}?limit=0`, "GET", undefined, memberHeaders)).status, 400);
   assert.equal((await f.call(`${briefingsPath}?before=bad!cursor`, "GET", undefined, memberHeaders)).status, 400);
+});
+
+test("AG-24: pause returns 200 while 4 hung runs saturate all slots and exhaust the agent RPC budget, and falls back to fresh verified membership on upstream 503", async (t) => {
+  const root = tempDir("agt02-ag24-pause-");
+  const svm = makeSvm();
+  const member = makeWallet();
+  const outsider = makeWallet();
+  const secret = ServerSecret.fromText(randomBytes(32).toString("base64"));
+  const keys = new AgentKeyService({ dir: join(root, "keys"), secret });
+
+  const makeSquad = () => {
+    const createKey = Keypair.generate();
+    const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+    const addr = msPda.toBase58();
+    const issued = keys.create(addr);
+    const squad = setupMultisig(svm, {
+      member: member.keypair,
+      createKey,
+      threshold: 1,
+      timeLock: 0,
+      members: [
+        { key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      ],
+    });
+    return { addr, squad, agentKey: issued.key.address, vault: squad.vaultPda.toBase58() };
+  };
+
+  const [sq1, sq2, sq3, sq4, sqTarget, sqTarget2] = [
+    makeSquad(), makeSquad(), makeSquad(), makeSquad(), makeSquad(), makeSquad(),
+  ];
+  const allSquads = [sq1, sq2, sq3, sq4, sqTarget, sqTarget2];
+  const hungSet = new Set<Address>([sq1.addr, sq2.addr, sq3.addr, sq4.addr]);
+  const agentByMs = new Map(allSquads.map((s) => [s.addr, s.agentKey]));
+  const rpcHarness = makeLocalRpc(svm);
+
+  let trackAgentRpcCalls = false;
+  let agentRpcCallsDuringPause = 0;
+  const wrappedAgentRpc = new Proxy(rpcHarness.rpc, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (trackAgentRpcCalls) agentRpcCallsDuringPause++;
+        return value.apply(target, args);
+      };
+    },
+  });
+
+  const clock = { time: NOW };
+  const config = loadConfig({
+    PORT: "38124",
+    RPC_URL: "http://127.0.0.1:9/",
+    DATABASE_PATH: ":memory:",
+    SIWS_ORIGIN: "https://treasury.example",
+  });
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+
+  let upstreamMode: "ok" | "unavailable" | "removed" = "ok";
+  let pauseReadMemberCalls = 0;
+  const auth = new Auth(
+    config,
+    store,
+    async (ms, addr) => {
+      pauseReadMemberCalls++;
+      if (upstreamMode === "unavailable") {
+        throw new Error("RPC quota exhausted");
+      }
+      if (upstreamMode === "removed") return null;
+      if (addr === member.address && allSquads.some((s) => s.addr === ms)) {
+        return { key: addr, initiate: true, vote: true, execute: true };
+      }
+      return null;
+    },
+    () => clock.time,
+  );
+  const core: CoreServices = { config, store, auth };
+
+  const releaseHung = Promise.withResolvers<void>();
+  let hungEntered = 0;
+  const allFourHung = Promise.withResolvers<void>();
+
+  // Host budget = 16 calls/window: the 4 hung runs consume all 16 calls on startup (`readVerified` + `getProgramAccounts` + `snapshot`).
+  const host = createAgentHost(core, {
+    rpc: wrappedAgentRpc,
+    keys,
+    maxConcurrentRuns: 4,
+    runDeadlineMs: 10_000,
+    hostRpcCallBudgetPerWindow: 16,
+    runRpcCallBudget: 10,
+    minRunIntervalMs: 0,
+    now: () => clock.time,
+    coingecko: makeCoinGecko(() => clock.time),
+    swap: swapPlanner,
+    source: {
+      snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agentByMs.get(m)!] }),
+      balances: async (snap) => {
+        if (hungSet.has(snap.multisig)) {
+          hungEntered++;
+          if (hungEntered === 4) allFourHung.resolve();
+          await releaseHung.promise;
+        }
+        return [
+          { holder: "vault", vaultIndex: 0, owner: snap.vaults[0]!.address, asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: "100000000000" },
+        ];
+      },
+      positions: async () => [],
+    },
+  });
+
+  // Store an active policy on all 4 hung squadrons so their runs execute.
+  for (const s of [sq1, sq2, sq3, sq4]) {
+    const pol = await signPolicy(s.addr, member, { agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] } });
+    await host.putPolicy(s.addr, pol, { principal: member.address });
+  }
+
+  const app = express();
+  app.use(express.json());
+  app.use("/v1", createAgentRouter(core, host, {
+    now: () => clock.time,
+    pauseReservedRpcBudget: 60,
+    pauseMembershipFreshnessMs: DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS,
+  }));
+  app.use(notFound);
+  app.use(errorHandler);
+  const server = createServer(app);
+  const socketPath = join(root, "ag24-pause.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(async () => {
+    releaseHung.resolve();
+    await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    await host.close();
+  });
+
+  const call = (path: string, method: string, body: unknown, headers: Record<string, string>) =>
+    new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+      const bytes = body === undefined ? undefined : JSON.stringify(body);
+      const req = request(
+        {
+          socketPath,
+          path,
+          method,
+          headers: { ...(bytes !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString();
+            resolve({ status: res.statusCode!, body: text ? JSON.parse(text) : null });
+          });
+        },
+      );
+      req.on("error", reject);
+      if (bytes !== undefined) req.end(bytes);
+      else req.end();
+    });
+
+  const memberSess = store.issueSession(member.address, randomBytes(12).toString("hex"), clock.time + 300_000, clock.time + 86_400_000)!;
+  const outsiderSess = store.issueSession(outsider.address, randomBytes(12).toString("hex"), clock.time + 300_000, clock.time + 86_400_000)!;
+  const memberHeaders = { authorization: `Bearer ${memberSess.token}` };
+  const outsiderHeaders = { authorization: `Bearer ${outsiderSess.token}` };
+
+  // Pre-verify member's session on sqTarget2 (e.g. normal GET /runs) before the storm hits.
+  const preVerify = await call(`/v1/squadrons/${sqTarget2.addr}/agent/runs`, "GET", undefined, memberHeaders);
+  assert.equal(preVerify.status, 200);
+
+  // Saturate ALL 4 global run slots with 4 hung runs AND exhaust the host-wide agent RPC budget (16/16)!
+  const hungPromises = [sq1, sq2, sq3, sq4].map((s) => host.runNow(s.addr));
+  await allFourHung.promise;
+  // Trigger one more attempt on sqTarget (if needed) or verify hostRpcRemaining === 0;
+  // each of the 4 runs spent 4 RPC calls (`readVerified` = 2 + `getProgramAccounts` = 1 + `getAccount`/`snapshot` >= 1) -> 16/16!
+  // If any budget remains (because snapshot used unwrapped rpcHarness.rpc), consume it via an audit scan on sqTarget.
+  if (host.budgetStatus().hostRpcRemaining > 0) {
+    // Exhaust any remaining agent budget explicitly via a fifth squadron's audit read.
+    await host.auditSquadron(sqTarget.addr).catch(() => undefined);
+  }
+  assert.equal(host.budgetStatus().activeRuns, 4, "all 4 global agent run slots must be saturated by hung runs");
+  assert.equal(host.budgetStatus().hostRpcRemaining, 0, "host-wide agent RPC budget must be completely exhausted");
+
+  // 1. Fresh pause on sqTarget while all 4 run slots are hung and agent RPC budget is 0:
+  //    pause uses its own reserved membership budget, makes 0 agent RPC calls, and returns 200 immediately!
+  trackAgentRpcCalls = true;
+  const pauseCallsBefore = pauseReadMemberCalls;
+  const pauseStart = Date.now();
+  const pauseRes = await call(`/v1/squadrons/${sqTarget.addr}/agent`, "PATCH", { paused: true }, memberHeaders);
+  const pauseElapsed = Date.now() - pauseStart;
+  trackAgentRpcCalls = false;
+
+  assert.equal(pauseRes.status, 200, "pause must succeed while all 4 run slots are hung and agent budget is exhausted");
+  assert.equal(AgentStateViewSchema.parse(pauseRes.body).state, "paused");
+  assert.ok(pauseElapsed < 1_000, `pause must answer immediately without waiting on hung runs, took ${pauseElapsed} ms`);
+  assert.equal(agentRpcCallsDuringPause, 0, "pure pause must make 0 calls on the agent host RPC client");
+  assert.equal(pauseReadMemberCalls, pauseCallsBefore + 1, "pause membership check uses its own reserved budget");
+
+  // 2. Even if upstream membership RPC itself returns 503 during saturation, a session whose membership
+  //    was already verified within the freshness window (sqTarget2) STILL pauses with 200!
+  upstreamMode = "unavailable";
+  const fallbackPause = await call(`/v1/squadrons/${sqTarget2.addr}/agent`, "PATCH", { paused: true }, memberHeaders);
+  assert.equal(fallbackPause.status, 200, "pause must fall back to fresh verified membership when upstream RPC returns 503");
+  assert.equal(AgentStateViewSchema.parse(fallbackPause.body).state, "paused");
+
+  // Outsider (never verified) MUST still fail closed with 503 while upstream is unavailable!
+  const outsiderPause = await call(`/v1/squadrons/${sqTarget2.addr}/agent`, "PATCH", { paused: true }, outsiderHeaders);
+  assert.equal(outsiderPause.status, 503);
+  assert.equal(ApiErrorSchema.parse(outsiderPause.body).error.code, "MEMBERSHIP_UNAVAILABLE");
+
+  // Advancing past the 5-minute freshness window expires the fallback (fail closed with 503).
+  clock.time += DEFAULT_PAUSE_MEMBERSHIP_FRESHNESS_MS + 1;
+  const expiredFallback = await call(`/v1/squadrons/${sqTarget2.addr}/agent`, "PATCH", { paused: true }, memberHeaders);
+  assert.equal(expiredFallback.status, 503);
+
+  // Re-verify fresh membership, then simulate member removal (live RPC answers 403 -> immediately evicts cache!).
+  upstreamMode = "ok";
+  assert.equal((await call(`/v1/squadrons/${sqTarget2.addr}/agent/runs`, "GET", undefined, memberHeaders)).status, 200);
+  upstreamMode = "removed";
+  const removedPause = await call(`/v1/squadrons/${sqTarget2.addr}/agent`, "PATCH", { paused: true }, memberHeaders);
+  assert.equal(removedPause.status, 403);
+  assert.equal(ApiErrorSchema.parse(removedPause.body).error.code, "NOT_A_MEMBER");
+  // Now if upstream becomes unavailable right after 403 eviction, the evicted member stays refused (503, not 200)!
+  upstreamMode = "unavailable";
+  const afterEviction = await call(`/v1/squadrons/${sqTarget2.addr}/agent`, "PATCH", { paused: true }, memberHeaders);
+  assert.equal(afterEviction.status, 503);
+
+  // Release the 4 hung runs for clean shutdown.
+  releaseHung.resolve();
+  await Promise.allSettled(hungPromises);
 });

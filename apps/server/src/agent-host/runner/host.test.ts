@@ -15,8 +15,14 @@ import type {
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, agentMemo } from "@opensquadron/contracts/agentic";
 import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
-import { USDC_MINT, WRAPPED_SOL_MINT } from "@opensquadron/agent";
-import type { SwapPlanRequest, TreasurySource } from "@opensquadron/agent";
+import {
+  DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+  DEFAULT_LOOKUP_RUN_RPC_BUDGET,
+  USDC_MINT,
+  WRAPPED_SOL_MINT,
+  createLookupRunBudget,
+} from "@opensquadron/agent";
+import type { ExecuteLookupCursor, SwapPlanRequest, TreasurySource } from "@opensquadron/agent";
 import { AgentPermissionError } from "@opensquadron/agent/server";
 import { policySigningMessage, preparePolicy, policyShapeProblems } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
@@ -2022,4 +2028,647 @@ test("AG-23: verified execute lookup pages through both endpoints up to creation
   assert.equal(foundViaTxPda, execSig, "fallback scan on transactionPda must find execSig when proposalPda is flooded");
   assert.equal(stats4.pagesByAddr[proposal], 10, "proposalPda scan must stay bounded at maxPages=5 per endpoint");
   assert.equal(stats4.pagesByAddr[txPdaAddr], 2, "transactionPda scan finds execSig on page 1");
+});
+
+test("AG-24: closed-proposal lookup pre-filters unrelated txs cheaply, stays within per-run RPC budget under 1000-tx spam, resumes incrementally without rescanning, and never looks up decided proposals again", async () => {
+  const multisigAddr = Keypair.generate().publicKey.toBase58();
+  const otherMultisig = Keypair.generate().publicKey.toBase58();
+  const index = "9";
+  const member = Keypair.generate();
+  const outsider = Keypair.generate();
+  const proposal = proposalPda(multisigAddr, 9n);
+  const txPdaAddr = transactionPda(multisigAddr, 9n);
+  const execDisc = createHash("sha256").update("global:vault_transaction_execute").digest().subarray(0, 8);
+  const closeDisc = createHash("sha256").update("global:vault_transaction_accounts_close").digest().subarray(0, 8);
+  const rejectDisc = createHash("sha256").update("global:proposal_reject").digest().subarray(0, 8);
+
+  const buildSigned = (payer: Keypair, instructions: TransactionInstruction[]): { sig: Sig; b64: string } => {
+    const msg = new TransactionMessage({
+      payerKey: payer.publicKey,
+      recentBlockhash: Keypair.generate().publicKey.toBase58(),
+      instructions,
+    }).compileToV0Message();
+    const tx = new VersionedTransaction(msg);
+    tx.sign([payer]);
+    return { sig: encodeBase58(tx.signatures[0]!), b64: Buffer.from(tx.serialize()).toString("base64") };
+  };
+
+  const realExec = buildSigned(member, [
+    new TransactionInstruction({
+      programId: new PublicKey(SQUADS_PROGRAM_ID),
+      keys: [
+        { pubkey: new PublicKey(multisigAddr), isSigner: false, isWritable: false },
+        { pubkey: new PublicKey(proposal), isSigner: false, isWritable: true },
+        { pubkey: new PublicKey(txPdaAddr), isSigner: false, isWritable: false },
+        { pubkey: member.publicKey, isSigner: true, isWritable: false },
+      ],
+      data: Buffer.from(execDisc),
+    }),
+  ]);
+  const closeTx = buildSigned(outsider, [
+    new TransactionInstruction({
+      programId: new PublicKey(SQUADS_PROGRAM_ID),
+      keys: [
+        { pubkey: new PublicKey(multisigAddr), isSigner: false, isWritable: false },
+        { pubkey: new PublicKey(proposal), isSigner: false, isWritable: true },
+        { pubkey: new PublicKey(txPdaAddr), isSigner: false, isWritable: true },
+        { pubkey: member.publicKey, isSigner: false, isWritable: true },
+        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      ],
+      data: Buffer.from(closeDisc),
+    }),
+  ]);
+  const wrongSignerExec = buildSigned(outsider, [
+    new TransactionInstruction({
+      programId: new PublicKey(SQUADS_PROGRAM_ID),
+      keys: [
+        { pubkey: new PublicKey(otherMultisig), isSigner: false, isWritable: false },
+        { pubkey: new PublicKey(proposal), isSigner: false, isWritable: false },
+        { pubkey: new PublicKey(txPdaAddr), isSigner: false, isWritable: false },
+        { pubkey: outsider.publicKey, isSigner: true, isWritable: false },
+      ],
+      data: Buffer.from(execDisc),
+    }),
+  ]);
+  const makeSpamTransfer = () => buildSigned(outsider, [
+    new TransactionInstruction({
+      programId: SystemProgram.programId,
+      keys: [
+        { pubkey: outsider.publicKey, isSigner: true, isWritable: true },
+        { pubkey: outsider.publicKey, isSigner: false, isWritable: true },
+        { pubkey: new PublicKey(proposal), isSigner: false, isWritable: false },
+      ],
+      data: Buffer.from([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
+    }),
+  ]);
+  const rejectTx = buildSigned(member, [
+    new TransactionInstruction({
+      programId: new PublicKey(SQUADS_PROGRAM_ID),
+      keys: [
+        { pubkey: new PublicKey(multisigAddr), isSigner: false, isWritable: false },
+        { pubkey: member.publicKey, isSigner: true, isWritable: true },
+        { pubkey: new PublicKey(proposal), isSigner: false, isWritable: true },
+      ],
+      data: Buffer.from(rejectDisc),
+    }),
+  ]);
+
+  type SigEntry = {
+    signature: Sig;
+    slot: number;
+    err?: unknown;
+    confirmationStatus?: "processed" | "confirmed" | "finalized";
+    secondarySlot?: number;
+  };
+  const makeHarness = (
+    byAddress: Record<string, SigEntry[]>,
+    txBySig: Map<Sig, { slot: number; b64: string }>,
+  ) => {
+    const stats = {
+      totalCalls: 0,
+      primaryGetTx: [] as Sig[],
+      secondaryGetTx: [] as Sig[],
+      pageCalls: 0,
+    };
+    const fetcher: typeof fetch = (async (input, init) => {
+      const url = String(input);
+      const isSecondary = url.includes("rpc-b");
+      const body = JSON.parse(String(init?.body ?? "{}")) as { method: string; params: unknown[] };
+      stats.totalCalls++;
+      if (body.method === "getSignaturesForAddress") {
+        stats.pageCalls++;
+        const addr = body.params[0] as Address;
+        const cfg = (body.params[1] ?? {}) as { limit?: number; before?: Sig; until?: Sig };
+        const list = byAddress[addr] ?? [];
+        let start = 0;
+        if (cfg.before !== undefined) {
+          const i = list.findIndex((x) => x.signature === cfg.before);
+          start = i >= 0 ? i + 1 : list.length;
+        }
+        let slice = list.slice(start);
+        if (cfg.until !== undefined) {
+          const u = slice.findIndex((x) => x.signature === cfg.until);
+          if (u >= 0) slice = slice.slice(0, u);
+        }
+        const page = slice.slice(0, cfg.limit ?? 25).map((item) => ({
+          signature: item.signature,
+          slot: isSecondary && item.secondarySlot !== undefined ? item.secondarySlot : item.slot,
+          err: item.err ?? null,
+          confirmationStatus: item.confirmationStatus ?? "finalized",
+        }));
+        return Response.json({ jsonrpc: "2.0", id: 1, result: page });
+      }
+      if (body.method === "getTransaction") {
+        const sig = body.params[0] as Sig;
+        if (isSecondary) stats.secondaryGetTx.push(sig);
+        else stats.primaryGetTx.push(sig);
+        const found = txBySig.get(sig);
+        if (!found) return Response.json({ jsonrpc: "2.0", id: 1, result: null });
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { slot: found.slot, meta: { err: null }, transaction: [found.b64, "base64"] },
+        });
+      }
+      return new Response("{}", { status: 400 });
+    }) as typeof fetch;
+    const lookup = createVerifiedExecuteSignatureLookup({
+      primaryRpcUrl: "http://rpc-a.test",
+      secondaryRpcUrl: "http://rpc-b.test",
+      rpc: { readVerified: async () => { throw new Error("unexpected ALT read"); } } as unknown as Pick<RpcClient, "readVerified">,
+      fetcher,
+    });
+    return { lookup, stats };
+  };
+
+  // 1. Point 5: pre-filtering skips failed/unconfirmed/pre-creation/slot-mismatched with 0 getTransaction calls,
+  //    and rejects unrelated program/instruction/signer txs on primary only (0 secondary getTransaction calls!).
+  {
+    const spamTransfer = makeSpamTransfer();
+    const failedSig = encodeBase58(randomBytes(64));
+    const processedSig = encodeBase58(randomBytes(64));
+    const slotMismatchSig = encodeBase58(randomBytes(64));
+    const preCreationSig = encodeBase58(randomBytes(64));
+    const txMap = new Map<Sig, { slot: number; b64: string }>([
+      [spamTransfer.sig, { slot: 510, b64: spamTransfer.b64 }],
+      [closeTx.sig, { slot: 509, b64: closeTx.b64 }],
+      [wrongSignerExec.sig, { slot: 508, b64: wrongSignerExec.b64 }],
+      [realExec.sig, { slot: 500, b64: realExec.b64 }],
+    ]);
+    const h = makeHarness(
+      {
+        [proposal]: [
+          { signature: failedSig, slot: 520, err: { InstructionError: [0, "Custom"] } },
+          { signature: processedSig, slot: 519, confirmationStatus: "processed" },
+          { signature: slotMismatchSig, slot: 518, secondarySlot: 517 },
+          { signature: spamTransfer.sig, slot: 510 },
+          { signature: closeTx.sig, slot: 509 },
+          { signature: wrongSignerExec.sig, slot: 508 },
+          { signature: realExec.sig, slot: 500 },
+          { signature: preCreationSig, slot: 400 },
+        ],
+      },
+      txMap,
+    );
+    const out = await h.lookup.inspect(multisigAddr, index, {
+      minSlot: 450,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+      budget: createLookupRunBudget(DEFAULT_LOOKUP_RUN_RPC_BUDGET),
+      maxSignatures: DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+    });
+    assert.equal(out.status, "executed");
+    if (out.status === "executed") assert.equal(out.executeSig, realExec.sig);
+    // 0 getTransaction calls for failed, processed, slot-mismatched, or pre-creation signatures!
+    for (const skipped of [failedSig, processedSig, slotMismatchSig, preCreationSig]) {
+      assert.ok(!h.stats.primaryGetTx.includes(skipped), `pre-filtered sig ${skipped} must not call getTransaction`);
+    }
+    // 0 secondary getTransaction calls for spam transfer, close tx, or wrong-signer tx!
+    assert.deepEqual(
+      h.stats.secondaryGetTx,
+      [realExec.sig],
+      "only transactions matching SQUADS_PROGRAM_ID, instruction discriminator, and signer set may fetch secondary getTransaction",
+    );
+  }
+
+  // 2. Exact AG-24 attack: 1,000 cheap successful spam txs on proposalPda; clean transactionPda.
+  //    Must find execSig on Run 1 within the 60-call per-run lookup budget (instead of ~2,020 calls!).
+  {
+    const spam1000 = Array.from({ length: 1_000 }, (_, i) => {
+      const tx = makeSpamTransfer();
+      return { sig: tx.sig, b64: tx.b64, slot: 2000 - i };
+    });
+    const txMap = new Map<Sig, { slot: number; b64: string }>([
+      ...spam1000.map((s) => [s.sig, { slot: s.slot, b64: s.b64 }] as const),
+      [closeTx.sig, { slot: 505, b64: closeTx.b64 }],
+      [realExec.sig, { slot: 500, b64: realExec.b64 }],
+    ]);
+    const h = makeHarness(
+      {
+        [proposal]: [
+          ...spam1000.map((s) => ({ signature: s.sig, slot: s.slot })),
+          { signature: closeTx.sig, slot: 505 },
+          { signature: realExec.sig, slot: 500 },
+        ],
+        [txPdaAddr]: [
+          { signature: closeTx.sig, slot: 505 },
+          { signature: realExec.sig, slot: 500 },
+        ],
+      },
+      txMap,
+    );
+    const budget = createLookupRunBudget(DEFAULT_LOOKUP_RUN_RPC_BUDGET);
+    const out = await h.lookup.inspect(multisigAddr, index, {
+      minSlot: 450,
+      budget,
+      maxSignatures: DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+      executeSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(out.status, "executed");
+    if (out.status === "executed") assert.equal(out.executeSig, realExec.sig);
+    assert.ok(
+      h.stats.totalCalls <= DEFAULT_LOOKUP_RUN_RPC_BUDGET,
+      `1,000-tx proposalPda spam must stay within ${DEFAULT_LOOKUP_RUN_RPC_BUDGET}-call budget, used ${h.stats.totalCalls}`,
+    );
+    assert.deepEqual(h.stats.secondaryGetTx, [realExec.sig]);
+  }
+
+  // 3. Worst-case double-PDA spam (60 spam txs on BOTH proposalPda AND transactionPda) + post-close spam injection:
+  //    Each run stays strictly <= 60 RPC calls & <= 50 sigs/proposal, persists cursors, never rescans,
+  //    ignores post-close spam, and finds execute on Run 3!
+  {
+    const pSpam = Array.from({ length: 60 }, (_, i) => ({ ...makeSpamTransfer(), slot: 1500 - i }));
+    const tSpam = Array.from({ length: 60 }, (_, i) => ({ ...makeSpamTransfer(), slot: 1500 - i }));
+    const txMap = new Map<Sig, { slot: number; b64: string }>([
+      ...pSpam.map((s) => [s.sig, { slot: s.slot, b64: s.b64 }] as const),
+      ...tSpam.map((s) => [s.sig, { slot: s.slot, b64: s.b64 }] as const),
+      [realExec.sig, { slot: 500, b64: realExec.b64 }],
+    ]);
+    const propList: SigEntry[] = [...pSpam.map((s) => ({ signature: s.sig, slot: s.slot })), { signature: realExec.sig, slot: 500 }];
+    const txList: SigEntry[] = [...tSpam.map((s) => ({ signature: s.sig, slot: s.slot })), { signature: realExec.sig, slot: 500 }];
+    const h = makeHarness({ [proposal]: propList, [txPdaAddr]: txList }, txMap);
+
+    // Run 1: scans 25 on proposalPda + 25 on transactionPda -> unfinished with cursors.
+    const r1 = await h.lookup.inspect(multisigAddr, index, {
+      minSlot: 450,
+      budget: createLookupRunBudget(DEFAULT_LOOKUP_RUN_RPC_BUDGET),
+      maxSignatures: DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+      executeSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(r1.status, "unfinished");
+    assert.ok(h.stats.totalCalls <= DEFAULT_LOOKUP_RUN_RPC_BUDGET, `Run 1 exceeded 60-call budget: ${h.stats.totalCalls}`);
+    const run1Checked = new Set(h.stats.primaryGetTx);
+    assert.equal(run1Checked.size, 50);
+
+    // Inject 200 NEW post-close spam txs at the front of BOTH PDAs: Run 2 uses `before` cursor and ignores them!
+    for (let i = 0; i < 200; i++) {
+      const s = makeSpamTransfer();
+      txMap.set(s.sig, { slot: 3000 + i, b64: s.b64 });
+      propList.unshift({ signature: s.sig, slot: 3000 + i });
+      txList.unshift({ signature: s.sig, slot: 3000 + i });
+    }
+    const callsBeforeRun2 = h.stats.totalCalls;
+    const primaryBeforeRun2 = h.stats.primaryGetTx.length;
+    const r2 = await h.lookup.inspect(multisigAddr, index, {
+      minSlot: 450,
+      cursor: (r1 as { status: "unfinished"; cursor: ExecuteLookupCursor }).cursor,
+      budget: createLookupRunBudget(DEFAULT_LOOKUP_RUN_RPC_BUDGET),
+      maxSignatures: DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+      executeSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(r2.status, "unfinished");
+    assert.ok(h.stats.totalCalls - callsBeforeRun2 <= DEFAULT_LOOKUP_RUN_RPC_BUDGET);
+    const run2Checked = h.stats.primaryGetTx.slice(primaryBeforeRun2);
+    for (const sig of run2Checked) {
+      assert.ok(!run1Checked.has(sig), "Run 2 must NEVER rescan a signature already scanned in Run 1");
+    }
+
+    // Run 3: finishes remaining 10 spam sigs and finds realExec!
+    const r3 = await h.lookup.inspect(multisigAddr, index, {
+      minSlot: 450,
+      cursor: (r2 as { status: "unfinished"; cursor: ExecuteLookupCursor }).cursor,
+      budget: createLookupRunBudget(DEFAULT_LOOKUP_RUN_RPC_BUDGET),
+      maxSignatures: DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+      executeSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(r3.status, "executed");
+    if (r3.status === "executed") assert.equal(r3.executeSig, realExec.sig);
+  }
+
+  // 4. Complete scan seeing proposal_reject (and no execute) decides `rejected` (not null/re-scanned).
+  {
+    const txMap = new Map<Sig, { slot: number; b64: string }>([
+      [closeTx.sig, { slot: 505, b64: closeTx.b64 }],
+      [rejectTx.sig, { slot: 502, b64: rejectTx.b64 }],
+    ]);
+    const h = makeHarness(
+      {
+        [proposal]: [
+          { signature: closeTx.sig, slot: 505 },
+          { signature: rejectTx.sig, slot: 502 },
+        ],
+        [txPdaAddr]: [{ signature: closeTx.sig, slot: 505 }],
+      },
+      txMap,
+    );
+    const out = await h.lookup.inspect(multisigAddr, index, {
+      minSlot: 450,
+      budget: createLookupRunBudget(DEFAULT_LOOKUP_RUN_RPC_BUDGET),
+      maxSignatures: DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+      executeSigners: [member.publicKey.toBase58()],
+      voteSigners: [member.publicKey.toBase58()],
+    });
+    assert.equal(out.status, "rejected");
+  }
+
+  // 5. End-to-end AgentHost + SQLite append-only store: closed rejected proposal spammed on BOTH PDAs
+  //    resumes across runs via SQLite cursors without rescanning, stores `rejected`, and makes 0 lookup
+  //    calls on all subsequent runs (including after host restart).
+  {
+    const root = tempDir("agt02-ag24-host-e2e-");
+    const dbPath = join(root, "ag24.sqlite");
+    const keysDir = join(root, "keys");
+    const secret = ServerSecret.fromText(randomBytes(32).toString("base64"));
+    const svm = makeSvm();
+    const alice = makeWallet();
+    const createKey = Keypair.generate();
+    const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+    const msAddr = msPda.toBase58();
+    const keys = new AgentKeyService({ dir: keysDir, secret });
+    const issued = keys.create(msAddr);
+    const squad = setupMultisig(svm, {
+      member: alice.keypair,
+      createKey,
+      threshold: 1,
+      timeLock: 0,
+      members: [
+        { key: alice.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      ],
+    });
+    svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+    const baseRpcHarness = makeLocalRpc(svm);
+    const e2eRpc: RpcClient = {
+      ...baseRpcHarness.rpc,
+      getProgramAccounts: async () => [],
+    };
+
+    const p1 = proposalPda(msAddr, 1n);
+    const t1 = transactionPda(msAddr, 1n);
+    const rej1 = buildSigned(alice.keypair, [
+      new TransactionInstruction({
+        programId: new PublicKey(SQUADS_PROGRAM_ID),
+        keys: [
+          { pubkey: new PublicKey(msAddr), isSigner: false, isWritable: false },
+          { pubkey: alice.keypair.publicKey, isSigner: true, isWritable: true },
+          { pubkey: new PublicKey(p1), isSigner: false, isWritable: true },
+        ],
+        data: Buffer.from(rejectDisc),
+      }),
+    ]);
+    const baseSlot = Number(svm.getClock().slot);
+    const pSpam35 = Array.from({ length: 35 }, (_, i) => ({ ...makeSpamTransfer(), slot: baseSlot + 900 - i }));
+    const tSpam35 = Array.from({ length: 35 }, (_, i) => ({ ...makeSpamTransfer(), slot: baseSlot + 900 - i }));
+    const txMap = new Map<Sig, { slot: number; b64: string }>([
+      ...pSpam35.map((s) => [s.sig, { slot: s.slot, b64: s.b64 }] as const),
+      ...tSpam35.map((s) => [s.sig, { slot: s.slot, b64: s.b64 }] as const),
+      [rej1.sig, { slot: baseSlot + 100, b64: rej1.b64 }],
+    ]);
+    const h = makeHarness(
+      {
+        [p1]: [...pSpam35.map((s) => ({ signature: s.sig, slot: s.slot })), { signature: rej1.sig, slot: baseSlot + 100 }],
+        [t1]: [...tSpam35.map((s) => ({ signature: s.sig, slot: s.slot }))],
+      },
+      txMap,
+    );
+
+    let now = NOW;
+    const { core, close } = makeCore(dbPath);
+    try {
+      const host = createAgentHost(core, {
+        rpc: e2eRpc,
+        keys,
+        executeSignature: h.lookup,
+        coingecko: makeCoinGecko(() => now),
+        swap: swapPlanner,
+        minRunIntervalMs: 0,
+        now: () => now,
+        source: {
+          snapshot: (m) => loadSquadron(e2eRpc, m, { agentKeys: [issued.key.address] }),
+          balances: async () => thinBalances(squad.vaultPda.toBase58()),
+          positions: async () => [],
+        },
+      });
+      const pol = await signPolicy(msAddr, alice, { agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap"] } });
+      await host.putPolicy(msAddr, pol, { principal: alice.address });
+
+      // Run 1 proposes #1.
+      const run1 = await host.runNow(msAddr);
+      assert.equal(run1.status, "proposed");
+      assert.equal(run1.proposal?.index, "1");
+
+      // Reject & close #1 on chain before Run 2.
+      requireSuccess(sendV0(svm, alice.keypair, [alice.keypair], [
+        multisig.instructions.proposalReject({ multisigPda: squad.multisigPda, transactionIndex: 1n, member: alice.keypair.publicKey }),
+      ], "e2e-rej-1"));
+      requireSuccess(sendV0(svm, alice.keypair, [alice.keypair], [
+        multisig.instructions.vaultTransactionAccountsClose({ multisigPda: squad.multisigPda, transactionIndex: 1n, rentCollector: alice.keypair.publicKey }),
+      ], "e2e-close-1"));
+
+      // Run 2: scans 25 on proposalPda + 25 on transactionPda -> unfinished, persists cursors in SQLite, stays blocked.
+      now += 60_000;
+      const run2 = await host.runNow(msAddr);
+      assert.equal(run2.status, "advised");
+      assert.ok(run2.error && /lookup unfinished/i.test(run2.error));
+      assert.ok(h.stats.totalCalls <= DEFAULT_LOOKUP_RUN_RPC_BUDGET);
+      const run2PrimaryChecked = new Set(h.stats.primaryGetTx);
+      assert.equal(run2PrimaryChecked.size, 50);
+
+      // Run 3: resumes from SQLite cursor (0 rescans!), finishes remaining 10+10 spam + rej1 -> decides `rejected`!
+      const primaryBeforeRun3 = h.stats.primaryGetTx.length;
+      now += 60_000;
+      const run3 = await host.runNow(msAddr);
+      assert.equal(run3.status, "advised");
+      for (const sig of h.stats.primaryGetTx.slice(primaryBeforeRun3)) {
+        assert.ok(!run2PrimaryChecked.has(sig), "Run 3 must not rescan signatures already scanned in Run 2");
+      }
+      await host.close();
+    } finally {
+      close();
+    }
+
+    // Restart AgentHost on the same SQLite database: Run 4 & Run 5 must make ZERO lookup RPC calls!
+    const callsAfterDecided = h.stats.totalCalls;
+    const { core: core2, close: close2 } = makeCore(dbPath);
+    try {
+      const host2 = createAgentHost(core2, {
+        rpc: e2eRpc,
+        keys: new AgentKeyService({ dir: keysDir, secret }),
+        executeSignature: h.lookup,
+        coingecko: makeCoinGecko(() => now),
+        swap: swapPlanner,
+        minRunIntervalMs: 0,
+        now: () => now,
+        source: {
+          snapshot: (m) => loadSquadron(e2eRpc, m, { agentKeys: [issued.key.address] }),
+          balances: async () => thinBalances(squad.vaultPda.toBase58()),
+          positions: async () => [],
+        },
+      });
+      now += 60_000;
+      assert.equal((await host2.runNow(msAddr)).status, "advised");
+      now += 60_000;
+      assert.equal((await host2.runNow(msAddr)).status, "advised");
+      assert.equal(h.stats.totalCalls, callsAfterDecided, "decided rejected proposal must make 0 lookup RPC calls on all later runs even after restart");
+      await host2.close();
+    } finally {
+      close2();
+    }
+  }
+});
+
+test("AG-24: runDeadlineMs and auditDeadlineMs abort in-flight RPC calls, release concurrency slots, and record timeouts so 4 hung runs or audits never stall other squadrons", async () => {
+  const root = tempDir("agt02-ag24-deadlines-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    const secret = ServerSecret.fromText(randomBytes(32).toString("base64"));
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret });
+    const svm = makeSvm();
+    const alice = makeWallet();
+    const bob = makeWallet();
+
+    const makeSquad = () => {
+      const createKey = Keypair.generate();
+      const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+      const addr = msPda.toBase58();
+      const issued = keys.create(addr);
+      const squad = setupMultisig(svm, {
+        member: alice.keypair,
+        createKey,
+        threshold: 2,
+        timeLock: 0,
+        members: [
+          { key: alice.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+          { key: bob.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+          { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+        ],
+      });
+      return { addr, squad, agentKey: issued.key.address, vault: squad.vaultPda.toBase58() };
+    };
+
+    const [sq1, sq2, sq3, sq4, sq5] = [makeSquad(), makeSquad(), makeSquad(), makeSquad(), makeSquad()];
+    const hungMultisigs = new Set<Address>([sq1.addr, sq2.addr, sq3.addr, sq4.addr]);
+    const agentByMs = new Map([sq1, sq2, sq3, sq4, sq5].map((s) => [s.addr, s.agentKey]));
+    const vaultByMs = new Map([sq1, sq2, sq3, sq4, sq5].map((s) => [s.addr, s.vault]));
+    const rpcHarness = makeLocalRpc(svm);
+
+    let now = NOW;
+    const baseCg = makeCoinGecko(() => now);
+    const observedRunSignals: AbortSignal[] = [];
+    let hangActive = true;
+    let sq5AuditCompleted = false;
+
+    const host = createAgentHost(core, {
+      rpc: rpcHarness.rpc,
+      keys,
+      webOrigin: "https://treasury.example",
+      maxConcurrentRuns: 4,
+      maxConcurrentAudits: 4,
+      runDeadlineMs: 120,
+      auditDeadlineMs: 120,
+      minRunIntervalMs: 0,
+      minAuditIntervalMs: 0,
+      now: () => now,
+      source: {
+        snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agentByMs.get(m)!] }),
+        balances: async (snap) => {
+          if (hangActive && hungMultisigs.has(snap.multisig)) {
+            await new Promise<void>(() => {});
+          }
+          return thinBalances(vaultByMs.get(snap.multisig)!);
+        },
+        positions: async () => [],
+      },
+      executeSignature: (_ms, _idx, hint) => {
+        if (hint?.signal) observedRunSignals.push(hint.signal);
+        return null;
+      },
+      auditLoadSquadron: async (_rpc, m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agentByMs.get(m)!] }),
+      auditLoadProposals: async (_rpc, m) => {
+        if (hangActive && hungMultisigs.has(m)) {
+          await new Promise<void>(() => {});
+        }
+        if (m === sq5.addr) sq5AuditCompleted = true;
+        return [];
+      },
+      coingecko: baseCg,
+      swap: swapPlanner,
+    });
+
+    for (const s of [sq1, sq2, sq3, sq4, sq5]) {
+      const pol = await signPolicy(s.addr, alice, { agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] } });
+      await host.putPolicy(s.addr, pol, {
+        principal: alice.address,
+        coSignatures: [{ signedBy: bob.address, sig: bob.signMessage(policySigningMessage(s.addr, pol)) }],
+      });
+      host.store.saveProfile(s.addr, { duties: ["watch", "audit"], updatedAt: now });
+    }
+
+    // 1. Start 4 hung runs occupying ALL 4 global run slots, then start sq5.
+    //    Within runDeadlineMs (120 ms), all 4 hung runs MUST abort, release their slots, record timeouts,
+    //    and let sq5 run to completion cleanly!
+    const runStart = Date.now();
+    const runResults = await Promise.all([
+      host.runNow(sq1.addr),
+      host.runNow(sq2.addr),
+      host.runNow(sq3.addr),
+      host.runNow(sq4.addr),
+      host.runNow(sq5.addr),
+    ]);
+    const runElapsed = Date.now() - runStart;
+    assert.ok(runElapsed < 3_000, `4 hung runs + sq5 must finish promptly via runDeadlineMs, took ${runElapsed} ms`);
+    assert.equal(host.budgetStatus().activeRuns, 0, "all 4 run slots must be released after deadline timeout");
+    for (let i = 0; i < 4; i++) {
+      const res = runResults[i]!;
+      assert.equal(res.status, "error");
+      assert.ok(res.error && /timed out/i.test(res.error));
+      const stored = host.listRuns([sq1, sq2, sq3, sq4][i]!.addr, { limit: 10 });
+      assert.ok(stored.some((r) => r.status === "error" && r.error && /timed out/i.test(r.error)));
+    }
+    assert.equal(runResults[4]!.status, "advised", "sq5 must complete once hung run slots release");
+
+    // 2. Start 4 hung audit scans occupying ALL 4 global audit slots, then start sq5's audit.
+    //    Within auditDeadlineMs (120 ms), all 4 hung audits MUST abort, release slots, record timeouts,
+    //    and let sq5's audit complete!
+    const auditStart = Date.now();
+    const auditResults = await Promise.all([
+      host.auditSquadron(sq1.addr),
+      host.auditSquadron(sq2.addr),
+      host.auditSquadron(sq3.addr),
+      host.auditSquadron(sq4.addr),
+      host.auditSquadron(sq5.addr),
+    ]);
+    const auditElapsed = Date.now() - auditStart;
+    assert.ok(auditElapsed < 3_000, `4 hung audits + sq5 must finish promptly via auditDeadlineMs, took ${auditElapsed} ms`);
+    assert.equal(host.budgetStatus().activeAudits, 0, "all 4 audit slots must be released after deadline timeout");
+    assert.equal(sq5AuditCompleted, true, "sq5 audit must complete once hung audit slots release");
+    assert.ok(auditResults[4] !== null);
+    for (const s of [sq1, sq2, sq3, sq4]) {
+      const stored = host.listRuns(s.addr, { limit: 10 });
+      assert.ok(
+        stored.some((r) => r.status === "error" && r.trigger.startsWith("audit.timeout") && r.error && /timed out/i.test(r.error)),
+        `hung audit for ${s.addr} must record a timeout event in the append-only audit store`,
+      );
+    }
+
+    // 3. Verify in-flight HTTP fetch AbortSignal inside createVerifiedExecuteSignatureLookup is genuinely aborted.
+    let fetchAborted = false;
+    const abortLookup = createVerifiedExecuteSignatureLookup({
+      primaryRpcUrl: "http://rpc-a.test",
+      secondaryRpcUrl: "http://rpc-b.test",
+      rpc: { readVerified: async () => { throw new Error("unused"); } } as unknown as Pick<RpcClient, "readVerified">,
+      fetcher: ((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          fetchAborted = true;
+          reject(new Error("aborted"));
+        }, { once: true });
+      })) as typeof fetch,
+    });
+    const abortCtrl = new AbortController();
+    const pendingLookup = abortLookup.inspect(sq1.addr, "1", { signal: abortCtrl.signal });
+    setTimeout(() => abortCtrl.abort(new Error("deadline")), 25);
+    const abortedOutcome = await pendingLookup;
+    assert.equal(fetchAborted, true, "in-flight executeSignature RPC fetch must genuinely abort on run deadline");
+    assert.equal(abortedOutcome.status, "unfinished");
+
+    // 4. Unhang sq1 and confirm its squadron slot is not wedged for future runs or audits.
+    hangActive = false;
+    const recoveredRun = await host.runNow(sq1.addr);
+    assert.equal(recoveredRun.status, "advised");
+    const recoveredAudit = await host.auditSquadron(sq1.addr);
+    assert.ok(recoveredAudit !== null);
+    await host.close();
+  } finally {
+    close();
+  }
 });

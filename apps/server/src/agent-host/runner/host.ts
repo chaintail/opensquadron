@@ -6,6 +6,7 @@
  * (AGT-06), schedule loop, watcher event triggers and signer notifications.
  * Construction starts no timers and makes no network calls.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -16,7 +17,7 @@ import type {
   ValuedBalance, VerifyOptions,
 } from "@opensquadron/contracts";
 import {
-  AgentCreatedSchema, AgentViewSchema, PolicySchema,
+  AgentCreatedSchema, AgentRunRecordSchema, AgentViewSchema, PolicySchema,
 } from "@opensquadron/contracts/agentic";
 import type {
   AgentCreateRequest, AgentCreated, AgentDuty, AgentPatch, AgentRunRecord, LlmProviderId, Policy,
@@ -25,6 +26,20 @@ import { describePush } from "@opensquadron/decode";
 import type { CmcTokenClient, CoinGeckoTokenSource } from "@opensquadron/intel";
 import type { CompositeMarket } from "@opensquadron/market";
 import {
+  DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+  DEFAULT_LOOKUP_RUN_RPC_BUDGET,
+  DEFAULT_RUN_DEADLINE_MS,
+  DEFAULT_RUN_RPC_BUDGET,
+  MAX_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+  MAX_LOOKUP_RUN_RPC_BUDGET,
+  MAX_RUN_DEADLINE_MS,
+  MAX_RUN_RPC_BUDGET,
+  MIN_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+  MIN_LOOKUP_RUN_RPC_BUDGET,
+  MIN_RUN_DEADLINE_MS,
+  MIN_RUN_RPC_BUDGET,
+  RunRpcBudgetError,
+  RunTimeoutError,
   createRuleProvider,
   parseAuditProposalKey,
   parseAuditRunId,
@@ -32,10 +47,10 @@ import {
 } from "@opensquadron/agent";
 import type {
   AgentRunnerNotification, AuditMarketSource, AuditNotificationStoreLike, AuditNotifier,
-  AuditReadOnlyRpc, AuditScanResult, BriefingAuditCheck, BriefingStore, ExecuteSignatureLookupHint,
-  ListBriefingsOptions, ListRunsOptions, NamedLlmProvider, ProposalAuditorOptions, ProposalChainState,
-  RenderedBriefing, RunnerHooks, RunnerScheduleHandle, SwapPlanner, ToolsConfig, TreasurySource,
-  WatcherTriggerEvent,
+  AuditReadOnlyRpc, AuditScanResult, BriefingAuditCheck, BriefingStore, ExecuteLookupRunBudget,
+  ExecuteSignatureLookupHint, ExecuteSignatureLookupOutcome, ListBriefingsOptions, ListRunsOptions,
+  NamedLlmProvider, ProposalAuditorOptions, ProposalChainState, RenderedBriefing, RunnerHooks,
+  RunnerScheduleHandle, SwapPlanner, ToolsConfig, TreasurySource, WatcherTriggerEvent,
 } from "@opensquadron/agent";
 import {
   AgentRunner,
@@ -43,10 +58,12 @@ import {
   FileBriefingStore,
   MemoryBriefingStore,
   ProposalAuditor,
+  computeInputsHash,
   createAgentRunner,
   createProposalAuditor,
   createStoreNotificationPublisher,
   isAgentPermissionError,
+  makeRunId,
   runBriefingDuty,
   verifyOnChainAgentPermissions,
 } from "@opensquadron/agent/server";
@@ -58,6 +75,7 @@ import { HttpError } from "../../core/errors.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { isAgentKeyError } from "../keys/index.ts";
 import type { AgentKeyInfo, AgentKeyIssued } from "../keys/index.ts";
+import type { VerifiedExecuteSignatureLookup } from "./execute-signature.ts";
 import {
   AgentHostStore, DEFAULT_AGENT_DUTIES, DEFAULT_AGENT_LABEL,
 } from "./store.ts";
@@ -77,6 +95,12 @@ export const DEFAULT_MIN_AUDIT_INTERVAL_MS = 5_000;
 export const DEFAULT_MAX_CONCURRENT_RUNS = 4;
 /** Default global concurrency cap for proposal-auditor scans across all squadrons (AG-20). */
 export const DEFAULT_MAX_CONCURRENT_AUDITS = 4;
+/** Default wall-clock deadline (20 s) for one proposal-auditor scan (AG-24). */
+export const DEFAULT_AUDIT_DEADLINE_MS = 20_000;
+/** Default process-wide RPC call budget for background agent runs and audits per window (AG-24). */
+export const DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW = 600;
+/** Default window duration (60 s) for the process-wide agent RPC call budget (AG-24). */
+export const DEFAULT_AGENT_HOST_RPC_WINDOW_MS = 60_000;
 /** Default per-squadron time bound (15 s) inside `pollAll` so one slow squadron cannot stall others (AG-20). */
 export const DEFAULT_POLL_SQUADRON_TIMEOUT_MS = 15_000;
 /** Default worker concurrency inside `pollAll` for fair parallel polling across squadrons (AG-20). */
@@ -85,6 +109,13 @@ const MAX_MIN_INTERVAL_MS = 3_600_000;
 const MAX_CONCURRENCY_CEILING = 64;
 const MIN_POLL_SQUADRON_TIMEOUT_MS = 25;
 const MAX_POLL_SQUADRON_TIMEOUT_MS = 300_000;
+const MIN_AUDIT_DEADLINE_MS = 50;
+const MAX_AUDIT_DEADLINE_MS = 300_000;
+const MIN_HOST_RPC_BUDGET = 10;
+const MAX_HOST_RPC_BUDGET = 50_000;
+const MIN_HOST_RPC_WINDOW_MS = 1_000;
+const MAX_HOST_RPC_WINDOW_MS = 3_600_000;
+const NO_ACTIVE_POLICY_HASH = "0".repeat(64);
 /** Pattern accepted for briefing ids in briefing read routes. */
 export const BRIEFING_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$";
 
@@ -301,7 +332,13 @@ export interface AgentHostOptions {
   llm?: NamedLlmProvider;
   builders?: Pick<SquadsBuilders, "createProposal">;
   proposals?: (snapshot: SquadronSnapshot) => Promise<ProposalChainState[]>;
-  executeSignature?: (multisig: Address, index: U64, hint?: ExecuteSignatureLookupHint) => Promise<Sig | null> | Sig | null;
+  executeSignature?:
+    | VerifiedExecuteSignatureLookup
+    | ((
+        multisig: Address,
+        index: U64,
+        hint?: ExecuteSignatureLookupHint,
+      ) => Promise<Sig | null | ExecuteSignatureLookupOutcome> | Sig | null | ExecuteSignatureLookupOutcome);
   maxPolicyWritesPerMemberPerDay?: number;
   maxPolicyWritesPerSessionPerDay?: number;
   maxPolicyWritesPerSquadronPerDay?: number;
@@ -317,6 +354,20 @@ export interface AgentHostOptions {
   maxConcurrentRuns?: number;
   /** Global concurrency cap for audit scans across squadrons (AG-20). Default 4. */
   maxConcurrentAudits?: number;
+  /** Wall-clock deadline (ms) for one agent run; aborts RPC calls, releases slot, records timeout (AG-24). Default 30_000. */
+  runDeadlineMs?: number;
+  /** Wall-clock deadline (ms) for one audit scan; aborts RPC calls, releases slot, records timeout (AG-24). Default 20_000. */
+  auditDeadlineMs?: number;
+  /** Total RPC call budget per agent run (AG-24). Default 120. */
+  runRpcCallBudget?: number;
+  /** Shared RPC call budget per run for all closed-proposal history lookups (AG-24). Default 60. */
+  lookupRpcCallBudget?: number;
+  /** Per-proposal signature scan bound per run (AG-24). Default 50 (25 per PDA). */
+  lookupMaxSignaturesPerProposal?: number;
+  /** Process-wide RPC call cap for background agent runs and audits per window (AG-24). Default 600. */
+  hostRpcCallBudgetPerWindow?: number;
+  /** Window duration (ms) for `hostRpcCallBudgetPerWindow` (AG-24). Default 60_000. */
+  hostRpcBudgetWindowMs?: number;
   /** Per-squadron time bound (ms) inside `pollAll` so a slow squadron cannot stall others (AG-20). Default 15_000. */
   pollSquadronTimeoutMs?: number;
   /** Concurrent workers in `pollAll` (AG-20). Default 4. */
@@ -386,36 +437,184 @@ function validateHostInt(name: string, value: number, min: number, max: number):
   return value;
 }
 
-/** Fair FIFO concurrency semaphore bounding in-flight runs or audits across all squadrons (AG-20). */
+interface HostExecContext {
+  signal: AbortSignal;
+  deadlineMs: number;
+  kind: "run" | "audit";
+  budget?: ExecuteLookupRunBudget;
+}
+
+function abortSignalError(signal: AbortSignal, deadlineMs: number, kind: "run" | "audit"): Error {
+  if (signal.reason instanceof Error) return signal.reason;
+  return new RunTimeoutError(deadlineMs, kind);
+}
+
+function raceWithSignal<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  deadlineMs: number,
+  kind: "run" | "audit",
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    void promise.catch(() => undefined);
+    return Promise.reject(abortSignalError(signal, deadlineMs, kind));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(abortSignalError(signal, deadlineMs, kind));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * Process-wide fixed-window RPC budget shared by background agent runs and audit scans so automated
+ * work cannot saturate upstream RPC quota needed by interactive member pause (AG-24).
+ */
+class WindowedRpcBudget implements ExecuteLookupRunBudget {
+  readonly maxCalls: number;
+  readonly #windowMs: number;
+  readonly #now: () => UnixMs;
+  #windowStart: UnixMs;
+  #used = 0;
+
+  constructor(maxCalls: number, windowMs: number, now: () => UnixMs) {
+    this.maxCalls = maxCalls;
+    this.#windowMs = windowMs;
+    this.#now = now;
+    this.#windowStart = now();
+  }
+
+  #rollWindow(): void {
+    const current = this.#now();
+    if (current < this.#windowStart || current - this.#windowStart >= this.#windowMs) {
+      this.#windowStart = current;
+      this.#used = 0;
+    }
+  }
+
+  get usedCalls(): number {
+    this.#rollWindow();
+    return this.#used;
+  }
+
+  set usedCalls(value: number) {
+    this.#rollWindow();
+    this.#used = Math.max(0, value);
+  }
+
+  remaining(): number {
+    this.#rollWindow();
+    return Math.max(0, this.maxCalls - this.#used);
+  }
+
+  tryConsume(calls = 1): boolean {
+    if (!Number.isSafeInteger(calls) || calls < 0) return false;
+    this.#rollWindow();
+    if (calls === 0) return true;
+    if (this.#used + calls > this.maxCalls) return false;
+    this.#used += calls;
+    return true;
+  }
+}
+
+/**
+ * Fair FIFO concurrency semaphore with a hard per-slot deadline (AG-20, AG-24):
+ * when the deadline fires, the slot's `AbortSignal` aborts in-flight RPC calls, `onTimeout` records
+ * the timeout, and the concurrency slot is released immediately so hung runs can never stall others.
+ */
 class ConcurrencyLimiter {
   readonly #max: number;
+  readonly #defaultDeadlineMs: number;
+  readonly #kind: "run" | "audit";
   #active = 0;
   readonly #waiters: Array<() => void> = [];
 
-  constructor(max: number) {
+  constructor(max: number, defaultDeadlineMs: number, kind: "run" | "audit") {
     this.#max = max;
+    this.#defaultDeadlineMs = defaultDeadlineMs;
+    this.#kind = kind;
   }
 
-  async run<T>(fn: () => Promise<T>): Promise<T> {
+  get activeCount(): number {
+    return this.#active;
+  }
+
+  get maxCount(): number {
+    return this.#max;
+  }
+
+  async run<T>(
+    fn: (signal: AbortSignal) => Promise<T>,
+    options: {
+      deadlineMs?: number;
+      onTimeout?: (deadlineMs: number) => Promise<T> | T;
+    } = {},
+  ): Promise<T> {
     if (this.#active >= this.#max) {
       await new Promise<void>((resolve) => {
         this.#waiters.push(resolve);
       });
     }
     this.#active++;
-    try {
-      return await fn();
-    } finally {
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
       this.#active--;
       const next = this.#waiters.shift();
       if (next) next();
+    };
+
+    const deadlineMs = options.deadlineMs ?? this.#defaultDeadlineMs;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+
+    const work = Promise.resolve().then(() => fn(controller.signal));
+    const deadlinePromise = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        const err = new RunTimeoutError(deadlineMs, this.#kind);
+        controller.abort(err);
+        reject(err);
+      }, deadlineMs);
+      timer.unref();
+    });
+
+    try {
+      return await Promise.race([work, deadlinePromise]);
+    } catch (error) {
+      if (timedOut) {
+        // Prevent unhandled rejections if the aborted underlying task rejects asynchronously.
+        void work.catch(() => undefined);
+        if (options.onTimeout) {
+          return await options.onTimeout(deadlineMs);
+        }
+      }
+      throw error;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      release();
     }
   }
 }
 
 interface CoalescedQueuedEntry<T> {
   trigger: string;
-  execute: (trigger: string) => Promise<T | null>;
+  execute: (trigger: string, signal: AbortSignal) => Promise<T | null>;
+  onTimeout?: (trigger: string, deadlineMs: number) => Promise<T | null> | T | null;
   force: boolean;
   promise: Promise<T | null>;
   resolve: (value: T | null) => void;
@@ -429,10 +628,11 @@ interface SquadronSlot<T> {
 }
 
 /**
- * Per-squadron trigger coalescer (AG-20):
+ * Per-squadron trigger coalescer (AG-20, AG-24):
  * - At most 1 execution in flight and at most 1 queued follow-up per squadron.
  * - Any number of additional triggers arriving while one is queued coalesce into that single queued slot.
- * - Enforces a per-squadron minimum interval between automated executions and a global concurrency cap.
+ * - Enforces a per-squadron minimum interval between automated executions, a global concurrency cap,
+ *   and a hard per-execution deadline that aborts hung work and releases the slot.
  */
 class SquadronCoalescer<T> {
   readonly #slots = new Map<Address, SquadronSlot<T>>();
@@ -446,6 +646,14 @@ class SquadronCoalescer<T> {
     this.#now = now;
   }
 
+  get activeCount(): number {
+    return this.#limiter.activeCount;
+  }
+
+  get maxConcurrent(): number {
+    return this.#limiter.maxCount;
+  }
+
   isBusy(multisig: Address): boolean {
     const slot = this.#slots.get(multisig);
     return Boolean(slot && (slot.active !== null || slot.queued !== null));
@@ -454,8 +662,11 @@ class SquadronCoalescer<T> {
   enqueue(
     multisig: Address,
     trigger: string,
-    execute: (trigger: string) => Promise<T | null>,
-    options: { bypassMinInterval?: boolean } = {},
+    execute: (trigger: string, signal: AbortSignal) => Promise<T | null>,
+    options: {
+      bypassMinInterval?: boolean;
+      onTimeout?: (trigger: string, deadlineMs: number) => Promise<T | null> | T | null;
+    } = {},
   ): Promise<T | null> {
     let slot = this.#slots.get(multisig);
     if (!slot) {
@@ -472,14 +683,22 @@ class SquadronCoalescer<T> {
       ) {
         return Promise.resolve(null);
       }
-      return this.#start(multisig, slot, trigger, execute);
+      return this.#start(multisig, slot, trigger, execute, options.onTimeout);
     }
     if (slot.queued !== null) {
       if (force) slot.queued.force = true;
       return slot.queued.promise;
     }
     const { promise, resolve, reject } = Promise.withResolvers<T | null>();
-    slot.queued = { trigger, execute, force, promise, resolve, reject };
+    slot.queued = {
+      trigger,
+      execute,
+      ...(options.onTimeout !== undefined ? { onTimeout: options.onTimeout } : {}),
+      force,
+      promise,
+      resolve,
+      reject,
+    };
     return promise;
   }
 
@@ -487,12 +706,16 @@ class SquadronCoalescer<T> {
     multisig: Address,
     slot: SquadronSlot<T>,
     trigger: string,
-    execute: (trigger: string) => Promise<T | null>,
+    execute: (trigger: string, signal: AbortSignal) => Promise<T | null>,
+    onTimeout?: (trigger: string, deadlineMs: number) => Promise<T | null> | T | null,
   ): Promise<T | null> {
     let work: Promise<T | null> | null = null;
     work = (async () => {
       try {
-        return await this.#limiter.run(() => execute(trigger));
+        return await this.#limiter.run(
+          (signal) => execute(trigger, signal),
+          onTimeout ? { onTimeout: (deadlineMs) => onTimeout(trigger, deadlineMs) } : {},
+        );
       } finally {
         slot.lastCompletedAt = this.#now();
         if (slot.active === work) {
@@ -501,7 +724,7 @@ class SquadronCoalescer<T> {
         const next = slot.queued;
         if (next !== null) {
           slot.queued = null;
-          this.#start(multisig, slot, next.trigger, next.execute).then(next.resolve, next.reject);
+          this.#start(multisig, slot, next.trigger, next.execute, next.onTimeout).then(next.resolve, next.reject);
         }
       }
     })();
@@ -552,7 +775,7 @@ export class AgentHost {
   readonly #llm: NamedLlmProvider;
   readonly #builders: Pick<SquadsBuilders, "createProposal"> | undefined;
   readonly #proposals: ((snapshot: SquadronSnapshot) => Promise<ProposalChainState[]>) | undefined;
-  readonly #executeSignature: ((multisig: Address, index: U64, hint?: ExecuteSignatureLookupHint) => Promise<Sig | null> | Sig | null) | undefined;
+  readonly #executeSignature: AgentHostOptions["executeSignature"] | undefined;
   readonly #toolsConfig: ToolsConfig | undefined;
   readonly #publishNotification: AgentNotificationPublisher | undefined;
   readonly #now: () => UnixMs;
@@ -566,6 +789,14 @@ export class AgentHost {
   readonly #briefingQueues = new Map<Address, Promise<unknown>>();
   readonly #policyLocks = new Map<Address, Promise<unknown>>();
   readonly #lastBriefingAttempt = new Map<Address, UnixMs>();
+  readonly #watchContext = new AsyncLocalStorage<HostExecContext>();
+  readonly #auditContext = new AsyncLocalStorage<HostExecContext>();
+  readonly #hostRpcBudget: WindowedRpcBudget;
+  readonly #runDeadlineMs: number;
+  readonly #auditDeadlineMs: number;
+  readonly #runRpcCallBudget: number;
+  readonly #lookupRpcCallBudget: number;
+  readonly #lookupMaxSignaturesPerProposal: number;
   readonly #watchCoalescer: SquadronCoalescer<AgentRunRecord>;
   readonly #auditCoalescer: SquadronCoalescer<AuditScanResult>;
   readonly #pollSquadronTimeoutMs: number;
@@ -658,6 +889,49 @@ export class AgentHost {
       1,
       MAX_CONCURRENCY_CEILING,
     );
+    this.#runDeadlineMs = validateHostInt(
+      "runDeadlineMs",
+      options.runDeadlineMs ?? DEFAULT_RUN_DEADLINE_MS,
+      MIN_RUN_DEADLINE_MS,
+      MAX_RUN_DEADLINE_MS,
+    );
+    this.#auditDeadlineMs = validateHostInt(
+      "auditDeadlineMs",
+      options.auditDeadlineMs ?? DEFAULT_AUDIT_DEADLINE_MS,
+      MIN_AUDIT_DEADLINE_MS,
+      MAX_AUDIT_DEADLINE_MS,
+    );
+    this.#runRpcCallBudget = validateHostInt(
+      "runRpcCallBudget",
+      options.runRpcCallBudget ?? DEFAULT_RUN_RPC_BUDGET,
+      MIN_RUN_RPC_BUDGET,
+      MAX_RUN_RPC_BUDGET,
+    );
+    this.#lookupRpcCallBudget = validateHostInt(
+      "lookupRpcCallBudget",
+      options.lookupRpcCallBudget ?? DEFAULT_LOOKUP_RUN_RPC_BUDGET,
+      MIN_LOOKUP_RUN_RPC_BUDGET,
+      MAX_LOOKUP_RUN_RPC_BUDGET,
+    );
+    this.#lookupMaxSignaturesPerProposal = validateHostInt(
+      "lookupMaxSignaturesPerProposal",
+      options.lookupMaxSignaturesPerProposal ?? DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+      MIN_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+      MAX_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
+    );
+    const hostRpcBudgetMax = validateHostInt(
+      "hostRpcCallBudgetPerWindow",
+      options.hostRpcCallBudgetPerWindow ?? DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW,
+      MIN_HOST_RPC_BUDGET,
+      MAX_HOST_RPC_BUDGET,
+    );
+    const hostRpcWindowMs = validateHostInt(
+      "hostRpcBudgetWindowMs",
+      options.hostRpcBudgetWindowMs ?? DEFAULT_AGENT_HOST_RPC_WINDOW_MS,
+      MIN_HOST_RPC_WINDOW_MS,
+      MAX_HOST_RPC_WINDOW_MS,
+    );
+    this.#hostRpcBudget = new WindowedRpcBudget(hostRpcBudgetMax, hostRpcWindowMs, this.#now);
     this.#pollSquadronTimeoutMs = validateHostInt(
       "pollSquadronTimeoutMs",
       options.pollSquadronTimeoutMs ?? DEFAULT_POLL_SQUADRON_TIMEOUT_MS,
@@ -671,12 +945,12 @@ export class AgentHost {
       MAX_CONCURRENCY_CEILING,
     );
     this.#watchCoalescer = new SquadronCoalescer<AgentRunRecord>(
-      new ConcurrencyLimiter(maxConcurrentRuns),
+      new ConcurrencyLimiter(maxConcurrentRuns, this.#runDeadlineMs, "run"),
       minRunIntervalMs,
       this.#now,
     );
     this.#auditCoalescer = new SquadronCoalescer<AuditScanResult>(
-      new ConcurrencyLimiter(maxConcurrentAudits),
+      new ConcurrencyLimiter(maxConcurrentAudits, this.#auditDeadlineMs, "audit"),
       minAuditIntervalMs,
       this.#now,
     );
@@ -709,7 +983,7 @@ export class AgentHost {
         notification: { ...delivery.notification, body: appendLine(delivery.notification.body) },
       });
     };
-    this.#source = options.source ?? createAgentTreasurySource(this.#rpc, {
+    this.#source = options.source ?? createAgentTreasurySource(this.#wrapRpcForContext(this.#rpc, this.#watchContext), {
       agentKeyFor: (multisig) => this.#keys?.get(multisig)?.address,
       ...(this.#venues.length > 0 ? { venues: this.#venues } : {}),
       now: this.#now,
@@ -719,6 +993,27 @@ export class AgentHost {
   /** Whether an `AgentKeyService` is configured for signing proposal-only drafts. */
   get hasKeys(): boolean {
     return this.#keys !== null;
+  }
+
+  /** Diagnostic snapshot of active concurrency slots and host-wide background agent RPC budget (AG-24). */
+  budgetStatus(): {
+    activeRuns: number;
+    maxConcurrentRuns: number;
+    activeAudits: number;
+    maxConcurrentAudits: number;
+    hostRpcUsed: number;
+    hostRpcMax: number;
+    hostRpcRemaining: number;
+  } {
+    return {
+      activeRuns: this.#watchCoalescer.activeCount,
+      maxConcurrentRuns: this.#watchCoalescer.maxConcurrent,
+      activeAudits: this.#auditCoalescer.activeCount,
+      maxConcurrentAudits: this.#auditCoalescer.maxConcurrent,
+      hostRpcUsed: this.#hostRpcBudget.usedCalls,
+      hostRpcMax: this.#hostRpcBudget.maxCalls,
+      hostRpcRemaining: this.#hostRpcBudget.remaining(),
+    };
   }
 
   // ---- Policy routes (AG-2, AG-10, AG-16, AG-17) ----
@@ -1181,8 +1476,16 @@ export class AgentHost {
     let key = this.#safeGetKey(multisig);
     if (!key) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent key.");
     const isPurePause = patch.paused === true && patch.duties === undefined && patch.runNow === undefined;
-    if (isPurePause && key.paused) {
-      // AG-21: already-paused repeat pure-pause returns early without outbound RPC view reads.
+    if (isPurePause) {
+      // AG-21 & AG-24 point 4: pure pause NEVER touches agent run slots, agent RPC budgets, or
+      // outbound chain reads — it persists the paused state immediately and returns locally.
+      if (!key.paused) {
+        try {
+          key = this.#keys.setPaused(multisig, true);
+        } catch (error) {
+          keyErrorToHttp(error);
+        }
+      }
       return this.#buildView(multisig, key, { skipChainReads: true });
     }
     if (patch.paused !== undefined) {
@@ -1285,17 +1588,98 @@ export class AgentHost {
     return next;
   }
 
+  #recordTimeoutEvent(
+    multisig: Address,
+    trigger: string,
+    deadlineMs: number,
+    kind: "run" | "audit",
+  ): AgentRunRecord {
+    const at = this.#now();
+    const runId = this.#generateRunId ? this.#generateRunId(at) : makeRunId(at);
+    const activePolicy = this.store.getActivePolicy(multisig);
+    const record = AgentRunRecordSchema.parse({
+      runId,
+      multisig,
+      trigger: trigger.slice(0, 128),
+      at,
+      policyHash: activePolicy?.hash ?? NO_ACTIVE_POLICY_HASH,
+      inputsHash: computeInputsHash([]),
+      inputs: [],
+      evaluations: [],
+      options: [],
+      status: "error",
+      error: new RunTimeoutError(deadlineMs, kind).message,
+    });
+    this.store.appendRun({ kind: "run", record, resolution: "error" });
+    return record;
+  }
+
+  #withExecContext<T>(
+    ctxStore: AsyncLocalStorage<HostExecContext>,
+    fn: () => Promise<T>,
+    rpcCost = 0,
+  ): Promise<T> {
+    const ctx = ctxStore.getStore();
+    if (!ctx) return fn();
+    if (ctx.signal.aborted) {
+      return Promise.reject(abortSignalError(ctx.signal, ctx.deadlineMs, ctx.kind));
+    }
+    if (rpcCost > 0 && ctx.budget && !ctx.budget.tryConsume(rpcCost)) {
+      return Promise.reject(new RunRpcBudgetError(ctx.budget.maxCalls, ctx.budget.usedCalls));
+    }
+    return raceWithSignal(fn(), ctx.signal, ctx.deadlineMs, ctx.kind);
+  }
+
+  #wrapRpcForContext<T extends object>(rpc: T, ctxStore: AsyncLocalStorage<HostExecContext>): T {
+    return new Proxy(rpc, {
+      get: (target, prop) => {
+        const value = Reflect.get(target, prop, target);
+        if (typeof value !== "function") return value;
+        const cost = prop === "readVerified" ? 2 : 1;
+        return (...args: unknown[]) =>
+          this.#withExecContext(ctxStore, () => Promise.resolve(value.apply(target, args)), cost);
+      },
+    });
+  }
+
+  #wrapAuditRpc(rpc: AuditReadOnlyRpc): AuditReadOnlyRpc {
+    const wrap = <T>(fn: () => Promise<T>, cost: number) => this.#withExecContext(this.#auditContext, fn, cost);
+    return {
+      getAccount: (address, o) => wrap(() => rpc.getAccount(address, o), 1),
+      getAccounts: (addresses, o) => wrap(() => rpc.getAccounts(addresses, o), 1),
+      readVerified: (addresses, o) => wrap(() => rpc.readVerified(addresses, o), 2),
+      getProgramAccounts: (programId, filters, o) => wrap(() => rpc.getProgramAccounts(programId, filters, o), 1),
+      ...(rpc.getLatestBlockhash ? { getLatestBlockhash: (o) => wrap(() => rpc.getLatestBlockhash!(o), 1) } : {}),
+      ...(rpc.simulate ? { simulate: (txB64, o) => wrap(() => rpc.simulate!(txB64, o), 1) } : {}),
+    };
+  }
+
   #scheduleWatch(
     multisig: Address,
     agentKey: Address,
     trigger: string,
     options: { bypassMinInterval?: boolean } = {},
   ): Promise<AgentRunRecord | null> {
+    const timeoutState = { recorded: false };
     return this.#watchCoalescer.enqueue(
       multisig,
       trigger,
-      (activeTrigger) => this.#runnerFor(multisig, agentKey).run(activeTrigger as Parameters<AgentRunner["run"]>[0]),
-      options,
+      (activeTrigger, signal) =>
+        this.#watchContext.run(
+          { signal, deadlineMs: this.#runDeadlineMs, kind: "run", budget: this.#hostRpcBudget },
+          () => this.#runnerFor(multisig, agentKey).run(
+            activeTrigger as Parameters<AgentRunner["run"]>[0],
+            { signal, deadlineMs: this.#runDeadlineMs, timeoutState },
+          ),
+        ),
+      {
+        ...options,
+        onTimeout: (activeTrigger, deadlineMs) => {
+          if (timeoutState.recorded) return null;
+          timeoutState.recorded = true;
+          return this.#recordTimeoutEvent(multisig, activeTrigger, deadlineMs, "run");
+        },
+      },
     );
   }
 
@@ -1307,14 +1691,24 @@ export class AgentHost {
     return this.#auditCoalescer.enqueue(
       multisig,
       trigger,
-      async (activeTrigger) => {
-        const key = this.#safeGetKey(multisig);
-        if (key?.paused) return null;
-        const auditor = await this.#auditorFor(multisig);
-        if (!auditor) return null;
-        return auditor.scan(activeTrigger);
+      (activeTrigger, signal) =>
+        this.#auditContext.run(
+          { signal, deadlineMs: this.#auditDeadlineMs, kind: "audit", budget: this.#hostRpcBudget },
+          async () => {
+            const key = this.#safeGetKey(multisig);
+            if (key?.paused) return null;
+            const auditor = await this.#auditorFor(multisig);
+            if (!auditor) return null;
+            return auditor.scan(activeTrigger);
+          },
+        ),
+      {
+        ...options,
+        onTimeout: (activeTrigger, deadlineMs) => {
+          this.#recordTimeoutEvent(multisig, `audit.timeout:${activeTrigger}`, deadlineMs, "audit");
+          return null;
+        },
       },
-      options,
     );
   }
 
@@ -1600,16 +1994,22 @@ export class AgentHost {
     if (existing && existing.agentKey === agentKey) return existing.auditor;
 
     const cgTokens = await this.#resolveAuditCoingecko();
-    const auditMarket: AuditMarketSource | undefined = this.#market ?? this.#coingecko;
+    const rawAuditMarket: AuditMarketSource | undefined = this.#market ?? this.#coingecko;
+    const auditMarket: AuditMarketSource | undefined = rawAuditMarket
+      ? {
+          prices: (mints) => this.#withExecContext(this.#auditContext, () => rawAuditMarket.prices(mints)),
+          pools: (mint) => this.#withExecContext(this.#auditContext, () => rawAuditMarket.pools(mint)),
+        }
+      : undefined;
     const auditor = createProposalAuditor({
       multisig,
-      rpc: this.#auditRpc,
+      rpc: this.#wrapAuditRpc(this.#auditRpc),
       store: this.store,
       notify: this.#auditNotify,
       webOrigin: this.#webOrigin,
       ...(agentKey ? { agentKeys: [agentKey] } : {}),
       balances: async (snapshot) => {
-        const raw = await this.#source.balances(snapshot);
+        const raw = await this.#withExecContext(this.#auditContext, () => this.#source.balances(snapshot));
         if (!auditMarket) return raw;
         const held = [...new Set(raw.filter((b) => b.holder === "vault" && b.amount !== "0" && !b.price).map((b) => b.asset.mint))];
         if (held.length === 0) return raw;
@@ -1630,8 +2030,12 @@ export class AgentHost {
       ...(cgTokens ? { coingecko: cgTokens } : {}),
       ...(this.#coingeckoGate !== undefined ? { coingeckoGate: this.#coingeckoGate } : {}),
       ...(this.#cmc ? { cmc: this.#cmc } : {}),
-      ...(this.#auditLoadProposals ? { loadProposals: this.#auditLoadProposals } : {}),
-      ...(this.#auditLoadSquadron ? { loadSquadron: this.#auditLoadSquadron } : {}),
+      ...(this.#auditLoadProposals
+        ? { loadProposals: (rpc, m, o) => this.#withExecContext(this.#auditContext, () => this.#auditLoadProposals!(rpc, m, o)) }
+        : {}),
+      ...(this.#auditLoadSquadron
+        ? { loadSquadron: (rpc, m) => this.#withExecContext(this.#auditContext, () => this.#auditLoadSquadron!(rpc, m)) }
+        : {}),
       ...(this.#auditTokenCheckOptions ? { tokenCheckOptions: this.#auditTokenCheckOptions } : {}),
       ...(this.#auditSimulate !== undefined ? { simulate: this.#auditSimulate } : {}),
       isPaused: () => this.#safeGetKey(multisig)?.paused ?? false,
@@ -1803,7 +2207,22 @@ export class AgentHost {
       signStep,
       ...(this.#builders ? { builders: this.#builders } : {}),
       ...(this.#proposals ? { proposals: this.#proposals } : {}),
-      ...(this.#executeSignature ? { executeSignature: (index, hint) => this.#executeSignature!(multisig, index, hint) } : {}),
+      ...(this.#executeSignature
+        ? {
+            executeSignature: (index, hint) => {
+              const fn = this.#executeSignature!;
+              if (typeof (fn as VerifiedExecuteSignatureLookup).inspect === "function") {
+                return (fn as VerifiedExecuteSignatureLookup).inspect(multisig, index, hint);
+              }
+              return fn(multisig, index, hint);
+            },
+          }
+        : {}),
+      runDeadlineMs: this.#runDeadlineMs,
+      runRpcCallBudget: this.#runRpcCallBudget,
+      lookupRpcCallBudget: this.#lookupRpcCallBudget,
+      lookupMaxSignaturesPerProposal: this.#lookupMaxSignaturesPerProposal,
+      hostRpcBudget: this.#hostRpcBudget,
       isPaused: () => this.#keys?.get(multisig)?.paused ?? true,
       // AgentHost's SquadronCoalescer enforces minRunIntervalMs and global concurrency caps (AG-20).
       minRunIntervalMs: 0,
