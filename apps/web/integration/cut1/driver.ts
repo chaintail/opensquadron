@@ -68,6 +68,13 @@ import {
 } from "./config.ts";
 import type { DriverConfig } from "./config.ts";
 import {
+  checkNetSolExposure,
+  compareS19Accounts,
+  NET_SOL_TOLERANCE,
+  s19RowTestId,
+  withOracleStaleRetry,
+} from "./read-checks.ts";
+import {
   collectSignatures,
   CYCLE_STEP_NAMES,
   ensureRunRecord,
@@ -224,6 +231,19 @@ function truncateExact(value: Exact, places: number): string {
   if (places <= 0) return `${neg ? "-" : ""}${w}`;
   const frac = f.slice(0, places).padEnd(places, "0");
   return `${neg ? "-" : ""}${w}.${frac}`;
+}
+
+/**
+ * Every `s19-row-*` test id in the loaded S19 view, skipping the inert loading skeleton (`.s19-skel`).
+ * Works for both layouts (`tr` rows on wide screens, `article` cards on narrow ones); sub-element ids
+ * such as `s19-row-<account>-owner` are dropped later by `compareS19Accounts`.
+ */
+async function readS19RowTestIds(page: Page): Promise<string[]> {
+  return page
+    .locator('[data-testid="s19"]:not([aria-busy="true"]) [data-testid^="s19-row-"]')
+    .evaluateAll((els) =>
+      els.filter((el) => el.closest(".s19-skel") === null).map((el) => el.getAttribute("data-testid") ?? ""),
+    );
 }
 
 /** Creates an isolated browser context with same-origin Access headers, NO tracing, and defect observers. */
@@ -712,16 +732,24 @@ async function runReadMode(
       const netSolText = normalizeSpace(await page.getByTestId("s05-metric-net-sol").textContent());
       const thresholdText = normalizeSpace(await page.getByTestId("s05-metric-threshold").textContent());
       const expectedThreshold = `${truth.snapshot.threshold} of ${votersCount}`;
-      const expectedSol4 = truncateExact(truth.vaultSolExact, 4);
       const siteThresholdOk = thresholdText.includes(expectedThreshold);
-      const siteSolNum = parseDisplayedNumber(netSolText);
-      const siteSolOk = siteSolNum !== null && Math.abs(Number(siteSolNum) - Number(expectedSol4)) <= 0.001;
+      // Net exposure = vault SOL + signed SOL perp sizes (short negative), within NET_SOL_TOLERANCE.
+      const netSol = checkNetSolExposure(netSolText, truth.vaultSolExact, truth.positions);
+      const expectedSol4 = truncateExact(netSol.expected, 4);
+      const siteSolNum = netSol.site;
+      const siteSolOk = netSol.ok;
 
       siteObserved.s05 = { navText, reservesText, netSolText, thresholdText };
       comparisons.s05 = {
         expectedThreshold,
         siteThresholdOk,
         expectedSol4,
+        expectedNetSol: netSol.expected,
+        vaultSol: truth.vaultSolExact,
+        solPerpSizes: truth.positions
+          .filter((p) => p.symbol === "SOL")
+          .map((p) => `${p.side === "short" ? "-" : "+"}${p.sizeBase}`),
+        tolerance: NET_SOL_TOLERANCE,
         siteSolNum,
         siteSolOk,
       };
@@ -736,7 +764,7 @@ async function runReadMode(
         defects.push({
           screen: "S05-overview",
           kind: "mismatch",
-          message: `Net SOL "${netSolText}" differed from chain vault SOL ${expectedSol4}`,
+          message: `Net SOL "${netSolText}" differed from chain vault SOL plus signed SOL perp sizes ${netSol.expected} by more than ${NET_SOL_TOLERANCE} SOL`,
         });
       }
       const siteReservesOk = BigInt(truth.balances.vaultUsdcRaw) === 0n || reservesText.includes("USDC");
@@ -969,24 +997,28 @@ async function runReadMode(
       if (!wait.ready) throw new Error(`Positions screen failed: ${wait.errorText ?? "did not load"}`);
 
       const emptyVisible = (await page.getByTestId("s19-empty").count()) > 0;
-      const rowEls = page.locator(
-        '[data-testid="s19"]:not([aria-busy="true"]) :not(.s19-skel) > section [data-testid^="s19-row-"]:not([data-testid$="-health"]):not([data-testid$="-owner"]):not([data-testid$="-state"])',
-      );
-      const rowCount = emptyVisible ? 0 : await rowEls.count();
-      const mismatches: string[] = [];
+      const rowTestIds = emptyVisible ? [] : await readS19RowTestIds(page);
+      const accounts = compareS19Accounts(rowTestIds, truth.positions.map((p) => p.account));
+      const rowCount = accounts.siteAccounts.length;
+      const mismatches: string[] = [...accounts.mismatches];
       if (truth.positions.length === 0 && !emptyVisible) {
         mismatches.push(`chain has 0 open positions but site did not show s19-empty (rows=${rowCount})`);
-      } else if (truth.positions.length > 0 && rowCount !== truth.positions.length) {
-        mismatches.push(`chain has ${truth.positions.length} open position(s) but site showed ${rowCount}`);
       }
-      siteObserved.s19 = { emptyVisible, rowCount };
-      comparisons.s19 = { chainPositions: truth.positions.length, mismatches };
+      siteObserved.s19 = { emptyVisible, rowCount, siteAccounts: accounts.siteAccounts };
+      comparisons.s19 = {
+        chainPositions: truth.positions.length,
+        chainAccounts: accounts.chainAccounts,
+        missing: accounts.missing,
+        extra: accounts.extra,
+        duplicated: accounts.duplicated,
+        mismatches,
+      };
       for (const mm of mismatches) defects.push({ screen: "S19-positions", kind: "mismatch", message: mm });
       await takeShot(page, config.outDir, "read-s19-positions", screenshots);
       steps.push({
         name: "s19.positions",
         status: mismatches.length === 0 ? "PASS" : "FAIL",
-        detail: `siteRows=${rowCount} empty=${emptyVisible} chainPositions=${truth.positions.length}`,
+        detail: `siteRows=${rowCount} empty=${emptyVisible} chainPositions=${truth.positions.length} missing=[${accounts.missing.join(",")}] extra=[${accounts.extra.join(",")}]`,
       });
     } catch (e) {
       const msg = redactText(e instanceof Error ? e.message : String(e), secrets);
@@ -1154,14 +1186,18 @@ async function runDryMode(
   const rpc = createCut1Rpc(config.rpcPrimary, config.rpcSecondary, config.accessHeaders, config.baseOrigin);
   let truth: ChainGroundTruth;
 
-  // Step 1: Pre-flight chain check
+  // Step 1: Pre-flight chain check (read-only; a stale oracle is re-read, bounded)
   try {
-    truth = await readChainGroundTruth(rpc, {
-      multisig: config.multisig,
-      member1: config.member1Pubkey,
-      member2: config.member2Pubkey,
-      ratioPct: config.ratioPct,
-    });
+    truth = await withOracleStaleRetry(
+      () =>
+        readChainGroundTruth(rpc, {
+          multisig: config.multisig,
+          member1: config.member1Pubkey,
+          member2: config.member2Pubkey,
+          ratioPct: config.ratioPct,
+        }),
+      { onRetry: (attempt, e) => logLine(`dry.preflight: attempt ${attempt} read a stale oracle (${e instanceof Error ? e.message : String(e)}); re-reading in 5 s`, secrets) },
+    );
     assertRehearsalSnapshot(truth.snapshot, {
       multisig: config.multisig,
       member1: config.member1Pubkey,
@@ -1713,6 +1749,8 @@ async function runLiveMode(
         allowedJournalIndexes: ownedProposalIndexes(journal),
         allowOpenPosition: openAlreadyFilled,
         ratioPct: config.ratioPct,
+      }, {
+        onRetry: (attempt, e) => logLine(`run${runIndex}.preflight: attempt ${attempt} read a stale oracle (${e instanceof Error ? e.message : String(e)}); re-reading in 5 s`, secrets),
       });
 
       if (!run.preflight) {
@@ -1980,7 +2018,7 @@ async function runLiveMode(
             timeout: config.stepTimeoutMs,
           });
           await applyConnectionSettingsInUi(checkSession.page, config);
-          await checkSession.page.getByTestId(`s19-row-${positionPda}`).waitFor({ state: "visible", timeout: config.stepTimeoutMs });
+          await checkSession.page.getByTestId(s19RowTestId(positionPda)).waitFor({ state: "visible", timeout: config.stepTimeoutMs });
           await takeShot(checkSession.page, config.outDir, `live-run${runIndex}-open-position`, screenshots);
         } finally {
           await checkSession.close();
