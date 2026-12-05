@@ -13,9 +13,6 @@ plugins {
 // ---------------------------------------------------------------------------------------------
 
 val repoRoot: Directory = rootProject.layout.projectDirectory.dir("../..")
-// Kept only while auth/AppLockGate.kt and push/PushNotifier.kt (outside PLAIN-ANDROID paths)
-// still import opensquadron.ui.tokens.*; remove once those files migrate to MaterialTheme.
-val tokensOut: Directory = repoRoot.dir("packages/ui-tokens/out")
 val brandRes: Directory = repoRoot.dir("packages/ui-tokens/brand/android")
 val contractFixtures: Directory = repoRoot.dir("packages/contracts/fixtures")
 val panelIdSchema: RegularFile = repoRoot.file("packages/contracts/schema/core/DetailPanelId.json")
@@ -92,7 +89,6 @@ android {
 
     sourceSets {
         getByName("main") {
-            kotlin.srcDir(tokensOut)
             // PushService's base class: FirebaseMessagingService with Firebase config, a plain Service without.
             kotlin.srcDir(if (pushEnabled) "src/push-firebase/kotlin" else "src/push-off/kotlin")
             res.srcDir(brandRes)

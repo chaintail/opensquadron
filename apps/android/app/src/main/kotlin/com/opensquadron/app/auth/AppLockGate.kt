@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,11 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
 import com.opensquadron.app.shell.theme.Mark
-import com.opensquadron.app.shell.theme.OsTheme
-import opensquadron.ui.tokens.OsColor
-import opensquadron.ui.tokens.OsLayout
-import opensquadron.ui.tokens.OsSpace
-import opensquadron.ui.tokens.OsType
+import com.opensquadron.app.shell.theme.OsSpacing
 
 private const val UNLOCK_TITLE = "Unlock OpenSquadron"
 private const val UNLOCK_SUBTITLE = "Confirm it is you to see your squadrons"
@@ -122,50 +119,50 @@ private fun LockScreen(problem: String?, onUnlock: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(OsColor.Surface.base)
+            .background(MaterialTheme.colorScheme.surface)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent().changes.forEach { it.consume() }
                 }
             }
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = OsLayout.gutterPhone)
+            .padding(horizontal = OsSpacing.lg)
             .testTag("app-lock"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Mark(Modifier.size(OsSpace.step8))
-        Spacer(Modifier.height(OsSpace.step5))
+        Mark(Modifier.size(OsSpacing.touchTarget))
+        Spacer(Modifier.height(OsSpacing.xl))
         Text(
             text = "OpenSquadron is locked",
-            style = OsTheme.text(OsType.title),
-            color = OsColor.Text.primary,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(OsSpace.step2))
+        Spacer(Modifier.height(OsSpacing.sm))
         Text(
             text = "Confirm with your fingerprint or screen lock to see your squadrons.",
-            style = OsTheme.text(OsType.body),
-            color = OsColor.Text.secondary,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = OsLayout.phoneWidth),
+            modifier = Modifier.widthIn(max = OsSpacing.dialogMaxWidth),
         )
         if (problem != null) {
-            Spacer(Modifier.height(OsSpace.step3))
+            Spacer(Modifier.height(OsSpacing.md))
             Text(
                 text = problem,
-                style = OsTheme.text(OsType.body),
-                color = OsColor.Stop.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = OsLayout.phoneWidth),
+                modifier = Modifier.widthIn(max = OsSpacing.dialogMaxWidth),
             )
         }
-        Spacer(Modifier.height(OsSpace.step6))
+        Spacer(Modifier.height(OsSpacing.xl))
         Button(
             onClick = onUnlock,
-            modifier = Modifier.heightIn(min = OsLayout.touchTarget).testTag("app-lock-unlock"),
+            modifier = Modifier.heightIn(min = OsSpacing.touchTarget).testTag("app-lock-unlock"),
         ) {
-            Text(text = "Unlock", style = OsTheme.text(OsType.button))
+            Text(text = "Unlock")
         }
     }
 }

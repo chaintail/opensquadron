@@ -16,7 +16,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
 /** Window width bucket for adaptive layouts. */
@@ -79,29 +78,6 @@ object OsTheme {
     @Composable
     @ReadOnlyComposable
     fun sizeClass(): SizeClass = LocalSizeClass.current
-
-    /**
-     * Compatibility bridge for callers outside owned paths (auth/AppLockGate.kt) that still pass
-     * a token role; maps to stock Material 3 typography without importing `opensquadron.ui.tokens`.
-     */
-    @Deprecated("Use MaterialTheme.typography directly.")
-    @Composable
-    @ReadOnlyComposable
-    fun text(role: Any): TextStyle {
-        val type = MaterialTheme.typography
-        val repr = role.toString()
-        return when {
-            "size=28" in repr || "size=32" in repr -> type.headlineMedium
-            "size=24" in repr -> type.headlineSmall
-            "size=18" in repr || "size=20" in repr -> type.titleMedium
-            "weight=700" in repr && "size=16" in repr -> type.labelLarge
-            "weight=600" in repr && ("size=15" in repr || "size=16" in repr) -> type.titleSmall
-            "size=14" in repr -> type.bodyMedium
-            "size=13" in repr -> type.bodySmall
-            "size=12" in repr -> type.labelSmall
-            else -> type.bodyLarge
-        }
-    }
 }
 
 private val LocalSizeClass = staticCompositionLocalOf { SizeClass.Phone }

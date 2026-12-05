@@ -128,7 +128,10 @@ class OsThemeTest {
         val repoRoot = File(requireNotNull(System.getProperty("opensquadron.repoRoot")))
         val appSrc = File(repoRoot, "apps/android/app/src/main/kotlin/com/opensquadron/app")
         val ownedRoots = listOf(File(appSrc, "ui"), File(appSrc, "shell"))
-        val kotlinFiles = ownedRoots.flatMap { root -> root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
+        // The lock screen and the notification builder draw outside the shell and follow the same theme.
+        val outside = listOf(File(appSrc, "auth/AppLockGate.kt"), File(appSrc, "push/PushNotifier.kt"))
+        assertTrue(outside.all { it.isFile })
+        val kotlinFiles = ownedRoots.flatMap { root -> root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() } + outside
         assertTrue(kotlinFiles.isNotEmpty())
 
         for (file in kotlinFiles) {
