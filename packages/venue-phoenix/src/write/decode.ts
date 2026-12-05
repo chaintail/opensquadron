@@ -35,21 +35,54 @@ export interface PhoenixDecodeResult {
   readonly flags: RiskFlag[];
 }
 
-function keyMatches(
+/**
+ * Checks minimum required privileges so compiled Squads/Solana messages (which union privileges
+ * across instructions and mark payerKey = vault as a writable signer) decode without rejecting
+ * promoted flags.
+ */
+function hasPrivileges(
   keys: readonly Ix['keys'][number][],
   index: number,
-  signer: boolean,
+  requireSigner: boolean,
+  requireWritable: boolean,
+  expected?: Address,
+): boolean {
+  const k = keys[index];
+  return !!k
+    && (!requireSigner || k.isSigner)
+    && (!requireWritable || k.isWritable)
+    && (expected === undefined || k.pubkey === expected);
+}
+
+/** Fixed program/state/mint/PDA accounts keep exact non-signer and writability flags. */
+function isFixedAccount(
+  keys: readonly Ix['keys'][number][],
+  index: number,
   writable: boolean,
   expected?: Address,
 ): boolean {
   const k = keys[index];
-  return !!k && k.isSigner === signer && k.isWritable === writable && (expected === undefined || k.pubkey === expected);
+  return !!k && !k.isSigner && k.isWritable === writable && (expected === undefined || k.pubkey === expected);
+}
+
+/** Fixed non-signer account whose writability may be promoted by another instruction in a compiled message. */
+function isFixedNonSigner(
+  keys: readonly Ix['keys'][number][],
+  index: number,
+  requireWritable: boolean,
+  expected?: Address,
+): boolean {
+  const k = keys[index];
+  return !!k
+    && !k.isSigner
+    && (!requireWritable || k.isWritable)
+    && (expected === undefined || k.pubkey === expected);
 }
 
 /** Verifies the contiguous GTI + ATB writable arena slice with no duplicate or substituted accounts. */
 function validArenas(keys: readonly Ix['keys'][number][], start: number, end: number): boolean {
   if (end - start < 2) return false;
-  if (!keyMatches(keys, start, false, true, PHOENIX_GTI_HEADER)) return false;
+  if (!isFixedAccount(keys, start, true, PHOENIX_GTI_HEADER)) return false;
   let atbStart = -1;
   for (let i = start + 1; i < end; i++) {
     if (keys[i]!.pubkey === PHOENIX_ATB_HEADER) {
@@ -76,6 +109,8 @@ function validArenas(keys: readonly Ix['keys'][number][], start: number, end: nu
 interface ParsedSplApprove {
   readonly tokenAccount: Address;
   readonly delegate: Address;
+  readonly delegateIsSigner: boolean;
+  readonly delegateIsWritable: boolean;
   readonly owner: Address;
   readonly amount: bigint;
   readonly mint?: Address;
@@ -87,12 +122,18 @@ function parseSplApprove(ix: Ix, data: Uint8Array): ParsedSplApprove | null {
   const tag = data[0];
   if (tag === 4) {
     if (data.length !== 9 || ix.keys.length !== 3) return null;
-    if (!keyMatches(ix.keys, 0, false, true) || !keyMatches(ix.keys, 1, false, false) || !keyMatches(ix.keys, 2, true, false)) {
+    if (
+      !isFixedAccount(ix.keys, 0, true)
+      || !hasPrivileges(ix.keys, 1, false, false)
+      || !hasPrivileges(ix.keys, 2, true, false)
+    ) {
       return null;
     }
     return {
       tokenAccount: ix.keys[0]!.pubkey,
       delegate: ix.keys[1]!.pubkey,
+      delegateIsSigner: ix.keys[1]!.isSigner,
+      delegateIsWritable: ix.keys[1]!.isWritable,
       owner: ix.keys[2]!.pubkey,
       amount: readU64LE(data, 1),
     };
@@ -100,10 +141,10 @@ function parseSplApprove(ix: Ix, data: Uint8Array): ParsedSplApprove | null {
   if (tag === 13) {
     if (data.length !== 10 || ix.keys.length !== 4) return null;
     if (
-      !keyMatches(ix.keys, 0, false, true)
-      || !keyMatches(ix.keys, 1, false, false)
-      || !keyMatches(ix.keys, 2, false, false)
-      || !keyMatches(ix.keys, 3, true, false)
+      !isFixedAccount(ix.keys, 0, true)
+      || !isFixedNonSigner(ix.keys, 1, false)
+      || !hasPrivileges(ix.keys, 2, false, false)
+      || !hasPrivileges(ix.keys, 3, true, false)
     ) {
       return null;
     }
@@ -111,6 +152,8 @@ function parseSplApprove(ix: Ix, data: Uint8Array): ParsedSplApprove | null {
       tokenAccount: ix.keys[0]!.pubkey,
       mint: ix.keys[1]!.pubkey,
       delegate: ix.keys[2]!.pubkey,
+      delegateIsSigner: ix.keys[2]!.isSigner,
+      delegateIsWritable: ix.keys[2]!.isWritable,
       owner: ix.keys[3]!.pubkey,
       amount: readU64LE(data, 1),
       decimals: data[9]!,
@@ -120,7 +163,7 @@ function parseSplApprove(ix: Ix, data: Uint8Array): ParsedSplApprove | null {
 }
 
 function isPinnedEmberWithdrawApproval(parsed: ParsedSplApprove): boolean {
-  if (parsed.delegate !== PHOENIX_EMBER_STATE) return false;
+  if (parsed.delegate !== PHOENIX_EMBER_STATE || parsed.delegateIsSigner || parsed.delegateIsWritable) return false;
   if (parsed.amount <= 0n) return false;
   if (parsed.mint !== undefined && (parsed.mint !== PHOENIX_CANONICAL_MINT || parsed.decimals !== 6)) return false;
   return parsed.tokenAccount === associatedTokenAddress(parsed.owner, PHOENIX_CANONICAL_MINT);
@@ -153,14 +196,14 @@ function parseEmberCall(ix: Ix, data: Uint8Array): ParsedEmberCall | null {
   const usdcAta = associatedTokenAddress(owner, PHOENIX_USDC_MINT);
   const phoenixAta = associatedTokenAddress(owner, PHOENIX_CANONICAL_MINT);
   if (
-    !keyMatches(ix.keys, 0, true, false)
-    || !keyMatches(ix.keys, 1, false, false, PHOENIX_EMBER_STATE)
-    || !keyMatches(ix.keys, 2, false, false, PHOENIX_USDC_MINT)
-    || !keyMatches(ix.keys, 3, false, true, PHOENIX_CANONICAL_MINT)
-    || !keyMatches(ix.keys, 4, false, true, usdcAta)
-    || !keyMatches(ix.keys, 5, false, true, phoenixAta)
-    || !keyMatches(ix.keys, 6, false, true, PHOENIX_EMBER_VAULT)
-    || !keyMatches(ix.keys, 7, false, false, TOKEN_PROGRAM_ID)
+    !hasPrivileges(ix.keys, 0, true, false)
+    || !isFixedAccount(ix.keys, 1, false, PHOENIX_EMBER_STATE)
+    || !isFixedAccount(ix.keys, 2, false, PHOENIX_USDC_MINT)
+    || !isFixedAccount(ix.keys, 3, true, PHOENIX_CANONICAL_MINT)
+    || !isFixedAccount(ix.keys, 4, true, usdcAta)
+    || !isFixedAccount(ix.keys, 5, true, phoenixAta)
+    || !isFixedAccount(ix.keys, 6, true, PHOENIX_EMBER_VAULT)
+    || !isFixedAccount(ix.keys, 7, false, TOKEN_PROGRAM_ID)
   ) {
     return null;
   }
@@ -184,10 +227,10 @@ function parseEternalCollateral(ix: Ix, data: Uint8Array): ParsedEternalCollater
   if (amount <= 0n) return null;
 
   if (
-    !keyMatches(ix.keys, 0, false, false, PHOENIX_ETERNAL_PROGRAM_ID)
-    || !keyMatches(ix.keys, 1, false, false, PHOENIX_LOG_AUTHORITY)
-    || !keyMatches(ix.keys, 2, false, true, PHOENIX_GLOBAL_CONFIG)
-    || !keyMatches(ix.keys, 3, true, false)
+    !isFixedAccount(ix.keys, 0, false, PHOENIX_ETERNAL_PROGRAM_ID)
+    || !isFixedAccount(ix.keys, 1, false, PHOENIX_LOG_AUTHORITY)
+    || !isFixedAccount(ix.keys, 2, true, PHOENIX_GLOBAL_CONFIG)
+    || !hasPrivileges(ix.keys, 3, true, false)
   ) {
     return null;
   }
@@ -197,10 +240,10 @@ function parseEternalCollateral(ix: Ix, data: Uint8Array): ParsedEternalCollater
   if (isDeposit) {
     if (ix.keys.length < 10) return null;
     if (
-      !keyMatches(ix.keys, 4, false, true, phoenixAta)
-      || !keyMatches(ix.keys, 5, false, true)
-      || !keyMatches(ix.keys, 6, false, true, PHOENIX_GLOBAL_VAULT)
-      || !keyMatches(ix.keys, 7, false, false, TOKEN_PROGRAM_ID)
+      !isFixedAccount(ix.keys, 4, true, phoenixAta)
+      || !isFixedAccount(ix.keys, 5, true)
+      || !isFixedAccount(ix.keys, 6, true, PHOENIX_GLOBAL_VAULT)
+      || !isFixedAccount(ix.keys, 7, false, TOKEN_PROGRAM_ID)
       || !validArenas(ix.keys, 8, ix.keys.length)
     ) {
       return null;
@@ -210,13 +253,13 @@ function parseEternalCollateral(ix: Ix, data: Uint8Array): ParsedEternalCollater
 
   if (ix.keys.length < 12) return null;
   if (
-    !keyMatches(ix.keys, 4, false, true)
-    || !keyMatches(ix.keys, 5, false, true, PHOENIX_PERP_ASSET_MAP)
-    || !keyMatches(ix.keys, 6, false, true, PHOENIX_GLOBAL_VAULT)
-    || !keyMatches(ix.keys, 7, false, true, phoenixAta)
-    || !keyMatches(ix.keys, 8, false, false, TOKEN_PROGRAM_ID)
+    !isFixedAccount(ix.keys, 4, true)
+    || !isFixedAccount(ix.keys, 5, true, PHOENIX_PERP_ASSET_MAP)
+    || !isFixedAccount(ix.keys, 6, true, PHOENIX_GLOBAL_VAULT)
+    || !isFixedAccount(ix.keys, 7, true, phoenixAta)
+    || !isFixedAccount(ix.keys, 8, false, TOKEN_PROGRAM_ID)
     || !validArenas(ix.keys, 9, ix.keys.length - 1)
-    || !keyMatches(ix.keys, ix.keys.length - 1, false, true, PHOENIX_WITHDRAW_QUEUE)
+    || !isFixedAccount(ix.keys, ix.keys.length - 1, true, PHOENIX_WITHDRAW_QUEUE)
   ) {
     return null;
   }
@@ -230,13 +273,16 @@ function parseCreateAta(ix: Ix, data: Uint8Array, allowedMints: readonly Address
   const mint = ix.keys[3]!.pubkey;
   if (!allowedMints.includes(mint)) return null;
   const expectedAta = associatedTokenAddress(owner, mint);
+  const mintOk = mint === PHOENIX_CANONICAL_MINT
+    ? isFixedNonSigner(ix.keys, 3, false, mint)
+    : isFixedAccount(ix.keys, 3, false, mint);
   if (
-    !keyMatches(ix.keys, 0, true, true)
-    || !keyMatches(ix.keys, 1, false, true, expectedAta)
-    || !keyMatches(ix.keys, 2, false, false)
-    || !keyMatches(ix.keys, 3, false, false)
-    || !keyMatches(ix.keys, 4, false, false, SYSTEM_PROGRAM_ID)
-    || !keyMatches(ix.keys, 5, false, false, TOKEN_PROGRAM_ID)
+    !hasPrivileges(ix.keys, 0, true, true)
+    || !isFixedAccount(ix.keys, 1, true, expectedAta)
+    || !hasPrivileges(ix.keys, 2, false, false)
+    || !mintOk
+    || !isFixedAccount(ix.keys, 4, false, SYSTEM_PROGRAM_ID)
+    || !isFixedAccount(ix.keys, 5, false, TOKEN_PROGRAM_ID)
   ) {
     return null;
   }
@@ -302,15 +348,15 @@ function parsePlaceMarketOrder(ix: Ix, data: Uint8Array): DecodedAction | null {
   const pin = marketPinByAddress(orderbook);
   if (!pin) return null;
   if (
-    !keyMatches(ix.keys, 0, false, false, PHOENIX_ETERNAL_PROGRAM_ID)
-    || !keyMatches(ix.keys, 1, false, false, PHOENIX_LOG_AUTHORITY)
-    || !keyMatches(ix.keys, 2, false, true, PHOENIX_GLOBAL_CONFIG)
-    || !keyMatches(ix.keys, 3, true, false)
-    || !keyMatches(ix.keys, 4, false, true)
-    || !keyMatches(ix.keys, 5, false, true, PHOENIX_PERP_ASSET_MAP)
+    !isFixedAccount(ix.keys, 0, false, PHOENIX_ETERNAL_PROGRAM_ID)
+    || !isFixedAccount(ix.keys, 1, false, PHOENIX_LOG_AUTHORITY)
+    || !isFixedAccount(ix.keys, 2, true, PHOENIX_GLOBAL_CONFIG)
+    || !hasPrivileges(ix.keys, 3, true, false)
+    || !isFixedAccount(ix.keys, 4, true)
+    || !isFixedAccount(ix.keys, 5, true, PHOENIX_PERP_ASSET_MAP)
     || !validArenas(ix.keys, 6, ix.keys.length - 2)
-    || !keyMatches(ix.keys, ix.keys.length - 2, false, true, pin.market)
-    || !keyMatches(ix.keys, ix.keys.length - 1, false, true, pin.spline)
+    || !isFixedAccount(ix.keys, ix.keys.length - 2, true, pin.market)
+    || !isFixedAccount(ix.keys, ix.keys.length - 1, true, pin.spline)
   ) {
     return null;
   }

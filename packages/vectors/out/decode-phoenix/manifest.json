@@ -36,7 +36,9 @@
       "RegisterTrader"
     ],
     "singleCases": 40,
-    "sequenceCases": 6
+    "sequenceCases": 6,
+    "ven07SingleCases": 10,
+    "ven07StoredMessages": 8
   },
   "files": {
     "ix.json": {
@@ -48,6 +50,11 @@
       "sha256": "9836459edf1a9233d514de3ad64652865134e10188905fbc6b592598928c56f9",
       "bytes": 30080,
       "cases": 6
+    },
+    "ven07.json": {
+      "sha256": "3f923dd22b40299242dc1c991da055a01d9e5b63f4f9f9e680f990b66fab5ed9",
+      "bytes": 65275,
+      "cases": 18
     }
   }
 }

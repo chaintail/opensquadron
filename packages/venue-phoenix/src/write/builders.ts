@@ -18,6 +18,7 @@ import type {
   Sig,
   VenueCapabilities,
   VenueStatus,
+  VerifiedRead,
 } from '@opensquadron/contracts';
 import {
   BuildEnvSchema,
@@ -83,6 +84,7 @@ const SYMBOLS: readonly PerpSymbol[] = ['SOL', 'BTC', 'ETH'];
 const CHAIN_MAX_AGE_SLOTS = 300n;
 const DEFAULT_TAKER_FEE_MICRO = 350; // 3.5 bps fallback when an orderbook header is absent on read-only paths
 const EXECUTE_CU_LIMIT = 400_000;
+const MAX_VERIFIED_READ_ATTEMPTS = 4;
 const BPS = 10_000n;
 const SECONDS_PER_YEAR = '31536000';
 
@@ -123,15 +125,85 @@ function checkBuildEnv(e: BuildEnv): void {
   BuildEnvSchema.parse(e);
 }
 
-async function verifiedAccounts(c: Ctx, addresses: readonly Address[]): Promise<(AccountInfo | null)[]> {
-  const { accounts, read } = await c.rpc.readVerified([...addresses]);
-  if (!read.match) throw new PhoenixWriteError('endpointMismatch', 'Independent RPC endpoints disagreed on Phoenix chain accounts');
-  if (accounts.length !== addresses.length) throw new PhoenixWriteError('incompleteRead', 'Incomplete verified account response');
-  for (let i = 0; i < addresses.length; i++) {
-    const a = accounts[i];
-    if (a && a.address !== addresses[i]) throw new PhoenixWriteError('accountOrderMismatch', 'Verified account address mismatch');
+function isMinContextSlotError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current !== null && current !== undefined && !seen.has(current)) {
+    seen.add(current);
+    if (typeof current !== 'object') break;
+    const record = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (record.code === -32016) return true;
+    if (
+      typeof record.message === 'string'
+      && (
+        record.message.includes('-32016')
+        || record.message.includes('minContextSlot')
+        || record.message.includes('Minimum context slot')
+      )
+    ) {
+      return true;
+    }
+    current = record.cause;
   }
-  return accounts;
+  return false;
+}
+
+function highestReadSlot(read: VerifiedRead): number | undefined {
+  let max: number | undefined;
+  for (const entry of read.accounts) {
+    if (Number.isSafeInteger(entry.slot) && entry.slot >= 0) {
+      max = max === undefined ? entry.slot : Math.max(max, entry.slot);
+    }
+  }
+  return max;
+}
+
+/**
+ * Reads accounts from two independent RPC endpoints via `readVerified` with bounded slot-pinned
+ * retries when fast-changing global Phoenix accounts transiently skew across slots.
+ * Never weakens two-endpoint byte-for-byte agreement: if endpoints still disagree after bounded
+ * attempts, throws `PhoenixWriteError('endpointMismatch', ...)`.
+ */
+async function verifiedAccounts(c: Ctx, addresses: readonly Address[]): Promise<(AccountInfo | null)[]> {
+  let minContextSlot: number | undefined;
+  let sawMismatch = false;
+
+  for (let attempt = 1; attempt <= MAX_VERIFIED_READ_ATTEMPTS; attempt++) {
+    let response: { accounts: (AccountInfo | null)[]; read: VerifiedRead };
+    try {
+      response = minContextSlot === undefined
+        ? await c.rpc.readVerified([...addresses])
+        : await c.rpc.readVerified([...addresses], { minContextSlot });
+    } catch (error) {
+      if (isMinContextSlotError(error)) {
+        if (attempt < MAX_VERIFIED_READ_ATTEMPTS) continue;
+        if (sawMismatch) {
+          throw new PhoenixWriteError('endpointMismatch', 'Independent RPC endpoints disagreed on Phoenix chain accounts');
+        }
+      }
+      throw error;
+    }
+
+    const { accounts, read } = response;
+    if (read.match) {
+      if (accounts.length !== addresses.length) throw new PhoenixWriteError('incompleteRead', 'Incomplete verified account response');
+      for (let i = 0; i < addresses.length; i++) {
+        const a = accounts[i];
+        if (a && a.address !== addresses[i]) throw new PhoenixWriteError('accountOrderMismatch', 'Verified account address mismatch');
+      }
+      return accounts;
+    }
+
+    sawMismatch = true;
+    const observedSlot = highestReadSlot(read);
+    if (observedSlot !== undefined) {
+      minContextSlot = minContextSlot === undefined || observedSlot > minContextSlot
+        ? observedSlot
+        : minContextSlot + 1;
+    }
+  }
+
+  throw new PhoenixWriteError('endpointMismatch', 'Independent RPC endpoints disagreed on Phoenix chain accounts');
 }
 
 interface VerifiedExchangeContext {
@@ -188,17 +260,33 @@ function verifyUsdcFundingAccount(account: AccountInfo | null, vault: Address, m
   if (token.amount < minAmount) throw new PhoenixWriteError('insufficientUsdc', 'Vault USDC balance is below the required deposit');
 }
 
-async function readVerifiedExchange(c: Ctx): Promise<VerifiedExchangeContext> {
-  const [gcAcc, gtiAcc, atbAcc] = await verifiedAccounts(c, [PHOENIX_GLOBAL_CONFIG, PHOENIX_GTI_HEADER, PHOENIX_ATB_HEADER]);
+/**
+ * Reads global Phoenix exchange state and caller-requested accounts in a single atomic two-endpoint
+ * `readVerified` snapshot so fast-changing exchange accounts and vault state agree at one context slot.
+ */
+async function readVerifiedExchangeWith(
+  c: Ctx,
+  extraAddresses: readonly Address[],
+): Promise<{ readonly exchange: VerifiedExchangeContext; readonly extras: (AccountInfo | null)[] }> {
+  const accounts = await verifiedAccounts(c, [
+    PHOENIX_GLOBAL_CONFIG,
+    PHOENIX_GTI_HEADER,
+    PHOENIX_ATB_HEADER,
+    ...extraAddresses,
+  ]);
+  const [gcAcc, gtiAcc, atbAcc] = accounts;
   if (!gcAcc || !gtiAcc || !atbAcc) throw new PhoenixWriteError('missingExchangeState', 'Phoenix exchange accounts are missing');
   const globalConfig = decodeGlobalConfiguration(gcAcc);
   assertGlobalPins(globalConfig);
   const gti = decodeArenaHeader(gtiAcc, 'gti');
   const atb = decodeArenaHeader(atbAcc, 'atb');
   return {
-    globalConfig,
-    globalTraderIndex: gti.addresses,
-    activeTraderBuffer: atb.addresses,
+    exchange: {
+      globalConfig,
+      globalTraderIndex: gti.addresses,
+      activeTraderBuffer: atb.addresses,
+    },
+    extras: accounts.slice(3),
   };
 }
 
@@ -540,10 +628,7 @@ export async function buildDeposit(c: Ctx, amountUsd: Exact, e: BuildEnv): Promi
   const usdcAta = associatedTokenAddress(e.vault, PHOENIX_USDC_MINT);
   const phoenixAta = associatedTokenAddress(e.vault, PHOENIX_CANONICAL_MINT);
 
-  const [exchange, [traderAcc, usdcAtaAcc]] = await Promise.all([
-    readVerifiedExchange(c),
-    verifiedAccounts(c, [traderPda, usdcAta]),
-  ]);
+  const { exchange, extras: [traderAcc, usdcAtaAcc] } = await readVerifiedExchangeWith(c, [traderPda, usdcAta]);
   verifyTraderAccount(traderAcc ?? null, e.vault, TRADER_CAPABILITY.CAN_DEPOSIT);
   verifyUsdcFundingAccount(usdcAtaAcc ?? null, e.vault, amount);
 
@@ -596,10 +681,7 @@ export async function buildMarketOrder(
     ? TRADER_CAPABILITY.CAN_PLACE_MARKET
     : (TRADER_CAPABILITY.CAN_PLACE_MARKET | TRADER_CAPABILITY.CAN_RISK_INCREASE);
 
-  const [exchange, [traderAcc, mapAcc]] = await Promise.all([
-    readVerifiedExchange(c),
-    verifiedAccounts(c, [traderPda, PHOENIX_PERP_ASSET_MAP]),
-  ]);
+  const { exchange, extras: [traderAcc, mapAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP]);
   verifyTraderAccount(traderAcc ?? null, e.vault, requiredCaps);
   if (!mapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const map = decodePerpAssetMapFull(mapAcc);
@@ -660,10 +742,7 @@ export const buildOpen: PerpsVenue['buildOpen'] = async (c, q, e) => {
   const usdcAta = associatedTokenAddress(e.vault, PHOENIX_USDC_MINT);
   const phoenixAta = associatedTokenAddress(e.vault, PHOENIX_CANONICAL_MINT);
 
-  const [exchange, [traderAcc, mapAcc, usdcAtaAcc]] = await Promise.all([
-    readVerifiedExchange(c),
-    verifiedAccounts(c, [traderPda, PHOENIX_PERP_ASSET_MAP, usdcAta]),
-  ]);
+  const { exchange, extras: [traderAcc, mapAcc, usdcAtaAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP, usdcAta]);
   const trader = verifyTraderAccount(
     traderAcc ?? null,
     e.vault,
@@ -773,10 +852,7 @@ export const buildClose: PerpsVenue['buildClose'] = async (c, p, fraction, maxSl
   const traderPda = phoenixTraderAddress(e.vault, 0, 0);
   if (p.account !== traderPda) throw new PhoenixWriteError('traderIdentityMismatch', 'Position account differs from vault trader PDA');
 
-  const [exchange, [traderAcc, mapAcc]] = await Promise.all([
-    readVerifiedExchange(c),
-    verifiedAccounts(c, [traderPda, PHOENIX_PERP_ASSET_MAP]),
-  ]);
+  const { exchange, extras: [traderAcc, mapAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP]);
   const trader = verifyTraderAccount(traderAcc ?? null, e.vault, TRADER_CAPABILITY.CAN_PLACE_MARKET);
   if (!mapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const map = decodePerpAssetMapFull(mapAcc);
@@ -830,27 +906,23 @@ export const buildClose: PerpsVenue['buildClose'] = async (c, p, fraction, maxSl
   });
 };
 
-/**
- * Builds a Phoenix withdrawal plan:
- *   [optional CreatePhoenixAta] + SPL Approve(vaultPhx -> pinned Ember state) + WithdrawFunds + EmberWithdraw.
- */
-export async function buildWithdraw(c: Ctx, amountUsd: Exact, e: BuildEnv): Promise<InnerPlan> {
-  checkBuildEnv(e);
-  const amount = usdToQuoteLots(amountUsd, 'towardZero');
-  const traderPda = phoenixTraderAddress(e.vault, 0, 0);
-  const usdcAta = associatedTokenAddress(e.vault, PHOENIX_USDC_MINT);
-  const phoenixAta = associatedTokenAddress(e.vault, PHOENIX_CANONICAL_MINT);
-
-  const [exchange, [traderAcc, usdcAtaAcc, phoenixAtaAcc]] = await Promise.all([
-    readVerifiedExchange(c),
-    verifiedAccounts(c, [traderPda, usdcAta, phoenixAta]),
-  ]);
-  const trader = verifyTraderAccount(traderAcc ?? null, e.vault, TRADER_CAPABILITY.CAN_WITHDRAW);
+function assembleWithdrawPlan(params: {
+  exchange: VerifiedExchangeContext;
+  trader: DecodedTrader;
+  usdcAtaAcc: AccountInfo | null;
+  phoenixAtaAcc: AccountInfo | null;
+  traderPda: Address;
+  usdcAta: Address;
+  phoenixAta: Address;
+  amount: bigint;
+  e: BuildEnv;
+}): InnerPlan {
+  const { exchange, trader, usdcAtaAcc, phoenixAtaAcc, traderPda, usdcAta, phoenixAta, amount, e } = params;
   const withdrawable = trader.quoteLotCollateral - trader.lockedDepositQuoteLots;
   if (withdrawable < amount) {
     throw new PhoenixWriteError('insufficientCollateral', 'Requested withdrawal exceeds available Phoenix collateral');
   }
-  verifyUsdcFundingAccount(usdcAtaAcc ?? null, e.vault, 0n);
+  verifyUsdcFundingAccount(usdcAtaAcc, e.vault, 0n);
 
   const instructions: Ix[] = [];
   if (!phoenixAtaAcc) {
@@ -893,6 +965,36 @@ export async function buildWithdraw(c: Ctx, amountUsd: Exact, e: BuildEnv): Prom
   return finalizePlan(instructions, e);
 }
 
+/**
+ * Builds a Phoenix withdrawal plan:
+ *   [optional CreatePhoenixAta] + SPL Approve(vaultPhx -> pinned Ember state) + WithdrawFunds + EmberWithdraw.
+ */
+export async function buildWithdraw(c: Ctx, amountUsd: Exact, e: BuildEnv): Promise<InnerPlan> {
+  checkBuildEnv(e);
+  const amount = usdToQuoteLots(amountUsd, 'towardZero');
+  const traderPda = phoenixTraderAddress(e.vault, 0, 0);
+  const usdcAta = associatedTokenAddress(e.vault, PHOENIX_USDC_MINT);
+  const phoenixAta = associatedTokenAddress(e.vault, PHOENIX_CANONICAL_MINT);
+
+  const { exchange, extras: [traderAcc, usdcAtaAcc, phoenixAtaAcc] } = await readVerifiedExchangeWith(c, [
+    traderPda,
+    usdcAta,
+    phoenixAta,
+  ]);
+  const trader = verifyTraderAccount(traderAcc ?? null, e.vault, TRADER_CAPABILITY.CAN_WITHDRAW);
+  return assembleWithdrawPlan({
+    exchange,
+    trader,
+    usdcAtaAcc: usdcAtaAcc ?? null,
+    phoenixAtaAcc: phoenixAtaAcc ?? null,
+    traderPda,
+    usdcAta,
+    phoenixAta,
+    amount,
+    e,
+  });
+}
+
 export const buildCollateral: NonNullable<PerpsVenue['buildCollateral']> = async (c, p, direction, amountUsd, e) => {
   PerpPositionSchema.parse(p);
   if (p.venue !== 'phoenix' || p.owner !== e.vault) {
@@ -906,14 +1008,30 @@ export const buildExit: NonNullable<PerpsVenue['buildExit']> = async (c, vault, 
   checkBuildEnv(e);
   if (vault !== e.vault) throw new PhoenixWriteError('vaultMismatch', 'Exit vault does not match build environment');
   const traderPda = phoenixTraderAddress(vault, 0, 0);
-  const [traderAcc] = await verifiedAccounts(c, [traderPda]);
+  const usdcAta = associatedTokenAddress(vault, PHOENIX_USDC_MINT);
+  const phoenixAta = associatedTokenAddress(vault, PHOENIX_CANONICAL_MINT);
+  const { exchange, extras: [traderAcc, usdcAtaAcc, phoenixAtaAcc] } = await readVerifiedExchangeWith(c, [
+    traderPda,
+    usdcAta,
+    phoenixAta,
+  ]);
   const trader = verifyTraderAccount(traderAcc ?? null, vault, TRADER_CAPABILITY.CAN_WITHDRAW);
   if (trader.positions.some((p) => p.baseLotPosition !== 0n)) {
     throw new PhoenixWriteError('openPosition', 'Close every open Phoenix position before withdrawing all collateral');
   }
   const available = trader.quoteLotCollateral - trader.lockedDepositQuoteLots;
   if (available <= 0n) throw new PhoenixWriteError('noCollateral', 'No withdrawable Phoenix collateral');
-  return buildWithdraw(c, scaled(available, 6), e);
+  return assembleWithdrawPlan({
+    exchange,
+    trader,
+    usdcAtaAcc: usdcAtaAcc ?? null,
+    phoenixAtaAcc: phoenixAtaAcc ?? null,
+    traderPda,
+    usdcAta,
+    phoenixAta,
+    amount: available,
+    e,
+  });
 };
 
 export const buildOuterPrelude: PerpsVenue['buildOuterPrelude'] = async () => ({
