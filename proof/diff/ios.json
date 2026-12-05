@@ -2,7 +2,7 @@
   "format": "opensquadron-diff-report-v1",
   "task": "VENUES-WIRE",
   "status": "PASS",
-  "baseHead": "5b8dc42446bee5b773e2e507a700c55aae392407",
+  "baseHead": "8aa6876934cb2c36aeed4abd45e358b1d7b41474",
   "nodeVersion": "v24.13.1",
   "summary": "Zero differences between TypeScript, Kotlin and Swift across all 153 decode vectors (95 core, 12 Jupiter, 40 Phoenix single, 6 Phoenix sequences), 10 Squads stored-message cases and 550 generated messages (713 total cases, including DIV-01..DIV-07 closure cases).",
   "typescript": {
@@ -66,7 +66,7 @@
     }
   },
   "swift": {
-    "iosGateLine": "IOS-GATE PASS chaincore=74/74 app=OK duration=38 log=/Volumes/Work/opensquadron-ci/vwire/gate.log",
+    "iosGateLine": "IOS-GATE PASS chaincore=74/74 app=OK duration=42 log=/Volumes/Work/opensquadron-ci/b14/gate.log",
     "iosGatePassed": true,
     "verifiedViaExistingChaincoreSuites": {
       "decodeVectorsActions": {
@@ -174,16 +174,16 @@
     "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8",
     "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
     "packages/vectors/out/decode-phoenix/ix.json": "3d3f63f4ef7bda60dceef66399b1b3897e8c7849103e17637f5e4ff97f0d965b",
-    "packages/vectors/out/decode-phoenix/manifest.json": "e769944b368e7b6dd2eac0033212b1cf3bcb0bac68e59f6d2ee275f65ecfb9fb",
+    "packages/vectors/out/decode-phoenix/manifest.json": "b3d4730e5fe0c7334e1085372f28836091b556937c458803ecec0ab2f7afbcc3",
     "packages/vectors/out/decode-phoenix/withdraw-approval.json": "9836459edf1a9233d514de3ad64652865134e10188905fbc6b592598928c56f9",
     "packages/vectors/out/squads/manifest.json": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492",
     "packages/vectors/out/squads/message.json": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
     "tools/proof/diff/corpus/generated-500.json": "88e32935489b54c73bfa3f04ae28919fa608a390c16ac3435ce1d24f0ebaf8d9",
-    "tools/proof/diff/corpus/ts-hashes.json": "7a473bbc9041ac2796f53f9fc4903f14f9164678ae33533579d81b003a2e2397",
+    "tools/proof/diff/corpus/ts-hashes.json": "6f37d1cb59add359639a092cbcbedebc3b15786f9c0050b2ea6e18d7164f1a99",
     "tools/proof/diff-swift/swift/DifferentialDecodeTests.swift": "21c41f70dbd88d969332601be9c1eef74b3143dbdab0f711c7193c97cf494e91",
     "apps/ios/ChainCore/Sources/Decode/Tests/DifferentialDecodeTests.swift": "21c41f70dbd88d969332601be9c1eef74b3143dbdab0f711c7193c97cf494e91",
-    "apps/ios/ChainCore/Sources/Decode/Tests/DifferentialCorpusData.swift": "8773c33e7e83abc05d0240c14e44e585e11b012b8100dd3f99f3b16fc022abe7",
-    "ops/dev-mac/ios-gate.sh": "af6311b4d3c7c295bbb71ac472df3f29d70e89b3dfe189ae6c10f8661d4cb1df",
+    "apps/ios/ChainCore/Sources/Decode/Tests/DifferentialCorpusData.swift": "777dc9339141f96b58bb11088ad8f252fbb9759390d4ccc15a3013caff356eae",
+    "ops/dev-mac/ios-gate.sh": "956a9f6cf433e7ca7f9ec80cda5b0ae39c677181bb96cc603be7046731a3729e",
     "apps/ios/ChainCore/Package.swift": "061e0e5442175f7be7f4da6eb63d3eba20c6a4f34a54c545b9b53ebb96b0ad5c"
   }
 }
