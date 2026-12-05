@@ -68,6 +68,39 @@ export interface SheetProps extends Omit<SheetSurfaceProps, "inline" | "onGrab" 
   label: string;
 }
 
+/** What `settleWhenStill` reads of the panel: its own animations, when the browser has the API. */
+export interface AnimatedPanel {
+  getAnimations?: () => readonly { playState: string; finished: Promise<unknown> }[];
+}
+
+/**
+ * Calls `done` once nothing animates on the panel any more: the rise on phones, the dialog's fade
+ * and scale from 720 px, the fade alone under reduced motion, or nothing at all. It reads the
+ * running animations instead of their names, so a renamed keyframe cannot leave the sheet
+ * unsettled. Returns a cancel.
+ */
+export function settleWhenStill(panel: AnimatedPanel, done: () => void): () => void {
+  let live = true;
+  const check = () => {
+    if (!live) return;
+    const running = typeof panel.getAnimations === "function" ? panel.getAnimations().filter((a) => a.playState === "running") : [];
+    if (running.length === 0) {
+      live = false;
+      done();
+      return;
+    }
+    // A cancelled animation (a drag, a close) rejects its promise: look again either way.
+    void Promise.allSettled(running.map((a) => a.finished)).then(check);
+  };
+  check();
+  return () => void (live = false);
+}
+
+function markSettled(d: HTMLDialogElement, settled: boolean): void {
+  d.classList.toggle("is-settled", settled);
+  d.dataset.settled = settled ? "true" : "false";
+}
+
 function ms(el: Element, name: string, fallback: number): number {
   const raw = getComputedStyle(el).getPropertyValue(name).trim();
   const m = /^([0-9.]+)ms$/.exec(raw);
@@ -77,6 +110,7 @@ function ms(el: Element, name: string, fallback: number): number {
 export function Sheet({ open, onClose, dismissible = true, label, testId, ...surface }: SheetProps): ReactElement {
   const dlg = useRef<HTMLDialogElement | null>(null);
   const dragClosed = useRef(false);
+  const opening = useRef(0);
   const close = useRef(onClose);
   close.current = onClose;
   const canDismiss = useRef(dismissible);
@@ -87,21 +121,32 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
     if (!d) return;
     const root = document.documentElement;
     if (open && !d.open) {
-      d.classList.remove("is-closing", "is-settled", "is-dragging");
+      d.classList.remove("is-closing", "is-dragging");
+      markSettled(d, false);
       const p = d.querySelector<HTMLElement>(".os-sheet__panel");
       if (p) p.style.transform = "";
       d.showModal();
       root.style.overflow = "hidden";
+      // The entrance animations exist once the open styles apply: look on the next frame. No
+      // cleanup cancels this (a second effect pass finds the dialog open and skips this branch);
+      // the serial drops a look that a close or a later open has overtaken.
+      const serial = ++opening.current;
+      requestAnimationFrame(() => {
+        settleWhenStill(p ?? {}, () => {
+          if (serial === opening.current && d.open && !d.classList.contains("is-closing")) markSettled(d, true);
+        });
+      });
       return;
     }
     if (!open && d.open) {
+      opening.current++;
       root.style.overflow = "";
       if (dragClosed.current) {
         dragClosed.current = false;
         d.close();
         return;
       }
-      d.classList.remove("is-settled");
+      markSettled(d, false);
       d.classList.add("is-closing");
       const t = setTimeout(() => {
         d.classList.remove("is-closing");
@@ -121,7 +166,8 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
     if (!d || !panel || !handle || !canDismiss.current) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
-    d.classList.add("is-dragging", "is-settled");
+    d.classList.add("is-dragging");
+    markSettled(d, true);
     const y0 = e.clientY;
     const samples: { y: number; t: number }[] = [{ y: e.clientY, t: e.timeStamp }];
     let dy = 0;
@@ -176,10 +222,6 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
       },
       onClick: (e: { target: EventTarget; currentTarget: EventTarget }) => {
         if (e.target === e.currentTarget && canDismiss.current) close.current();
-      },
-      onAnimationEnd: (e: { target: EventTarget; animationName: string }) => {
-        const d = dlg.current;
-        if (d && (e.animationName === "os-rise" || e.animationName === "os-scale-in") && !d.classList.contains("is-closing")) d.classList.add("is-settled");
       },
     },
     h(SheetSurface, { ...surface, onClose: dismissible ? onClose : undefined, onGrab }),
