@@ -4,11 +4,18 @@ import type { ApiError } from "@opensquadron/contracts";
 import type { CoreServices } from "../../core/index.ts";
 import { HttpError } from "../../core/index.ts";
 import { isAllowedMethod, isSendMethod } from "./allowlist.ts";
+import {
+  DEFAULT_TX_RESEND_MAX,
+  extractSignedTransactionSignature,
+  RESEND_WINDOW_MS,
+  SendResendTracker,
+} from "./limiter.ts";
 import { providersFromEnv } from "./providers.ts";
 import type { Provider } from "./providers.ts";
 import { AllProvidersFailed, MAX_BATCH, RpcProxy } from "./proxy.ts";
 
 export { READ_METHODS, SEND_METHODS, isAllowedMethod } from "./allowlist.ts";
+export { DEFAULT_TX_RESEND_MAX, extractSignedTransactionSignature, RESEND_WINDOW_MS, SendResendTracker } from "./limiter.ts";
 export { providersFromEnv } from "./providers.ts";
 export type { Provider } from "./providers.ts";
 export { RpcProxy } from "./proxy.ts";
@@ -44,20 +51,50 @@ export function createRpcRouter(core: CoreServices, options: RpcRouterOptions = 
   });
   const readMax = integer(env, "RPC_PROXY_RATE_MAX", 240, 100_000);
   const sendMax = integer(env, "RPC_PROXY_SEND_RATE_MAX", 20, 10_000);
+  const txResendMax = integer(env, "RPC_PROXY_TX_RESEND_MAX", DEFAULT_TX_RESEND_MAX, 1_000);
   const windowMs = core.config.rateLimitWindowMs;
+  const resendTracker = new SendResendTracker({ windowMs: RESEND_WINDOW_MS, maxResends: txResendMax });
 
   const charge = (req: Request, items: unknown[]) => {
     const peer = req.socket.remoteAddress ?? "local";
     const time = now();
-    for (const item of items) {
-      const method = (item as { method?: unknown } | null)?.method;
-      const send = typeof method === "string" && isAllowedMethod(method) && isSendMethod(method);
-      // Refused and malformed items cost nothing upstream, but still count against the read limit.
-      const result = core.store.rateLimit(`rpc:${send ? "send" : "read"}:${peer}`, send ? sendMax : readMax, windowMs, time);
-      if (!result.allowed) {
-        throw Object.assign(new HttpError(429, "RATE_LIMITED", "Too many RPC requests. Try again shortly."),
-          { retryAfterSeconds: Math.max(1, Math.ceil((result.resetAt - time) / 1000)) });
+    const mutations: ({ kind: "added"; key: string } | { kind: "incremented"; key: string })[] = [];
+    try {
+      for (const item of items) {
+        const method = (item as { method?: unknown } | null)?.method;
+        const send = typeof method === "string" && isAllowedMethod(method) && isSendMethod(method);
+        if (send && method === "sendTransaction") {
+          const sig = extractSignedTransactionSignature(item);
+          if (sig !== null) {
+            const seen = resendTracker.checkResend(peer, sig, time);
+            if (seen.known) {
+              if (!seen.allowed) {
+                throw Object.assign(new HttpError(429, "RATE_LIMITED", "Too many RPC requests. Try again shortly."),
+                  { retryAfterSeconds: Math.max(1, Math.ceil((seen.resetAt - time) / 1000)) });
+              }
+              mutations.push({ kind: "incremented", key: resendTracker.keyFor(peer, sig) });
+              continue;
+            }
+            const result = core.store.rateLimit(`rpc:send:${peer}`, sendMax, windowMs, time);
+            if (!result.allowed) {
+              throw Object.assign(new HttpError(429, "RATE_LIMITED", "Too many RPC requests. Try again shortly."),
+                { retryAfterSeconds: Math.max(1, Math.ceil((result.resetAt - time) / 1000)) });
+            }
+            resendTracker.recordFirstSend(peer, sig, time);
+            mutations.push({ kind: "added", key: resendTracker.keyFor(peer, sig) });
+            continue;
+          }
+        }
+        // Refused and malformed items cost nothing upstream, but still count against the read limit.
+        const result = core.store.rateLimit(`rpc:${send ? "send" : "read"}:${peer}`, send ? sendMax : readMax, windowMs, time);
+        if (!result.allowed) {
+          throw Object.assign(new HttpError(429, "RATE_LIMITED", "Too many RPC requests. Try again shortly."),
+            { retryAfterSeconds: Math.max(1, Math.ceil((result.resetAt - time) / 1000)) });
+        }
       }
+    } catch (error) {
+      resendTracker.rollback(mutations);
+      throw error;
     }
   };
 

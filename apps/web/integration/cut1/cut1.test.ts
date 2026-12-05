@@ -31,8 +31,14 @@ import type {
 } from "@opensquadron/contracts";
 import { createSquadsWriteBuilders } from "@opensquadron/squads";
 import { advance, fundVaultUsdc, makeSvm, setupMultisig } from "@opensquadron/testkit";
-import { transactionPda, vaultPda } from "@opensquadron/txcheck";
+import { proposalPda, SQUADS_PROGRAM_ID, SQUADS_DISCRIMINATORS, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import { buildClose, buildOpen } from "@opensquadron/venue-jupiter";
+import { encodeBase58 } from "../../e2e/support/wallet.ts";
+import {
+  DEFAULT_CONFIRM_TIMEOUT_MS,
+  LIVE_SEND_POLL_RPC_TIMEOUT_MS,
+} from "../../src/features/sign/engine.ts";
+import { writeClock, writeProposal } from "../../src/features/sign/fixture/accounts.ts";
 import {
   assertCapsWithinCeilings,
   assertNoForeignInFlightProposals,
@@ -43,6 +49,14 @@ import {
   CapViolationError,
 } from "./caps.ts";
 import type { BalanceLedger } from "./caps.ts";
+import {
+  createCut1EndpointPair,
+  createResumeChainClient,
+  LEGACY_RETRY_MIN_AGE_MS,
+  reconcileStepOnResume,
+} from "./chain.ts";
+import type { ResumeChainClient } from "./chain.ts";
+import { extractBlockhashHeightsFromResponse, SHEET_RESULT_TIMEOUT_MS } from "./driver.ts";
 import {
   ConfigError,
   DEFAULT_CAPS,
@@ -71,7 +85,9 @@ import {
   recordStepSigned,
   saveJournalAtomic,
   stepKey,
+  supersedeFailedSignature,
 } from "./journal.ts";
+import type { IntegrationJournal } from "./journal.ts";
 import {
   createGuardedWalletController,
   inspectAndVerifyWalletRequest,
@@ -964,4 +980,585 @@ test("stringifyJsonReport serializes BigInt and Uint8Array fields after redactDe
   assert.equal(parsed.checked.squads[0]?.decoded.transactionIndex, "4");
   assert.equal(parsed.headers["CF-Access-Client-Secret"], "[REDACTED]");
   assert.equal(parsed.note.includes(syntheticVal), false);
+});
+
+test("FIX-SEND: recorded live-run1 journal failed signature is never counted as a proof signature", () => {
+  const fixturePath = new URL("./fixtures/cut1-live-run1-journal.json", import.meta.url);
+  const recorded = JSON.parse(readFileSync(fixturePath, "utf8")) as IntegrationJournal;
+  const sigs = collectSignatures(recorded);
+  const failedApprove2Sig = "4KLRStXExw461u7AxNVTGkWxSrkGfaVEb8VrMQcSCm3poidz3ACbUGtVt55NcdPkc8N7wCvXmtx9nYrryAVuAm7H";
+  assert.equal(
+    sigs.some((s) => s.signature === failedApprove2Sig),
+    false,
+    "failed/unconfirmed signature must not be counted as a proof signature",
+  );
+  assert.equal(sigs.length, 1);
+  assert.equal(sigs[0]!.step, "run1.open.create");
+});
+
+test("FIX-SEND 4(a): driver sheet result wait exceeds sign engine expiry ceiling and extracts blockhash heights", () => {
+  const engineExpiryCeilingMs = DEFAULT_CONFIRM_TIMEOUT_MS + 2 * LIVE_SEND_POLL_RPC_TIMEOUT_MS;
+  assert.ok(
+    SHEET_RESULT_TIMEOUT_MS > engineExpiryCeilingMs,
+    `SHEET_RESULT_TIMEOUT_MS (${SHEET_RESULT_TIMEOUT_MS}) must exceed engine ceiling (${engineExpiryCeilingMs})`,
+  );
+
+  const single = extractBlockhashHeightsFromResponse(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      result: { context: { slot: 477641700 }, value: { blockhash: "Bh11111111111111111111111111111111111111111", lastValidBlockHeight: 455000150 } },
+    }),
+  );
+  assert.deepEqual(single, [{ blockhash: "Bh11111111111111111111111111111111111111111", lastValidBlockHeight: 455000150 }]);
+
+  const batched = extractBlockhashHeightsFromResponse(
+    JSON.stringify([
+      { jsonrpc: "2.0", id: 1, result: 477641700 },
+      { jsonrpc: "2.0", id: 2, result: { context: { slot: 477641701 }, value: { blockhash: "Bh22222222222222222222222222222222222222222", lastValidBlockHeight: 455000200 } } },
+    ]),
+  );
+  assert.deepEqual(batched, [{ blockhash: "Bh22222222222222222222222222222222222222222", lastValidBlockHeight: 455000200 }]);
+  assert.deepEqual(extractBlockhashHeightsFromResponse("not-json"), []);
+});
+
+test("FIX-SEND 4(b): replay of recorded live-run1 journal — old driver stops, new driver decides retry approve2 and preserves supersededSignatures", async () => {
+  const fixturePath = new URL("./fixtures/cut1-live-run1-journal.json", import.meta.url);
+  const recordedRaw = readFileSync(fixturePath, "utf8");
+  const recorded = JSON.parse(recordedRaw) as IntegrationJournal;
+
+  // Verify fixture contains only public keys/signatures/URLs (no private key arrays or secret tokens).
+  assert.doesNotMatch(recordedRaw, /CF-Access-Client-Secret|api[-_]?key|secretKey|\[\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,/i);
+
+  const dir = mkdtempSync(join(tmpdir(), "cut1-replay-live-run1-"));
+  try {
+    const jPath = join(dir, "journal.json");
+    writeFileSync(jPath, recordedRaw, "utf8");
+    const { journal, resumed } = openOrCreateJournal(jPath, {
+      mode: "live",
+      baseUrl: recorded.baseUrl,
+      multisig: recorded.multisig,
+      vault: recorded.vault,
+      runsPlanned: recorded.runsPlanned,
+      caps: recorded.caps,
+    });
+    assert.equal(resumed, true);
+    const run1 = ensureRunRecord(journal, 1);
+
+    const kCreate = stepKey(1, "open.create");
+    const kApprove1 = stepKey(1, "open.approve1");
+    const kApprove2 = stepKey(1, "open.approve2");
+    const oldApprove2Sig = "4KLRStXExw461u7AxNVTGkWxSrkGfaVEb8VrMQcSCm3poidz3ACbUGtVt55NcdPkc8N7wCvXmtx9nYrryAVuAm7H";
+    assert.equal(run1.steps[kApprove2]?.signature, oldApprove2Sig);
+    assert.equal(run1.steps[kApprove2]?.lastValidBlockHeight, undefined);
+
+    // Old driver behavior: planStepResume returns "reconcile" and, when the signature is absent on chain,
+    // the old driver had no retry path and unconditionally threw AMBIGUOUS_PENDING_STEP.
+    assert.equal(planStepResume(run1, kApprove2).action, "reconcile");
+
+    // Two offline mock HTTP RPC endpoints wired into the REAL createCut1EndpointPair + createResumeChainClient.
+    const PRIMARY = "https://primary.replay-a.test/v1/rpc";
+    const SECONDARY = "https://secondary.replay-b.test/";
+    const PROP4_PDA = proposalPda(REHEARSAL_SQUADRON.multisig, 4n);
+    const CLOCK_ADDR = "SysvarC1ock11111111111111111111111111111111";
+    const SLOT = 477_642_800;
+    // Step updatedAt is 2026-12-05T04:27:23.115Z -> +10 minutes is strictly > 5 min.
+    const stepUpdatedMs = Date.parse(run1.steps[kApprove2]!.updatedAt);
+    const tenMinLaterMs = stepUpdatedMs + 10 * 60 * 1_000;
+    const chainClockSec = BigInt(Math.floor(tenMinLaterMs / 1000));
+    const prop4Data = writeProposal({
+      multisig: REHEARSAL_SQUADRON.multisig,
+      transactionIndex: 4n,
+      status: "active",
+      timestamp: chainClockSec - 600n,
+      bump: 255,
+      approved: [REHEARSAL_SQUADRON.voter1], // Member 2 has NOT approved yet
+      rejected: [],
+      cancelled: [],
+    });
+    const clockData = writeClock(BigInt(SLOT), chainClockSec);
+
+    const historySearchObserved = new Set<string>();
+    const makeReplayFetch = (opts: { chainTimeSec?: bigint; sigStatusOnB?: unknown } = {}): typeof fetch =>
+      (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const host = new URL(url).hostname;
+        const req = JSON.parse(String(init?.body ?? "{}")) as { id: number; method: string; params?: unknown[] };
+        if (req.method === "getSignatureStatuses") {
+          const cfg = req.params?.[1] as { searchTransactionHistory?: boolean } | undefined;
+          assert.equal(cfg?.searchTransactionHistory, true, "must query with searchTransactionHistory: true");
+          historySearchObserved.add(host);
+          const value = host === "secondary.replay-b.test" && opts.sigStatusOnB !== undefined ? [opts.sigStatusOnB] : [null];
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { context: { slot: SLOT }, value } }), { status: 200 });
+        }
+        if (req.method === "getMultipleAccounts") {
+          const keys = req.params?.[0] as string[];
+          const clkBytes = opts.chainTimeSec !== undefined ? writeClock(BigInt(SLOT), opts.chainTimeSec) : clockData;
+          const values = keys.map((k) => {
+            if (k === PROP4_PDA) {
+              return {
+                owner: SQUADS_PROGRAM_ID,
+                lamports: 1_500_000,
+                executable: false,
+                rentEpoch: 0,
+                data: [Buffer.from(prop4Data).toString("base64"), "base64"],
+              };
+            }
+            if (k === CLOCK_ADDR) {
+              return {
+                owner: "Sysvar1111111111111111111111111111111111111",
+                lamports: 1,
+                executable: false,
+                rentEpoch: 0,
+                data: [Buffer.from(clkBytes).toString("base64"), "base64"],
+              };
+            }
+            return null;
+          });
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { context: { slot: SLOT }, value: values } }), { status: 200 });
+        }
+        throw new Error(`Unexpected replay RPC method: ${req.method}`);
+      }) as typeof fetch;
+
+    const pair = createCut1EndpointPair(PRIMARY, SECONDARY, null, "https://primary.replay-a.test", { fetch: makeReplayFetch() });
+    const chain = createResumeChainClient(pair);
+
+    // Step 1 & 2 skip cleanly.
+    const dCreate = await reconcileStepOnResume({
+      run: run1,
+      stepName: "open.create",
+      stepKey: kCreate,
+      resumed: true,
+      multisig: REHEARSAL_SQUADRON.multisig,
+      proposalIndex: "4",
+      signer: REHEARSAL_SQUADRON.voter1,
+      chain,
+      nowMs: tenMinLaterMs,
+    });
+    assert.equal(dCreate.action, "skip");
+
+    const dApp1 = await reconcileStepOnResume({
+      run: run1,
+      stepName: "open.approve1",
+      stepKey: kApprove1,
+      resumed: true,
+      multisig: REHEARSAL_SQUADRON.multisig,
+      proposalIndex: "4",
+      signer: REHEARSAL_SQUADRON.voter1,
+      chain,
+      nowMs: tenMinLaterMs,
+    });
+    assert.equal(dApp1.action, "skip");
+
+    // Step 3 (run1.open.approve2) decides "retry approve2"!
+    const dApp2 = await reconcileStepOnResume({
+      run: run1,
+      stepName: "open.approve2",
+      stepKey: kApprove2,
+      resumed: true,
+      multisig: REHEARSAL_SQUADRON.multisig,
+      proposalIndex: "4",
+      signer: REHEARSAL_SQUADRON.voter2,
+      chain,
+      nowMs: tenMinLaterMs,
+    });
+    assert.equal(dApp2.action, "retry");
+    if (dApp2.action === "retry") {
+      assert.equal(dApp2.supersededSignature, oldApprove2Sig);
+    }
+    assert.deepEqual([...historySearchObserved].sort(), ["primary.replay-a.test", "secondary.replay-b.test"]);
+
+    // Legacy safety: if local timestamp OR chain block time is <= 5 min old, MUST stop with AMBIGUOUS_PENDING_STEP!
+    const tooYoungLocal = await reconcileStepOnResume({
+      run: run1,
+      stepName: "open.approve2",
+      stepKey: kApprove2,
+      resumed: true,
+      multisig: REHEARSAL_SQUADRON.multisig,
+      proposalIndex: "4",
+      signer: REHEARSAL_SQUADRON.voter2,
+      chain,
+      nowMs: stepUpdatedMs + LEGACY_RETRY_MIN_AGE_MS - 1_000,
+    });
+    assert.equal(tooYoungLocal.action, "stop");
+    if (tooYoungLocal.action === "stop") assert.equal(tooYoungLocal.code, "AMBIGUOUS_PENDING_STEP");
+
+    const youngClockPair = createCut1EndpointPair(PRIMARY, SECONDARY, null, "https://primary.replay-a.test", {
+      fetch: makeReplayFetch({ chainTimeSec: BigInt(Math.floor((stepUpdatedMs + 120_000) / 1000)) }),
+    });
+    const tooYoungChain = await reconcileStepOnResume({
+      run: run1,
+      stepName: "open.approve2",
+      stepKey: kApprove2,
+      resumed: true,
+      multisig: REHEARSAL_SQUADRON.multisig,
+      proposalIndex: "4",
+      signer: REHEARSAL_SQUADRON.voter2,
+      chain: createResumeChainClient(youngClockPair),
+      nowMs: tenMinLaterMs,
+    });
+    assert.equal(tooYoungChain.action, "stop");
+    if (tooYoungChain.action === "stop") assert.equal(tooYoungChain.code, "AMBIGUOUS_PENDING_STEP");
+
+    // If secondary endpoint sees the signature (one-sided), MUST stop with AMBIGUOUS_PENDING_STEP!
+    const oneSidedPair = createCut1EndpointPair(PRIMARY, SECONDARY, null, "https://primary.replay-a.test", {
+      fetch: makeReplayFetch({ sigStatusOnB: { slot: SLOT, confirmations: 1, err: null, confirmationStatus: "confirmed" } }),
+    });
+    const oneSided = await reconcileStepOnResume({
+      run: run1,
+      stepName: "open.approve2",
+      stepKey: kApprove2,
+      resumed: true,
+      multisig: REHEARSAL_SQUADRON.multisig,
+      proposalIndex: "4",
+      signer: REHEARSAL_SQUADRON.voter2,
+      chain: createResumeChainClient(oneSidedPair),
+      nowMs: tenMinLaterMs,
+    });
+    assert.equal(oneSided.action, "stop");
+    if (oneSided.action === "stop") assert.equal(oneSided.code, "AMBIGUOUS_PENDING_STEP");
+
+    // Supersede old signature, sign & confirm fresh retry with lastValidBlockHeight -> old sig stays in
+    // supersededSignatures and is NEVER counted as a proof signature.
+    const newSig = "5NewApprove2Sig111111111111111111111111111111111111111111111111111";
+    supersedeFailedSignature(jPath, journal, run1, kApprove2, oldApprove2Sig, "expired", []);
+    recordStepBeforeSign(jPath, journal, run1, kApprove2, {
+      proposalIndex: "4",
+      messageHash: "bb".repeat(32),
+      lastValidBlockHeight: 455_999_150,
+      signer: REHEARSAL_SQUADRON.voter2,
+    });
+    recordStepSigned(jPath, journal, run1, kApprove2, {
+      proposalIndex: "4",
+      messageHash: "bb".repeat(32),
+      signature: newSig,
+      lastValidBlockHeight: 455_999_150,
+      signer: REHEARSAL_SQUADRON.voter2,
+    });
+    recordStepConfirmed(jPath, journal, run1, kApprove2, {
+      proposalIndex: "4",
+      signature: newSig,
+      slot: SLOT + 10,
+      signer: REHEARSAL_SQUADRON.voter2,
+    });
+
+    const reloaded = JSON.parse(readFileSync(jPath, "utf8")) as IntegrationJournal;
+    const step = reloaded.runs[0]!.steps[kApprove2]!;
+    assert.equal(step.status, "confirmed");
+    assert.equal(step.signature, newSig);
+    assert.equal(step.lastValidBlockHeight, 455_999_150);
+    assert.deepEqual(step.supersededSignatures, [oldApprove2Sig]);
+
+    const proofSigs = collectSignatures(reloaded);
+    assert.equal(proofSigs.some((s) => s.signature === oldApprove2Sig), false);
+    assert.equal(proofSigs.some((s) => s.signature === newSig), true);
+    assert.equal(proofSigs.length, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("FIX-SEND 4(b): failed step WITH lastValidBlockHeight retries only when absent on both endpoints AND block height passed", async () => {
+  const oldSig = "5OldHeightSig11111111111111111111111111111111111111111111111111111";
+  const makeRun = (status: "failed" | "signed", lvbh: number) => ({
+    runIndex: 1,
+    status: "in_progress" as const,
+    steps: {
+      "run1.open.execute": {
+        step: "run1.open.execute",
+        status,
+        proposalIndex: "4",
+        signature: oldSig,
+        lastValidBlockHeight: lvbh,
+        signer: REHEARSAL_SQUADRON.voter1,
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  });
+
+  const makeChain = (overrides: Partial<ResumeChainClient>): ResumeChainClient => ({
+    checkSignatureBothEndpoints: async () => ({ state: "not_found" }),
+    checkBlockhashExpiredBothEndpoints: async () => ({ expired: true, blockHeight: 500_200 }),
+    readChainTimeMsBothEndpoints: async () => ({ ok: true, chainTimeMs: Date.now() }),
+    checkProposalApprovalBothEndpoints: async () => ({ state: "not_approved" }),
+    ...overrides,
+  });
+
+  // 1. Both endpoints absent AND lastValidBlockHeight passed -> retry!
+  const retry = await reconcileStepOnResume({
+    run: makeRun("failed", 500_150),
+    stepName: "open.execute",
+    stepKey: "run1.open.execute",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter1,
+    chain: makeChain({}),
+  });
+  assert.equal(retry.action, "retry");
+  if (retry.action === "retry") assert.equal(retry.supersededSignature, oldSig);
+
+  // 2. lastValidBlockHeight NOT passed on both endpoints -> stop AMBIGUOUS_PENDING_STEP!
+  const notExpired = await reconcileStepOnResume({
+    run: makeRun("failed", 500_150),
+    stepName: "open.execute",
+    stepKey: "run1.open.execute",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter1,
+    chain: makeChain({
+      checkBlockhashExpiredBothEndpoints: async () => ({ expired: false, detail: "blockHeight 500100 <= 500150" }),
+    }),
+  });
+  assert.equal(notExpired.action, "stop");
+  if (notExpired.action === "stop") assert.equal(notExpired.code, "AMBIGUOUS_PENDING_STEP");
+
+  // 3. Recorded signature confirmed on both endpoints -> promotes to confirmed without sending!
+  const confirmed = await reconcileStepOnResume({
+    run: makeRun("failed", 500_150),
+    stepName: "open.execute",
+    stepKey: "run1.open.execute",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter1,
+    chain: makeChain({
+      checkSignatureBothEndpoints: async () => ({ state: "confirmed", slot: 510_000 }),
+    }),
+  });
+  assert.equal(confirmed.action, "confirmed");
+  if (confirmed.action === "confirmed") {
+    assert.equal(confirmed.signature, oldSig);
+    assert.equal(confirmed.slot, 510_000);
+  }
+
+  // 4. Crashed mid-flight (`signed`, not `failed`) with unconfirmed signature -> stop AMBIGUOUS_PENDING_STEP!
+  const midFlight = await reconcileStepOnResume({
+    run: makeRun("signed", 500_150),
+    stepName: "open.execute",
+    stepKey: "run1.open.execute",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter1,
+    chain: makeChain({}),
+  });
+  assert.equal(midFlight.action, "stop");
+  if (midFlight.action === "stop") assert.equal(midFlight.code, "AMBIGUOUS_PENDING_STEP");
+
+  // 5. Real createResumeChainClient two-endpoint getEpochInfo check for lastValidBlockHeight expiry.
+  const makeEpochFetch = (heightA: number, heightB: number): typeof fetch =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const isA = new URL(url).hostname === "primary.height-a.test";
+      const req = JSON.parse(String(init?.body ?? "{}")) as { id: number; method: string };
+      if (req.method === "getSignatureStatuses") {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { context: { slot: 600_000 }, value: [null] } }), { status: 200 });
+      }
+      if (req.method === "getEpochInfo") {
+        const height = isA ? heightA : heightB;
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: req.id,
+            result: { absoluteSlot: 600_000 + (height - 500_000), blockHeight: height, epoch: 900, slotIndex: 100, slotsInEpoch: 432_000 },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected RPC method: ${req.method}`);
+    }) as typeof fetch;
+
+  const pairBothExpired = createCut1EndpointPair(
+    "https://primary.height-a.test/v1/rpc",
+    "https://secondary.height-b.test/",
+    null,
+    "https://primary.height-a.test",
+    { fetch: makeEpochFetch(500_151, 500_152) },
+  );
+  const realRetry = await reconcileStepOnResume({
+    run: makeRun("failed", 500_150),
+    stepName: "open.execute",
+    stepKey: "run1.open.execute",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter1,
+    chain: createResumeChainClient(pairBothExpired),
+  });
+  assert.equal(realRetry.action, "retry");
+
+  const pairStraddle = createCut1EndpointPair(
+    "https://primary.height-a.test/v1/rpc",
+    "https://secondary.height-b.test/",
+    null,
+    "https://primary.height-a.test",
+    { fetch: makeEpochFetch(500_151, 500_149) },
+  );
+  const realStop = await reconcileStepOnResume({
+    run: makeRun("failed", 500_150),
+    stepName: "open.execute",
+    stepKey: "run1.open.execute",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter1,
+    chain: createResumeChainClient(pairStraddle),
+  });
+  assert.equal(realStop.action, "stop");
+  if (realStop.action === "stop") assert.equal(realStop.code, "AMBIGUOUS_PENDING_STEP");
+});
+
+test("FIX-SEND 4(c): resumed run finding member's approval already on chain (both endpoints) marks step confirmed with found tx without sending", async () => {
+  const PRIMARY = "https://primary.approved-a.test/v1/rpc";
+  const SECONDARY = "https://secondary.approved-b.test/";
+  const PROP4_PDA = proposalPda(REHEARSAL_SQUADRON.multisig, 4n);
+  const SLOT = 477_643_111;
+  const FOUND_APPROVE_SIG = "5Found2nChainApproveSig1111111111111111111111111111111111111111111111111111111111111111";
+  const OLD_FAILED_SIG = "4KLRStXExw461u7AxNVTGkWxSrkGfaVEb8VrMQcSCm3poidz3ACbUGtVt55NcdPkc8N7wCvXmtx9nYrryAVuAm7H";
+
+  const propApprovedData = writeProposal({
+    multisig: REHEARSAL_SQUADRON.multisig,
+    transactionIndex: 4n,
+    status: "approved",
+    timestamp: 1_796_445_000n,
+    bump: 255,
+    approved: [REHEARSAL_SQUADRON.voter1, REHEARSAL_SQUADRON.voter2],
+    rejected: [],
+    cancelled: [],
+  });
+  const approveIxDataB58 = encodeBase58(Uint8Array.from(Buffer.from(SQUADS_DISCRIMINATORS.proposal_approve, "hex")));
+
+  const makeFetch = (opts: { mismatchProposal?: boolean; missingHistory?: boolean } = {}): typeof fetch =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const isSecondary = new URL(url).hostname === "secondary.approved-b.test";
+      const req = JSON.parse(String(init?.body ?? "{}")) as { id: number; method: string; params?: unknown[] };
+      if (req.method === "getMultipleAccounts") {
+        const data = isSecondary && opts.mismatchProposal
+          ? writeProposal({
+              multisig: REHEARSAL_SQUADRON.multisig,
+              transactionIndex: 4n,
+              status: "active",
+              timestamp: 1_796_445_000n,
+              bump: 255,
+              approved: [REHEARSAL_SQUADRON.voter1],
+              rejected: [],
+              cancelled: [],
+            })
+          : propApprovedData;
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: req.id,
+            result: {
+              context: { slot: SLOT },
+              value: [{ owner: SQUADS_PROGRAM_ID, lamports: 1_500_000, executable: false, rentEpoch: 0, data: [Buffer.from(data).toString("base64"), "base64"] }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (req.method === "getSignaturesForAddress") {
+        const entries = opts.missingHistory ? [] : [{ signature: FOUND_APPROVE_SIG, slot: SLOT, err: null }];
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: entries }), { status: 200 });
+      }
+      if (req.method === "getTransaction") {
+        const sig = String(req.params?.[0] ?? "");
+        if (sig !== FOUND_APPROVE_SIG) {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: null }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: req.id,
+            result: {
+              slot: SLOT,
+              blockTime: 1_796_445_000,
+              meta: { err: null },
+              transaction: {
+                signatures: [FOUND_APPROVE_SIG],
+                message: {
+                  accountKeys: [REHEARSAL_SQUADRON.voter2, REHEARSAL_SQUADRON.multisig, PROP4_PDA, SQUADS_PROGRAM_ID],
+                  instructions: [{ programIdIndex: 3, accounts: [1, 0, 2], data: approveIxDataB58 }],
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected RPC method: ${req.method}`);
+    }) as typeof fetch;
+
+  const runWithFailedApp2 = {
+    runIndex: 1,
+    status: "in_progress" as const,
+    steps: {
+      "run1.open.approve2": {
+        step: "run1.open.approve2",
+        status: "failed" as const,
+        proposalIndex: "4",
+        signature: OLD_FAILED_SIG,
+        signer: REHEARSAL_SQUADRON.voter2,
+        startedAt: "2026-12-05T04:26:23.499Z",
+        updatedAt: "2026-12-05T04:27:23.115Z",
+      },
+    },
+  };
+
+  // Happy path: both endpoints show voter2 already approved AND agree on the confirming approval tx -> confirmed without sending!
+  const pairOk = createCut1EndpointPair(PRIMARY, SECONDARY, null, "https://primary.approved-a.test", { fetch: makeFetch() });
+  const outcomeOk = await reconcileStepOnResume({
+    run: runWithFailedApp2,
+    stepName: "open.approve2",
+    stepKey: "run1.open.approve2",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter2,
+    chain: createResumeChainClient(pairOk),
+  });
+  assert.equal(outcomeOk.action, "confirmed");
+  if (outcomeOk.action === "confirmed") {
+    assert.equal(outcomeOk.signature, FOUND_APPROVE_SIG);
+    assert.equal(outcomeOk.slot, SLOT);
+    assert.equal(outcomeOk.supersededSignature, OLD_FAILED_SIG);
+  }
+
+  // Proposal account mismatch between endpoints -> fail-closed AMBIGUOUS_PENDING_STEP (never double-send).
+  const pairMismatch = createCut1EndpointPair(PRIMARY, SECONDARY, null, "https://primary.approved-a.test", {
+    fetch: makeFetch({ mismatchProposal: true }),
+  });
+  const outcomeMismatch = await reconcileStepOnResume({
+    run: runWithFailedApp2,
+    stepName: "open.approve2",
+    stepKey: "run1.open.approve2",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter2,
+    chain: createResumeChainClient(pairMismatch),
+  });
+  assert.equal(outcomeMismatch.action, "stop");
+  if (outcomeMismatch.action === "stop") assert.equal(outcomeMismatch.code, "AMBIGUOUS_PENDING_STEP");
+
+  // Already approved on chain but tx absent from history -> fail-closed AMBIGUOUS_PENDING_STEP (never double-send).
+  const pairNoHist = createCut1EndpointPair(PRIMARY, SECONDARY, null, "https://primary.approved-a.test", {
+    fetch: makeFetch({ missingHistory: true }),
+  });
+  const outcomeNoHist = await reconcileStepOnResume({
+    run: runWithFailedApp2,
+    stepName: "open.approve2",
+    stepKey: "run1.open.approve2",
+    resumed: true,
+    multisig: REHEARSAL_SQUADRON.multisig,
+    proposalIndex: "4",
+    signer: REHEARSAL_SQUADRON.voter2,
+    chain: createResumeChainClient(pairNoHist),
+  });
+  assert.equal(outcomeNoHist.action, "stop");
+  if (outcomeNoHist.action === "stop") assert.equal(outcomeNoHist.code, "AMBIGUOUS_PENDING_STEP");
 });

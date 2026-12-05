@@ -17,6 +17,7 @@ import type {
   PerpPosition,
   PerpQuote,
   ProposalView,
+  RpcTransaction,
   SettlementBaseline,
   SettlementV14,
   Sig,
@@ -34,7 +35,8 @@ import {
   planHedge,
 } from "@opensquadron/risk";
 import { associatedTokenAddress, SolanaRpc, TOKEN_PROGRAM } from "@opensquadron/solana";
-import { loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
+import { decodeSquadsAccount, loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
+import { SQUADS_PROGRAM_ID, squadsInstructionName } from "@opensquadron/txcheck";
 import {
   captureSettlementBaseline,
   createJupiterReader,
@@ -52,6 +54,8 @@ import {
 import type { BalanceLedger, SpendDelta } from "./caps.ts";
 import { shouldAttachAccessHeaders, USDC_MINT } from "./config.ts";
 import type { AccessHeaders, SpendCaps } from "./config.ts";
+import { planStepResume } from "./journal.ts";
+import type { CycleStepName, JournalRunRecord, JournalStep } from "./journal.ts";
 
 export interface ChainGroundTruth {
   readonly endpoints: readonly [string, string];
@@ -76,35 +80,55 @@ export interface ChainGroundTruth {
   readonly observedAt: string;
 }
 
-export function createCut1Rpc(
+export interface Cut1RpcPair {
+  readonly paired: SolanaRpc;
+  readonly endpoints: readonly [SolanaRpc, SolanaRpc];
+}
+
+export function createCut1EndpointPair(
   primary: string,
   secondary: string,
   accessHeaders: AccessHeaders | null,
   baseOrigin: string,
-): SolanaRpc {
+  options: { fetch?: typeof fetch } = {},
+): Cut1RpcPair {
+  const baseFetch = options.fetch ?? fetch;
   const customFetch: typeof fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (accessHeaders && shouldAttachAccessHeaders(url, baseOrigin)) {
       const headers = new Headers(init?.headers);
       headers.set("CF-Access-Client-Id", accessHeaders.clientId);
       headers.set("CF-Access-Client-Secret", accessHeaders.clientSecret);
-      return fetch(input, { ...init, headers });
+      return baseFetch(input, { ...init, headers });
     }
-    return fetch(input, init);
+    return baseFetch(input, init);
   };
   // Prefer the same-origin /v1/rpc proxy first for single-endpoint discovery queries (e.g.
   // getProgramAccounts), while readVerified always compares both independent endpoints byte for byte.
-  const endpoints: [string, string] = shouldAttachAccessHeaders(secondary, baseOrigin)
+  const ordered: [string, string] = shouldAttachAccessHeaders(secondary, baseOrigin)
     ? [secondary, primary]
     : [primary, secondary];
-  return new SolanaRpc(endpoints, {
-    commitment: "confirmed",
+  const rpcOpts = {
+    commitment: "confirmed" as const,
     batchSize: 1,
     timeoutMs: 25_000,
     retries: 3,
     retryDelayMs: 600,
     fetch: customFetch,
-  });
+  };
+  return {
+    paired: new SolanaRpc(ordered, rpcOpts),
+    endpoints: [new SolanaRpc([ordered[0]], rpcOpts), new SolanaRpc([ordered[1]], rpcOpts)] as const,
+  };
+}
+
+export function createCut1Rpc(
+  primary: string,
+  secondary: string,
+  accessHeaders: AccessHeaders | null,
+  baseOrigin: string,
+): SolanaRpc {
+  return createCut1EndpointPair(primary, secondary, accessHeaders, baseOrigin).paired;
 }
 
 function tokenAccountAmountRaw(info: AccountInfo | null): U64 {
@@ -389,4 +413,384 @@ export async function waitForKeeperSettlement(
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
   throw new Error(`Timed out after ${params.timeoutMs}ms waiting for Jupiter keeper ${params.action.kind} fill`);
+}
+
+// ---- Two-endpoint resume reconciliation (FIX-SEND) ----
+
+export const LEGACY_RETRY_MIN_AGE_MS = 5 * 60 * 1_000;
+
+const APPROVE_STEPS = new Set<CycleStepName>([
+  "open.approve1",
+  "open.approve2",
+  "close.approve1",
+  "close.approve2",
+]);
+
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+function decodeBase58Bytes(value: string): Uint8Array | null {
+  if (!value) return new Uint8Array();
+  let n = 0n;
+  for (const ch of value) {
+    const d = BASE58_ALPHABET.indexOf(ch);
+    if (d < 0) return null;
+    n = n * 58n + BigInt(d);
+  }
+  const bytes: number[] = [];
+  while (n > 0n) {
+    bytes.push(Number(n & 0xffn));
+    n >>= 8n;
+  }
+  for (const ch of value) {
+    if (ch !== "1") break;
+    bytes.push(0);
+  }
+  return Uint8Array.from(bytes.reverse());
+}
+
+/** True when a two-endpoint verified transaction contains a successful Squads `proposal_approve` for `(proposal, signer)`. */
+export function isVerifiedApprovalTransaction(tx: RpcTransaction, propPda: Address, signer: Address): boolean {
+  if (!tx.meta || tx.meta.err !== null) return false;
+  const allKeys = [
+    ...tx.transaction.message.accountKeys,
+    ...(tx.meta.loadedAddresses?.writable ?? []),
+    ...(tx.meta.loadedAddresses?.readonly ?? []),
+  ];
+  for (const ix of tx.transaction.message.instructions) {
+    if (allKeys[ix.programIdIndex] !== SQUADS_PROGRAM_ID) continue;
+    const raw = decodeBase58Bytes(ix.data);
+    if (!raw || squadsInstructionName(raw) !== "proposal_approve") continue;
+    const ixKeys = ix.accounts.map((idx) => allKeys[idx]);
+    if (ixKeys.includes(propPda) && ixKeys.includes(signer)) return true;
+  }
+  return false;
+}
+
+export type TwoEndpointSigStatus =
+  | { readonly state: "confirmed"; readonly slot: number }
+  | { readonly state: "failed_on_chain"; readonly slot: number; readonly err: string }
+  | { readonly state: "not_found" }
+  | { readonly state: "ambiguous"; readonly detail: string };
+
+export type TwoEndpointApprovalCheck =
+  | { readonly state: "not_approved" }
+  | { readonly state: "approved"; readonly signature: Sig; readonly slot: number }
+  | { readonly state: "approved_tx_missing"; readonly detail: string }
+  | { readonly state: "ambiguous"; readonly detail: string };
+
+export interface ResumeChainClient {
+  checkSignatureBothEndpoints(signature: Sig): Promise<TwoEndpointSigStatus>;
+  checkBlockhashExpiredBothEndpoints(lastValidBlockHeight: number): Promise<
+    | { readonly expired: true; readonly blockHeight: number }
+    | { readonly expired: false; readonly detail: string }
+  >;
+  readChainTimeMsBothEndpoints(): Promise<
+    | { readonly ok: true; readonly chainTimeMs: number }
+    | { readonly ok: false; readonly detail: string }
+  >;
+  checkProposalApprovalBothEndpoints(params: {
+    readonly multisig: Address;
+    readonly proposalIndex: U64;
+    readonly signer: Address;
+    readonly candidateSignature?: Sig;
+  }): Promise<TwoEndpointApprovalCheck>;
+}
+
+/** Builds a two-endpoint resume reconciliation client over a verified endpoint pair. */
+export function createResumeChainClient(pair: Cut1RpcPair): ResumeChainClient {
+  return {
+    async checkSignatureBothEndpoints(signature: Sig): Promise<TwoEndpointSigStatus> {
+      const [r0, r1] = await Promise.allSettled([
+        pair.endpoints[0].getSignatureStatuses([signature]),
+        pair.endpoints[1].getSignatureStatuses([signature]),
+      ]);
+      if (r0.status === "rejected" || r1.status === "rejected") {
+        const msg = r0.status === "rejected" ? String(r0.reason) : String((r1 as PromiseRejectedResult).reason);
+        return { state: "ambiguous", detail: `Endpoint error checking signature history: ${msg}` };
+      }
+      const s0 = r0.value[0] ?? null;
+      const s1 = r1.value[0] ?? null;
+      if (s0 === null && s1 === null) return { state: "not_found" };
+      if (s0 === null || s1 === null) {
+        return { state: "ambiguous", detail: "Signature found on only one of the two endpoints" };
+      }
+      if (s0.err !== null && s1.err !== null) {
+        return { state: "failed_on_chain", slot: Math.min(s0.slot, s1.slot), err: s0.err };
+      }
+      if (
+        s0.err === null &&
+        s1.err === null &&
+        (s0.confirmationStatus === "confirmed" || s0.confirmationStatus === "finalized") &&
+        (s1.confirmationStatus === "confirmed" || s1.confirmationStatus === "finalized")
+      ) {
+        return { state: "confirmed", slot: Math.min(s0.slot, s1.slot) };
+      }
+      return { state: "ambiguous", detail: "Endpoints disagree or signature is not yet confirmed on both" };
+    },
+
+    async checkBlockhashExpiredBothEndpoints(lastValidBlockHeight: number) {
+      const decision = await pair.paired.checkBlockhashExpiry(lastValidBlockHeight, { commitment: "confirmed" });
+      if (decision.state === "expired") {
+        return { expired: true as const, blockHeight: decision.blockHeight };
+      }
+      const detail =
+        decision.state === "unknown"
+          ? decision.detail
+          : `blockHeight ${decision.blockHeight} <= lastValidBlockHeight ${lastValidBlockHeight}`;
+      return { expired: false as const, detail };
+    },
+
+    async readChainTimeMsBothEndpoints() {
+      try {
+        const read = await pair.paired.readClock({ commitment: "confirmed" });
+        if (!read.read.match || !read.clock) {
+          return { ok: false as const, detail: "Clock sysvar disagreed across the two endpoints" };
+        }
+        return { ok: true as const, chainTimeMs: read.clock.unixTimestamp * 1000 };
+      } catch (e) {
+        return { ok: false as const, detail: e instanceof Error ? e.message : String(e) };
+      }
+    },
+
+    async checkProposalApprovalBothEndpoints(params): Promise<TwoEndpointApprovalCheck> {
+      const propPda = proposalPda(params.multisig, params.proposalIndex);
+      let verified;
+      try {
+        verified = await pair.paired.readVerified([propPda], { commitment: "confirmed" });
+      } catch (e) {
+        return { state: "ambiguous", detail: e instanceof Error ? e.message : String(e) };
+      }
+      if (!verified.read.match) {
+        return { state: "ambiguous", detail: `Two-endpoint readVerified mismatch for proposal #${params.proposalIndex}` };
+      }
+      const pInfo = verified.accounts[0];
+      if (!pInfo) return { state: "not_approved" };
+      const prop = decodeSquadsAccount(pInfo, "Proposal");
+      if (!prop.approved.some((k) => k.toBase58() === params.signer)) {
+        return { state: "not_approved" };
+      }
+
+      if (params.candidateSignature) {
+        try {
+          const txRes = await pair.paired.getTransactionVerified(params.candidateSignature, { commitment: "confirmed" });
+          if (txRes.read.match && txRes.transaction && isVerifiedApprovalTransaction(txRes.transaction, propPda, params.signer)) {
+            return { state: "approved", signature: params.candidateSignature, slot: txRes.transaction.slot };
+          }
+        } catch {
+          // Fall through to proposal address history search.
+        }
+      }
+
+      let history;
+      try {
+        history = await pair.paired.getSignaturesForAddressVerified(propPda, { commitment: "confirmed", limit: 50 });
+      } catch (e) {
+        return { state: "approved_tx_missing", detail: e instanceof Error ? e.message : String(e) };
+      }
+      if (!history.read.match) {
+        return {
+          state: "approved_tx_missing",
+          detail: `Proposal #${params.proposalIndex} already has approval from ${params.signer}, but the two endpoints disagreed on proposal signature history`,
+        };
+      }
+      for (const entry of history.signatures) {
+        if (entry.err !== null) continue;
+        try {
+          const txRes = await pair.paired.getTransactionVerified(entry.signature, { commitment: "confirmed" });
+          if (txRes.read.match && txRes.transaction && isVerifiedApprovalTransaction(txRes.transaction, propPda, params.signer)) {
+            return { state: "approved", signature: entry.signature, slot: txRes.transaction.slot };
+          }
+        } catch {
+          continue;
+        }
+      }
+      return {
+        state: "approved_tx_missing",
+        detail: `Proposal #${params.proposalIndex} already has approval from ${params.signer} on both endpoints, but its confirming transaction could not be verified in history`,
+      };
+    },
+  };
+}
+
+export type ReconcileOutcome =
+  | { readonly action: "skip"; readonly step: JournalStep }
+  | { readonly action: "execute" }
+  | {
+      readonly action: "confirmed";
+      readonly signature: Sig;
+      readonly slot: number;
+      readonly proposalIndex: U64;
+      readonly detail: string;
+      readonly supersededSignature?: Sig;
+    }
+  | {
+      readonly action: "retry";
+      readonly supersededSignature: Sig;
+      readonly reason: string;
+    }
+  | {
+      readonly action: "stop";
+      readonly code: "AMBIGUOUS_PENDING_STEP";
+      readonly reason: string;
+    };
+
+/**
+ * Reconciles a live step on resume against two independent endpoints:
+ * - Already confirmed / skipped_bundled steps are skipped.
+ * - On a resumed approve step, if the Proposal account on BOTH endpoints already carries the
+ *   member's approval, marks the step confirmed with the verified transaction found, without sending.
+ * - A `failed` step WITH a signature is retried ONLY after BOTH endpoints prove the signature is
+ *   absent (with history search) AND either its recorded `lastValidBlockHeight` has passed on both
+ *   endpoints OR (for legacy journals lacking `lastValidBlockHeight`) the step is strictly older
+ *   than 5 minutes by both the journal's own timestamp and the verified chain Clock.
+ * - Otherwise stops fail-closed with `AMBIGUOUS_PENDING_STEP`.
+ */
+export async function reconcileStepOnResume(params: {
+  readonly run: JournalRunRecord;
+  readonly stepName: CycleStepName;
+  readonly stepKey: string;
+  readonly resumed: boolean;
+  readonly multisig: Address;
+  readonly proposalIndex: U64;
+  readonly signer: Address;
+  readonly chain: ResumeChainClient;
+  readonly nowMs?: number;
+}): Promise<ReconcileOutcome> {
+  const plan = planStepResume(params.run, params.stepKey);
+  if (plan.action === "skip") {
+    return { action: "skip", step: plan.step };
+  }
+
+  const isApprove = APPROVE_STEPS.has(params.stepName);
+  const prev = plan.action === "reconcile" ? plan.step : params.run.steps[params.stepKey];
+  const proposalIndex = prev?.proposalIndex ?? params.proposalIndex;
+
+  if (params.resumed && isApprove) {
+    const approval = await params.chain.checkProposalApprovalBothEndpoints({
+      multisig: params.multisig,
+      proposalIndex,
+      signer: params.signer,
+      ...(prev?.signature ? { candidateSignature: prev.signature } : {}),
+    });
+    if (approval.state === "approved") {
+      return {
+        action: "confirmed",
+        signature: approval.signature,
+        slot: approval.slot,
+        proposalIndex,
+        detail: `Proposal #${proposalIndex} already approved by ${params.signer} on both endpoints`,
+        ...(prev?.signature && prev.signature !== approval.signature ? { supersededSignature: prev.signature } : {}),
+      };
+    }
+    if (approval.state === "approved_tx_missing" || approval.state === "ambiguous") {
+      return {
+        action: "stop",
+        code: "AMBIGUOUS_PENDING_STEP",
+        reason: `Step ${params.stepKey}: ${approval.detail}`,
+      };
+    }
+  }
+
+  if (plan.action === "execute") {
+    return { action: "execute" };
+  }
+
+  if (!prev?.signature) {
+    return {
+      action: "stop",
+      code: "AMBIGUOUS_PENDING_STEP",
+      reason: `Journal step ${params.stepKey} stopped in state "${prev?.status ?? "unknown"}" without a signature (proposal=#${proposalIndex}). Inspect chain state before resuming.`,
+    };
+  }
+
+  const sigStatus = await params.chain.checkSignatureBothEndpoints(prev.signature);
+  if (sigStatus.state === "confirmed") {
+    return {
+      action: "confirmed",
+      signature: prev.signature,
+      slot: sigStatus.slot,
+      proposalIndex,
+      detail: `Recorded signature ${prev.signature} confirmed on both endpoints`,
+    };
+  }
+
+  if (prev.status !== "failed") {
+    return {
+      action: "stop",
+      code: "AMBIGUOUS_PENDING_STEP",
+      reason: `Journal step ${params.stepKey} crashed in state "${prev.status}" (sig=${prev.signature}, status=${sigStatus.state}, proposal=#${proposalIndex}). Inspect chain state before resuming.`,
+    };
+  }
+
+  if (sigStatus.state !== "not_found") {
+    return {
+      action: "stop",
+      code: "AMBIGUOUS_PENDING_STEP",
+      reason: `Journal step ${params.stepKey} failed signature ${prev.signature} was not verified absent on both endpoints (${sigStatus.state}${sigStatus.state === "ambiguous" ? `: ${sigStatus.detail}` : ""}).`,
+    };
+  }
+
+  if (prev.lastValidBlockHeight !== undefined) {
+    if (!Number.isSafeInteger(prev.lastValidBlockHeight) || prev.lastValidBlockHeight < 0) {
+      return {
+        action: "stop",
+        code: "AMBIGUOUS_PENDING_STEP",
+        reason: `Journal step ${params.stepKey} has invalid lastValidBlockHeight ${String(prev.lastValidBlockHeight)}.`,
+      };
+    }
+    const expiry = await params.chain.checkBlockhashExpiredBothEndpoints(prev.lastValidBlockHeight);
+    if (!expiry.expired) {
+      return {
+        action: "stop",
+        code: "AMBIGUOUS_PENDING_STEP",
+        reason: `Journal step ${params.stepKey} signature ${prev.signature} is absent on both endpoints, but lastValidBlockHeight ${prev.lastValidBlockHeight} has not passed on both endpoints (${expiry.detail}).`,
+      };
+    }
+    return {
+      action: "retry",
+      supersededSignature: prev.signature,
+      reason: `Signature ${prev.signature} absent on both endpoints with history search and blockHeight ${expiry.blockHeight} > lastValidBlockHeight ${prev.lastValidBlockHeight}`,
+    };
+  }
+
+  // Legacy journal without lastValidBlockHeight: require BOTH journal timestamp AND verified
+  // two-endpoint chain Clock to prove the step is older than 5 minutes.
+  const nowMs = params.nowMs ?? Date.now();
+  const startedMs = Date.parse(prev.startedAt);
+  const updatedMs = Date.parse(prev.updatedAt);
+  if (!Number.isFinite(startedMs) || !Number.isFinite(updatedMs)) {
+    return {
+      action: "stop",
+      code: "AMBIGUOUS_PENDING_STEP",
+      reason: `Journal step ${params.stepKey} lacks valid timestamps to verify legacy 5-minute expiry.`,
+    };
+  }
+  const stepRefMs = Math.max(startedMs, updatedMs);
+  if (nowMs - stepRefMs <= LEGACY_RETRY_MIN_AGE_MS) {
+    return {
+      action: "stop",
+      code: "AMBIGUOUS_PENDING_STEP",
+      reason: `Journal step ${params.stepKey} has no lastValidBlockHeight and is not older than 5 minutes by journal timestamp (${Math.floor((nowMs - stepRefMs) / 1000)}s).`,
+    };
+  }
+  const chainTime = await params.chain.readChainTimeMsBothEndpoints();
+  if (!chainTime.ok) {
+    return {
+      action: "stop",
+      code: "AMBIGUOUS_PENDING_STEP",
+      reason: `Journal step ${params.stepKey} has no lastValidBlockHeight and chain block time could not be verified on both endpoints (${chainTime.detail}).`,
+    };
+  }
+  if (chainTime.chainTimeMs - stepRefMs <= LEGACY_RETRY_MIN_AGE_MS) {
+    return {
+      action: "stop",
+      code: "AMBIGUOUS_PENDING_STEP",
+      reason: `Journal step ${params.stepKey} has no lastValidBlockHeight and is not older than 5 minutes by chain block time (${Math.floor((chainTime.chainTimeMs - stepRefMs) / 1000)}s).`,
+    };
+  }
+  return {
+    action: "retry",
+    supersededSignature: prev.signature,
+    reason: `Legacy journal without lastValidBlockHeight: signature ${prev.signature} absent on both endpoints with history search and step is older than 5 minutes by journal timestamp and chain block time`,
+  };
 }

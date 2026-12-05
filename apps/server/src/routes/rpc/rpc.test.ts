@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import express from "express";
+import { encodeBase58 } from "../../core/base58.ts";
 import { createApp, loadConfig } from "../../core/index.ts";
 import { errorHandler } from "../../core/errors.ts";
 import { createRpcRouter, isAllowedMethod, providersFromEnv } from "./index.ts";
@@ -192,4 +194,105 @@ test("core discovers the router by folder and serves /v1/rpc", async (t) => {
     String(input).startsWith("http://127.0.0.1") ? real(input, init) : fetcher(input, init)) as typeof fetch;
   const res = await real(`http://127.0.0.1:${port}/v1/rpc`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req("getSlot")) });
   assert.deepEqual(await res.json(), { jsonrpc: "2.0", id: 1, result: 424242 });
+});
+
+function makeSignedTx(lamports: number): { b64: string; b58: string; sig: string } {
+  const payer = Keypair.generate();
+  const recipient = Keypair.generate().publicKey;
+  const msg = new TransactionMessage({
+    payerKey: payer.publicKey,
+    recentBlockhash: PublicKey.default.toBase58(),
+    instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: recipient, lamports })],
+  }).compileToV0Message();
+  const tx = new VersionedTransaction(msg);
+  tx.sign([payer]);
+  const wire = tx.serialize();
+  return {
+    b64: Buffer.from(wire).toString("base64"),
+    b58: encodeBase58(wire),
+    sig: encodeBase58(tx.signatures[0]!),
+  };
+}
+
+function makeUnsignedTx(lamports: number): string {
+  const payer = Keypair.generate();
+  const recipient = Keypair.generate().publicKey;
+  const msg = new TransactionMessage({
+    payerKey: payer.publicKey,
+    recentBlockhash: PublicKey.default.toBase58(),
+    instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: recipient, lamports })],
+  }).compileToV0Message();
+  return Buffer.from(new VersionedTransaction(msg).serialize()).toString("base64");
+}
+
+test("FIX-SEND: 40 re-sends of one signed transaction pass while the 21st distinct transaction in the 60 s window is refused", async (t) => {
+  let time = 10_000_000;
+  const s = await serve(t, { "helius.test": answer }, { now: () => time });
+
+  const tx1 = makeSignedTx(1_000);
+  // 1 initial send + 40 re-sends of tx1 within the same 60 s window must all pass.
+  for (let i = 0; i <= 40; i++) {
+    const res = await s.post(req("sendTransaction", i + 1, [tx1.b64, { encoding: "base64", maxRetries: 0 }]));
+    assert.equal(res.status, 200, `tx1 attempt ${i} should pass`);
+    time += 1_000;
+  }
+
+  // Still inside the same 60 s send window (41 s elapsed): send 19 more distinct transactions (total 20 distinct).
+  for (let k = 2; k <= 20; k++) {
+    const tx = makeSignedTx(1_000 + k);
+    const res = await s.post(req("sendTransaction", 100 + k, [tx.b64, { encoding: "base64", maxRetries: 0 }]));
+    assert.equal(res.status, 200, `distinct tx #${k} should pass`);
+  }
+
+  // The 21st distinct transaction in the 60 s window is still refused with 429.
+  const tx21 = makeSignedTx(9_999);
+  const refused = await s.post(req("sendTransaction", 201, [tx21.b64, { encoding: "base64", maxRetries: 0 }]));
+  assert.equal(refused.status, 429);
+  assert.equal(refused.body.error.code, "RATE_LIMITED");
+  assert.ok(Number(refused.headers.get("retry-after")) >= 1);
+
+  // Even while distinct sends are exhausted, another re-send of tx1 (still within 150 s and per-tx cap) passes,
+  // including when sent as base58 (identified by the same first signature).
+  const resendB58 = await s.post(req("sendTransaction", 202, [tx1.b58]));
+  assert.equal(resendB58.status, 200);
+});
+
+test("FIX-SEND: per-tx re-sends are capped, expire after 150 s, and unsigned tx or simulateTransaction still count against send limit", async (t) => {
+  let time = 20_000_000;
+  const s = await serve(
+    t,
+    { "helius.test": answer },
+    { env: { RPC_PROXY_SEND_RATE_MAX: "2" }, now: () => time },
+  );
+
+  // Unsigned (all-zero first signature) and simulateTransaction are never treated as signed re-sends.
+  const unsignedB64 = makeUnsignedTx(500);
+  assert.equal((await s.post(req("sendTransaction", 1, [unsignedB64, { encoding: "base64" }]))).status, 200);
+  assert.equal((await s.post(req("sendTransaction", 2, [unsignedB64, { encoding: "base64" }]))).status, 200);
+  assert.equal((await s.post(req("sendTransaction", 3, [unsignedB64, { encoding: "base64" }]))).status, 429);
+
+  // Move to a fresh 60 s window.
+  time += 61_000;
+  const txA = makeSignedTx(2_000);
+  // 1 initial send + 60 re-sends pass; 61st re-send is refused.
+  for (let i = 0; i <= 60; i++) {
+    const res = await s.post(req("sendTransaction", 10 + i, [txA.b64, { encoding: "base64", maxRetries: 0 }]));
+    assert.equal(res.status, 200, `txA attempt ${i} should pass`);
+  }
+  const overPerTxCap = await s.post(req("sendTransaction", 99, [txA.b64, { encoding: "base64", maxRetries: 0 }]));
+  assert.equal(overPerTxCap.status, 429);
+  assert.equal(overPerTxCap.body.error.code, "RATE_LIMITED");
+  assert.ok(Number(overPerTxCap.headers.get("retry-after")) >= 1);
+
+  // simulateTransaction with the exact same bytes still counts against the send budget.
+  assert.equal((await s.post(req("simulateTransaction", 100, [txA.b64, { encoding: "base64" }]))).status, 200);
+  assert.equal((await s.post(req("simulateTransaction", 101, [txA.b64, { encoding: "base64" }]))).status, 429);
+
+  // After 150 s window expires, txA is treated as a fresh send again.
+  time += 150_001;
+  assert.equal((await s.post(req("sendTransaction", 102, [txA.b64, { encoding: "base64" }]))).status, 200);
+  const txB = makeSignedTx(3_000);
+  assert.equal((await s.post(req("sendTransaction", 103, [txB.b64, { encoding: "base64" }]))).status, 200);
+  const txC = makeSignedTx(4_000);
+  assert.equal((await s.post(req("sendTransaction", 104, [txC.b64, { encoding: "base64" }]))).status, 429);
 });

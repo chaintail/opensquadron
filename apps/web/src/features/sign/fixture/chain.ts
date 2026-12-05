@@ -330,7 +330,9 @@ export class LocalChain implements Rpc {
         if (st.cancelled.length >= this.snapshot.threshold) Object.assign(st, { status: "cancelled", timestamp: at });
       }
     }
-    this.#sigs.set(sig, { status: { signature: sig, slot: this.#slot(), confirmationStatus: "confirmed", err: null }, confirmAt: this.#now() + 900 });
+    if (!this.#sigs.has(sig)) {
+      this.#sigs.set(sig, { status: { signature: sig, slot: this.#slot(), confirmationStatus: "confirmed", err: null }, confirmAt: this.#now() + 900 });
+    }
     for (const l of this.#listeners) l();
     return sig;
   }
