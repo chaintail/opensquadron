@@ -25,12 +25,12 @@ export const intelCss = String.raw`
 .ck-row:first-child{border-top:0}
 .ck-row[data-verdict="stop"]{background:var(--color-verdict-stop-wash)}
 .ck-row__glyph{display:inline-grid;place-items:center;color:var(--color-verdict-pass)}
-.ck-row[data-verdict="review"] .ck-row__glyph{color:var(--color-verdict-review)}
-.ck-row[data-verdict="stop"] .ck-row__glyph{color:var(--color-verdict-stop)}
+.ck-row[data-verdict="review"] .ck-row__glyph,.ck-block[data-verdict="review"] .ck-row__glyph{color:var(--color-verdict-review)}
+.ck-row[data-verdict="stop"] .ck-row__glyph,.ck-block[data-verdict="stop"] .ck-row__glyph{color:var(--color-verdict-stop)}
 .ck-row__title{margin:0;color:var(--color-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ck-row__fig{text-align:right;color:var(--color-text-primary);white-space:nowrap}
-.ck-row[data-verdict="review"] .ck-row__fig{color:var(--color-verdict-review)}
-.ck-row[data-verdict="stop"] .ck-row__fig{color:var(--color-verdict-stop)}
+.ck-row[data-verdict="review"] .ck-row__fig,.ck-block[data-verdict="review"] .ck-row__fig{color:var(--color-verdict-review)}
+.ck-row[data-verdict="stop"] .ck-row__fig,.ck-block[data-verdict="stop"] .ck-row__fig{color:var(--color-verdict-stop)}
 .ck-row__sub{grid-column:2 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--spacing-1) var(--spacing-2);color:var(--color-text-secondary)}
 .ck-list{list-style:none;margin:0;padding:0}
 .ck-attr{margin:0;padding:0 var(--spacing-4);color:var(--color-text-secondary)}
@@ -43,7 +43,8 @@ export const intelCss = String.raw`
 .ck-note p{margin:0;flex:1 1 0;min-width:0}
 
 /* ---------- panel in S10 ---------- */
-.ik{margin-top:var(--spacing-5);scroll-margin-top:calc(2 * var(--layout-topbar-height))}
+/* html already sets scroll-padding-top: var(--layout-top-bar); keep only breathing room here. */
+.ik{margin-top:var(--spacing-5);scroll-margin-top:var(--spacing-4)}
 .ik-card{padding:0;overflow:hidden}
 .ik-verdict{display:flex;flex-wrap:wrap;align-items:center;gap:var(--spacing-2) var(--spacing-3);padding:var(--spacing-4)}
 .ik-verdict__fig{margin:0;min-width:0;color:var(--color-text-primary)}
@@ -74,19 +75,20 @@ export const intelCss = String.raw`
 .ck-tol__foot{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0 var(--spacing-3);margin-top:var(--spacing-2)}
 .ck-tol__foot h2{margin:0;color:var(--color-text-primary)}
 .ck-tol__hint{margin:0;color:var(--color-text-secondary)}
-.ck-seg{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:var(--spacing-1);border-radius:var(--radius-segment);background:var(--color-surface-sunken);border:${line};box-sizing:border-box}
+.ck-seg{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:var(--spacing-1);border-radius:var(--radius-segment);background:var(--color-surface-inset);box-sizing:border-box}
 .ck-seg__thumb{position:absolute;top:var(--spacing-1);bottom:var(--spacing-1);left:var(--spacing-1);width:calc((100% - 2 * var(--spacing-1)) / 4);border-radius:var(--radius-segment-thumb);
-  background:var(--color-surface-raised);box-shadow:var(--elevation-card),0 0 0 var(--stroke-hairline) var(--color-line-subtle);transform:translateX(calc(var(--i, 1) * 100%));
-  transition:transform var(--motion-fast) var(--motion-ease-in-out)}
+  background:var(--color-surface-field);box-shadow:0 0 0 var(--stroke-hairline) var(--color-line-emphasis);transform:translateX(calc(var(--i, 1) * 100%));
+  transition:transform var(--motion-normal) ${ease}}
 .ck-seg__opt{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:var(--layout-touch-target-ios);min-height:var(--layout-touch-target-ios);margin:0;padding:0 var(--spacing-2);
   border:0;background:none;color:var(--color-text-secondary);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;white-space:nowrap;
-  transition:transform var(--motion-fast) ${ease},color var(--motion-fast) ${ease}}
-.ck-seg__opt:active{transform:scale(var(--motion-press-scale))}
+  transition:transform var(--motion-press) ${ease},color var(--motion-fast) ${ease}}
+.ck-seg__opt:active{transform:scale(var(--motion-press-scale-chip))}
 .ck-seg__opt[aria-checked="true"]{color:var(--color-text-primary)}
 .ck-seg__opt:focus-visible{outline:var(--stroke-focus) solid var(--color-focus);outline-offset:var(--stroke-focus-offset);border-radius:var(--radius-segment-thumb)}
 .ck-tol-value{color:var(--color-text-primary)}
 
 .ck-sec{margin-top:var(--spacing-5)}
+.ck-sec>.os-card{overflow:hidden}
 .ck-block{border-top:${line}}
 .ck-block:first-child{border-top:0}
 .ck-block__head{display:grid;grid-template-columns:var(--layout-icon-small) minmax(0,1fr) auto var(--layout-icon-small);column-gap:var(--spacing-3);row-gap:var(--spacing-1);align-items:center;width:100%;min-height:${rowMin};

@@ -19,7 +19,22 @@ import { W } from "./words.ts";
 
 type Phase = "idle" | "holding" | "done";
 
-/** Hold to sign: fill from the leading edge over `motion.holdToConfirmMs`; release returns it; Space or Enter held works the same. */
+/** Parse a CSS millisecond value ("1150ms") with a numeric fallback. */
+function parseMs(raw: string, fallback: number): number {
+  const m = /^([0-9.]+)ms$/.exec(raw.trim());
+  return m?.[1] ? Number(m[1]) : fallback;
+}
+
+function buzz(pattern: number | number[]): void {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // No haptics on this device.
+  }
+}
+
+/** Hold to sign: Onyx's ticked fill over `motion.holdToConfirmMs`; release drains over `motion.holdReleaseMs`; Space or Enter held works the same. */
 export function HoldSign({ object, onConfirm, disabled }: { object: string; onConfirm: () => void; disabled?: boolean }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const btn = useRef<HTMLButtonElement | null>(null);
@@ -29,54 +44,55 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
   const confirm = useRef(onConfirm);
   confirm.current = onConfirm;
 
-  const fill = () => btn.current?.querySelector<HTMLElement>(".os-hold__fill") ?? null;
+  const draw = (k: number) => {
+    btn.current?.style.setProperty("--os-p", String(k));
+  };
 
   const cancel = useCallback(() => {
     if (!holding.current) return;
     holding.current = false;
     cancelAnimationFrame(raf.current);
-    const f = fill();
-    if (f) {
-      f.style.transition = "transform var(--motion-fast) var(--motion-ease-out)";
-      f.style.transform = "scaleX(0)";
-    }
-    progress.current = 0;
+    const b = btn.current;
+    const from = progress.current;
+    const full = b ? parseMs(getComputedStyle(b).getPropertyValue("--motion-hold-release"), 359) : 359;
+    const span = Math.max(1, from * full);
+    const t0 = performance.now();
+    const drain = (now: number) => {
+      const k = Math.max(0, from * (1 - (now - t0) / span));
+      progress.current = k;
+      draw(k);
+      if (k > 0 && !holding.current) raf.current = requestAnimationFrame(drain);
+    };
+    raf.current = requestAnimationFrame(drain);
     setPhase("idle");
   }, []);
 
   const start = useCallback(() => {
     const b = btn.current;
-    if (!b || b.disabled || holding.current) return;
-    const raw = getComputedStyle(b).getPropertyValue("--motion-hold-to-confirm").trim();
-    const duration = /^([0-9.]+)ms$/.test(raw) ? Number(raw.slice(0, -2)) : 1100;
-    const f = fill();
-    if (f) f.style.transition = "none";
+    if (!b || b.disabled || holding.current || phase === "done") return;
+    cancelAnimationFrame(raf.current);
+    const duration = parseMs(getComputedStyle(b).getPropertyValue("--motion-hold-to-confirm"), 1150);
     holding.current = true;
     setPhase("holding");
-    const t0 = performance.now();
+    buzz(8);
+    const t0 = performance.now() - progress.current * duration;
     const step = (now: number) => {
       if (!holding.current) return;
       const k = holdProgress(now - t0, duration);
       progress.current = k;
-      if (f) f.style.transform = `scaleX(${k})`;
+      draw(k);
       if (k >= 1) {
         holding.current = false;
         setPhase("done");
-        if ("vibrate" in navigator) {
-          try {
-            navigator.vibrate(18);
-          } catch {
-            // No haptics on this device.
-          }
-        }
+        buzz([10, 40, 24]);
         confirm.current();
         return;
       }
       raf.current = requestAnimationFrame(step);
     };
-    if (f) f.style.transform = "scaleX(0.002)";
+    draw(Math.max(progress.current, 0.002));
     raf.current = requestAnimationFrame(step);
-  }, []);
+  }, [phase]);
 
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   useEffect(() => {
@@ -84,6 +100,7 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
   }, [disabled, cancel]);
 
   const text = phase === "holding" ? "Keep holding" : phase === "done" ? "Opening wallet" : "Hold to sign";
+  const glyph = phase === "done" ? "check" : "finger";
   return (
     <button
       ref={btn}
@@ -91,12 +108,13 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
       className={phase === "done" ? "os-btn os-btn--wide os-hold is-done" : "os-btn os-btn--wide os-hold"}
       disabled={disabled}
       aria-label={`Hold to sign ${object}`}
+      aria-roledescription="hold to confirm"
       data-testid="s23-hold"
       data-phase={phase}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
-        if (btn.current?.hasPointerCapture(e.pointerId)) btn.current.releasePointerCapture(e.pointerId);
+        if (btn.current?.hasPointerCapture?.(e.pointerId)) btn.current.releasePointerCapture(e.pointerId);
         btn.current?.focus({ preventScroll: true });
         start();
       }}
@@ -117,9 +135,14 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
       onContextMenu={(e) => e.preventDefault()}
     >
       <span className="os-hold__fill" />
+      <span className="os-hold__ticks" aria-hidden="true" />
       <span className="os-hold__label">
-        <Glyph name={phase === "done" ? "check" : "dart"} />
+        <Glyph name={glyph} />
         <span>{text}</span>
+      </span>
+      <span className="os-hold__label os-hold__label--on" aria-hidden="true">
+        <Glyph name={glyph} />
+        <span data-label={text} />
       </span>
     </button>
   );

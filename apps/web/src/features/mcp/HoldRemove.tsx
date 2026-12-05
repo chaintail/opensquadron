@@ -103,7 +103,7 @@ export function HoldRemove({ name, busy, disabled, onConfirm, testId }: { name: 
     <button
       ref={btn}
       type="button"
-      className="os-btn os-btn--small os-btn--stop-outline s27-hold"
+      className="os-btn os-btn--small os-btn--danger s27-hold"
       disabled={disabled || busy}
       aria-label={`Hold to remove ${name}`}
       aria-busy={busy || undefined}

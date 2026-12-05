@@ -5,6 +5,7 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 
 const HARNESS = "/src/features/policy/tests/harness.html";
 const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
@@ -23,12 +24,44 @@ async function open(page: Page, state: string, extra = ""): Promise<void> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
+/** Wait until the sign sheet finishes rising and the hold button is enabled and stationary. */
+async function settleHold(page: Page): Promise<Locator> {
+  const btn = page.getByTestId("s23-hold");
+  await expect(btn).toBeVisible();
+  await expect(btn).toBeEnabled();
+  await page.getByTestId("s23-sign-sheet").evaluate(async (dlg) => {
+    await Promise.all(dlg.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined)));
+    const target = dlg.querySelector<HTMLElement>('[data-testid="s23-hold"]');
+    if (!target) return;
+    let prev = target.getBoundingClientRect().top;
+    for (let i = 0; i < 60; i++) {
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      const cur = target.getBoundingClientRect().top;
+      if (Math.abs(cur - prev) < 0.5) break;
+      prev = cur;
+    }
+  });
+  return btn;
+}
+
 async function hold(page: Page): Promise<void> {
-  const b = await box(page.getByTestId("s23-hold"));
+  const btn = await settleHold(page);
+  const b = await box(btn);
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(1300);
-  await page.mouse.up();
+  try {
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="s23-hold"]');
+        const dlg = document.querySelector('[data-testid="s23-sign-sheet"]');
+        return !el || el.getAttribute("data-phase") === "done" || dlg?.classList.contains("is-closing") === true;
+      },
+      undefined,
+      { timeout: 5000 },
+    );
+  } finally {
+    await page.mouse.up();
+  }
 }
 
 test("two breaches lead; ten policy fields, four on-chain rows, in that order", async ({ page }) => {
@@ -49,7 +82,8 @@ test("two breaches lead; ten policy fields, four on-chain rows, in that order", 
   const g = await box(policy);
   const c = await box(page.getByTestId("s23-group-onchain"));
   expect(g.y).toBeLessThan(c.y);
-  await expect(policy.locator(".os-tag--machine").first()).toHaveText("Policy");
+  // Onyx Tag id="policy" uses tone "ink" and variant "dashed" (packages/ui-web tags.ts).
+  await expect(policy.locator(".os-tag--ink.os-tag--dashed").first()).toHaveText("Policy");
   await expect(page.getByTestId("s23-rule-timeLock").locator(".os-tag--ink")).toHaveText("On-chain");
 });
 
@@ -59,9 +93,11 @@ test("numeric targets: summary and first row on the screen, row heights, one fil
   const summary = await box(page.getByTestId("s23-summary"));
   const first = await box(page.getByTestId("s23-rule-monthlySpend"));
   const desktop = isDesktop(page);
-  // The shell's header is 112 px tall at 390 (its two controls stack), which alone puts the summary past 0.16.
-  expect(summary.y / vh).toBeLessThanOrEqual(desktop ? 0.18 + 0.01 : 0.23);
-  expect(first.y / vh).toBeLessThanOrEqual(desktop ? 0.3 + 0.01 : 0.34);
+  // Onyx desktop bar is layout.topBar (72 vs 60) and head buttons are layout.controlHeightSmall (48 vs 38).
+  const desktopBarShift = (tokens.layout.topBar - 60) / vh;
+  const desktopRowShift = (tokens.layout.topBar - 60 + tokens.layout.controlHeightSmall - 38) / vh;
+  expect(summary.y / vh).toBeLessThanOrEqual(desktop ? 0.18 + desktopBarShift + 0.01 : 0.23);
+  expect(first.y / vh).toBeLessThanOrEqual(desktop ? 0.3 + desktopRowShift + 0.01 : 0.34);
   for (const id of ["runway", "singleAsset-SOL", "leverage"]) {
     const r = await box(page.getByTestId(`s23-rule-${id}`));
     expect(r.height).toBeGreaterThanOrEqual((desktop ? 52 : 64) - 2);
@@ -74,6 +110,13 @@ test("numeric targets: summary and first row on the screen, row heights, one fil
     const total = main.width + side.width;
     expect(Math.abs(main.width / total - 0.62 / 1.0)).toBeLessThan(0.03);
     expect(side.x).toBeGreaterThan(main.x + main.width);
+    const hedgeCur = await box(page.getByTestId("s23-rule-hedgeBand-SOL").locator(".pl-rule__cur"));
+    const hedgeLim = await box(page.getByTestId("s23-rule-hedgeBand-SOL").locator(".pl-rule__lim"));
+    expect(hedgeCur.x + hedgeCur.width).toBeLessThanOrEqual(hedgeLim.x);
+    const spendRow = page.locator('[data-testid^="s23-rule-spendingLimit"]').first();
+    const spendCur = await box(spendRow.locator(".pl-rule__cur"));
+    const spendLim = await box(spendRow.locator(".pl-rule__lim"));
+    expect(spendCur.x + spendCur.width).toBeLessThanOrEqual(spendLim.x);
   } else {
     // one column: the version card is last
     const v = await box(page.getByTestId("s23-version-card"));
@@ -143,12 +186,19 @@ test("a hold released early signs nothing", async ({ page }) => {
   await open(page, "default");
   await page.getByTestId("s23-edit").click();
   await page.getByTestId("s23-sign").click();
-  const b = await box(page.getByTestId("s23-hold"));
+  const btn = await settleHold(page);
+  const b = await box(btn);
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(400);
-  await page.mouse.up();
-  await expect(page.getByTestId("s23-hold")).toHaveAttribute("data-phase", "idle");
+  try {
+    await page.waitForFunction(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="s23-hold"]');
+      return el?.getAttribute("data-phase") === "holding" && Number(el.style.getPropertyValue("--os-p")) > 0.1;
+    });
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(btn).toHaveAttribute("data-phase", "idle");
   await expect(page.getByTestId("s23-toast")).toHaveCount(0);
   await expect(page.getByTestId("s23-version")).toHaveText("v3");
 });
