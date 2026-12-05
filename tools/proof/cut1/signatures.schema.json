@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opensquadron.com/schemas/cut1-signatures.schema.json",
+  "title": "OpenSquadron Cut 1 Rehearsal Proof Signatures",
+  "description": "Mainnet signature proof for the Cut 1 rehearsal squadron loop (create, approvals, execute, keeper fill, and close per live venue), compatible with scripts/verify.mjs and the web Proof page.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "toolVersion",
+    "collectedAt",
+    "squadron",
+    "journals",
+    "ledger",
+    "venues",
+    "contentSha256"
+  ],
+  "properties": {
+    "format": {
+      "const": "opensquadron-cut1-proof-v1"
+    },
+    "toolVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "collectedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "squadron": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "multisig",
+        "vault",
+        "vaultIndex",
+        "vaultUsdcAta",
+        "threshold",
+        "timeLockSec"
+      ],
+      "properties": {
+        "multisig": { "$ref": "#/$defs/Address" },
+        "vault": { "$ref": "#/$defs/Address" },
+        "vaultIndex": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "vaultUsdcAta": { "$ref": "#/$defs/Address" },
+        "threshold": { "type": "integer", "minimum": 1 },
+        "timeLockSec": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "journals": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "format", "runIndex", "venue"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "$ref": "#/$defs/Sha256Hex" },
+          "format": { "type": "string", "minLength": 1 },
+          "runIndex": { "type": "integer", "minimum": 1 },
+          "venue": { "$ref": "#/$defs/VenueId" }
+        }
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["basis", "tolerance", "before", "after", "delta"],
+      "properties": {
+        "basis": { "type": "string", "minLength": 1 },
+        "tolerance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxSolLossLamports", "maxUsdcLossRaw"],
+          "properties": {
+            "maxSolLossLamports": { "$ref": "#/$defs/U64" },
+            "maxUsdcLossRaw": { "$ref": "#/$defs/U64" },
+            "expectedVaultSolDeltaLamports": { "$ref": "#/$defs/I64" },
+            "expectedVaultUsdcDeltaRaw": { "$ref": "#/$defs/I64" }
+          }
+        },
+        "before": { "$ref": "#/$defs/BalanceSnapshot" },
+        "after": { "$ref": "#/$defs/BalanceSnapshot" },
+        "delta": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vaultLamports", "vaultUsdcRaw"],
+          "properties": {
+            "vaultLamports": { "$ref": "#/$defs/I64" },
+            "vaultUsdcRaw": { "$ref": "#/$defs/I64" }
+          }
+        }
+      }
+    },
+    "venues": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/VenueProof" }
+    },
+    "contentSha256": { "$ref": "#/$defs/Sha256Hex" }
+  },
+  "$defs": {
+    "Address": {
+      "type": "string",
+      "minLength": 32,
+      "maxLength": 44,
+      "pattern": "^[1-9A-HJ-NP-Za-km-z]+$"
+    },
+    "Signature": {
+      "type": "string",
+      "minLength": 80,
+      "maxLength": 90,
+      "pattern": "^[1-9A-HJ-NP-Za-km-z]+$"
+    },
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "U64": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
+    },
+    "I64": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]{0,19})$"
+    },
+    "Exact": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+    },
+    "VenueId": {
+      "type": "string",
+      "enum": ["jupiter", "phoenix", "percolator"]
+    },
+    "BalanceSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vaultLamports", "vaultUsdcRaw", "slots", "observedAt"],
+      "properties": {
+        "vaultLamports": { "$ref": "#/$defs/U64" },
+        "vaultUsdcRaw": { "$ref": "#/$defs/U64" },
+        "member1Lamports": { "$ref": "#/$defs/U64" },
+        "member2Lamports": { "$ref": "#/$defs/U64" },
+        "rentPayerAddress": { "$ref": "#/$defs/Address" },
+        "rentPayerLamports": { "$ref": "#/$defs/U64" },
+        "slots": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "observedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "SignatureRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signature", "slot", "role", "signer", "programId", "expectedError"],
+      "properties": {
+        "signature": { "$ref": "#/$defs/Signature" },
+        "slot": { "type": "integer", "minimum": 0 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "open.create",
+            "open.approve",
+            "open.execute",
+            "open.keeperFill",
+            "close.create",
+            "close.approve",
+            "close.execute",
+            "close.keeperFill",
+            "auxiliary.create",
+            "auxiliary.approve",
+            "auxiliary.execute"
+          ]
+        },
+        "signer": { "$ref": "#/$defs/Address" },
+        "programId": { "$ref": "#/$defs/Address" },
+        "expectedError": { "const": null },
+        "proposalIndex": { "$ref": "#/$defs/U64" },
+        "label": { "type": "string", "minLength": 1 },
+        "bundledApprove": { "type": "boolean" }
+      }
+    },
+    "AuxiliaryLifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "proposalIndex", "create", "approvals", "execute"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["deposit", "withdraw", "exit"] },
+        "proposalIndex": { "$ref": "#/$defs/U64" },
+        "create": { "$ref": "#/$defs/SignatureRecord" },
+        "approvals": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SignatureRecord" }
+        },
+        "execute": { "$ref": "#/$defs/SignatureRecord" }
+      }
+    },
+    "VenueProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "venue",
+        "settle",
+        "programId",
+        "market",
+        "side",
+        "positionAccount",
+        "openProposalIndex",
+        "closeProposalIndex",
+        "create",
+        "approvals",
+        "execute",
+        "keeperFill",
+        "close"
+      ],
+      "properties": {
+        "venue": { "$ref": "#/$defs/VenueId" },
+        "settle": { "type": "string", "enum": ["keeper", "sync"] },
+        "programId": { "$ref": "#/$defs/Address" },
+        "market": { "type": "string", "enum": ["SOL", "BTC", "ETH"] },
+        "side": { "type": "string", "enum": ["short", "long"] },
+        "positionAccount": { "$ref": "#/$defs/Address" },
+        "openProposalIndex": { "$ref": "#/$defs/U64" },
+        "closeProposalIndex": { "$ref": "#/$defs/U64" },
+        "expectedOpenSizeUsd": { "$ref": "#/$defs/Exact" },
+        "expectedOpenSizeBase": { "$ref": "#/$defs/Exact" },
+        "expectedCollateralUsdc": { "$ref": "#/$defs/Exact" },
+        "create": { "$ref": "#/$defs/SignatureRecord" },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/SignatureRecord" }
+        },
+        "execute": { "$ref": "#/$defs/SignatureRecord" },
+        "keeperFill": {
+          "oneOf": [
+            { "$ref": "#/$defs/SignatureRecord" },
+            { "type": "null" }
+          ]
+        },
+        "close": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["create", "approvals", "execute", "keeperFill"],
+          "properties": {
+            "create": { "$ref": "#/$defs/SignatureRecord" },
+            "approvals": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/SignatureRecord" }
+            },
+            "execute": { "$ref": "#/$defs/SignatureRecord" },
+            "keeperFill": {
+              "oneOf": [
+                { "$ref": "#/$defs/SignatureRecord" },
+                { "type": "null" }
+              ]
+            }
+          }
+        },
+        "auxiliary": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AuxiliaryLifecycle" }
+        },
+        "ledger": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["before", "after"],
+          "properties": {
+            "before": { "$ref": "#/$defs/BalanceSnapshot" },
+            "after": { "$ref": "#/$defs/BalanceSnapshot" }
+          }
+        }
+      }
+    }
+  }
+}
