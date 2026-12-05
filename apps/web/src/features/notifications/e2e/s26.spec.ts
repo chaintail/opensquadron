@@ -1,10 +1,15 @@
 /** S26 Notification toggles at 1280 and 390 px: the Telegram channel and the five events. */
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { connectWallet, fraction, go, lines, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
 
 const phone = (info: TestInfo) => info.project.name === "phone";
 const frame = (info: TestInfo) => (phone(info) ? "390" : "1280");
+const hexRgb = (hex: string) => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+};
 const PREFS = "opensquadron.notifications.v1";
 const LINKED = JSON.stringify({ version: 1, telegram: { linked: true, handle: "@ops_crew" }, events: {}, test: null });
 const EVENTS = ["new", "approval", "unlocked", "executed", "health"] as const;
@@ -21,10 +26,15 @@ test.describe("S26 notifications", () => {
     await expect(page.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
     await expect(page.getByTestId("s26-telegram")).toBeVisible();
     await expect(page.getByTestId("s26-telegram-state")).toHaveText("Not linked");
-    const heads = await page.locator("main h2").allInnerTexts();
+    const heads = await page.locator("main h2:visible").allInnerTexts();
     expect(heads.map((h) => h.toLowerCase())).toEqual(["channels", "events"]);
-    // The channels card starts no lower than 0.20 (phone) or 0.22 (desktop) of the window height.
-    expect(await fraction(page, "s26-telegram")).toBeLessThanOrEqual(phone(info) ? 0.2 : 0.22);
+    // The channels card sits under the top bar, screen head and section head (Onyx layout.appBar / topBar, controlHeightSmall, space.5 / space.6).
+    const vh = page.viewportSize()!.height;
+    const chrome = phone(info)
+      ? tokens.layout.appBar + tokens.space[1] + tokens.space[1] + tokens.layout.controlHeightSmall + tokens.space[5]
+      : tokens.layout.topBar + tokens.space[2] + tokens.space[1] + tokens.layout.controlHeightSmall + tokens.space[6];
+    const headH = tokens.layout.tagHeight + tokens.space[1] + tokens.space[2];
+    expect(await fraction(page, "s26-telegram")).toBeLessThanOrEqual((chrome + headH) / vh + 0.01);
     // Five events, each a row of at least 48 px (phone 56) with a 44 x 26 switch.
     const labels = ["New proposal", "Approval", "Unlocked to execute", "Executed", "Position health"];
     for (const [i, id] of EVENTS.entries()) {
@@ -33,13 +43,13 @@ test.describe("S26 notifications", () => {
       await expect(toggle).toHaveAttribute("aria-checked", "true");
       await expect(toggle).toHaveAttribute("aria-label", labels[i]!);
       const row = await toggle.locator("xpath=ancestor::li[1]").boundingBox();
-      expect(row!.height).toBeGreaterThanOrEqual(phone(info) ? 56 : 48);
+      expect(row!.height).toBeGreaterThanOrEqual(phone(info) ? tokens.layout.touchTarget + tokens.space[2] : tokens.layout.touchTarget);
       const box = await toggle.boundingBox();
       expect([Math.round(box!.width), Math.round(box!.height)]).toEqual([44, 26]);
     }
     const card = await page.getByTestId("s26-telegram").boundingBox();
-    if (phone(info)) expect(Math.round(card!.width)).toBe(390 - 32);
-    else expect(card!.width).toBeLessThanOrEqual(520);
+    if (phone(info)) expect(Math.round(card!.width)).toBe(tokens.layout.phoneWidth - 2 * tokens.layout.gutterPhone);
+    else expect(card!.width).toBeLessThanOrEqual(tokens.layout.readingMax);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     // Push and Webhook channels are not offered on the web.
     await expect(page.getByTestId("s26-push")).toHaveCount(0);
@@ -147,7 +157,7 @@ test.describe("S26 notifications", () => {
     await expect(page.getByTestId("s26-telegram-state")).toHaveText("Linked to @halyard_ops");
     await page.getByTestId("s26-telegram-test").click();
     await expect(page.getByTestId("s26-telegram-result")).toHaveText(/^Test sent \d{2}:\d{2}$/);
-    expect(await page.getByTestId("s26-telegram-result").evaluate((el) => getComputedStyle(el).color)).toBe("rgb(21, 120, 74)");
+    expect(await page.getByTestId("s26-telegram-result").evaluate((el) => getComputedStyle(el).color)).toBe(hexRgb(tokens.day.color.cleared.text));
     await shot(page, `S26-${frame(info)}-day-test-sent`);
     await page.getByTestId("s26-telegram-unlink").click();
     await expect(page.getByTestId("s26-telegram-state")).toHaveText("Not linked");
