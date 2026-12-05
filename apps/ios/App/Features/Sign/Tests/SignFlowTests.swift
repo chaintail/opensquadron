@@ -426,6 +426,14 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     private var corruptSecondaryTx = false
     private var simulateError: String? = nil
     private var sentTransactions: [(sig: String, txB64: String)] = []
+    private var primaryEpoch: (slot: UInt64, height: UInt64) = (700, 650)
+    private var secondaryEpoch: (slot: UInt64, height: UInt64) = (700, 650)
+    private var primaryBlockhashOverride: (hash: String, lastValid: UInt64, slot: UInt64)? = nil
+    private var secondaryBlockhashOverride: (hash: String, lastValid: UInt64, slot: UInt64)? = nil
+    private var blockhashValidOverride: Bool = true
+    private var sendErrorOverride: Error? = nil
+    private var signatureStatusOverride: (@Sendable (_ isSecondary: Bool, _ sig: String, _ callCount: Int) -> JSONValue)? = nil
+    private var signatureStatusCalls = 0
 
     init(
         timeLockSec: UInt32 = 600,
@@ -520,6 +528,41 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         lock.withLock { simulateError = err }
     }
 
+    func setEpochHeights(
+        primary: (slot: UInt64, height: UInt64),
+        secondary: (slot: UInt64, height: UInt64)
+    ) {
+        lock.withLock {
+            primaryEpoch = primary
+            secondaryEpoch = secondary
+        }
+    }
+
+    func setBlockhashOverrides(
+        primary: (hash: String, lastValid: UInt64, slot: UInt64)? = nil,
+        secondary: (hash: String, lastValid: UInt64, slot: UInt64)? = nil,
+        isBlockhashValid: Bool = true
+    ) {
+        lock.withLock {
+            primaryBlockhashOverride = primary
+            secondaryBlockhashOverride = secondary
+            blockhashValidOverride = isBlockhashValid
+        }
+    }
+
+    func setSendError(_ error: Error?) {
+        lock.withLock { sendErrorOverride = error }
+    }
+
+    func setSignatureStatusOverride(
+        _ handler: (@Sendable (_ isSecondary: Bool, _ sig: String, _ callCount: Int) -> JSONValue)?
+    ) {
+        lock.withLock {
+            signatureStatusOverride = handler
+            signatureStatusCalls = 0
+        }
+    }
+
     func makeWallet(
         walletName: String = "Phantom",
         maxDeeplinkBytes: Int = 1232,
@@ -578,16 +621,47 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
                     ]),
                 ]), sortedKeys: false)
 
-            case "getLatestBlockhash":
+            case "getEpochInfo":
+                let pair = isSecondary ? secondaryEpoch : primaryEpoch
+                let slotsInEpoch: UInt64 = 432_000
                 return StrictJSON.encodeData(.object([
                     "jsonrpc": .string("2.0"),
                     "id": id,
                     "result": .object([
-                        "context": .object(["slot": .number("700")]),
+                        "absoluteSlot": .uint64(pair.slot),
+                        "blockHeight": .uint64(pair.height),
+                        "epoch": .uint64(pair.slot / slotsInEpoch),
+                        "slotIndex": .uint64(pair.slot % slotsInEpoch),
+                        "slotsInEpoch": .uint64(slotsInEpoch),
+                    ]),
+                ]), sortedKeys: false)
+
+            case "getLatestBlockhash":
+                let chosen = isSecondary ? secondaryBlockhashOverride : primaryBlockhashOverride
+                let epochPair = isSecondary ? secondaryEpoch : primaryEpoch
+                let hash = chosen?.hash ?? recentBlockhash
+                let lastValid = chosen?.lastValid ?? (epochPair.height + 150)
+                let ctxSlot = chosen?.slot ?? epochPair.slot
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": id,
+                    "result": .object([
+                        "context": .object(["slot": .uint64(ctxSlot)]),
                         "value": .object([
-                            "blockhash": .string(recentBlockhash),
-                            "lastValidBlockHeight": .number("999999"),
+                            "blockhash": .string(hash),
+                            "lastValidBlockHeight": .uint64(lastValid),
                         ]),
+                    ]),
+                ]), sortedKeys: false)
+
+            case "isBlockhashValid":
+                let epochPair = isSecondary ? secondaryEpoch : primaryEpoch
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": id,
+                    "result": .object([
+                        "context": .object(["slot": .uint64(epochPair.slot)]),
+                        "value": .bool(blockhashValidOverride),
                     ]),
                 ]), sortedKeys: false)
 
@@ -607,6 +681,9 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
                 ]), sortedKeys: false)
 
             case "sendTransaction":
+                if let sendErrorOverride {
+                    throw sendErrorOverride
+                }
                 guard let txB64 = parsed["params"]?.arrayValue?.first?.stringValue else {
                     throw RpcError.protocolViolation("Missing txB64")
                 }
@@ -623,7 +700,12 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
 
             case "getSignatureStatuses":
                 let sigs = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
+                signatureStatusCalls += 1
+                let callIdx = signatureStatusCalls
                 let rows: [JSONValue] = sigs.map { sig in
+                    if let override = signatureStatusOverride {
+                        return override(isSecondary, sig, callIdx)
+                    }
                     guard sentTransactions.contains(where: { $0.sig == sig }) else { return .null }
                     return .object([
                         "slot": .number("702"),
@@ -824,7 +906,7 @@ final class SignFlowTests: XCTestCase {
         XCTAssertTrue(controller.canConfirmHold)
 
         await controller.confirmHold()
-        guard case .failed(_, let word, let message, let sig) = controller.phase else {
+        guard case .failed(_, let word, let message, let sig, _, _) = controller.phase else {
             return XCTFail("Expected failed phase on wallet decline, got \(controller.phase)")
         }
         XCTAssertEqual(word, "Not sent")
@@ -1208,7 +1290,7 @@ final class SignFlowTests: XCTestCase {
             await controller.load()
             await controller.confirmHold()
 
-            guard case .failed(_, let word, _, let sig) = controller.phase else {
+            guard case .failed(_, let word, _, let sig, _, _) = controller.phase else {
                 return XCTFail("[\(entry.name)] Expected failed phase, got \(controller.phase)")
             }
             XCTAssertEqual(word, "Not sent", "[\(entry.name)] Must report Not sent")
@@ -1509,6 +1591,610 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(controller.settlement, states[2])
         await controller.refreshSettlement()
         XCTAssertEqual(controller.settlement, states[3])
+    }
+
+    // MARK: - Part B Parity Tests (AND-07, AND-08, AND-12, AND-13)
+
+    /// AND-07: Blockhash and `lastValidBlockHeight` must be confirmed across both endpoints within
+    /// Solana's protocol validity window before building any transaction.
+    @MainActor
+    func testAnd07BlockhashRequiresBothEndpointsWithinProtocolWindow() async throws {
+        // 1. Primary deflates lastValidBlockHeight to height + 1 -> refuses to build.
+        let chain = try TwoEndpointChainStub(timeLockSec: 0)
+        chain.setEpochHeights(primary: (318_000_010, 295_000_010), secondary: (318_000_010, 295_000_010))
+        chain.setBlockhashOverrides(
+            primary: (chain.recentBlockhash, 295_000_011, 318_000_010),
+            secondary: (chain.recentBlockhash, 295_000_160, 318_000_010)
+        )
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let wallet = chain.makeWallet(walletName: "Phantom")
+        let store = InMemoryPendingSubmissionStore()
+        let controller = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: store,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await controller.load()
+        guard case .error = controller.phase else {
+            return XCTFail("Expected .error when primary deflates lastValidBlockHeight, got \(controller.phase)")
+        }
+        XCTAssertFalse(controller.canConfirmHold)
+
+        // 2. Endpoints return different blockhashes and isBlockhashValid returns false -> refuses to build.
+        let otherHash = Base58.encode(Data(repeating: 0x66, count: 32))
+        chain.setBlockhashOverrides(
+            primary: (chain.recentBlockhash, 295_000_160, 318_000_010),
+            secondary: (otherHash, 295_000_160, 318_000_010),
+            isBlockhashValid: false
+        )
+        await controller.load()
+        guard case .error = controller.phase else {
+            return XCTFail("Expected .error when blockhashes disagree without isBlockhashValid, got \(controller.phase)")
+        }
+
+        // 3. Different recent blockhashes confirmed via isBlockhashValid -> builds and becomes ready.
+        chain.setBlockhashOverrides(
+            primary: (chain.recentBlockhash, 295_000_158, 318_000_010),
+            secondary: (otherHash, 295_000_160, 318_000_010),
+            isBlockhashValid: true
+        )
+        await controller.load()
+        guard case .ready = controller.phase else {
+            return XCTFail("Expected .ready when blockhash is cross-confirmed by isBlockhashValid, got \(controller.phase)")
+        }
+    }
+
+    /// AND-07: A sent transaction is declared expired ONLY when BOTH independent endpoints agree via
+    /// plausible block heights (`blockHeight < slot`), signature statuses are read from both, and
+    /// any disagreement or implausible height yields `"unknown, ask again"` without clearing pending state.
+    @MainActor
+    func testAnd07SentTransactionExpiresOnlyWhenBothEndpointsPlausiblyAgree() async throws {
+        let chain = try TwoEndpointChainStub(timeLockSec: 0)
+        chain.setEpochHeights(primary: (318_000_010, 295_000_010), secondary: (318_000_010, 295_000_010))
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            confirmTimeoutMs: 5,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let wallet = chain.makeWallet(walletName: "Phantom")
+        let store = InMemoryPendingSubmissionStore()
+
+        // Seed an in-flight sending record for memberB with lastValidBlockHeight = 295_000_160.
+        let sig = Base58.encode(Data(repeating: 0x3c, count: 64))
+        try store.save(PendingSubmissionRecord(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            signer: chain.memberB,
+            stage: .sending,
+            signature: sig,
+            lastValidBlockHeight: 295_000_160,
+            recordedAtMs: 1_700_000_000_000
+        ))
+        chain.setSignatureStatusOverride { _, _, _ in .null }
+
+        // Case 1: Both endpoints suffer slot-as-height bug (blockHeight == slot > lastValidBlockHeight) -> unknown, NEVER expired.
+        chain.setEpochHeights(primary: (318_000_200, 318_000_200), secondary: (318_000_200, 318_000_200))
+        let checkSlotBug = try await backend.checkSignatureStatus(sig, lastValidBlockHeight: 295_000_160)
+        XCTAssertEqual(checkSlotBug, .unknown(reason: BlockhashExpiry.unknownReason))
+
+        let controller = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: store,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await controller.load()
+        guard case .failed(_, let word1, _, let s1, let unsettled1, let other1) = controller.phase else {
+            return XCTFail("Expected unsettled unknown failure on slot-as-height bug, got \(controller.phase)")
+        }
+        XCTAssertEqual(word1, SignRules.transactionUnknownHeadline)
+        XCTAssertEqual(s1, sig)
+        XCTAssertTrue(unsettled1)
+        XCTAssertNil(other1)
+        XCTAssertNotNil(store.load(multisig: chain.multisigPda, index: String(chain.txIndex), action: .approve, signer: chain.memberB))
+
+        // Case 2: Endpoints straddle lastValidBlockHeight -> unknown, pending record retained.
+        chain.setEpochHeights(primary: (318_000_170, 295_000_161), secondary: (318_000_168, 295_000_159))
+        await controller.retry()
+        guard case .failed(_, let word2, _, _, let unsettled2, _) = controller.phase else {
+            return XCTFail("Expected unsettled unknown failure on straddling heights, got \(controller.phase)")
+        }
+        XCTAssertEqual(word2, SignRules.transactionUnknownHeadline)
+        XCTAssertTrue(unsettled2)
+        XCTAssertNotNil(store.load(multisig: chain.multisigPda, index: String(chain.txIndex), action: .approve, signer: chain.memberB))
+
+        // Case 3: Both endpoints plausibly agree past lastValidBlockHeight AND re-check sees nil on both -> Expired, record cleared.
+        chain.setEpochHeights(primary: (318_000_220, 295_000_200), secondary: (318_000_221, 295_000_201))
+        await controller.retry()
+        guard case .failed(_, let word3, _, let s3, let unsettled3, _) = controller.phase else {
+            return XCTFail("Expected settled Expired failure, got \(controller.phase)")
+        }
+        XCTAssertEqual(word3, SignRules.transactionExpiredHeadline)
+        XCTAssertEqual(s3, sig)
+        XCTAssertFalse(unsettled3)
+        XCTAssertNil(store.load(multisig: chain.multisigPda, index: String(chain.txIndex), action: .approve, signer: chain.memberB))
+        let walletCalls = await wallet.receivedTransactions.count
+        XCTAssertEqual(walletCalls, 0, "Reconciliation must not open a second wallet session")
+    }
+
+    /// AND-08: Durable pending record is written before the wallet opens AND before sending,
+    /// scoped by `(multisig, index, action, signer)` so another member or squadron is never blocked
+    /// or falsely confirmed, and disconnected sessions fall through to NotConnected.
+    @MainActor
+    func testAnd08PendingRecordWrittenBeforeWalletAndBeforeSendScopedBySquadronAndMember() async throws {
+        let chain = try TwoEndpointChainStub(timeLockSec: 0, initialApproved: [])
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let store = InMemoryPendingSubmissionStore()
+
+        // Seed Member A's pending Approve on this proposal (unknown status).
+        let sigA = Base58.encode(Data(repeating: 0x1a, count: 64))
+        try store.save(PendingSubmissionRecord(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            signer: chain.memberA,
+            stage: .sending,
+            signature: sigA,
+            lastValidBlockHeight: 800,
+            recordedAtMs: 1_700_000_000_000
+        ))
+
+        // 1. Disconnected session falls through to "Connect a wallet to vote", never reconciling Member A's record.
+        let disconnectedController = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: nil,
+            backend: backend,
+            pendingSubmissionStore: store,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await disconnectedController.load()
+        guard case .blocked(_, .closed(let msg)) = disconnectedController.phase else {
+            return XCTFail("Expected disconnected block, got \(disconnectedController.phase)")
+        }
+        XCTAssertEqual(msg, "Connect a wallet to vote")
+
+        // 2. Member B connects and approves independently: not blocked by Member A, writes `.awaitingWallet`
+        //    before wallet opens AND `.sending` before broadcast, and preserves Member A's record untouched!
+        let walletB = chain.makeWallet(walletName: "Phantom")
+        let controllerB = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: walletB,
+            backend: backend,
+            pendingSubmissionStore: store,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await controllerB.load()
+        guard case .ready = controllerB.phase else {
+            return XCTFail("Member B should not be blocked by Member A's pending approve, got \(controllerB.phase)")
+        }
+        await controllerB.confirmHold()
+        guard case .done = controllerB.phase else {
+            return XCTFail("Expected Member B approve to finish cleanly, got \(controllerB.phase)")
+        }
+
+        // Verify exact two-stage durable writes for Member B: `.awaitingWallet` then `.sending(signature:)`.
+        let memberBSaves = store.recordedSaves().filter { $0.signer == chain.memberB }
+        XCTAssertEqual(memberBSaves.count, 2)
+        XCTAssertEqual(memberBSaves[0].stage, .awaitingWallet)
+        XCTAssertNil(memberBSaves[0].signature)
+        XCTAssertEqual(memberBSaves[1].stage, .sending)
+        XCTAssertNotNil(memberBSaves[1].signature)
+        XCTAssertEqual(memberBSaves[1].lastValidBlockHeight, 800)
+
+        // Member A's pending record survived Member B's save and clear untouched.
+        XCTAssertEqual(
+            store.load(multisig: chain.multisigPda, index: String(chain.txIndex), action: .approve, signer: chain.memberA)?.signature,
+            sigA
+        )
+
+        // 3. Another squadron with the same signer and index is not blocked by squadron 1's record.
+        let otherMultisig = Base58.encode(Data(repeating: 0x9e, count: 32))
+        XCTAssertNil(
+            store.findConflict(multisig: otherMultisig, index: String(chain.txIndex), action: .approve, signer: chain.memberA)
+        )
+    }
+
+    /// AND-06 / AND-08: A transport timeout during `sendTransaction` keeps the durable `.sending` record
+    /// on disk across process restart, reports unsettled `"Check proposal"` (never `"Not sent"`), and
+    /// blocks a second wallet session until both endpoints settle it.
+    @MainActor
+    func testAnd08BroadcastTransportFailureSurvivesRestartAndBlocksSecondWalletSession() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ios-pending-\(UUID().uuidString)", isDirectory: true)
+        let fileURL = tempDir.appendingPathComponent("pending.json")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let chain = try TwoEndpointChainStub(timeLockSec: 0)
+        chain.setSendError(RpcError.transport("Socket read timed out after request write"))
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            confirmTimeoutMs: 5,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let wallet = chain.makeWallet(walletName: "Phantom")
+
+        // Process 1: sign succeeds, durable `.sending` saved, broadcast times out -> unsettled "Check proposal", NOT "Not sent".
+        let store1 = FilePendingSubmissionStore(fileURL: fileURL)
+        let ctrl1 = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: store1,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await ctrl1.load()
+        await ctrl1.confirmHold()
+
+        guard case .failed(_, let word1, _, let sig1, let unsettled1, _) = ctrl1.phase else {
+            return XCTFail("Expected unsettled failure after broadcast timeout, got \(ctrl1.phase)")
+        }
+        XCTAssertEqual(word1, SignRules.transactionUnknownHeadline)
+        XCTAssertNotEqual(word1, "Not sent")
+        XCTAssertTrue(unsettled1)
+        XCTAssertNotNil(sig1)
+
+        // Process 2 (fresh FilePendingSubmissionStore + fresh SignSessionController): blocks second wallet session!
+        let store2 = FilePendingSubmissionStore(fileURL: fileURL)
+        let ctrl2 = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: store2,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await ctrl2.load()
+        guard case .failed(_, let word2, _, let sig2, let unsettled2, _) = ctrl2.phase else {
+            return XCTFail("Expected reconciled unsettled failure after restart, got \(ctrl2.phase)")
+        }
+        XCTAssertEqual(word2, SignRules.transactionUnknownHeadline)
+        XCTAssertEqual(sig2, sig1)
+        XCTAssertTrue(unsettled2)
+        let callsAfterRestart = await wallet.receivedTransactions.count
+        XCTAssertEqual(callsAfterRestart, 1, "Restart must not open a second wallet session")
+    }
+
+    /// AND-12: Unreadable pending records and whole-blob corrupt stores are never dropped silently;
+    /// they block with a two-endpoint signature re-check (never block-height expiry), and unwritable
+    /// storage aborts before opening the wallet or broadcasting.
+    @MainActor
+    func testAnd12UnreadablePendingRecordBlocksWithReCheckAndFailedWriteAbortsBeforeWallet() async throws {
+        let chain = try TwoEndpointChainStub(timeLockSec: 0)
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let wallet = chain.makeWallet(walletName: "Phantom")
+
+        // 1. Corrupt whole blob fails closed, never drops blob on clear/save, never opens wallet.
+        let corruptStore = InMemoryPendingSubmissionStore()
+        corruptStore.setRawBytes(Data("{not-valid-json".utf8))
+        let corruptCtrl = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: corruptStore,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await corruptCtrl.load()
+        guard case .blocked(_, .pendingSubmissionUnreadable(_, _, _, _, let wholeCorrupt)) = corruptCtrl.phase else {
+            return XCTFail("Expected unreadable pending block on corrupt blob, got \(corruptCtrl.phase)")
+        }
+        XCTAssertTrue(wholeCorrupt)
+        XCTAssertFalse(corruptCtrl.canConfirmHold)
+        corruptStore.clear(multisig: chain.multisigPda, index: String(chain.txIndex), action: .approve, signer: chain.memberB)
+        XCTAssertEqual(corruptStore.currentRawBytes(), Data("{not-valid-json".utf8), "Corrupt blob must never be erased")
+
+        // 2. Entry missing `lastValidBlockHeight` blocks with re-check; high block height does NOT expire it;
+        //    only two-endpoint confirmed signature status clears ONLY that exact verbatim entry.
+        let recoveredSig = Base58.encode(Data(repeating: 0x7d, count: 64))
+        let partialEntry = """
+        [{"multisig":"\(chain.multisigPda)","index":"\(chain.txIndex)","action":"approve","signer":"\(chain.memberB)","stage":"sending","signature":"\(recoveredSig)","recordedAtMs":1700000000000}]
+        """
+        let partialStore = InMemoryPendingSubmissionStore()
+        partialStore.setRawBytes(Data(partialEntry.utf8))
+
+        // Unrelated valid entry saved/cleared must preserve the unreadable entry verbatim!
+        let otherMultisig = Base58.encode(Data(repeating: 0x8a, count: 32))
+        try partialStore.save(PendingSubmissionRecord(
+            multisig: otherMultisig, index: "9", action: .reject, signer: chain.memberA,
+            stage: .sending, signature: Base58.encode(Data(repeating: 0x2b, count: 64)),
+            lastValidBlockHeight: 900, recordedAtMs: 1_700_000_000_000
+        ))
+        partialStore.clear(multisig: otherMultisig, index: "9", action: .reject, signer: chain.memberA)
+
+        // Even with very high chain height, nil statuses must keep unreadable entry blocked (no expiry!).
+        chain.setEpochHeights(primary: (999_999, 999_000), secondary: (999_999, 999_000))
+        chain.setSignatureStatusOverride { _, _, _ in .null }
+
+        let partialCtrl = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: partialStore,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await partialCtrl.load()
+        guard case .blocked(_, .pendingSubmissionUnreadable(_, let sigInBlock, _, let rawEntry, let isWhole)) = partialCtrl.phase else {
+            return XCTFail("Expected unreadable block for missing lastValidBlockHeight, got \(partialCtrl.phase)")
+        }
+        XCTAssertEqual(sigInBlock, recoveredSig)
+        XCTAssertNotNil(rawEntry)
+        XCTAssertFalse(isWhole)
+
+        // Re-check while status is nil on both endpoints stays blocked.
+        await partialCtrl.retry()
+        guard case .blocked(_, .pendingSubmissionUnreadable) = partialCtrl.phase else {
+            return XCTFail("Re-check must stay blocked when signature status is undecided, got \(partialCtrl.phase)")
+        }
+
+        // Once both endpoints report failedOnChain for recoveredSig, re-check clears ONLY that entry and reloads ready!
+        chain.setEpochHeights(primary: (700, 650), secondary: (700, 650))
+        chain.setSignatureStatusOverride { _, s, _ in
+            guard s == recoveredSig else { return .null }
+            return .object([
+                "slot": .uint64(699),
+                "err": .string("InstructionError"),
+                "confirmationStatus": .string("confirmed"),
+            ])
+        }
+        await partialCtrl.retry()
+        guard case .ready = partialCtrl.phase else {
+            return XCTFail("Expected .ready after two-endpoint signature check settled unreadable entry, got \(partialCtrl.phase)")
+        }
+        XCTAssertNil(partialStore.currentRawBytes())
+
+        // 3. Unwritable store aborts in confirmHold BEFORE wallet opens (zero wallet calls).
+        let unwritableStore = InMemoryPendingSubmissionStore()
+        unwritableStore.setFailWrites(true)
+        let unwritableCtrl = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: unwritableStore,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await unwritableCtrl.load()
+        await unwritableCtrl.confirmHold()
+        guard case .failed(_, let failWord, _, let failSig, _, _) = unwritableCtrl.phase else {
+            return XCTFail("Expected Not sent on unwritable store, got \(unwritableCtrl.phase)")
+        }
+        XCTAssertEqual(failWord, "Not sent")
+        XCTAssertNil(failSig)
+        let walletCalls = await wallet.receivedTransactions.count
+        XCTAssertEqual(walletCalls, 0, "Failed persistence check must abort before opening wallet")
+
+        // 4. Post-sign write failure (2nd save = `.sending` fails) aborts BEFORE broadcast (zero sends).
+        let failSecondSave = InMemoryPendingSubmissionStore()
+        failSecondSave.setFailAfterWrites(1)
+        let secondCtrl = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            pendingSubmissionStore: failSecondSave,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await secondCtrl.load()
+        await secondCtrl.confirmHold()
+        guard case .failed(_, let secondWord, _, _, _, _) = secondCtrl.phase else {
+            return XCTFail("Expected Not sent on post-sign write failure, got \(secondCtrl.phase)")
+        }
+        XCTAssertEqual(secondWord, "Not sent")
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0, "Failed .sending save must never broadcast")
+    }
+
+    /// AND-13: Another member's pending execution is attributed to THAT member (`pendingSigner`),
+    /// never shown as the connected member's own sending, unknown, expired, failed, or confirmed execution.
+    @MainActor
+    func testAnd13OtherMemberPendingExecutionAttributedToThatMemberNotConnectedSigner() async throws {
+        let chain = try TwoEndpointChainStub(
+            timeLockSec: 0,
+            initialStatus: .approved,
+            approveBothMembers: true,
+            initialClockTimestamp: 1_700_000_000
+        )
+        chain.setClock(1_700_000_700)
+        chain.setEpochHeights(primary: (700, 650), secondary: (700, 650))
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            nowProvider: { 1_700_000_700_000 }
+        )
+        let walletB = chain.makeWallet(walletName: "Solflare")
+        let store = InMemoryPendingSubmissionStore()
+        let sigA = Base58.encode(Data(repeating: 0x4e, count: 64))
+
+        func seedMemberAExecution() throws {
+            try store.save(PendingSubmissionRecord(
+                multisig: chain.multisigPda,
+                index: String(chain.txIndex),
+                action: .execute,
+                signer: chain.memberA,
+                stage: .sending,
+                signature: sigA,
+                lastValidBlockHeight: 800,
+                recordedAtMs: 1_700_000_690_000
+            ))
+        }
+
+        // 1. Unknown status -> attributed to Member A ("Another member is executing").
+        try seedMemberAExecution()
+        chain.setSignatureStatusOverride { _, _, _ in .null }
+        let ctrl = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .execute,
+            wallet: walletB,
+            backend: backend,
+            pendingSubmissionStore: store,
+            nowProvider: { 1_700_000_700_000 }
+        )
+        await ctrl.load()
+        guard case .failed(_, let wordUnknown, let msgUnknown, let sigUnknown, let unsettledUnknown, let pendingUnknown) = ctrl.phase else {
+            return XCTFail("Expected attributed other-member unknown failure, got \(ctrl.phase)")
+        }
+        XCTAssertEqual(wordUnknown, SignRules.otherMemberExecutionHeadline)
+        XCTAssertTrue(msgUnknown.contains(KitTime.shortKey(chain.memberA)))
+        XCTAssertEqual(sigUnknown, sigA)
+        XCTAssertTrue(unsettledUnknown)
+        XCTAssertEqual(pendingUnknown, chain.memberA)
+
+        // 2. Expired on both endpoints -> attributed to Member A ("Another member's execution expired").
+        chain.setEpochHeights(primary: (950, 900), secondary: (951, 901))
+        await ctrl.retry()
+        guard case .failed(_, let wordExp, let msgExp, _, let unsettledExp, let pendingExp) = ctrl.phase else {
+            return XCTFail("Expected attributed other-member expired failure, got \(ctrl.phase)")
+        }
+        XCTAssertEqual(wordExp, SignRules.otherMemberExecutionExpiredHeadline)
+        XCTAssertTrue(msgExp.contains(KitTime.shortKey(chain.memberA)))
+        XCTAssertFalse(unsettledExp)
+        XCTAssertEqual(pendingExp, chain.memberA)
+
+        // 3. Failed on chain -> attributed to Member A ("Another member's execution failed").
+        try seedMemberAExecution()
+        chain.setEpochHeights(primary: (700, 650), secondary: (700, 650))
+        chain.setSignatureStatusOverride { _, _, _ in
+            .object([
+                "slot": .uint64(702),
+                "err": .string("InsufficientFunds"),
+                "confirmationStatus": .string("confirmed"),
+            ])
+        }
+        await ctrl.load()
+        guard case .failed(_, let wordFail, let msgFail, _, let unsettledFail, let pendingFail) = ctrl.phase else {
+            return XCTFail("Expected attributed other-member failed outcome, got \(ctrl.phase)")
+        }
+        XCTAssertEqual(wordFail, SignRules.otherMemberExecutionFailedHeadline)
+        XCTAssertTrue(msgFail.contains(KitTime.shortKey(chain.memberA)))
+        XCTAssertFalse(unsettledFail)
+        XCTAssertEqual(pendingFail, chain.memberA)
+
+        // 4. Landed on chain -> NEVER reported as Member B's `.done("Executed")`; clears record and reads chain state.
+        try seedMemberAExecution()
+        chain.setSignatureStatusOverride { _, _, _ in
+            .object([
+                "slot": .uint64(702),
+                "err": .null,
+                "confirmationStatus": .string("confirmed"),
+            ])
+        }
+        await ctrl.load()
+        if case .done = ctrl.phase {
+            XCTFail("Another member's landed execution must never report .done for the connected member")
+        }
+        XCTAssertNil(store.load(multisig: chain.multisigPda, index: String(chain.txIndex), action: .execute, signer: chain.memberA))
+        let walletCalls = await walletB.receivedTransactions.count
+        XCTAssertEqual(walletCalls, 0)
+    }
+
+    /// End-to-end check: a real `DeeplinkWalletManager` with a tight configured URL limit sends an
+    /// oversized transaction straight into S11's typed `.tooLarge` ("continue in the web app") state
+    /// without ever opening the wallet app.
+    @MainActor
+    func testDeeplinkWalletTooLargeGoesToContinueInWebAppState() async throws {
+        let chain = try TwoEndpointChainStub(timeLockSec: 0)
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let secrets = InMemoryWalletSecretStore()
+        let meta = InMemoryWalletMetadataStore()
+        let dapp = try WalletBoxCrypto.generateKeyPair()
+        let peer = try WalletBoxCrypto.generateKeyPair()
+        let shared = try WalletBoxCrypto.sharedSecret(peerPublicKey: peer.publicKey, mySecretKey: dapp.secretKey)
+
+        // Seed connected Phantom session with a 500-character URL limit (below even a vote tx URL ~1,200 chars).
+        let bundle = WalletSessionSecretBundle(
+            dappSecretKeyB64: dapp.secretKey.base64EncodedString(),
+            sharedSecretB64: shared.base64EncodedString(),
+            sessionToken: "session-token-for-size-limit-test"
+        )
+        try secrets.save(try JSONEncoder().encode(bundle), forAccount: "wallet.session.active.v1")
+        try meta.save(WalletMetadataSnapshot(
+            activeSession: WalletDeeplinkSessionMetadata(
+                wallet: .phantom,
+                publicKey: chain.memberB,
+                dappEncryptionPublicKeyB58: Base58.encode(dapp.publicKey),
+                walletEncryptionPublicKeyB58: Base58.encode(peer.publicKey),
+                connectedAtMs: 1_700_000_000_000
+            )
+        ))
+
+        let opener = NoopOpenTracker()
+        let manager = DeeplinkWalletManager(
+            limits: WalletDeeplinkLimits(phantomMaxURLCharacters: 500, solflareMaxURLCharacters: 500),
+            appURL: URL(string: "https://app.opensquadron.com")!,
+            urlOpener: opener,
+            secretStore: secrets,
+            metadataStore: meta,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let controller = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: manager,
+            backend: backend,
+            pendingSubmissionStore: InMemoryPendingSubmissionStore(),
+            webHost: "app.opensquadron.com",
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await controller.load()
+        guard case .blocked(_, .tooLarge(let walletName, let urlLen, let limit, let webURL)) = controller.phase else {
+            return XCTFail("Expected .tooLarge block, got \(controller.phase)")
+        }
+        XCTAssertEqual(walletName, "Phantom")
+        XCTAssertGreaterThan(urlLen, limit)
+        XCTAssertEqual(limit, 500)
+        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/p/\(chain.txIndex)")
+        XCTAssertFalse(controller.canConfirmHold)
+        XCTAssertEqual(opener.openCount, 0, "Oversized payload must never open Phantom")
+    }
+}
+
+private final class NoopOpenTracker: WalletURLOpening, @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var openCount = 0
+
+    @MainActor func canOpenURL(_ url: URL) -> Bool { true }
+
+    @MainActor func open(_ url: URL) async -> Bool {
+        lock.withLock { openCount += 1 }
+        return true
     }
 }
 

@@ -23,6 +23,38 @@ public enum SignPrepareError: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
+/// Locally built unsigned transaction together with execute-gate status and two-endpoint
+/// confirmed `lastValidBlockHeight` (AND-07).
+public struct PreparedSigningTransaction: Equatable, Sendable {
+    public let transaction: UnsignedTransaction
+    public let executeChecked: Bool
+    public let lastValidBlockHeight: UInt64
+
+    public init(
+        transaction: UnsignedTransaction,
+        executeChecked: Bool,
+        lastValidBlockHeight: UInt64
+    ) {
+        self.transaction = transaction
+        self.executeChecked = executeChecked
+        self.lastValidBlockHeight = lastValidBlockHeight
+    }
+}
+
+/// Dual-endpoint signature settlement outcome (AND-07, AND-09, AND-12).
+public enum SignatureCheckOutcome: Equatable, Sendable {
+    case landed(RpcSignatureStatus)
+    case failedOnChain(message: String, status: RpcSignatureStatus)
+    case expired(primaryBlockHeight: UInt64, secondaryBlockHeight: UInt64)
+    /// One endpoint returned a finalized status while the other returned nil after both agreed that
+    /// `lastValidBlockHeight` has passed (asymmetric history pruning, AND-09). Settled only after
+    /// a two-endpoint verified proposal read.
+    case staleAsymmetric(observedStatus: RpcSignatureStatus, primaryBlockHeight: UInt64, secondaryBlockHeight: UInt64)
+    /// Endpoints disagreed, returned implausible block heights, or the transaction has neither
+    /// landed nor expired yet (`reason` is `"unknown, ask again"`).
+    case unknown(reason: String)
+}
+
 /// Device-side signing backend boundary: verified reads, local tx build, simulation gate, broadcast,
 /// confirmation and keeper settlement status.
 public protocol SignChainBackend: Sendable {
@@ -32,12 +64,65 @@ public protocol SignChainBackend: Sendable {
         read: VerifiedSigningRead,
         member: String
     ) async throws -> (transaction: UnsignedTransaction, executeChecked: Bool)
+    func prepareTransactionWithExpiry(
+        action: SignSheetAction,
+        read: VerifiedSigningRead,
+        member: String
+    ) async throws -> PreparedSigningTransaction
     func sendSignedTransaction(_ signedB64: String) async throws -> String
     func confirmSignature(_ signature: String) async throws -> RpcSignatureStatus
+    func checkSignatureStatus(
+        _ signature: String,
+        lastValidBlockHeight: UInt64
+    ) async throws -> SignatureCheckOutcome
+    func checkSignatureStatusWithoutExpiry(_ signature: String) async throws -> SignatureCheckOutcome
+    func confirmSignatureWithExpiry(
+        _ signature: String,
+        lastValidBlockHeight: UInt64
+    ) async throws -> SignatureCheckOutcome
     func fetchSettlement(multisig: String, index: String) async throws -> Settlement?
 }
 
 public extension SignChainBackend {
+    func prepareTransactionWithExpiry(
+        action: SignSheetAction,
+        read: VerifiedSigningRead,
+        member: String
+    ) async throws -> PreparedSigningTransaction {
+        let built = try await prepareTransaction(action: action, read: read, member: member)
+        return PreparedSigningTransaction(
+            transaction: built.transaction,
+            executeChecked: built.executeChecked,
+            lastValidBlockHeight: 0
+        )
+    }
+
+    func checkSignatureStatus(
+        _ signature: String,
+        lastValidBlockHeight: UInt64
+    ) async throws -> SignatureCheckOutcome {
+        let status = try await confirmSignature(signature)
+        if let err = status.err {
+            return .failedOnChain(message: err, status: status)
+        }
+        return .landed(status)
+    }
+
+    func checkSignatureStatusWithoutExpiry(_ signature: String) async throws -> SignatureCheckOutcome {
+        let status = try await confirmSignature(signature)
+        if let err = status.err {
+            return .failedOnChain(message: err, status: status)
+        }
+        return .landed(status)
+    }
+
+    func confirmSignatureWithExpiry(
+        _ signature: String,
+        lastValidBlockHeight: UInt64
+    ) async throws -> SignatureCheckOutcome {
+        try await checkSignatureStatus(signature, lastValidBlockHeight: lastValidBlockHeight)
+    }
+
     func fetchSettlement(multisig: String, index: String) async throws -> Settlement? {
         nil
     }
@@ -56,6 +141,9 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     public let pollIntervalNanoseconds: UInt64
     public let confirmTimeoutMs: Int64
     private let core: EmbeddedCore?
+    private let heightTrackingLock = NSLock()
+    private var previousHeightsBySignature: [String: (EndpointHeightReading, EndpointHeightReading)] = [:]
+    private static let maxTrackedSignatures = 64
 
     public init(
         rpc: SolanaRpcClient,
@@ -372,7 +460,24 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         read: VerifiedSigningRead,
         member: String
     ) async throws -> (transaction: UnsignedTransaction, executeChecked: Bool) {
-        let blockhash = try await rpc.getLatestBlockhash(commitment: commitment).blockhash
+        let prepared = try await prepareTransactionWithExpiry(action: action, read: read, member: member)
+        return (prepared.transaction, prepared.executeChecked)
+    }
+
+    /// Confirms the recent blockhash and its `lastValidBlockHeight` across both independent RPC
+    /// endpoints before constructing the transaction (AND-07).
+    public func prepareTransactionWithExpiry(
+        action: SignSheetAction,
+        read: VerifiedSigningRead,
+        member: String
+    ) async throws -> PreparedSigningTransaction {
+        let verifiedBlock: VerifiedBlockhash
+        do {
+            verifiedBlock = try await rpc.readVerifiedLatestBlockhash(commitment: commitment)
+        } catch let rpcErr as RpcError {
+            throw SignPrepareError.failed(rpcErr.localizedDescription)
+        }
+        let blockhash = verifiedBlock.blockhash
         do {
             switch action {
             case .approve, .approveAndExecute:
@@ -385,7 +490,11 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                     programId: programId,
                     core: core
                 )
-                return (tx, false)
+                return PreparedSigningTransaction(
+                    transaction: tx,
+                    executeChecked: false,
+                    lastValidBlockHeight: verifiedBlock.lastValidBlockHeight
+                )
 
             case .reject:
                 let tx = try VoteTransactionBuilder.build(
@@ -397,7 +506,11 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                     programId: programId,
                     core: core
                 )
-                return (tx, false)
+                return PreparedSigningTransaction(
+                    transaction: tx,
+                    executeChecked: false,
+                    lastValidBlockHeight: verifiedBlock.lastValidBlockHeight
+                )
 
             case .cancel:
                 let tx = try VoteTransactionBuilder.build(
@@ -409,7 +522,11 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                     programId: programId,
                     core: core
                 )
-                return (tx, false)
+                return PreparedSigningTransaction(
+                    transaction: tx,
+                    executeChecked: false,
+                    lastValidBlockHeight: verifiedBlock.lastValidBlockHeight
+                )
 
             case .execute:
                 guard let state = read.verifiedState else {
@@ -424,7 +541,11 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                     programId: programId,
                     core: core
                 )
-                return (tx, true)
+                return PreparedSigningTransaction(
+                    transaction: tx,
+                    executeChecked: true,
+                    lastValidBlockHeight: verifiedBlock.lastValidBlockHeight
+                )
             }
         } catch let mismatch as VerificationMismatchError {
             throw SignPrepareError.endpointMismatch(endpoints: mismatch.read.endpoints)
@@ -448,21 +569,166 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         try await rpc.send(txB64: signedB64, options: SendOptions(maxRetries: 0))
     }
 
-    public func confirmSignature(_ signature: String) async throws -> RpcSignatureStatus {
-        let deadline = nowProvider() + confirmTimeoutMs
-        while nowProvider() <= deadline {
-            let statuses = try await rpc.getSignatureStatuses([signature])
-            if let status = statuses.first ?? nil {
-                if status.err != nil {
-                    return status
+    /// Reads signature status from both independent RPC endpoints and declares expiry ONLY when
+    /// both endpoints return plausible, agreeing block heights strictly above `lastValidBlockHeight`
+    /// followed by a post-height signature re-check on both endpoints (AND-07, AND-09).
+    public func checkSignatureStatus(
+        _ signature: String,
+        lastValidBlockHeight: UInt64
+    ) async throws -> SignatureCheckOutcome {
+        do {
+            let pair = try await rpc.readVerifiedSignatureStatus(signature)
+            switch Self.evaluateStatusPair(pair) {
+            case .decided(let outcome):
+                clearTrackedHeights(for: signature)
+                return outcome
+            case .undecided:
+                return .unknown(reason: BlockhashExpiry.unknownReason)
+            case .bothMissing, .singleFinalized:
+                let previous = trackedHeights(for: signature)
+                let (expiry, agreedReadings) = try await rpc.checkBlockhashExpiry(
+                    lastValidBlockHeight: lastValidBlockHeight,
+                    commitment: commitment,
+                    previousFirst: previous?.0,
+                    previousSecond: previous?.1
+                )
+                if let agreedReadings {
+                    saveTrackedHeights(agreedReadings, for: signature)
                 }
-                if status.confirmationStatus == .confirmed || status.confirmationStatus == .finalized {
-                    return status
+                guard case .expired(_, let primaryHeight, let secondaryHeight, _, _, _) = expiry else {
+                    return .unknown(reason: BlockhashExpiry.unknownReason)
+                }
+                // Re-read signature status on both independent endpoints after verifying block
+                // height past expiry so a transaction that landed right before expiry is never
+                // falsely declared expired.
+                let recheckPair = try await rpc.readVerifiedSignatureStatus(signature)
+                switch Self.evaluateStatusPair(recheckPair) {
+                case .decided(let outcome):
+                    clearTrackedHeights(for: signature)
+                    return outcome
+                case .bothMissing:
+                    clearTrackedHeights(for: signature)
+                    return .expired(primaryBlockHeight: primaryHeight, secondaryBlockHeight: secondaryHeight)
+                case .singleFinalized(let observed):
+                    clearTrackedHeights(for: signature)
+                    return .staleAsymmetric(
+                        observedStatus: observed,
+                        primaryBlockHeight: primaryHeight,
+                        secondaryBlockHeight: secondaryHeight
+                    )
+                case .undecided:
+                    return .unknown(reason: BlockhashExpiry.unknownReason)
                 }
             }
-            try await Task.sleep(nanoseconds: pollIntervalNanoseconds)
+        } catch let cancelled as CancellationError {
+            throw cancelled
+        } catch {
+            return .unknown(reason: BlockhashExpiry.unknownReason)
         }
-        throw SignPrepareError.failed("Confirmation timed out.")
+    }
+
+    /// Dual-endpoint signature check without block-height expiry (used to reconcile unreadable
+    /// pending submission records that may be missing a trustworthy `lastValidBlockHeight`, AND-12).
+    public func checkSignatureStatusWithoutExpiry(_ signature: String) async throws -> SignatureCheckOutcome {
+        do {
+            let pair = try await rpc.readVerifiedSignatureStatus(signature)
+            if case .decided(let outcome) = Self.evaluateStatusPair(pair) {
+                return outcome
+            }
+            return .unknown(reason: BlockhashExpiry.unknownReason)
+        } catch let cancelled as CancellationError {
+            throw cancelled
+        } catch {
+            return .unknown(reason: BlockhashExpiry.unknownReason)
+        }
+    }
+
+    public func confirmSignatureWithExpiry(
+        _ signature: String,
+        lastValidBlockHeight: UInt64
+    ) async throws -> SignatureCheckOutcome {
+        let deadline = nowProvider() + confirmTimeoutMs
+        while true {
+            let checked = try await checkSignatureStatus(signature, lastValidBlockHeight: lastValidBlockHeight)
+            switch checked {
+            case .landed, .failedOnChain, .expired, .staleAsymmetric:
+                return checked
+            case .unknown:
+                if nowProvider() >= deadline {
+                    return .unknown(reason: BlockhashExpiry.unknownReason)
+                }
+                try await Task.sleep(nanoseconds: pollIntervalNanoseconds)
+            }
+        }
+    }
+
+    public func confirmSignature(_ signature: String) async throws -> RpcSignatureStatus {
+        let checked = try await confirmSignatureWithExpiry(
+            signature,
+            lastValidBlockHeight: BlockhashExpiry.maxSafeInteger
+        )
+        switch checked {
+        case .landed(let status):
+            return status
+        case .failedOnChain(_, let status):
+            return status
+        case .expired:
+            throw SignPrepareError.failed(SignRules.transactionExpiredMessage)
+        case .staleAsymmetric, .unknown:
+            throw SignPrepareError.failed(BlockhashExpiry.unknownReason)
+        }
+    }
+
+    private enum StatusPairEvaluation {
+        case decided(SignatureCheckOutcome)
+        case bothMissing
+        case singleFinalized(RpcSignatureStatus)
+        case undecided
+    }
+
+    private static func evaluateStatusPair(_ pair: VerifiedSignatureStatusPair) -> StatusPairEvaluation {
+        switch (pair.primary, pair.secondary) {
+        case (nil, nil):
+            return .bothMissing
+        case (let first?, nil):
+            return first.confirmationStatus == .finalized ? .singleFinalized(first) : .undecided
+        case (nil, let second?):
+            return second.confirmationStatus == .finalized ? .singleFinalized(second) : .undecided
+        case (let first?, let second?):
+            let firstConfirmed = first.confirmationStatus == .confirmed || first.confirmationStatus == .finalized
+            let secondConfirmed = second.confirmationStatus == .confirmed || second.confirmationStatus == .finalized
+            guard firstConfirmed && secondConfirmed && first.slot == second.slot else {
+                return .undecided
+            }
+            if first.err == nil && second.err == nil {
+                return .decided(.landed(first))
+            }
+            if let firstErr = first.err, second.err != nil {
+                return .decided(.failedOnChain(message: firstErr, status: first))
+            }
+            return .undecided
+        }
+    }
+
+    private func trackedHeights(for signature: String) -> (EndpointHeightReading, EndpointHeightReading)? {
+        heightTrackingLock.withLock { previousHeightsBySignature[signature] }
+    }
+
+    private func saveTrackedHeights(_ readings: (EndpointHeightReading, EndpointHeightReading), for signature: String) {
+        heightTrackingLock.withLock {
+            if previousHeightsBySignature.count >= Self.maxTrackedSignatures,
+               previousHeightsBySignature[signature] == nil
+            {
+                previousHeightsBySignature.removeAll()
+            }
+            previousHeightsBySignature[signature] = readings
+        }
+    }
+
+    private func clearTrackedHeights(for signature: String) {
+        heightTrackingLock.withLock {
+            _ = previousHeightsBySignature.removeValue(forKey: signature)
+        }
     }
 
     public func fetchSettlement(multisig: String, index: String) async throws -> Settlement? {
@@ -557,8 +823,9 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     }
 }
 
-/// Drives S11 through verified read -> local build & execute gate -> hold-to-confirm -> single
-/// wallet session -> send -> confirm -> optional keeper settlement polling.
+/// Drives S11 through verified read -> local build & execute gate -> hold-to-confirm -> durable
+/// pending record -> single sign-only wallet session -> verify -> durable sending record -> send
+/// -> dual-endpoint confirm/expiry -> optional keeper settlement polling.
 @MainActor
 public final class SignSessionController: ObservableObject {
     public static let staleReadWindowMs: Int64 = 20_000
@@ -573,10 +840,13 @@ public final class SignSessionController: ObservableObject {
     public let projection: ProposalView?
     public let wallet: (any SignWallet)?
     public let backend: any SignChainBackend
+    public let pendingSubmissionStore: any PendingSubmissionStoring
     public let sessionGuard: WalletSessionGuard
     public let webHost: String
     public let nowProvider: @Sendable () -> Int64
     public let onCompleted: ((VerifiedSigningRead, String) -> Void)?
+
+    private var preparedLastValidBlockHeight: UInt64 = 0
 
     public init(
         multisig: String,
@@ -585,6 +855,7 @@ public final class SignSessionController: ObservableObject {
         projection: ProposalView? = nil,
         wallet: (any SignWallet)?,
         backend: any SignChainBackend,
+        pendingSubmissionStore: any PendingSubmissionStoring = FilePendingSubmissionStore.shared,
         sessionGuard: WalletSessionGuard = WalletSessionGuard(),
         webHost: String? = nil,
         nowProvider: @escaping @Sendable () -> Int64 = { KitTime.unixMs(Date()) },
@@ -596,6 +867,7 @@ public final class SignSessionController: ObservableObject {
         self.projection = projection
         self.wallet = wallet
         self.backend = backend
+        self.pendingSubmissionStore = pendingSubmissionStore
         self.sessionGuard = sessionGuard
         self.webHost = webHost ?? ShellRegistry.webHost
         self.nowProvider = nowProvider
@@ -613,6 +885,7 @@ public final class SignSessionController: ObservableObject {
         settlement: Settlement? = nil,
         acknowledged: Bool = false,
         backend: any SignChainBackend,
+        pendingSubmissionStore: any PendingSubmissionStoring = InMemoryPendingSubmissionStore(),
         nowProvider: @escaping @Sendable () -> Int64 = { KitTime.unixMs(Date()) }
     ) {
         self.multisig = multisig
@@ -621,6 +894,7 @@ public final class SignSessionController: ObservableObject {
         self.projection = projection
         self.wallet = wallet
         self.backend = backend
+        self.pendingSubmissionStore = pendingSubmissionStore
         self.sessionGuard = WalletSessionGuard()
         self.webHost = ShellRegistry.webHost
         self.nowProvider = nowProvider
@@ -649,29 +923,25 @@ public final class SignSessionController: ObservableObject {
     public func load() async {
         acknowledged = false
         phase = .checking
+        // AND-08: disconnected sessions never reconcile another member's pending record.
         guard let identity = wallet?.identity else {
             phase = .blocked(read: nil, reason: .closed("Connect a wallet to vote"))
             return
         }
 
-        do {
-            let outcome = try await backend.readProposal(multisig: multisig, index: index)
-            switch outcome {
-            case .endpointMismatch(let endpoints):
-                phase = .blocked(read: nil, reason: .endpoints(endpoints: endpoints))
-                return
-            case .verified(let read):
-                if let block = SignRules.blockFor(action: action, read: read, memberKey: identity.publicKey, nowMs: nowProvider()) {
-                    phase = .blocked(read: read, reason: block)
-                    return
-                }
-                try await prepareForReady(read: read, identity: identity, changed: false)
-            }
-        } catch let prepErr as SignPrepareError {
-            applyPrepareError(prepErr, read: nil)
-        } catch {
-            phase = .error(read: nil, message: error.localizedDescription)
+        // Check durable pending submission state scoped by (multisig, index, action, signer)
+        // before preparing a new wallet session (AND-08, AND-12, AND-13).
+        if let conflict = pendingSubmissionStore.findConflict(
+            multisig: multisig,
+            index: index,
+            action: action,
+            signer: identity.publicKey
+        ) {
+            let handled = await handlePendingConflict(conflict, identity: identity, existingRead: nil)
+            if handled { return }
         }
+
+        await loadFreshProposal(identity: identity)
     }
 
     public func confirmHold() async {
@@ -690,6 +960,17 @@ public final class SignSessionController: ObservableObject {
 
         if SignRules.needsAcknowledgement(action: action, read: activeRead, projection: projection), !acknowledged {
             return
+        }
+
+        // Re-check durable pending submissions before opening the wallet (AND-08, AND-12, AND-13).
+        if let conflict = pendingSubmissionStore.findConflict(
+            multisig: multisig,
+            index: index,
+            action: action,
+            signer: identity.publicKey
+        ) {
+            let handled = await handlePendingConflict(conflict, identity: identity, existingRead: activeRead)
+            if handled { return }
         }
 
         // Refresh stale reads (>20 s old) before opening the wallet; if anything decoded changed,
@@ -713,20 +994,17 @@ public final class SignSessionController: ObservableObject {
                         try await prepareForReady(read: freshRead, identity: identity, changed: true)
                         return
                     }
-                    let rebuilt = try await backend.prepareTransaction(action: action, read: freshRead, member: identity.publicKey)
+                    let rebuilt = try await backend.prepareTransactionWithExpiry(
+                        action: action,
+                        read: freshRead,
+                        member: identity.publicKey
+                    )
                     activeRead = freshRead
                     prepared = rebuilt.transaction
                     executeChecked = rebuilt.executeChecked
-                    if prepared.byteLength > identity.maxDeeplinkBytes {
-                        phase = .blocked(
-                            read: activeRead,
-                            reason: .tooLarge(
-                                walletName: identity.walletName,
-                                byteLength: prepared.byteLength,
-                                limit: identity.maxDeeplinkBytes,
-                                webURL: SignRules.webProposalURL(host: webHost, multisig: multisig, index: index)
-                            )
-                        )
+                    preparedLastValidBlockHeight = rebuilt.lastValidBlockHeight
+                    if let tooLargeBlock = checkPayloadLimit(wallet: wallet, identity: identity, transaction: prepared) {
+                        phase = .blocked(read: activeRead, reason: tooLargeBlock)
                         return
                     }
                 }
@@ -739,6 +1017,52 @@ public final class SignSessionController: ObservableObject {
             }
         }
 
+        // Check payload size again before persisting or opening the wallet.
+        if let tooLargeBlock = checkPayloadLimit(wallet: wallet, identity: identity, transaction: prepared) {
+            phase = .blocked(read: activeRead, reason: tooLargeBlock)
+            return
+        }
+
+        // AND-12: verify durable storage is readable and writable BEFORE opening the wallet.
+        do {
+            try pendingSubmissionStore.verifyWritable()
+        } catch {
+            phase = .failed(
+                read: activeRead,
+                word: "Not sent",
+                message: error.localizedDescription,
+                signature: nil,
+                unsettled: false,
+                pendingSigner: nil
+            )
+            return
+        }
+
+        // Persist durable pending-submission record BEFORE opening the wallet (scoped by squadron & member).
+        let awaitingRecord = PendingSubmissionRecord(
+            multisig: multisig,
+            index: index,
+            action: action,
+            signer: identity.publicKey,
+            stage: .awaitingWallet,
+            signature: nil,
+            lastValidBlockHeight: preparedLastValidBlockHeight,
+            recordedAtMs: nowProvider()
+        )
+        do {
+            try pendingSubmissionStore.save(awaitingRecord)
+        } catch {
+            phase = .failed(
+                read: activeRead,
+                word: "Not sent",
+                message: error.localizedDescription,
+                signature: nil,
+                unsettled: false,
+                pendingSigner: nil
+            )
+            return
+        }
+
         phase = .wallet(read: activeRead, walletName: identity.walletName)
 
         let walletResult: SignWalletResult
@@ -747,13 +1071,17 @@ public final class SignSessionController: ObservableObject {
                 try await wallet.signTransaction(prepared)
             }
         } catch let walletErr as SignWalletError {
+            // Sign-only wallet never broadcasts; clear awaiting-wallet record on decline/pre-sign error.
+            pendingSubmissionStore.clear(multisig: multisig, index: index, action: action, signer: identity.publicKey)
             switch walletErr {
             case .declined:
                 phase = .failed(
                     read: activeRead,
                     word: "Not sent",
                     message: "The wallet closed before signing.",
-                    signature: nil
+                    signature: nil,
+                    unsettled: false,
+                    pendingSigner: nil
                 )
             case .payloadTooLarge(let byteLength, let limit):
                 phase = .blocked(
@@ -770,12 +1098,22 @@ public final class SignSessionController: ObservableObject {
                     read: activeRead,
                     word: "Not sent",
                     message: walletErr.localizedDescription,
-                    signature: nil
+                    signature: nil,
+                    unsettled: false,
+                    pendingSigner: nil
                 )
             }
             return
         } catch {
-            phase = .failed(read: activeRead, word: "Not sent", message: error.localizedDescription, signature: nil)
+            pendingSubmissionStore.clear(multisig: multisig, index: index, action: action, signer: identity.publicKey)
+            phase = .failed(
+                read: activeRead,
+                word: "Not sent",
+                message: error.localizedDescription,
+                signature: nil,
+                unsettled: false,
+                pendingSigner: nil
+            )
             return
         }
 
@@ -787,45 +1125,25 @@ public final class SignSessionController: ObservableObject {
                 expectedMemberKey: identity.publicKey
             )
         } catch {
-            phase = .failed(read: activeRead, word: "Not sent", message: error.localizedDescription, signature: nil)
+            pendingSubmissionStore.clear(multisig: multisig, index: index, action: action, signer: identity.publicKey)
+            phase = .failed(
+                read: activeRead,
+                word: "Not sent",
+                message: error.localizedDescription,
+                signature: nil,
+                unsettled: false,
+                pendingSigner: nil
+            )
             return
         }
 
-        phase = .sending(read: activeRead, signature: verifiedSig)
-
-        let sentSig: String
-        do {
-            sentSig = try await backend.sendSignedTransaction(walletResult.signedTransactionB64)
-            guard sentSig == verifiedSig else {
-                throw SignPrepareError.failed("The RPC node returned an unexpected transaction signature.")
-            }
-            phase = .sending(read: activeRead, signature: sentSig)
-            let status = try await backend.confirmSignature(sentSig)
-            if let err = status.err {
-                phase = .failed(read: activeRead, word: "Failed", message: err, signature: sentSig)
-                return
-            }
-        } catch {
-            phase = .failed(read: activeRead, word: "Not sent", message: error.localizedDescription, signature: verifiedSig)
-            return
-        }
-
-        let refreshedAfter: VerifiedSigningRead?
-        if case .verified(let next)? = try? await backend.readProposal(multisig: multisig, index: index) {
-            refreshedAfter = next
-        } else {
-            refreshedAfter = nil
-        }
-
-        let completedAt = nowProvider()
-        phase = .done(read: activeRead, after: refreshedAfter, signature: sentSig, completedAtMs: completedAt)
-        if let refreshedAfter {
-            onCompleted?(refreshedAfter, sentSig)
-        }
-
-        if (action == .execute || action == .approveAndExecute) && SignRules.settlesByKeeper(activeRead.actions) {
-            await refreshSettlement()
-        }
+        await persistAndBroadcastSigned(
+            signedTransactionB64: walletResult.signedTransactionB64,
+            verifiedSignature: verifiedSig,
+            lastValidBlockHeight: preparedLastValidBlockHeight,
+            activeRead: activeRead,
+            memberKey: identity.publicKey
+        )
         _ = executeChecked
     }
 
@@ -836,7 +1154,539 @@ public final class SignSessionController: ObservableObject {
     }
 
     public func retry() async {
+        // Never interrupt an active own broadcast in `.sending` (AND-06).
+        if case .sending(_, _, let pendingSigner) = phase, pendingSigner == nil {
+            return
+        }
+        // Cancel an in-flight wallet prompt cleanly when returning from `.wallet`.
+        if case .wallet = phase {
+            wallet?.cancelPendingSign()
+            if let key = wallet?.identity?.publicKey,
+               let existing = pendingSubmissionStore.load(multisig: multisig, index: index, action: action, signer: key),
+               existing.stage == .awaitingWallet
+            {
+                pendingSubmissionStore.clear(multisig: multisig, index: index, action: action, signer: key)
+            }
+            await load()
+            return
+        }
+        // AND-12: Re-check an unreadable pending submission strictly via two-endpoint signature status
+        // (never block-height expiry); clear ONLY the exact settled verbatim entry.
+        if case .blocked(let read, .pendingSubmissionUnreadable(let detail, let sig, let pendingSigner, let rawEntry, let wholeCorrupt)) = phase {
+            if !wholeCorrupt, let sig, let rawEntry {
+                let checked = (try? await backend.checkSignatureStatusWithoutExpiry(sig))
+                    ?? .unknown(reason: BlockhashExpiry.unknownReason)
+                switch checked {
+                case .landed, .failedOnChain:
+                    pendingSubmissionStore.clearUnreadableEntry(rawEntry: rawEntry)
+                    await load()
+                case .expired, .staleAsymmetric, .unknown:
+                    phase = .blocked(
+                        read: read,
+                        reason: .pendingSubmissionUnreadable(
+                            detail: detail,
+                            signature: sig,
+                            pendingSigner: pendingSigner,
+                            rawEntry: rawEntry,
+                            wholeStoreCorrupt: wholeCorrupt
+                        )
+                    )
+                }
+                return
+            }
+            await load()
+            return
+        }
         await load()
+    }
+
+    // MARK: - Broadcast & Dual-Endpoint Reconciliation
+
+    private func persistAndBroadcastSigned(
+        signedTransactionB64: String,
+        verifiedSignature: String,
+        lastValidBlockHeight: UInt64,
+        activeRead: VerifiedSigningRead,
+        memberKey: String
+    ) async {
+        // Persist durable `.sending` record BEFORE calling `sendSignedTransaction` (AND-06, AND-12).
+        let sendingRecord = PendingSubmissionRecord(
+            multisig: multisig,
+            index: index,
+            action: action,
+            signer: memberKey,
+            stage: .sending,
+            signature: verifiedSignature,
+            lastValidBlockHeight: lastValidBlockHeight,
+            recordedAtMs: nowProvider()
+        )
+        do {
+            try pendingSubmissionStore.save(sendingRecord)
+        } catch {
+            // Disk flush failed before broadcast: abort with zero RPC send calls.
+            pendingSubmissionStore.clear(multisig: multisig, index: index, action: action, signer: memberKey)
+            phase = .failed(
+                read: activeRead,
+                word: "Not sent",
+                message: error.localizedDescription,
+                signature: nil,
+                unsettled: false,
+                pendingSigner: nil
+            )
+            return
+        }
+
+        // Synchronously enter `.sending` BEFORE network broadcast starts so Back/retry cannot cancel.
+        phase = .sending(read: activeRead, signature: verifiedSignature, pendingSigner: nil)
+
+        do {
+            let sentSig = try await backend.sendSignedTransaction(signedTransactionB64)
+            guard sentSig == verifiedSignature else {
+                // Unexpected node reply after post: keep pending record and reconcile across both endpoints.
+                let outcome = (try? await backend.checkSignatureStatus(
+                    verifiedSignature,
+                    lastValidBlockHeight: lastValidBlockHeight
+                )) ?? .unknown(reason: BlockhashExpiry.unknownReason)
+                await applySettlementOutcome(
+                    outcome,
+                    record: sendingRecord,
+                    connectedSigner: memberKey,
+                    read: activeRead
+                )
+                return
+            }
+        } catch let rpcErr as RpcError {
+            if case .rpcResponse = rpcErr {
+                // Explicit JSON-RPC preflight refusal: confirm neither endpoint saw it before reporting "Not sent".
+                let check = (try? await backend.checkSignatureStatusWithoutExpiry(verifiedSignature))
+                    ?? .unknown(reason: BlockhashExpiry.unknownReason)
+                switch check {
+                case .landed, .failedOnChain:
+                    await applySettlementOutcome(check, record: sendingRecord, connectedSigner: memberKey, read: activeRead)
+                default:
+                    pendingSubmissionStore.clear(multisig: multisig, index: index, action: action, signer: memberKey)
+                    phase = .failed(
+                        read: activeRead,
+                        word: "Not sent",
+                        message: rpcErr.localizedDescription,
+                        signature: nil,
+                        unsettled: false,
+                        pendingSigner: nil
+                    )
+                }
+                return
+            }
+            // Transport or protocol failure during broadcast may have occurred after delivery:
+            // never report "Not sent"; reconcile against both endpoints.
+            let check = (try? await backend.checkSignatureStatus(
+                verifiedSignature,
+                lastValidBlockHeight: lastValidBlockHeight
+            )) ?? .unknown(reason: BlockhashExpiry.unknownReason)
+            await applySettlementOutcome(check, record: sendingRecord, connectedSigner: memberKey, read: activeRead)
+            return
+        } catch {
+            let check = (try? await backend.checkSignatureStatus(
+                verifiedSignature,
+                lastValidBlockHeight: lastValidBlockHeight
+            )) ?? .unknown(reason: BlockhashExpiry.unknownReason)
+            await applySettlementOutcome(check, record: sendingRecord, connectedSigner: memberKey, read: activeRead)
+            return
+        }
+
+        let confirmOutcome: SignatureCheckOutcome
+        do {
+            confirmOutcome = try await backend.confirmSignatureWithExpiry(
+                verifiedSignature,
+                lastValidBlockHeight: lastValidBlockHeight
+            )
+        } catch {
+            confirmOutcome = .unknown(reason: BlockhashExpiry.unknownReason)
+        }
+        await applySettlementOutcome(
+            confirmOutcome,
+            record: sendingRecord,
+            connectedSigner: memberKey,
+            read: activeRead
+        )
+    }
+
+    /// Handles an existing pending conflict found on `load()` or `confirmHold()`.
+    /// Returns `true` if the conflict took ownership of the phase (blocking, reconciling, or completing),
+    /// or `false` if a stale sign-only `.awaitingWallet` entry was safely cleared to continue normally.
+    private func handlePendingConflict(
+        _ conflict: PendingConflict,
+        identity: SignWalletIdentity,
+        existingRead: VerifiedSigningRead?
+    ) async -> Bool {
+        switch conflict {
+        case .unreadable(let bad):
+            let contextRead: VerifiedSigningRead?
+            if let existingRead {
+                contextRead = existingRead
+            } else if let outcome = try? await backend.readProposal(multisig: multisig, index: index) {
+                switch outcome {
+                case .endpointMismatch(let endpoints):
+                    phase = .blocked(read: nil, reason: .endpoints(endpoints: endpoints))
+                    return true
+                case .verified(let r):
+                    contextRead = r
+                }
+            } else {
+                contextRead = nil
+            }
+            phase = .blocked(
+                read: contextRead,
+                reason: .pendingSubmissionUnreadable(
+                    detail: SignRules.unreadablePendingDetail(bad, connectedSigner: identity.publicKey),
+                    signature: bad.signature,
+                    pendingSigner: bad.pendingSigner,
+                    rawEntry: bad.rawEntry,
+                    wholeStoreCorrupt: bad.wholeStoreCorrupt
+                )
+            )
+            return true
+
+        case .valid(let record):
+            let isOtherMember = record.signer != identity.publicKey
+            switch record.stage {
+            case .awaitingWallet:
+                if isOtherMember {
+                    let contextRead = await bestEffortRead(existing: existingRead)
+                    phase = .failed(
+                        read: contextRead,
+                        word: SignRules.otherMemberExecutionHeadline,
+                        message: SignRules.otherMemberExecutionUnknownMessage(record.signer),
+                        signature: nil,
+                        unsettled: true,
+                        pendingSigner: record.signer
+                    )
+                    return true
+                }
+                // Check for a cold-start wallet redirect completion on `DeeplinkWalletManager`.
+                if let manager = wallet as? DeeplinkWalletManager,
+                   let completion = manager.consumeColdStartCompletion()
+                {
+                    switch completion {
+                    case .signed(_, _, let memberKey, let signedB64, let sig, _) where memberKey == identity.publicKey:
+                        let readForSend = await bestEffortRead(existing: existingRead)
+                        if let readForSend {
+                            await persistAndBroadcastSigned(
+                                signedTransactionB64: signedB64,
+                                verifiedSignature: sig,
+                                lastValidBlockHeight: record.lastValidBlockHeight,
+                                activeRead: readForSend,
+                                memberKey: identity.publicKey
+                            )
+                            return true
+                        }
+                    case .failed(_, _, .sign, let msg, let wasDeclined, _, _):
+                        pendingSubmissionStore.clear(
+                            multisig: record.multisig,
+                            index: record.index,
+                            action: record.action,
+                            signer: record.signer
+                        )
+                        let contextRead = await bestEffortRead(existing: existingRead)
+                        phase = .failed(
+                            read: contextRead,
+                            word: "Not sent",
+                            message: wasDeclined ? "The wallet closed before signing." : msg,
+                            signature: nil,
+                            unsettled: false,
+                            pendingSigner: nil
+                        )
+                        return true
+                    default:
+                        break
+                    }
+                }
+                // If an active non-expired sign deeplink is still awaiting return from the wallet,
+                // remain in `.wallet` rather than opening a duplicate wallet session.
+                if let manager = wallet as? DeeplinkWalletManager,
+                   let outstanding = manager.outstandingRequest,
+                   outstanding.action == .sign,
+                   outstanding.expectedMemberKey == identity.publicKey,
+                   nowProvider() <= outstanding.expiresAtMs,
+                   let contextRead = await bestEffortRead(existing: existingRead)
+                {
+                    phase = .wallet(read: contextRead, walletName: identity.walletName)
+                    return true
+                }
+                // No signed bytes returned and no live request pending: sign-only wallet never
+                // broadcasts on its own, so clear the awaiting-wallet entry and load fresh state.
+                pendingSubmissionStore.clear(
+                    multisig: record.multisig,
+                    index: record.index,
+                    action: record.action,
+                    signer: record.signer
+                )
+                return false
+
+            case .sending:
+                guard let sig = record.signature else {
+                    // Should not happen (codec marks missing sig on .sending unreadable), fail closed.
+                    phase = .blocked(
+                        read: existingRead,
+                        reason: .pendingSubmissionUnreadable(
+                            detail: "A pending submission record is missing its transaction signature.",
+                            signature: nil,
+                            pendingSigner: record.signer,
+                            rawEntry: nil,
+                            wholeStoreCorrupt: false
+                        )
+                    )
+                    return true
+                }
+                let contextRead = await bestEffortRead(existing: existingRead)
+                phase = .sending(
+                    read: contextRead,
+                    signature: sig,
+                    pendingSigner: isOtherMember ? record.signer : nil
+                )
+                let outcome = (try? await backend.checkSignatureStatus(
+                    sig,
+                    lastValidBlockHeight: record.lastValidBlockHeight
+                )) ?? .unknown(reason: BlockhashExpiry.unknownReason)
+                await applySettlementOutcome(
+                    outcome,
+                    record: record,
+                    connectedSigner: identity.publicKey,
+                    read: contextRead
+                )
+                return true
+            }
+        }
+    }
+
+    private func applySettlementOutcome(
+        _ outcome: SignatureCheckOutcome,
+        record: PendingSubmissionRecord,
+        connectedSigner: String,
+        read: VerifiedSigningRead?
+    ) async {
+        let isOtherMember = record.signer != connectedSigner
+        let sig = record.signature ?? ""
+
+        switch outcome {
+        case .landed:
+            pendingSubmissionStore.clear(
+                multisig: record.multisig,
+                index: record.index,
+                action: record.action,
+                signer: record.signer
+            )
+            if isOtherMember {
+                // AND-08 / AND-13: never attribute another member's landed execution as our own `.done`.
+                if let identity = wallet?.identity {
+                    await loadFreshProposal(identity: identity)
+                } else {
+                    phase = .blocked(read: read, reason: .closed("Executed. Nothing to sign."))
+                }
+                return
+            }
+            let refreshedAfter = await bestEffortRead(existing: nil)
+            guard let effectiveRead = read ?? refreshedAfter else {
+                phase = .failed(
+                    read: nil,
+                    word: SignRules.transactionUnknownHeadline,
+                    message: SignRules.transactionUnknownMessage,
+                    signature: sig,
+                    unsettled: true,
+                    pendingSigner: nil
+                )
+                return
+            }
+            let completedAt = nowProvider()
+            phase = .done(read: effectiveRead, after: refreshedAfter, signature: sig, completedAtMs: completedAt)
+            if let refreshedAfter {
+                onCompleted?(refreshedAfter, sig)
+            }
+            if (action == .execute || action == .approveAndExecute) && SignRules.settlesByKeeper(effectiveRead.actions) {
+                await refreshSettlement()
+            }
+
+        case .failedOnChain(let message, _):
+            pendingSubmissionStore.clear(
+                multisig: record.multisig,
+                index: record.index,
+                action: record.action,
+                signer: record.signer
+            )
+            if isOtherMember {
+                phase = .failed(
+                    read: read,
+                    word: SignRules.otherMemberExecutionFailedHeadline,
+                    message: SignRules.otherMemberExecutionFailedMessage(record.signer),
+                    signature: sig,
+                    unsettled: false,
+                    pendingSigner: record.signer
+                )
+            } else {
+                phase = .failed(
+                    read: read,
+                    word: "Failed",
+                    message: message,
+                    signature: sig,
+                    unsettled: false,
+                    pendingSigner: nil
+                )
+            }
+
+        case .expired:
+            pendingSubmissionStore.clear(
+                multisig: record.multisig,
+                index: record.index,
+                action: record.action,
+                signer: record.signer
+            )
+            if isOtherMember {
+                phase = .failed(
+                    read: read,
+                    word: SignRules.otherMemberExecutionExpiredHeadline,
+                    message: SignRules.otherMemberExecutionExpiredMessage(record.signer),
+                    signature: sig,
+                    unsettled: false,
+                    pendingSigner: record.signer
+                )
+            } else {
+                phase = .failed(
+                    read: read,
+                    word: SignRules.transactionExpiredHeadline,
+                    message: SignRules.transactionExpiredMessage,
+                    signature: sig,
+                    unsettled: false,
+                    pendingSigner: nil
+                )
+            }
+
+        case .staleAsymmetric(let observedStatus, _, _):
+            // AND-09: settle asymmetric pruning past verified expiry ONLY via a matched two-endpoint proposal read.
+            guard let proposalOutcome = try? await backend.readProposal(multisig: multisig, index: index),
+                  case .verified(let verifiedRead) = proposalOutcome
+            else {
+                // Fail closed: keep pending record and report unsettled unknown.
+                applyUnknownPending(record: record, isOtherMember: isOtherMember, sig: sig, read: read)
+                return
+            }
+            pendingSubmissionStore.clear(
+                multisig: record.multisig,
+                index: record.index,
+                action: record.action,
+                signer: record.signer
+            )
+            if let err = observedStatus.err {
+                if isOtherMember {
+                    phase = .failed(
+                        read: verifiedRead,
+                        word: SignRules.otherMemberExecutionFailedHeadline,
+                        message: SignRules.otherMemberExecutionFailedMessage(record.signer),
+                        signature: sig,
+                        unsettled: false,
+                        pendingSigner: record.signer
+                    )
+                } else {
+                    phase = .failed(
+                        read: verifiedRead,
+                        word: "Failed",
+                        message: err,
+                        signature: sig,
+                        unsettled: false,
+                        pendingSigner: nil
+                    )
+                }
+            } else if Self.proposalReflectsAction(record.action, signer: record.signer, read: verifiedRead) {
+                if isOtherMember {
+                    if let identity = wallet?.identity {
+                        await loadFreshProposal(identity: identity)
+                    } else {
+                        phase = .blocked(read: verifiedRead, reason: .closed("Executed. Nothing to sign."))
+                    }
+                } else {
+                    let completedAt = nowProvider()
+                    phase = .done(read: read ?? verifiedRead, after: verifiedRead, signature: sig, completedAtMs: completedAt)
+                    onCompleted?(verifiedRead, sig)
+                }
+            } else if isOtherMember {
+                phase = .failed(
+                    read: verifiedRead,
+                    word: SignRules.otherMemberExecutionExpiredHeadline,
+                    message: SignRules.otherMemberExecutionExpiredMessage(record.signer),
+                    signature: sig,
+                    unsettled: false,
+                    pendingSigner: record.signer
+                )
+            } else {
+                phase = .failed(
+                    read: verifiedRead,
+                    word: SignRules.transactionExpiredHeadline,
+                    message: SignRules.transactionExpiredMessage,
+                    signature: sig,
+                    unsettled: false,
+                    pendingSigner: nil
+                )
+            }
+
+        case .unknown:
+            applyUnknownPending(record: record, isOtherMember: isOtherMember, sig: sig, read: read)
+        }
+    }
+
+    private func applyUnknownPending(
+        record: PendingSubmissionRecord,
+        isOtherMember: Bool,
+        sig: String,
+        read: VerifiedSigningRead?
+    ) {
+        if isOtherMember {
+            phase = .failed(
+                read: read,
+                word: SignRules.otherMemberExecutionHeadline,
+                message: SignRules.otherMemberExecutionUnknownMessage(record.signer),
+                signature: sig.isEmpty ? nil : sig,
+                unsettled: true,
+                pendingSigner: record.signer
+            )
+        } else {
+            phase = .failed(
+                read: read,
+                word: SignRules.transactionUnknownHeadline,
+                message: SignRules.transactionUnknownMessage,
+                signature: sig.isEmpty ? nil : sig,
+                unsettled: true,
+                pendingSigner: nil
+            )
+        }
+    }
+
+    private func loadFreshProposal(identity: SignWalletIdentity) async {
+        do {
+            let outcome = try await backend.readProposal(multisig: multisig, index: index)
+            switch outcome {
+            case .endpointMismatch(let endpoints):
+                phase = .blocked(read: nil, reason: .endpoints(endpoints: endpoints))
+                return
+            case .verified(let read):
+                if let block = SignRules.blockFor(action: action, read: read, memberKey: identity.publicKey, nowMs: nowProvider()) {
+                    phase = .blocked(read: read, reason: block)
+                    return
+                }
+                try await prepareForReady(read: read, identity: identity, changed: false)
+            }
+        } catch let prepErr as SignPrepareError {
+            applyPrepareError(prepErr, read: nil)
+        } catch {
+            phase = .error(read: nil, message: error.localizedDescription)
+        }
+    }
+
+    private func bestEffortRead(existing: VerifiedSigningRead?) async -> VerifiedSigningRead? {
+        if let existing { return existing }
+        guard let outcome = try? await backend.readProposal(multisig: multisig, index: index),
+              case .verified(let read) = outcome
+        else {
+            return nil
+        }
+        return read
     }
 
     private func prepareForReady(
@@ -845,17 +1695,14 @@ public final class SignSessionController: ObservableObject {
         changed: Bool
     ) async throws {
         do {
-            let prepared = try await backend.prepareTransaction(action: action, read: read, member: identity.publicKey)
-            if prepared.transaction.byteLength > identity.maxDeeplinkBytes {
-                phase = .blocked(
-                    read: read,
-                    reason: .tooLarge(
-                        walletName: identity.walletName,
-                        byteLength: prepared.transaction.byteLength,
-                        limit: identity.maxDeeplinkBytes,
-                        webURL: SignRules.webProposalURL(host: webHost, multisig: multisig, index: index)
-                    )
-                )
+            let prepared = try await backend.prepareTransactionWithExpiry(
+                action: action,
+                read: read,
+                member: identity.publicKey
+            )
+            preparedLastValidBlockHeight = prepared.lastValidBlockHeight
+            if let wallet, let tooLargeBlock = checkPayloadLimit(wallet: wallet, identity: identity, transaction: prepared.transaction) {
+                phase = .blocked(read: read, reason: tooLargeBlock)
                 return
             }
             phase = .ready(
@@ -866,6 +1713,29 @@ public final class SignSessionController: ObservableObject {
             )
         } catch let prepErr as SignPrepareError {
             applyPrepareError(prepErr, read: read)
+        }
+    }
+
+    private func checkPayloadLimit(
+        wallet: any SignWallet,
+        identity: SignWalletIdentity,
+        transaction: UnsignedTransaction
+    ) -> SignBlockReason? {
+        do {
+            try wallet.preflightPayloadSize(transaction)
+            return nil
+        } catch let walletErr as SignWalletError {
+            if case .payloadTooLarge(let byteLength, let limit) = walletErr {
+                return .tooLarge(
+                    walletName: identity.walletName,
+                    byteLength: byteLength,
+                    limit: limit,
+                    webURL: SignRules.webProposalURL(host: webHost, multisig: multisig, index: index)
+                )
+            }
+            return nil
+        } catch {
+            return nil
         }
     }
 
@@ -882,6 +1752,23 @@ public final class SignSessionController: ObservableObject {
             phase = .blocked(read: read, reason: .refused(detail))
         case .failed(let detail):
             phase = .error(read: read, message: detail)
+        }
+    }
+
+    private static func proposalReflectsAction(
+        _ action: SignSheetAction,
+        signer: String,
+        read: VerifiedSigningRead
+    ) -> Bool {
+        switch action {
+        case .approve:
+            return read.approved.contains(signer) || read.status == .approved || read.status == .executed
+        case .reject:
+            return read.rejected.contains(signer) || read.status == .rejected
+        case .cancel:
+            return read.cancelled.contains(signer) || read.status == .cancelled
+        case .execute, .approveAndExecute:
+            return read.status == .executed
         }
     }
 }

@@ -77,6 +77,26 @@ private struct FakeBiometrics: BiometricAuthenticating {
     func authenticate(reason: String) async -> Bool { allow }
 }
 
+private final class ConnectSchemeStubOpener: WalletURLOpening, @unchecked Sendable {
+    private let lock = NSLock()
+    let installed: Set<String>
+    private(set) var queriedSchemes: [String] = []
+
+    init(installed: Set<String>) {
+        self.installed = installed
+    }
+
+    @MainActor func canOpenURL(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased() ?? ""
+        return lock.withLock {
+            queriedSchemes.append(scheme)
+            return installed.contains(scheme)
+        }
+    }
+
+    @MainActor func open(_ url: URL) async -> Bool { false }
+}
+
 final class ConnectAndSettingsTests: XCTestCase {
     private let keyA = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL"
     private let keyB = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf"
@@ -144,6 +164,23 @@ final class ConnectAndSettingsTests: XCTestCase {
 
         store.stopWatching()
         XCTAssertEqual(store.mode, .none)
+    }
+
+    @MainActor
+    func testConnectListsPhantomAndSolflareInstallStatesFromSchemeQueries() {
+        let opener = ConnectSchemeStubOpener(installed: ["phantom"])
+        let manager = DeeplinkWalletManager(
+            appURL: URL(string: "https://app.opensquadron.com")!,
+            urlOpener: opener,
+            secretStore: InMemoryWalletSecretStore(),
+            metadataStore: InMemoryWalletMetadataStore()
+        )
+        let store = IdentityStore(connector: manager, defaults: I05TestHelper.makeEphemeralDefaults())
+        XCTAssertEqual(store.wallets, [
+            WalletDescriptor(app: .phantom, installed: true),
+            WalletDescriptor(app: .solflare, installed: false),
+        ])
+        XCTAssertEqual(opener.queriedSchemes, ["phantom", "solflare"])
     }
 
     // MARK: - S02 Settings unit tests

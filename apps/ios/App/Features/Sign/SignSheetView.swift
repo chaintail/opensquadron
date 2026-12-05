@@ -70,6 +70,9 @@ public struct SignSheetView: View {
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .kitImmediateTouches()
         .interactiveDismissDisabled(phase.isBusy)
+        .onOpenURL { url in
+            _ = DeeplinkWalletManager.shared.handleRedirect(url)
+        }
         .kitTestId("s11")
     }
 
@@ -96,8 +99,8 @@ public struct SignSheetView: View {
         case .wallet(_, let walletName):
             walletBody(walletName: walletName)
 
-        case .sending(_, let signature):
-            sendingBody(signature: signature)
+        case .sending(_, let signature, let pendingSigner):
+            sendingBody(signature: signature, pendingSigner: pendingSigner)
 
         case .done(let initialRead, let afterRead, let signature, let completedAtMs):
             doneBody(
@@ -108,8 +111,14 @@ public struct SignSheetView: View {
                 summary: summary
             )
 
-        case .failed(_, let word, let message, let signature):
-            failedBody(word: word, message: message, signature: signature)
+        case .failed(_, let word, let message, let signature, let unsettled, let pendingSigner):
+            failedBody(
+                word: word,
+                message: message,
+                signature: signature,
+                unsettled: unsettled,
+                pendingSigner: pendingSigner
+            )
         }
     }
 
@@ -326,12 +335,49 @@ public struct SignSheetView: View {
                                 .foregroundStyle(.primary)
                         }
                         .kitTestId("s11-too-large")
-                        KitButton("Open in web app", tone: .primary, wide: true, testId: "s11-open-web") {
+                        Text("This transaction exceeds \(walletName)'s deeplink size limit. Continue in the web app to sign it.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        KitButton("Continue in web app", tone: .primary, wide: true, testId: "s11-open-web") {
                             if let onOpenURL {
                                 onOpenURL(webURL)
                             } else {
                                 openURL(webURL)
                             }
+                        }
+                    }
+
+                case .pendingSubmissionUnreadable(let detail, let signature, let pendingSigner, _, _):
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "xmark.octagon.fill")
+                                .foregroundStyle(.red)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Pending record unreadable")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(detail)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let pendingSigner {
+                                    Text("Member \(KitTime.shortKey(pendingSigner))")
+                                        .kitText(OSType.monoSmall, numeric: true)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .kitTestId("s11-blocked")
+
+                        if let signature, !signature.isEmpty {
+                            signatureRow(signature: signature)
+                        }
+
+                        KitButton("Check status", tone: .secondary, wide: true, testId: "s11-recheck") {
+                            Task { await controller.retry() }
                         }
                     }
 
@@ -419,24 +465,34 @@ public struct SignSheetView: View {
 
     // MARK: - Sending
 
-    private func sendingBody(signature: String) -> some View {
+    private func sendingBody(signature: String, pendingSigner: String?) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                ProgressView()
-                Text("Sending")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text(pendingSigner == nil ? "Sending" : SignRules.otherMemberExecutionHeadline)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                }
+                if let pendingSigner {
+                    Text(SignRules.otherMemberExecutionPendingMessage(pendingSigner))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .kitTestId("s11-other-member")
+                } else {
+                    Text("Checking confirmation on both endpoints.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
             .kitCard(padding: 14)
             .kitTestId("s11-sending")
 
             if !signature.isEmpty {
-                Text(KitTime.shortKey(signature))
-                    .kitText(OSType.monoSmall, numeric: true)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .kitTestId("s11-signature")
+                signatureRow(signature: signature)
             }
         }
     }
@@ -522,14 +578,20 @@ public struct SignSheetView: View {
         }
     }
 
-    // MARK: - Result (Failed)
+    // MARK: - Result (Failed / Unsettled)
 
-    private func failedBody(word: String, message: String, signature: String?) -> some View {
+    private func failedBody(
+        word: String,
+        message: String,
+        signature: String?,
+        unsettled: Bool,
+        pendingSigner: String?
+    ) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "xmark.octagon.fill")
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: unsettled ? "clock.badge.exclamationmark.fill" : "xmark.octagon.fill")
                     .font(.largeTitle)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(unsettled ? Color.orange : Color.red)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(word)
@@ -540,6 +602,12 @@ public struct SignSheetView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .kitTestId("s11-error-line")
+                    if let pendingSigner {
+                        Text("Member \(KitTime.shortKey(pendingSigner))")
+                            .kitText(OSType.monoSmall, numeric: true)
+                            .foregroundStyle(.secondary)
+                            .kitTestId("s11-other-member")
+                    }
                 }
             }
             .kitTestId("s11-result")
@@ -548,7 +616,7 @@ public struct SignSheetView: View {
                 signatureRow(signature: signature)
             }
 
-            KitButton("Try again", tone: .primary, wide: true, testId: "s11-retry") {
+            KitButton(unsettled ? "Check again" : "Try again", tone: .primary, wide: true, testId: "s11-retry") {
                 Task { await controller.retry() }
             }
             KitButton("Done", tone: .secondary, wide: true, testId: "s11-done", action: onClose)

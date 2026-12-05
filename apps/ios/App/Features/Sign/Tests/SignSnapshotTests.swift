@@ -77,6 +77,7 @@ final class SignSnapshotTests: XCTestCase {
         if let folder { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
 
         let controllerKey = set.snapshot.members[1].key.value
+        let otherMemberKey = set.snapshot.members[0].key.value
         let wallet = SnapshotWallet(identity: SignWalletIdentity(walletName: "Phantom", publicKey: controllerKey))
         let backend = SnapshotNoopBackend()
 
@@ -148,9 +149,15 @@ final class SignSnapshotTests: XCTestCase {
             ("s11-mismatch-light", 393, 500, false, .large, makeView(phase: .blocked(read: nil, reason: .endpoints(endpoints: p6.read.endpoints)), action: .approve, proposal: p6)),
             ("s11-mismatch-dark", 393, 500, true, .large, makeView(phase: .blocked(read: nil, reason: .endpoints(endpoints: p6.read.endpoints)), action: .approve, proposal: p6)),
             ("s11-exec-failed-light", 393, 580, false, .large, makeView(phase: .blocked(read: read6, reason: .executeCheck(detail: "PriceBandPassed")), action: .execute, proposal: p6)),
-            ("s11-too-large-light", 393, 580, false, .large, makeView(phase: .blocked(read: read6, reason: .tooLarge(walletName: "Phantom", byteLength: 920, limit: 700, webURL: SignRules.webProposalURL(host: "app.opensquadron.com", multisig: p6.multisig.value, index: p6.index.value))), action: .execute, proposal: p6)),
+            ("s11-too-large-light", 393, 620, false, .large, makeView(phase: .blocked(read: read6, reason: .tooLarge(walletName: "Phantom", byteLength: 2650, limit: 2048, webURL: SignRules.webProposalURL(host: "app.opensquadron.com", multisig: p6.multisig.value, index: p6.index.value))), action: .execute, proposal: p6)),
+            ("s11-too-large-dark", 393, 620, true, .large, makeView(phase: .blocked(read: read6, reason: .tooLarge(walletName: "Phantom", byteLength: 2650, limit: 2048, webURL: SignRules.webProposalURL(host: "app.opensquadron.com", multisig: p6.multisig.value, index: p6.index.value))), action: .execute, proposal: p6)),
             ("s11-wallet-light", 393, 460, false, .large, makeView(phase: .wallet(read: read6, walletName: "Phantom"), action: .approve, proposal: p6)),
-            ("s11-sending-light", 393, 420, false, .large, makeView(phase: .sending(read: read6, signature: fixtureSig), action: .approve, proposal: p6)),
+            ("s11-sending-light", 393, 460, false, .large, makeView(phase: .sending(read: read6, signature: fixtureSig, pendingSigner: nil), action: .approve, proposal: p6)),
+            ("s11-sending-dark", 393, 460, true, .large, makeView(phase: .sending(read: read6, signature: fixtureSig, pendingSigner: nil), action: .approve, proposal: p6)),
+            ("s11-other-member-executing-light", 393, 480, false, .large, makeView(phase: .sending(read: read6, signature: fixtureSig, pendingSigner: otherMemberKey), action: .execute, proposal: p6)),
+            ("s11-other-member-executing-dark", 393, 480, true, .large, makeView(phase: .sending(read: read6, signature: fixtureSig, pendingSigner: otherMemberKey), action: .execute, proposal: p6)),
+            ("s11-unreadable-pending-light", 393, 620, false, .large, makeView(phase: .blocked(read: read6, reason: .pendingSubmissionUnreadable(detail: "A pending submission record on this device could not be read in full. Check status on both endpoints before signing again.", signature: fixtureSig, pendingSigner: nil, rawEntry: "{}", wholeStoreCorrupt: false)), action: .approve, proposal: p6)),
+            ("s11-unreadable-pending-dark", 393, 620, true, .large, makeView(phase: .blocked(read: read6, reason: .pendingSubmissionUnreadable(detail: "A pending submission record on this device could not be read in full. Check status on both endpoints before signing again.", signature: fixtureSig, pendingSigner: nil, rawEntry: "{}", wholeStoreCorrupt: false)), action: .approve, proposal: p6)),
             ("s11-done-approved-light", 393, 500, false, .large, makeView(phase: .done(read: read6, after: after6, signature: fixtureSig, completedAtMs: fixedNowMs), action: .approve, proposal: p6)),
             ("s11-done-approved-dark", 393, 500, true, .large, makeView(phase: .done(read: read6, after: after6, signature: fixtureSig, completedAtMs: fixedNowMs), action: .approve, proposal: p6)),
             ("s11-failed-declined-light", 393, 480, false, .large, makeView(phase: .failed(read: read6, word: "Not sent", message: "The wallet closed before signing.", signature: nil), action: .approve, proposal: p6)),

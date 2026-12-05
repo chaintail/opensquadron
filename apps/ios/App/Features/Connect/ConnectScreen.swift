@@ -14,6 +14,7 @@ public struct ConnectScreen: View {
 
     @State private var switchingWallet = false
     @State private var showingWatchSheet = false
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(
         identity: IdentityStore = .shared,
@@ -74,6 +75,14 @@ public struct ConnectScreen: View {
             if case .wallet = next {
                 switchingWallet = false
             }
+        }
+        .onChange(of: scenePhase) { next in
+            if next == .active {
+                identity.refreshWallets()
+            }
+        }
+        .onOpenURL { url in
+            _ = DeeplinkWalletManager.shared.handleRedirect(url)
         }
         .kitSheet(isPresented: $showingWatchSheet) {
             WatchAddressSheet(
@@ -208,6 +217,14 @@ public struct ConnectScreen: View {
                 .buttonStyle(.plain)
                 .disabled(anotherWaiting)
                 .kitTestId("s01-wallet-\(app.slug)")
+            }
+
+            if isWaiting {
+                KitButton("Cancel", tone: .secondary, small: true) {
+                    identity.cancelConnect()
+                }
+                .padding(.top, 2)
+                .kitTestId("s01-cancel-connect")
             }
 
             if refused {

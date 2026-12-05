@@ -22,6 +22,9 @@ settings:
 packages:
   ChainCore:
     path: ChainCore
+  swift-sodium:
+    url: https://github.com/jedisct1/swift-sodium.git
+    exactVersion: 0.9.1
 
 targets:
   OpenSquadron:
@@ -39,6 +42,8 @@ targets:
           - "**/.gitignore"
     dependencies:
       - package: ChainCore
+      - package: swift-sodium
+        product: Sodium
     preBuildScripts:
       - name: Check shell registry
         script: /usr/bin/env python3 "$SRCROOT/App/Shell/Scripts/registry.py" check

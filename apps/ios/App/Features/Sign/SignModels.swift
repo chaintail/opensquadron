@@ -49,6 +49,10 @@ public enum SignSheetAction: String, CaseIterable, Hashable, Identifiable, Senda
         }
     }
 
+    public var executesProposal: Bool {
+        self == .execute || self == .approveAndExecute
+    }
+
     public init?(slug: String) {
         switch slug {
         case "approve": self = .approve
@@ -61,13 +65,21 @@ public enum SignSheetAction: String, CaseIterable, Hashable, Identifiable, Senda
     }
 }
 
-/// Why the hold is locked or withheld. Endpoint mismatch, unknown instructions and failed execute checks can never be acknowledged.
+/// Why the hold is locked or withheld. Endpoint mismatch, unknown instructions, failed execute checks
+/// and unreadable pending submission records can never be acknowledged.
 public enum SignBlockReason: Equatable, Sendable {
     case endpoints(endpoints: [String])
     case unknownInstruction
     case executeCheck(detail: String?)
     case locked(releaseAtMs: Int64)
     case tooLarge(walletName: String, byteLength: Int, limit: Int, webURL: URL)
+    case pendingSubmissionUnreadable(
+        detail: String,
+        signature: String?,
+        pendingSigner: String?,
+        rawEntry: String?,
+        wholeStoreCorrupt: Bool
+    )
     case refused(String)
     case closed(String)
 }
@@ -176,9 +188,20 @@ public enum SignPhase: Equatable, Sendable {
     case blocked(read: VerifiedSigningRead?, reason: SignBlockReason)
     case error(read: VerifiedSigningRead?, message: String)
     case wallet(read: VerifiedSigningRead, walletName: String)
-    case sending(read: VerifiedSigningRead, signature: String)
+    /// In-flight transaction being broadcast or reconciled across both independent RPC endpoints.
+    /// When `pendingSigner != nil`, the pending execution belongs to another member (AND-13).
+    case sending(read: VerifiedSigningRead?, signature: String, pendingSigner: String? = nil)
     case done(read: VerifiedSigningRead, after: VerifiedSigningRead?, signature: String, completedAtMs: Int64)
-    case failed(read: VerifiedSigningRead?, word: String, message: String, signature: String?)
+    /// Failed or unsettled outcome. When `unsettled == true`, the transaction may still land and
+    /// requires re-checking both RPC endpoints rather than retrying a new wallet signature.
+    case failed(
+        read: VerifiedSigningRead?,
+        word: String,
+        message: String,
+        signature: String?,
+        unsettled: Bool = false,
+        pendingSigner: String? = nil
+    )
 
     public var read: VerifiedSigningRead? {
         switch self {
@@ -187,9 +210,9 @@ public enum SignPhase: Equatable, Sendable {
         case .blocked(let read, _): return read
         case .error(let read, _): return read
         case .wallet(let read, _): return read
-        case .sending(let read, _): return read
+        case .sending(let read, _, _): return read
         case .done(let read, _, _, _): return read
-        case .failed(let read, _, _, _): return read
+        case .failed(let read, _, _, _, _, _): return read
         }
     }
 
@@ -650,6 +673,49 @@ public enum SignRules {
         }
         guard let first = spaced.first else { return key }
         return first.uppercased() + spaced.dropFirst()
+    }
+
+    public static let transactionUnknownHeadline = "Check proposal"
+    public static let transactionUnknownMessage = "Transaction status is unknown. Check again."
+    public static let transactionExpiredHeadline = "Expired"
+    public static let transactionExpiredMessage = "The transaction expired before it landed. Try again."
+    public static let otherMemberExecutionHeadline = "Another member is executing"
+    public static let otherMemberExecutionExpiredHeadline = "Another member's execution expired"
+    public static let otherMemberExecutionFailedHeadline = "Another member's execution failed"
+
+    public static func otherMemberExecutionPendingMessage(_ member: String) -> String {
+        "Another member (\(KitTime.shortKey(member))) has an execution in flight. Checking status."
+    }
+
+    public static func otherMemberExecutionUnknownMessage(_ member: String) -> String {
+        "Another member (\(KitTime.shortKey(member))) has an execution in flight. Status is unknown, check again."
+    }
+
+    public static func otherMemberExecutionExpiredMessage(_ member: String) -> String {
+        "Another member (\(KitTime.shortKey(member))) submitted an execution that expired before landing. Try again to execute."
+    }
+
+    public static func otherMemberExecutionFailedMessage(_ member: String) -> String {
+        "Another member (\(KitTime.shortKey(member))) submitted an execution that failed on chain. Try again to execute."
+    }
+
+    public static func unreadablePendingDetail(
+        _ conflict: UnreadablePendingConflict,
+        connectedSigner: String?
+    ) -> String {
+        if conflict.wholeStoreCorrupt {
+            return "Stored pending submission data on this device could not be read. Signing is blocked until storage is checked."
+        }
+        if let pendingSigner = conflict.pendingSigner,
+           let connectedSigner,
+           pendingSigner != connectedSigner
+        {
+            return "Another member (\(KitTime.shortKey(pendingSigner))) has an execution record that could not be read in full. Check status before executing."
+        }
+        if conflict.signature != nil {
+            return "A pending submission record on this device could not be read in full. Check status on both endpoints before signing again."
+        }
+        return "A pending submission record on this device could not be read in full. Signing is blocked until it can be checked."
     }
 
     public static func looksLikeAddress(_ value: String) -> Bool {

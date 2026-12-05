@@ -261,18 +261,251 @@ public final class SolanaRpcClient: Sendable {
         commitment: Commitment? = nil,
         minContextSlot: UInt64? = nil
     ) async throws -> BlockhashInfo {
-        let config = try requestOptions(commitment: commitment ?? defaultCommitment, minContextSlot: minContextSlot, base64: false)
-        let result = try await call(url: primaryURL, method: "getLatestBlockhash", params: [config])
-        let (slot, value) = try parseContext(result, minContextSlot: minContextSlot)
-        guard let obj = value.objectValue,
-              let hash = obj["blockhash"]?.stringValue,
-              let heightVal = obj["lastValidBlockHeight"]
-        else {
-            throw RpcError.protocolViolation("Missing blockhash fields")
+        try await fetchLatestBlockhash(url: primaryURL, commitment: commitment ?? defaultCommitment, minContextSlot: minContextSlot)
+    }
+
+    /// Reads `getEpochInfo` from the primary endpoint using exact integer parsing.
+    public func getEpochInfo(commitment: Commitment? = nil) async throws -> RpcEpochInfo {
+        let effective = commitment ?? defaultCommitment
+        return try await fetchEpochInfo(url: primaryURL, commitment: effective)
+    }
+
+    /// Reads `(blockHeight, slot)` from both independent RPC endpoints (`getEpochInfo`, falling back
+    /// to `getSlot` + `getBlockHeight` only on JSON-RPC `-32601`/`-32602`) and verifies plausibility
+    /// and agreement. Requires confirmed or finalized commitment and distinct provider domains.
+    public func readVerifiedHeights(
+        commitment: Commitment? = nil,
+        previousFirst: EndpointHeightReading? = nil,
+        previousSecond: EndpointHeightReading? = nil,
+        maxGap: UInt64 = BlockhashExpiry.maxSlotGap
+    ) async throws -> AgreedHeightsDecision {
+        let effective = commitment ?? defaultCommitment
+        guard effective == .confirmed || effective == .finalized else {
+            throw RpcError.invalidArgument("Verified block height requires confirmed or finalized commitment")
         }
-        try validateAddress(hash, asProtocolError: true)
-        let lastValid = try parseNatural(heightVal)
-        return BlockhashInfo(blockhash: hash, lastValidBlockHeight: lastValid, slot: slot)
+        guard let secondaryURL, let verificationEndpoint else {
+            throw RpcError.missingVerificationEndpoint
+        }
+        let primaryDomain = try Self.providerDomain(primaryURL)
+        let secondaryDomain = try Self.providerDomain(secondaryURL)
+        guard primaryDomain != secondaryDomain else {
+            throw RpcError.sameProviderDomain(primaryDomain)
+        }
+
+        let first = try await readEndpointHeight(url: primaryURL, endpoint: endpoint, commitment: effective)
+        let second = try await readEndpointHeight(url: secondaryURL, endpoint: verificationEndpoint, commitment: effective)
+        return BlockhashExpiry.evaluateAgreedHeights(
+            first: first,
+            second: second,
+            previousFirst: previousFirst,
+            previousSecond: previousSecond,
+            maxGap: maxGap,
+            commitment: effective
+        )
+    }
+
+    /// Checks whether a blockhash has expired using plausible, mutually agreeing heights from both
+    /// independent RPC endpoints. Returns `"unknown, ask again"` on any disagreement, error, or
+    /// implausible reading (such as an endpoint returning the slot for `blockHeight`).
+    public func checkBlockhashExpiry(
+        lastValidBlockHeight: UInt64,
+        commitment: Commitment? = nil,
+        previousFirst: EndpointHeightReading? = nil,
+        previousSecond: EndpointHeightReading? = nil,
+        maxGap: UInt64 = BlockhashExpiry.maxSlotGap
+    ) async throws -> (decision: BlockhashExpiryDecision, agreedReadings: (EndpointHeightReading, EndpointHeightReading)?) {
+        let effective = commitment ?? defaultCommitment
+        guard effective == .confirmed || effective == .finalized else {
+            throw RpcError.invalidArgument("Blockhash expiry check requires confirmed or finalized commitment")
+        }
+        guard let secondaryURL, let verificationEndpoint else {
+            throw RpcError.missingVerificationEndpoint
+        }
+        let primaryDomain = try Self.providerDomain(primaryURL)
+        let secondaryDomain = try Self.providerDomain(secondaryURL)
+        guard primaryDomain != secondaryDomain else {
+            throw RpcError.sameProviderDomain(primaryDomain)
+        }
+
+        let first = try await readEndpointHeight(url: primaryURL, endpoint: endpoint, commitment: effective)
+        let second = try await readEndpointHeight(url: secondaryURL, endpoint: verificationEndpoint, commitment: effective)
+        let agreed = BlockhashExpiry.evaluateAgreedHeights(
+            first: first,
+            second: second,
+            previousFirst: previousFirst,
+            previousSecond: previousSecond,
+            maxGap: maxGap,
+            commitment: effective
+        )
+        let agreedPair: (EndpointHeightReading, EndpointHeightReading)?
+        if case .agreed(let a, let b, _, _, _) = agreed {
+            agreedPair = (a, b)
+        } else {
+            agreedPair = nil
+        }
+        let decision = BlockhashExpiry.evaluateBlockhashExpiry(
+            lastValidBlockHeight: lastValidBlockHeight,
+            first: first,
+            second: second,
+            previousFirst: previousFirst,
+            previousSecond: previousSecond,
+            maxGap: maxGap,
+            commitment: effective
+        )
+        return (decision, agreedPair)
+    }
+
+    /// Reads `getLatestBlockhash` from both independent RPC endpoints alongside verified heights
+    /// (AND-07). Confirms the blockhash and protocol-valid `lastValidBlockHeight` across both
+    /// providers before building any signing transaction.
+    public func readVerifiedLatestBlockhash(commitment: Commitment? = nil) async throws -> VerifiedBlockhash {
+        let effective = commitment ?? defaultCommitment
+        guard effective == .confirmed || effective == .finalized else {
+            throw RpcError.invalidArgument("Verified blockhash requires confirmed or finalized commitment")
+        }
+        guard let secondaryURL, let verificationEndpoint else {
+            throw RpcError.missingVerificationEndpoint
+        }
+        let primaryDomain = try Self.providerDomain(primaryURL)
+        let secondaryDomain = try Self.providerDomain(secondaryURL)
+        guard primaryDomain != secondaryDomain else {
+            throw RpcError.sameProviderDomain(primaryDomain)
+        }
+
+        let heightsDecision = try await readVerifiedHeights(commitment: effective)
+        guard case .agreed(let firstHeight, let secondHeight, _, let maxHeight, let endpoints) = heightsDecision else {
+            if case .unknown(_, let detail, _) = heightsDecision {
+                throw RpcError.protocolViolation("Could not verify current block height across both endpoints: \(detail)")
+            }
+            throw RpcError.protocolViolation("Could not verify current block height across both endpoints")
+        }
+
+        let primaryBlock = try await fetchLatestBlockhash(url: primaryURL, commitment: effective, minContextSlot: nil)
+        let secondaryBlock = try await fetchLatestBlockhash(url: secondaryURL, commitment: effective, minContextSlot: nil)
+
+        try BlockhashExpiry.validateEndpointBlockhash(label: "Primary", block: primaryBlock, heightReading: firstHeight)
+        try BlockhashExpiry.validateEndpointBlockhash(label: "Secondary", block: secondaryBlock, heightReading: secondHeight)
+
+        let slotGap = primaryBlock.slot >= secondaryBlock.slot
+            ? primaryBlock.slot - secondaryBlock.slot
+            : secondaryBlock.slot - primaryBlock.slot
+        guard slotGap <= BlockhashExpiry.maxSlotGap else {
+            throw RpcError.protocolViolation(
+                "RPC blockhash context slots differ by more than \(BlockhashExpiry.maxSlotGap): \(primaryBlock.slot) vs \(secondaryBlock.slot)"
+            )
+        }
+        let lastValidGap = primaryBlock.lastValidBlockHeight >= secondaryBlock.lastValidBlockHeight
+            ? primaryBlock.lastValidBlockHeight - secondaryBlock.lastValidBlockHeight
+            : secondaryBlock.lastValidBlockHeight - primaryBlock.lastValidBlockHeight
+        guard lastValidGap <= BlockhashExpiry.maxSlotGap else {
+            throw RpcError.protocolViolation(
+                "RPC lastValidBlockHeight values differ by more than \(BlockhashExpiry.maxSlotGap): \(primaryBlock.lastValidBlockHeight) vs \(secondaryBlock.lastValidBlockHeight)"
+            )
+        }
+
+        let (earlier, later) = primaryBlock.slot <= secondaryBlock.slot
+            ? (primaryBlock, secondaryBlock)
+            : (secondaryBlock, primaryBlock)
+        let deltaSlot = Int64(later.slot) - Int64(earlier.slot)
+        let deltaLastValid = Int64(later.lastValidBlockHeight) - Int64(earlier.lastValidBlockHeight)
+        let jitter = Int64(BlockhashExpiry.blockhashHeightJitter)
+        guard deltaLastValid >= -jitter && deltaLastValid <= deltaSlot + jitter else {
+            throw RpcError.protocolViolation(
+                "RPC lastValidBlockHeight progression (\(deltaLastValid)) is inconsistent with slot gap (\(deltaSlot))"
+            )
+        }
+
+        let minRemainingValid = maxHeight + BlockhashExpiry.protocolBlockhashValidityBlocks - BlockhashExpiry.blockhashRemainingTolerance
+
+        if primaryBlock.blockhash == secondaryBlock.blockhash {
+            guard primaryBlock.lastValidBlockHeight == secondaryBlock.lastValidBlockHeight else {
+                throw RpcError.protocolViolation(
+                    "RPC endpoints disagree on lastValidBlockHeight for blockhash \(primaryBlock.blockhash): \(primaryBlock.lastValidBlockHeight) vs \(secondaryBlock.lastValidBlockHeight)"
+                )
+            }
+            guard primaryBlock.lastValidBlockHeight >= minRemainingValid else {
+                throw RpcError.protocolViolation(
+                    "Agreed lastValidBlockHeight \(primaryBlock.lastValidBlockHeight) is outside protocol validity window for current height \(maxHeight)"
+                )
+            }
+            return VerifiedBlockhash(
+                blockhash: primaryBlock.blockhash,
+                lastValidBlockHeight: primaryBlock.lastValidBlockHeight,
+                primarySlot: primaryBlock.slot,
+                secondarySlot: secondaryBlock.slot,
+                endpoints: endpoints
+            )
+        }
+
+        if primaryBlock.lastValidBlockHeight >= minRemainingValid,
+           try await fetchBlockhashValid(
+               url: secondaryURL,
+               blockhash: primaryBlock.blockhash,
+               verifiedSlot: secondHeight.slot,
+               commitment: effective
+           )
+        {
+            let agreedLastValid = max(
+                primaryBlock.lastValidBlockHeight,
+                maxHeight + BlockhashExpiry.protocolBlockhashValidityBlocks
+            )
+            return VerifiedBlockhash(
+                blockhash: primaryBlock.blockhash,
+                lastValidBlockHeight: agreedLastValid,
+                primarySlot: primaryBlock.slot,
+                secondarySlot: secondaryBlock.slot,
+                endpoints: endpoints
+            )
+        }
+
+        if secondaryBlock.lastValidBlockHeight >= minRemainingValid,
+           try await fetchBlockhashValid(
+               url: primaryURL,
+               blockhash: secondaryBlock.blockhash,
+               verifiedSlot: firstHeight.slot,
+               commitment: effective
+           )
+        {
+            let agreedLastValid = max(
+                secondaryBlock.lastValidBlockHeight,
+                maxHeight + BlockhashExpiry.protocolBlockhashValidityBlocks
+            )
+            return VerifiedBlockhash(
+                blockhash: secondaryBlock.blockhash,
+                lastValidBlockHeight: agreedLastValid,
+                primarySlot: primaryBlock.slot,
+                secondarySlot: secondaryBlock.slot,
+                endpoints: endpoints
+            )
+        }
+
+        throw RpcError.protocolViolation(
+            "RPC endpoints disagree on recent blockhash (\(primaryBlock.blockhash) vs \(secondaryBlock.blockhash))"
+        )
+    }
+
+    /// Reads `getSignatureStatuses` for one signature from both independent RPC endpoints (AND-07).
+    public func readVerifiedSignatureStatus(_ signature: String) async throws -> VerifiedSignatureStatusPair {
+        do {
+            try Base58.decodeSignature(signature)
+        } catch {
+            throw RpcError.invalidArgument("Invalid Solana signature: \(signature)")
+        }
+        guard let secondaryURL, let verificationEndpoint else {
+            throw RpcError.missingVerificationEndpoint
+        }
+        let primaryDomain = try Self.providerDomain(primaryURL)
+        let secondaryDomain = try Self.providerDomain(secondaryURL)
+        guard primaryDomain != secondaryDomain else {
+            throw RpcError.sameProviderDomain(primaryDomain)
+        }
+        let first = try await fetchSignatureStatuses(url: primaryURL, signatures: [signature]).first ?? nil
+        let second = try await fetchSignatureStatuses(url: secondaryURL, signatures: [signature]).first ?? nil
+        return VerifiedSignatureStatusPair(
+            primary: first,
+            secondary: second,
+            endpoints: [endpoint, verificationEndpoint]
+        )
     }
 
     public func simulate(
@@ -405,7 +638,115 @@ public final class SolanaRpcClient: Sendable {
             }
         }
         if signatures.isEmpty { return [] }
+        return try await fetchSignatureStatuses(url: primaryURL, signatures: signatures)
+    }
 
+    // MARK: - Internal RPC Protocol Helpers
+
+    private func fetchLatestBlockhash(
+        url: URL,
+        commitment: Commitment,
+        minContextSlot: UInt64?
+    ) async throws -> BlockhashInfo {
+        let config = try requestOptions(commitment: commitment, minContextSlot: minContextSlot, base64: false)
+        let result = try await call(url: url, method: "getLatestBlockhash", params: [config])
+        let (slot, value) = try parseContext(result, minContextSlot: minContextSlot)
+        guard let obj = value.objectValue,
+              let hash = obj["blockhash"]?.stringValue,
+              let heightVal = obj["lastValidBlockHeight"]
+        else {
+            throw RpcError.protocolViolation("Missing blockhash fields")
+        }
+        try validateAddress(hash, asProtocolError: true)
+        let lastValid = try parseNatural(heightVal)
+        return BlockhashInfo(blockhash: hash, lastValidBlockHeight: lastValid, slot: slot)
+    }
+
+    private func fetchEpochInfo(url: URL, commitment: Commitment) async throws -> RpcEpochInfo {
+        let config = try requestOptions(commitment: commitment, minContextSlot: nil, base64: false)
+        let result = try await call(url: url, method: "getEpochInfo", params: [config])
+        return try BlockhashExpiry.parseEpochInfo(result)
+    }
+
+    private func fetchSlot(url: URL, commitment: Commitment) async throws -> UInt64 {
+        let config = try requestOptions(commitment: commitment, minContextSlot: nil, base64: false)
+        let result = try await call(url: url, method: "getSlot", params: [config])
+        return try parseNatural(result)
+    }
+
+    private func fetchBlockHeight(url: URL, commitment: Commitment) async throws -> UInt64 {
+        let config = try requestOptions(commitment: commitment, minContextSlot: nil, base64: false)
+        let result = try await call(url: url, method: "getBlockHeight", params: [config])
+        return try parseNatural(result)
+    }
+
+    private func readEndpointHeight(
+        url: URL,
+        endpoint: String,
+        commitment: Commitment
+    ) async throws -> EndpointHeightReading? {
+        do {
+            let info = try await fetchEpochInfo(url: url, commitment: commitment)
+            return EndpointHeightReading(
+                endpoint: endpoint,
+                blockHeight: info.blockHeight,
+                slot: info.absoluteSlot,
+                source: .epochInfo,
+                epoch: info.epoch,
+                slotIndex: info.slotIndex,
+                slotsInEpoch: info.slotsInEpoch
+            )
+        } catch let cancelled as CancellationError {
+            throw cancelled
+        } catch let err as RpcError {
+            guard case .rpcResponse(let code, _) = err, code == -32601 || code == -32602 else {
+                return nil
+            }
+            // Fall back to getSlot + getBlockHeight only when getEpochInfo is unsupported (-32601/-32602).
+            // Query slot first so an endpoint returning slot as blockHeight yields blockHeight >= slot and fails plausibility.
+            do {
+                let slot = try await fetchSlot(url: url, commitment: commitment)
+                let height = try await fetchBlockHeight(url: url, commitment: commitment)
+                return EndpointHeightReading(
+                    endpoint: endpoint,
+                    blockHeight: height,
+                    slot: slot,
+                    source: .blockHeight
+                )
+            } catch let cancelled as CancellationError {
+                throw cancelled
+            } catch {
+                return nil
+            }
+        } catch {
+            return nil
+        }
+    }
+
+    private func fetchBlockhashValid(
+        url: URL,
+        blockhash: String,
+        verifiedSlot: UInt64,
+        commitment: Commitment
+    ) async throws -> Bool {
+        try validateAddress(blockhash)
+        let config = try requestOptions(commitment: commitment, minContextSlot: nil, base64: false)
+        let result = try await call(url: url, method: "isBlockhashValid", params: [.string(blockhash), config])
+        let (slot, value) = try parseContext(result, minContextSlot: nil)
+        let slotLag: UInt64 = verifiedSlot > slot ? verifiedSlot - slot : 0
+        let slotAdvance: UInt64 = slot > verifiedSlot ? slot - verifiedSlot : 0
+        guard slotLag <= BlockhashExpiry.nonAtomicSlotJitter && slotAdvance <= BlockhashExpiry.maxSlotGap else {
+            throw RpcError.protocolViolation(
+                "isBlockhashValid context slot \(slot) is outside verified slot window \(verifiedSlot)"
+            )
+        }
+        guard let isValid = value.boolValue else {
+            throw RpcError.protocolViolation("Expected boolean value from isBlockhashValid")
+        }
+        return isValid
+    }
+
+    private func fetchSignatureStatuses(url: URL, signatures: [String]) async throws -> [RpcSignatureStatus?] {
         var output: [RpcSignatureStatus?] = []
         output.reserveCapacity(signatures.count)
         var offset = 0
@@ -413,7 +754,7 @@ public final class SolanaRpcClient: Sendable {
             let end = min(offset + 256, signatures.count)
             let chunk = Array(signatures[offset..<end])
             let result = try await call(
-                url: primaryURL,
+                url: url,
                 method: "getSignatureStatuses",
                 params: [
                     .array(chunk.map { .string($0) }),
@@ -457,8 +798,6 @@ public final class SolanaRpcClient: Sendable {
         }
         return output
     }
-
-    // MARK: - Internal RPC Protocol Helpers
 
     private func call(url: URL, method: String, params: [JSONValue]) async throws -> JSONValue {
         let id = ids.next()

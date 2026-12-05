@@ -58,7 +58,29 @@ public enum SignWalletError: Error, Equatable, LocalizedError, Sendable {
 /// Strictly one transaction is handed to the wallet per session.
 public protocol SignWallet: Sendable {
     var identity: SignWalletIdentity? { get }
+    func preflightPayloadSize(_ transaction: UnsignedTransaction) throws
     func signTransaction(_ transaction: UnsignedTransaction) async throws -> SignWalletResult
+    func cancelPendingSign()
+}
+
+public extension SignWallet {
+    func preflightPayloadSize(_ transaction: UnsignedTransaction) throws {
+        guard let identity else { throw SignWalletError.notConnected }
+        if transaction.byteLength > identity.maxDeeplinkBytes {
+            throw SignWalletError.payloadTooLarge(
+                byteLength: transaction.byteLength,
+                limit: identity.maxDeeplinkBytes
+            )
+        }
+    }
+
+    func cancelPendingSign() {}
+}
+
+extension DeeplinkWalletManager {
+    public func cancelPendingSign() {
+        cancelPendingRequest()
+    }
 }
 
 /// Enforces strictly one transaction per wallet session across concurrent callers.

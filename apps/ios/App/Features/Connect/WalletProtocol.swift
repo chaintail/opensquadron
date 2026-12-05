@@ -19,6 +19,10 @@ public enum WalletApp: String, CaseIterable, Identifiable, Sendable {
 
     public var slug: String { rawValue }
 
+    /// Custom URL scheme declared in `LSApplicationQueriesSchemes` (`apps/ios/project.yml`) and
+    /// checked with `UIApplication.shared.canOpenURL` to detect whether the wallet app is installed.
+    /// - Phantom (`phantom://`): https://docs.phantom.com/phantom-deeplinks/deeplinks-ios-and-android
+    /// - Solflare (`solflare://`): https://docs.solflare.com/solflare/technical/deeplinks
     public var queryScheme: String { rawValue }
 
     public var appStoreURL: URL {
@@ -69,39 +73,65 @@ public enum WalletConnectionError: Error, Equatable, Sendable {
     case unavailable(WalletApp)
 }
 
-/// Wallet connection contract consumed by S01 Connect and implemented by the deeplink signer
+/// Wallet connection contract consumed by S01 Connect and implemented by `DeeplinkWalletManager`
 /// (task I-04) and test connectors.
 public protocol WalletConnecting: Sendable {
+    var currentSession: WalletSession? { get }
     @MainActor func availableWallets() -> [WalletDescriptor]
     func connect(_ app: WalletApp) async throws -> WalletSession
     func disconnect() async
+    func cancelPendingConnect()
 }
 
-/// Default device connector checking installed wallet URL schemes (`LSApplicationQueriesSchemes`)
-/// until the deeplink encryption and return handler lands in `App/Wallet`.
-public struct SystemWalletConnector: WalletConnecting {
-    public init() {}
+public extension WalletConnecting {
+    var currentSession: WalletSession? { nil }
+    func cancelPendingConnect() {}
+}
+
+extension DeeplinkWalletManager {
+    public func cancelPendingConnect() {
+        cancelPendingRequest()
+    }
+}
+
+#if DEBUG
+/// Stub wallet connector available only in Debug builds, unit tests, and Xcode previews.
+/// Release builds always use `DeeplinkWalletManager.shared`.
+public struct StubWalletConnector: WalletConnecting {
+    public let descriptors: [WalletDescriptor]
+    public let session: WalletSession?
+
+    public init(
+        descriptors: [WalletDescriptor] = [
+            WalletDescriptor(app: .phantom, installed: true),
+            WalletDescriptor(app: .solflare, installed: false),
+        ],
+        session: WalletSession? = nil
+    ) {
+        self.descriptors = descriptors
+        self.session = session
+    }
+
+    public var currentSession: WalletSession? { session }
 
     @MainActor
     public func availableWallets() -> [WalletDescriptor] {
-        WalletApp.allCases.map { app in
-            let installed = URL(string: "\(app.queryScheme)://").map { UIApplication.shared.canOpenURL($0) } ?? false
-            return WalletDescriptor(app: app, installed: installed)
-        }
+        descriptors
     }
 
     public func connect(_ app: WalletApp) async throws -> WalletSession {
-        let installed = await MainActor.run {
-            URL(string: "\(app.queryScheme)://").map { UIApplication.shared.canOpenURL($0) } ?? false
-        }
-        guard installed else {
+        guard descriptors.first(where: { $0.app == app })?.installed == true else {
             throw WalletConnectionError.notInstalled(app)
         }
-        throw WalletConnectionError.unavailable(app)
+        guard let session, session.wallet == app else {
+            throw WalletConnectionError.refused(app)
+        }
+        return session
     }
 
     public func disconnect() async {}
 }
+#endif
 
 /// Who is currently looking at the app.
 public enum IdentityMode: Equatable, Sendable {
@@ -141,9 +171,10 @@ public final class IdentityStore: ObservableObject {
     private let connector: any WalletConnecting
     private let defaults: UserDefaults
     private let watchStorageKey = "opensquadron.identity.watch.v1"
+    private var sessionObserverToken: UUID?
 
     public init(
-        connector: any WalletConnecting = SystemWalletConnector(),
+        connector: any WalletConnecting = DeeplinkWalletManager.shared,
         defaults: UserDefaults = .standard,
         initialMode: IdentityMode? = nil,
         initialConnecting: WalletApp? = nil,
@@ -156,11 +187,44 @@ public final class IdentityStore: ObservableObject {
         self.refusedWallet = initialRefused
         if let initialMode {
             self.mode = initialMode
+        } else if let active = connector.currentSession, Self.isValidSolanaAddress(active.publicKey) {
+            self.mode = .wallet(active.wallet, active.publicKey)
         } else if let saved = defaults.string(forKey: watchStorageKey), Self.isValidSolanaAddress(saved) {
             self.mode = .watch(saved)
         } else {
             self.mode = .none
         }
+
+        if let manager = connector as? DeeplinkWalletManager {
+            self.sessionObserverToken = manager.observeSession { [weak self] session in
+                Task { @MainActor [weak self] in
+                    self?.applyObservedSession(session)
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let token = sessionObserverToken, let manager = connector as? DeeplinkWalletManager {
+            manager.removeSessionObserver(token)
+        }
+    }
+
+    private func applyObservedSession(_ session: WalletSession?) {
+        if let session, Self.isValidSolanaAddress(session.publicKey) {
+            defaults.removeObject(forKey: watchStorageKey)
+            mode = .wallet(session.wallet, session.publicKey)
+            connectingWallet = nil
+            refusedWallet = nil
+        } else if case .wallet = mode {
+            mode = .none
+            connectingWallet = nil
+        }
+    }
+
+    public func cancelConnect() {
+        connector.cancelPendingConnect()
+        connectingWallet = nil
     }
 
     public static func isValidSolanaAddress(_ raw: String) -> Bool {

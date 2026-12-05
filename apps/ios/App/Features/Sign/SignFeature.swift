@@ -88,7 +88,7 @@ private struct SignRouteControllerHost: View {
                     multisig: multisig,
                     index: index,
                     action: action,
-                    wallet: store.wallet,
+                    wallet: store.wallet ?? DeeplinkWalletManager.shared,
                     backend: store.signBackend ?? UnconfiguredSignBackend()
                 )
             )
