@@ -12,7 +12,12 @@ export function createRpc(endpoint, { fetchImpl = fetch, timeoutMs = 15_000 } = 
       body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }),
       signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
     });
-    if (!response.ok) throw new Error(`${method}: HTTP ${response.status}`);
+    if (!response.ok) {
+      const failure = new Error(`${method}: HTTP ${response.status}`);
+      failure.httpStatus = response.status;
+      failure.retryAfter = response.headers?.get?.('retry-after') ?? null;
+      throw failure;
+    }
     const body = await response.json();
     if (body.jsonrpc !== '2.0' || body.id !== requestId || body.error || !Object.hasOwn(body, 'result')) {
       throw new Error(`${method}: invalid or failed JSON-RPC response`);
@@ -64,23 +69,89 @@ export function checkTransaction(entry, status, tx) {
   return { slot: tx.slot, error: tx.meta.err, programId: entry.programId, signer: entry.signer };
 }
 
-export async function verifyLive(entries, rpc) {
+const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000];
+export const MAX_ATTEMPTS = 6;
+export const STATUS_CHUNK = 256;
+
+function envMs(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+// Retry-After: delta-seconds or an HTTP date; null when absent or unusable.
+export function parseRetryAfter(value, nowMs) {
+  if (value === null || value === undefined || value === '') return null;
+  const text = String(value).trim();
+  if (/^\d+(\.\d+)?$/.test(text)) return Math.round(Number(text) * 1000);
+  const date = Date.parse(text);
+  return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
+}
+
+export async function verifyLive(entries, rpc, options = {}) {
   if (!entries.length) throw new Error('no annotated transaction signatures under proof/');
-  const results = [];
+  const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const now = options.now ?? (() => Date.now());
+  const spacingMs = options.spacingMs ?? envMs('OSQ_VERIFY_RPC_SPACING_MS', 250);
+  const budgetMs = options.budgetMs ?? envMs('OSQ_VERIFY_LIVE_BUDGET_MS', 15 * 60 * 1000);
+  const start = now();
+  const budgetError = () => new Error('rate limited: budget exhausted');
+  let lastTransactionAt = null;
+
+  // Read-only request with bounded retry on HTTP 429/503 only.
+  async function request(method, params) {
+    for (let attempt = 1; ; attempt++) {
+      if (now() - start >= budgetMs) throw budgetError();
+      try {
+        return await rpc(method, params);
+      } catch (error) {
+        if (error?.httpStatus !== 429 && error?.httpStatus !== 503) throw error;
+        if (attempt >= MAX_ATTEMPTS) throw new Error(`rate limited: HTTP ${error.httpStatus} after ${MAX_ATTEMPTS} attempts`);
+        const wait = parseRetryAfter(error.retryAfter, now()) ?? BACKOFF_MS[attempt - 1];
+        if (now() - start + wait >= budgetMs) throw budgetError();
+        await sleep(wait);
+      }
+    }
+  }
+
   // Cache RPC data by signature, but check every record's own assertions.
   const cache = new Map();
-  for (const entry of entries) {
+  const signatures = [...new Set(entries.map(entry => entry.signature))];
+  for (let offset = 0; offset < signatures.length; offset += STATUS_CHUNK) {
+    const chunk = signatures.slice(offset, offset + STATUS_CHUNK);
+    let statuses;
     try {
-      if (!cache.has(entry.signature)) {
-        const statuses = await rpc('getSignatureStatuses', [[entry.signature], { searchTransactionHistory: true }]);
-        if (!Array.isArray(statuses?.value) || statuses.value.length !== 1) throw new Error('invalid signature status response');
-        const status = statuses.value[0];
-        if (!status || status.confirmationStatus !== 'finalized') throw new Error('signature is absent or not finalized');
-        const tx = await rpc('getTransaction', [entry.signature, { commitment: 'finalized', encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
-        cache.set(entry.signature, { status, tx });
+      const response = await request('getSignatureStatuses', [chunk, { searchTransactionHistory: true }]);
+      if (!Array.isArray(response?.value) || response.value.length !== chunk.length) throw new Error('invalid signature status response');
+      statuses = response.value;
+    } catch (error) {
+      for (const signature of chunk) cache.set(signature, { error: error.message });
+      continue;
+    }
+    for (const [index, signature] of chunk.entries()) {
+      const status = statuses[index];
+      if (!status || status.confirmationStatus !== 'finalized') { cache.set(signature, { error: 'signature is absent or not finalized' }); continue; }
+      try {
+        if (lastTransactionAt !== null && spacingMs > 0) {
+          const wait = lastTransactionAt + spacingMs - now();
+          if (wait > 0) await sleep(wait);
+        }
+        const tx = await request('getTransaction', [signature, { commitment: 'finalized', encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
+        cache.set(signature, { status, tx });
+      } catch (error) {
+        cache.set(signature, { error: error.message });
+      } finally {
+        lastTransactionAt = now();
       }
-      const { status, tx } = cache.get(entry.signature);
-      results.push({ location: entry.location, signature: entry.signature, status: 'PASS', ...checkTransaction(entry, status, tx) });
+    }
+  }
+  const results = [];
+  for (const entry of entries) {
+    const cached = cache.get(entry.signature);
+    try {
+      if (cached.error) throw new Error(cached.error);
+      results.push({ location: entry.location, signature: entry.signature, status: 'PASS', ...checkTransaction(entry, cached.status, cached.tx) });
     } catch (error) {
       results.push({ location: entry.location, signature: entry.signature, status: 'FAIL', error: error.message });
     }

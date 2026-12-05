@@ -80,3 +80,101 @@ test('read-only RPC transport rejects HTTP, protocol and JSON-RPC errors', async
   }
   assert.throws(() => createRpc('file:///tmp/rpc'), /HTTP/);
 });
+
+// --- batching, pacing and retry (scripted transport, fake clock) ---
+function fakeClock() {
+  const clock = { t: 0, sleeps: [] };
+  clock.now = () => clock.t;
+  clock.sleep = async ms => { clock.sleeps.push(ms); clock.t += ms; };
+  return clock;
+}
+const limited = (retryAfter = null) => Object.assign(new Error('HTTP 429'), { httpStatus: 429, retryAfter });
+const sigEntry = n => entry({ signature: `sig${n}` });
+const okTx = signature => { const tx = transaction(); tx.transaction.signatures = [signature]; return tx; };
+function scripted(clock, hooks = {}) {
+  const calls = [];
+  const rpc = async (method, params) => {
+    calls.push({ method, params, at: clock.t });
+    if (hooks.before) await hooks.before(method, params, calls);
+    return method === 'getSignatureStatuses' ? { value: params[0].map(() => status()) } : okTx(params[0]);
+  };
+  return { rpc, calls };
+}
+
+test('300 unique signatures use 2 status calls of at most 256, mapped by position', async () => {
+  const clock = fakeClock();
+  const { rpc, calls } = scripted(clock);
+  const entries = Array.from({ length: 300 }, (_, n) => sigEntry(n));
+  const results = await verifyLive([...entries, sigEntry(0)], rpc, { ...clock, spacingMs: 0 });
+  const statusCalls = calls.filter(c => c.method === 'getSignatureStatuses');
+  assert.deepEqual(statusCalls.map(c => c.params[0].length), [256, 44]);
+  assert.deepEqual(statusCalls[0].params[1], { searchTransactionHistory: true });
+  assert.equal(calls.filter(c => c.method === 'getTransaction').length, 300);
+  assert.equal(results.length, 301);
+  assert(results.every(r => r.status === 'PASS'));
+});
+
+test('429 then success waits per Retry-After, and defaults to 1 s backoff', async () => {
+  for (const [retryAfter, expected] of [['7', 7000], [null, 1000]]) {
+    const clock = fakeClock();
+    let failed = false;
+    const { rpc, calls } = scripted(clock, { before: method => { if (method === 'getSignatureStatuses' && !failed) { failed = true; throw limited(retryAfter); } } });
+    const results = await verifyLive([entry()], rpc, { ...clock });
+    assert.equal(results[0].status, 'PASS');
+    assert.deepEqual(clock.sleeps, [expected]);
+    assert.equal(calls.filter(c => c.method === 'getSignatureStatuses').length, 2);
+  }
+});
+
+test('503 is retried with the 1,2,4,8,16 s schedule; six 429s fail that request only', async () => {
+  const clock = fakeClock();
+  let n = 0;
+  const { rpc, calls } = scripted(clock, { before: method => { if (method === 'getTransaction' && n++ < 6) throw Object.assign(new Error('HTTP 503'), { httpStatus: 503 }); } });
+  const results = await verifyLive([sigEntry(1), sigEntry(2)], rpc, { ...clock, spacingMs: 0 });
+  assert.equal(results[0].status, 'FAIL');
+  assert.match(results[0].error, /rate limited: HTTP 503 after 6 attempts/);
+  assert.equal(results[1].status, 'PASS');
+  assert.deepEqual(clock.sleeps, [1000, 2000, 4000, 8000, 16000]);
+  assert.equal(calls.filter(c => c.method === 'getTransaction').length, 7);
+});
+
+test('other errors are not retried', async () => {
+  const clock = fakeClock();
+  const { rpc, calls } = scripted(clock, { before: () => { throw Object.assign(new Error('HTTP 500'), { httpStatus: 500 }); } });
+  const results = await verifyLive([entry()], rpc, { ...clock });
+  assert.equal(calls.length, 1);
+  assert.match(results[0].error, /HTTP 500/);
+  assert.deepEqual(clock.sleeps, []);
+});
+
+test('budget exhaustion fails remaining entries with a clear error', async () => {
+  const clock = fakeClock();
+  const { rpc } = scripted(clock, { before: method => { if (method === 'getTransaction') clock.t += 400; } });
+  const results = await verifyLive([sigEntry(1), sigEntry(2), sigEntry(3)], rpc, { ...clock, spacingMs: 0, budgetMs: 500 });
+  assert.deepEqual(results.map(r => r.status), ['PASS', 'PASS', 'FAIL']);
+  assert.match(results[2].error, /rate limited: budget exhausted/);
+  const waiting = fakeClock();
+  const slow = scripted(waiting, { before: () => { throw limited('600'); } });
+  const result = await verifyLive([entry()], slow.rpc, { ...waiting, budgetMs: 1000 });
+  assert.match(result[0].error, /rate limited: budget exhausted/);
+  assert.deepEqual(waiting.sleeps, []);
+});
+
+test('status response length mismatch fails every signature in the chunk', async () => {
+  const clock = fakeClock();
+  const rpc = async () => ({ value: [status()] });
+  const results = await verifyLive([sigEntry(1), sigEntry(2)], rpc, { ...clock });
+  assert.deepEqual(results.map(r => r.status), ['FAIL', 'FAIL']);
+  assert(results.every(r => /invalid signature status response/.test(r.error)));
+});
+
+test('absent signatures fail without retry or getTransaction; spacing is honoured between transactions', async () => {
+  const clock = fakeClock();
+  const absent = scripted(clock);
+  const none = async (method, params) => method === 'getSignatureStatuses' ? { value: params[0].map(() => null) } : assert.fail('no getTransaction');
+  assert.equal((await verifyLive([entry()], none, { ...clock }))[0].status, 'FAIL');
+  const { rpc, calls } = absent;
+  await verifyLive([sigEntry(1), sigEntry(2), sigEntry(3)], rpc, { ...clock, spacingMs: 250 });
+  const times = calls.filter(c => c.method === 'getTransaction').map(c => c.at);
+  assert.deepEqual(times, [0, 250, 500]);
+});
