@@ -20,6 +20,7 @@ export function localRpc(svm: Svm, known: Set<string>) {
   const rpc: Rpc = {
     endpoint: 'local://svm', getAccount: read, getAccounts: addresses => Promise.all(addresses.map(read)),
     readVerified: async addresses => {
+      if (!addresses.length) throw new Error('Verification requires accounts');
       const accounts = await Promise.all(addresses.map(read));
       return { accounts, read: { endpoints: ['local://left', 'local://right'], match: true, accounts: accounts.flatMap(a => a ? [{ address: a.address, slot: a.slot, dataHash: createHash('sha256').update(Buffer.from(a.dataB64, 'base64')).digest('hex') }] : []) } };
     },

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { PublicKey } from '@solana/web3.js';
+import { Keypair, PublicKey } from '@solana/web3.js';
 import type { AccountInfo } from '@opensquadron/contracts';
+import { advance, requireSuccess, sendV0 } from '@opensquadron/testkit';
 import round from './round.json' with { type: 'json' };
 import { createStatus } from './status.ts';
 import { createPercolatorWrite } from './builders.ts';
 import { programData } from './state.ts';
-import { LOADER, MARKETS, PROGRAM_SLOTS, u64 } from './wire.ts';
-import { rig } from './test-support.ts';
+import { LOADER, MARKETS, PROGRAM_SLOTS, createAccount, init, u64 } from './wire.ts';
+import { rig, toSdk } from './test-support.ts';
 
 function statusRig() {
   const r = rig(), metadata = new Map<string, AccountInfo>(), read = r.c.rpc.getAccount;
@@ -53,7 +55,52 @@ test('two stale feed reads disable trading; a refreshed second read recovers', a
   };
   assert.equal((await createStatus()(r.c)).tradable, true); assert.equal(feedReads, 2);
 });
-test('missing deployment and RPC failures fail closed; bilateral proof has no implied live gate', async () => {
+test('bilateral status reads counterparty and market state on chain plus optional G-P1 gate file', async () => {
+  const r = statusRig();
+  const cpOwner = Keypair.generate(), cpPortfolio = Keypair.generate();
+  r.svm.airdrop(cpOwner.publicKey, 1_000_000_000n);
+  requireSuccess(sendV0(r.svm, cpOwner, [cpOwner, cpPortfolio], [
+    toSdk(createAccount(cpPortfolio.publicKey.toBase58(), cpOwner.publicKey.toBase58(), r.svm.minimumBalanceForRentExemption(976))),
+    toSdk(init(cpPortfolio.publicKey.toBase58(), cpOwner.publicKey.toBase58())),
+  ], 'init unbound bilateral counterparty'));
+  advance(r.svm);
+
+  // On the ramping mainnet snapshot AMM closePath is false, but bilateral with a valid unbound counterparty is live.
+  assert.equal((await createStatus()(r.c)).closePath, false);
+  const bilateral = { portfolio: cpPortfolio.publicKey.toBase58(), owner: cpOwner.publicKey.toBase58() };
+  const live = await createPercolatorWrite({ bilateral }).status(r.c);
+  assert.equal(live.ok, true);
+  assert.equal(live.closePath, true);
+  assert.equal(live.tradable, true);
+  assert.deepEqual(live.reasons, []);
+
+  // Bound LP portfolio or wrong owner fails closed.
+  const bound = await createPercolatorWrite({ bilateral: { portfolio: round.ammVault.lpPortfolio, owner: round.dex } }).status(r.c);
+  assert.equal(bound.closePath, false);
+  assert.equal(bound.tradable, false);
+  const wrongOwner = await createPercolatorWrite({ bilateral: { portfolio: bilateral.portfolio, owner: round.dex } }).status(r.c);
+  assert.equal(wrongOwner.closePath, false);
+  assert.equal(wrongOwner.tradable, false);
+
+  // Missing counterparty account fails closed.
+  const missing = await createPercolatorWrite({ bilateral: { portfolio: Keypair.generate().publicKey.toBase58(), owner: bilateral.owner } }).status(r.c);
+  assert.equal(missing.closePath, false);
+  assert.equal(missing.tradable, false);
+
+  // Optional G-P1 gate reader: committed proof/gates/p1.json passes; simulation/fail/missing revokes trading.
+  const root = new URL('../../../../', import.meta.url);
+  const readRealGate = async (path: string) => readFile(new URL(path, root), 'utf8');
+  const gatedPass = await createPercolatorWrite({ bilateral, readGateFile: readRealGate }).status(r.c);
+  assert.equal(gatedPass.tradable, true);
+  const gatedMissing = await createPercolatorWrite({ bilateral, readGateFile: async () => null }).status(r.c);
+  assert.equal(gatedMissing.tradable, false);
+  assert.ok(gatedMissing.reasons.some(reason => reason.includes('G-P1')));
+  const gatedSim = await createPercolatorWrite({ bilateral, gate: { gate: 'G-P1', kind: 'simulation', status: 'pass' } }).status(r.c);
+  assert.equal(gatedSim.tradable, false);
+  const gatedFail = await createPercolatorWrite({ bilateral, gate: { gate: 'G-P1', status: 'fail', reason: 'close failed' } }).status(r.c);
+  assert.equal(gatedFail.tradable, false);
+});
+test('missing deployment and RPC failures fail closed', async () => {
   const r = statusRig(); r.healthy(); r.metadata.clear();
   assert.equal((await createStatus()(r.c)).tradable, false);
   r.c.rpc.getAccounts = async () => { throw new Error('RPC unavailable'); };
