@@ -408,22 +408,7 @@ function Page({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
   if (match) {
     const el = match.route.element;
     const node = isValidElement(el) || typeof el !== "function" ? el : createElement(el);
-    // Garnet's formation heads the Squadron screen: the voters in a vic, the threshold filled.
-    const vic =
-      match.route.feature === "members" && squad && squad.vic.length > 0 ? (
-        <MemberVic
-          members={squad.vic}
-          approve={squad.threshold}
-          testId="shell-formation"
-          caption={squad.wait === "No wait" ? undefined : `${squad.wait} after approval`}
-        />
-      ) : null;
-    return (
-      <ScreenBoundary resetKey={pathname}>
-        {vic}
-        {node}
-      </ScreenBoundary>
-    );
+    return <ScreenBoundary resetKey={pathname}>{node}</ScreenBoundary>;
   }
   if (pathname === "/") return startHref ? null : <Start />;
   if (pathname === MORE_PATH) return <More items={items} squad={squad} />;
