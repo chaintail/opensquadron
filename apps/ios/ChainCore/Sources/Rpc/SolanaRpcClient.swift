@@ -19,7 +19,7 @@ private final class AtomicIdGenerator: @unchecked Sendable {
 /// silent failover. Any disagreement throws `VerificationMismatchError` with no account payload.
 public final class SolanaRpcClient: Sendable {
     private static let maxSafeSlot: UInt64 = 9_007_199_254_740_991
-    private static let maxVerificationSlotGap: UInt64 = 150
+    private static let maxVerificationSlotGap: UInt64 = ClockAgreement.maxSlotGap
     private static let maxPacketBytes = 1232
 
     public let endpoint: String
@@ -157,6 +157,60 @@ public final class SolanaRpcClient: Sendable {
             throw RpcError.protocolViolation("Verification slot gap exceeds \(Self.maxVerificationSlotGap)")
         }
         return VerifiedReadResult(accounts: firstBatch, read: read)
+    }
+
+    /// Reads the Clock sysvar from both independent endpoints under the Clock agreement rule
+    /// (`clockAgreement` / `packages/solana/src/clock.ts`).
+    ///
+    /// Clock bytes change every slot so two honest endpoints rarely agree byte for byte;
+    /// `readVerified` keeps byte-for-byte comparison for every account, while `readClock` applies
+    /// the written tolerance rule for the Clock sysvar and returns the earlier clock.
+    public func readClock(
+        commitment: Commitment? = nil,
+        minContextSlot: UInt64? = nil
+    ) async throws -> RpcClockRead {
+        guard let secondaryURL, let verificationEndpoint else {
+            throw RpcError.missingVerificationEndpoint
+        }
+        let primaryDomain = try Self.providerDomain(primaryURL)
+        let secondaryDomain = try Self.providerDomain(secondaryURL)
+        guard primaryDomain != secondaryDomain else {
+            throw RpcError.sameProviderDomain(primaryDomain)
+        }
+        let effectiveCommitment = commitment ?? defaultCommitment
+        guard effectiveCommitment == .confirmed || effectiveCommitment == .finalized else {
+            throw RpcError.invalidArgument("Signing verification requires confirmed or finalized commitment")
+        }
+
+        let keys = [ClockAgreement.clockSysvar]
+        let config = try requestOptions(commitment: effectiveCommitment, minContextSlot: minContextSlot, base64: true)
+        let (firstSlot, firstBatch) = try await fetchMultipleAccounts(
+            url: primaryURL,
+            addresses: keys,
+            config: config,
+            minContextSlot: minContextSlot
+        )
+        let (secondSlot, secondBatch) = try await fetchMultipleAccounts(
+            url: secondaryURL,
+            addresses: keys,
+            config: config,
+            minContextSlot: minContextSlot
+        )
+
+        let gap = firstSlot >= secondSlot ? firstSlot - secondSlot : secondSlot - firstSlot
+        guard gap <= Self.maxVerificationSlotGap else {
+            throw RpcError.protocolViolation("Verification slot gap exceeds \(Self.maxVerificationSlotGap)")
+        }
+
+        let agreed = clockAgreement(firstBatch[0], secondBatch[0])
+        return RpcClockRead(
+            clock: agreed,
+            read: RpcClockReadEvidence(
+                match: agreed != nil,
+                endpoints: [endpoint, verificationEndpoint],
+                slots: [firstSlot, secondSlot]
+            )
+        )
     }
 
     /// Always verified across both endpoints before decoding.

@@ -419,6 +419,8 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     private var rejected: [String]
     private var cancelled: [String]
     private var clockTimestamp: Int64
+    private var primaryClockSlot: UInt64 = 700
+    private var secondaryClockOverride: (slot: UInt64, unixSec: Int64)? = nil
     private var vaultTxData: Data
     private var extraAccounts: [String: (owner: String, data: Data)] = [:]
     private var failingReadKeys: Set<String> = []
@@ -505,7 +507,21 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     }
 
     func setClock(_ unixSec: Int64) {
-        lock.withLock { clockTimestamp = unixSec }
+        lock.withLock {
+            clockTimestamp = unixSec
+            secondaryClockOverride = nil
+        }
+    }
+
+    func setClocks(
+        primary: (slot: UInt64, unixSec: Int64),
+        secondary: (slot: UInt64, unixSec: Int64)
+    ) {
+        lock.withLock {
+            primaryClockSlot = primary.slot
+            clockTimestamp = primary.unixSec
+            secondaryClockOverride = secondary
+        }
     }
 
     func setCorruptSecondary(_ corrupt: Bool) {
@@ -753,7 +769,16 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         if isSecondary && corruptSecondaryTx && !vtData.isEmpty {
             vtData[vtData.count - 1] ^= 0xff
         }
-        let clockData = SquadsBorshBuilder.encodeClockSysvar(unixTimestamp: clockTimestamp)
+        let clockSlot: UInt64
+        let clockUnix: Int64
+        if isSecondary, let override = secondaryClockOverride {
+            clockSlot = override.slot
+            clockUnix = override.unixSec
+        } else {
+            clockSlot = primaryClockSlot
+            clockUnix = clockTimestamp
+        }
+        let clockData = SquadsBorshBuilder.encodeClockSysvar(unixTimestamp: clockUnix, slot: clockSlot)
         var map: [String: (owner: String, data: Data)] = [
             multisigPda: (SquadsPda.programId, msData),
             propPda: (SquadsPda.programId, propData),
@@ -2183,6 +2208,95 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/p/\(chain.txIndex)")
         XCTAssertFalse(controller.canConfirmHold)
         XCTAssertEqual(opener.openCount, 0, "Oversized payload must never open Phantom")
+    }
+
+    func testSignBackendUsesClockAgreementForProposalAndTimeLockedExecute() async throws {
+        let chain = try TwoEndpointChainStub(
+            timeLockSec: 600,
+            initialStatus: .approved,
+            approveBothMembers: true,
+            initialClockTimestamp: 1_700_000_000
+        )
+        let rpc = try chain.makeRpcClient()
+        let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_700_000 })
+
+        // 1. Two honest endpoints 1 slot / 1 s apart (both orders) agree and yield the earlier timestamp.
+        for (a, b) in [
+            ((UInt64(1000), Int64(1_700_000_700)), (UInt64(1001), Int64(1_700_000_701))),
+            ((UInt64(1001), Int64(1_700_000_701)), (UInt64(1000), Int64(1_700_000_700))),
+        ] {
+            chain.setClocks(primary: a, secondary: b)
+            let outcome = try await backend.readProposal(multisig: chain.multisigPda, index: String(chain.txIndex))
+            guard case .verified(let read) = outcome else {
+                return XCTFail("Expected .verified when Clock differs within tolerance, got \(outcome)")
+            }
+            XCTAssertEqual(read.chainNowMs, 1_700_000_700_000)
+
+            // Time-locked execute preparation also succeeds with Clock 1 slot / 1 s apart.
+            let prepared = try await backend.prepareTransactionWithExpiry(
+                action: .execute,
+                read: read,
+                member: chain.memberB
+            )
+            XCTAssertTrue(prepared.executeChecked)
+        }
+
+        // 2. Straddling time-lock release (1_700_000_600) refuses early execute because earlier timestamp wins.
+        chain.setClocks(
+            primary: (1000, 1_700_000_700),
+            secondary: (1001, 1_700_000_701)
+        )
+        guard case .verified(let baseRead) = try await backend.readProposal(multisig: chain.multisigPda, index: String(chain.txIndex)) else {
+            return XCTFail("Expected baseline verified read")
+        }
+        for (a, b) in [
+            ((UInt64(1000), Int64(1_700_000_599)), (UInt64(1001), Int64(1_700_000_602))),
+            ((UInt64(1001), Int64(1_700_000_602)), (UInt64(1000), Int64(1_700_000_599))),
+        ] {
+            chain.setClocks(primary: a, secondary: b)
+            do {
+                _ = try await backend.prepareTransactionWithExpiry(
+                    action: .execute,
+                    read: baseRead,
+                    member: chain.memberB
+                )
+                XCTFail("Expected timeLockNotReleased when earlier endpoint is before release")
+            } catch SignPrepareError.timeLockNotReleased(let releaseMs) {
+                XCTAssertEqual(releaseMs, 1_700_000_600_000)
+            }
+        }
+
+        // 3. Clock gap beyond tolerance (>150 slots or >150 s) stops both readProposal and execute with endpointMismatch.
+        for (a, b) in [
+            ((UInt64(1000), Int64(1_700_000_700)), (UInt64(1151), Int64(1_700_000_701))),
+            ((UInt64(1000), Int64(1_700_000_700)), (UInt64(1001), Int64(1_700_000_851))),
+        ] {
+            chain.setClocks(primary: a, secondary: b)
+            let readOutcome = try await backend.readProposal(multisig: chain.multisigPda, index: String(chain.txIndex))
+            guard case .endpointMismatch(let endpoints) = readOutcome else {
+                return XCTFail("Expected .endpointMismatch for excessive Clock gap, got \(readOutcome)")
+            }
+            XCTAssertEqual(endpoints, [chain.primaryEndpoint, chain.secondaryEndpoint])
+
+            do {
+                _ = try await backend.prepareTransactionWithExpiry(
+                    action: .execute,
+                    read: baseRead,
+                    member: chain.memberB
+                )
+                XCTFail("Expected SignPrepareError.endpointMismatch for excessive Clock gap")
+            } catch SignPrepareError.endpointMismatch(let endpoints) {
+                XCTAssertEqual(endpoints, [chain.primaryEndpoint, chain.secondaryEndpoint])
+            }
+        }
+
+        // 4. Non-Clock accounts stay strictly byte-for-byte even while Clock agrees.
+        chain.setClocks(primary: (1000, 1_700_000_700), secondary: (1001, 1_700_000_701))
+        chain.setCorruptSecondary(true)
+        let txMismatch = try await backend.readProposal(multisig: chain.multisigPda, index: String(chain.txIndex))
+        guard case .endpointMismatch = txMismatch else {
+            return XCTFail("Expected .endpointMismatch when non-Clock account differs by 1 byte")
+        }
     }
 }
 

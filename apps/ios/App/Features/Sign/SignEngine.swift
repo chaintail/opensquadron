@@ -201,25 +201,11 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
             core: core
         )
 
-        let clockResult: VerifiedReadResult
-        do {
-            clockResult = try await rpc.readVerified([ApproverFlow.clockSysvarAddress], commitment: commitment)
-        } catch let mismatch as VerificationMismatchError {
-            return .endpointMismatch(endpoints: mismatch.read.endpoints)
+        let clockRead = try await rpc.readClock(commitment: commitment)
+        guard clockRead.read.match, let agreedClock = clockRead.clock else {
+            return .endpointMismatch(endpoints: clockRead.read.endpoints)
         }
-        guard clockResult.read.match,
-              let clockAccount = clockResult.accounts[0],
-              clockAccount.owner == ApproverFlow.sysvarProgramId,
-              !clockAccount.executable
-        else {
-            return .endpointMismatch(endpoints: clockResult.read.endpoints)
-        }
-        let clockBytes = [UInt8](try clockAccount.decodedData())
-        guard clockBytes.count == 40 else {
-            throw RpcError.protocolViolation("Invalid verified Clock sysvar length")
-        }
-        let chainUnixSec = Self.readI64LE(clockBytes, offset: 32)
-        let chainNowMs = chainUnixSec * 1000
+        let chainNowMs = agreedClock.unixTimestamp * 1000
 
         let rawTxData = try txInfo.decodedData()
         let storedAccount = try SquadsAccounts.decode(txInfo, programId: programId, core: core)
@@ -812,14 +798,6 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
             spendingLimits: spendingLimits,
             slot: Int64(slot)
         )
-    }
-
-    private static func readI64LE(_ bytes: [UInt8], offset: Int) -> Int64 {
-        var bits: UInt64 = 0
-        for i in 0..<8 {
-            bits |= UInt64(bytes[offset + i]) << UInt64(i * 8)
-        }
-        return Int64(bitPattern: bits)
     }
 }
 
