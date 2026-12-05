@@ -12,6 +12,7 @@ Offline golden vectors for Phoenix Eternal and Ember instructions and the Ember 
 
 - `ix.json` (`vectors-decode-v1`): 40 single-instruction cases covering Phoenix-token ATA creation, `EmberDeposit`, `DepositFunds` (single- and multi-arena), `PlaceMarketOrder` (open and reduce-only close across SOL, BTC and ETH, `> 2^53` precision, unbounded fail-closed, multi-arena), SPL `Approve` (pinned Ember state vs non-Ember delegate vs wrong token account), `WithdrawFunds`, `EmberWithdraw` (`Some` and `None`), and `RegisterTrader`.
 - `withdraw-approval.json` (`vectors-decode-sequence-v1`): 6 multi-instruction sequences pinning the withdrawal approval rule (pinned Ember state collapses into `perp.collateral withdraw` with no flags; any other delegate, wrong token account, excess approval, or standalone approval raises `TOKEN_DELEGATE_OR_CLOSE`) plus the full deposit sequence.
+- `ven07.json` (`vectors-decode-v1`): 8 compiled Squads vault messages (`storedMessages`) and 10 single compiled instructions (`cases`) from the mainnet R1 Phoenix proof (`proof/ven07.json`, proposals 24–27) plus compiled withdrawal/approval variants, verifying Squads-promoted vault and canonical-mint privileges.
 - `manifest.json`: SHA-256 hashes, byte counts, case counts, and SDK provenance.
 
 ## Commands

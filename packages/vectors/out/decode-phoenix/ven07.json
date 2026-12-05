@@ -1,0 +1,1748 @@
+{
+  "format": "vectors-decode-v1",
+  "generatedBy": "proof/ven07.json mainnet R1 Phoenix Squads proof (compiled vault message corpus)",
+  "source": "proof/ven07.json",
+  "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+  "emberProgramId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+  "emberState": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+  "context": {
+    "asset": {
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "symbol": "USDC",
+      "decimals": 6
+    },
+    "canonicalMint": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+    "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+    "r1Vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+    "traderPda": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+    "vaultUsdcAta": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+    "vaultPhoenixAta": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+    "solMarket": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2"
+  },
+  "storedMessages": [
+    {
+      "name": "ven07_msg_deposit",
+      "step": "deposit-create",
+      "source": "proof/ven07.json",
+      "transactionIndex": "24",
+      "createSignature": "5hHbNNhAXmickySWr1Zr22b8HFtTnKXAUeed7Jk3DYRoPsRLfmHynNB1xVgmQ1YnNTEcfiezWbt6U4HNU5pbEUYp",
+      "executeSignature": "5vG628xhmJQjsAHu7hUqgR5Vo5TuZZoegoUqvpHpXnGVbnggyGGhxHzeovPW8SSjqqmzJLdrBiAUUjQoa1CvnbVk",
+      "payloadSha256": "86570f0f2d552c751a35ba4822dcc81487d22e2a55f069fcd7941c2e2b1f0901",
+      "encoding": "compact",
+      "compactHex": "0101091259787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af87bd6b7147c50aa5c08fcd4a0ecaf1be71e29fd896a1db228bb5c276c435e2ec05d08ca0437ee7562b6648e76d5094af350b57c3820b6716fc96e777d449a9ddd5e5dc2c02466e9e327102684645602f2cffa40d78f96123565029b2b5afcc1dd4c7e939ec9086c4dabae9da860659edd389f2eebbc3c56750233a64ac1957121daf2f5c33d26c9b55ff98f9377adc2fc612029fc9230d5925a8e1a45a4e47ca9a85f02153b3af7fdb70c3d4beba2339e93f5960d30d87c7041f835660aa726c09307f65f1ebe9fa1a5123bccab4f88915ce74be6f1e7f7d1b733f9411d3eb66f0c43928e821adfc8e9e46149a1e735be83e31f61fc8690f85d6ee4e22beb45a15c8aa923de3610f99612f3bf7b8644c370c90f1bbed89086617fea52e508e138c97258f4e2489f1bb3d1029148e0d830b5a1399daff1084048e7bd8dbe9f859000000000000000000000000000000000000000000000000000000000000000006ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9c6531d7300b4550ce001a6143aea2b083f1eb071b8567d760ecc125703c467c857d42d0deef8128263a33877be4a4a8da405e9e005784af26ad29faee48fcbe9c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61ce70d6fb568e43ebfc964a90156c3be9563b0817067cab694ebc83efddb37e86e85726c0b2b5bcfaf6668b7c1b8369fb01c9985fcc167f0b4299bf1d7d1ec2a5030a06000100020b0c0100010d08000e0f020301040c1000f223c68952e1f2b6404b4c0000000000100a101105000106070c08091000ca2734d33514fa58404b4c000000000000",
+      "inputs": [
+        {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AQ=="
+        },
+        {
+          "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "8iPGiVLh8rZAS0wAAAAAAA=="
+        },
+        {
+          "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+          "keys": [
+            {
+              "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "yic00zUU+lhAS0wAAAAAAA=="
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+        },
+        {
+          "kind": "perp.collateral",
+          "venue": "phoenix",
+          "direction": "deposit",
+          "asset": {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "amount": "5",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        }
+      ],
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_msg_open",
+      "step": "open-create",
+      "source": "proof/ven07.json",
+      "transactionIndex": "25",
+      "createSignature": "3cuUqa6x2mcjfwWKu54Uq6cpKup7vW3eFZGrh4g39kssJTsMyayPpWRnrSGY4SPN6xYKMMFrmWAfp4PeQwkYkAho",
+      "executeSignature": "HYiAKGXKA94bb2J8nuN599jqXEe7KQFLePyDTH35gih5gBMB6RRQDgjacQKnfGWFgJ41c4n28o2N65cxtaAug5L",
+      "payloadSha256": "529807de705c68530ca20019a607cee5a050cdb267cfedf44d143f324bbdda9d",
+      "encoding": "compact",
+      "compactHex": "0101070a59787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af1daf2f5c33d26c9b55ff98f9377adc2fc612029fc9230d5925a8e1a45a4e47ca9a85f02153b3af7fdb70c3d4beba2339e93f5960d30d87c7041f835660aa726c1a7535d1dc09eee8f94e8d3e78aae72452acedd0d0ec9bdae5d03fd0332548d1f0c43928e821adfc8e9e46149a1e735be83e31f61fc8690f85d6ee4e22beb45a15c8aa923de3610f99612f3bf7b8644c370c90f1bbed89086617fea52e508e1359433054c5b24ba8eaa8217fdff9036fb99c4bc19119a971aa4833ec604c231fc882468afa6805426a4c6cdd3251c5e730c82ff374e9a7330ef85447bd46a558ce70d6fb568e43ebfc964a90156c3be9563b0817067cab694ebc83efddb37e86e85726c0b2b5bcfaf6668b7c1b8369fb01c9985fcc167f0b4299bf1d7d1ec2a501080a0809010002030405060741005a76c0fcc0632791020101ea150000000000000100000000000000000100000000000000010000000000000000001900000000000000000000000000000000000000",
+      "inputs": [
+        {
+          "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+          "keys": [
+            {
+              "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "WnbA/MBjJ5ECAQHqFQAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAABkAAAAAAAAAAAAAAAAAAAAAAAA="
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "perp.open",
+          "venue": "phoenix",
+          "market": "SOL",
+          "side": "short",
+          "sizeBase": "0.01",
+          "limitPrice": "56.1",
+          "settle": "sync",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        }
+      ],
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_msg_close",
+      "step": "close-create",
+      "source": "proof/ven07.json",
+      "transactionIndex": "26",
+      "createSignature": "47fCxbTdWn4PSL8JYbbNW8MpW8LCP8FdcoNqaaHVQwUuSfgzehwdEdtQbETyvwdHNooZUX3mk2m99ZYM6WdLHTGH",
+      "executeSignature": "31QMaNN5g7d2zSbBqN3ZYZ1CqcBs1xSDdUtTQCC1CW5Y483t8CjbWyvNRoz6hSCD4VSPKgnczZSGb8YxhKcLix2a",
+      "payloadSha256": "fff8572b84ae8016e306f9e6f57ec6860c742865d6436793f237d4d54ac8f0a1",
+      "encoding": "compact",
+      "compactHex": "0101070a59787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af1daf2f5c33d26c9b55ff98f9377adc2fc612029fc9230d5925a8e1a45a4e47ca9a85f02153b3af7fdb70c3d4beba2339e93f5960d30d87c7041f835660aa726c1a7535d1dc09eee8f94e8d3e78aae72452acedd0d0ec9bdae5d03fd0332548d1f0c43928e821adfc8e9e46149a1e735be83e31f61fc8690f85d6ee4e22beb45a15c8aa923de3610f99612f3bf7b8644c370c90f1bbed89086617fea52e508e1359433054c5b24ba8eaa8217fdff9036fb99c4bc19119a971aa4833ec604c231fc882468afa6805426a4c6cdd3251c5e730c82ff374e9a7330ef85447bd46a558ce70d6fb568e43ebfc964a90156c3be9563b0817067cab694ebc83efddb37e86e85726c0b2b5bcfaf6668b7c1b8369fb01c9985fcc167f0b4299bf1d7d1ec2a501080a0809010002030405060741005a76c0fcc063279102000137170000000000000100000000000000000100000000000000010000000000000000001a00000000000000000000000000000000800000",
+      "inputs": [
+        {
+          "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+          "keys": [
+            {
+              "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "WnbA/MBjJ5ECAAE3FwAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAABoAAAAAAAAAAAAAAAAAAAAAgAA="
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "perp.close",
+          "venue": "phoenix",
+          "market": "SOL",
+          "side": "short",
+          "sizeBase": "0.01",
+          "limitPrice": "59.43",
+          "settle": "sync",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        }
+      ],
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_msg_withdraw",
+      "step": "withdraw-create",
+      "source": "proof/ven07.json",
+      "transactionIndex": "27",
+      "createSignature": "5HifoUuDX3D9B5eQFbWJrfdsaPh7G1YHMcPTx5KSHFbwPFtqtAV4fAtpu7UE3wUKCSMzARsWNsf6vsG4a3NrEzNF",
+      "executeSignature": "TRjB5Y2f9qT234dLtN4DTNhEcG8Mqd4B9KEaLQeGg5o4gxmWKwJsotBrf7u2sbAquwGTrnGqsJQhFRnuovMBwuy",
+      "payloadSha256": "f31a060710570b30526a8d9e98dba3623ab523860cd0c7d3d658c64cd9652824",
+      "encoding": "compact",
+      "compactHex": "01010b1259787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af87bd6b7147c50aa5c08fcd4a0ecaf1be71e29fd896a1db228bb5c276c435e2ec1daf2f5c33d26c9b55ff98f9377adc2fc612029fc9230d5925a8e1a45a4e47ca9a85f02153b3af7fdb70c3d4beba2339e93f5960d30d87c7041f835660aa726c1a7535d1dc09eee8f94e8d3e78aae72452acedd0d0ec9bdae5d03fd0332548d109307f65f1ebe9fa1a5123bccab4f88915ce74be6f1e7f7d1b733f9411d3eb66f0c43928e821adfc8e9e46149a1e735be83e31f61fc8690f85d6ee4e22beb45a15c8aa923de3610f99612f3bf7b8644c370c90f1bbed89086617fea52e508e1326b161cc85c0e04b39f77eafe4980cad322f85c6d036e7654f6367aa8a648cd205d08ca0437ee7562b6648e76d5094af350b57c3820b6716fc96e777d449a9ddd5e5dc2c02466e9e327102684645602f2cffa40d78f96123565029b2b5afcc1dd4c7e939ec9086c4dabae9da860659edd389f2eebbc3c56750233a64ac19571206ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a957d42d0deef8128263a33877be4a4a8da405e9e005784af26ad29faee48fcbe9ce70d6fb568e43ebfc964a90156c3be9563b0817067cab694ebc83efddb37e86e85726c0b2b5bcfaf6668b7c1b8369fb01c9985fcc167f0b4299bf1d7d1ec2a5c6531d7300b4550ce001a6143aea2b083f1eb071b8567d760ecc125703c467c8c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61030c03010d000900045f454c00000000000e0c0e0f0200030405010c0607081000f1241d6fd01f68d95f454c00000000001008000d11090a010b0c1100b712469c946da122015f454c000000000000",
+      "inputs": [
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "BF9FTAAAAAAA"
+        },
+        {
+          "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+          "keys": [
+            {
+              "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "8SQdb9AfaNlfRUwAAAAAAA=="
+        },
+        {
+          "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "txJGnJRtoSIBX0VMAAAAAAA="
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "perp.collateral",
+          "venue": "phoenix",
+          "direction": "withdraw",
+          "asset": {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "amount": "4.998495",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        }
+      ],
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_msg_withdraw_with_phoenix_ata",
+      "step": "withdraw-create-ata-variant",
+      "source": "compiledVaultMessageVariant",
+      "transactionIndex": "27",
+      "payloadSha256": "61633ac7f69ce79cf7523445b05f9c349ef4e9808d8af8ddc70349bffd6b7ab4",
+      "encoding": "compact",
+      "compactHex": "01010b1459787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af87bd6b7147c50aa5c08fcd4a0ecaf1be71e29fd896a1db228bb5c276c435e2ec05d08ca0437ee7562b6648e76d5094af350b57c3820b6716fc96e777d449a9dd1daf2f5c33d26c9b55ff98f9377adc2fc612029fc9230d5925a8e1a45a4e47ca9a85f02153b3af7fdb70c3d4beba2339e93f5960d30d87c7041f835660aa726c1a7535d1dc09eee8f94e8d3e78aae72452acedd0d0ec9bdae5d03fd0332548d109307f65f1ebe9fa1a5123bccab4f88915ce74be6f1e7f7d1b733f9411d3eb66f0c43928e821adfc8e9e46149a1e735be83e31f61fc8690f85d6ee4e22beb45a15c8aa923de3610f99612f3bf7b8644c370c90f1bbed89086617fea52e508e1326b161cc85c0e04b39f77eafe4980cad322f85c6d036e7654f6367aa8a648cd2d5e5dc2c02466e9e327102684645602f2cffa40d78f96123565029b2b5afcc1dd4c7e939ec9086c4dabae9da860659edd389f2eebbc3c56750233a64ac1957128c97258f4e2489f1bb3d1029148e0d830b5a1399daff1084048e7bd8dbe9f859000000000000000000000000000000000000000000000000000000000000000006ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a957d42d0deef8128263a33877be4a4a8da405e9e005784af26ad29faee48fcbe9ce70d6fb568e43ebfc964a90156c3be9563b0817067cab694ebc83efddb37e86e85726c0b2b5bcfaf6668b7c1b8369fb01c9985fcc167f0b4299bf1d7d1ec2a5c6531d7300b4550ce001a6143aea2b083f1eb071b8567d760ecc125703c467c8c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61040c06000100020d0e0100010e03010f000900045f454c0000000000100c10110300040506010e0708091000f1241d6fd01f68d95f454c00000000001208000f13020a010b0e1100b712469c946da122015f454c000000000000",
+      "inputs": [
+        {
+          "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "11111111111111111111111111111111",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "AQ=="
+        },
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "BF9FTAAAAAAA"
+        },
+        {
+          "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+          "keys": [
+            {
+              "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "8SQdb9AfaNlfRUwAAAAAAA=="
+        },
+        {
+          "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "txJGnJRtoSIBX0VMAAAAAAA="
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "token.account.create",
+          "detail": "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+        },
+        {
+          "kind": "perp.collateral",
+          "venue": "phoenix",
+          "direction": "withdraw",
+          "asset": {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "amount": "4.998495",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        }
+      ],
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_msg_withdraw_approve_checked",
+      "step": "withdraw-approve-checked-variant",
+      "source": "compiledVaultMessageVariant",
+      "transactionIndex": "27",
+      "payloadSha256": "15cc8363b97a0d4a8143c6bade31d45ef4a3166b16cdc543f68492a9f8312867",
+      "encoding": "compact",
+      "compactHex": "01010b1259787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af87bd6b7147c50aa5c08fcd4a0ecaf1be71e29fd896a1db228bb5c276c435e2ec05d08ca0437ee7562b6648e76d5094af350b57c3820b6716fc96e777d449a9dd1daf2f5c33d26c9b55ff98f9377adc2fc612029fc9230d5925a8e1a45a4e47ca9a85f02153b3af7fdb70c3d4beba2339e93f5960d30d87c7041f835660aa726c1a7535d1dc09eee8f94e8d3e78aae72452acedd0d0ec9bdae5d03fd0332548d109307f65f1ebe9fa1a5123bccab4f88915ce74be6f1e7f7d1b733f9411d3eb66f0c43928e821adfc8e9e46149a1e735be83e31f61fc8690f85d6ee4e22beb45a15c8aa923de3610f99612f3bf7b8644c370c90f1bbed89086617fea52e508e1326b161cc85c0e04b39f77eafe4980cad322f85c6d036e7654f6367aa8a648cd2d5e5dc2c02466e9e327102684645602f2cffa40d78f96123565029b2b5afcc1dd4c7e939ec9086c4dabae9da860659edd389f2eebbc3c56750233a64ac19571206ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a957d42d0deef8128263a33877be4a4a8da405e9e005784af26ad29faee48fcbe9ce70d6fb568e43ebfc964a90156c3be9563b0817067cab694ebc83efddb37e86e85726c0b2b5bcfaf6668b7c1b8369fb01c9985fcc167f0b4299bf1d7d1ec2a5c6531d7300b4550ce001a6143aea2b083f1eb071b8567d760ecc125703c467c8c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61030c0401020d000a000d5f454c0000000000060e0c0e0f0300040506010c0708091000f1241d6fd01f68d95f454c00000000001008000d11020a010b0c1100b712469c946da122015f454c000000000000",
+      "inputs": [
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "DV9FTAAAAAAABg=="
+        },
+        {
+          "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+          "keys": [
+            {
+              "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "8SQdb9AfaNlfRUwAAAAAAA=="
+        },
+        {
+          "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "txJGnJRtoSIBX0VMAAAAAAA="
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "perp.collateral",
+          "venue": "phoenix",
+          "direction": "withdraw",
+          "asset": {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "amount": "4.998495",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        }
+      ],
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_msg_withdraw_other_delegate",
+      "step": "withdraw-other-delegate-variant",
+      "source": "compiledVaultMessageVariant",
+      "transactionIndex": "27",
+      "payloadSha256": "e04e1b06d760f322bce28f6efa6f32a94d78c6161df950430f375f5d85d142cd",
+      "encoding": "compact",
+      "compactHex": "01010b1359787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af87bd6b7147c50aa5c08fcd4a0ecaf1be71e29fd896a1db228bb5c276c435e2ec1daf2f5c33d26c9b55ff98f9377adc2fc612029fc9230d5925a8e1a45a4e47ca9a85f02153b3af7fdb70c3d4beba2339e93f5960d30d87c7041f835660aa726c1a7535d1dc09eee8f94e8d3e78aae72452acedd0d0ec9bdae5d03fd0332548d109307f65f1ebe9fa1a5123bccab4f88915ce74be6f1e7f7d1b733f9411d3eb66f0c43928e821adfc8e9e46149a1e735be83e31f61fc8690f85d6ee4e22beb45a15c8aa923de3610f99612f3bf7b8644c370c90f1bbed89086617fea52e508e1326b161cc85c0e04b39f77eafe4980cad322f85c6d036e7654f6367aa8a648cd205d08ca0437ee7562b6648e76d5094af350b57c3820b6716fc96e777d449a9ddd5e5dc2c02466e9e327102684645602f2cffa40d78f96123565029b2b5afcc1dd4c7e939ec9086c4dabae9da860659edd389f2eebbc3c56750233a64ac19571206ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9850f2d6e02a47af824d09ab69dc42d70cb28cbfa249fb7ee57b9d256c12762efce70d6fb568e43ebfc964a90156c3be9563b0817067cab694ebc83efddb37e86e85726c0b2b5bcfaf6668b7c1b8369fb01c9985fcc167f0b4299bf1d7d1ec2a5c6531d7300b4550ce001a6143aea2b083f1eb071b8567d760ecc125703c467c857d42d0deef8128263a33877be4a4a8da405e9e005784af26ad29faee48fcbe9c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61030c03010d000900045f454c00000000000e0c0e0f0200030405010c0607081000f1241d6fd01f68d95f454c00000000001008001112090a010b0c1100b712469c946da122015f454c000000000000",
+      "inputs": [
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "BF9FTAAAAAAA"
+        },
+        {
+          "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+          "keys": [
+            {
+              "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+              "isSigner": false,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "8SQdb9AfaNlfRUwAAAAAAA=="
+        },
+        {
+          "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+          "keys": [
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              "isSigner": false,
+              "isWritable": false
+            }
+          ],
+          "dataB64": "txJGnJRtoSIBX0VMAAAAAAA="
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "token.authority",
+          "op": "approve",
+          "account": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+          "to": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"
+        },
+        {
+          "kind": "perp.collateral",
+          "venue": "phoenix",
+          "direction": "withdraw",
+          "asset": {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "amount": "4.998495",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        },
+        {
+          "kind": "perp.collateral",
+          "venue": "phoenix",
+          "direction": "withdraw",
+          "asset": {
+            "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "symbol": "USDC",
+            "decimals": 6
+          },
+          "amount": "4.998495",
+          "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+        }
+      ],
+      "expectedFlags": [
+        {
+          "code": "TOKEN_DELEGATE_OR_CLOSE",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "account": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "delegate": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            "amount": "4998495"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ven07_msg_withdraw_standalone_approve",
+      "step": "withdraw-standalone-approve-variant",
+      "source": "compiledVaultMessageVariant",
+      "transactionIndex": "27",
+      "payloadSha256": "c8c7cd2f4bce4625acb869d68eee8c2b5cdf716e369912e60676dea183891da4",
+      "encoding": "compact",
+      "compactHex": "0101010459787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af87bd6b7147c50aa5c08fcd4a0ecaf1be71e29fd896a1db228bb5c276c435e2ec06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a957d42d0deef8128263a33877be4a4a8da405e9e005784af26ad29faee48fcbe90102030103000900045f454c000000000000",
+      "inputs": [
+        {
+          "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "keys": [
+            {
+              "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+              "isSigner": false,
+              "isWritable": true
+            },
+            {
+              "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+              "isSigner": false,
+              "isWritable": false
+            },
+            {
+              "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+              "isSigner": true,
+              "isWritable": true
+            }
+          ],
+          "dataB64": "BF9FTAAAAAAA"
+        }
+      ],
+      "expectedActions": [
+        {
+          "kind": "token.authority",
+          "op": "approve",
+          "account": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+          "to": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz"
+        }
+      ],
+      "expectedFlags": [
+        {
+          "code": "TOKEN_DELEGATE_OR_CLOSE",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "account": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "delegate": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "amount": "4998495"
+          }
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "ven07_deposit_create_phoenix_ata",
+      "step": "deposit-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_deposit",
+      "instructionIndex": 0,
+      "input": {
+        "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+        "keys": [
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "AQ=="
+      },
+      "expected": {
+        "kind": "token.account.create",
+        "detail": "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_deposit_ember_deposit",
+      "step": "deposit-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_deposit",
+      "instructionIndex": 1,
+      "input": {
+        "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "keys": [
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "8iPGiVLh8rZAS0wAAAAAAA=="
+      },
+      "expected": {
+        "kind": "perp.collateral",
+        "venue": "phoenix",
+        "direction": "deposit",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "amount": "5",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_deposit_funds",
+      "step": "deposit-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_deposit",
+      "instructionIndex": 2,
+      "input": {
+        "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "keys": [
+          {
+            "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "isSigner": false,
+            "isWritable": true
+          }
+        ],
+        "dataB64": "yic00zUU+lhAS0wAAAAAAA=="
+      },
+      "expected": {
+        "kind": "perp.collateral",
+        "venue": "phoenix",
+        "direction": "deposit",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "amount": "5",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_open_sol_short",
+      "step": "open-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_open",
+      "instructionIndex": 0,
+      "input": {
+        "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "keys": [
+          {
+            "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "isSigner": false,
+            "isWritable": true
+          }
+        ],
+        "dataB64": "WnbA/MBjJ5ECAQHqFQAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAABkAAAAAAAAAAAAAAAAAAAAAAAA="
+      },
+      "expected": {
+        "kind": "perp.open",
+        "venue": "phoenix",
+        "market": "SOL",
+        "side": "short",
+        "sizeBase": "0.01",
+        "limitPrice": "56.1",
+        "settle": "sync",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_close_sol_short",
+      "step": "close-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_close",
+      "instructionIndex": 0,
+      "input": {
+        "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "keys": [
+          {
+            "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+            "isSigner": false,
+            "isWritable": true
+          }
+        ],
+        "dataB64": "WnbA/MBjJ5ECAAE3FwAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAABoAAAAAAAAAAAAAAAAAAAAAgAA="
+      },
+      "expected": {
+        "kind": "perp.close",
+        "venue": "phoenix",
+        "market": "SOL",
+        "side": "short",
+        "sizeBase": "0.01",
+        "limitPrice": "59.43",
+        "settle": "sync",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_withdraw_approve_ember",
+      "step": "withdraw-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_withdraw",
+      "instructionIndex": 0,
+      "input": {
+        "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "keys": [
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          }
+        ],
+        "dataB64": "BF9FTAAAAAAA"
+      },
+      "expected": {
+        "kind": "perp.collateral",
+        "venue": "phoenix",
+        "direction": "withdraw",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "amount": "4.998495",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_withdraw_funds",
+      "step": "withdraw-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_withdraw",
+      "instructionIndex": 1,
+      "input": {
+        "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "keys": [
+          {
+            "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+            "isSigner": false,
+            "isWritable": true
+          }
+        ],
+        "dataB64": "8SQdb9AfaNlfRUwAAAAAAA=="
+      },
+      "expected": {
+        "kind": "perp.collateral",
+        "venue": "phoenix",
+        "direction": "withdraw",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "amount": "4.998495",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_withdraw_ember_withdraw",
+      "step": "withdraw-create",
+      "source": "proof/ven07.json",
+      "storedMessage": "ven07_msg_withdraw",
+      "instructionIndex": 2,
+      "input": {
+        "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "keys": [
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "dataB64": "txJGnJRtoSIBX0VMAAAAAAA="
+      },
+      "expected": {
+        "kind": "perp.collateral",
+        "venue": "phoenix",
+        "direction": "withdraw",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "amount": "4.998495",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_withdraw_approve_checked_ember",
+      "step": "withdraw-approve-checked-variant",
+      "source": "compiledVaultMessageVariant",
+      "storedMessage": "ven07_msg_withdraw_approve_checked",
+      "instructionIndex": 0,
+      "input": {
+        "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "keys": [
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          }
+        ],
+        "dataB64": "DV9FTAAAAAAABg=="
+      },
+      "expected": {
+        "kind": "perp.collateral",
+        "venue": "phoenix",
+        "direction": "withdraw",
+        "asset": {
+          "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "symbol": "USDC",
+          "decimals": 6
+        },
+        "amount": "4.998495",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+      },
+      "expectedFlags": []
+    },
+    {
+      "name": "ven07_withdraw_approve_other_delegate",
+      "step": "withdraw-other-delegate-variant",
+      "source": "compiledVaultMessageVariant",
+      "storedMessage": "ven07_msg_withdraw_other_delegate",
+      "instructionIndex": 0,
+      "input": {
+        "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "keys": [
+          {
+            "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "isSigner": true,
+            "isWritable": true
+          }
+        ],
+        "dataB64": "BF9FTAAAAAAA"
+      },
+      "expected": {
+        "kind": "token.authority",
+        "op": "approve",
+        "account": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+        "to": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"
+      },
+      "expectedFlags": [
+        {
+          "code": "TOKEN_DELEGATE_OR_CLOSE",
+          "severity": "danger",
+          "enforcement": "advisory",
+          "evidence": {
+            "account": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "delegate": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            "amount": "4998495"
+          }
+        }
+      ]
+    }
+  ]
+}
