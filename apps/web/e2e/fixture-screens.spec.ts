@@ -117,13 +117,15 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s10-panel-venue")).toBeVisible();
     await expect(page.getByTestId("s10-panel-why")).toBeVisible();
 
-    // Proposal #7 renders the danger flag, intel panel, raw view, and acknowledgement gate.
+    // Proposal #7 renders the danger flag, intel panel and raw view; its unknown instruction blocks
+    // approval in the dock, which offers reject only.
     await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7`);
     await expect(page.getByTestId("s10-flag-VAULT_TAKEOVER")).toBeVisible();
     await expect(page.getByTestId("s10-panel-intel")).toBeVisible();
-    await expect(page.getByTestId("s10-approve")).toBeDisabled();
-    await page.getByTestId("s10-ack").check();
-    await expect(page.getByTestId("s10-approve")).toBeEnabled();
+    await expect(page.getByTestId("s10-unknown")).toContainText("Unknown instruction. Cannot approve or execute.");
+    await expect(page.getByTestId("s10-reject")).toBeEnabled();
+    await expect(page.getByTestId("s10-approve")).toHaveCount(0);
+    await expect(page.getByTestId("s10-ack")).toHaveCount(0);
     await page.getByTestId("s10-raw-toggle").getByRole("button", { name: "Raw" }).click();
     await expect(page.getByTestId("s10-raw")).toContainText("e445a52e51cb9a1d40420f0000000000");
 
@@ -171,11 +173,17 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s13")).toBeVisible();
     await expect(page.getByTestId("s13-summary")).toBeVisible();
 
-    // S23 Policy
+    // S23 Policy. The offline data set holds no member-signed policy (and no member key to sign
+    // one), so the screen shows its no-policy state; a member starts one and edits the policy
+    // group. The signed-policy view, with the on-chain group, is the policy suite's (it seeds a
+    // policy signed by a member of its own data set).
     await page.goto(`/s/${FIXTURE_MULTISIG}/policy`);
     await expect(page.getByTestId("s23")).toBeVisible();
+    await expect(page.getByTestId("s23-empty")).toBeVisible();
+    await page.getByTestId("s23-edit").click();
+    await expect(page.getByTestId("s23")).toHaveAttribute("data-mode", "edit");
     await expect(page.getByTestId("s23-group-policy")).toBeVisible();
-    await expect(page.getByTestId("s23-group-onchain")).toBeVisible();
+    await expect(page.getByTestId("s23-sign")).toBeVisible();
     await assertNoHorizontalOverflow(page);
     harness.assertClean();
   });
