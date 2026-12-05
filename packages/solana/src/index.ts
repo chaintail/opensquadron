@@ -6,6 +6,20 @@ export type { Clock, ClockRead } from './clock.ts';
 export { checkEndpointPair } from './domains.ts';
 export type { EndpointPairCheck } from './domains.ts';
 export {
+  NON_ATOMIC_SLOT_JITTER,
+  parseEpochInfo,
+  isPlausibleHeightReading,
+  evaluateBlockhashExpiry,
+} from './expiry.ts';
+export type { BlockhashExpiryDecision, EndpointHeightReading, EpochInfo } from './expiry.ts';
+export {
+  DEFAULT_BATCH_SIZE,
+  DEFAULT_ACCOUNTS_BATCH_SIZE,
+  FALLBACK_ACCOUNTS_BATCH_SIZE,
+  PUBLIC_ENDPOINT_LIMITS,
+} from './transport.ts';
+export type { EndpointBatchLimits, TransportOptions } from './transport.ts';
+export {
   DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
   DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
   normalizePriorityFeeOptions,

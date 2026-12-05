@@ -14,7 +14,7 @@ import {
   classifyConfirmationStatus,
   isTransactionExpiredError,
 } from '../src/index.ts';
-import { A, ENDPOINTS, SIG, fixture, withContext } from './support.ts';
+import { A, ENDPOINTS, SIG, epochInfo, fixture, withContext } from './support.ts';
 
 test('CR-1: fee 0 from quiet Squads accounts yields the default floor (10,000 micro-lamports/CU)', async () => {
   const { rpc } = fixture(() => [
@@ -153,6 +153,7 @@ test('CR-1: expiry classification from recorded status responses distinguishes e
 test('CR-1: confirm and sendAndConfirm report unlanded expiry as TransactionExpiredError and never resend blindly', async () => {
   const { rpc, calls } = fixture(call => {
     if (call.method === 'sendTransaction') return SIG;
+    if (call.method === 'getEpochInfo') return epochInfo(455_000_200, 477_536_450);
     if (call.method === 'getBlockHeight') return 455_000_200;
     return withContext([null], 477536450);
   });

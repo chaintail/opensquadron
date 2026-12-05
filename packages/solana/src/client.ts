@@ -7,13 +7,16 @@ import type {
 } from '@opensquadron/contracts';
 import { account, address, balanceDiffs, bytes, context, decodeLookupTable, hash, mintDecimals, sameAccount, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, tokenBalance } from './accounts.ts';
 import { CLOCK_SYSVAR, clockAgreement, MAX_SLOT_GAP } from './clock.ts';
-import { EndpointUnavailableError, Transport } from './transport.ts';
+import { evaluateBlockhashExpiry, parseEpochInfo } from './expiry.ts';
+import type { BlockhashExpiryDecision, EndpointHeightReading } from './expiry.ts';
+import { EndpointUnavailableError, HttpError, Transport } from './transport.ts';
+import type { TransportOptions } from './transport.ts';
 import { verificationEndpoint } from './domains.ts';
 import { clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions } from './fees.ts';
 import type { ResolvedPriorityFeeOptions } from './fees.ts';
-import { array, base64, errorJson, integer, natural, object, ProtocolError, string, u64 } from './wire.ts';
+import { array, base64, errorJson, integer, natural, object, ProtocolError, RpcError, string, u64 } from './wire.ts';
 
-type ClientOptions = ConstructorParameters<typeof Transport>[1] & { commitment?: Commitment; priorityFee?: PriorityFeeOptions };
+type ClientOptions = TransportOptions & { commitment?: Commitment; priorityFee?: PriorityFeeOptions };
 const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 function commitment(value: unknown): Commitment {
   if (value !== 'processed' && value !== 'confirmed' && value !== 'finalized') throw new ProtocolError('Invalid commitment');
@@ -88,27 +91,77 @@ export class SolanaRpc implements RpcClient {
     this.#commitment = commitment(o.commitment ?? 'confirmed');
     this.#priorityFee = normalizePriorityFeeOptions(o.priorityFee);
   }
+  /** Returns the active JSON-RPC and `getMultipleAccounts` batch limits for an endpoint. */
+  endpointBatchLimits(endpoint = this.endpoint): { batchSize: number; accountsBatchSize: number } {
+    const resolved = new URL(endpoint).href;
+    return {
+      batchSize: this.#transport.batchLimit(resolved),
+      accountsBatchSize: this.#transport.accountsLimit(resolved),
+    };
+  }
   async getAccount(key: Address, o: ReadOptions = {}): Promise<AccountInfo | null> {
     address(key);
     const result = await this.#transport.call('getAccountInfo', [key, { ...options(o, this.#commitment), encoding: 'base64' }]);
     const c = context(result.value, o.minContextSlot);
     return account(c.value, key, c.slot);
   }
-  async #accounts(keys: Address[], o: ReadOptions, pinned?: string) {
-    keys.forEach(address);
+  async #fetchAccountChunk(
+    part: Address[],
+    config: Record<string, unknown>,
+    minContextSlot: number | undefined,
+    endpoint: string,
+    allowFallback: boolean,
+  ): Promise<{ accounts: (AccountInfo | null)[]; slots: number[] }> {
+    try {
+      const result = await this.#transport.call('getMultipleAccounts', [part, config], endpoint);
+      const c = context(result.value, minContextSlot);
+      const values = array(c.value);
+      if (values.length !== part.length) throw new ProtocolError('Account count differs');
+      return { accounts: values.map((value, j) => account(value, part[j]!, c.slot)), slots: part.map(() => c.slot) };
+    } catch (error) {
+      if (allowFallback && part.length > 1 && error instanceof HttpError && (error.status === 403 || error.status === 413)) {
+        const smaller = this.#transport.reduceAccountsLimit(endpoint, part.length);
+        if (smaller !== null) {
+          const subChunks: Promise<{ accounts: (AccountInfo | null)[]; slots: number[] }>[] = [];
+          for (let i = 0; i < part.length; i += smaller) {
+            subChunks.push(this.#fetchAccountChunk(part.slice(i, i + smaller), config, minContextSlot, endpoint, false));
+          }
+          const results = await Promise.all(subChunks);
+          return { accounts: results.flatMap(r => r.accounts), slots: results.flatMap(r => r.slots) };
+        }
+      }
+      throw error;
+    }
+  }
+  async #accountsOnEndpoint(keys: Address[], o: ReadOptions, endpoint: string) {
     const config = { ...options(o, this.#commitment), encoding: 'base64' };
+    const limit = this.#transport.accountsLimit(endpoint);
     const chunks: Promise<{ accounts: (AccountInfo | null)[]; slots: number[] }>[] = [];
-    for (let i = 0; i < keys.length; i += 100) {
-      const part = keys.slice(i, i + 100);
-      chunks.push(this.#transport.call('getMultipleAccounts', [part, config], pinned).then(result => {
-        const c = context(result.value, o.minContextSlot);
-        const values = array(c.value);
-        if (values.length !== part.length) throw new ProtocolError('Account count differs');
-        return { accounts: values.map((value, j) => account(value, part[j]!, c.slot)), slots: part.map(() => c.slot) };
-      }));
+    for (let i = 0; i < keys.length; i += limit) {
+      chunks.push(this.#fetchAccountChunk(keys.slice(i, i + limit), config, o.minContextSlot, endpoint, true));
     }
     const results = await Promise.all(chunks);
     return { accounts: results.flatMap(r => r.accounts), slots: results.flatMap(r => r.slots) };
+  }
+  async #accounts(keys: Address[], o: ReadOptions, pinned?: string) {
+    keys.forEach(address);
+    options(o, this.#commitment);
+    if (!keys.length) return { accounts: [] as (AccountInfo | null)[], slots: [] as number[] };
+    if (pinned !== undefined) return this.#accountsOnEndpoint(keys, o, pinned);
+    let failure: unknown;
+    for (const endpoint of this.#transport.endpoints) {
+      try {
+        return await this.#accountsOnEndpoint(keys, o, endpoint);
+      } catch (error) {
+        if (error instanceof EndpointUnavailableError || error instanceof ProtocolError) {
+          failure = error;
+          continue;
+        }
+        throw error;
+      }
+    }
+    if (failure instanceof ProtocolError) throw failure;
+    throw new EndpointUnavailableError('RPC endpoints unavailable', { cause: failure });
   }
   async getAccounts(keys: Address[], o: ReadOptions = {}): Promise<(AccountInfo | null)[]> {
     return (await this.#accounts(keys, o)).accounts;
@@ -156,7 +209,10 @@ export class SolanaRpc implements RpcClient {
       ]);
       match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
     }
-    if (a.slots.some((slot, j) => Math.abs(slot - b.slots[j]!) > MAX_SLOT_GAP)) throw new Error('Verification slot gap exceeds 150');
+    const allSlots = [...a.slots, ...b.slots];
+    if (allSlots.length && Math.max(...allSlots) - Math.min(...allSlots) > MAX_SLOT_GAP) {
+      throw new Error('Verification slot gap exceeds 150');
+    }
     const read: VerifiedRead = {
       match, endpoints: [first, second],
       accounts: await Promise.all(a.accounts.map(async (item, j) => {
@@ -441,10 +497,106 @@ export class SolanaRpc implements RpcClient {
         (o.lastValidBlockHeight !== undefined && (!Number.isSafeInteger(o.lastValidBlockHeight) || o.lastValidBlockHeight < 0))) throw new Error('Invalid confirmation options');
     return { desired, timeout, interval };
   }
+  async #readEndpointHeight(endpoint: string, desired: Commitment): Promise<EndpointHeightReading | null> {
+    const cfg = [{ commitment: desired }];
+    try {
+      const res = await this.#transport.call('getEpochInfo', cfg, endpoint);
+      const info = parseEpochInfo(res.value);
+      return {
+        endpoint,
+        blockHeight: info.blockHeight,
+        slot: info.absoluteSlot,
+        source: 'epochInfo',
+        epoch: info.epoch,
+        slotIndex: info.slotIndex,
+        slotsInEpoch: info.slotsInEpoch,
+      };
+    } catch (error) {
+      // Fall back to getSlot + getBlockHeight only when getEpochInfo is unsupported by the endpoint.
+      if (!(error instanceof RpcError) || (error.code !== -32601 && error.code !== -32602)) {
+        return null;
+      }
+    }
+    try {
+      // Read slot before blockHeight so a buggy endpoint returning the slot cannot slip below a later slot tick.
+      const slotRes = await this.#transport.call('getSlot', cfg, endpoint);
+      const slot = natural(slotRes.value);
+      const heightRes = await this.#transport.call('getBlockHeight', cfg, endpoint);
+      const blockHeight = natural(heightRes.value);
+      return { endpoint, blockHeight, slot, source: 'blockHeight' };
+    } catch {
+      return null;
+    }
+  }
+  async #checkBlockhashExpiry(
+    lastValidBlockHeight: number,
+    desired: Commitment,
+    previous?: Map<string, EndpointHeightReading>,
+  ): Promise<BlockhashExpiryDecision> {
+    if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight < 0) {
+      throw new Error('Invalid lastValidBlockHeight');
+    }
+    const candidates: { endpoint: string; domain: string }[] = [];
+    for (const ep of this.#transport.endpoints) {
+      try { candidates.push(verificationEndpoint(ep)); }
+      catch { /* Non-HTTPS or invalid endpoints cannot corroborate blockhash expiry. */ }
+    }
+    if (new Set(candidates.map(c => c.domain)).size < 2) {
+      return evaluateBlockhashExpiry({ lastValidBlockHeight, first: null, second: null, commitment: desired });
+    }
+    const firstCandidate = candidates[0]!;
+    const secondCandidate = candidates.slice(1).find(c => c.domain !== firstCandidate.domain)!;
+    const [r0, r1] = await Promise.all([
+      this.#readEndpointHeight(firstCandidate.endpoint, desired),
+      this.#readEndpointHeight(secondCandidate.endpoint, desired),
+    ]);
+    let chosenFirst: { endpoint: string; domain: string; reading: EndpointHeightReading } | null =
+      r0 ? { ...firstCandidate, reading: r0 } : null;
+    let chosenSecond: { endpoint: string; domain: string; reading: EndpointHeightReading } | null =
+      r1 ? { ...secondCandidate, reading: r1 } : null;
+    if (!chosenFirst || !chosenSecond) {
+      if (!chosenFirst && chosenSecond) {
+        chosenFirst = chosenSecond;
+        chosenSecond = null;
+      }
+      const tried = new Set([firstCandidate.endpoint, secondCandidate.endpoint]);
+      for (const candidate of candidates) {
+        if (tried.has(candidate.endpoint)) continue;
+        if (chosenFirst && candidate.domain === chosenFirst.domain) continue;
+        const reading = await this.#readEndpointHeight(candidate.endpoint, desired);
+        if (!reading) continue;
+        if (!chosenFirst) chosenFirst = { ...candidate, reading };
+        else { chosenSecond = { ...candidate, reading }; break; }
+      }
+    }
+    const firstReading = chosenFirst?.reading ?? null;
+    const secondReading = chosenSecond?.reading ?? null;
+    const decision = evaluateBlockhashExpiry({
+      lastValidBlockHeight,
+      first: firstReading,
+      second: secondReading,
+      previous: previous ? {
+        first: firstReading ? previous.get(firstReading.endpoint) : undefined,
+        second: secondReading ? previous.get(secondReading.endpoint) : undefined,
+      } : undefined,
+      commitment: desired,
+    });
+    if (previous && (decision.state === 'valid' || decision.state === 'expired') && firstReading && secondReading) {
+      previous.set(firstReading.endpoint, firstReading);
+      previous.set(secondReading.endpoint, secondReading);
+    }
+    return decision;
+  }
+  /** Checks whether `lastValidBlockHeight` has expired across two independent endpoints. */
+  async checkBlockhashExpiry(lastValidBlockHeight: number, o: ReadOptions = {}): Promise<BlockhashExpiryDecision> {
+    const desired = commitment(o.commitment ?? this.#commitment);
+    return this.#checkBlockhashExpiry(lastValidBlockHeight, desired);
+  }
   async confirm(signature: Sig, o: ConfirmOptions = {}): Promise<SignatureStatus> {
     const { desired, timeout, interval } = this.#confirmationOptions(o);
     const deadline = Date.now() + timeout;
     let landed = false;
+    const previousHeights = new Map<string, EndpointHeightReading>();
     // Polling is read-only and never rebroadcasts or re-signs a transaction.
     while (Date.now() < deadline) {
       const status = (await this.getSignatureStatuses([signature]))[0] ?? null;
@@ -452,21 +604,27 @@ export class SolanaRpc implements RpcClient {
       if (check.state === 'failed') throw new Error(`Transaction failed: ${check.err}`);
       if (check.state === 'confirmed') return check.status;
       if (check.state === 'pending') landed = check.landed;
-      if (o.lastValidBlockHeight !== undefined) {
-        const height = await this.#transport.call('getBlockHeight', [{ commitment: desired }]);
-        const blockHeight = natural(height.value);
-        if (blockHeight > o.lastValidBlockHeight) {
-          // Check history after observing expiry, on the same endpoint as the height.
-          const latest = (await this.#signatureStatuses([signature], height.endpoint))[0] ?? null;
+      if (!landed && o.lastValidBlockHeight !== undefined) {
+        const expiry = await this.#checkBlockhashExpiry(o.lastValidBlockHeight, desired, previousHeights);
+        if (expiry.state === 'expired') {
+          // Signature status stays the authority for "landed": recheck history on both endpoints
+          // that agreed on the expired height before declaring expiry.
+          const rechecked = await Promise.all(
+            expiry.endpoints.map(ep => this.#signatureStatuses([signature], ep).then(rows => rows[0] ?? null)),
+          );
+          const observed = rechecked.find((s): s is SignatureStatus => s !== null && s.err !== null)
+            ?? rechecked.find((s): s is SignatureStatus => s !== null && classifyConfirmationStatus({ signature, status: s, desiredCommitment: desired }).state === 'confirmed')
+            ?? rechecked.find((s): s is SignatureStatus => s !== null)
+            ?? null;
           const recheck = classifyConfirmationStatus({
-            signature, status: latest, desiredCommitment: desired,
-            blockHeight, lastValidBlockHeight: o.lastValidBlockHeight, everSeen: landed,
+            signature, status: observed, desiredCommitment: desired,
+            blockHeight: expiry.blockHeight, lastValidBlockHeight: o.lastValidBlockHeight, everSeen: landed,
           });
           if (recheck.state === 'failed') throw new Error(`Transaction failed: ${recheck.err}`);
           if (recheck.state === 'confirmed') return recheck.status;
           if (recheck.state === 'expired') {
             throw new TransactionExpiredError({
-              signature, lastValidBlockHeight: o.lastValidBlockHeight, blockHeight, endpoint: height.endpoint,
+              signature, lastValidBlockHeight: o.lastValidBlockHeight, blockHeight: expiry.blockHeight, endpoint: expiry.endpoints[0],
             });
           }
           landed = recheck.landed;
