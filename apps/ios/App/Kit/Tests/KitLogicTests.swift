@@ -1,5 +1,6 @@
 @testable import OpenSquadron
 import SwiftUI
+import UIKit
 import XCTest
 
 final class KitLogicTests: XCTestCase {
@@ -20,10 +21,11 @@ final class KitLogicTests: XCTestCase {
         XCTAssertEqual(KitLogic.holdProgress(elapsed: 0, duration: 0), 1)
     }
 
-    func testHoldDurationsComeFromTokens() {
-        XCTAssertEqual(KitLogic.holdMs(.approve, long: nil), OSMotion.holdToConfirmMs)
-        XCTAssertEqual(KitLogic.holdMs(.reject, long: nil), OSMotion.holdToConfirmLongMs)
-        XCTAssertEqual(KitLogic.holdMs(.approve, long: true), OSMotion.holdToConfirmLongMs)
+    func testHoldDurations() {
+        XCTAssertEqual(KitLogic.holdMs(.approve, long: nil), KitLogic.holdDurationMs)
+        XCTAssertEqual(KitLogic.holdMs(.reject, long: nil), KitLogic.holdLongDurationMs)
+        XCTAssertEqual(KitLogic.holdMs(.approve, long: true), KitLogic.holdLongDurationMs)
+        XCTAssertGreaterThan(KitLogic.holdLongDurationMs, KitLogic.holdDurationMs)
     }
 
     func testFormation() {
@@ -45,30 +47,38 @@ final class KitLogicTests: XCTestCase {
     func testFormationGeometryPlacesTheGateAfterTheThreshold() {
         let m = KitLogic.formation(FormationInput(voters: 3, threshold: 2, approved: 1))
         let g = Formation.layout(m)
-        XCTAssertEqual(g.darts.map(\.x), [0, OSSigner.cell + OSSigner.gap, 2 * (OSSigner.cell + OSSigner.gap) + OSSigner.gateGap])
+        XCTAssertEqual(g.darts.map(\.x), [0, Formation.cell + Formation.gap, 2 * (Formation.cell + Formation.gap) + Formation.gateGap])
         XCTAssertNotNil(g.gate)
         let all = Formation.layout(KitLogic.formation(FormationInput(voters: 2, threshold: 2, approved: 0)))
         XCTAssertNotNil(all.gate, "every voter needed: the gate closes the row")
     }
 
-    func testPathDataReadsTokenPaths() {
-        let dart = KitPathData.path(OSSigner.dart).boundingRect
-        XCTAssertEqual(dart.minX, 0.4, accuracy: 0.001)
-        XCTAssertEqual(dart.maxX, 11.6, accuracy: 0.001)
-        XCTAssertEqual(dart.minY, 0.8, accuracy: 0.001)
-        XCTAssertEqual(dart.maxY, 13.6, accuracy: 0.001)
-        let north = KitPathData.path(OSMark.Darts.north).boundingRect
+    func testPathDataParsesPolygonsAndBrandMarkLoads() {
+        let north = KitPathData.path("M32 5 42 25 32 20 22 25Z").boundingRect
         XCTAssertEqual(north, CGRect(x: 22, y: 5, width: 20, height: 20))
-        XCTAssertEqual(KitPathData.viewBoxSide(OSMark.viewBox), 64)
+        XCTAssertEqual(KitPathData.viewBoxSide("0 0 64 64"), 64)
+        XCTAssertNotNil(UIImage(named: "BrandMark"), "BrandMark asset synced from packages/ui-tokens/brand")
     }
 
-    func testEveryGlyphDraws() {
+    func testEveryGlyphUsesSFSymbol() {
         for glyph in KitGlyph.allCases {
-            XCTAssertFalse(glyph.parts.isEmpty, "\(glyph)")
-            XCTAssertFalse(glyph.parts.contains { $0.path.isEmpty }, "\(glyph)")
-            let image = glyph.templateImage(side: OSLayout.icon)
-            XCTAssertEqual(image.size, CGSize(width: OSLayout.icon, height: OSLayout.icon))
+            XCTAssertNotNil(UIImage(systemName: glyph.systemName), "\(glyph) -> \(glyph.systemName)")
+            let image = glyph.templateImage(side: 24)
+            XCTAssertEqual(image.size, CGSize(width: 24, height: 24))
         }
+        XCTAssertTrue(KitGlyph.allCases.contains(.assets))
+        XCTAssertTrue(KitGlyph.allCases.contains(.settings))
+        XCTAssertTrue(KitGlyph.allCases.contains(.wallet))
+    }
+
+    @MainActor
+    func testHoldingFaceStaysCompactInSafeAreaInset() {
+        let host = UIHostingController(
+            rootView: HoldFace(.approve, object: "proposal 3", phase: .holding, progress: 0.5)
+        )
+        let fitted = host.sizeThatFits(in: CGSize(width: 361, height: 852))
+        XCTAssertGreaterThanOrEqual(fitted.height, 49)
+        XCTAssertLessThanOrEqual(fitted.height, 70, "Holding face must not expand vertically to fill proposed height")
     }
 
     func testTagTextsAreFixed() {
@@ -86,14 +96,20 @@ final class KitLogicTests: XCTestCase {
         XCTAssertEqual(dates.map(\.timeIntervalSince1970), [997.5, 998, 999, 1_000])
     }
 
-    func testFontsAreBundled() {
-        for file in [OSFontFace.Sans.file, OSFontFace.Mono.file] {
-            let parts = file.split(separator: ".")
-            XCTAssertNotNil(Bundle.main.url(forResource: String(parts[0]), withExtension: String(parts[1])), file)
-        }
-        let font = KitType.uiFont(OSType.body, size: OSType.body.size)
-        XCTAssertEqual(font.familyName, OSFontFace.Sans.name)
+    func testUsesSystemFontsAndSemanticAppearance() {
+        XCTAssertNil(Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil)?.first, "no bundled TTF fonts")
+        XCTAssertNil(Bundle.main.urls(forResourcesWithExtension: "otf", subdirectory: nil)?.first, "no bundled OTF fonts")
+        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "UIAppFonts"), "no UIAppFonts in Info.plist")
+        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "UIUserInterfaceStyle"), "follows system light/dark")
+        XCTAssertNil(UIColor(named: "LaunchPaper"), "no custom asset-catalog colours")
+
+        let launch = Bundle.main.object(forInfoDictionaryKey: "UILaunchScreen") as? [String: Any]
+        XCTAssertEqual(launch?["UIImageName"] as? String, "BrandMark")
+        XCTAssertNil(launch?["UIColorName"], "launch screen uses system background")
+
+        let body = KitType.uiFont(OSType.body, size: OSType.body.size)
+        XCTAssertEqual(body.familyName, UIFont.systemFont(ofSize: OSType.body.size).familyName)
         let mono = KitType.uiFont(OSType.mono, size: OSType.mono.size)
-        XCTAssertEqual(mono.familyName, OSFontFace.Mono.name)
+        XCTAssertEqual(mono.familyName, UIFont.monospacedSystemFont(ofSize: OSType.mono.size, weight: .regular).familyName)
     }
 }

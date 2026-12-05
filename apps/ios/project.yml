@@ -1,6 +1,6 @@
 # OpenSquadron for iOS. Generate the Xcode project with `xcodegen generate` in apps/ios.
 # Before it reads the folders, xcodegen runs App/Shell/Scripts/registry.py, which writes the
-# screen and panel registry from App/Features and App/Panels and syncs the icon and launch colour.
+# screen and panel registry from App/Features and App/Panels and syncs the brand assets.
 name: OpenSquadron
 
 options:
@@ -22,6 +22,9 @@ settings:
 packages:
   ChainCore:
     path: ChainCore
+  swift-sodium:
+    url: https://github.com/jedisct1/swift-sodium.git
+    exactVersion: 0.9.1
 
 targets:
   OpenSquadron:
@@ -37,16 +40,10 @@ targets:
           - "Shell/Scripts/**"
           - "**/*.md"
           - "**/.gitignore"
-      - path: ../../packages/ui-tokens/out/Tokens.swift
-        group: Tokens
-      - path: ../../packages/ui-tokens/fonts/Archivo.ttf
-        group: Tokens
-        buildPhase: resources
-      - path: ../../packages/ui-tokens/fonts/MartianMono.ttf
-        group: Tokens
-        buildPhase: resources
     dependencies:
       - package: ChainCore
+      - package: swift-sodium
+        product: Sodium
     preBuildScripts:
       - name: Check shell registry
         script: /usr/bin/env python3 "$SRCROOT/App/Shell/Scripts/registry.py" check
@@ -70,11 +67,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
-          UIColorName: LaunchPaper
-        UIAppFonts:
-          - Archivo.ttf
-          - MartianMono.ttf
-        UIUserInterfaceStyle: Light
+          UIImageName: BrandMark
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:

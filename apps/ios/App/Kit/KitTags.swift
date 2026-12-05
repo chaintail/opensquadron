@@ -3,7 +3,7 @@ import SwiftUI
 public enum TagTone: Sendable {
     case pass, review, stop, machine, you, ink, muted
 
-    /// The glyph a verdict tag carries, so colour is never the only signal.
+    /// The glyph a verdict tag carries so colour is never the only signal.
     var glyph: KitGlyph? {
         switch self {
         case .pass: return .check
@@ -15,37 +15,30 @@ public enum TagTone: Sendable {
 
     var ink: Color {
         switch self {
-        case .pass: return OSColor.Verdict.pass
-        case .review: return OSColor.Verdict.review
-        case .stop: return OSColor.Verdict.stop
-        case .machine: return OSColor.Machine.base
-        case .you: return OSColor.You.base
-        case .ink: return OSColor.Text.primary
-        case .muted: return OSColor.Text.muted
+        case .pass: return .green
+        case .review: return .orange
+        case .stop: return .red
+        case .machine: return .secondary
+        case .you: return .accentColor
+        case .ink: return .primary
+        case .muted: return .secondary
         }
     }
 
-    var wash: Color? {
+    var wash: Color {
         switch self {
-        case .pass: return OSColor.Verdict.passWash
-        case .review: return OSColor.Verdict.reviewWash
-        case .stop: return OSColor.Verdict.stopWash
-        case .machine: return OSColor.Machine.wash
-        case .you: return OSColor.You.wash
-        case .ink, .muted: return nil
-        }
-    }
-
-    var outline: Color? {
-        switch self {
-        case .ink: return OSColor.Text.primary
-        case .muted: return OSColor.Line.strong
-        default: return nil
+        case .pass: return Color.green.opacity(0.14)
+        case .review: return Color.orange.opacity(0.14)
+        case .stop: return Color.red.opacity(0.14)
+        case .machine: return Color(.tertiarySystemFill)
+        case .you: return Color.accentColor.opacity(0.14)
+        case .ink: return Color(.secondarySystemFill)
+        case .muted: return Color(.tertiarySystemFill)
         }
     }
 }
 
-/// Tags with fixed text (docs/design/screens/cut1/README.md, "Tags and chips").
+/// Tags with fixed product text.
 public enum KitTagId: CaseIterable, Sendable {
     case onChain, policy, simulatedAsVault, notSimulated, contradicted, requestSimulated, fillByKeeper
     case executeCheckPassed, executeCheckFailed, experimental, stale, agent
@@ -79,7 +72,7 @@ public enum KitTagId: CaseIterable, Sendable {
     }
 }
 
-/// A tag: 20 pt pill (`layout.tagHeight`), its word in `type.tag`, a verdict glyph where it has one.
+/// A compact semantic status pill with an SF Symbol where the tone carries a verdict.
 public struct ToneTag: View {
     let tone: TagTone
     let text: String
@@ -95,18 +88,22 @@ public struct ToneTag: View {
     }
 
     public var body: some View {
-        HStack(spacing: OSSpace.step1) {
-            if let glyph { KitGlyphView(glyph, size: OSType.tag.size) }
+        HStack(spacing: 4) {
+            if let glyph {
+                Image(systemName: glyph.systemName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(tone.ink)
+            }
             Text(text)
                 .kitText(OSType.tag)
+                .foregroundStyle(tone == .muted || tone == .machine ? Color.secondary : Color.primary)
                 .lineLimit(1)
                 .fixedSize()
         }
-        .foregroundColor(tone.ink)
-        .padding(.horizontal, OSSpace.step2)
-        .frame(height: OSLayout.tagHeight)
-        .background(Capsule().fill(tone.wash ?? Color.clear))
-        .overlay(Capsule().strokeBorder(tone.outline ?? Color.clear, lineWidth: OSStroke.hairline))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(tone.wash, in: Capsule())
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .kitTestId(testId)
@@ -133,7 +130,7 @@ public struct KeeperTags: View {
     public init() {}
 
     public var body: some View {
-        HStack(spacing: OSSpace.step2) {
+        HStack(spacing: 8) {
             KitTag(.requestSimulated)
             KitTag(.fillByKeeper)
         }
@@ -144,8 +141,7 @@ public enum CheckTone: Sendable {
     case pass, review, stop, none
 }
 
-/// A mark and a short word, for the foot of a flight strip ("Known address", "Price −0.4%").
-/// The mark's shape carries the tone: circle passed, square review, diamond stop, ring none.
+/// A semantic SF Symbol and short label for the foot of a proposal strip.
 public struct CheckChip: View {
     let tone: CheckTone
     let text: String
@@ -157,37 +153,34 @@ public struct CheckChip: View {
 
     private var color: Color {
         switch tone {
-        case .pass: return OSColor.Verdict.pass
-        case .review: return OSColor.Verdict.review
-        case .stop: return OSColor.Verdict.stop
-        case .none: return OSColor.Text.muted
+        case .pass: return .green
+        case .review: return .orange
+        case .stop: return .red
+        case .none: return .secondary
+        }
+    }
+
+    private var symbol: String {
+        switch tone {
+        case .pass: return "checkmark.circle.fill"
+        case .review: return "exclamationmark.triangle.fill"
+        case .stop: return "xmark.octagon.fill"
+        case .none: return "circle"
         }
     }
 
     public var body: some View {
-        let side = OSSpace.step2
-        HStack(spacing: OSSpace.step1) {
-            Group {
-                switch tone {
-                case .pass:
-                    Circle().fill(color)
-                case .review:
-                    RoundedRectangle(cornerRadius: OSStroke.hairline).fill(color)
-                case .stop:
-                    RoundedRectangle(cornerRadius: OSStroke.hairline).fill(color)
-                        .rotationEffect(.degrees(45))
-                        .scaleEffect(0.8)
-                case .none:
-                    Circle().strokeBorder(color, lineWidth: OSStroke.gate)
-                }
-            }
-            .frame(width: side, height: side)
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.caption)
+                .foregroundStyle(color)
             Text(KitNumber.keepUnits(text))
-                .kitText(OSType.monoSmall, numeric: true)
-                .foregroundColor(tone == .pass || tone == .none ? OSColor.Text.secondary : color)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(tone == .pass || tone == .none ? Color.secondary : Color.primary)
                 .lineLimit(1)
                 .fixedSize()
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .combine)
     }
 }
@@ -209,35 +202,32 @@ public enum KitSource: String, CaseIterable, Sendable {
     }
 }
 
-/// An outlined mono chip, `layout.tagHeight` tall.
 struct KitChipShell<Content: View>: View {
     let ink: Color
-    let outline: Color
-    let wash: Color?
+    let wash: Color
     let content: Content
 
-    init(ink: Color, outline: Color, wash: Color? = nil, @ViewBuilder content: () -> Content) {
+    init(ink: Color, wash: Color, @ViewBuilder content: () -> Content) {
         self.ink = ink
-        self.outline = outline
         self.wash = wash
         self.content = content()
     }
 
     var body: some View {
-        HStack(spacing: OSSpace.step1) { content }
-            .kitText(OSType.monoSmall, numeric: true)
+        HStack(spacing: 4) { content }
+            .font(.caption.weight(.medium).monospacedDigit())
             .lineLimit(1)
             .fixedSize()
-            .foregroundColor(ink)
-            .padding(.horizontal, OSSpace.step2)
-            .frame(height: OSLayout.tagHeight)
-            .background(Capsule().fill(wash ?? Color.clear))
-            .overlay(Capsule().strokeBorder(outline, lineWidth: OSStroke.hairline))
+            .foregroundStyle(ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(wash, in: Capsule())
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
-/// Provider and age, "Pyth 4 s". Past the reading's freshness limit, or when the reading is marked
-/// stale, it turns the review colour and adds "old": "Pyth 2 min old".
+/// Provider and age, "Pyth 4 s". Past the reading's freshness limit, or when marked stale, turns
+/// orange with a warning symbol and adds "old": "Pyth 2 min old".
 public struct SourceChip: View {
     let source: KitSource
     let ageMs: Int64
@@ -256,8 +246,12 @@ public struct SourceChip: View {
     public var body: some View {
         let nbsp = KitNumber.nbsp
         let text = "\(source.name)\(nbsp)\(KitTime.age(ms: ageMs))\(old ? "\(nbsp)old" : "")"
-        KitChipShell(ink: old ? OSColor.Verdict.review : OSColor.Text.muted, outline: old ? OSColor.Verdict.review : OSColor.Line.subtle) {
-            if old { KitGlyphView(.bang, size: OSType.monoSmall.size) }
+        KitChipShell(ink: old ? .primary : .secondary, wash: old ? Color.orange.opacity(0.14) : Color(.tertiarySystemFill)) {
+            if old {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
             Text(text)
         }
         .accessibilityElement(children: .ignore)
@@ -266,7 +260,7 @@ public struct SourceChip: View {
     }
 }
 
-/// Ticks on the whole seconds of the time left, so every countdown on screen changes together.
+/// Ticks on the whole seconds of the time left so every countdown on screen updates together.
 struct CountdownSchedule: TimelineSchedule {
     let target: Date
 
@@ -286,7 +280,7 @@ struct CountdownSchedule: TimelineSchedule {
     }
 }
 
-/// "Unlocks in 0:42", then "Ready to execute". Digits are tabular so the chip never changes width.
+/// "Unlocks in 0:42", then "Ready to execute". Digits are tabular so width stays fixed.
 public struct CountdownChip: View {
     let executableAt: Int64
     let now: Int64?
@@ -316,14 +310,16 @@ public struct CountdownChip: View {
     private func face(now: Int64) -> some View {
         let left = executableAt - now
         if left <= 0 {
-            KitChipShell(ink: OSColor.Verdict.pass, outline: Color.clear, wash: OSColor.Verdict.passWash) {
-                KitGlyphView(.check, size: OSType.monoSmall.size)
+            KitChipShell(ink: .primary, wash: Color.green.opacity(0.14)) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
                 Text("Ready to execute")
             }
         } else {
             let text = "Unlocks in\(KitNumber.nbsp)\(KitTime.countdown(ms: left))"
-            KitChipShell(ink: OSColor.You.base, outline: OSColor.You.base) {
-                KitGlyphView(.clock, size: OSType.monoSmall.size)
+            KitChipShell(ink: .primary, wash: Color.accentColor.opacity(0.14)) {
+                Image(systemName: "clock")
+                    .foregroundStyle(Color.accentColor)
                 Text(text)
             }
             .accessibilityElement(children: .ignore)
@@ -338,7 +334,7 @@ public enum KitSettlementState: String, CaseIterable, Sendable {
     case pending, filled, refundPending, refunded, failed
 }
 
-/// Settlement of a keeper request. The pass colour is for "Filled" only.
+/// Settlement of a keeper request. Green is used for "Filled" only.
 public struct SettlementChip: View {
     let state: KitSettlementState
     let testId: String?
@@ -359,7 +355,7 @@ public struct SettlementChip: View {
     }
 }
 
-/// A filter chip, `layout.chipHeight` tall; the pressed state is ink.
+/// A capsule filter button inside a 44 pt touch target using stock `.borderedProminent` / `.bordered`.
 public struct FilterChip: View {
     let title: String
     let pressed: Bool
@@ -376,23 +372,36 @@ public struct FilterChip: View {
     }
 
     public var body: some View {
-        Button(action: action) {
-            HStack(spacing: OSSpace.step1) {
-                Text(title).kitText(OSType.buttonSmall)
-                if let count { Text("\(count)").kitText(OSType.monoSmall, numeric: true) }
-            }
-            .lineLimit(1)
-            .fixedSize()
-            .foregroundColor(pressed ? OSColor.Text.inverse : OSColor.Text.secondary)
-            .padding(.horizontal, OSSpace.step3)
-            .frame(height: OSLayout.chipHeight)
-            .background(Capsule().fill(pressed ? OSColor.Text.primary : OSColor.Surface.raised))
-            .overlay(Capsule().strokeBorder(pressed ? OSColor.Text.primary : OSColor.Line.strong, lineWidth: OSStroke.hairline))
-            .padding(.vertical, (OSLayout.touchTargetIos - OSLayout.chipHeight) / 2)
-            .contentShape(Rectangle())
+        styledButton
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .frame(minHeight: 44)
+            .accessibilityAddTraits(pressed ? .isSelected : [])
+            .kitTestId(testId)
+    }
+
+    @ViewBuilder
+    private var styledButton: some View {
+        if pressed {
+            Button(action: action, label: chipLabel)
+                .buttonStyle(.borderedProminent)
+        } else {
+            Button(action: action, label: chipLabel)
+                .buttonStyle(.bordered)
         }
-        .buttonStyle(KitPressStyle())
-        .accessibilityAddTraits(pressed ? .isSelected : [])
-        .kitTestId(testId)
+    }
+
+    private func chipLabel() -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+            if let count {
+                Text("\(count)")
+                    .monospacedDigit()
+                    .opacity(pressed ? 0.85 : 0.7)
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .lineLimit(1)
+        .fixedSize()
     }
 }

@@ -13,7 +13,7 @@ public enum Placement: Sendable {
     case pushed
 }
 
-/// One screen. Every `App/Features/<Name>/Feature.swift` declares one type named `<Name>Feature`
+/// One screen. Every `App/Features/<Name>/<Name>Feature.swift` declares one type named `<Name>Feature`
 /// conforming to this, with an `init()` that takes no arguments. The registry generated from the
 /// folder list (`App/Shell/Scripts/registry.py`) lists them and the shell builds tabs, toolbar
 /// buttons, sheets, pushes and links from that list, so adding a folder adds the screen.

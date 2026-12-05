@@ -443,4 +443,271 @@ final class SolanaRpcTests: XCTestCase {
             XCTFail("Expected protocolViolation for u64 overflow lamports")
         } catch RpcError.protocolViolation {}
     }
+
+    private static func epochInfoJSON(slot: UInt64, height: UInt64, epoch: UInt64 = 600, slotIndex: UInt64 = 1000, slotsInEpoch: UInt64 = 432_000) -> JSONValue {
+        .object([
+            "absoluteSlot": .uint64(slot),
+            "blockHeight": .uint64(height),
+            "epoch": .uint64(epoch),
+            "slotIndex": .uint64(slotIndex),
+            "slotsInEpoch": .uint64(slotsInEpoch),
+        ])
+    }
+
+    func testBlockhashExpiryUsesEpochInfoRejectsSlotAsHeightAndTracksProgression() async throws {
+        // 1. Both endpoints agree plausibly above lastValidBlockHeight -> .expired
+        let transport = StubRpcTransport { endpoint, body in
+            let id = body["id"] ?? .null
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            return Self.rpcEnvelope(
+                id: id,
+                result: Self.epochInfoJSON(
+                    slot: isPrimary ? 318_000_200 : 318_000_202,
+                    height: isPrimary ? 295_000_200 : 295_000_201
+                )
+            )
+        }
+        let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
+        let (expired, agreedPair) = try await client.checkBlockhashExpiry(lastValidBlockHeight: 295_000_150)
+        guard case .expired(let minH, let pH, let sH, _, _, _) = expired else {
+            return XCTFail("Expected .expired, got \(expired)")
+        }
+        XCTAssertEqual(minH, 295_000_200)
+        XCTAssertEqual(pH, 295_000_200)
+        XCTAssertEqual(sH, 295_000_201)
+        XCTAssertNotNil(agreedPair)
+
+        // 2. Both endpoints suffer slot-as-height bug (blockHeight == slot) -> "unknown, ask again", never expired
+        transport.setHandler { _, body in
+            let id = body["id"] ?? .null
+            return Self.rpcEnvelope(
+                id: id,
+                result: Self.epochInfoJSON(slot: 318_000_200, height: 318_000_200)
+            )
+        }
+        let (slotAsHeight, _) = try await client.checkBlockhashExpiry(lastValidBlockHeight: 295_000_150)
+        guard case .unknown(let reason, _, _) = slotAsHeight else {
+            return XCTFail("Expected .unknown on slot-as-height, got \(slotAsHeight)")
+        }
+        XCTAssertEqual(reason, BlockhashExpiry.unknownReason)
+
+        // 3. Straddling endpoints -> "unknown, ask again"
+        transport.setHandler { endpoint, body in
+            let id = body["id"] ?? .null
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            return Self.rpcEnvelope(
+                id: id,
+                result: Self.epochInfoJSON(
+                    slot: isPrimary ? 318_000_160 : 318_000_155,
+                    height: isPrimary ? 295_000_151 : 295_000_149
+                )
+            )
+        }
+        let (straddle, _) = try await client.checkBlockhashExpiry(lastValidBlockHeight: 295_000_150)
+        guard case .unknown(let straddleReason, _, _) = straddle else {
+            return XCTFail("Expected .unknown on straddle, got \(straddle)")
+        }
+        XCTAssertEqual(straddleReason, BlockhashExpiry.unknownReason)
+
+        // 4. Slot gap > 150 -> "unknown, ask again"
+        transport.setHandler { endpoint, body in
+            let id = body["id"] ?? .null
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            return Self.rpcEnvelope(
+                id: id,
+                result: Self.epochInfoJSON(
+                    slot: isPrimary ? 318_000_500 : 318_000_200,
+                    height: isPrimary ? 295_000_400 : 295_000_200
+                )
+            )
+        }
+        let (wideGap, _) = try await client.checkBlockhashExpiry(lastValidBlockHeight: 295_000_150)
+        guard case .unknown(let gapReason, _, _) = wideGap else {
+            return XCTFail("Expected .unknown on wide gap, got \(wideGap)")
+        }
+        XCTAssertEqual(gapReason, BlockhashExpiry.unknownReason)
+
+        // 5. Progression check rejects height regressing vs previous agreed reading
+        let prev = try XCTUnwrap(agreedPair)
+        transport.setHandler { endpoint, body in
+            let id = body["id"] ?? .null
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            return Self.rpcEnvelope(
+                id: id,
+                result: Self.epochInfoJSON(
+                    slot: isPrimary ? 318_000_205 : 318_000_206,
+                    height: isPrimary ? 295_000_190 : 295_000_202
+                )
+            )
+        }
+        let (regressed, _) = try await client.checkBlockhashExpiry(
+            lastValidBlockHeight: 295_000_150,
+            previousFirst: prev.0,
+            previousSecond: prev.1
+        )
+        guard case .unknown(let regReason, _, _) = regressed else {
+            return XCTFail("Expected .unknown on height regression, got \(regressed)")
+        }
+        XCTAssertEqual(regReason, BlockhashExpiry.unknownReason)
+
+        // 6. Fallback to getSlot + getBlockHeight on -32601 succeeds when plausible
+        transport.setHandler { endpoint, body in
+            let id = body["id"] ?? .null
+            let method = body["method"]?.stringValue ?? ""
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            switch method {
+            case "getEpochInfo":
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": id,
+                    "error": .object(["code": .number("-32601"), "message": .string("Method not found")]),
+                ]), sortedKeys: false)
+            case "getSlot":
+                return Self.rpcEnvelope(id: id, result: .uint64(isPrimary ? 318_000_210 : 318_000_211))
+            case "getBlockHeight":
+                return Self.rpcEnvelope(id: id, result: .uint64(isPrimary ? 295_000_210 : 295_000_211))
+            default:
+                throw RpcError.protocolViolation("Unexpected method \(method)")
+            }
+        }
+        let (fallbackExp, _) = try await client.checkBlockhashExpiry(lastValidBlockHeight: 295_000_150)
+        guard case .expired = fallbackExp else {
+            return XCTFail("Expected .expired on plausible fallback, got \(fallbackExp)")
+        }
+    }
+
+    func testReadVerifiedLatestBlockhashRequiresBothEndpointsWithinProtocolWindow() async throws {
+        let hashA = Base58.encode(Data(repeating: 0xaa, count: 32))
+        let hashB = Base58.encode(Data(repeating: 0xbb, count: 32))
+
+        // 1. Both agree on same blockhash and plausible lastValidBlockHeight
+        let transport = StubRpcTransport { endpoint, body in
+            let id = body["id"] ?? .null
+            let method = body["method"]?.stringValue ?? ""
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            switch method {
+            case "getEpochInfo":
+                return Self.rpcEnvelope(id: id, result: Self.epochInfoJSON(slot: 318_000_010, height: 295_000_010))
+            case "getLatestBlockhash":
+                return Self.rpcEnvelope(
+                    id: id,
+                    result: Self.rpcContext(
+                        .object([
+                            "blockhash": .string(hashA),
+                            "lastValidBlockHeight": .uint64(295_000_160),
+                        ]),
+                        slot: isPrimary ? 318_000_010 : 318_000_011
+                    )
+                )
+            default:
+                throw RpcError.protocolViolation("Unexpected method \(method)")
+            }
+        }
+        let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
+        let verified = try await client.readVerifiedLatestBlockhash()
+        XCTAssertEqual(verified.blockhash, hashA)
+        XCTAssertEqual(verified.lastValidBlockHeight, 295_000_160)
+
+        // 2. Deflated lastValidBlockHeight (maxHeight + 1) is rejected before building
+        transport.setHandler { _, body in
+            let id = body["id"] ?? .null
+            let method = body["method"]?.stringValue ?? ""
+            if method == "getEpochInfo" {
+                return Self.rpcEnvelope(id: id, result: Self.epochInfoJSON(slot: 318_000_010, height: 295_000_010))
+            }
+            return Self.rpcEnvelope(
+                id: id,
+                result: Self.rpcContext(
+                    .object([
+                        "blockhash": .string(hashA),
+                        "lastValidBlockHeight": .uint64(295_000_011),
+                    ]),
+                    slot: 318_000_010
+                )
+            )
+        }
+        do {
+            _ = try await client.readVerifiedLatestBlockhash()
+            XCTFail("Expected deflated lastValidBlockHeight to fail")
+        } catch RpcError.protocolViolation {}
+
+        // 3. Different recent blockhashes confirmed by isBlockhashValid on other endpoint
+        transport.setHandler { endpoint, body in
+            let id = body["id"] ?? .null
+            let method = body["method"]?.stringValue ?? ""
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            switch method {
+            case "getEpochInfo":
+                return Self.rpcEnvelope(id: id, result: Self.epochInfoJSON(slot: 318_000_010, height: 295_000_010))
+            case "getLatestBlockhash":
+                return Self.rpcEnvelope(
+                    id: id,
+                    result: Self.rpcContext(
+                        .object([
+                            "blockhash": .string(isPrimary ? hashA : hashB),
+                            "lastValidBlockHeight": .uint64(isPrimary ? 295_000_158 : 295_000_160),
+                        ]),
+                        slot: 318_000_010
+                    )
+                )
+            case "isBlockhashValid":
+                return Self.rpcEnvelope(id: id, result: Self.rpcContext(.bool(true), slot: 318_000_011))
+            default:
+                throw RpcError.protocolViolation("Unexpected method \(method)")
+            }
+        }
+        let crossConfirmed = try await client.readVerifiedLatestBlockhash()
+        XCTAssertEqual(crossConfirmed.blockhash, hashA)
+        XCTAssertEqual(crossConfirmed.lastValidBlockHeight, 295_000_160) // max(295_000_158, 295_000_010 + 150)
+
+        // 4. Different recent blockhashes when isBlockhashValid returns false on both -> rejected
+        transport.setHandler { endpoint, body in
+            let id = body["id"] ?? .null
+            let method = body["method"]?.stringValue ?? ""
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            switch method {
+            case "getEpochInfo":
+                return Self.rpcEnvelope(id: id, result: Self.epochInfoJSON(slot: 318_000_010, height: 295_000_010))
+            case "getLatestBlockhash":
+                return Self.rpcEnvelope(
+                    id: id,
+                    result: Self.rpcContext(
+                        .object([
+                            "blockhash": .string(isPrimary ? hashA : hashB),
+                            "lastValidBlockHeight": .uint64(295_000_160),
+                        ]),
+                        slot: 318_000_010
+                    )
+                )
+            case "isBlockhashValid":
+                return Self.rpcEnvelope(id: id, result: Self.rpcContext(.bool(false), slot: 318_000_011))
+            default:
+                throw RpcError.protocolViolation("Unexpected method \(method)")
+            }
+        }
+        do {
+            _ = try await client.readVerifiedLatestBlockhash()
+            XCTFail("Expected disagreeing blockhashes to fail")
+        } catch RpcError.protocolViolation {}
+    }
+
+    func testReadVerifiedSignatureStatusQueriesBothIndependentEndpoints() async throws {
+        let transport = StubRpcTransport { endpoint, body in
+            let id = body["id"] ?? .null
+            let isPrimary = endpoint.host == "rpc.alpha.example"
+            let row: JSONValue = .object([
+                "slot": .uint64(702),
+                "err": .null,
+                "confirmationStatus": .string(isPrimary ? "confirmed" : "finalized"),
+            ])
+            return Self.rpcEnvelope(id: id, result: Self.rpcContext(.array([row]), slot: 702))
+        }
+        let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
+        let pair = try await client.readVerifiedSignatureStatus(Self.signatureA)
+        XCTAssertEqual(pair.primary?.confirmationStatus, .confirmed)
+        XCTAssertEqual(pair.secondary?.confirmationStatus, .finalized)
+        XCTAssertEqual(pair.endpoints, [Self.primary, Self.secondary])
+        XCTAssertEqual(transport.count(forHost: "rpc.alpha.example"), 1)
+        XCTAssertEqual(transport.count(forHost: "rpc.beta.test"), 1)
+    }
 }

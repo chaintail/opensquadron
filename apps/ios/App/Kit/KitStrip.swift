@@ -1,15 +1,22 @@
 import SwiftUI
 
-/// The formation glyph: one dart per voter, a gate line after the threshold-th dart, and the count
-/// beside it ("1 of 2"). Filled ink approved (cleared green once the threshold is met), outlined
-/// blue your open vote, outlined pale not yet, filled red rejected.
+/// Approval progress pips: one per voter, a threshold gate bar after the threshold-th slot, and
+/// the count beside it ("1 of 2"). Uses system semantic colours only.
 public struct Formation: View {
     let model: FormationModel
     let freshIndex: Int?
     let large: Bool
     let testId: String?
 
-    /// - Parameter freshIndex: a dart that just filled; it rises `space.2` and fades in.
+    /// Layout constants in formation units (also inspected by unit tests).
+    static let cell: CGFloat = 12
+    static let gap: CGFloat = 3
+    static let gateGap: CGFloat = 7
+    static let height: CGFloat = 13
+    static let heightLarge: CGFloat = 26
+    static let box: CGFloat = height + 3
+
+    /// - Parameter freshIndex: a slot that just filled; it rises slightly and fades in.
     public init(_ input: FormationInput, freshIndex: Int? = nil, large: Bool = false, testId: String? = nil) {
         model = KitLogic.formation(input)
         self.freshIndex = freshIndex
@@ -17,58 +24,54 @@ public struct Formation: View {
         self.testId = testId
     }
 
-    /// The web kit draws the darts in an 18-unit tall box: the 14-unit dart row and the gate's
-    /// overhang above and below. The box is fitted to the signer height.
-    static let box = OSSigner.height + 3
-
     struct Placed {
         let x: CGFloat
         let state: DartState
         let index: Int
     }
 
-    /// Dart positions and gate position in dart units, and the row's width.
+    /// Slot positions and threshold gate position in formation units, plus the row's width.
     static func layout(_ m: FormationModel) -> (darts: [Placed], gate: CGFloat?, width: CGFloat) {
         var x: CGFloat = 0
         var placed: [Placed] = []
         var gate: CGFloat?
         for (i, state) in m.darts.enumerated() {
             if i == m.gateAfter && i < m.darts.count {
-                gate = x + OSSigner.gateGap / 2 - 2
-                x += OSSigner.gateGap
+                gate = x + Formation.gateGap / 2 - 2
+                x += Formation.gateGap
             }
             placed.append(Placed(x: x, state: state, index: i))
-            x += OSSigner.cell + OSSigner.gap
+            x += Formation.cell + Formation.gap
         }
         if m.gateAfter == m.darts.count && !m.darts.isEmpty {
-            gate = x - OSSigner.gap + OSSigner.gateGap / 2
-            x += OSSigner.gateGap / 2 + 1
+            gate = x - Formation.gap + Formation.gateGap / 2
+            x += Formation.gateGap / 2 + 1
         }
-        return (placed, gate, max(0, x - OSSigner.gap))
+        return (placed, gate, max(0, x - Formation.gap))
     }
 
     public var body: some View {
         let geometry = Formation.layout(model)
-        let height = large ? OSSigner.heightLarge : OSSigner.height
+        let height = large ? Formation.heightLarge : Formation.height
         let scale = height / Formation.box
-        HStack(spacing: OSSpace.step2) {
+        HStack(spacing: 8) {
             ZStack(alignment: .topLeading) {
                 if let gate = geometry.gate {
                     Path { p in
-                        p.move(to: CGPoint(x: (gate + 1) * scale, y: 0.5 * scale))
-                        p.addLine(to: CGPoint(x: (gate + 1) * scale, y: 17.5 * scale))
+                        p.move(to: CGPoint(x: (gate + 1) * scale, y: 1 * scale))
+                        p.addLine(to: CGPoint(x: (gate + 1) * scale, y: (Formation.box - 1) * scale))
                     }
-                    .stroke(OSColor.Signer.gate, lineWidth: OSStroke.gate)
+                    .stroke(Color(.separator), lineWidth: 1)
                 }
                 ForEach(geometry.darts, id: \.index) { dart in
-                    FormationDart(state: dart.state, met: model.met, scale: scale, fresh: dart.index == freshIndex && dart.state == .approved)
-                        .offset(x: (dart.x + 1) * scale, y: 2 * scale)
+                    FormationPip(state: dart.state, met: model.met, diameter: Formation.cell * scale, fresh: dart.index == freshIndex && dart.state == .approved)
+                        .offset(x: (dart.x + 1) * scale, y: (Formation.box - Formation.cell) / 2 * scale)
                 }
             }
             .frame(width: (geometry.width + 2) * scale, height: height, alignment: .topLeading)
-            (Text(model.countStrong).foregroundColor(OSColor.Text.primary).fontWeight(.semibold)
-                + Text(model.countRest).foregroundColor(OSColor.Text.secondary))
-                .kitText(OSType.monoSmall, numeric: true)
+            (Text(model.countStrong).foregroundColor(.primary).fontWeight(.semibold)
+                + Text(model.countRest).foregroundColor(.secondary))
+                .font(.caption.monospacedDigit())
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -78,33 +81,30 @@ public struct Formation: View {
     }
 }
 
-private struct FormationDart: View {
+private struct FormationPip: View {
     let state: DartState
     let met: Bool
-    let scale: CGFloat
+    let diameter: CGFloat
     let fresh: Bool
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let dart = KitPathData.path(OSSigner.dart)
-
     var body: some View {
-        let path = FormationDart.dart.applying(CGAffineTransform(scaleX: scale, y: scale))
         Group {
             switch state {
             case .approved:
-                path.fill(met ? OSColor.Signer.cleared : OSColor.Signer.signed)
+                Circle().fill(met ? Color.green : Color.accentColor)
             case .rejected:
-                path.fill(OSColor.Signer.rejected)
+                Circle().fill(Color.red)
             case .yours:
-                path.stroke(OSColor.Signer.yourSlot, style: StrokeStyle(lineWidth: OSStroke.signerYourSlot, lineJoin: .round))
+                Circle().strokeBorder(Color.accentColor, lineWidth: 1.5)
             case .pending:
-                path.stroke(OSColor.Signer.open, style: StrokeStyle(lineWidth: OSStroke.signerOpen, lineJoin: .round))
+                Circle().strokeBorder(Color(.tertiaryLabel), lineWidth: 1.5)
             }
         }
-        .frame(width: OSSigner.cell * scale, height: Formation.box * scale, alignment: .topLeading)
+        .frame(width: diameter, height: diameter)
         .opacity(fresh && !shown ? 0 : 1)
-        .offset(y: fresh && !shown && !reduceMotion ? OSSpace.step2 : 0)
+        .offset(y: fresh && !shown && !reduceMotion ? 4 : 0)
         .onAppear {
             guard fresh else { return }
             withAnimation(KitMotion.normal) { shown = true }
@@ -126,11 +126,11 @@ public enum StripState: Sendable {
 
     var edge: Color {
         switch self {
-        case .you: return OSColor.You.base
-        case .flagged: return OSColor.Verdict.stop
-        case .ready, .executed: return OSColor.Verdict.pass
-        case .waiting: return OSColor.Line.strong
-        case .rejected: return OSColor.Text.muted
+        case .you: return .accentColor
+        case .flagged: return .red
+        case .ready, .executed: return .green
+        case .waiting: return Color(.tertiaryLabel)
+        case .rejected: return .secondary
         }
     }
 
@@ -148,10 +148,9 @@ public struct StripCheck: Hashable, Sendable {
     }
 }
 
-/// A proposal row read top to bottom: a coloured leading edge by state, then index, kind, vault,
-/// agent and age on one row (apart by `space.2`, never a dot), the title on at most 2 lines, and a
-/// foot with the amount, the end (formation, countdown or final status) and up to 3 checks.
-/// Finished strips lose their fill and shadow.
+/// A proposal row formatted for stock iOS inset grouped lists: a thin semantic leading bar,
+/// metadata separated by space (never dots), a headline title up to 2 lines, and an optional
+/// amount, trailing indicator and check row.
 public struct FlightStrip<End: View>: View {
     let state: StripState
     let index: String
@@ -182,76 +181,74 @@ public struct FlightStrip<End: View>: View {
     private var hasFoot: Bool { amount != nil || !checks.isEmpty || End.self != EmptyView.self }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: OSRadius.sm, style: .continuous)
-        HStack(alignment: .top, spacing: 0) {
-            StripEdge(color: state.edge, dashed: state.finished)
-                .frame(width: OSLayout.stripEdge)
-            VStack(alignment: .leading, spacing: 0) {
-                top
-                Text(KitNumber.keepUnits(title))
-                    .kitText(OSType.heading, numeric: true)
-                    .foregroundColor(state.finished ? OSColor.Text.secondary : OSColor.Text.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, OSSpace.step2)
-                if hasFoot { foot }
-            }
-            .padding(.vertical, OSSpace.step3)
-            .padding(.horizontal, OSSpace.step3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 6) {
+            top
+            Text(KitNumber.keepUnits(title))
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(state.finished ? .secondary : .primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if hasFoot { foot }
         }
-        .background(shape.fill(state.finished ? Color.clear : OSColor.Surface.raised))
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(OSColor.Line.subtle, lineWidth: OSStroke.hairline))
-        .modifier(StripShadow(on: !state.finished))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) {
+            Capsule()
+                .fill(state.edge)
+                .opacity(state.finished ? 0.45 : 1)
+                .frame(width: 3)
+        }
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .kitTestId(testId)
     }
 
     private var top: some View {
-        HStack(spacing: OSSpace.step2) {
+        HStack(spacing: 8) {
             Text(index)
-                .kitText(OSType.callsign, numeric: true)
-                .foregroundColor(OSColor.Text.primary)
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.primary)
             Text(kind)
-                .kitText(OSType.placard)
-                .foregroundColor(OSColor.Text.secondary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
             if let vault {
                 Text(vault)
-                    .kitText(OSType.placard)
-                    .foregroundColor(OSColor.Text.secondary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             if let agent {
-                HStack(spacing: OSSpace.step1) {
-                    KitGlyphView(.dartOpen, size: OSType.caption.size)
-                    Text(agent).kitText(OSType.caption).lineLimit(1)
+                HStack(spacing: 3) {
+                    Image(systemName: "cpu")
+                        .font(.caption)
+                    Text(agent)
+                        .font(.caption)
+                        .lineLimit(1)
                 }
-                .foregroundColor(OSColor.Machine.base)
+                .foregroundStyle(.secondary)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Agent \(agent)")
             }
-            Spacer(minLength: OSSpace.step2)
+            Spacer(minLength: 8)
             if let age {
                 Text(age)
-                    .kitText(OSType.monoSmall, numeric: true)
-                    .foregroundColor(OSColor.Text.muted)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
             }
         }
     }
 
-    /// Phones are always narrow (the web's under-440 rule): amount and end on one row, checks under.
     private var foot: some View {
-        VStack(alignment: .leading, spacing: OSSpace.step2) {
-            HStack(spacing: OSSpace.step3) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
                 if let amount {
                     Text(amount)
-                        .kitText(OSType.label, numeric: true)
-                        .foregroundColor(OSColor.Text.primary)
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -259,65 +256,17 @@ public struct FlightStrip<End: View>: View {
                 end
             }
             if !checks.isEmpty {
-                KitFlow(spacing: OSSpace.step3, rowSpacing: OSSpace.step1) {
+                KitFlow(spacing: 10, rowSpacing: 4) {
                     ForEach(checks, id: \.self) { CheckChip($0.text, tone: $0.tone) }
                 }
             }
         }
-        .padding(.top, OSSpace.step2)
-        .overlay(alignment: .top) {
-            Line()
-                .stroke(OSColor.Line.subtle, style: StrokeStyle(lineWidth: OSStroke.hairline, dash: [OSSpace.step1, OSSpace.step1 / 2]))
-                .frame(height: OSStroke.hairline)
-        }
-        .padding(.top, OSSpace.step3)
+        .padding(.top, 2)
     }
 }
 
 public extension FlightStrip where End == EmptyView {
     init(state: StripState, index: String, kind: String, vault: String? = nil, agent: String? = nil, age: String? = nil, title: String, amount: String? = nil, checks: [StripCheck] = [], testId: String? = nil) {
         self.init(state: state, index: index, kind: kind, vault: vault, agent: agent, age: age, title: title, amount: amount, checks: checks, testId: testId) { EmptyView() }
-    }
-}
-
-private struct StripShadow: ViewModifier {
-    let on: Bool
-
-    func body(content: Content) -> some View {
-        if on {
-            content.kitElevation(OSElevation.card, radius: OSRadius.sm)
-        } else {
-            content
-        }
-    }
-}
-
-/// The leading edge: solid, or dashed for finished strips.
-private struct StripEdge: View {
-    let color: Color
-    let dashed: Bool
-
-    var body: some View {
-        if dashed {
-            GeometryReader { geo in
-                Path { p in
-                    p.move(to: CGPoint(x: geo.size.width / 2, y: 0))
-                    p.addLine(to: CGPoint(x: geo.size.width / 2, y: geo.size.height))
-                }
-                .stroke(color, style: StrokeStyle(lineWidth: geo.size.width, dash: [OSSpace.step1, OSSpace.step1 - 1]))
-            }
-        } else {
-            color
-        }
-    }
-}
-
-/// A horizontal line across the full width.
-private struct Line: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return p
     }
 }

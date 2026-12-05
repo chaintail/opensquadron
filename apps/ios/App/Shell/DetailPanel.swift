@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One detail panel on S10. Every `App/Panels/<id>/Panel.swift` declares one type named
+/// One detail panel on S10. Every `App/Panels/<id>/<Id>Panel.swift` declares one type named
 /// `<Id>Panel` (`VenuePanel` for `venue`) conforming to this, with an `init()` that takes no
 /// arguments, where `<id>` is a `DetailPanelId` of packages/contracts. Every panel takes the same
 /// input type, the contracts' `DetailPanelInput` model.
