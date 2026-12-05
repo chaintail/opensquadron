@@ -3,7 +3,8 @@
  * dock asks the signing engine on this device: a fresh two-endpoint read of the proposal, then the
  * real execute built for the connected executor, which the builder simulates and refuses when it
  * fails. Only a build that passes confirms the check. Nothing is signed or sent here. The hook that
- * runs it for the dock is `useExecuteCheck` in hooks.ts; `recheckIn` says when it runs again.
+ * runs it for the dock is `useExecuteCheck` in hooks.ts; `watchExecuteCheck` runs it again on
+ * `recheckIn`'s schedule.
  */
 import type { Address, SimulationCheck, U64 } from "@opensquadron/contracts";
 import type { SignEngine } from "../sign/engine.ts";
@@ -33,8 +34,14 @@ export async function checkExecute(engine: SignEngine, multisig: Address, index:
 export const LOCKED_RECHECK_MS = 5_000;
 /** An endpoint disagreement or a failed read: read again later. */
 export const FAILED_RECHECK_MS = 15_000;
-/** Rechecks after the first check, per proposal, executor and endpoint pair. */
+/** Fast rechecks after the first check, per proposal, executor and endpoint pair. */
 export const MAX_RECHECKS = 12;
+/**
+ * After the fast rechecks, an unconfirmed check runs once a minute for as long as the proposal is
+ * open: an endpoint outage or a lock that outlasts the fast phase still ends in a check, and a broken
+ * endpoint sees one check a minute from each open proposal, a quarter of the fast failure rate.
+ */
+export const SLOW_RECHECK_MS = 60_000;
 
 /**
  * When to run the execute check again after `check`, the result of recheck number `done` (0 for the
@@ -43,6 +50,75 @@ export const MAX_RECHECKS = 12;
  * check is confirmed.
  */
 export function recheckIn(check: SimulationCheck, done: number): number | null {
-  if (check.verdict !== "unconfirmed" || done >= MAX_RECHECKS) return null;
+  if (check.verdict !== "unconfirmed") return null;
+  if (done >= MAX_RECHECKS) return SLOW_RECHECK_MS;
   return check.reason === "locked" ? LOCKED_RECHECK_MS : FAILED_RECHECK_MS;
+}
+
+/** The page the check runs in: whether it is hidden, and a wake when it is visible or online again. */
+export interface CheckPage {
+  hidden(): boolean;
+  /** Calls `wake` when the page becomes visible or the browser is back online; returns the unsubscribe. */
+  listen(wake: () => void): () => void;
+}
+
+/**
+ * Runs the execute check now and again on `recheckIn`'s schedule until it stands, and at once when
+ * the page wakes. One check is in flight at a time; nothing runs while the page is hidden. `show`
+ * gets every answer; a failed `run` is an unconfirmed check. Returns the stop: it clears the timer
+ * and the listeners, and no answer is shown after it.
+ */
+export function watchExecuteCheck(run: () => Promise<SimulationCheck>, show: (check: SimulationCheck) => void, page: CheckPage): () => void {
+  let alive = true;
+  let open = true;
+  let busy = false;
+  let woken = false;
+  let done = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const settle = (check: SimulationCheck) => {
+    busy = false;
+    if (!alive) return;
+    show(check);
+    const wait = recheckIn(check, done);
+    done += 1;
+    if (wait === null) {
+      open = false;
+      return;
+    }
+    if (woken) {
+      woken = false;
+      next();
+    } else {
+      timer = setTimeout(() => {
+        timer = undefined;
+        next();
+      }, wait);
+    }
+  };
+  const next = () => {
+    if (!alive || !open) return;
+    if (busy) {
+      woken = true;
+      return;
+    }
+    // Hidden: the wake on visible runs it.
+    if (page.hidden()) return;
+    clear();
+    busy = true;
+    Promise.resolve()
+      .then(run)
+      .catch((e: unknown): SimulationCheck => ({ scope: "execute", verdict: "unconfirmed", error: e instanceof Error ? e.message : String(e), diffs: [] }))
+      .then(settle);
+  };
+  const unlisten = page.listen(next);
+  next();
+  return () => {
+    alive = false;
+    clear();
+    unlisten();
+  };
 }

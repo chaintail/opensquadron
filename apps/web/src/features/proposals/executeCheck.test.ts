@@ -9,7 +9,7 @@ import { createSignEngine } from "../sign/engine.ts";
 import { LocalChain } from "../sign/fixture/chain.ts";
 import type { LocalScenario } from "../sign/fixture/chain.ts";
 import { relocatedData } from "../sign/fixture/world.ts";
-import { checkExecute, FAILED_RECHECK_MS, LOCKED_RECHECK_MS, MAX_RECHECKS, recheckIn } from "./executeCheck.ts";
+import { checkExecute, FAILED_RECHECK_MS, LOCKED_RECHECK_MS, MAX_RECHECKS, recheckIn, SLOW_RECHECK_MS } from "./executeCheck.ts";
 import { dockState } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -74,9 +74,9 @@ test("a check that is still locked or failed runs again, and Execute opens only 
   split.advance(400_000);
   const disagree = await checkExecute(split.engine, split.multisig, "5", CONTROLLER);
   assert.equal(recheckIn(disagree, 0), FAILED_RECHECK_MS);
-  // Bounded: after the last recheck the answer stands.
-  assert.equal(recheckIn(disagree, MAX_RECHECKS), null);
-  assert.equal(recheckIn(first, MAX_RECHECKS), null);
+  // Bounded: after the fast rechecks an unconfirmed check runs at the slow rate, never faster.
+  assert.equal(recheckIn(disagree, MAX_RECHECKS), SLOW_RECHECK_MS);
+  assert.equal(recheckIn(first, MAX_RECHECKS), SLOW_RECHECK_MS);
   // A contradicted simulation is an answer, not a transient failure.
   const failing = setup({ executeFails: true });
   failing.advance(400_000);
