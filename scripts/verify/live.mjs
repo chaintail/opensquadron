@@ -71,7 +71,9 @@ export function checkTransaction(entry, status, tx) {
 
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000];
 export const MAX_ATTEMPTS = 6;
-export const STATUS_CHUNK = 256;
+export const MAX_STATUS_CHUNK = 256;
+export const DEFAULT_STATUS_CHUNK = 20;
+const isTimeout = error => error?.name === 'TimeoutError' || error?.name === 'AbortError' || /aborted due to timeout/i.test(error?.message ?? '');
 
 function envMs(name, fallback) {
   const raw = process.env[name];
@@ -97,7 +99,14 @@ export async function verifyLive(entries, rpc, options = {}) {
   const budgetMs = options.budgetMs ?? envMs('OSQ_VERIFY_LIVE_BUDGET_MS', 15 * 60 * 1000);
   const start = now();
   const budgetError = () => new Error('rate limited: budget exhausted');
-  let lastTransactionAt = null;
+  const chunkSize = Math.min(MAX_STATUS_CHUNK, Math.max(1, Math.floor(options.statusChunk ?? envMs('OSQ_VERIFY_STATUS_CHUNK', DEFAULT_STATUS_CHUNK)) || DEFAULT_STATUS_CHUNK));
+  const last = { status: null, transaction: null };
+  async function pace(kind) {
+    if (last[kind] !== null && spacingMs > 0) {
+      const wait = last[kind] + spacingMs - now();
+      if (wait > 0) await sleep(wait);
+    }
+  }
 
   // Read-only request with bounded retry on HTTP 429/503 only.
   async function request(method, params) {
@@ -118,34 +127,50 @@ export async function verifyLive(entries, rpc, options = {}) {
   // Cache RPC data by signature, but check every record's own assertions.
   const cache = new Map();
   const signatures = [...new Set(entries.map(entry => entry.signature))];
-  for (let offset = 0; offset < signatures.length; offset += STATUS_CHUNK) {
-    const chunk = signatures.slice(offset, offset + STATUS_CHUNK);
+  // Returns nothing; every signature of the chunk ends up in the cache, and a
+  // failure only ever affects the signatures of its own chunk.
+  async function readStatuses(chunk, retried = false) {
     let statuses;
     try {
-      const response = await request('getSignatureStatuses', [chunk, { searchTransactionHistory: true }]);
+      await pace('status');
+      let response;
+      try { response = await request('getSignatureStatuses', [chunk, { searchTransactionHistory: true }]); } finally { last.status = now(); }
       if (!Array.isArray(response?.value) || response.value.length !== chunk.length) throw new Error('invalid signature status response');
       statuses = response.value;
     } catch (error) {
+      if (isTimeout(error)) {
+        if (chunk.length > 1) {
+          const half = Math.ceil(chunk.length / 2);
+          await readStatuses(chunk.slice(0, half));
+          await readStatuses(chunk.slice(half));
+          return;
+        }
+        if (!retried) return readStatuses(chunk, true);
+      }
       for (const signature of chunk) cache.set(signature, { error: error.message });
-      continue;
+      return;
     }
     for (const [index, signature] of chunk.entries()) {
       const status = statuses[index];
       if (!status || status.confirmationStatus !== 'finalized') { cache.set(signature, { error: 'signature is absent or not finalized' }); continue; }
+      const params = [signature, { commitment: 'finalized', encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }];
       try {
-        if (lastTransactionAt !== null && spacingMs > 0) {
-          const wait = lastTransactionAt + spacingMs - now();
-          if (wait > 0) await sleep(wait);
+        await pace('transaction');
+        let tx;
+        try {
+          try { tx = await request('getTransaction', params); } finally { last.transaction = now(); }
+        } catch (error) {
+          if (!isTimeout(error)) throw error;
+          await sleep(BACKOFF_MS[0]);
+          try { tx = await request('getTransaction', params); } finally { last.transaction = now(); }
         }
-        const tx = await request('getTransaction', [signature, { commitment: 'finalized', encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
         cache.set(signature, { status, tx });
       } catch (error) {
         cache.set(signature, { error: error.message });
-      } finally {
-        lastTransactionAt = now();
       }
     }
   }
+  for (let offset = 0; offset < signatures.length; offset += chunkSize) await readStatuses(signatures.slice(offset, offset + chunkSize));
   const results = [];
   for (const entry of entries) {
     const cached = cache.get(entry.signature);

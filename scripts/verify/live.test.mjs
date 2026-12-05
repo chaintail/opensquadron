@@ -105,7 +105,7 @@ test('300 unique signatures use 2 status calls of at most 256, mapped by positio
   const clock = fakeClock();
   const { rpc, calls } = scripted(clock);
   const entries = Array.from({ length: 300 }, (_, n) => sigEntry(n));
-  const results = await verifyLive([...entries, sigEntry(0)], rpc, { ...clock, spacingMs: 0 });
+  const results = await verifyLive([...entries, sigEntry(0)], rpc, { ...clock, spacingMs: 0, statusChunk: 256 });
   const statusCalls = calls.filter(c => c.method === 'getSignatureStatuses');
   assert.deepEqual(statusCalls.map(c => c.params[0].length), [256, 44]);
   assert.deepEqual(statusCalls[0].params[1], { searchTransactionHistory: true });
@@ -177,4 +177,51 @@ test('absent signatures fail without retry or getTransaction; spacing is honoure
   await verifyLive([sigEntry(1), sigEntry(2), sigEntry(3)], rpc, { ...clock, spacingMs: 250 });
   const times = calls.filter(c => c.method === 'getTransaction').map(c => c.at);
   assert.deepEqual(times, [0, 250, 500]);
+});
+
+// --- round 2: small chunks and timeout handling ---
+const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+
+test('163 unique signatures make 9 status calls of at most 20 by default', async () => {
+  const clock = fakeClock();
+  const { rpc, calls } = scripted(clock);
+  const results = await verifyLive(Array.from({ length: 163 }, (_, n) => sigEntry(n)), rpc, { ...clock, spacingMs: 0 });
+  const sizes = calls.filter(c => c.method === 'getSignatureStatuses').map(c => c.params[0].length);
+  assert.equal(sizes.length, 9);
+  assert(Math.max(...sizes) <= 20);
+  assert(results.every(r => r.status === 'PASS'));
+});
+
+test('a status chunk timeout splits into halves and succeeds', async () => {
+  const clock = fakeClock();
+  const { rpc, calls } = scripted(clock, { before: (method, params) => { if (method === 'getSignatureStatuses' && params[0].length > 2) throw timeout(); } });
+  const results = await verifyLive([1, 2, 3, 4].map(sigEntry), rpc, { ...clock, spacingMs: 0 });
+  assert(results.every(r => r.status === 'PASS'));
+  assert.deepEqual(calls.filter(c => c.method === 'getSignatureStatuses').map(c => c.params[0].length), [4, 2, 2]);
+});
+
+test('a single signature that times out twice fails only itself', async () => {
+  const clock = fakeClock();
+  const { rpc } = scripted(clock, { before: (method, params) => { if (method === 'getSignatureStatuses' && params[0].includes('sig2')) throw timeout(); } });
+  const results = await verifyLive([1, 2, 3].map(sigEntry), rpc, { ...clock, spacingMs: 0, statusChunk: 3 });
+  assert.deepEqual(results.map(r => r.status), ['PASS', 'FAIL', 'PASS']);
+  assert.match(results[1].error, /timeout/);
+});
+
+test('status chunks honour the minimum spacing', async () => {
+  const clock = fakeClock();
+  const { rpc, calls } = scripted(clock);
+  await verifyLive([1, 2, 3].map(sigEntry), rpc, { ...clock, spacingMs: 250, statusChunk: 1 });
+  const at = calls.filter(c => c.method === 'getSignatureStatuses').map(c => c.at);
+  assert(at[1] - at[0] >= 250 && at[2] - at[1] >= 250);
+});
+
+test('getTransaction timeout then success passes after the first backoff step', async () => {
+  const clock = fakeClock();
+  let failed = false;
+  const { rpc, calls } = scripted(clock, { before: method => { if (method === 'getTransaction' && !failed) { failed = true; throw timeout(); } } });
+  const results = await verifyLive([entry()], rpc, { ...clock });
+  assert.equal(results[0].status, 'PASS');
+  assert.deepEqual(clock.sleeps, [1000]);
+  assert.equal(calls.filter(c => c.method === 'getTransaction').length, 2);
 });
