@@ -1,6 +1,7 @@
 /** S01 Connect at 1280 and 390 px: wallets, connecting, refused, connected, watch an address. */
 import { expect, test } from "@playwright/test";
 import type { TestInfo } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
 import { SECOND_MULTISIG } from "./harness/scenarios.ts";
 import { connectWallet, fraction, lines, open, shot, smallTargets } from "./harness/open.ts";
@@ -9,6 +10,10 @@ import { WALLET_KEY } from "./harness/wallet.ts";
 const phone = (info: TestInfo) => info.project.name === "phone";
 const frame = (info: TestInfo) => (phone(info) ? "390" : "1280");
 const short = `${WALLET_KEY.slice(0, 4)}…${WALLET_KEY.slice(-4)}`;
+const hexRgb = (hex: string) => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+};
 
 test.describe("S01 connect", () => {
   test("wallet list: mark, title, rows and footer meet the numeric targets", async ({ page }, info) => {
@@ -20,30 +25,34 @@ test.describe("S01 connect", () => {
     await expect(wallet).toContainText("Installed");
 
     // The mark sits at 0.24 (desktop) or 0.18 (phone) of the window height, within 0.01.
+    const vh = page.viewportSize()!.height;
     const mark = await page.locator(".ob-lockup").first().boundingBox();
-    const centre = (mark!.y + mark!.height / 2) / page.viewportSize()!.height;
+    const centre = (mark!.y + mark!.height / 2) / vh;
     expect(Math.abs(centre - (phone(info) ? 0.18 : 0.24))).toBeLessThanOrEqual(0.01);
-    // The wallet list starts no lower than 0.32 (phone) or 0.36 (desktop) of the window height.
-    expect(await fraction(page, "s01-wallets")).toBeLessThanOrEqual(phone(info) ? 0.32 : 0.36);
-    // Rows are at least 56 px high; the wallet icon is 32 px; the panel is 440 px (desktop) or the phone width less the gutters.
-    expect((await wallet.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+    // The wallet list sits directly under the hero (Onyx type.title, type.body and spacing.2 / spacing.4).
+    const titleH = (phone(info) ? tokens.type.title.size : tokens.type.title.sizeDesktop) * tokens.type.title.lineHeight;
+    const ledeH = (phone(info) ? 2 : 1) * tokens.type.body.size * tokens.type.body.lineHeight;
+    const listTarget = ((phone(info) ? 0.18 : 0.24) * vh + tokens.space[5] / 2 + tokens.space[2] + titleH + tokens.space[2] + ledeH + tokens.space[4]) / vh;
+    expect(await fraction(page, "s01-wallets")).toBeLessThanOrEqual(listTarget + 0.01);
+    // Rows are at least 56 px high; the wallet icon is 32 px; the panel is 440 px (desktop) or the phone width less layout.gutterPhone on each side.
+    expect((await wallet.boundingBox())!.height).toBeGreaterThanOrEqual(tokens.layout.touchTarget + tokens.space[2]);
     const icon = await wallet.locator("img").boundingBox();
-    expect([Math.round(icon!.width), Math.round(icon!.height)]).toEqual([32, 32]);
+    expect([Math.round(icon!.width), Math.round(icon!.height)]).toEqual([tokens.space[6], tokens.space[6]]);
     const list = await page.getByTestId("s01-wallets").boundingBox();
-    expect(Math.round(list!.width)).toBe(phone(info) ? 390 - 32 : 440);
-    // "Watch an address" is 24 px under the list.
+    expect(Math.round(list!.width)).toBe(phone(info) ? tokens.layout.phoneWidth - 2 * tokens.layout.gutterPhone : 440);
+    // "Watch an address" is space.5 (24 px) under the list.
     const watch = await page.getByTestId("s01-watch").boundingBox();
     const watchCard = await page.getByTestId("s01-watch").locator("xpath=ancestor::ul[1]").boundingBox();
-    expect(Math.round(watchCard!.y - (list!.y + list!.height))).toBe(24);
-    expect(watch!.height).toBeGreaterThanOrEqual(56);
-    // The footer is one line and rests 16 px (phone, above the tab bar) or 24 px (desktop) from the bottom.
+    expect(Math.round(watchCard!.y - (list!.y + list!.height))).toBe(tokens.space[5]);
+    expect(watch!.height).toBeGreaterThanOrEqual(tokens.layout.touchTarget + tokens.space[2]);
+    // The footer is one line and rests space.4 (phone, above the tab bar) or space.5 (desktop) from the bottom.
     expect(await lines(page, ".ob-footer")).toBe(1);
     const footer = await page.locator(".ob-footer").boundingBox();
-    const bottom = page.viewportSize()!.height - (footer!.y + footer!.height);
+    const bottom = vh - (footer!.y + footer!.height);
     if (phone(info)) {
-      const tab = await page.locator("nav[aria-label='Main'].md\\:hidden").boundingBox();
-      expect(Math.abs(tab!.y - (footer!.y + footer!.height) - 16)).toBeLessThanOrEqual(2);
-    } else expect(Math.abs(bottom - 24)).toBeLessThanOrEqual(2);
+      const tab = await page.locator("nav.os-tabbar").boundingBox();
+      expect(Math.abs(tab!.y - (footer!.y + footer!.height) - tokens.space[4])).toBeLessThanOrEqual(2);
+    } else expect(Math.abs(bottom - tokens.space[5])).toBeLessThanOrEqual(2);
     await expect(page.getByText("Open source. Apache 2.0.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Source" })).toHaveAttribute("href", /github\.com/);
     // Nothing asks for a seed phrase or a private key.
@@ -120,7 +129,9 @@ test.describe("S01 connect", () => {
     await expect(page.getByTestId("s01-switch")).toHaveText("Switch wallet");
     const disconnect = page.getByTestId("s01-disconnect");
     await expect(disconnect).toHaveText("Disconnect");
-    expect(await disconnect.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-verdict-stop").trim().length > 0 ? "rgb(186, 46, 28)" : ""));
+    const stopRgb = hexRgb(tokens.day.color.verdict.stop);
+    expect(await disconnect.evaluate((el) => getComputedStyle(el).color)).toBe(stopRgb);
+    expect(await disconnect.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(stopRgb);
     await expect(page.getByRole("heading", { name: "Squadrons for this key" })).toBeVisible();
     const discovered = page.getByTestId("s01-discovered");
     await expect(discovered.getByRole("link")).toHaveCount(2);

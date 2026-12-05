@@ -3,10 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import type { WalletName } from "@solana/wallet-adapter-base";
-import { Button, KeyText, Sheet, ToneTag } from "@opensquadron/ui-web";
+import { tokens } from "@opensquadron/ui-tokens";
+import { Button, KeyText, Mark as KitMark, Sheet, ToneTag, WordMark } from "@opensquadron/ui-web";
 import { useIdentity } from "../../app/index.ts";
 import { Discovered } from "../squadrons/Discovered.tsx";
-import { Chevron, Dots, EyeGlyph, Field, Group, Line, List, Mark, Page, RowSkeleton } from "./bridge/ui.tsx";
+import { Chevron, Dots, EyeGlyph, Field, Group, Line, List, Page, RowSkeleton } from "./bridge/ui.tsx";
 import { canScan, ScanView } from "./bridge/scan.tsx";
 import { isSeedVault, orderWallets, walletSlug, WALLET_SITES } from "./wallets.ts";
 
@@ -21,20 +22,20 @@ function useFrame() {
       const h = hero.current;
       const p = page.current;
       if (!h || !p) return;
-      const wide = window.matchMedia("(min-width: 900px)").matches;
+      const wide = window.matchMedia(`(min-width: ${tokens.layout.desktopMin}px)`).matches;
       const fraction = wide ? 0.24 : 0.18;
       const lockup = h.firstElementChild as HTMLElement | null;
       const half = (lockup?.offsetHeight ?? 0) / 2;
       h.style.paddingTop = "0px";
       const top = h.getBoundingClientRect().top + window.scrollY;
       h.style.paddingTop = `${Math.max(0, Math.round(fraction * window.innerHeight - top - half))}px`;
-      const tabbar = document.querySelector<HTMLElement>("nav[aria-label='Main'].md\\:hidden");
+      const tabbar = document.querySelector<HTMLElement>("nav.os-tabbar");
       const main = p.closest("main");
       // The footer rests `--ob-bottom` above the tab bar (phones) or the window edge (desktop).
       const rest = parseFloat(getComputedStyle(p).getPropertyValue("--ob-bottom")) || 0;
       const chrome = tabbar && getComputedStyle(tabbar).display !== "none" ? tabbar.offsetHeight : 0;
       const padding = main ? parseFloat(getComputedStyle(main).paddingBottom) : 0;
-      p.style.marginBottom = `${rest - padding}px`;
+      p.style.marginBottom = `${chrome + rest - padding}px`;
       p.style.minHeight = `${Math.max(0, window.innerHeight - (p.getBoundingClientRect().top + window.scrollY) - chrome - rest)}px`;
     };
     fit();
@@ -245,8 +246,8 @@ export function Connect() {
     <Page testId="s01" centre rootRef={page}>
       <header ref={hero} className="ob-hero">
         <div className="ob-lockup">
-          <Mark />
-          <span className="ob-wordmark">OpenSquadron</span>
+          <KitMark />
+          <WordMark label="OpenSquadron" />
         </div>
         <h1 className="os-t-title">{mode === "none" ? "Connect a wallet" : mode === "wallet" ? "Connected" : "Watching"}</h1>
         {mode === "none" ? <p className="ob-lede os-t-body">Sign with your own key. OpenSquadron never holds it.</p> : null}
@@ -260,7 +261,7 @@ export function Connect() {
           ) : (
             <div className="ob-actions">
               <Button onClick={() => setSwitching(true)} testId="s01-switch">Switch wallet</Button>
-              <Button className="os-btn--stop-outline" onClick={() => void disconnect().catch(() => undefined)} testId="s01-disconnect">Disconnect</Button>
+              <Button tone="danger" onClick={() => void disconnect().catch(() => undefined)} testId="s01-disconnect">Disconnect</Button>
             </div>
           )}
         </>
