@@ -33,11 +33,11 @@ test('canonical JSON sorts keys deterministically and escapes control characters
   assert.equal(sha256Hex(canonicalJson(a)), sha256Hex(canonicalJson(b)));
 });
 
-test('500-message generator is byte-deterministic and matches committed corpus', async () => {
+test('550-message generator is byte-deterministic and matches committed corpus', async () => {
   const first = await generateCorpus();
   const second = await generateCorpus();
-  assert.equal(first.count, 500);
-  assert.equal(first.cases.length, 500);
+  assert.equal(first.count, 550);
+  assert.equal(first.cases.length, 550);
   assert.equal(JSON.stringify(first), JSON.stringify(second));
 
   const committed = JSON.parse(await readFile(join(HERE, 'corpus/generated-500.json'), 'utf8'));
@@ -45,8 +45,8 @@ test('500-message generator is byte-deterministic and matches committed corpus',
 
   const borshCount = first.cases.filter(c => c.encoding === 'borsh').length;
   const compactCount = first.cases.filter(c => c.encoding === 'compact').length;
-  assert.equal(borshCount, 250);
-  assert.equal(compactCount, 250);
+  assert.equal(borshCount, 275);
+  assert.equal(compactCount, 275);
 
   let oneLut = 0;
   let twoLut = 0;
@@ -62,13 +62,13 @@ test('500-message generator is byte-deterministic and matches committed corpus',
   assert.ok(loadedProgramIds >= 15, `expected >= 15 lookup-loaded program ID messages, got ${loadedProgramIds}`);
 });
 
-test('TypeScript differential run covers all 107 decode vectors, 10 Squads messages and 500 generated messages', async () => {
+test('TypeScript differential run covers all 107 decode vectors, 10 Squads messages and 550 generated messages', async () => {
   const result = await runTypeScriptDiff(REPO_ROOT);
   assert.equal(result.vectorExpectationChecks.decodeCoreMatched, 95);
   assert.equal(result.vectorExpectationChecks.decodeJupiterMatched, 12);
   assert.equal(result.vectorExpectationChecks.squadsMessagesMatched, 10);
-  assert.equal(result.manifest.sections.generatedMessages.count, 500);
-  assert.equal(result.manifest.totalCases, 617);
+  assert.equal(result.manifest.sections.generatedMessages.count, 550);
+  assert.equal(result.manifest.totalCases, 667);
 
   for (const rec of result.records) {
     for (const action of rec.actions) DecodedActionSchema.parse(action);
@@ -118,23 +118,24 @@ test('comparator catches single-field, flag, wording and hash mutations', async 
   const parsed = parseKotlinGateDigest(`noise\n${line}\nmore`);
   assert.ok(parsed);
   assert.equal(parsed.overallSha256, result.manifest.overallSha256);
-  assert.equal(parsed.cases, 617);
+  assert.equal(parsed.cases, 667);
   assert.equal(parsed.mismatches, 0);
   assert.deepEqual(diffJson({ a: 1 }, { a: 1 }), []);
 });
 
-test('static audit probes confirm the documented TS-side edge-case behaviors for change requests', () => {
+test('all previously audited DIV-01..DIV-07 edge cases are closed and covered in the corpus', () => {
   const vault = offCurvePublicKey('audit-vault');
   const dst = labeledPublicKey('audit-dst');
 
-  // DIV-01: TS System and ComputeBudget decoders currently accept trailing bytes (Kotlin Cursor.end() rejects them).
+  // DIV-01: System and ComputeBudget reject trailing bytes (fail closed to unknown + UNKNOWN_PROGRAM).
   const transfer = SystemProgram.transfer({ fromPubkey: vault, toPubkey: dst, lamports: 1n });
   const sysTrailing = decodeInstruction({
     programId: transfer.programId.toBase58(),
     keys: transfer.keys.map(k => ({ pubkey: k.pubkey.toBase58(), isSigner: k.isSigner, isWritable: k.isWritable })),
     dataB64: Buffer.concat([transfer.data, Buffer.from([0xaa])]).toString('base64'),
   });
-  assert.equal(sysTrailing.actions[0]!.kind, 'transfer');
+  assert.equal(sysTrailing.actions[0]!.kind, 'unknown');
+  assert.deepEqual(sysTrailing.flags.map(f => f.code), ['UNKNOWN_PROGRAM']);
 
   const cb = ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 });
   const cbTrailing = decodeInstruction({
@@ -142,9 +143,10 @@ test('static audit probes confirm the documented TS-side edge-case behaviors for
     keys: [],
     dataB64: Buffer.concat([cb.data, Buffer.from([0xbb])]).toString('base64'),
   });
-  assert.equal(cbTrailing.actions[0]!.kind, 'compute.budget');
+  assert.equal(cbTrailing.actions[0]!.kind, 'unknown');
+  assert.deepEqual(cbTrailing.flags.map(f => f.code), ['UNKNOWN_PROGRAM']);
 
-  // DIV-02: TS Token SetAuthority accepts authorityType = 255 (Kotlin Builtins.kt restricts 0..3).
+  // DIV-02: Token SetAuthority rejects authorityType > 3 (fail closed to unknown + UNKNOWN_PROGRAM).
   const setAuth = createSetAuthorityInstruction(vault, vault, 2, dst, [], TOKEN_PROGRAM_ID);
   const patchedData = Buffer.from(setAuth.data);
   patchedData[1] = 255;
@@ -153,10 +155,10 @@ test('static audit probes confirm the documented TS-side edge-case behaviors for
     keys: setAuth.keys.map(k => ({ pubkey: k.pubkey.toBase58(), isSigner: k.isSigner, isWritable: k.isWritable })),
     dataB64: patchedData.toString('base64'),
   });
-  assert.equal(authRes.actions[0]!.kind, 'token.authority');
+  assert.equal(authRes.actions[0]!.kind, 'unknown');
+  assert.deepEqual(authRes.flags.map(f => f.code), ['UNKNOWN_PROGRAM']);
 
-  // DIV-03: TS Jupiter decode accepts a substituted mint on long requests if ATAs match that mint
-  // (Kotlin JupiterRequests.kt line 53 checks mint == mints[market]).
+  // DIV-03: Jupiter decode rejects a substituted mint on long requests.
   const validLong = buildJupiterOpenIx({
     owner: vault, market: 'SOL', side: 'long',
     sizeUsdDelta: 10_000_000n, collateralTokenDelta: 1_000_000_000n, priceSlippage: 130_000_000n, counter: 1n,
@@ -178,10 +180,18 @@ test('static audit probes confirm the documented TS-side edge-case behaviors for
     keys: substitutedKeys.map(k => ({ pubkey: k.pubkey.toBase58(), isSigner: k.isSigner, isWritable: k.isWritable })),
     dataB64: validLong.data.toString('base64'),
   });
-  // Closed on main by FIX-QA03A LOW-1: a long whose mint is not the market custody mint no longer decodes.
   assert.equal(subLongRes.actions[0]!.kind, 'unknown');
 
-  // DIV-05: TS decompileStoredMessage accepts duplicate static accountKeys (Kotlin StoredMessages.kt rejects them).
+  // DIV-04: System seeded instructions reject >32-byte seeds and missing keys[1] on tags 9/10.
+  const assignSeed = SystemProgram.assign({ accountPubkey: vault, basePubkey: dst, seed: 'ok', programId: usdcMint });
+  const missingKeyRes = decodeInstruction({
+    programId: assignSeed.programId.toBase58(),
+    keys: [{ pubkey: vault.toBase58(), isSigner: false, isWritable: true }],
+    dataB64: assignSeed.data.toString('base64'),
+  });
+  assert.equal(missingKeyRes.actions[0]!.kind, 'unknown');
+
+  // DIV-05: decompileStoredMessage rejects duplicate static accountKeys.
   const dupMsg = {
     numSigners: 1,
     numWritableSigners: 1,
@@ -190,14 +200,15 @@ test('static audit probes confirm the documented TS-side edge-case behaviors for
     instructions: [],
     addressTableLookups: [],
   };
-  assert.deepEqual(decompileStoredMessage(dupMsg), []);
+  assert.throws(() => decompileStoredMessage(dupMsg), /Duplicate static account key/);
 
-  // DIV-06: TS System Nonce emits NONCE_USE flag (Kotlin Builtins.kt returns unsupportedOrMalformedInstruction without NONCE_USE).
+  // DIV-06: System Nonce emits UNKNOWN_PROGRAM (unsupportedOrMalformedInstruction) + NONCE_USE.
   const nonce = SystemProgram.nonceAdvance({ noncePubkey: dst, authorizedPubkey: vault });
   const nonceRes = decodeInstruction({
     programId: nonce.programId.toBase58(),
     keys: nonce.keys.map(k => ({ pubkey: k.pubkey.toBase58(), isSigner: k.isSigner, isWritable: k.isWritable })),
     dataB64: nonce.data.toString('base64'),
   });
-  assert.ok(nonceRes.flags.some(f => f.code === 'NONCE_USE'));
+  assert.deepEqual(nonceRes.flags.map(f => f.code), ['UNKNOWN_PROGRAM', 'NONCE_USE']);
+  assert.equal(nonceRes.flags[0]!.evidence.reason, 'unsupportedOrMalformedInstruction');
 });

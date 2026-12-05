@@ -17,6 +17,7 @@ function fixture(t, extra = {}) {
   const manifest = (name, deps = {}) => JSON.stringify({ name: `@opensquadron/${name}`, type: 'module',
     exports: { '.': './src/index.ts', ...(name === 'agent' || name === 'mcp' ? { './server': './src/server.ts' } : {}) }, dependencies: deps });
   git('init', '-b', 'main');
+  git('config', 'user.name', 'guard-test'); git('config', 'user.email', 'guard-test@example.invalid');
   write('OWNERS.md', '# OWNERS\n```\nF-08: scripts/guards/**\nWEB-01: apps/web/**\nF-02: packages/contracts/**\nOTHER-01: packages/agent/**\n```\n');
   write('scripts/guards/owned.txt', 'owned\n');
   write('apps/web/package.json', manifest('web'));

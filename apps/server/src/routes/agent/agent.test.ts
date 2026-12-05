@@ -1,0 +1,493 @@
+/**
+ * Offline HTTP route tests for `apps/server/src/routes/agent/**`:
+ * - Folder auto-discovery via `createApp`.
+ * - Policy GET/PUT (public read, member session + Ed25519 signature + version checks).
+ * - Agent GET/POST/PATCH (pause, resume, duties, runNow).
+ * - Auth enforcement: run-now, list runs and run detail are refused without a signed-in member of that squadron.
+ * - Pagination (`limit`, `before`, newest first) and validation errors.
+ * - Rate limits (`429` with `Retry-After` and `ApiError`) for writes and `runNow`.
+ * - Clean startup when `AGENT_KEY_SECRET` is absent (read routes work, mutations return 503).
+ */
+import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, randomBytes, sign as edSign } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import type { TestContext } from "node:test";
+import express from "express";
+import { Keypair, PublicKey, VersionedTransaction } from "@solana/web3.js";
+import * as multisig from "@sqds/multisig";
+import type {
+  AccountInfo, Address, InnerPlan, MarketData, RpcClient, Sig, SignatureStatus, ValuedBalance,
+} from "@opensquadron/contracts";
+import { ApiErrorSchema, SessionResponseSchema } from "@opensquadron/contracts";
+import {
+  AgentCreatedSchema, AgentRunRecordSchema, AgentViewSchema, PolicySchema, agentMemo,
+} from "@opensquadron/contracts/agentic";
+import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
+import { USDC_MINT, WRAPPED_SOL_MINT } from "@opensquadron/agent";
+import type { SwapPlanRequest } from "@opensquadron/agent";
+import { preparePolicy } from "@opensquadron/policy";
+import { fromRaw } from "@opensquadron/risk";
+import { accountFilters, loadSquadron } from "@opensquadron/squads";
+import { advance, makeSvm, setupMultisig } from "@opensquadron/testkit";
+import type { Svm } from "@opensquadron/testkit";
+import { createApp } from "../../core/app.ts";
+import type { CoreServices } from "../../core/app.ts";
+import { Auth } from "../../core/auth.ts";
+import { encodeBase58 } from "../../core/base58.ts";
+import { loadConfig } from "../../core/config.ts";
+import { errorHandler, notFound } from "../../core/errors.ts";
+import { Store } from "../../core/store.ts";
+import { AgentKeyService, ServerSecret } from "../../agent-host/keys/index.ts";
+import { createAgentHost } from "../../agent-host/runner/index.ts";
+import { createAgentRouter, createRouter } from "./index.ts";
+
+const NOW = Date.parse("2026-12-04T12:00:00.000Z");
+const SWAP_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+const SOL_POOL = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (4 * 31 + i * 7) % 256)).toBase58();
+const THIN_MINT = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (3 * 31 + i * 7) % 256)).toBase58();
+const THIN_POOL = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (5 * 31 + i * 7) % 256)).toBase58();
+
+const roots: string[] = [];
+after(() => {
+  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix = "agt02-route-"): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  roots.push(dir);
+  return dir;
+}
+
+function makeWallet() {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  const seed = Buffer.from(privateKey.export({ format: "jwk" }).d as string, "base64url");
+  const keypair = Keypair.fromSeed(seed);
+  const address = keypair.publicKey.toBase58();
+  return {
+    keypair,
+    address,
+    signMessage(message: string): Sig {
+      return encodeBase58(edSign(null, Buffer.from(message, "utf8"), privateKey));
+    },
+    siwsProof(nowMs = NOW) {
+      const nonce = randomBytes(16).toString("hex");
+      const message = `treasury.example wants you to sign in with your Solana account:\n${address}\n\nSign in to OpenSquadron.\n\nURI: https://treasury.example/\nVersion: 1\nChain ID: mainnet\nNonce: ${nonce}\nIssued At: ${new Date(nowMs).toISOString()}`;
+      return { address, message, signature: encodeBase58(edSign(null, Buffer.from(message, "utf8"), privateKey)) };
+    },
+  };
+}
+
+function makeLocalRpc(svm: Svm) {
+  const sent: { sig: Sig; txB64: string }[] = [];
+  const statuses = new Map<Sig, SignatureStatus>();
+  const readAccount = (address: Address): AccountInfo | null => {
+    const a = svm.getAccount(new PublicKey(address));
+    return a
+      ? { address, owner: a.owner.toBase58(), lamports: a.lamports.toString(), executable: a.executable, dataB64: a.data.toString("base64"), slot: Number(svm.getClock().slot) }
+      : null;
+  };
+  const rpc = {
+    endpoint: "http://local-rpc-1.test",
+    async getAccount(address: Address) { return readAccount(address); },
+    async getAccounts(addresses: Address[]) { return addresses.map(readAccount); },
+    async readVerified(addresses: Address[]) {
+      const accounts = addresses.map(readAccount);
+      const receipts = accounts.flatMap((a) =>
+        a
+          ? [{
+              address: a.address,
+              slot: a.slot,
+              dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex"),
+            }]
+          : [],
+      );
+      return { accounts, read: { accounts: receipts, endpoints: ["http://local-rpc-1.test", "http://local-rpc-2.test"] as [string, string], match: true } };
+    },
+    async getProgramAccounts(_programId: Address, filters: readonly ({ memcmp: { offset: number; bytesB58: string } } | { dataSize: number })[]) {
+      const sl = accountFilters("SpendingLimit")[0]!;
+      const first = filters[0];
+      if (first && "memcmp" in first && "memcmp" in sl && first.memcmp.bytesB58 === sl.memcmp.bytesB58) return [];
+      throw new Error("Proposal GPA disabled on local harness");
+    },
+    async getLatestBlockhash() {
+      return { blockhash: svm.latestBlockhash(), lastValidBlockHeight: 999_999_999, slot: Number(svm.getClock().slot) };
+    },
+    async simulate(txB64: string) {
+      svm.inner.setSigverify(false);
+      try {
+        const result = svm.inner.simulateVersionedTransaction(Buffer.from(txB64, "base64"));
+        const meta = result.meta();
+        return { err: "err" in result ? result.toString() : null, logs: meta.logs(), unitsConsumed: Math.max(1, Number(meta.computeUnitsConsumed())), slot: Number(svm.getClock().slot) };
+      } finally {
+        svm.inner.setSigverify(true);
+      }
+    },
+    async send(txB64: string): Promise<Sig> {
+      const tx = VersionedTransaction.deserialize(Buffer.from(txB64, "base64"));
+      const sig = encodeBase58(tx.signatures[0]!);
+      const res = svm.sendTransaction(tx);
+      const slot = Number(svm.getClock().slot);
+      advance(svm);
+      if ("err" in res) {
+        statuses.set(sig, { signature: sig, slot, confirmationStatus: "confirmed", err: res.toString() });
+        throw new Error(`Send failed: ${res.toString()}`);
+      }
+      sent.push({ sig, txB64 });
+      statuses.set(sig, { signature: sig, slot, confirmationStatus: "confirmed", err: null });
+      return sig;
+    },
+    async getSignatureStatuses(sigs: Sig[]) { return sigs.map((s) => statuses.get(s) ?? null); },
+  } as unknown as RpcClient;
+  return { rpc, sent };
+}
+
+function makeCoinGecko(nowRef: () => number): MarketData {
+  const prices: Record<string, string> = { SOL: "150", [USDC_MINT]: "1", [THIN_MINT]: "0.02" };
+  const reserves: Record<string, string> = { [WRAPPED_SOL_MINT]: "40000000", [THIN_MINT]: "400000" };
+  return {
+    id: "coingecko",
+    async prices(mints) {
+      const t = nowRef();
+      return Object.fromEntries(mints.flatMap((m) => prices[m] ? [[m, { value: prices[m]!, source: "coingecko" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/api/v3/simple/price" }]] : []));
+    },
+    async pools(mint) {
+      const reserve = reserves[mint];
+      if (!reserve) return [];
+      return [{ pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT, reserveUsd: reserve, volume24hUsd: "1000000", source: "coingecko" as const, observedAt: nowRef() - 5_000 }];
+    },
+    async history() { return []; },
+    async tokenInfo() { return { flags: [] }; },
+  };
+}
+
+async function swapPlanner(r: SwapPlanRequest): Promise<InnerPlan> {
+  return {
+    vaultIndex: r.env.vaultIndex,
+    instructions: [{
+      programId: SWAP_PROGRAM,
+      keys: [
+        { pubkey: r.env.vault, isSigner: true, isWritable: true },
+        { pubkey: THIN_POOL, isSigner: false, isWritable: true },
+      ],
+      dataB64: Buffer.from(`swap:${r.sellAmount}:${r.minBuyAmount}`).toString("base64"),
+    }],
+    lookupTables: [],
+    ephemeralSigners: 0,
+    actions: [{
+      kind: "swap",
+      sell: r.sell,
+      buy: r.buy,
+      sellAmount: fromRaw(r.sellAmount, r.sell.decimals),
+      minBuyAmount: fromRaw(r.minBuyAmount, r.buy.decimals),
+      route: "raydium",
+    }],
+  };
+}
+
+async function signPolicy(multisigAddr: Address, signer: ReturnType<typeof makeWallet>, overrides: Partial<PolicyBody> = {}): Promise<Policy> {
+  const body: PolicyBody = {
+    version: 1,
+    monthlySpendUsd: "10000",
+    minRunwayMonths: 6,
+    maxSingleAssetPct: 40,
+    maxExecutionDiscountBps: 300,
+    maxProviderSpreadBps: 100,
+    maxPoolImpactBps: 100,
+    hedgeBandPct: [{ symbol: "SOL", min: 0, max: 100 }],
+    maxLeverage: "3",
+    agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["swap"] },
+    ...overrides,
+  };
+  const { hash, message } = await preparePolicy(multisigAddr, body);
+  return { ...body, hash, signedBy: signer.address, sig: signer.signMessage(message) };
+}
+
+function thinBalances(vault0: Address): ValuedBalance[] {
+  return [
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "400000000000" },
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: "100000000000" },
+    { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: THIN_MINT, symbol: "THIN", decimals: 5 }, amount: "700000000000" },
+  ];
+}
+
+async function startFixtureServer(t: TestContext, options: {
+  writeRateMax?: number;
+  runNowRateMax?: number;
+  noKeys?: boolean;
+} = {}) {
+  const root = tempDir("agt02-srv-");
+  const clock = { time: NOW };
+  const svm = makeSvm();
+  const rpcHarness = makeLocalRpc(svm);
+  const member = makeWallet();
+  const outsider = makeWallet();
+  const otherSquadMember = makeWallet();
+
+  const createKey = Keypair.generate();
+  const [multisigPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+  const multisigAddr = multisigPda.toBase58();
+  const otherSquadron = Keypair.generate().publicKey.toBase58();
+
+  const secret = ServerSecret.fromText(randomBytes(32).toString("base64"));
+  const keys = options.noKeys ? null : new AgentKeyService({ dir: join(root, "keys"), secret });
+  const preIssued = keys ? keys.create(multisigAddr) : null;
+
+  const squad = setupMultisig(svm, {
+    member: member.keypair,
+    createKey,
+    threshold: 1,
+    timeLock: 60,
+    members: [
+      { key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      ...(preIssued
+        ? [{ key: new PublicKey(preIssued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) }]
+        : []),
+    ],
+  });
+  if (preIssued) svm.airdrop(new PublicKey(preIssued.key.address), 1_000_000_000n);
+  svm.airdrop(squad.vaultPda, 1_000_000_000n);
+
+  const config = loadConfig({ PORT: "38012", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example", RATE_LIMIT_WINDOW_MS: "60000" });
+  const store = new Store(":memory:");
+  const auth = new Auth(config, store, async (ms, key) => {
+    if (ms === multisigAddr && key === member.address) return { key, initiate: true, vote: true, execute: true };
+    if (ms === otherSquadron && key === otherSquadMember.address) return { key, initiate: true, vote: true, execute: true };
+    return null;
+  }, () => clock.time);
+  const core: CoreServices = { config, store, auth };
+
+  const host = createAgentHost(core, {
+    rpc: rpcHarness.rpc,
+    keys,
+    source: {
+      snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: preIssued ? [preIssued.key.address] : [] }),
+      balances: async () => thinBalances(squad.vaultPda.toBase58()),
+      positions: async () => [],
+    },
+    coingecko: makeCoinGecko(() => clock.time),
+    swap: swapPlanner,
+    now: () => clock.time,
+  });
+
+  const app = express();
+  app.use(express.json({ limit: "16kb", strict: true }));
+  app.post("/v1/session", (req, res) => { res.json(auth.exchange(req.body)); });
+  app.use("/v1", createAgentRouter(core, host, {
+    now: () => clock.time,
+    writeRateMax: options.writeRateMax,
+    runNowRateMax: options.runNowRateMax,
+  }));
+  app.use(notFound);
+  app.use(errorHandler);
+
+  const server = createServer(app);
+  const socketPath = join(root, "http.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    await host.close();
+    store.close();
+  });
+
+  async function call(path: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) {
+    const bytes = body === undefined ? undefined : JSON.stringify(body);
+    return await new Promise<{ status: number; headers: import("node:http").IncomingHttpHeaders; body: unknown }>((resolve, reject) => {
+      const req = request(
+        { socketPath, path, method, headers: { ...(bytes === undefined ? {} : { "content-type": "application/json" }), ...headers } },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString();
+            resolve({ status: res.statusCode!, headers: res.headers, body: text ? JSON.parse(text) : null });
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end(bytes);
+    });
+  }
+
+  async function login(wallet: ReturnType<typeof makeWallet>): Promise<Record<string, string>> {
+    const res = await call("/v1/session", "POST", wallet.siwsProof(clock.time));
+    assert.equal(res.status, 200);
+    const session = SessionResponseSchema.parse(res.body);
+    return { authorization: `Bearer ${session.token}` };
+  }
+
+  return { call, login, clock, multisigAddr, otherSquadron, member, outsider, otherSquadMember, preIssued, rpcHarness, host, svm, squad };
+}
+
+test("agent routes enforce member sessions on run-now, runs list and run detail, and execute three deduped runs", async (t) => {
+  const f = await startFixtureServer(t);
+  const memberHeaders = await f.login(f.member);
+  const outsiderHeaders = await f.login(f.outsider);
+  const otherSquadHeaders = await f.login(f.otherSquadMember);
+
+  const policyPath = `/v1/squadrons/${f.multisigAddr}/policy`;
+  const agentPath = `/v1/squadrons/${f.multisigAddr}/agent`;
+  const runsPath = `/v1/squadrons/${f.multisigAddr}/agent/runs`;
+
+  // Public GET policy -> 404 before storing; PUT requires member session and valid policy signature.
+  assert.equal((await f.call(policyPath)).status, 404);
+  const pol = await signPolicy(f.multisigAddr, f.member);
+  assert.equal((await f.call(policyPath, "PUT", pol)).status, 401);
+  assert.equal((await f.call(policyPath, "PUT", pol, outsiderHeaders)).status, 403);
+  assert.equal((await f.call(policyPath, "PUT", pol, otherSquadHeaders)).status, 403);
+
+  const badSigPol = { ...pol, sig: encodeBase58(Buffer.alloc(64, 1)) };
+  assert.equal((await f.call(policyPath, "PUT", badSigPol, memberHeaders)).status, 403);
+
+  const storedPol = await f.call(policyPath, "PUT", pol, memberHeaders);
+  assert.equal(storedPol.status, 200);
+  assert.deepEqual(PolicySchema.parse(storedPol.body), pol);
+  assert.equal((await f.call(policyPath)).status, 200);
+  // Repeating the same version is 409 VERSION_NOT_RISING.
+  assert.equal((await f.call(policyPath, "PUT", pol, memberHeaders)).status, 409);
+
+  // Public GET /agent returns AgentView.
+  const viewRes = await f.call(agentPath);
+  assert.equal(viewRes.status, 200);
+  const view = AgentViewSchema.parse(viewRes.body);
+  assert.equal(view.state, "active");
+  assert.equal(view.proposalsCreated, 0);
+
+  // Run-now is refused without a signed-in member of THAT squadron.
+  assert.equal((await f.call(agentPath, "PATCH", { runNow: true })).status, 401);
+  assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, outsiderHeaders)).status, 403);
+  assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, otherSquadHeaders)).status, 403);
+  assert.equal(f.rpcHarness.sent.length, 0);
+
+  // Runs list & detail are also refused without a signed-in member of THAT squadron.
+  assert.equal((await f.call(runsPath)).status, 401);
+  assert.equal((await f.call(runsPath, "GET", undefined, outsiderHeaders)).status, 403);
+  assert.equal((await f.call(`${runsPath}/run-1`, "GET", undefined, outsiderHeaders)).status, 403);
+
+  // Run-now #1 by signed-in member creates proposal #1!
+  const patch1 = await f.call(agentPath, "PATCH", { runNow: true }, memberHeaders);
+  assert.equal(patch1.status, 200);
+  const after1 = AgentViewSchema.parse(patch1.body);
+  assert.equal(after1.proposalsCreated, 1);
+  assert.ok(after1.lastRunId);
+  assert.equal(f.rpcHarness.sent.length, 1);
+
+  // Run-now #2 and #3 are deduped -> still 1 proposal on chain!
+  f.clock.time += 10_000;
+  const patch2 = await f.call(agentPath, "PATCH", { runNow: true }, memberHeaders);
+  assert.equal(patch2.status, 200);
+  const after2 = AgentViewSchema.parse(patch2.body);
+  assert.equal(after2.proposalsCreated, 1);
+  assert.notEqual(after2.lastRunId, after1.lastRunId);
+
+  f.clock.time += 10_000;
+  const patch3 = await f.call(agentPath, "PATCH", { runNow: true }, memberHeaders);
+  assert.equal(patch3.status, 200);
+  const after3 = AgentViewSchema.parse(patch3.body);
+  assert.equal(after3.proposalsCreated, 1);
+  assert.equal(f.rpcHarness.sent.length, 1);
+
+  // List runs returns newest first with working `limit` and `before` pagination.
+  const listAll = await f.call(runsPath, "GET", undefined, memberHeaders);
+  assert.equal(listAll.status, 200);
+  const runs = AgentRunRecordSchema.array().parse(listAll.body);
+  assert.equal(runs.length, 3);
+  assert.deepEqual(runs.map((r) => r.runId), [after3.lastRunId, after2.lastRunId, after1.lastRunId]);
+
+  const page2 = await f.call(`${runsPath}?limit=1&before=${after3.lastRunId}`, "GET", undefined, memberHeaders);
+  assert.equal(page2.status, 200);
+  assert.deepEqual(AgentRunRecordSchema.array().parse(page2.body).map((r) => r.runId), [after2.lastRunId]);
+
+  // Run detail returns the exact stored AgentRunRecord with memo `agent:<runId>`.
+  const detail = await f.call(`${runsPath}/${after1.lastRunId}`, "GET", undefined, memberHeaders);
+  assert.equal(detail.status, 200);
+  const run1 = AgentRunRecordSchema.parse(detail.body);
+  assert.equal(run1.status, "proposed");
+  assert.equal(run1.proposal?.index, "1");
+  assert.equal(run1.options.find((o) => o.id === run1.chosen?.id)?.plan.memo, agentMemo(run1.runId));
+
+  // Validation and 404 checks.
+  assert.equal((await f.call(`${runsPath}/missing-run`, "GET", undefined, memberHeaders)).status, 404);
+  assert.equal((await f.call(`${runsPath}/bad!id`, "GET", undefined, memberHeaders)).status, 400);
+  assert.equal((await f.call(`${runsPath}?limit=0`, "GET", undefined, memberHeaders)).status, 400);
+  assert.equal((await f.call(`${runsPath}?limit=101`, "GET", undefined, memberHeaders)).status, 400);
+  assert.equal((await f.call(`${runsPath}?before=bad!cursor`, "GET", undefined, memberHeaders)).status, 400);
+  assert.equal((await f.call(agentPath, "PATCH", { unknownField: true }, memberHeaders)).status, 400);
+  assert.equal((await f.call(agentPath, "PATCH", { paused: true, runNow: true }, memberHeaders)).status, 400);
+
+  // Pause via PATCH -> runNow returns 409 AGENT_PAUSED.
+  const paused = await f.call(agentPath, "PATCH", { paused: true, duties: ["watch"] }, memberHeaders);
+  assert.equal(paused.status, 200);
+  assert.equal(AgentViewSchema.parse(paused.body).state, "paused");
+  const runWhilePaused = await f.call(agentPath, "PATCH", { runNow: true }, memberHeaders);
+  assert.equal(runWhilePaused.status, 409);
+  assert.equal(ApiErrorSchema.parse(runWhilePaused.body).error.code, "AGENT_PAUSED");
+});
+
+test("POST /agent creates an Initiate-only key once and returns 409 on repeat", async (t) => {
+  const f = await startFixtureServer(t);
+  const headers = await f.login(f.otherSquadMember);
+  const path = `/v1/squadrons/${f.otherSquadron}/agent`;
+
+  assert.equal((await f.call(path, "POST", { label: "Ops" })).status, 401);
+  const created = await f.call(path, "POST", { label: "Ops", duties: ["watch"] }, headers);
+  assert.equal(created.status, 201);
+  const parsed = AgentCreatedSchema.parse(created.body);
+  assert.equal(parsed.agent.label, "Ops");
+  assert.deepEqual(parsed.agent.duties, ["watch"]);
+  assert.deepEqual(parsed.addMember, {
+    op: "addMember",
+    newMember: { key: parsed.agent.key, initiate: true, vote: false, execute: false },
+  });
+  // Duplicate creation is 409.
+  assert.equal((await f.call(path, "POST", {}, headers)).status, 409);
+});
+
+test("run-now rate limit returns 429 with Retry-After and resets after the window", async (t) => {
+  const f = await startFixtureServer(t, { runNowRateMax: 2, writeRateMax: 10 });
+  const headers = await f.login(f.member);
+  const pol = await signPolicy(f.multisigAddr, f.member);
+  assert.equal((await f.call(`/v1/squadrons/${f.multisigAddr}/policy`, "PUT", pol, headers)).status, 200);
+
+  const agentPath = `/v1/squadrons/${f.multisigAddr}/agent`;
+  assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, headers)).status, 200);
+  assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, headers)).status, 200);
+  const limited = await f.call(agentPath, "PATCH", { runNow: true }, headers);
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers["retry-after"]) >= 1);
+  assert.equal(ApiErrorSchema.parse(limited.body).error.code, "RATE_LIMITED");
+
+  // After rate-limit window expires, run-now succeeds again.
+  f.clock.time += 60_000;
+  assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, headers)).status, 200);
+});
+
+test("without AGENT_KEY_SECRET, createRouter mounts cleanly, reads work and mutations return 503", async (t) => {
+  const f = await startFixtureServer(t, { noKeys: true });
+  const headers = await f.login(f.member);
+  assert.equal((await f.call(`/v1/squadrons/${f.multisigAddr}/agent`)).status, 404);
+  const post = await f.call(`/v1/squadrons/${f.multisigAddr}/agent`, "POST", {}, headers);
+  assert.equal(post.status, 503);
+  assert.equal(ApiErrorSchema.parse(post.body).error.code, "AGENT_UNAVAILABLE");
+
+  // Also verify folder-discovery createRouter(core, {}) with empty env succeeds cleanly.
+  const config = loadConfig({ PORT: "38013", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const core: CoreServices = { config, store, auth: new Auth(config, store, async () => null) };
+  const router = createRouter(core, {});
+  assert.equal(typeof router, "function");
+});
+
+test("core folder discovery mounts apps/server/src/routes/agent automatically under /v1", async (t) => {
+  const config = loadConfig({ PORT: "38014", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
+  const runtime = await createApp(config);
+  t.after(() => runtime.close());
+  assert.ok(runtime.mountedRoutes.includes("agent"), `expected 'agent' in ${JSON.stringify(runtime.mountedRoutes)}`);
+});

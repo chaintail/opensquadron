@@ -1,0 +1,46 @@
+# OpenSquadron API reverse-proxy snippet for Caddy v2.
+#
+# Serves both the existing tunnel hostname recorded in proof/gates/t0.json
+# (sq-api.claude.do) and the production API hostname decided in
+# docs/decisions/owner.json (api.opensquadron.com), both behind Cloudflare Access
+# until launch. The OpenSquadron server listens strictly on 127.0.0.1:27461.
+#
+# Include this file from the host Caddyfile only when routing through Caddy.
+# When cloudflared terminates TLS at the Cloudflare edge and forwards plain HTTP
+# to Caddy, prefix each site address with http:// (or point cloudflared directly
+# to http://127.0.0.1:27461 as shown in cloudflared-ingress.example.yml).
+#
+# Server core applies a direct-peer rate limit with trust proxy disabled; add a
+# per-client rate limiter at the edge or proxy when multiple users share one
+# reverse-proxy connection.
+
+api.opensquadron.com, sq-api.claude.do {
+	encode zstd gzip
+
+	request_body {
+		max_size 64KB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:27461 {
+		header_up X-Real-IP {remote_host}
+		health_uri /v1/health
+		health_interval 30s
+		health_timeout 5s
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 20s
+		}
+	}
+}
+
+# Once apps/server/src/mcp-host/ routes are mounted in server core, add
+# mcp.opensquadron.com (behind Cloudflare Access) with the same 127.0.0.1:27461
+# upstream. app.opensquadron.com is hosted on Cloudflare Pages, not this host.

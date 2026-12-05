@@ -1,6 +1,9 @@
 /** Adapted from Squads public-v4-client @ 02bbd7d4, MIT. See ../LICENSE.public-v4-client. */
 import { PublicKey } from '@solana/web3.js';
 
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const MAX_SEED_LEN = 32n;
+
 export class ReaderOverflowError extends Error {}
 
 /** Little-endian, bounds-checked reader for bincode-encoded instruction data. */
@@ -57,13 +60,22 @@ export class ByteReader {
     return new PublicKey(this.bytes(32));
   }
 
-  /** bincode `String`: u64 length prefix + UTF-8 bytes. */
+  /** bincode `String`: u64 length prefix + strict UTF-8 bytes. */
   string(): string {
     const length = this.u64();
     if (length > BigInt(this.remaining)) {
       throw new ReaderOverflowError(`string length ${length} exceeds remaining bytes`);
     }
-    return new TextDecoder().decode(this.bytes(Number(length)));
+    return UTF8_STRICT.decode(this.bytes(Number(length)));
+  }
+
+  /** Solana `create_with_seed` seed: bincode `String` capped at MAX_SEED_LEN (32 bytes). */
+  seed(): string {
+    const length = this.u64();
+    if (length > MAX_SEED_LEN || length > BigInt(this.remaining)) {
+      throw new ReaderOverflowError(`seed length ${length} exceeds 32 bytes or remaining bytes`);
+    }
+    return UTF8_STRICT.decode(this.bytes(Number(length)));
   }
 
   /** bincode `Option<T>`: one tag byte (0 = None, 1 = Some). */

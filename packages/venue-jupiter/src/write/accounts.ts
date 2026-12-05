@@ -23,10 +23,13 @@ export function custodyMetadata(account: AccountInfo) {
 }
 export function positionState(account: AccountInfo) {
   const b = accountBytes(account, POSITION_DISC, 210);
-  const side = b[152] === 1 ? 'long' : b[152] === 2 ? 'short' : null;
+  const side: 'long' | 'short' | null = b[152] === 1 ? 'long' : b[152] === 2 ? 'short' : null;
   const owner = addressAt(b, 8), custody = addressAt(b, 72), collateral = addressAt(b, 104);
   if (!side || addressAt(b, 40) !== POOL || positionAddress(owner, custody, collateral, side) !== account.address) throw new Error('Invalid position identity');
-  return { owner, custody, collateral, side, size: b.readBigUInt64LE(161), updated: b.readBigInt64LE(144) };
+  return {
+    owner, custody, collateral, side,
+    size: b.readBigUInt64LE(161), collateralUsd: b.readBigUInt64LE(169), updated: b.readBigInt64LE(144),
+  };
 }
 export function requestState(account: AccountInfo) {
   const b = accountBytes(account, REQUEST_DISC, 208);

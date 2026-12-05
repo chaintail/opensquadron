@@ -1,0 +1,30 @@
+{
+  "data": {
+    "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "type": "token",
+    "attributes": {
+      "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "name": "USD Coin",
+      "symbol": "USDC",
+      "decimals": 6,
+      "coingecko_coin_id": "usd-coin",
+      "gt_score": 79.22077922077922,
+      "gt_verified": true,
+      "holders": {
+        "count": 9683409,
+        "distribution_percentage": {
+          "top_10": "36.9616",
+          "11_20": "4.7662",
+          "21_40": "5.2395",
+          "rest": "53.0327"
+        },
+        "last_updated": "2026-12-04T22:59:43Z"
+      },
+      "mint_authority": "yes",
+      "freeze_authority": "yes",
+      "is_honeypot": "unknown",
+      "developer_address": null,
+      "developer_holding_percentage": null
+    }
+  }
+}

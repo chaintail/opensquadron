@@ -290,10 +290,12 @@ test('signature statuses chunk at 256 and preserve null positions', async () => 
   assert.equal((await rpc.getSignatureStatuses(Array.from({ length: 257 }, () => SIG))).length, 257);
   assert.deepEqual(calls.map(c => c.params[0].length), [256, 1]);
 });
-test('exact nearest-rank priority fee, zero fee, missing data and validation', async () => {
+test('exact nearest-rank priority fee, floor/ceiling defaults, missing data and validation', async () => {
   const { rpc, calls } = fixture(() => [{ slot: 90, prioritizationFee: 9007199254740993n }, { slot: 91, prioritizationFee: 0n }, { slot: 92, prioritizationFee: 5n }]);
-  assert.equal((await rpc.getPriorityFee([A], 75)).value, '9007199254740993');
-  assert.equal((await rpc.getPriorityFee([], 0)).value, '0');
+  assert.equal((await rpc.getPriorityFee([A], 75)).value, '50000');
+  assert.equal((await rpc.getPriorityFee([], 0)).value, '10000');
+  assert.equal((await rpc.getPriorityFee([A], 75, { floorMicroLamports: 0n, ceilingMicroLamports: 18446744073709551615n })).value, '9007199254740993');
+  assert.equal((await rpc.getPriorityFee([], 0, { floorMicroLamports: 0n })).value, '0');
   assert.deepEqual(calls[0]?.params, [[A]]);
   await assert.rejects(rpc.getPriorityFee([], 101), /percentile/);
   await assert.rejects(fixture(() => []).rpc.getPriorityFee(), /No recent/);

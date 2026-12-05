@@ -1,0 +1,11 @@
+{
+  "command": [
+    "node",
+    "tools/rig/longtail/main.mjs",
+    "--execute"
+  ],
+  "exit": 0,
+  "duration": 6.806,
+  "log": "tools/rig/longtail/evidence/execute.log",
+  "sha256": "747d5be053b7f20f9294756eaa4df1ae584098475181bb6f01f81bb493ad8707"
+}

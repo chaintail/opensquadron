@@ -180,6 +180,7 @@ test('plan builds end-to-end from a PR event in an isolated git repository', () 
     const git = (...args) =>
       execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     git('init', '-b', 'main');
+    git('config', 'user.name', 'guard-test'); git('config', 'user.email', 'guard-test@example.invalid');
 
     mkdirSync(join(dir, 'packages/alpha/src'), { recursive: true });
     mkdirSync(join(dir, 'packages/beta/src'), { recursive: true });

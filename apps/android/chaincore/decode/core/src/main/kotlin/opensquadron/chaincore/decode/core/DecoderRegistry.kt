@@ -53,12 +53,20 @@ internal fun action(value: DecodedAction, vararg flags: RiskFlag): DecodeResult 
 internal fun Ix.key(index: Int): Address = keys.getOrNull(index)?.pubkey
     ?: throw IllegalArgumentException("Missing instruction account $index")
 
+internal fun unknownResult(ix: Ix, vararg extraFlags: RiskFlag): DecodeResult = DecodeResult(
+    listOf(DecodedActionUnknown(programId = ix.programId, accounts = ix.keys.toList(), dataHex = decodeBase64(ix.dataB64).hex())),
+    listOf(riskFlag(RiskCode.V_UNKNOWN_PROGRAM, mapOf("programId" to ix.programId.value, "reason" to "unsupportedOrMalformedInstruction"))) + extraFlags,
+)
+
 fun createDecoderRegistry(): DecoderRegistry = DecoderRegistry()
     .register(Programs.SYSTEM, InstructionDecoder(::decodeSystem))
     .register(Programs.TOKEN, InstructionDecoder(::decodeToken))
     .register(Programs.TOKEN_2022, InstructionDecoder(::decodeToken))
     .register(Programs.ATA, InstructionDecoder(::decodeAssociatedToken))
     .register(Programs.COMPUTE, InstructionDecoder(::decodeCompute))
+    .register(Programs.BPF_UPGRADEABLE_LOADER, InstructionDecoder(::decodeLoader))
+    .register(Programs.STAKE, InstructionDecoder(::decodeStake))
+    .register(Programs.VOTE, InstructionDecoder(::decodeVote))
     .register(JupiterRequests.PROGRAM, InstructionDecoder { ix, _ -> JupiterRequests.decode(ix) })
     .also { registry -> Programs.MEMOS.forEach { id ->
         registry.register(id, InstructionDecoder { ix, _ ->
@@ -73,6 +81,9 @@ object Programs {
     const val TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
     const val ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
     const val COMPUTE = "ComputeBudget111111111111111111111111111111"
+    const val BPF_UPGRADEABLE_LOADER = "BPFLoaderUpgradeab1e11111111111111111111111"
+    const val STAKE = "Stake11111111111111111111111111111111111111"
+    const val VOTE = "Vote111111111111111111111111111111111111111"
     val MEMOS = listOf("Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
         "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo")
 }

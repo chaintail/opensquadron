@@ -155,7 +155,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   8: (ix, r) => {
     const newAuthority = r.pubkey().toBase58();
     const authority = readStakeAuthorize(r);
-    const seed = r.string();
+    const seed = r.seed();
     const owner = r.pubkey();
     return call(
       ix,
@@ -198,7 +198,7 @@ const decoders: Record<number, (ix: Ix, r: ByteReader) => DecodedCall> = {
   },
   11: (ix, r) => {
     const authority = readStakeAuthorize(r);
-    const seed = r.string();
+    const seed = r.seed();
     const owner = r.pubkey();
     const newAuthority = accountAt(ix, 3);
     return call(
@@ -266,7 +266,9 @@ export const decodeStakeInstruction: ProgramDecoder = (ix) => {
   try {
     const r = new ByteReader(decodeBase64(ix.dataB64));
     const decode = decoders[r.u32()];
-    return decode ? decode(ix, r) : null;
+    if (!decode) return null;
+    const decoded = decode(ix, r);
+    return r.remaining === 0 ? decoded : null;
   } catch {
     return null;
   }

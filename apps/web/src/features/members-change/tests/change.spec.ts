@@ -20,7 +20,8 @@ const APP_BAR = 56;
 
 async function open(page: Page, o: { case?: string; wallet?: string | null } = {}) {
   const wallet = o.wallet === undefined ? CONTROLLER : o.wallet;
-  if (wallet) await page.addInitScript(walletInit, { address: wallet });
+  // The screen refuses a wallet answer without the fee payer's signature, as the sign sheet does.
+  if (wallet) await page.addInitScript(walletInit, { address: wallet, payerMark: true });
   await page.goto(`${PAGE}?case=${o.case ?? "default"}`);
   await page.getByTestId("wc").waitFor();
   if (wallet) {
@@ -365,10 +366,14 @@ function checkSent(sent: Sent, action: "config.create" | "config.createAndApprov
   const data = Uint8Array.from(ix.data);
   const hash = sha256Hex(data.subarray(8, data.length - 1));
   const tx = VersionedTransaction.deserialize(Buffer.from(sent.txB64, "base64"));
+  // The wallet's answer carries the fee payer's signature; verifyPrepared checks the unsigned bytes.
+  expect(tx.signatures[0]!.some((b) => b !== 0)).toBe(true);
+  tx.signatures[0] = new Uint8Array(64);
+  const unsignedB64 = Buffer.from(tx.serialize()).toString("base64");
   const outer = TransactionMessage.decompile(tx.message).instructions;
   const budget = outer.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 2);
   const names = ["config_transaction_create", "proposal_create", ...(action === "config.createAndApprove" ? ["proposal_approve"] : [])];
-  const prepared = { txB64: sent.txB64, purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: creator, requiredSigners: [creator],
+  const prepared = { txB64: unsignedB64, purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: creator, requiredSigners: [creator],
     squadsInstructions: names, preludePrograms: [], computeUnitLimit: budget ? budget.data.readUInt32LE(1) : 0, lastValidBlockHeight: 1 };
   const result = verifyPrepared(prepared, creator, { action, multisig: sent.multisig, vaultIndex: null, transactionIndex: "1", payloadHash: hash });
   expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
