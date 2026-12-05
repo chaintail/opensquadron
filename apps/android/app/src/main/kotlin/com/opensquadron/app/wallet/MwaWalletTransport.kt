@@ -320,16 +320,20 @@ private class MwaWalletChannel(
     override suspend fun signAndSend(release: Release): ByteArray =
         runMapped {
             val result = operations.signAndSendTransactions(arrayOf(release.transaction()))
-            result.signatures.firstOrNull()
-                ?: throw WalletFailure.Other("the wallet returned no signature")
+            if (result.signatures.size != 1) {
+                throw WalletFailure.Other("the wallet returned ${result.signatures.size} signatures for 1 transaction")
+            }
+            result.signatures[0]
         }
 
     override suspend fun signTransactions(release: Release): ByteArray =
         runMapped {
             @Suppress("DEPRECATION")
             val result = operations.signTransactions(arrayOf(release.transaction()))
-            result.signedPayloads.firstOrNull()
-                ?: throw WalletFailure.Other("the wallet returned no signed transaction")
+            if (result.signedPayloads.size != 1) {
+                throw WalletFailure.Other("the wallet returned ${result.signedPayloads.size} signed transactions for 1 request")
+            }
+            result.signedPayloads[0]
         }
 
     private suspend inline fun <T> runMapped(block: suspend () -> T): T =

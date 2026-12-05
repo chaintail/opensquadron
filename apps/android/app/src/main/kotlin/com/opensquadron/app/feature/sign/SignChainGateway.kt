@@ -1,8 +1,8 @@
 package com.opensquadron.app.feature.sign
 
 import com.opensquadron.app.data.api.RepositoryResult
-import com.opensquadron.app.data.live.ConfigTransactionDecoder
 import com.opensquadron.app.data.live.VerifiedChainReader
+import com.opensquadron.app.data.live.VerifiedConfigTransactionDecoder
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -27,11 +27,14 @@ import opensquadron.chaincore.accounts.VaultTransactionAccount
 import opensquadron.chaincore.decode.core.DecoderRegistry
 import opensquadron.chaincore.decode.core.JupiterRequests
 import opensquadron.chaincore.decode.core.Programs
+import opensquadron.chaincore.decode.extra.ConfigContext
+import opensquadron.chaincore.decode.extra.SpendingLimitBaseline
 import opensquadron.chaincore.decode.extra.createExtraDecoderRegistry
 import opensquadron.chaincore.decode.extra.decodeConfigTransaction
 import opensquadron.chaincore.decode.percolator.registerPercolator
 import opensquadron.chaincore.model.AccountInfo
 import opensquadron.chaincore.model.Address
+import opensquadron.chaincore.model.AssetRef
 import opensquadron.chaincore.model.Commitment
 import opensquadron.chaincore.model.ContractJson
 import opensquadron.chaincore.model.DecodedActionPerpClose
@@ -59,6 +62,7 @@ import opensquadron.chaincore.model.SimulationCheck
 import opensquadron.chaincore.model.SimulationCheckScope
 import opensquadron.chaincore.model.SimulationCheckVerdict
 import opensquadron.chaincore.model.SimulationResult
+import opensquadron.chaincore.model.SpendingLimitView
 import opensquadron.chaincore.model.SquadronSnapshot
 import opensquadron.chaincore.model.SquadronSnapshotVaultsItem
 import opensquadron.chaincore.model.U64
@@ -103,6 +107,12 @@ sealed interface BuildTransactionResult {
     data class Failure(val message: String) : BuildTransactionResult
 }
 
+/** Result of broadcasting a locally verified signed transaction through the device's RPC. */
+sealed interface SendResult {
+    data class Sent(val signature: Sig) : SendResult
+    data class Failure(val message: String) : SendResult
+}
+
 /** Result of waiting for a sent transaction signature to confirm on chain. */
 sealed interface ConfirmResult {
     data class Confirmed(val status: SignatureStatus) : ConfirmResult
@@ -145,6 +155,9 @@ interface SignChainGateway {
         snapshot: VerifiedProposalSnapshot,
         member: Address,
     ): BuildTransactionResult
+
+    suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult =
+        SendResult.Failure("Signed transaction submission is not enabled for this gateway.")
 
     suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult
 }
@@ -306,17 +319,22 @@ class LiveSignChainGateway(
     private val clock: ChainClockReader = clockReader
         ?: TwoEndpointChainClockReader(primaryRpc, secondaryRpc, commitment, ioDispatcher)
 
-    private val configDecoder = ConfigTransactionDecoder { tx, multisig ->
-        val snapshot = snapshotFromMultisig(multisig, Address(tx.multisig))
+    private val verifiedConfigDecoder = VerifiedConfigTransactionDecoder { tx, multisig, spendingLimits, baseline, assets ->
+        val snapshot = snapshotFromMultisig(multisig, Address(tx.multisig), spendingLimits)
         val txAddress = Address(SquadsPda.transaction(tx.multisig, tx.index).pubkey)
-        decodeConfigTransaction(txAddress, tx, snapshot).toDecodeResult()
+        decodeConfigTransaction(
+            accountAddress = txAddress,
+            account = tx,
+            snapshot = snapshot,
+            context = ConfigContext(assets = assets, spendingLimitBaseline = baseline),
+        ).toDecodeResult()
     }
 
     private val verifiedReader = VerifiedChainReader(
         rpc = verifiedRpc,
         commitment = commitment,
         decoderRegistry = decoderRegistry,
-        configDecoder = configDecoder,
+        verifiedConfigDecoder = verifiedConfigDecoder,
     )
 
     override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult {
@@ -485,6 +503,19 @@ class LiveSignChainGateway(
             }
         }
     }
+
+    override suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult =
+        runInterruptible(ioDispatcher) {
+            try {
+                val txB64 = Base64.getEncoder().encodeToString(signedTransaction)
+                val sig = verifiedRpc.sendTransaction(txB64, commitment = commitment)
+                SendResult.Sent(Sig(sig))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                SendResult.Failure(error.message ?: "Could not submit signed transaction.")
+            }
+        }
 
     override suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult {
         val deadlineMs = nowMsProvider() + confirmTimeoutMs
@@ -940,8 +971,13 @@ class LiveSignChainGateway(
         return ContractJson.decode("SignatureStatus", first.toString())
     }
 
-    private fun snapshotFromMultisig(account: MultisigAccount, multisig: Address): SquadronSnapshot =
-        SquadronSnapshot(
+    private fun snapshotFromMultisig(
+        account: MultisigAccount,
+        multisig: Address,
+        spendingLimits: List<SpendingLimitView>,
+    ): SquadronSnapshot {
+        val vaultIndexes = (listOf(0) + spendingLimits.map { it.vaultIndex.toInt() }).distinct().sorted()
+        return SquadronSnapshot(
             multisig = multisig,
             createKey = Address(account.createKey),
             configAuthority = account.configAuthority.takeUnless { it == Programs.SYSTEM }?.let(::Address),
@@ -959,15 +995,16 @@ class LiveSignChainGateway(
                     kind = MemberKind.V_human,
                 )
             },
-            vaults = listOf(
+            vaults = vaultIndexes.map { idx ->
                 SquadronSnapshotVaultsItem(
-                    index = 0L,
-                    address = Address(SquadsPda.vault(multisig.value, 0).pubkey),
-                ),
-            ),
-            spendingLimits = emptyList(),
+                    index = idx.toLong(),
+                    address = Address(SquadsPda.vault(multisig.value, idx).pubkey),
+                )
+            },
+            spendingLimits = spendingLimits,
             slot = 0L,
         )
+    }
 
     private data class RecentBlockhash(val blockhash: String, val lastValidBlockHeight: Long)
 

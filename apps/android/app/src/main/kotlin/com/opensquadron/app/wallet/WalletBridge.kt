@@ -136,13 +136,16 @@ class WalletBridge(
                     when (route) {
                         SignRoute.SignAndSend -> {
                             val signature = signAndSend(release)
-                            if (signature.size == 64 && !TransactionWire.isEmptySignature(signature)) {
+                            if (signature.size == 64 &&
+                                !TransactionWire.isEmptySignature(signature) &&
+                                Ed25519.verify(authorization.account.publicKey, wire.message, signature)
+                            ) {
                                 SignOutcome.Sent(Base58.encode(signature))
                             } else {
-                                SignOutcome.Unsettled("the wallet answered without a signature")
+                                SignOutcome.Unsettled("the wallet returned a signature that does not verify against the cleared transaction")
                             }
                         }
-                        SignRoute.SignOnly -> checkSigned(signTransactions(release), wire)
+                        SignRoute.SignOnly -> checkSigned(signTransactions(release), wire, authorization.account)
                     }
                 }
             }
@@ -189,8 +192,19 @@ class WalletBridge(
         }
     }
 
-    /** A transaction back from `signTransactions` must carry the cleared message unchanged and our signature. */
-    private fun checkSigned(signed: ByteArray, cleared: TransactionWire.Parsed): SignOutcome {
+    /**
+     * A transaction back from `signTransactions` must carry the cleared message unchanged, the exact
+     * expected signature slots, any preserved pre-existing signatures, and cryptographically valid
+     * Ed25519 signatures for every required signer (with slot 0 matching [expectedSigner]).
+     */
+    private fun checkSigned(
+        signed: ByteArray,
+        cleared: TransactionWire.Parsed,
+        expectedSigner: WalletAccount,
+    ): SignOutcome {
+        if (signed.size > MAX_TRANSACTION_BYTES) {
+            return SignOutcome.Altered("the wallet returned a transaction exceeding $MAX_TRANSACTION_BYTES bytes")
+        }
         val back = TransactionWire.parse(signed)
             ?: return SignOutcome.Altered("the wallet returned bytes that do not parse")
         if (!back.message.contentEquals(cleared.message)) {
@@ -199,16 +213,24 @@ class WalletBridge(
         if (back.signatures.size != cleared.signatures.size) {
             return SignOutcome.Altered("the wallet changed the signature count")
         }
+        if (!expectedSigner.sameKey(back.feePayer)) {
+            return SignOutcome.Altered("the wallet changed the fee payer")
+        }
         cleared.signatures.forEachIndexed { index, before ->
             if (!TransactionWire.isEmptySignature(before) && !before.contentEquals(back.signatures[index])) {
                 return SignOutcome.Altered("the wallet replaced an existing signature")
             }
         }
-        val ours = back.signatures[0]
-        if (TransactionWire.isEmptySignature(ours)) {
-            return SignOutcome.Altered("the wallet returned the transaction without our signature")
+        back.signatures.forEachIndexed { index, sig ->
+            if (TransactionWire.isEmptySignature(sig)) {
+                return SignOutcome.Altered("the wallet returned the transaction without our signature")
+            }
+            val signerKey = if (index == 0) expectedSigner.publicKey else back.signerKeys[index]
+            if (!Ed25519.verify(signerKey, cleared.message, sig)) {
+                return SignOutcome.Altered("the wallet returned a signature that does not verify against the cleared transaction")
+            }
         }
-        return SignOutcome.Signed(signed, Base58.encode(ours))
+        return SignOutcome.Signed(signed, Base58.encode(back.signatures[0]))
     }
 }
 

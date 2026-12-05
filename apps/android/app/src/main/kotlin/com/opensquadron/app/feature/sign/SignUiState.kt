@@ -10,6 +10,7 @@ import opensquadron.chaincore.model.DecodedActionPerpCollateral
 import opensquadron.chaincore.model.DecodedActionPerpOpen
 import opensquadron.chaincore.model.DecodedActionSwap
 import opensquadron.chaincore.model.DecodedActionTransfer
+import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.PreparedTxPurpose
 import opensquadron.chaincore.model.ProposalStatus
 import opensquadron.chaincore.model.ProposalView
@@ -85,6 +86,10 @@ enum class SignFlowAction(
 
     val executesProposal: Boolean
         get() = this == Execute || this == ApproveAndExecute
+
+    /** Defensive votes ([Reject], [Cancel]) remain open on undecoded proposals; approval and execution require a complete local decode. */
+    val requiresCompleteDecode: Boolean
+        get() = this == Approve || this == Execute || this == ApproveAndExecute
 }
 
 /** Reasons an action is unavailable for the current member or proposal state. */
@@ -108,7 +113,8 @@ enum class ActionUnavailableReason {
 /**
  * Why hold-to-confirm is locked in place of being offered.
  *
- * [EndpointMismatch] and [ExecuteCheckFailed] are hard stops that cannot be acknowledged.
+ * [EndpointMismatch], [ExecuteCheckFailed], and [IncompleteDecode] are hard stops that cannot be
+ * acknowledged.
  */
 sealed interface SignBlock {
     val message: String
@@ -146,6 +152,14 @@ sealed interface SignBlock {
     data class VerificationRefused(
         val code: String,
         val detail: String,
+    ) : SignBlock {
+        override val message: String = "$detail Nothing to sign."
+    }
+
+    /** One or more instructions or config effects could not be decoded in full locally. Non-acknowledgeable. */
+    data class IncompleteDecode(
+        val unknownCount: Int,
+        val detail: String = "This proposal contains instructions this device cannot decode in full.",
     ) : SignBlock {
         override val message: String = "$detail Nothing to sign."
     }
@@ -436,6 +450,9 @@ object SignRules {
                         "You rejected this proposal. Nothing to sign.",
                     )
                 }
+                if (action.requiresCompleteDecode && hasIncompleteDecode(snapshot)) {
+                    return incompleteDecodeBlock(snapshot)
+                }
                 null
             }
 
@@ -479,6 +496,9 @@ object SignRules {
                         ActionUnavailableReason.StaleProposal,
                         "Stale. A settings change replaced this proposal. Nothing to sign.",
                     )
+                }
+                if (hasIncompleteDecode(snapshot)) {
+                    return incompleteDecodeBlock(snapshot)
                 }
                 val releaseAtChainMs = view.statusAt + snapshot.timeLockSec * 1000L
                 val estimatedChainNowMs = snapshot.chainTimeAt(nowMs)
@@ -536,9 +556,37 @@ object SignRules {
                         "Approve and execute needs your approval to be the last one. Nothing to sign.",
                     )
                 }
+                if (hasIncompleteDecode(snapshot)) {
+                    return incompleteDecodeBlock(snapshot)
+                }
                 null
             }
         }
+    }
+
+    /** True when the device-verified proposal contains any undecoded instruction or incomplete decode marker. */
+    fun hasIncompleteDecode(snapshot: VerifiedProposalSnapshot): Boolean =
+        hasIncompleteDecode(snapshot.proposal)
+
+    fun hasIncompleteDecode(proposal: ProposalView): Boolean =
+        proposal.actions.any { it is DecodedActionUnknown } ||
+            proposal.flags.any { it.code == RiskCode.V_UNKNOWN_PROGRAM }
+
+    fun incompleteDecodeBlock(snapshot: VerifiedProposalSnapshot): SignBlock.IncompleteDecode {
+        val unknownActions = snapshot.proposal.actions.count { it is DecodedActionUnknown }
+        val count = maxOf(
+            unknownActions,
+            snapshot.proposal.flags.count { it.code == RiskCode.V_UNKNOWN_PROGRAM },
+        )
+        val detail = when {
+            snapshot.proposal.kind == ProposalViewKind.V_config ->
+                "This settings proposal could not be verified in full from both endpoints."
+            unknownActions == 1 ->
+                "This proposal contains an instruction this device cannot decode in full."
+            else ->
+                "This proposal contains instructions this device cannot decode in full."
+        }
+        return SignBlock.IncompleteDecode(unknownCount = count, detail = detail)
     }
 
     /** True when the proposal requires "I read the warning above" before signing [action]. */

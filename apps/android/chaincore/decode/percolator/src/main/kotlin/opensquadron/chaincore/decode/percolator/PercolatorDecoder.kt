@@ -61,6 +61,25 @@ object PercolatorDecoder : InstructionDecoder {
     private const val OP_CLOSE_ACCOUNT = 19
     private const val OP_TRADE_WITH_MATCHER = 23
 
+    const val PORTFOLIO_DATA_SIZE: Int = 976
+    const val PORTFOLIO_MAGIC: Long = 0x4f4c4650L
+
+    /**
+     * Validates a raw Percolator portfolio account for the pinned program and DEX, returning its
+     * owner address or null if the account does not match the pinned portfolio layout.
+     */
+    fun parsePortfolioOwner(programOwner: String, executable: Boolean, data: ByteArray): String? {
+        if (executable || programOwner != PROGRAM || data.size != PORTFOLIO_DATA_SIZE) return null
+        val magic = (data[0].toLong() and 0xff) or
+            ((data[1].toLong() and 0xff) shl 8) or
+            ((data[2].toLong() and 0xff) shl 16) or
+            ((data[3].toLong() and 0xff) shl 24)
+        if (magic != PORTFOLIO_MAGIC) return null
+        val dex = Base58.encode(data.copyOfRange(24, 56))
+        if (dex != DEX) return null
+        return Base58.encode(data.copyOfRange(56, 88))
+    }
+
     fun register(registry: DecoderRegistry): DecoderRegistry = registry.register(PROGRAM, this)
 
     /**
@@ -69,18 +88,23 @@ object PercolatorDecoder : InstructionDecoder {
      */
     fun bilateral(counterpartyPortfolio: String): InstructionDecoder {
         Base58.address(counterpartyPortfolio)
-        return InstructionDecoder { instruction, _ -> decodeInstruction(instruction, counterpartyPortfolio) }
+        return InstructionDecoder { instruction, context -> decodeInstruction(instruction, context, counterpartyPortfolio) }
     }
 
-    fun decode(instruction: Ix): DecodeResult? = decodeInstruction(instruction, null)
+    fun decode(instruction: Ix): DecodeResult? = decodeInstruction(instruction, DecodeContext(), null)
 
     override fun decode(instruction: Ix, context: DecodeContext): DecodeResult? =
-        decodeInstruction(instruction, null)
+        decodeInstruction(instruction, context, null)
 
-    private fun decodeInstruction(instruction: Ix, bilateralCounterparty: String?): DecodeResult? {
+    private fun decodeInstruction(
+        instruction: Ix,
+        context: DecodeContext,
+        bilateralCounterparty: String?,
+    ): DecodeResult? {
         val bytes = decodeBase64(instruction.dataB64)
         Base58.address(instruction.programId.value)
         instruction.keys.forEach { Base58.address(it.pubkey.value) }
+        context.vault?.let { Base58.address(it) }
         if (instruction.programId.value != PROGRAM || bytes.isEmpty()) return null
 
         val op = bytes[0].toInt() and 0xff
@@ -89,15 +113,31 @@ object PercolatorDecoder : InstructionDecoder {
             bytes.size == 1 &&
             instruction.keys.size == 3 &&
             instruction.matches(0, signer = false, writable = true) &&
-            instruction.matches(1, signer = true, writable = false) &&
-            instruction.matches(2, signer = false, writable = true)
+            (
+                (instruction.matches(1, signer = true, writable = false) &&
+                    instruction.matches(2, signer = false, writable = true)) ||
+                    (instruction.matches(1, signer = true, writable = true) &&
+                        instruction.matches(2, signer = true, writable = true))
+            )
         ) {
-            // Rent may go to any writable destination; callers retain the original Ix accounts.
+            val portfolio = instruction.keys[0].pubkey
+            val authority = instruction.keys[1].pubkey
+            val recipient = instruction.keys[2].pubkey
+            // Within the frozen PerpAccount contract (no recipient field), accept close only when
+            // rent returns to the closing authority (and to the locally verified expected vault
+            // when vault context is present). Any third-party rent recipient returns null so
+            // DecoderRegistry preserves the lossless unknown envelope with accounts[2] intact.
+            if (recipient != authority) return null
+            val expectedVault = context.vault
+            if (expectedVault != null) {
+                if (authority.value != expectedVault || recipient.value != expectedVault) return null
+                if (!portfolioOwnerMatches(portfolio.value, expectedVault, context)) return null
+            }
             return action(
                 DecodedActionPerpAccount(
                     venue = VenueId.V_percolator,
                     op = DecodedActionPerpAccountOp.V_close,
-                    account = instruction.keys[0].pubkey,
+                    account = portfolio,
                 ),
             )
         }
@@ -166,14 +206,42 @@ object PercolatorDecoder : InstructionDecoder {
             val market = MARKETS[instruction.keys[1].pubkey.value] ?: return null
             if (mode > 1 || quantity == BigInteger.ZERO || price == BigInteger.ZERO) return null
             val longPortfolio = instruction.keys[2].pubkey
+            val longOwner = instruction.keys[3].pubkey
             val shortPortfolio = instruction.keys[4].pubkey
-            val (side, account) = when (bilateralCounterparty) {
-                null -> Side.V_long to longPortfolio
-                longPortfolio.value -> {
-                    if (shortPortfolio.value == bilateralCounterparty) return null
-                    Side.V_short to shortPortfolio
+            val shortOwner = instruction.keys[5].pubkey
+            if (longPortfolio == shortPortfolio) return null
+            if (!portfolioOwnerMatches(longPortfolio.value, longOwner.value, context)) return null
+            if (!portfolioOwnerMatches(shortPortfolio.value, shortOwner.value, context)) return null
+            val expectedVault = context.vault
+            val (side, account) = when {
+                bilateralCounterparty != null -> when (bilateralCounterparty) {
+                    longPortfolio.value -> {
+                        if (expectedVault != null &&
+                            (shortOwner.value != expectedVault || longOwner.value == expectedVault)
+                        ) {
+                            return null
+                        }
+                        Side.V_short to shortPortfolio
+                    }
+                    shortPortfolio.value -> {
+                        if (expectedVault != null &&
+                            (longOwner.value != expectedVault || shortOwner.value == expectedVault)
+                        ) {
+                            return null
+                        }
+                        Side.V_long to longPortfolio
+                    }
+                    else -> return null
                 }
-                shortPortfolio.value -> Side.V_long to longPortfolio
+                expectedVault != null -> {
+                    val vaultIsLong = longOwner.value == expectedVault
+                    val vaultIsShort = shortOwner.value == expectedVault
+                    when {
+                        vaultIsLong && !vaultIsShort -> Side.V_long to longPortfolio
+                        vaultIsShort && !vaultIsLong -> Side.V_short to shortPortfolio
+                        else -> return null
+                    }
+                }
                 else -> return null
             }
             return tradeAction(mode, market, side, quantity, price, account)
@@ -239,6 +307,15 @@ object PercolatorDecoder : InstructionDecoder {
             )
         }
         return action(decoded)
+    }
+
+    private fun portfolioOwnerMatches(portfolio: String, expectedOwner: String, context: DecodeContext): Boolean {
+        val verifiedOwner = context.percolatorPortfolioOwners[portfolio]
+        return when {
+            verifiedOwner != null -> verifiedOwner == expectedOwner
+            context.requireVerifiedPortfolioOwners -> false
+            else -> true
+        }
     }
 
     private fun action(value: DecodedAction): DecodeResult = DecodeResult(listOf(value))

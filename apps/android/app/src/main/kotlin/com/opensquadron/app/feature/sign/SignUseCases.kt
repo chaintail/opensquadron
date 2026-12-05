@@ -1,8 +1,11 @@
 package com.opensquadron.app.feature.sign
 
+import com.opensquadron.app.wallet.Ed25519
+import com.opensquadron.app.wallet.MAX_TRANSACTION_BYTES
 import com.opensquadron.app.wallet.SignOutcome
 import com.opensquadron.app.wallet.SignRoute
 import com.opensquadron.app.wallet.TransactionVerifier
+import com.opensquadron.app.wallet.TransactionWire
 import com.opensquadron.app.wallet.VerifierVerdict
 import com.opensquadron.app.wallet.WalletBridge
 import kotlin.coroutines.cancellation.CancellationException
@@ -18,6 +21,7 @@ import opensquadron.chaincore.model.SignIntent
 import opensquadron.chaincore.model.SimulationCheck
 import opensquadron.chaincore.model.SimulationCheckVerdict
 import opensquadron.chaincore.model.U64
+import opensquadron.chaincore.rpc.Base58
 
 /** A fully verified, built and locally checked transaction ready for hold-to-confirm. */
 data class PreparedSignContext(
@@ -183,16 +187,26 @@ class PrepareSignUseCase(
                 block = SignBlock.VerificationRefused(verdict.code, verdict.message),
                 executeCheck = executeCheck,
             )
-            is VerifierVerdict.Pass -> PrepareSignOutcome.Ready(
-                PreparedSignContext(
-                    action = action,
-                    snapshot = snapshot,
-                    preparedTx = preparedTx,
-                    intent = intent,
-                    executeCheck = executeCheck,
-                    preparedAtLocalMs = nowMsProvider(),
-                ),
-            )
+            is VerifierVerdict.Pass -> {
+                if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(snapshot)) {
+                    PrepareSignOutcome.Blocked(
+                        snapshot = snapshot,
+                        block = SignRules.incompleteDecodeBlock(snapshot),
+                        executeCheck = executeCheck,
+                    )
+                } else {
+                    PrepareSignOutcome.Ready(
+                        PreparedSignContext(
+                            action = action,
+                            snapshot = snapshot,
+                            preparedTx = preparedTx,
+                            intent = intent,
+                            executeCheck = executeCheck,
+                            preparedAtLocalMs = nowMsProvider(),
+                        ),
+                    )
+                }
+            }
         }
     }
 }
@@ -247,7 +261,7 @@ class SubmitSignedActionUseCase(
     private val prepareUseCase: PrepareSignUseCase,
     private val settlementTracker: SettlementTracker = SettlementTracker.None,
     private val evidenceStore: VerifiedEvidenceStore? = null,
-    private val signRoute: SignRoute = SignRoute.SignAndSend,
+    private val signRoute: SignRoute? = SignRoute.SignAndSend,
     private val nowMsProvider: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun execute(
@@ -256,6 +270,13 @@ class SubmitSignedActionUseCase(
         onProgress: (SubmitProgress) -> Unit,
     ): SubmitSignOutcome {
         var active = context
+        if (active.action.requiresCompleteDecode && SignRules.hasIncompleteDecode(active.snapshot)) {
+            return SubmitSignOutcome.Blocked(
+                snapshot = active.snapshot,
+                block = SignRules.incompleteDecodeBlock(active.snapshot),
+                executeCheck = active.executeCheck,
+            )
+        }
         val ageMs = nowMsProvider() - context.preparedAtLocalMs
         if (ageMs > SignRules.PREPARED_FRESH_MS) {
             when (
@@ -285,6 +306,14 @@ class SubmitSignedActionUseCase(
             }
         }
 
+        if (active.action.requiresCompleteDecode && SignRules.hasIncompleteDecode(active.snapshot)) {
+            return SubmitSignOutcome.Blocked(
+                snapshot = active.snapshot,
+                block = SignRules.incompleteDecodeBlock(active.snapshot),
+                executeCheck = active.executeCheck,
+            )
+        }
+
         val isKeeperExecute = active.action.executesProposal &&
             SignRules.settlesByKeeper(active.snapshot.proposal.actions)
         val baseline = if (isKeeperExecute) {
@@ -306,7 +335,12 @@ class SubmitSignedActionUseCase(
         )
 
         onProgress(SubmitProgress.OpeningWallet)
-        val outcome = walletBridge.sign(active.preparedTx, active.intent, signRoute)
+        val effectiveRoute = signRoute ?: if (walletBridge.authorization?.capabilities?.signTransactions == true) {
+            SignRoute.SignOnly
+        } else {
+            SignRoute.SignAndSend
+        }
+        val outcome = walletBridge.sign(active.preparedTx, active.intent, effectiveRoute)
 
         return when (outcome) {
             is SignOutcome.Sent -> {
@@ -325,12 +359,60 @@ class SubmitSignedActionUseCase(
                 confirmAndFinalize(active, signature, isKeeperExecute, baseline)
             }
 
-            is SignOutcome.Signed -> SubmitSignOutcome.Failed(
-                headline = "Not sent",
-                message = "Sign-only submission is not enabled for this session.",
-                retryable = false,
-                walletSessionOccurred = true,
-            )
+            is SignOutcome.Signed -> {
+                val signedBytes = outcome.transaction()
+                if (!verifySignedBytesBeforeSend(active.preparedTx, signer, signedBytes, outcome.signature)) {
+                    return SubmitSignOutcome.Failed(
+                        headline = "Not sent",
+                        message = "The wallet returned a signature that does not verify against the checked transaction.",
+                        retryable = false,
+                        walletSessionOccurred = true,
+                    )
+                }
+                val expectedSig = try {
+                    Sig(outcome.signature)
+                } catch (_: IllegalArgumentException) {
+                    return SubmitSignOutcome.Failed(
+                        headline = "Not sent",
+                        message = "The wallet returned an invalid transaction signature.",
+                        retryable = false,
+                        walletSessionOccurred = true,
+                    )
+                }
+                val sendResult = try {
+                    gateway.sendSignedTransaction(signedBytes)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    return SubmitSignOutcome.Failed(
+                        headline = "Not sent",
+                        message = error.message ?: "Could not submit the signed transaction.",
+                        retryable = true,
+                        walletSessionOccurred = true,
+                    )
+                }
+                when (sendResult) {
+                    is SendResult.Sent -> {
+                        if (sendResult.signature != expectedSig) {
+                            return SubmitSignOutcome.Failed(
+                                headline = "Check proposal",
+                                message = "The RPC returned a different signature than the signed transaction. Check the proposal before signing again.",
+                                retryable = true,
+                                unsettled = true,
+                                walletSessionOccurred = true,
+                            )
+                        }
+                        onProgress(SubmitProgress.Sending(sendResult.signature))
+                        confirmAndFinalize(active, sendResult.signature, isKeeperExecute, baseline)
+                    }
+                    is SendResult.Failure -> SubmitSignOutcome.Failed(
+                        headline = "Not sent",
+                        message = sendResult.message,
+                        retryable = true,
+                        walletSessionOccurred = true,
+                    )
+                }
+            }
 
             SignOutcome.Declined -> SubmitSignOutcome.Failed(
                 headline = "Not sent",
@@ -425,6 +507,32 @@ class SubmitSignedActionUseCase(
                 walletSessionOccurred = true,
             )
         }
+    }
+
+    private fun verifySignedBytesBeforeSend(
+        preparedTx: PreparedTx,
+        signer: Address,
+        signedBytes: ByteArray,
+        expectedSignature: String,
+    ): Boolean {
+        if (signedBytes.size > MAX_TRANSACTION_BYTES) return false
+        val clearedBytes = SignCrypto.decodeCanonicalBase64(preparedTx.txB64) ?: return false
+        val cleared = TransactionWire.parse(clearedBytes) ?: return false
+        val signed = TransactionWire.parse(signedBytes) ?: return false
+        if (!signed.message.contentEquals(cleared.message)) return false
+        if (signed.signatures.size != cleared.signatures.size) return false
+        val expectedSignerKey = try {
+            Base58.address(signer.value)
+        } catch (_: Exception) {
+            return false
+        }
+        if (!signed.feePayer.contentEquals(expectedSignerKey)) return false
+        signed.signatures.forEachIndexed { index, sig ->
+            if (TransactionWire.isEmptySignature(sig)) return false
+            val key = if (index == 0) expectedSignerKey else signed.signerKeys[index]
+            if (!Ed25519.verify(key, cleared.message, sig)) return false
+        }
+        return Base58.encode(signed.signatures[0]) == expectedSignature
     }
 
     private suspend fun confirmAndFinalize(

@@ -110,6 +110,10 @@ class SignFlowStateHolder(
         if (current.sessionActive || current.phase !is SignPhase.Ready || !current.acknowledgement.required) {
             return
         }
+        val context = readyContext ?: return
+        if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(context.snapshot)) {
+            return
+        }
         val nextAck = current.acknowledgement.copy(acknowledged = checked)
         val canHold = checked && current.proposal?.accountsMatch == true
         val nextHoldPhase = if (canHold) HoldUiPhase.Idle else HoldUiPhase.Locked
@@ -345,7 +349,9 @@ class SignFlowStateHolder(
         if (current.acknowledgement.required && !current.acknowledgement.acknowledged) return false
         val action = current.action ?: return false
         if (action.executesProposal && !current.executeCheckPassed) return false
-        return readyContext != null
+        val context = readyContext ?: return false
+        if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(context.snapshot)) return false
+        return true
     }
 
     private fun startPreparation(
@@ -408,6 +414,19 @@ class SignFlowStateHolder(
         when (outcome) {
             is PrepareSignOutcome.Ready -> {
                 val context = outcome.context
+                if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(context.snapshot)) {
+                    applyPrepareOutcome(
+                        action = action,
+                        index = index,
+                        outcome = PrepareSignOutcome.Blocked(
+                            snapshot = context.snapshot,
+                            block = SignRules.incompleteDecodeBlock(context.snapshot),
+                            executeCheck = context.executeCheck,
+                        ),
+                        changed = false,
+                    )
+                    return
+                }
                 readyContext = context
                 val summary = SignRules.toSummary(
                     snapshot = context.snapshot,
@@ -737,7 +756,7 @@ class SignFlowStateHolder(
             verifier: TransactionVerifier,
             evidenceStore: VerifiedEvidenceStore? = null,
             settlementTracker: SettlementTracker = SettlementTracker.None,
-            signRoute: SignRoute = SignRoute.SignAndSend,
+            signRoute: SignRoute? = SignRoute.SignAndSend,
             wordingRenderer: WordingRenderer = WordingRenderer(),
             walletLabelProvider: (Authorization) -> String = ::defaultWalletLabel,
             nowMsProvider: () -> Long = System::currentTimeMillis,
@@ -791,6 +810,7 @@ class SignFlowStateHolder(
             clockReader: ChainClockReader? = null,
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
             nowMsProvider: () -> Long = System::currentTimeMillis,
+            signRoute: SignRoute? = null,
             confirmPollIntervalMs: Long = 500L,
             confirmTimeoutMs: Long = 90_000L,
             settlementPollIntervalMs: Long = 2_000L,
@@ -834,6 +854,7 @@ class SignFlowStateHolder(
                 verifier = verifier,
                 evidenceStore = evidenceStore,
                 settlementTracker = settlementTracker,
+                signRoute = signRoute,
                 nowMsProvider = nowMsProvider,
                 settlementPollIntervalMs = settlementPollIntervalMs,
                 settlementMaxPolls = settlementMaxPolls,
