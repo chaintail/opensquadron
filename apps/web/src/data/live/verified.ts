@@ -53,7 +53,7 @@ export async function verified(rpc: Rpc, addresses: Address[], options: ReadOpti
 }
 
 /** Query results discover addresses only. All account payloads are re-read and compared. */
-export function verifiedRpc(rpc: Rpc, signal: AbortSignal): Rpc {
+export function verifiedRpc(rpc: Rpc, signal: AbortSignal, listingRpc: Rpc = rpc): Rpc {
   const check = () => signal.throwIfAborted();
   return {
     endpoint: rpc.endpoint,
@@ -67,7 +67,7 @@ export function verifiedRpc(rpc: Rpc, signal: AbortSignal): Rpc {
     },
     async getProgramAccounts(program, filters, options) {
       check();
-      const discovered = await rpc.getProgramAccounts(program, filters, options);
+      const discovered = await listingRpc.getProgramAccounts(program, filters, options);
       if (!discovered.length) return [];
       const result = await verified(rpc, discovered.map(a => a.address), options);
       return result.accounts.filter((a): a is AccountInfo => a !== null);

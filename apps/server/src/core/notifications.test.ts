@@ -128,7 +128,7 @@ test("shutdown waits for an in-flight notification before closing SQLite", async
 
 test("no credentials disables the watcher without polling, notification tables or device routes", async t => {
   const dir = await directory(t); const socketPath = join(dir, "http.sock");
-  const server = await startServer(config(), { socketPath, routesDirectory: join(dir, "routes"),
+  const server = await startServer(config({ RPC_URL: "http://127.0.0.1:9/" }), { socketPath, routesDirectory: join(dir, "routes"),
     fetcher: async () => { assert.fail("Disabled watcher must not fetch"); },
   });
   t.after(() => server.close());
@@ -159,7 +159,7 @@ for (const failure of ["poll", "delivery"] as const) {
 
 test("a failed listener never starts a poll or sends a notification", async t => {
   const dir = await directory(t); const socketPath = join(dir, "http.sock");
-  const server = await startServer(config(), { socketPath, routesDirectory: join(dir, "routes") });
+  const server = await startServer(config({ RPC_URL: "http://127.0.0.1:9/" }), { socketPath, routesDirectory: join(dir, "routes") });
   t.after(() => server.close());
   const databasePath = join(dir, "competitor.sqlite"); const fixture = squadron(databasePath);
   await assert.rejects(startServer(config({ ...enabledEnv, DATABASE_PATH: databasePath }), {

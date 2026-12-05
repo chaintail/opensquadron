@@ -3,13 +3,17 @@
  *
  * Two endpoints serve two jobs.
  * - Signing path: every account a person signs against is read from both endpoints of the pair and
- *   compared byte for byte. The hosted default pair is the public Solana endpoint and the server's
- *   `/v1/rpc` proxy. A user-set RPC replaces the public endpoint. The two must pass the check the
- *   signing read applies (`checkEndpointPair` in `@opensquadron/solana`): HTTPS unless on this
- *   machine, and two different registrable domains, so two subdomains or two ports of one operator
- *   are refused here rather than at signing time.
- * - Read path: valuations and lists read through one endpoint: the user's RPC when set, otherwise
- *   the server proxy, otherwise the public endpoint. A multisig keeps working with only an RPC URL.
+ *   compared byte for byte. The hosted default pair is the server's `/v1/rpc` proxy as primary and
+ *   the measured browser-accessible public endpoint (`solana-rpc.publicnode.com` on mainnet-beta,
+ *   `api.devnet.solana.com` on devnet) as secondary. In local development with no build-time
+ *   `VITE_SERVER_URL`, the primary falls back to the network's public RPC and a second independent
+ *   endpoint must be configured before verified reads run. The two must pass the check the signing
+ *   read applies (`checkEndpointPair` in `@opensquadron/solana`): HTTPS unless on this machine, and
+ *   two different registrable domains, so two subdomains or two ports of one operator are refused
+ *   here rather than at signing time.
+ * - Read path: valuations and lists read through the primary endpoint (the user's RPC when set,
+ *   otherwise the server proxy, otherwise the public endpoint). A multisig keeps working with only
+ *   an RPC URL.
  *
  * Pure; storage is passed in. Tested under `node --test`.
  */
@@ -26,9 +30,9 @@ export interface Settings {
   network: Network;
   /** Origin of an OpenSquadron server, for example `https://api.example.org`. Empty when none. */
   serverUrl: string;
-  /** User-set RPC. Null means the public endpoint of the network. */
+  /** User-set primary RPC. Null means the server's `/v1/rpc` proxy when hosted, else the public endpoint. */
   rpcPrimary: string | null;
-  /** Second endpoint of the pair. Null means the server's `/v1/rpc` proxy. */
+  /** User-set second endpoint of the pair. Null means the browser-accessible public secondary when hosted. */
   rpcSecondary: string | null;
   explorer: Explorer;
   /** Appearance (More, then Appearance; the theme button on desktop). Absent means "system". */
@@ -46,6 +50,18 @@ export const THEMES: readonly Theme[] = ["system", "day", "night"];
 
 export const PUBLIC_RPC: Readonly<Record<Network, string>> = {
   "mainnet-beta": "https://api.mainnet-beta.solana.com",
+  devnet: "https://api.devnet.solana.com",
+};
+
+/**
+ * Browser-accessible public secondary endpoints paired with `/v1/rpc` on hosted builds.
+ * Measured with browser `Origin` headers: `solana-rpc.publicnode.com` accepts direct reads on
+ * mainnet-beta (`getMultipleAccounts` <= 10, `getSlot`, `getSignaturesForAddress`, `getTransaction`)
+ * while refusing indexed listings (`getProgramAccounts`, `getTokenAccountsByOwner`); `api.devnet.solana.com`
+ * accepts browser reads on devnet.
+ */
+export const SECONDARY_PUBLIC_RPC: Readonly<Record<Network, string>> = {
+  "mainnet-beta": "https://solana-rpc.publicnode.com",
   devnet: "https://api.devnet.solana.com",
 };
 
@@ -67,13 +83,27 @@ function isLocalHost(host: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
 }
 
-/** An absolute URL with https, or http on this machine. Returns the normalised string or null. */
-export function normalizeEndpoint(input: string): string | null {
+function browserOrigin(): string {
+  const origin = typeof globalThis.location?.origin === "string" ? globalThis.location.origin : "";
+  return /^https?:\/\//.test(origin) ? origin : "";
+}
+
+/**
+ * An absolute URL with https, or http on this machine; when `baseOrigin` (or a browser origin) is
+ * present, a root-relative path such as `/v1/rpc` resolves against it. Returns the normalised string or null.
+ */
+export function normalizeEndpoint(input: string, baseOrigin?: string): string | null {
   const text = input.trim();
   if (text === "") return null;
   let url: URL;
   try {
-    url = new URL(text);
+    if (text.startsWith("/") && !text.startsWith("//")) {
+      const origin = baseOrigin !== undefined ? baseOrigin : browserOrigin();
+      if (!origin) return null;
+      url = new URL(text, origin);
+    } else {
+      url = new URL(text);
+    }
   } catch {
     return null;
   }
@@ -85,7 +115,7 @@ export function normalizeEndpoint(input: string): string | null {
 }
 
 export function normalizeOrigin(input: string): string | null {
-  const endpoint = normalizeEndpoint(input);
+  const endpoint = normalizeEndpoint(input, "");
   if (endpoint === null) return null;
   const url = new URL(endpoint);
   return url.pathname === "/" && url.search === "" ? url.origin : null;
@@ -96,16 +126,16 @@ export function proxyEndpoint(s: Settings): string | null {
 }
 
 export function primaryEndpoint(s: Settings): string {
-  return s.rpcPrimary ?? PUBLIC_RPC[s.network];
+  return s.rpcPrimary ?? proxyEndpoint(s) ?? PUBLIC_RPC[s.network];
 }
 
 export function secondaryEndpoint(s: Settings): string | null {
-  return s.rpcSecondary ?? proxyEndpoint(s);
+  return s.rpcSecondary ?? (s.serverUrl !== "" ? SECONDARY_PUBLIC_RPC[s.network] : null);
 }
 
 /** The endpoint for read-path calls. */
 export function readEndpoint(s: Settings): string {
-  return s.rpcPrimary ?? proxyEndpoint(s) ?? PUBLIC_RPC[s.network];
+  return primaryEndpoint(s);
 }
 
 export type PairResult =
@@ -156,12 +186,13 @@ export function applyPatch(current: Settings, patch: SettingsPatch): { ok: true;
       next.serverUrl = origin;
     }
   }
+  const baseOrigin = next.serverUrl || browserOrigin();
   for (const field of ["rpcPrimary", "rpcSecondary"] as const) {
     const value = patch[field];
     if (value === undefined) continue;
     if (value === null || value.trim() === "") next[field] = null;
     else {
-      const endpoint = normalizeEndpoint(value);
+      const endpoint = normalizeEndpoint(value, baseOrigin);
       if (endpoint === null) return { ok: false, error: { field, problem: "invalid" } };
       next[field] = endpoint;
     }
@@ -194,9 +225,28 @@ export function parseStored(raw: string | null, env: SettingsEnv): Settings {
   if (typeof d.network === "string") tryPatch({ network: d.network as Network });
   if (typeof d.explorer === "string") tryPatch({ explorer: d.explorer as Explorer });
   if (typeof d.theme === "string") tryPatch({ theme: d.theme as Theme });
-  if (typeof d.serverUrl === "string") tryPatch({ serverUrl: d.serverUrl });
-  if (typeof d.rpcPrimary === "string") tryPatch({ rpcPrimary: d.rpcPrimary });
-  if (typeof d.rpcSecondary === "string") tryPatch({ rpcSecondary: d.rpcSecondary });
+  const connPatch: SettingsPatch = {};
+  if (typeof d.serverUrl === "string") connPatch.serverUrl = d.serverUrl;
+  if (typeof d.rpcPrimary === "string" || d.rpcPrimary === null) connPatch.rpcPrimary = d.rpcPrimary;
+  if (typeof d.rpcSecondary === "string" || d.rpcSecondary === null) connPatch.rpcSecondary = d.rpcSecondary;
+  if (Object.keys(connPatch).length > 0) {
+    const combined = applyPatch(s, connPatch);
+    if (combined.ok) {
+      s = combined.settings;
+    } else {
+      if (connPatch.serverUrl !== undefined) tryPatch({ serverUrl: connPatch.serverUrl });
+      const rpcPatch: SettingsPatch = {};
+      if (connPatch.rpcPrimary !== undefined) rpcPatch.rpcPrimary = connPatch.rpcPrimary;
+      if (connPatch.rpcSecondary !== undefined) rpcPatch.rpcSecondary = connPatch.rpcSecondary;
+      const bothRpc = Object.keys(rpcPatch).length > 1 ? applyPatch(s, rpcPatch) : null;
+      if (bothRpc?.ok) {
+        s = bothRpc.settings;
+      } else {
+        if (connPatch.rpcPrimary !== undefined) tryPatch({ rpcPrimary: connPatch.rpcPrimary });
+        if (connPatch.rpcSecondary !== undefined) tryPatch({ rpcSecondary: connPatch.rpcSecondary });
+      }
+    }
+  }
   return s;
 }
 

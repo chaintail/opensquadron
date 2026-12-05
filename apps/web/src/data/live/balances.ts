@@ -5,6 +5,7 @@ import { valueBalance } from "@opensquadron/risk";
 import { bytes } from "./verified.ts";
 import { LiveDataError } from "./errors.ts";
 import type { liveMarket } from "./market.ts";
+import { verifiedSymbol } from "./tokens.ts";
 
 export type LiveRpc = Rpc & Pick<RpcHelpers, "getTokenBalances">;
 
@@ -39,7 +40,9 @@ export async function vaultBalances(
       if (!info || parsed.some(t => t.mint === mint && t.program !== info.owner)) throw new LiveDataError("INVALID_DATA", "Mint owner differs from token program");
       const data = bytes(info.dataB64);
       if (data.length < 82 || data[45] !== 1) throw new LiveDataError("INVALID_DATA", "Mint is not initialized");
-      assets.set(mint, { mint, decimals: data[44]! });
+      const decimals = data[44]!;
+      const symbol = verifiedSymbol(mint, decimals);
+      assets.set(mint, symbol === undefined ? { mint, decimals } : { mint, symbol, decimals });
     });
     for (const token of parsed) rows.push({ holder: "vault", vaultIndex: vault.index, owner: vault.address, asset: assets.get(token.mint)!, amount: token.amount });
     return rows;

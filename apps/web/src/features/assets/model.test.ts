@@ -87,6 +87,19 @@ test("old readings: marked stale or past the source's limit", () => {
   assert.equal(isOld({ ...r, stale: true }, 1_000_000), true);
 });
 
+test("an unknown mint shows its shortened address with the unknown token state", () => {
+  const unknownMint = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+  const extra = structuredClone(balances);
+  extra.push({ holder: "vault", vaultIndex: 0, owner: vaults[0]!.address, asset: { mint: unknownMint, decimals: 6 }, amount: "2500000" });
+  const h = holdings(extra, 0);
+  const row = h.rows.find((r) => r.key === unknownMint)!;
+  assert.equal(row.symbol, "7xKX…gAsU");
+  assert.equal(row.name, "Unknown token");
+  assert.equal(row.unknown, true);
+  assert.equal(row.amountText, "2.500000\u00a07xKX…gAsU");
+  assert.equal(row.valueText, "—");
+});
+
 test("address groups and unit split", () => {
   assert.deepEqual(addressGroups("ABCDEFGHIJ"), ["ABCD", "EFGH", "IJ"]);
   assert.deepEqual(splitUnit("1.9976 SOL"), { number: "1.9976", unit: "SOL" });

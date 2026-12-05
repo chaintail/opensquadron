@@ -4,7 +4,7 @@ import {
   SettlementSchema, SettlementV14Schema, U64Schema, ValuedBalanceSchema,
 } from "@opensquadron/contracts";
 import type {
-  Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, ProposalView,
+  Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, PerpPosition, ProposalView, Rpc,
   SettlementBaseline, SettlementV14, Sig, SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
 import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
@@ -35,10 +35,18 @@ export interface LiveProviderOptions extends LiveMarketOptions {
   now?: () => number;
   maxProposalPages?: number;
   /** Complete account equity, counted once per venue account, including flat portfolios. */
-  venueBalances?: (snapshot: SquadronSnapshot, context: DataReadContext) => Promise<ValuedBalance[]>;
+  venueBalances?: (
+    snapshot: SquadronSnapshot,
+    context: DataReadContext,
+    verified?: { rpc: Rpc; positions: readonly PerpPosition[]; now: number },
+  ) => Promise<ValuedBalance[]>;
   treasury?: (input: PortfolioInput, context: DataReadContext) => Promise<TreasuryProjection>;
   intel?: (proposal: ProposalView, context: DataReadContext) => Promise<Finding[]>;
-  executionSignature?: (proposal: ProposalView, context: DataReadContext) => Promise<Sig | null>;
+  executionSignature?: (
+    proposal: ProposalView,
+    context: DataReadContext,
+    verified?: { rpc: Rpc },
+  ) => Promise<Sig | null>;
   /** Optional pre-execute baseline for fast keeper settlement checks. */
   settlementBaseline?: (proposal: ProposalView, context: DataReadContext) => Promise<SettlementBaseline | undefined>;
   /** Number of immediate re-checks when settlement is unobserved or retryable. Defaults to 1. */
@@ -51,6 +59,38 @@ const DEFAULT_SETTLEMENT_RECHECKS = 1;
 const DEFAULT_SETTLEMENT_RECHECK_DELAY_MS = 1_000;
 const DEFAULT_PENDING_WINDOW_MS = 45_000;
 const MIN_RECHECK_WINDOW_MS = 15_000;
+
+/**
+ * Public endpoints measured to refuse indexed listing queries (`getProgramAccounts` and
+ * `getTokenAccountsByOwner`, HTTP 403 `-32602`) without a personal token. Listings never go to
+ * these hosts; every listed account is still verified by a direct read on BOTH endpoints.
+ */
+export const NO_INDEXED_RPC_HOSTS: ReadonlySet<string> = new Set([
+  "solana-rpc.publicnode.com",
+  "solana-devnet-rpc.publicnode.com",
+  "solana-testnet-rpc.publicnode.com",
+]);
+
+function isNoIndexedEndpoint(endpoint: string): boolean {
+  try {
+    return NO_INDEXED_RPC_HOSTS.has(new URL(endpoint).hostname.toLowerCase().replace(/\.$/, ""));
+  } catch {
+    return false;
+  }
+}
+
+/** Endpoints that support indexed queries (`getProgramAccounts`, `getTokenAccountsByOwner`). */
+export function listingEndpointsFor(endpoints: readonly [string, string]): string[] {
+  const supported = endpoints.filter(ep => !isNoIndexedEndpoint(ep));
+  return supported.length > 0 ? supported : [...endpoints];
+}
+
+/** Puts indexed-capable endpoints first while keeping both independent legs for verification. */
+export function orderEndpointsForDiscovery(endpoints: readonly [string, string]): [string, string] {
+  return isNoIndexedEndpoint(endpoints[0]) && !isNoIndexedEndpoint(endpoints[1])
+    ? [endpoints[1], endpoints[0]]
+    : [endpoints[0], endpoints[1]];
+}
 
 function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
@@ -99,16 +139,21 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
 
   function readers(context: DataReadContext): DataReaders {
     const { signal } = context;
-    const transport = options.fetch ?? globalThis.fetch;
-    const discovery = options.rpc ?? new SolanaRpc(options.rpcEndpoints!, {
-      batchSize: 1,
-      fetch: (url, init) => transport(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }),
+    const customFetch = options.fetch;
+    const transport: typeof fetch = customFetch && customFetch !== globalThis.fetch
+      ? (url, init) => customFetch(url, init)
+      : (url, init) => globalThis.fetch(url, init);
+    const requestFetch: typeof fetch = (url, init) => transport(url, {
+      ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
     });
-    const rpc = verifiedRpc(discovery, signal);
+    const ordered = options.rpcEndpoints ? orderEndpointsForDiscovery(options.rpcEndpoints) : undefined;
+    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch });
+    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch });
+    const rpc = verifiedRpc(discovery, signal, listing);
     // SQ-01 treats its GPA rows as discovery only and verifies the selected page itself.
     const proposalRpc = { ...rpc, getProgramAccounts: (...args: Parameters<LiveRpc["getProgramAccounts"]>) => {
       signal.throwIfAborted();
-      return discovery.getProgramAccounts(...args);
+      return listing.getProgramAccounts(...args);
     } };
     const now = (options.now ?? Date.now)();
     const market = liveMarket({ ...options, keyless: { ...options.keyless, accounts: options.keyless?.accounts ?? {
@@ -198,13 +243,13 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       });
     }
     function balances(multisig: Address, vaultIndex?: number) {
-      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, discovery, market, vaultIndex));
+      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex));
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);
       const [s, b, p, ps] = await Promise.all([snapshot(multisig), balances(multisig), positions(multisig), proposals(multisig)]);
       if (p.length && !options.venueBalances) unavailable("Complete venue account equity is required for NAV");
-      const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context)) : [];
+      const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now })) : [];
       if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
       const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p,
         pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length, now,
@@ -235,7 +280,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         if (!venues.length || p.status !== "executed") return null;
         if (venues.length !== 1) unavailable("Settlement requires a single venue proposal");
         const venue = options.venues.get(venues[0]!) ?? unavailable("Venue is not registered");
-        const signature = await options.executionSignature?.(p, context);
+        const signature = await options.executionSignature?.(p, context, { rpc });
         if (!signature) unavailable("An execute signature is required to check settlement");
         const baseline = await options.settlementBaseline?.(p, context);
         const ref = { multisig, transactionIndex: index, actions: p.actions };

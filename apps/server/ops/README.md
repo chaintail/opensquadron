@@ -31,7 +31,7 @@ Host facts come from `proof/gates/t0.json` and `docs/decisions/owner.json` (`dom
 | `Caddyfile.snippet` | Caddy v2 reverse-proxy snippet serving `api.opensquadron.com` and `sq-api.claude.do` |
 | `cloudflared-ingress.example.yml` | Tunnel ingress rules for `api.opensquadron.com` and `sq-api.claude.do` |
 | `health.sh` | Checks `127.0.0.1:27461/v1/health` and optional HTTPS hosts (with Cloudflare Access service-token headers); prints one `PASS` or `FAIL` line |
-| `deploy.sh` | Preflight (`--check`) and container deploy (`--apply`, supporting `--access-env PATH` and `--doh URL`); removes a container left under an older project name by fixed name; never edits Caddy, cloudflared, DNS, systemd or firewall |
+| `deploy.sh` | Preflight (`--check`) and container deploy (`--apply`, supporting `--access-env PATH` and `--doh URL`); migrates state from `ops_opensquadron-state` to `opensquadron-server_opensquadron-state` with file-count and byte verification before starting the new container; never deletes the legacy volume or edits Caddy, cloudflared, DNS, systemd or firewall |
 | `ops.test.ts` | Offline verification suite run by `npm -w @opensquadron/server test` |
 
 ## Configuration
@@ -47,7 +47,33 @@ Set at least `SIWS_ORIGIN=https://app.opensquadron.com` and any provider keys ne
 for your deployment (`HELIUS_RPC_URL`, `ORBITFLARE_RPC_URL`, `READ_RPC_SECONDARY`,
 `CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `TELEGRAM_BOT_TOKEN`,
 `FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`, `MCP_ISSUER`,
-`MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`). Never commit populated values.
+`MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`). Optional server-wiring settings are
+`TRUSTED_PROXY_PEER` (single IP literal of the local Cloudflare tunnel or reverse
+proxy peer so rate limiting reads `CF-Connecting-IP` only from that peer),
+`AGENT_BRIEFINGS_DIR` (mode 0700 directory for append-only squadron briefings,
+set to `/var/lib/opensquadron/agent-briefings` in `compose.yml`), and
+`AGENT_BRIEFING_INTERVAL_MS` (scheduled briefing interval in milliseconds,
+default 86400000). Never commit populated values.
+
+## State volume migration
+
+Compose uses the fixed project name `opensquadron-server`, so its named volume is
+`opensquadron-server_opensquadron-state`. Earlier deployments created under the
+directory project name `ops` stored SQLite and sealed agent keys in
+`ops_opensquadron-state`.
+
+Before starting the new container, `deploy.sh --apply` checks both volumes:
+
+- If `ops_opensquadron-state` does not exist, migration is skipped (`STATE-MIGRATION skipped files=0 bytes=0`).
+- If `ops_opensquadron-state` exists and `opensquadron-server_opensquadron-state` does not exist, is empty, or holds an interrupted migration marked by `.opensquadron-migrating` (with only migration-owned entries and no `.opensquadron-migrated`), `deploy.sh` stops the old `opensquadron-server` container, cleans only the entries recorded in `.opensquadron-migrating` (refusing if any unexpected file is present), writes `.opensquadron-migrating`, copies legacy contents into `.opensquadron-staging/` preserving owner and modes (`cp -a`), verifies exact file count, total bytes and `opensquadron.sqlite` SHA-256 checksum, moves staged entries into place, re-verifies the destination, atomically writes `.opensquadron-migrated`, removes `.opensquadron-migrating`, and continues (`STATE-MIGRATION copied files=<n> bytes=<n>`). The legacy volume is never deleted.
+- If the new volume has a valid `.opensquadron-migrated` completion marker and the running container is not under project `ops`, migration is skipped (`STATE-MIGRATION skipped files=<n> bytes=<n>`).
+- If the new volume is non-empty without `.opensquadron-migrated` and without a valid resumable `.opensquadron-migrating` marker (or contains any file not written by the migration), if the running container is still under project `ops` while the new volume already has data, or if the copy or count/byte/checksum verification fails, `deploy.sh` refuses to start the new container (`STATE-MIGRATION refused files=<n> bytes=<n>`) and exits non-zero.
+
+`deploy.sh --check` inspects the volumes read-only and reports the exact `STATE-MIGRATION` decision and reason without modifying any container or volume. When the host cannot read a volume's mountpoint, it reads it through a throwaway helper container (volume mounted read-only, no network, no pull) and asks the image for its `node` user's uid and gid the same way.
+
+- Ownership rule: the server runs as the image's `node` user (uid and gid read from the image) and SQLite creates journal files next to the database, so the state volume root is `node:node` mode 0700, `opensquadron.sqlite` is 0600 and every other entry belongs to `node:node` without group or other bits. The migration applies this after the copy, and the step that writes `.opensquadron-migrated` first verifies it (with file count, bytes and SHA-256) and that `node` can create and delete a file there. The marker itself stays `root:root` 0600: only the root helpers read it, the server never does.
+- A complete volume (valid marker) that breaks the rule is reported by `--check` as `STATE-MIGRATION needs_ownership_repair files=<n> bytes=<n>` and changes nothing; `--apply` repairs and re-verifies it, prints `STATE-MIGRATION ownership_repaired files=<n> bytes=<n>`, and only then starts the server.
+- When the local health wait fails, `--apply` prints after the `FAIL local=...` line one `CONTAINER opensquadron-server state=<state> restarts=<n> exit_code=<n>` line and the container's last 5 log lines as `LOG ...`, with every run of 24 or more token characters replaced by `[redacted]`. The entrypoint stops with one line when the database directory is not writable, and a failed start names only the error class and short `code` (for example `ERR_SQLITE_ERROR`).
 
 ## Host rollout (Director steps)
 

@@ -24,8 +24,10 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.Base64
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +60,7 @@ import opensquadron.chaincore.decode.percolator.PercolatorDecoder
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.AssetMint
 import opensquadron.chaincore.model.AssetRef
+import opensquadron.chaincore.model.Commitment
 import opensquadron.chaincore.model.DecodedActionConfig
 import opensquadron.chaincore.model.DecodedActionPerpAccount
 import opensquadron.chaincore.model.DecodedActionPerpAccountOp
@@ -262,6 +265,7 @@ class SignLivePipelineTest {
                 verificationRpcEndpoint = secondaryUrl,
                 walletTransport = transport,
                 authorizationStore = store,
+                pendingSubmissionStore = PendingSubmissionStore.inMemory(),
                 rpcTransport = rpcTransport,
                 confirmPollIntervalMs = 20L,
             )
@@ -676,6 +680,7 @@ class SignLivePipelineTest {
                 authorizationStore = MemoryAuthorizationStore(
                     Authorization(null, member2Account, "tok-sign-only", null, signOnlyCaps),
                 ),
+                pendingSubmissionStore = PendingSubmissionStore.inMemory(),
                 rpcTransport = rpcTransport,
                 confirmPollIntervalMs = 20L,
             )
@@ -898,14 +903,28 @@ class SignLivePipelineTest {
         var failSendTransaction = true
         var primarySigStatus: () -> JsonElement = { JsonNull }
         var secondarySigStatus: () -> JsonElement = { JsonNull }
-        var primaryBlockHeight = 399_999_990L
-        var secondaryBlockHeight = 399_999_990L
+        var primaryBlockHeight = 295_000_010L
+        var primarySlot = 318_000_010L
+        var secondaryBlockHeight = 295_000_010L
+        var secondarySlot = 318_000_010L
 
-        fun confirmedStatus(err: JsonElement = JsonNull, slot: Long = 318_000_020L): JsonObject = buildJsonObject {
+        fun epochInfo(blockHeight: Long, slot: Long): JsonObject = buildJsonObject {
+            put("absoluteSlot", slot)
+            put("blockHeight", blockHeight)
+            put("epoch", 700L)
+            put("slotIndex", 10_000L)
+            put("slotsInEpoch", 432_000L)
+        }
+
+        fun confirmedStatus(
+            err: JsonElement = JsonNull,
+            slot: Long = 318_000_020L,
+            status: String = "confirmed",
+        ): JsonObject = buildJsonObject {
             put("slot", slot)
-            put("confirmations", 10L)
+            put("confirmations", if (status == "finalized") JsonNull else JsonPrimitive(10L))
             put("err", err)
-            put("confirmationStatus", "confirmed")
+            put("confirmationStatus", status)
         }
 
         fun accounts() = mapOf(
@@ -933,6 +952,7 @@ class SignLivePipelineTest {
                     handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
                 }
                 "getSignatureStatuses" -> rpcResult(req, contextual(JsonArray(listOf(primarySigStatus()))))
+                "getEpochInfo" -> rpcResult(req, epochInfo(primaryBlockHeight, primarySlot))
                 "getBlockHeight" -> rpcResult(req, JsonPrimitive(primaryBlockHeight))
                 else -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
             }
@@ -940,6 +960,7 @@ class SignLivePipelineTest {
         secondaryHandler = { req ->
             when (req.getValue("method").jsonPrimitive.content) {
                 "getSignatureStatuses" -> rpcResult(req, contextual(JsonArray(listOf(secondarySigStatus()))))
+                "getEpochInfo" -> rpcResult(req, epochInfo(secondaryBlockHeight, secondarySlot))
                 "getBlockHeight" -> rpcResult(req, JsonPrimitive(secondaryBlockHeight))
                 else -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
             }
@@ -947,7 +968,7 @@ class SignLivePipelineTest {
 
         val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, rpcTransport, confirmPollIntervalMs = 10L)
         val probeSig = Sig(Base58.encode(ByteArray(64) { (it + 7).toByte() }))
-        val lastValid = 400_000_000L
+        val lastValid = 295_000_160L
 
         // 1. Primary says confirmed, secondary says null -> Unknown (requires BOTH endpoints).
         primarySigStatus = { confirmedStatus() }
@@ -962,30 +983,70 @@ class SignLivePipelineTest {
         primarySigStatus = { confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\"")) }
         assertIs<SignatureCheckResult.FailedOnChain>(gateway.checkSignatureStatus(probeSig, lastValid))
 
-        // 4. Both null; only primary past lastValidBlockHeight -> Unknown (requires BOTH endpoints past expiry).
+        // 4. Both null; only primary past lastValidBlockHeight -> Unknown (straddling requires BOTH past expiry).
         primarySigStatus = { JsonNull }
         secondarySigStatus = { JsonNull }
         primaryBlockHeight = lastValid + 5L
+        primarySlot = 318_000_165L
         secondaryBlockHeight = lastValid
+        secondarySlot = 318_000_160L
         assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(probeSig, lastValid))
 
-        // 5. Both null and BOTH past lastValidBlockHeight -> Expired.
+        // 5. Both null and BOTH plausibly past lastValidBlockHeight -> Expired.
         secondaryBlockHeight = lastValid + 2L
+        secondarySlot = 318_000_162L
         assertIs<SignatureCheckResult.Expired>(gateway.checkSignatureStatus(probeSig, lastValid))
 
-        // 6. Race guard: null before getBlockHeight, then confirmed on both during post-height recheck -> Landed.
+        // 6. Race guard: null before getEpochInfo, then confirmed on both during post-height recheck -> Landed.
         var primaryChecks = 0
         var secondaryChecks = 0
         primarySigStatus = { if (primaryChecks++ == 0) JsonNull else confirmedStatus() }
         secondarySigStatus = { if (secondaryChecks++ == 0) JsonNull else confirmedStatus() }
         assertIs<SignatureCheckResult.Landed>(gateway.checkSignatureStatus(probeSig, lastValid))
 
+        // 6b. AND-07 & AND-09 live MockWebServer checks:
+        // - Same provider domain or processed commitment returns Unknown, never Expired.
+        primarySigStatus = { JsonNull }
+        secondarySigStatus = { JsonNull }
+        val sameDomainGateway = LiveSignChainGateway(primaryUrl, "https://other.alpha.example/rpc", rpcTransport)
+        assertIs<SignatureCheckResult.Unknown>(sameDomainGateway.checkSignatureStatus(probeSig, lastValid))
+        assertFailsWith<IllegalArgumentException> {
+            LiveSignChainGateway(primaryUrl, secondaryUrl, rpcTransport, commitment = "processed")
+        }
+
+        // - Asymmetric archive (finalized err) vs pruned (null): Unknown before expiry, StaleAsymmetric after expiry.
+        val prunedSig = Sig(Base58.encode(ByteArray(64) { (it + 13).toByte() }))
+        primarySigStatus = {
+            confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\""), status = "finalized")
+        }
+        secondarySigStatus = { JsonNull }
+        primaryBlockHeight = lastValid - 10L
+        primarySlot = 318_000_150L
+        secondaryBlockHeight = lastValid - 8L
+        secondarySlot = 318_000_152L
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(prunedSig, lastValid))
+
+        // Non-finalized ("confirmed") + null stays Unknown even past expiry.
+        primarySigStatus = { confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\""), status = "confirmed") }
+        primaryBlockHeight = lastValid + 20L
+        primarySlot = 318_000_180L
+        secondaryBlockHeight = lastValid + 22L
+        secondarySlot = 318_000_182L
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(prunedSig, lastValid))
+
+        // Finalized + null past agreed plausible expiry -> StaleAsymmetric.
+        primarySigStatus = { confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\""), status = "finalized") }
+        val stale = assertIs<SignatureCheckResult.StaleAsymmetric>(gateway.checkSignatureStatus(prunedSig, lastValid))
+        assertEquals(Commitment.V_finalized, stale.observedStatus.confirmationStatus)
+
         // 7. End-to-end SignFlowStateHolder.live: ambiguous send failure persists state across process restart
         // and blocks a second wallet session until both MockWebServers agree on signature status.
         primarySigStatus = { confirmedStatus() }
         secondarySigStatus = { JsonNull }
-        primaryBlockHeight = lastValid - 10L
-        secondaryBlockHeight = lastValid - 10L
+        primaryBlockHeight = 295_000_010L
+        primarySlot = 318_000_010L
+        secondaryBlockHeight = 295_000_010L
+        secondarySlot = 318_000_010L
         val sharedKv = InMemoryLinkStore()
         val signOnlyCaps = WalletCapabilities(1, setOf(TxVersion.Legacy, TxVersion.V0), true, true)
         var wallet1Calls = 0
@@ -1025,6 +1086,11 @@ class SignLivePipelineTest {
             assertTrue(outcome.unsettled)
             assertEquals(PendingSendOutcome.Unknown, outcome.pendingOutcome)
             assertEquals(1, wallet1Calls)
+            val persisted = assertNotNull(
+                PendingSubmissionStore.fromKeyValue(sharedKv)
+                    .load(vectorMultisig, vectorIndex, SignFlowAction.Approve, Address(member2Account.address)),
+            )
+            assertEquals(295_000_160L, persisted.lastValidBlockHeight)
             outcome.signature!!
         } finally {
             scope1.cancel()
@@ -1130,10 +1196,20 @@ class SignLivePipelineTest {
                     ?: error("Invalid signed tx sent to RPC")
                 rpcResult(req, JsonPrimitive(Base58.encode(parsed.signatures[0])))
             }
+            "getEpochInfo" -> {
+                val value = buildJsonObject {
+                    put("absoluteSlot", 318_000_010L)
+                    put("blockHeight", 295_000_010L)
+                    put("epoch", 700L)
+                    put("slotIndex", 10_000L)
+                    put("slotsInEpoch", 432_000L)
+                }
+                rpcResult(req, value)
+            }
             "getLatestBlockhash" -> {
                 val value = buildJsonObject {
                     put("blockhash", blockhash)
-                    put("lastValidBlockHeight", 400_000_000L)
+                    put("lastValidBlockHeight", 295_000_160L)
                 }
                 rpcResult(req, contextual(value))
             }

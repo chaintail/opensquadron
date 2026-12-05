@@ -61,6 +61,19 @@ export class Store {
     return row ? { address: row.address as string, expiresAt: row.expires_at as number } : null;
   }
 
+  hasNonce(address: string, nonce: string): boolean {
+    const row = this.db.prepare("SELECT 1 FROM siws_nonces WHERE address = ? AND nonce = ?").get(address, nonce);
+    return row !== undefined;
+  }
+
+  rateLimitStatus(key: string, max: number, now: number): { allowed: boolean; resetAt: number } {
+    const row = this.db.prepare("SELECT count, expires_at FROM rate_limits WHERE key = ?").get(key);
+    if (!row || (row.expires_at as number) <= now) {
+      return { allowed: true, resetAt: now };
+    }
+    return { allowed: (row.count as number) < max, resetAt: row.expires_at as number };
+  }
+
   rateLimit(key: string, max: number, windowMs: number, now: number): { allowed: boolean; resetAt: number } {
     const row = this.db.prepare(`
       INSERT INTO rate_limits VALUES (?, 1, ?)

@@ -4,14 +4,23 @@
  * the test; the chain is the testkit SVM with the Squads program.
  */
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { PublicKey } from "@solana/web3.js";
-import { isTxRefusedError } from "@opensquadron/txcheck";
+import {
+  AddressLookupTableAccount, ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, TransactionMessage,
+  VersionedTransaction,
+} from "@solana/web3.js";
+import * as multisig from "@sqds/multisig";
+import type { PreparedTx, SignIntent } from "@opensquadron/contracts";
+import {
+  SQUADS_PROGRAM_ID, checkProposalOnly, isTxRefusedError, sha256Hex, squadsInstructionName,
+} from "@opensquadron/txcheck";
 import { encodeBase58 } from "../../core/base58.ts";
 import { AgentKeyError, AgentKeyService, ServerSecret, isAgentKeyError } from "./index.ts";
 import { rigKeyAddress, runImport } from "./import-key.ts";
@@ -284,4 +293,196 @@ test("the import command seals a rig key against its recorded address and prints
   assert.match(lines.at(-1)!, /secretMissing/);
   for (const l of lines) assertNoForms(l, [...kp.forms, env.AGENT_KEY_SECRET]);
   assert.ok(PublicKey.isOnCurve(new PublicKey(out.address).toBytes()));
+});
+
+test("AG-5: signProposal forwards VerifyOptions (fee ceiling, lookup tables, buffer evidence) to the proposal-only guard", async () => {
+  const BLOCKHASH = "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA";
+  const dir = join(tempRoot(), "keys");
+  const svc = service(undefined, dir);
+  const { multisig: multisigStr } = futureSquadron();
+  const multisigPda = new PublicKey(multisigStr);
+  const [vaultPda] = multisig.getVaultPda({ multisigPda, index: 0 });
+  const { key } = svc.create(multisigStr);
+  const agent = new PublicKey(key.address);
+  const index = 3n;
+
+  // 1. Fee ceiling option forwarded (exact f-options-dropped proof).
+  const inner = new TransactionMessage({
+    payerKey: vaultPda,
+    recentBlockhash: BLOCKHASH,
+    instructions: [SystemProgram.transfer({ fromPubkey: vaultPda, toPubkey: Keypair.generate().publicKey, lamports: 1_000_000 })],
+  });
+  const ixs = [
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1_000_000 }),
+    multisig.instructions.vaultTransactionCreate({
+      multisigPda, transactionIndex: index, creator: agent, rentPayer: agent,
+      vaultIndex: 0, ephemeralSigners: 0, transactionMessage: inner, memo: "agent:run-1",
+    }),
+    multisig.instructions.proposalCreate({ multisigPda, transactionIndex: index, creator: agent, rentPayer: agent }),
+  ];
+  const message = new TransactionMessage({ payerKey: agent, recentBlockhash: BLOCKHASH, instructions: ixs }).compileToV0Message();
+  const prepared: PreparedTx = {
+    txB64: Buffer.from(new VersionedTransaction(message).serialize()).toString("base64"),
+    purpose: "proposal.create",
+    multisig: multisigStr,
+    transactionIndex: index.toString(),
+    feePayer: key.address,
+    requiredSigners: [key.address],
+    squadsInstructions: ixs
+      .filter((ix) => ix.programId.toBase58() === SQUADS_PROGRAM_ID)
+      .map((ix) => squadsInstructionName(ix.data) ?? "unknown"),
+    preludePrograms: [],
+    computeUnitLimit: 0,
+    lastValidBlockHeight: 1000,
+  };
+  const payload = Uint8Array.from(multisig.utils.transactionMessageToMultisigTransactionMessageBytes({
+    message: inner, addressLookupTableAccounts: [], vaultPda,
+  }));
+  const intent: SignIntent = {
+    action: "vault.create", multisig: multisigStr, vaultIndex: 0,
+    transactionIndex: index.toString(), payloadHash: sha256Hex(payload),
+  };
+  const strict = { maxPriorityFeeLamports: 1n };
+
+  assert.equal(checkProposalOnly(prepared, key.address, intent, strict).ok, false);
+  assert.equal(await codeOf(svc.signProposal(multisigStr, prepared, intent, strict)), "priorityFeeTooHigh");
+  const signedDefault = await svc.signProposal(multisigStr, prepared, intent);
+  assert.ok(signedDefault.signature.length > 0);
+
+  // 2. Lookup tables forwarded: refused without lookupTables, signed when verified lookupTables are supplied.
+  const recipient = Keypair.generate().publicKey;
+  const altKey = Keypair.generate().publicKey;
+  const altAccount = new AddressLookupTableAccount({
+    key: altKey,
+    state: {
+      deactivationSlot: BigInt("18446744073709551615"),
+      lastExtendedSlot: 1,
+      lastExtendedSlotStartIndex: 0,
+      authority: undefined,
+      addresses: [recipient],
+    },
+  });
+  const altInner = new TransactionMessage({
+    payerKey: vaultPda,
+    recentBlockhash: BLOCKHASH,
+    instructions: [SystemProgram.transfer({ fromPubkey: vaultPda, toPubkey: recipient, lamports: 500_000 })],
+  });
+  const altIxs = [
+    multisig.instructions.vaultTransactionCreate({
+      multisigPda, transactionIndex: index, creator: agent, rentPayer: agent,
+      vaultIndex: 0, ephemeralSigners: 0, transactionMessage: altInner,
+      addressLookupTableAccounts: [altAccount], memo: "agent:run-2",
+    }),
+    multisig.instructions.proposalCreate({ multisigPda, transactionIndex: index, creator: agent, rentPayer: agent }),
+  ];
+  const altMsg = new TransactionMessage({ payerKey: agent, recentBlockhash: BLOCKHASH, instructions: altIxs }).compileToV0Message();
+  const altPrepared: PreparedTx = {
+    txB64: Buffer.from(new VersionedTransaction(altMsg).serialize()).toString("base64"),
+    purpose: "proposal.create",
+    multisig: multisigStr,
+    transactionIndex: index.toString(),
+    feePayer: key.address,
+    requiredSigners: [key.address],
+    squadsInstructions: altIxs
+      .filter((ix) => ix.programId.toBase58() === SQUADS_PROGRAM_ID)
+      .map((ix) => squadsInstructionName(ix.data) ?? "unknown"),
+    preludePrograms: [],
+    computeUnitLimit: 0,
+    lastValidBlockHeight: 1000,
+  };
+  const altPayload = Uint8Array.from(multisig.utils.transactionMessageToMultisigTransactionMessageBytes({
+    message: altInner, addressLookupTableAccounts: [altAccount], vaultPda,
+  }));
+  const altIntent: SignIntent = {
+    action: "vault.create", multisig: multisigStr, vaultIndex: 0,
+    transactionIndex: index.toString(), payloadHash: sha256Hex(altPayload),
+  };
+  assert.equal(await codeOf(svc.signProposal(multisigStr, altPrepared, altIntent)), "lookupTableNotAllowed");
+  const altSigned = await svc.signProposal(multisigStr, altPrepared, altIntent, {
+    lookupTables: { [altKey.toBase58()]: [recipient.toBase58()] },
+  });
+  assert.ok(altSigned.signature.length > 0);
+
+  // 3. Buffer write evidence (`vaultMessage`) forwarded: refused without it, signed with it.
+  const [bufferPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("multisig"), multisigPda.toBuffer(), Buffer.from("transaction_buffer"), agent.toBuffer(), Buffer.from([0])],
+    multisig.PROGRAM_ID,
+  );
+  const bufIx = multisig.generated.createTransactionBufferCreateInstruction(
+    { multisig: multisigPda, creator: agent, rentPayer: agent, transactionBuffer: bufferPda },
+    {
+      args: {
+        bufferIndex: 0,
+        vaultIndex: 0,
+        finalBufferHash: [...createHash("sha256").update(payload).digest()],
+        finalBufferSize: payload.length,
+        buffer: payload,
+      },
+    },
+  );
+  const bufMsg = new TransactionMessage({ payerKey: agent, recentBlockhash: BLOCKHASH, instructions: [bufIx] }).compileToV0Message();
+  const bufPrepared: PreparedTx = {
+    txB64: Buffer.from(new VersionedTransaction(bufMsg).serialize()).toString("base64"),
+    purpose: "buffer.step",
+    multisig: multisigStr,
+    transactionIndex: index.toString(),
+    feePayer: key.address,
+    requiredSigners: [key.address],
+    squadsInstructions: ["transaction_buffer_create"],
+    preludePrograms: [],
+    computeUnitLimit: 0,
+    lastValidBlockHeight: 1000,
+  };
+  const bufIntent: SignIntent = {
+    action: "buffer.write", multisig: multisigStr, vaultIndex: 0,
+    transactionIndex: index.toString(), payloadHash: sha256Hex(payload),
+  };
+  assert.equal(await codeOf(svc.signProposal(multisigStr, bufPrepared, bufIntent)), "innerMessageMalformed");
+  const bufSigned = await svc.signProposal(multisigStr, bufPrepared, bufIntent, { vaultMessage: payload });
+  assert.ok(bufSigned.signature.length > 0);
+});
+
+test("AG-8: default key directory is git-ignored and fromEnv refuses writing inside a git repository unless configured", async () => {
+  const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
+  const ignored = execFileSync("git", ["check-ignore", "apps/server/state/agent-keys/x.json", "state/agent-keys/x.json"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  assert.match(ignored, /apps\/server\/state\/agent-keys\/x\.json/);
+  assert.match(ignored, /state\/agent-keys\/x\.json/);
+
+  const secretText = randomBytes(32).toString("base64");
+  const root = tempRoot();
+
+  // Normal git checkout (.git directory with HEAD) refuses default path and does not create state/agent-keys.
+  const repoDir = join(root, "checkout");
+  const nestedCwd = join(repoDir, "apps", "server");
+  mkdirSync(join(repoDir, ".git"), { recursive: true });
+  writeFileSync(join(repoDir, ".git", "HEAD"), "ref: refs/heads/main\n");
+  mkdirSync(nestedCwd, { recursive: true });
+  assert.equal(await codeOf(() => AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: nestedCwd })), "storeInRepo");
+  assert.equal(existsSync(join(nestedCwd, "state")), false);
+
+  // Also refuses the live repository checkout itself when AGENT_KEYS_DIR is omitted.
+  assert.equal(await codeOf(() => AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: repoRoot })), "storeInRepo");
+
+  // Git worktree (.git file) also refuses default path.
+  const wtDir = join(root, "worktree");
+  mkdirSync(wtDir, { recursive: true });
+  writeFileSync(join(wtDir, ".git"), "gitdir: /tmp/example\n");
+  assert.equal(await codeOf(() => AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: wtDir })), "storeInRepo");
+
+  // Explicitly configured AGENT_KEYS_DIR succeeds even inside a git checkout.
+  const explicitDir = join(repoDir, "state", "agent-keys");
+  const configured = AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText, AGENT_KEYS_DIR: explicitDir }, { cwd: nestedCwd });
+  configured.create(futureSquadron().multisig);
+  assert.equal(configured.list().length, 1);
+
+  // Outside any git repository, the default directory works cleanly.
+  const standaloneDir = join(root, "standalone");
+  mkdirSync(standaloneDir, { recursive: true });
+  const standalone = AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: standaloneDir });
+  standalone.create(futureSquadron().multisig);
+  assert.equal(standalone.list().length, 1);
+  assert.equal(existsSync(join(standaloneDir, "state", "agent-keys")), true);
 });

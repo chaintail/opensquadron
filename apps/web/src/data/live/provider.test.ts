@@ -13,6 +13,7 @@ import { dataQueryOptions } from "../api/query.ts";
 import { createLiveProvider } from "./provider.ts";
 import { createFixtureData } from "../fixture/data.ts";
 import { verifiedRpc } from "./verified.ts";
+import { findExecutionSignature, liveVenueBalances } from "./startup.ts";
 import { context, LIVE_INDEX, LIVE_MULTISIG, LIVE_VAULT, testSource, TOKEN_ACCOUNT } from "./testsupport/source.ts";
 
 export const liveParams = Object.fromEntries(DATA_HOOK_NAMES.map(name => [name, {
@@ -309,4 +310,78 @@ test("verifiedRpc does not expose history methods the underlying Rpc lacks (fail
   assert.equal(rpc.getTransactionVerified, undefined);
   assert.equal("getSignaturesForAddressVerified" in rpc, false);
   assert.equal("getTransactionVerified" in rpc, false);
+});
+
+test("SPL balances resolve verified symbols, keep unknown mints unnamed, and liquid reserves count verified stablecoins only", async () => {
+  const source = testSource();
+  const unknownMint = new PublicKey(Uint8Array.from({ length: 32 }, () => 77)).toBase58();
+  const unknownAta = new PublicKey(Uint8Array.from({ length: 32 }, () => 78)).toBase58();
+  const tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const mintBytes = Buffer.alloc(82); mintBytes[44] = 6; mintBytes[45] = 1;
+  const ataBytes = Buffer.alloc(165);
+  new PublicKey(unknownMint).toBuffer().copy(ataBytes, 0);
+  new PublicKey(LIVE_VAULT).toBuffer().copy(ataBytes, 32);
+  ataBytes.writeBigUInt64LE(5_000_000n, 64); ataBytes[108] = 1;
+  source.store.set(unknownMint, { address: unknownMint, owner: tokenProgram, lamports: "1", executable: false, dataB64: mintBytes.toString("base64"), slot: 100 });
+  source.store.set(unknownAta, { address: unknownAta, owner: tokenProgram, lamports: "1", executable: false, dataB64: ataBytes.toString("base64"), slot: 100 });
+  const baseTokenBalances = source.rpc.getTokenBalances;
+  source.rpc.getTokenBalances = async (owner, opts) => [
+    ...(await baseTokenBalances(owner, opts)),
+    ...(owner === LIVE_VAULT ? [{ account: unknownAta, mint: unknownMint, owner, tokenProgram, amount: { value: "5000000", source: "chain" as const, observedAt: 1, stale: false } }] : []),
+  ];
+  const basePrices = source.options.market!.prices;
+  const provider = createLiveProvider({
+    ...source.options,
+    market: {
+      ...source.options.market!,
+      async prices(mints) {
+        const res = await basePrices(mints);
+        if (mints.includes(unknownMint)) {
+          res[unknownMint] = { value: "1", source: "jupiter", observedAt: 1796385600000, stale: false, endpoint: "https://price.test" };
+        }
+        return res;
+      },
+    },
+  });
+  const balances = await provider.read("useBalances", liveParams.useBalances, context());
+  const usdc = balances.find(b => b.asset.mint === FIXTURE_USDC)!;
+  const unknown = balances.find(b => b.asset.mint === unknownMint)!;
+  assert.equal(usdc.asset.symbol, "USDC");
+  assert.equal(unknown.asset.symbol, undefined);
+
+  const overview = await provider.read("useOverview", liveParams.useOverview, context());
+  // Liquid reserves must equal vault USDC only (excluding SOL and the unknown $5 token).
+  assert.equal(overview.liquidReservesUsd, usdc.valueUsd);
+});
+
+test("findExecutionSignature fails closed on endpoint mismatch and liveVenueBalances deduplicates shared portfolio accounts", async () => {
+  const source = testSource();
+  const data = createFixtureData();
+  const executed = { ...data.proposals[0]!, status: "executed" as const, kind: "vault" as const };
+  source.rpc.getSignaturesForAddressVerified = async () => ({
+    signatures: [],
+    read: { match: false, endpoints: ["https://rpc-a.test", "https://rpc-b.test"] },
+  });
+  source.rpc.getTransactionVerified = async () => ({
+    transaction: null,
+    read: { match: true, endpoints: ["https://rpc-a.test", "https://rpc-b.test"] },
+  });
+  await assert.rejects(
+    findExecutionSignature(verifiedRpc(source.rpc, context().signal), executed),
+    { code: "ENDPOINT_MISMATCH" },
+  );
+
+  // Two Percolator legs on the same shared portfolio account count portfolio equity once.
+  const sharedAccount = new PublicKey(Uint8Array.from({ length: 32 }, () => 88)).toBase58();
+  const snap = { ...data.snapshot, vaults: [{ index: 0, address: LIVE_VAULT }] };
+  const legA = {
+    venue: "percolator" as const, symbol: "BTC" as const, side: "short" as const, account: sharedAccount, owner: LIVE_VAULT,
+    sizeBase: "0.001", notionalUsd: "50", entryPrice: "50000", markPrice: "50000",
+    collateralUsd: "25", unrealizedPnlUsd: "0", liquidationPrice: "60000", leverage: "2", health: "5",
+  };
+  const legB = { ...legA, symbol: "ETH" as const, notionalUsd: "50" };
+  const rows = liveVenueBalances(snap, [legA, legB], 1796385600000, "https://rpc-a.test");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.holder, "percolator");
+  assert.equal(rows[0]!.valueUsd, "25");
 });

@@ -23,16 +23,35 @@ function timestamp(value: string): number {
   return ms;
 }
 
+export interface VerifiedSignInProof {
+  address: string;
+  nonce: string;
+  proofExpiresAt: number;
+  sessionExpiresAt: number;
+}
+
+export interface AuthHooks {
+  onMembershipDenied?: (req: Request, address: string, multisig: string) => void;
+}
+
 export class Auth {
   private config: ServerConfig;
   private store: Store;
   private now: () => number;
   private readMember: MemberReader;
-  constructor(config: ServerConfig, store: Store, readMember: MemberReader, now: () => number = Date.now) {
-    this.config = config; this.store = store; this.readMember = readMember; this.now = now;
+  private hooks: AuthHooks;
+  constructor(
+    config: ServerConfig,
+    store: Store,
+    readMember: MemberReader,
+    now: () => number = Date.now,
+    hooks: AuthHooks = {},
+  ) {
+    this.config = config; this.store = store; this.readMember = readMember; this.now = now; this.hooks = hooks;
   }
 
-  exchange(input: unknown): SessionResponse {
+  /** Verifies SIWS structure, domain/URI/chain binding, freshness and Ed25519 signature without mutating storage. */
+  verifyProof(input: unknown): VerifiedSignInProof {
     const parsed = SessionRequestSchema.safeParse(input);
     if (!parsed.success || parsed.data.message.length > 8192) throw new HttpError(400, "INVALID_REQUEST", "A wallet address, signed message and signature are required.");
     const { address, message, signature } = parsed.data;
@@ -64,9 +83,18 @@ export class Auth {
       const bytes = decodeBase58(signature);
       if (bytes.length !== 64 || !verify(null, Buffer.from(message, "utf8"), key, bytes)) throw invalidProof();
     } catch { throw invalidProof(); }
-    const session = this.store.issueSession(address, fields.nonce!, proofExpiresAt, sessionExpiresAt);
+    return { address, nonce: fields.nonce!, proofExpiresAt, sessionExpiresAt };
+  }
+
+  /** Atomically consumes the nonce of an already-verified SIWS proof and issues a session token. */
+  issueVerifiedSession(verified: VerifiedSignInProof): SessionResponse {
+    const session = this.store.issueSession(verified.address, verified.nonce, verified.proofExpiresAt, verified.sessionExpiresAt);
     if (!session) throw new HttpError(401, "SIGN_IN_REPLAYED", "This sign-in proof has already been used.");
     return session;
+  }
+
+  exchange(input: unknown): SessionResponse {
+    return this.issueVerifiedSession(this.verifyProof(input));
   }
 
   authenticate(header: string | undefined): SessionPrincipal {
@@ -92,7 +120,10 @@ export class Auth {
         let member;
         try { member = await this.readMember(parsed.data, session.address); }
         catch { throw new HttpError(503, "MEMBERSHIP_UNAVAILABLE", "Squadron membership could not be checked."); }
-        if (!member || member.key !== session.address) throw new HttpError(403, "NOT_A_MEMBER", "Your wallet is not a member of this squadron.");
+        if (!member || member.key !== session.address) {
+          this.hooks.onMembershipDenied?.(req, session.address, parsed.data);
+          throw new HttpError(403, "NOT_A_MEMBER", "Your wallet is not a member of this squadron.");
+        }
         // A provider call may outlast a nearly expired session.
         if (session.expiresAt <= this.now()) throw unauthorized();
         res.locals.session = session; res.locals.member = member; next();

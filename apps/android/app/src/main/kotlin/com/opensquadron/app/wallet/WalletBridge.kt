@@ -4,6 +4,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import opensquadron.chaincore.model.PreparedTx
+import opensquadron.chaincore.model.SignAction
 import opensquadron.chaincore.model.SignIntent
 
 /**
@@ -75,9 +76,11 @@ class WalletBridge(
 
     /**
      * Signs [prepared] after the verifier passes it for [intent] and the connected account.
+     * Defaults to [SignRoute.SignOnly], and unconditionally clamps [SignAction.V_approve],
+     * [SignAction.V_execute], and [SignAction.V_approveAndExecute] to [SignRoute.SignOnly].
      * A refusal returns before the wallet opens. See [SignOutcome] for what each answer means.
      */
-    suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignAndSend): SignOutcome {
+    suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignOnly): SignOutcome {
         val authorization = store.load() ?: return SignOutcome.NotConnected
 
         val verdict = try {
@@ -125,7 +128,8 @@ class WalletBridge(
                     if (capabilities.versions.isNotEmpty() && wire.version !in capabilities.versions) {
                         return@associate SignOutcome.Unsupported("the wallet does not take ${wire.version} transactions")
                     }
-                    val effectiveRoute = when (route) {
+                    val requestedRoute = if (requiresSignOnly(intent.action)) SignRoute.SignOnly else route
+                    val effectiveRoute = when (requestedRoute) {
                         SignRoute.SignOnly -> {
                             if (!capabilities.signTransactions) {
                                 return@associate SignOutcome.Unsupported(
@@ -189,6 +193,11 @@ class WalletBridge(
             session.unlock()
         }
     }
+
+    private fun requiresSignOnly(action: SignAction): Boolean =
+        action == SignAction.V_approve ||
+            action == SignAction.V_execute ||
+            action == SignAction.V_approveAndExecute
 
     /** Forgets the kept connection on this phone. The wallet keeps its own record until it revokes it. */
     fun forget() = store.clear()

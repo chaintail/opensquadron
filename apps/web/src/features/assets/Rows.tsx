@@ -17,10 +17,10 @@ export const STAND_IN_ASSET: AssetRow = {
   reading: { value: "0", source: "pyth", observedAt: 0, stale: false },
 };
 
-function Logo({ symbol }: { symbol: string }) {
+function Logo({ symbol, unknown }: { symbol: string; unknown?: boolean }) {
   return (
     <span className="s06-logo os-t-label" aria-hidden="true">
-      {symbol.slice(0, 1)}
+      {unknown ? "?" : symbol.slice(0, 1)}
     </span>
   );
 }
@@ -29,8 +29,8 @@ export function AssetRowView({ row, now, skeleton }: { row: AssetRow; now: UnixM
   const amount = splitUnit(row.amountText);
   const id = `s06-row-${row.key}`;
   return (
-    <li className={skeleton ? "s06-row is-skeleton" : "s06-row"} data-testid={skeleton ? undefined : id} aria-hidden={skeleton ? true : undefined}>
-      <Logo symbol={row.symbol} />
+    <li className={skeleton ? "s06-row is-skeleton" : "s06-row"} data-testid={skeleton ? undefined : id} data-unknown={skeleton || !row.unknown ? undefined : "true"} aria-hidden={skeleton ? true : undefined}>
+      <Logo symbol={row.symbol} unknown={row.unknown} />
       <div className="s06-id">
         <span className="s06-sym os-t-label">{row.symbol}</span>
         {row.name ? <span className="s06-name os-t-caption os-faint">{row.name}</span> : null}

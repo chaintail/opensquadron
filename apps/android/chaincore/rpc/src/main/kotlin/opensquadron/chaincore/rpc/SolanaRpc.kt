@@ -1,5 +1,6 @@
 package opensquadron.chaincore.rpc
 
+import java.io.IOException
 import java.net.URI
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.SerializationException
@@ -275,11 +276,173 @@ class SolanaRpc(
         }
     }
 
+    fun getEpochInfo(commitment: String = defaultCommitment): EpochInfo {
+        val result = call(primary, "getEpochInfo", JsonArray(listOf(options(commitment, null))))
+        return parseEpochInfo(result)
+    }
+
+    private fun readEndpointHeight(uri: URI, endpointLabel: String, commitment: String): EndpointHeightReading? {
+        val config = JsonArray(listOf(options(commitment, null)))
+        try {
+            val info = parseEpochInfo(call(uri, "getEpochInfo", config))
+            return EndpointHeightReading(
+                endpoint = endpointLabel,
+                blockHeight = info.blockHeight,
+                slot = info.absoluteSlot,
+                source = HeightReadingSource.EpochInfo,
+                epoch = info.epoch,
+                slotIndex = info.slotIndex,
+                slotsInEpoch = info.slotsInEpoch,
+            )
+        } catch (error: RpcResponseException) {
+            // Fall back to getSlot + getBlockHeight only when getEpochInfo is unsupported by the endpoint.
+            if (error.code != -32601L && error.code != -32602L) return null
+        } catch (_: RpcProtocolException) {
+            return null
+        } catch (_: RpcTransportException) {
+            return null
+        } catch (_: IOException) {
+            return null
+        }
+        return try {
+            // Read slot before blockHeight so a buggy endpoint returning the slot cannot slip below a later slot tick.
+            val slot = call(uri, "getSlot", config).natural()
+            val blockHeight = call(uri, "getBlockHeight", config).natural()
+            EndpointHeightReading(
+                endpoint = endpointLabel,
+                blockHeight = blockHeight,
+                slot = slot,
+                source = HeightReadingSource.BlockHeight,
+            )
+        } catch (_: RpcResponseException) {
+            null
+        } catch (_: RpcProtocolException) {
+            null
+        } catch (_: RpcTransportException) {
+            null
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    /**
+     * Reads `(blockHeight, slot)` from two independent RPC endpoints at `confirmed`/`finalized`
+     * commitment and verifies individual plausibility, slot-vs-height sanity, and mutual agreement.
+     */
+    fun readVerifiedHeights(
+        commitment: String = defaultCommitment,
+        previous: MutableMap<String, EndpointHeightReading>? = null,
+    ): AgreedHeightsDecision {
+        commitment(commitment)
+        val other = secondary ?: return AgreedHeightsDecision.Unknown(
+            detail = "Requires block height from two independent endpoints",
+            endpoints = listOf(endpoint),
+        )
+        val otherLabel = verificationEndpoint!!
+        val endpoints = listOf(endpoint, otherLabel)
+        if (providerDomain(primary) == providerDomain(other)) {
+            return AgreedHeightsDecision.Unknown(
+                detail = "Verification requires independent RPC domains",
+                endpoints = endpoints,
+            )
+        }
+        if (commitment !in setOf("confirmed", "finalized")) {
+            return AgreedHeightsDecision.Unknown(
+                detail = "Expiry verification requires confirmed or finalized commitment",
+                endpoints = endpoints,
+            )
+        }
+        val first = readEndpointHeight(primary, endpoint, commitment)
+        val second = readEndpointHeight(other, otherLabel, commitment)
+        val decision = evaluateAgreedHeights(
+            first = first,
+            second = second,
+            previousFirst = first?.let { previous?.get(it.endpoint) },
+            previousSecond = second?.let { previous?.get(it.endpoint) },
+            commitment = commitment,
+        )
+        if (previous != null && decision is AgreedHeightsDecision.Agreed) {
+            previous[decision.first.endpoint] = decision.first
+            previous[decision.second.endpoint] = decision.second
+        }
+        return decision
+    }
+
+    /**
+     * Evaluates whether [lastValidBlockHeight] has expired across two independent endpoints at
+     * `confirmed`/`finalized` commitment. Never declares [BlockhashExpiryDecision.Expired] on
+     * single-endpoint data, implausible `blockHeight >= slot`, or endpoint disagreement.
+     */
+    fun checkBlockhashExpiry(
+        lastValidBlockHeight: Long,
+        commitment: String = defaultCommitment,
+        previous: MutableMap<String, EndpointHeightReading>? = null,
+    ): BlockhashExpiryDecision {
+        require(lastValidBlockHeight in 0L..MAX_SAFE_INTEGER) { "Invalid lastValidBlockHeight" }
+        commitment(commitment)
+        val other = secondary ?: return BlockhashExpiryDecision.Unknown(
+            detail = "Requires block height from two independent endpoints",
+            endpoints = listOf(endpoint),
+        )
+        val otherLabel = verificationEndpoint!!
+        val endpoints = listOf(endpoint, otherLabel)
+        if (providerDomain(primary) == providerDomain(other)) {
+            return BlockhashExpiryDecision.Unknown(
+                detail = "Verification requires independent RPC domains",
+                endpoints = endpoints,
+            )
+        }
+        if (commitment !in setOf("confirmed", "finalized")) {
+            return BlockhashExpiryDecision.Unknown(
+                detail = "Expiry verification requires confirmed or finalized commitment",
+                endpoints = endpoints,
+            )
+        }
+        val first = readEndpointHeight(primary, endpoint, commitment)
+        val second = readEndpointHeight(other, otherLabel, commitment)
+        val decision = evaluateBlockhashExpiry(
+            lastValidBlockHeight = lastValidBlockHeight,
+            first = first,
+            second = second,
+            previousFirst = first?.let { previous?.get(it.endpoint) },
+            previousSecond = second?.let { previous?.get(it.endpoint) },
+            commitment = commitment,
+        )
+        if (previous != null && (decision is BlockhashExpiryDecision.Valid || decision is BlockhashExpiryDecision.Expired) &&
+            first != null && second != null
+        ) {
+            previous[first.endpoint] = first
+            previous[second.endpoint] = second
+        }
+        return decision
+    }
+
     fun getSignatureStatuses(signatures: List<String>): JsonArray {
         val keys = signatures.toList()
         keys.forEach { Base58.signature(it) }
-        return JsonArray(keys.chunked(256).flatMap { part ->
-            val (_, result) = context(call(primary, "getSignatureStatuses", JsonArray(listOf(strings(part),
+        return JsonArray(fetchSignatureStatuses(primary, keys))
+    }
+
+    /**
+     * Signing-path signature status read across both independent RPC endpoints, enforcing
+     * independent provider domains and `confirmed`/`finalized` commitment.
+     */
+    fun readVerifiedSignatureStatus(
+        signature: String,
+        commitment: String = defaultCommitment,
+    ): Pair<JsonElement, JsonElement> {
+        Base58.signature(signature)
+        val other = secondary ?: throw IllegalStateException("Two independent RPC endpoints are required")
+        require(providerDomain(primary) != providerDomain(other)) { "Verification requires independent RPC domains" }
+        require(commitment in setOf("confirmed", "finalized")) { "Signing requires confirmed or finalized commitment" }
+        val first = fetchSignatureStatuses(primary, listOf(signature)).single()
+        val second = fetchSignatureStatuses(other, listOf(signature)).single()
+        return first to second
+    }
+
+    private fun fetchSignatureStatuses(uri: URI, keys: List<String>): List<JsonElement> =
+        keys.chunked(256).flatMap { part ->
+            val (_, result) = context(call(uri, "getSignatureStatuses", JsonArray(listOf(strings(part),
                 buildJsonObject { put("searchTransactionHistory", true) }))), null)
             val rows = result.array()
             if (rows.size != part.size) throw RpcProtocolException("Signature count differs")
@@ -295,8 +458,7 @@ class SolanaRpc(
                     }
                 }
             }
-        })
-    }
+        }
 
     /** Always verified: signing callers cannot accidentally fetch a single-provider lookup table. */
     fun getLookupTable(address: String, commitment: String = defaultCommitment, minContextSlot: Long? = null): JsonObject? {
@@ -314,7 +476,7 @@ class SolanaRpc(
             return value
         }
 
-        private fun endpointUri(value: String): URI {
+        internal fun endpointUri(value: String): URI {
             val uri = URI(value)
             require(uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null && uri.rawFragment == null) {
                 "RPC endpoints require HTTPS without user information or fragments"
@@ -324,7 +486,7 @@ class SolanaRpc(
         }
 
         /** Conservative grouping: multi-part public suffixes may reject otherwise independent pairs. */
-        private fun providerDomain(uri: URI): String {
+        internal fun providerDomain(uri: URI): String {
             val host = uri.host.lowercase().removeSuffix(".")
             require(host.length <= 253 && !host.contains(':') && !host.all { it.isDigit() || it == '.' }) {
                 "RPC requires a DNS provider name"
