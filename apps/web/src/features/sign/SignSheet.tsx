@@ -29,6 +29,7 @@ export interface SignSheetProps {
   explorer: (kind: "tx" | "address", value: string) => string;
   onConfirm: () => void;
   onRetry: () => void;
+  onContinueMemoryOnly?: () => void;
   onClose: () => void;
   connect?: React.ReactNode;
 }
@@ -185,7 +186,15 @@ function AckRow({ checked, onChange }: { checked: boolean; onChange: (v: boolean
   );
 }
 
-function BlockView({ phase }: { phase: Extract<Phase, { p: "blocked" }> }) {
+function BlockView({
+  phase,
+  onRetry,
+  onContinueMemoryOnly,
+}: {
+  phase: Extract<Phase, { p: "blocked" }>;
+  onRetry: () => void;
+  onContinueMemoryOnly?: () => void;
+}) {
   const b = phase.block;
   switch (b.kind) {
     case "endpoints":
@@ -197,6 +206,59 @@ function BlockView({ phase }: { phase: Extract<Phase, { p: "blocked" }> }) {
         <StatusBlock testId="s11-blocked">
           <CountdownChip executableAt={b.releaseAt} testId="s11-countdown" />
         </StatusBlock>
+      );
+    case "unknown":
+    case "unsupportedWallet":
+      return (
+        <StatusBlock glyph="x" tone="stop" wrap testId="s11-blocked">
+          {b.title}
+          <br />
+          {b.detail}
+        </StatusBlock>
+      );
+    case "pendingCorrupt":
+      return (
+        <div className="sg-error" data-testid="s11-pending-corrupt">
+          <StatusBlock glyph="x" tone="stop" wrap testId="s11-blocked">
+            {b.title}
+            <br />
+            {b.detail}
+          </StatusBlock>
+          <Button tone="secondary" wide onClick={onRetry} testId="s11-recheck">
+            Check again
+          </Button>
+        </div>
+      );
+    case "pendingPersist":
+      return (
+        <div className="sg-error" data-testid="s11-pending-persist">
+          <StatusBlock glyph="x" tone="stop" wrap testId="s11-blocked">
+            {b.title}
+            <br />
+            {b.detail}
+          </StatusBlock>
+          <Button tone="primary" wide onClick={onRetry} testId="s11-retry-save">
+            {b.hasSignedTx ? "Retry save" : "Try again"}
+          </Button>
+          {onContinueMemoryOnly ? (
+            <Button tone="secondary" wide onClick={onContinueMemoryOnly} testId="s11-continue-memory">
+              Continue in memory-only mode
+            </Button>
+          ) : null}
+        </div>
+      );
+    case "signingInOtherTab":
+      return (
+        <div className="sg-error" data-testid="s11-other-tab">
+          <StatusBlock glyph="bang" wrap testId="s11-blocked">
+            {b.title}
+            <br />
+            {b.detail}
+          </StatusBlock>
+          <Button tone="secondary" wide onClick={onRetry} testId="s11-recheck">
+            Check again
+          </Button>
+        </div>
       );
     case "refused":
       return (
@@ -255,7 +317,7 @@ function SettlementSteps({ settlement, signature, at }: { settlement: Settlement
 }
 
 export function SignSheet(props: SignSheetProps) {
-  const { open, action, index, phase, projection, signer, settlement, explorer, onConfirm, onRetry, onClose, connect } = props;
+  const { open, action, index, phase, projection, signer, settlement, explorer, onConfirm, onRetry, onContinueMemoryOnly, onClose, connect } = props;
   const [acknowledged, setAcknowledged] = useState(false);
   const coarse = useCoarsePointer();
   const read: SigningRead | undefined = "read" in phase ? phase.read : undefined;
@@ -264,8 +326,9 @@ export function SignSheet(props: SignSheetProps) {
   const amount = actions.length ? amountOf(actions) : null;
   const vault = read?.vaultIndex ?? projection?.vaultIndex ?? null;
   const needs = read ? needsAck(action, read, projection) : false;
+  const showExtraWarnings = action !== "reject" && action !== "cancel";
   const busy = phase.p === "wallet" || phase.p === "sending";
-  const isResult = phase.p === "done" || phase.p === "failed";
+  const isResult = phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
   const changed = phase.p === "ready" && phase.changed === true;
   const lastAck = useRef(needs);
   useEffect(() => {
@@ -313,10 +376,15 @@ export function SignSheet(props: SignSheetProps) {
         {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
         {read ? <ActionList actions={read.actions} /> : null}
         <SimulationTags projection={projection} action={action} executeChecked={phase.p === "ready"} />
-        {read ? <Warnings flags={flags} config={needs && read.txKind === "config"} contradicted={needs && contradicted} /> : null}
+        {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
+        {phase.p === "ready" && phase.storageNotice ? (
+          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+            {phase.storageNotice}
+          </StatusBlock>
+        ) : null}
         {phase.p === "ready" && needs ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
         {phase.p === "blocked" ? (
-          <BlockView phase={phase} />
+          <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />
         ) : phase.p === "error" ? (
           <div className="sg-error" data-testid="s11-error">
             <StatusBlock glyph="bang" wrap>
@@ -350,16 +418,27 @@ export function SignSheet(props: SignSheetProps) {
         <StatusBlock testId="s11-sending">
           <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--spacing-3)" }}>
             <SendingDots />
-            Sending
+            {phase.otherSigner ? "Checking another member's execute" : "Sending"}
           </span>
         </StatusBlock>
+        {phase.otherSigner ? (
+          <StatusBlock glyph="bang" wrap testId="s11-other-signer">
+            Pending execute signed by {shortKey(phase.otherSigner)}
+          </StatusBlock>
+        ) : null}
+        {phase.storageNotice ? (
+          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+            {phase.storageNotice}
+          </StatusBlock>
+        ) : null}
         <div className="sg-key os-t-mono-small" data-testid="s11-signature">{shortKey(phase.signature)}</div>
       </div>
     );
   } else if (phase.p === "done") {
     const after = phase.after;
-    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(phase.read.actions);
-    const formation = action === "approve" || action === "reject" ? (after ?? phase.read) : undefined;
+    const resolvedRead = after ?? phase.read;
+    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(resolvedRead?.actions ?? projection?.actions ?? []);
+    const formation = action === "approve" || action === "reject" ? resolvedRead : undefined;
     const executableAt = after && after.status === "approved" && action === "approve" ? after.statusAt + after.timeLockSec * 1000 - after.chainNow + after.readAt : undefined;
     body = (
       <div className="sg-stack">
@@ -377,6 +456,31 @@ export function SignSheet(props: SignSheetProps) {
           </div>
         ) : null}
         {keeper ? <SettlementSteps settlement={settlement} signature={phase.signature} at={phase.at} /> : null}
+        <Button tone="secondary" wide onClick={onClose} testId="s11-done">
+          Done
+        </Button>
+      </div>
+    );
+  } else if (phase.p === "unsettled") {
+    body = (
+      <div className="sg-stack">
+        <ResultHead tone="stop" word="Check proposal" testId="s11-result">
+          <span className="os-t-caption os-faint" data-testid="s11-error-line">{phase.message}</span>
+        </ResultHead>
+        {phase.otherSigner ? (
+          <StatusBlock glyph="bang" wrap testId="s11-other-signer">
+            Pending execute signed by another member ({shortKey(phase.otherSigner)})
+          </StatusBlock>
+        ) : null}
+        {phase.storageNotice ? (
+          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+            {phase.storageNotice}
+          </StatusBlock>
+        ) : null}
+        <SigRow signature={phase.signature} explorer={explorer("tx", phase.signature)} testId="s11-signature" />
+        <Button tone="primary" wide onClick={onRetry} testId="s11-check-status">
+          Check status
+        </Button>
         <Button tone="secondary" wide onClick={onClose} testId="s11-done">
           Done
         </Button>

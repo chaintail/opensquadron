@@ -9,9 +9,10 @@ import { createHash } from "node:crypto";
 import { Keypair, PublicKey, TransactionMessage } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";
 import type { AccountInfo, Address, ProgramAccountFilter, ReadOptions, Rpc, SimulationResult, VerifiedRead } from "@opensquadron/contracts";
+import { TransactionExpiredError } from "@opensquadron/solana";
 import type { ClockRead } from "@opensquadron/solana";
-import { multisigPda, proposalPda, spendingLimitPda, transactionPda, vaultPda } from "@opensquadron/squads";
-import { encodeVaultMessage } from "@opensquadron/txcheck";
+import { multisigPda, proposalPda, spendingLimitPda, squadronSnapshot, transactionPda, vaultPda } from "@opensquadron/squads";
+import { decodeTransactionAccount, encodeVaultMessage } from "@opensquadron/txcheck";
 import { decodeBase58 } from "../../app/address.ts";
 import { createSignEngine } from "./engine.ts";
 import type { SigningRead, SigningRpc } from "./engine.ts";
@@ -20,7 +21,7 @@ import { decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { decode as decodePercolator } from "@opensquadron/venue-percolator";
 import { livePayloadDecoder, livePrelude, venuesOf } from "./live.ts";
 import type { SigningVenue } from "./live.ts";
-import { needsAck } from "./model.ts";
+import { blockFor, needsAck } from "./model.ts";
 
 const A = "https://rpc.first-provider.example";
 const B = "https://rpc.second-provider.example";
@@ -334,7 +335,7 @@ function matcherTrade(w: World) {
   ] };
 }
 
-test("a venue instruction the venue words as unknown is flagged UNKNOWN_PROGRAM and asks for the acknowledgement (fix review R2)", async () => {
+test("a venue instruction the venue words as unknown is flagged UNKNOWN_PROGRAM and hard-blocks approve and execute (AND-01, fix review R2)", async () => {
   const w = world();
   const trade = matcherTrade(w);
   vaultTransaction(w, 1n, [trade]);
@@ -344,7 +345,214 @@ test("a venue instruction the venue words as unknown is flagged UNKNOWN_PROGRAM 
   assert.equal(a.kind, "unknown");
   assert.deepEqual(a.kind === "unknown" ? [a.programId, a.accounts.map((k) => k.pubkey)] : [], [PERCOLATOR, trade.keys.map((k) => k.pubkey)]);
   assert.deepEqual(r.flags.map((f) => [f.code, f.evidence.programId]), [["UNKNOWN_PROGRAM", PERCOLATOR]]);
-  assert.equal(needsAck("approve", r), true);
+  const now = Number(NOW_S) * 1000;
+  const voter = w.human.publicKey.toBase58();
+  assert.equal(blockFor("approve", r, voter, now)?.kind, "unknown");
+  assert.equal(blockFor("approveAndExecute", r, voter, now)?.kind, "unknown");
+  assert.equal(blockFor("execute", { ...r, status: "approved" }, voter, now)?.kind, "unknown");
+  assert.equal(blockFor("reject", r, voter, now), null);
+  assert.equal(blockFor("cancel", { ...r, status: "approved" }, voter, now), null);
+  assert.equal(needsAck("approve", r), false);
+});
+
+test("config spending-limit enumeration failure shows effect unknown and hard-blocks approve/execute while keeping reject/cancel open (AND-03)", async () => {
+  const w = world();
+  const limit = spendingLimit(w, [w.other.publicKey]);
+  configTransaction(w, 1n, [{ __kind: "RemoveSpendingLimit", spendingLimit: new PublicKey(limit) }]);
+  proposal(w, 1n, "active");
+  configTransaction(w, 2n, [{ __kind: "RemoveMember", oldMember: w.other.publicKey }]);
+  proposal(w, 2n, "active");
+  configTransaction(w, 3n, [{
+    __kind: "AddSpendingLimit", createKey: Keypair.generate().publicKey, vaultIndex: 0, mint: PublicKey.default,
+    amount: 500_000_000n as never, period: squads.types.Period.Day, members: [w.other.publicKey], destinations: [],
+  }]);
+  proposal(w, 3n, "active");
+
+  const [first, second] = w.pair.readers();
+  const engine = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [first, { ...second, getProgramAccounts: async () => { throw new Error("RPC -32601: getProgramAccounts disabled"); } }],
+  });
+  const now = Number(NOW_S) * 1000;
+  const voter = w.human.publicKey.toBase58();
+
+  const dropRes = await engine.read(w.multisig, "1");
+  assert.equal(dropRes.kind, "read");
+  const drop = dropRes as SigningRead;
+  const dropAction = drop.actions[0]!;
+  assert.equal(dropAction.kind, "config");
+  if (dropAction.kind === "config") {
+    assert.doesNotMatch(dropAction.before, /\b0 spending limits\b/i);
+    assert.doesNotMatch(dropAction.after, /No change|not a spending limit/i);
+    assert.match(dropAction.after, /effect unknown/i);
+  }
+  assert.ok(drop.flags.some((f) => f.code === "UNKNOWN_PROGRAM"));
+  assert.equal(blockFor("approve", drop, voter, now)?.kind, "unknown");
+  assert.equal(blockFor("approveAndExecute", drop, voter, now)?.kind, "unknown");
+  assert.equal(blockFor("execute", { ...drop, status: "approved" }, voter, now)?.kind, "unknown");
+  assert.equal(blockFor("reject", drop, voter, now), null);
+  assert.equal(blockFor("cancel", { ...drop, status: "approved" }, voter, now), null);
+
+  const removeRes = await engine.read(w.multisig, "2");
+  assert.equal(removeRes.kind, "read");
+  const remove = removeRes as SigningRead;
+  const removeAction = remove.actions[0]!;
+  assert.equal(removeAction.kind, "config");
+  if (removeAction.kind === "config") {
+    assert.match(removeAction.after, /effect unknown/i);
+  }
+  assert.ok(remove.flags.some((f) => f.code === "UNKNOWN_PROGRAM"));
+  assert.equal(blockFor("approve", remove, voter, now)?.kind, "unknown");
+  assert.equal(blockFor("reject", remove, voter, now), null);
+
+  const addRes = await engine.read(w.multisig, "3");
+  assert.equal(addRes.kind, "read");
+  const add = addRes as SigningRead;
+  const addAction = add.actions[0]!;
+  assert.equal(addAction.kind, "config");
+  if (addAction.kind === "config") {
+    assert.doesNotMatch(addAction.before, /\b0 spending limits\b/i);
+    assert.match(addAction.after, /effect unknown/i);
+  }
+  assert.ok(add.flags.some((f) => f.code === "UNKNOWN_PROGRAM"));
+  assert.equal(blockFor("approve", add, voter, now)?.kind, "unknown");
+
+  // Direct call to livePayloadDecoder without spendingLimitsVerified: true also fails closed to effect unknown.
+  const txInfo = (await w.pair.getAccount(transactionPda(w.multisig, "1")))!;
+  const mInfo = (await w.pair.getAccount(w.multisig))!;
+  const decodedDirect = await livePayloadDecoder(decodeTransactionAccount(Buffer.from(txInfo.dataB64, "base64")), [], {
+    transaction: txInfo,
+    snapshot: squadronSnapshot(mInfo, []),
+    rpc: w.pair,
+    minContextSlot: SLOT,
+  });
+  const directAction = decodedDirect.actions[0]!;
+  assert.equal(directAction.kind, "config");
+  if (directAction.kind === "config") {
+    assert.doesNotMatch(directAction.after, /No change|not a spending limit/i);
+    assert.match(directAction.after, /effect unknown/i);
+  }
+  assert.ok(decodedDirect.flags.some((f) => f.code === "UNKNOWN_PROGRAM"));
+});
+
+test("decideSignature requires both endpoints to agree on confirmed, failed, or expired (AND-06)", async () => {
+  const w = world();
+  const sig = "2".repeat(88);
+  const confirmed = { signature: sig, slot: SLOT, confirmationStatus: "confirmed" as const, err: null };
+  const failed = { signature: sig, slot: SLOT, confirmationStatus: "confirmed" as const, err: '{"InstructionError":[0,"Custom"]}' };
+  const [r0, r1] = w.pair.readers();
+
+  // Only endpoint A confirms while endpoint B still returns null -> undecided (never confirmed).
+  const oneSided = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [
+      { ...r0, getSignatureStatuses: async () => [confirmed] },
+      { ...r1, getSignatureStatuses: async () => [null] },
+    ],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await oneSided.decideSignature!(sig, 500)).state, "undecided");
+
+  // Endpoint A confirms while endpoint B reports failed -> disagreement stays undecided.
+  const disagree = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [
+      { ...r0, getSignatureStatuses: async () => [confirmed] },
+      { ...r1, getSignatureStatuses: async () => [failed] },
+    ],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  const disagreeRes = await disagree.decideSignature!(sig, 500);
+  assert.equal(disagreeRes.state, "undecided");
+  if (disagreeRes.state === "undecided") assert.match(disagreeRes.message, /disagree/i);
+
+  // Both endpoints confirm -> confirmed.
+  const bothOk = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [
+      { ...r0, getSignatureStatuses: async () => [confirmed] },
+      { ...r1, getSignatureStatuses: async () => [confirmed] },
+    ],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await bothOk.decideSignature!(sig, 500)).state, "confirmed");
+
+  // Both endpoints fail -> failed.
+  const bothFail = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [
+      { ...r0, getSignatureStatuses: async () => [failed] },
+      { ...r1, getSignatureStatuses: async () => [failed] },
+    ],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await bothFail.decideSignature!(sig, 500)).state, "failed");
+
+  // Both endpoints report expiry -> expired; only one expired -> undecided.
+  const expiredReader = (base: Rpc) => ({
+    ...base,
+    confirm: async () => {
+      throw new TransactionExpiredError({ signature: sig, lastValidBlockHeight: 500, blockHeight: 501, endpoint: base.endpoint });
+    },
+  });
+  const bothExpired = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [expiredReader(r0), expiredReader(r1)],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await bothExpired.decideSignature!(sig, 500)).state, "expired");
+
+  const oneExpired = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [expiredReader(r0), { ...r1, getSignatureStatuses: async () => [null] }],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await oneExpired.decideSignature!(sig, 500)).state, "undecided");
+
+  // Plausibility check: both endpoints returning blockHeight == slot (slot-as-height bug) stays undecided.
+  const slotAsHeightReader = (base: Rpc) => ({
+    ...base,
+    confirm: async () => {
+      throw new TransactionExpiredError({ signature: sig, lastValidBlockHeight: 500, blockHeight: SLOT, endpoint: base.endpoint });
+    },
+  });
+  const slotAsHeight = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [slotAsHeightReader(r0), slotAsHeightReader(r1)],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await slotAsHeight.decideSignature!(sig, 500)).state, "undecided");
+
+  // Plausibility check: two endpoints disagreeing on block height by more than 150 blocks stays undecided.
+  const heightReader = (base: Rpc, blockHeight: number) => ({
+    ...base,
+    confirm: async () => {
+      throw new TransactionExpiredError({ signature: sig, lastValidBlockHeight: 500, blockHeight, endpoint: base.endpoint });
+    },
+  });
+  const heightDisagree = createSignEngine({
+    rpc: w.pair,
+    decode: livePayloadDecoder,
+    readers: [heightReader(r0, 501), heightReader(r1, 900)],
+    confirmTimeoutMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal((await heightDisagree.decideSignature!(sig, 500)).state, "undecided");
 });
 
 test("an execute asks the venue that owns a raw venue action for its prelude (fix review R1)", async () => {

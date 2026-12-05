@@ -1,28 +1,49 @@
 /**
- * S11 acceptance on the development build: an injected wallet (the Controller), the local chain
- * and the fixture squadron. Walks approve, the time lock countdown, execute and the three keeper
- * settlement outcomes; shows that endpoint reads that disagree keep the hold locked. Captures go
- * to SHOTS (default /tmp/claude-1000/opensquadron-shots/WEB-07).
+ * S11 acceptance on the development build: an injected Ed25519 wallet (ephemeral Controller key),
+ * the local chain and the fixture squadron. Walks approve, the time lock countdown, execute and
+ * the three keeper settlement outcomes; verifies endpoint disagreement, unknown-instruction hard
+ * refusal (AND-01), sign-and-send-only wallet and bogus-signature refusal (AND-02), and known
+ * danger-flag acknowledgement. Captures go to SHOTS (default /tmp/claude-1000/opensquadron-shots/WEB-07).
  */
 import { mkdirSync } from "node:fs";
+import { Keypair } from "@solana/web3.js";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
-import { installTestWallet } from "./wallet.ts";
+import { attachTestEd25519Wallet } from "./wallet.ts";
 
 const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
 const SHOTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-07";
 mkdirSync(SHOTS, { recursive: true });
 
-type Scenario = { mismatch?: boolean; executeFails?: boolean; settlement?: "filled" | "refunded" | "failed"; down?: boolean; stale?: boolean; changed?: boolean };
+type Scenario = {
+  mismatch?: boolean;
+  executeFails?: boolean;
+  settlement?: "filled" | "refunded" | "failed";
+  down?: boolean;
+  stale?: boolean;
+  changed?: boolean;
+  signer?: string;
+};
 
-async function boot(page: Page, scenario: Scenario = {}, wallet: "wallet" | "watch" | "none" = "wallet") {
+async function boot(
+  page: Page,
+  scenario: Scenario = {},
+  wallet: "wallet" | "signAndSendOnly" | "watch" | "none" = "wallet",
+) {
   await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "localhost" ? r.continue() : r.abort()));
   await page.clock.install();
+  const kp = wallet === "wallet" || wallet === "signAndSendOnly" ? Keypair.generate() : null;
+  const fullScenario: Scenario = kp ? { ...scenario, signer: kp.publicKey.toBase58() } : scenario;
   await page.addInitScript((s) => {
     (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = s;
-  }, scenario);
-  if (wallet === "wallet") await page.addInitScript(installTestWallet, { address: CONTROLLER, name: "Test wallet" });
+  }, fullScenario);
+  if (kp) {
+    await attachTestEd25519Wallet(page, kp, {
+      name: "Test wallet",
+      signTransaction: wallet === "wallet",
+    });
+  }
   if (wallet === "watch") await page.addInitScript((k) => window.localStorage.setItem("opensquadron.watch.v1", k), CONTROLLER);
 }
 
@@ -33,13 +54,16 @@ async function shot(page: Page, info: TestInfo, name: string) {
 
 async function steer(page: Page, scenario: Scenario) {
   await page.evaluate((s) => {
-    (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = s;
+    const g = globalThis as { __opensquadronLocalChain?: Scenario };
+    const prev = g.__opensquadronLocalChain;
+    g.__opensquadronLocalChain = prev?.signer ? { signer: prev.signer, ...s } : s;
   }, scenario);
 }
 
 async function hold(page: Page) {
   const button = page.getByTestId("s11-hold");
   await expect(button).toBeEnabled({ timeout: 15_000 });
+  await button.scrollIntoViewIfNeeded();
   const box = (await button.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -211,27 +235,56 @@ test("states: watch only", async ({ page }, info) => {
   await shot(page, info, "s11-watch-only");
 });
 
-test("a danger flag holds the approve behind the acknowledgement", async ({ page }, info) => {
-  await boot(page, {});
-  await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
-  await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
+test("a known danger flag holds the approve behind the acknowledgement", async ({ page }, info) => {
+  await boot(page, { changed: true });
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-flag-AUTHORITY_CHANGE")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toContainText("anyway");
   await expect(page.getByTestId("s11-hold")).toBeDisabled();
   await shot(page, info, "s11-acknowledge");
   await page.getByTestId("s11-ack").check();
   await expect(page.getByTestId("s11-hold")).toBeEnabled();
 });
 
-test("every action and every warning shows above the acknowledgement (QA-03a BLOCKER-4a)", async ({ page }, info) => {
+test("an unknown instruction hard-blocks approve with every action and warning visible, while reject stays open (AND-01, QA-03a BLOCKER-4a)", async ({ page }, info) => {
   await boot(page, {});
   await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
-  await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-blocked")).toContainText("Unknown instruction. Cannot approve or execute.", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+  await expect(page.getByTestId("s11-ack")).toHaveCount(0);
   await expect(page.getByTestId("s11")).toContainText("and 1 more action");
   await expect(page.getByTestId("s11-actions").locator(".sg-act")).toHaveCount(2);
   await expect(page.getByTestId("s11-flag-VAULT_TAKEOVER")).toContainText("Vault ownership changes");
   await expect(page.getByTestId("s11-flag-UNKNOWN_PROGRAM")).toContainText("Unknown program");
   await expect(page.getByTestId("s11-flag-contradicted")).toBeVisible();
-  await page.getByTestId("s11-ack").scrollIntoViewIfNeeded();
+  expect(await signed(page)).toBe(0);
+  await page.getByTestId("s11-blocked").scrollIntoViewIfNeeded();
   await shot(page, info, "s11-warnings");
+
+  // Reject stays available for an unknown-instruction proposal.
+  await page.goto(`/s/${RECORDED}/proposals/7/sign/reject`);
+  await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Rejected", { timeout: 15_000 });
+  expect(await signed(page)).toBe(1);
+});
+
+test("a sign-and-send-only wallet is refused for approve with no hold offered (AND-02)", async ({ page }) => {
+  await boot(page, {}, "signAndSendOnly");
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-blocked")).toContainText("Wallet cannot sign without sending.", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+});
+
+test("a bogus wallet signature is rejected before send (AND-02)", async ({ page }) => {
+  await boot(page, {});
+  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 30_000 });
+  await page.evaluate(() => {
+    (window as unknown as { __testWallet: { bogus: boolean } }).__testWallet.bogus = true;
+  });
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Not sent", { timeout: 15_000 });
 });
 
 test("a proposal that changed before the wallet is shown again and the wallet stays closed (QA-03a HIGH-3)", async ({ page }, info) => {
@@ -256,10 +309,12 @@ test("a proposal that changed before the wallet is shown again and the wallet st
   await shot(page, info, "s11-changed");
 });
 
-test("an instruction no decoder words shows raw: program, every account with its bits, all its data (fix review R4)", async ({ page }, info) => {
+test("an instruction no decoder words shows raw above the unknown-instruction block (AND-01, fix review R4)", async ({ page }, info) => {
   await boot(page, {});
   await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
-  await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-blocked")).toContainText("Unknown instruction. Cannot approve or execute.", { timeout: 30_000 });
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+  await expect(page.getByTestId("s11-ack")).toHaveCount(0);
   const raw = page.getByTestId("s11-action-1").getByTestId("s11-raw");
   await expect(raw).toContainText("8DgwLzqG2AXmPMnJsy6y6CiDmcDvAcGS38j6KLxD2MnK");
   await expect(raw.getByTestId("s11-raw-account-0")).toContainText("B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL");

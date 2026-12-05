@@ -17,7 +17,7 @@ import type {
   AccountInfo, Address, DecodedAction, OuterPrelude, PreparedTx, ProposalStatus, ReadOptions, Rpc, RiskFlag, Sig, SignatureStatus,
   SpendingLimitView, SquadronSnapshot, U64,
 } from "@opensquadron/contracts";
-import { signingLookupTable } from "@opensquadron/solana";
+import { isTransactionExpiredError, signingLookupTable } from "@opensquadron/solana";
 import type { ClockRead } from "@opensquadron/solana";
 import {
   createSquadsConfigBuilders,
@@ -45,7 +45,14 @@ export const SHEET_ACTIONS: readonly SheetAction[] = ["approve", "reject", "canc
 export type PayloadDecoder = (
   tx: TransactionAccount,
   tables: readonly AddressLookupTableAccount[],
-  context: { transaction: AccountInfo; snapshot: SquadronSnapshot; rpc: Rpc; minContextSlot: number },
+  context: {
+    transaction: AccountInfo;
+    snapshot: SquadronSnapshot;
+    rpc: Rpc;
+    minContextSlot: number;
+    /** True only when the squadron's spending limits were enumerated and verified across both endpoints. */
+    spendingLimitsVerified?: boolean;
+  },
 ) => { actions: DecodedAction[]; flags: RiskFlag[] } | Promise<{ actions: DecodedAction[]; flags: RiskFlag[] }>;
 
 /** The Clock from both endpoints under the Clock rule (`SolanaRpc.readClock`). */
@@ -108,6 +115,15 @@ export class PrepareError extends Error {
   }
 }
 
+/** Maximum block-height or slot gap allowed between both endpoints when agreeing on expiry. */
+export const MAX_EXPIRY_HEIGHT_GAP = 150;
+
+export type SignatureDecision =
+  | { state: "confirmed"; status: SignatureStatus }
+  | { state: "failed"; status: SignatureStatus }
+  | { state: "expired"; blockHeight?: number; slot?: number }
+  | { state: "undecided"; message: string };
+
 export interface SignEngine {
   /** A fresh two-endpoint read of one proposal. */
   read(multisig: Address, index: U64): Promise<SigningRead | EndpointMismatch>;
@@ -117,6 +133,8 @@ export interface SignEngine {
   send(signedB64: string): Promise<Sig>;
   /** Polls until confirmed, failed, or the blockhash expires. Never rebroadcasts. */
   confirm(signature: Sig, lastValidBlockHeight: number): Promise<SignatureStatus>;
+  /** Decides signature status from both endpoints: confirmed, failed, expired, or still undecided. */
+  decideSignature?(signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision>;
 }
 
 function bytes(info: AccountInfo): Uint8Array {
@@ -131,14 +149,20 @@ export interface EngineOptions {
   rpc: SigningRpc;
   decode: PayloadDecoder;
   /**
-   * One reader per endpoint of `rpc`'s pair, for spending-limit discovery. A config proposal is
-   * decoded and built only with them: its words depend on the limits that name its members.
+   * One reader per endpoint of `rpc`'s pair, for spending-limit discovery and two-endpoint
+   * signature status checks. A config proposal is decoded and built only with them.
    */
   readers?: readonly [Rpc, Rpc];
   /** The permissionless outer prelude a venue needs before `vault_transaction_execute`, if any. */
   prelude?: (read: SigningRead) => Promise<OuterPrelude | undefined>;
+  /** Broadcast transport; defaults to `rpc.send(signedB64, { maxRetries: 0 })`. */
+  send?: (signedB64: string) => Promise<Sig>;
   /** Confirmation; defaults to polling signature statuses. */
   confirm?: (signature: Sig, lastValidBlockHeight: number) => Promise<SignatureStatus>;
+  /** Max time to poll signature statuses before returning `undecided`. Defaults to 60 s. */
+  confirmTimeoutMs?: number;
+  /** Interval between signature status polls. Defaults to 500 ms. */
+  pollIntervalMs?: number;
   now?: () => number;
 }
 
@@ -154,7 +178,74 @@ export function isEndpointDisagreement(e: unknown): boolean {
   return /two independent endpoints must agree|endpoints did not match/i.test(e.message);
 }
 
-export function createSignEngine({ rpc, decode, readers, prelude, confirm, now = Date.now }: EngineOptions): SignEngine {
+/** Combines signature-status outcomes from both independent endpoints; any disagreement, implausible height, or pending side stays undecided. */
+export function combineSignatureDecisions(a: SignatureDecision, b: SignatureDecision): SignatureDecision {
+  if (a.state === "confirmed" && b.state === "confirmed") return a;
+  if (a.state === "failed" && b.state === "failed") return a;
+  if (a.state === "expired" && b.state === "expired") {
+    if (a.blockHeight !== undefined || b.blockHeight !== undefined) {
+      if (
+        !Number.isSafeInteger(a.blockHeight) ||
+        !Number.isSafeInteger(b.blockHeight) ||
+        (a.blockHeight as number) < 0 ||
+        (b.blockHeight as number) < 0
+      ) {
+        return { state: "undecided", message: "Could not verify block height on both endpoints. Check status before trying again." };
+      }
+      if (Math.abs((a.blockHeight as number) - (b.blockHeight as number)) > MAX_EXPIRY_HEIGHT_GAP) {
+        return { state: "undecided", message: "The two endpoints disagree on the current block height. Check status before trying again." };
+      }
+    }
+    if (a.slot !== undefined || b.slot !== undefined) {
+      if (
+        !Number.isSafeInteger(a.slot) ||
+        !Number.isSafeInteger(b.slot) ||
+        (a.slot as number) < 0 ||
+        (b.slot as number) < 0
+      ) {
+        return { state: "undecided", message: "Could not verify current slot on both endpoints. Check status before trying again." };
+      }
+      if (Math.abs((a.slot as number) - (b.slot as number)) > MAX_EXPIRY_HEIGHT_GAP) {
+        return { state: "undecided", message: "The two endpoints disagree on the current slot. Check status before trying again." };
+      }
+      if (
+        ((a.slot as number) > 0 && a.blockHeight !== undefined && a.blockHeight >= (a.slot as number)) ||
+        ((b.slot as number) > 0 && b.blockHeight !== undefined && b.blockHeight >= (b.slot as number))
+      ) {
+        return { state: "undecided", message: "Reported block height is not plausible for the current slot. Check status before trying again." };
+      }
+    }
+    return {
+      state: "expired",
+      ...(a.blockHeight !== undefined && b.blockHeight !== undefined ? { blockHeight: Math.min(a.blockHeight, b.blockHeight) } : {}),
+      ...(a.slot !== undefined && b.slot !== undefined ? { slot: Math.min(a.slot, b.slot) } : {}),
+    };
+  }
+  if (a.state !== "undecided" && b.state !== "undecided") {
+    return { state: "undecided", message: "The two endpoints disagree on this transaction's status. Check again before taking action." };
+  }
+  return { state: "undecided", message: "Could not confirm this transaction on both endpoints yet. Check status before trying again." };
+}
+
+type ConfirmableRpc = Rpc & {
+  confirm(signature: Sig, o?: { lastValidBlockHeight?: number; timeoutMs?: number; pollIntervalMs?: number }): Promise<SignatureStatus>;
+};
+
+function isConfirmable(rpc: Rpc): rpc is ConfirmableRpc {
+  return typeof (rpc as Partial<ConfirmableRpc>).confirm === "function";
+}
+
+export function createSignEngine({
+  rpc,
+  decode,
+  readers,
+  prelude,
+  send,
+  confirm,
+  confirmTimeoutMs = 60_000,
+  pollIntervalMs = 500,
+  now = Date.now,
+}: EngineOptions): SignEngine {
   async function read(multisig: Address, index: U64): Promise<SigningRead | EndpointMismatch> {
     try {
       return await readOnce(multisig, index);
@@ -181,11 +272,20 @@ export function createSignEngine({ rpc, decode, readers, prelude, confirm, now =
     const tx = decodeTransactionAccount(bytes(tInfo));
     if (tx.multisig !== multisig || tx.index !== i) throw new Error("The transaction account belongs to another proposal");
     // A config proposal reads in the squadron's spending limits: removing a member or a limit is
-    // worded from them. Both endpoints enumerate and read them; without the readers nothing is shown.
+    // worded from them. Both endpoints enumerate and read them; a mismatch stops everything, and
+    // an enumeration failure keeps the baseline unverified so the decoder shows "Effect unknown"
+    // and blocks approve/execute without inventing an empty limit list.
     let limits: SpendingLimitView[] = [];
+    let spendingLimitsVerified = tx.kind !== "config";
     if (tx.kind === "config") {
       if (!readers) throw new Error("This build cannot read spending limits from both endpoints.");
-      limits = await loadSpendingLimitsVerified(rpc, readers, multisig, Math.max(...result.read.accounts.map((a) => a.slot)));
+      try {
+        limits = await loadSpendingLimitsVerified(rpc, readers, multisig, Math.max(...result.read.accounts.map((a) => a.slot)));
+        spendingLimitsVerified = true;
+      } catch (e) {
+        if (isEndpointDisagreement(e)) throw e;
+        spendingLimitsVerified = false;
+      }
     }
     const snapshot = squadronSnapshot(mInfo, limits);
     const p = decodeSquadsAccount(pInfo, "Proposal");
@@ -200,7 +300,7 @@ export function createSignEngine({ rpc, decode, readers, prelude, confirm, now =
       // Each table: the account read for its own address, owned by the lookup-table program, active.
       tables = lookups.map((address, k) => signingLookupTable(t.accounts[k], address));
     }
-    const shown = await decode(tx, tables, { transaction: tInfo, snapshot, rpc, minContextSlot });
+    const shown = await decode(tx, tables, { transaction: tInfo, snapshot, rpc, minContextSlot, spendingLimitsVerified });
     // The Clock changes every slot, so it is read from both endpoints under the Clock rule rather
     // than byte for byte; the earlier of the two times is used, so a countdown never ends early.
     const clockRead = await rpc.readClock({ minContextSlot });
@@ -263,11 +363,110 @@ export function createSignEngine({ rpc, decode, readers, prelude, confirm, now =
     throw new Error("Confirmation timed out");
   }
 
+  async function verifyExpiredPlausibility(
+    reader: Rpc,
+    signature: Sig,
+    lastValidBlockHeight: number,
+    error: { signature: Sig; lastValidBlockHeight: number; blockHeight: number },
+  ): Promise<SignatureDecision> {
+    if (
+      error.signature !== signature ||
+      error.lastValidBlockHeight !== lastValidBlockHeight ||
+      !Number.isSafeInteger(error.blockHeight) ||
+      error.blockHeight <= lastValidBlockHeight
+    ) {
+      return { state: "undecided", message: "Reported expiry could not be verified. Check status before trying again." };
+    }
+    let latest;
+    try {
+      latest = await reader.getLatestBlockhash();
+    } catch {
+      return { state: "undecided", message: "Could not verify current slot for expiry. Check status before trying again." };
+    }
+    if (!Number.isSafeInteger(latest.slot) || latest.slot < 0) {
+      return { state: "undecided", message: "Could not verify current slot for expiry. Check status before trying again." };
+    }
+    // Reject endpoints returning slot as blockHeight (or blockHeight above slot).
+    if (latest.slot > 0 && error.blockHeight >= latest.slot) {
+      return { state: "undecided", message: "Reported block height is not plausible for the current slot. Check status before trying again." };
+    }
+    return { state: "expired", blockHeight: error.blockHeight, slot: latest.slot };
+  }
+
+  async function decideOnEndpoint(reader: Rpc, signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision> {
+    if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight < 0) {
+      return { state: "undecided", message: "Invalid block height expiry bound." };
+    }
+    if (isConfirmable(reader)) {
+      try {
+        const status = await reader.confirm(signature, { lastValidBlockHeight, timeoutMs: confirmTimeoutMs, pollIntervalMs });
+        if (status.err) return { state: "failed", status };
+        if (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized") return { state: "confirmed", status };
+        return { state: "undecided", message: "Transaction status is not yet confirmed." };
+      } catch (e) {
+        if (isTransactionExpiredError(e)) {
+          return verifyExpiredPlausibility(reader, signature, lastValidBlockHeight, e);
+        }
+        const text = message(e);
+        if (/^Transaction failed:/i.test(text)) {
+          return { state: "failed", status: { signature, slot: 0, confirmationStatus: "confirmed", err: text.replace(/^Transaction failed:\s*/i, "") } };
+        }
+        return { state: "undecided", message: text };
+      }
+    }
+    const deadline = now() + confirmTimeoutMs;
+    try {
+      for (;;) {
+        const [status] = await reader.getSignatureStatuses([signature]);
+        if (status?.err) return { state: "failed", status };
+        if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")) {
+          return { state: "confirmed", status };
+        }
+        if (now() >= deadline) return { state: "undecided", message: "Confirmation timed out" };
+        await new Promise((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, Math.max(0, deadline - now()))));
+      }
+    } catch (e) {
+      return { state: "undecided", message: message(e) };
+    }
+  }
+
+  async function decideSignature(signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision> {
+    if (!Number.isSafeInteger(lastValidBlockHeight) || lastValidBlockHeight < 0) {
+      return { state: "undecided", message: "Invalid block height expiry bound." };
+    }
+    if (readers) {
+      const [first, second] = await Promise.all([
+        decideOnEndpoint(readers[0], signature, lastValidBlockHeight),
+        decideOnEndpoint(readers[1], signature, lastValidBlockHeight),
+      ]);
+      return combineSignatureDecisions(first, second);
+    }
+    if (confirm) {
+      try {
+        const status = await confirm(signature, lastValidBlockHeight);
+        if (status.err) return { state: "failed", status };
+        if (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized") return { state: "confirmed", status };
+        return { state: "undecided", message: "Transaction status is not yet confirmed." };
+      } catch (e) {
+        if (isTransactionExpiredError(e)) {
+          return verifyExpiredPlausibility(rpc, signature, lastValidBlockHeight, e);
+        }
+        const text = message(e);
+        if (/^Transaction failed:/i.test(text)) {
+          return { state: "failed", status: { signature, slot: 0, confirmationStatus: "confirmed", err: text.replace(/^Transaction failed:\s*/i, "") } };
+        }
+        return { state: "undecided", message: text };
+      }
+    }
+    return decideOnEndpoint(rpc, signature, lastValidBlockHeight);
+  }
+
   return {
     read,
     prepare,
-    send: (signedB64) => rpc.send(signedB64, { maxRetries: 0 }),
+    send: send ?? ((signedB64) => rpc.send(signedB64, { maxRetries: 0 })),
     confirm: confirm ?? poll,
+    decideSignature,
   };
 }
 

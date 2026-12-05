@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedAction, RiskFlag } from "@opensquadron/contracts";
 import type { SigningRead } from "./engine.ts";
-import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, CLOSED, mainAction, needsAck, sameShown, summaryOf } from "./model.ts";
+import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, CLOSED, mainAction, needsAck, pendingPersistBlock, sameShown, signingInOtherTabBlock, summaryOf } from "./model.ts";
 import { SHEET_ACTIONS as SHEET_ACTIONS_FOR_TEST } from "./engine.ts";
 
 const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
@@ -134,4 +134,60 @@ test("a fresh read shows the same thing only with the same bytes, actions, flags
   assert.equal(sameShown(a, shown({ actions: a.actions, flags: [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }] })), false);
   assert.equal(sameShown(a, shown({ actions: a.actions, payload: new Uint8Array([1, 2, 4]) })), false);
   assert.equal(sameShown(a, shown({ actions: a.actions, status: "approved" })), false);
+});
+
+test("unknown instructions hard-block approve, approveAndExecute and execute with no ack path, while reject and cancel stay open (AND-01)", () => {
+  const unknownAction: DecodedAction = {
+    kind: "unknown",
+    programId: "11111111111111111111111111111111",
+    accounts: [{ pubkey: "V", isSigner: true, isWritable: true }],
+    dataHex: "07000000",
+  };
+  const unknownFlag: RiskFlag = { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory", evidence: { programId: "11111111111111111111111111111111" } };
+  const takeoverFlag: RiskFlag = { code: "VAULT_TAKEOVER", severity: "danger", enforcement: "advisory", evidence: {} };
+
+  const activeUnknown = readOf({ actions: [unknownAction], flags: [unknownFlag] });
+  const approveBlock = blockFor("approve", activeUnknown, CONTROLLER, T0);
+  assert.equal(approveBlock?.kind, "unknown");
+  if (approveBlock?.kind === "unknown") {
+    assert.equal(approveBlock.title, "Unknown instruction. Cannot approve or execute.");
+    assert.ok(approveBlock.detail.length > 0);
+    assert.doesNotMatch(`${approveBlock.title} ${approveBlock.detail}`, /[·•→←]/);
+  }
+  const activeZeroLock = readOf({ timeLockSec: 0, actions: [unknownAction], flags: [unknownFlag] });
+  assert.equal(blockFor("approveAndExecute", activeZeroLock, CONTROLLER, T0)?.kind, "unknown");
+  const approvedUnknown = readOf({ status: "approved", approved: [TREASURER, CONTROLLER], statusAt: T0, actions: [unknownAction], flags: [unknownFlag] });
+  assert.equal(blockFor("execute", approvedUnknown, CONTROLLER, T0 + 600_000)?.kind, "unknown");
+  assert.equal(blockFor("execute", approvedUnknown, CONTROLLER, T0)?.kind, "unknown");
+
+  // Unknown action alone (without flag) and UNKNOWN_PROGRAM flag alone (without action) both hard-block.
+  assert.equal(blockFor("approve", readOf({ actions: [unknownAction], flags: [] }), CONTROLLER, T0)?.kind, "unknown");
+  assert.equal(blockFor("approve", readOf({ actions: [], flags: [unknownFlag] }), CONTROLLER, T0)?.kind, "unknown");
+
+  // Reject and cancel remain open as defensive actions.
+  assert.equal(blockFor("reject", activeUnknown, CONTROLLER, T0), null);
+  assert.equal(blockFor("cancel", approvedUnknown, CONTROLLER, T0), null);
+
+  // No acknowledgement checkbox path for unknown instructions, even alongside other danger flags.
+  assert.equal(needsAck("approve", activeUnknown), false);
+  assert.equal(needsAck("execute", approvedUnknown), false);
+  assert.equal(needsAck("approve", readOf({ actions: [unknownAction], flags: [takeoverFlag, unknownFlag] }), { flags: [], simulation: { verdict: "contradicted" } as never }), false);
+});
+
+test("pendingPersist and signingInOtherTab blocks carry clear wording (FIX-WEBSIGN3)", () => {
+  const pre = pendingPersistBlock({ hasSignedTx: false });
+  assert.equal(pre.kind, "pendingPersist");
+  assert.equal(pre.hasSignedTx, false);
+  assert.doesNotMatch(`${pre.title} ${pre.detail}`, /[·•→←]/);
+
+  const post = pendingPersistBlock({ hasSignedTx: true, signature: "2".repeat(88) });
+  assert.equal(post.kind, "pendingPersist");
+  assert.equal(post.hasSignedTx, true);
+  assert.equal(post.signature, "2".repeat(88));
+  assert.doesNotMatch(`${post.title} ${post.detail}`, /[·•→←]/);
+
+  const otherTab = signingInOtherTabBlock();
+  assert.equal(otherTab.kind, "signingInOtherTab");
+  assert.equal(otherTab.title, "Signing in another tab");
+  assert.doesNotMatch(`${otherTab.title} ${otherTab.detail}`, /[·•→←]/);
 });

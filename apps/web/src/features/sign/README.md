@@ -20,8 +20,14 @@ in place every 2 s.
    showed: the action, the route's multisig and index, the vault from the read, and the SHA-256 of
    the payload whose decode is on screen. If it refuses, the sheet shows the reason and nothing goes
    to the wallet.
-5. When the hold completes, a build older than 20 s is read, built and checked again. The bytes the
-   wallet returns must carry the same message and the payer's signature before anything is sent.
+5. When the hold completes, a build older than 20 s is read, built and checked again. A wallet that
+   cannot sign without sending (`solana:signTransaction`) is refused. Before anything is sent, the
+   bytes the wallet returns must parse canonically, carry the exact cleared message and fee payer,
+   and pass RFC 8032 Ed25519 verification against the connected member key.
+6. Once a verified signature exists, the sheet enters `sending` before broadcast and locks the
+   action in a process-local pending store. Ambiguous broadcast errors, timeouts, or closing the
+   sheet never produce "Not sent" and never allow a second wallet request until signature status
+   from both endpoints decides the transaction.
 
 ## Data
 
@@ -32,8 +38,9 @@ only through `import.meta.env.DEV`.
 
 An instruction no decoder words, including a venue operation the venue leaves raw, carries
 `UNKNOWN_PROGRAM` and shows raw on the sheet: its program, every account with its signer and
-writable bits, and all its data. For an execute, every venue the actions belong to supplies its
-prelude, including the venue whose decoder claims the program of a raw action.
+writable bits, and all its data. Any proposal with an unknown instruction (or an unverified config
+spending-limit baseline, shown as "Effect unknown") hard-blocks approve, approve-and-execute and
+execute with no acknowledgement path; reject and cancel remain available.
 
 ## Acceptance
 
@@ -41,10 +48,10 @@ From `apps/web`:
 
     npx playwright test -c src/features/sign/e2e/playwright.config.ts
 
-The checks inject a wallet-standard test wallet as the Controller. It holds no key. They walk
-approve, the 600 s countdown, execute, and the filled, refunded and failed settlements. They also
-show that endpoints that disagree keep the hold locked. Captures go to `$SHOTS`, by default
-`/tmp/claude-1000/opensquadron-shots/WEB-07`.
+The checks inject a wallet-standard test wallet backed by an ephemeral Ed25519 keypair kept in Node.
+They walk approve, the 600 s countdown, execute, and the filled, refunded and failed settlements,
+plus endpoint disagreement, unknown-instruction hard refusal, and sign-only/Ed25519 wallet checks.
+Captures go to `$SHOTS`, by default `/tmp/claude-1000/opensquadron-shots/WEB-07`.
 
 ## Live check
 
