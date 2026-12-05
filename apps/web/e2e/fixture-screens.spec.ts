@@ -230,6 +230,21 @@ test.describe("fixture user flows", () => {
     harness.assertClean();
   });
 
+  test("the header over the sign sheet names the proposal's squadron with its member count line", async ({ page }, info) => {
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+    await expect(page.getByTestId("s11-hold")).toBeVisible();
+    // Development builds sign for the squadron at its derived address; the header follows the page there.
+    const multisig = new URL(page.url()).pathname.split("/")[2]!;
+    const line = page.getByTestId("shell-member-line").filter({ visible: true }).first();
+    await expect(line).toBeVisible();
+    await expect(line).toContainText(/\d+ of \d+/);
+    const name = isPhone(info) ? page.getByTestId("shell-squadron-phone") : page.getByTestId("shell-squadron");
+    await expect(name).toContainText(multisig.slice(0, 4));
+    if (isPhone(info)) await expect(page.getByTestId("shell-squadron-phone").getByTestId("shell-member-line")).toBeVisible();
+    harness.assertClean();
+  });
+
   test("390 px shell navigation and touch targets on key operational screens", async ({ page }, info) => {
     test.skip(!isPhone(info), "Phone-width layout check");
     const harness = await bootFixturePage(page, { identity: "wallet" });
