@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "test": "node --import ../../apps/server/src/core/test-offline-guard.ts --test"
   },
   "dependencies": {
     "@opensquadron/contracts": "*",
