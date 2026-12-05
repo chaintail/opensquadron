@@ -13,12 +13,18 @@ import type { SheetAction, SignEngine, SignatureDecision, SigningRead, SigningRp
 import { writeClock, writeMultisig, writeProposal, writeVaultTransaction } from "./fixture/accounts.ts";
 import {
   createSignFlowController,
+  DEFAULT_TOMBSTONE_TTL_MS,
+  OTHER_EXECUTE_EXPIRED,
+  pendingExecuteStorageKey,
+  pendingExecuteTombstoneStorageKey,
   pendingStorageKey,
+  pendingTombstoneStorageKey,
   PendingStore,
   STORAGE_UNAVAILABLE_NOTICE,
   TRANSACTION_EXPIRED,
 } from "./flow.ts";
-import type { Phase, SignTransaction } from "./flow.ts";
+import type { Phase, SignTransaction, WebLockManager } from "./flow.ts";
+import { CLOSED } from "./model.ts";
 import { livePayloadDecoder } from "./live.ts";
 import { createHash } from "node:crypto";
 
@@ -43,14 +49,22 @@ interface FixtureEnv {
   setSend: (fn: (signedB64: string) => Promise<Sig>) => void;
   setDecide: (fn: (sig: Sig, lvbh: number) => Promise<SignatureDecision>) => void;
   setUnknownAfterFirstRead: () => void;
+  setProposalState: (state: {
+    status: "active" | "approved" | "executed" | "rejected" | "cancelled";
+    approved?: Address[];
+    rejected?: Address[];
+    cancelled?: Address[];
+  }, proposalIndex?: U64) => void;
   addProposal: (proposalIndex: U64) => void;
+  readCalls: () => number;
   sendCalls: () => number;
   decideCalls: () => number;
 }
 
-function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; timeLockSec?: number } = {}): FixtureEnv {
+function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; timeLockSec?: number; threshold?: number } = {}): FixtureEnv {
   const member = Keypair.generate();
   const other = Keypair.generate();
+  const recipient = Keypair.generate().publicKey;
   const createKey = Keypair.generate().publicKey.toBase58();
   const multisig = multisigPda(createKey);
   const index: U64 = "1";
@@ -61,7 +75,7 @@ function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; time
     data: writeMultisig({
       createKey,
       configAuthority: null,
-      threshold: 1,
+      threshold: opts.threshold ?? 1,
       timeLockSec: opts.timeLockSec ?? 0,
       transactionIndex: 1n,
       staleTransactionIndex: 0n,
@@ -93,7 +107,7 @@ function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; time
           data: Buffer.from([2, 0, 0, 0, 232, 3, 0, 0, 0, 0, 0, 0]),
           keys: [
             { pubkey: new PublicKey(vault), isSigner: true, isWritable: true },
-            { pubkey: other.publicKey, isSigner: false, isWritable: true },
+            { pubkey: recipient, isSigner: false, isWritable: true },
           ],
         };
     const compiled = new TransactionMessage({
@@ -129,18 +143,27 @@ function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; time
     });
   };
 
-  const setProposalFor = (proposalIndex: U64) => {
+  const setProposalFor = (
+    proposalIndex: U64,
+    override?: {
+      status: "active" | "approved" | "executed" | "rejected" | "cancelled";
+      approved?: Address[];
+      rejected?: Address[];
+      cancelled?: Address[];
+    },
+  ) => {
+    const status = override?.status ?? opts.status ?? "active";
     store.set(proposalPda(multisig, proposalIndex), {
       owner: SQUADS,
       data: writeProposal({
         multisig,
         transactionIndex: BigInt(proposalIndex),
-        status: opts.status ?? "active",
+        status,
         timestamp: NOW_S - 60n,
         bump: 255,
-        approved: opts.status === "approved" ? [other.publicKey.toBase58()] : [],
-        rejected: [],
-        cancelled: [],
+        approved: override?.approved ?? (status === "approved" || status === "executed" ? [other.publicKey.toBase58()] : []),
+        rejected: override?.rejected ?? [],
+        cancelled: override?.cancelled ?? [],
       }),
     });
   };
@@ -185,6 +208,7 @@ function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; time
     getSignatureStatuses: async () => [],
   };
 
+  let readCount = 0;
   let sendCount = 0;
   let decideCount = 0;
   let sendFn: (signedB64: string) => Promise<Sig> = async (signedB64) => {
@@ -199,7 +223,10 @@ function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; time
 
   const base = createSignEngine({ rpc, decode: livePayloadDecoder, now: () => Number(NOW_S) * 1000 });
   const engine: SignEngine = {
-    read: (m, i) => base.read(m, i),
+    read: (m, i) => {
+      readCount += 1;
+      return base.read(m, i);
+    },
     prepare: (a, r, k) => base.prepare(a, r, k),
     send: async (signedB64) => {
       sendCount += 1;
@@ -230,10 +257,12 @@ function makeEnv(opts: { unknown?: boolean; status?: "active" | "approved"; time
       decideFn = fn;
     },
     setUnknownAfterFirstRead: () => setVaultTx(true),
+    setProposalState: (state, proposalIndex = index) => setProposalFor(proposalIndex, state),
     addProposal: (proposalIndex: U64) => {
       setVaultTxFor(proposalIndex, false);
       setProposalFor(proposalIndex);
     },
+    readCalls: () => readCount,
     sendCalls: () => sendCount,
     decideCalls: () => decideCount,
   };
@@ -783,7 +812,7 @@ test("FIX-WEBSIGN2 reload: pending submission survives page reload in browser st
     // Still undecided -> persisted record must NOT be cleared.
     assert.equal(storage.data.size, 1);
 
-    // Now both endpoints confirm the original signature -> resolves to done and clears storage.
+    // Now both endpoints confirm the original signature -> resolves to done, clears pending record, and records tombstone.
     env.setDecide(async (sig) => ({
       state: "confirmed",
       status: { signature: sig, slot: SLOT, confirmationStatus: "confirmed", err: null },
@@ -794,7 +823,14 @@ test("FIX-WEBSIGN2 reload: pending submission survives page reload in browser st
     if (afterReload.phase().p === "done") {
       assert.equal((afterReload.phase() as Extract<Phase, { p: "done" }>).signature, sig1);
     }
-    assert.equal(storage.data.size, 0);
+    assert.equal(storage.getItem(scopedKey), null);
+    const confirmedTombstones = JSON.parse(storage.getItem(pendingTombstoneStorageKey(env.multisig, signer))!) as {
+      signature: string;
+      outcome: string;
+    }[];
+    assert.equal(confirmedTombstones.length, 1);
+    assert.equal(confirmedTombstones[0]!.signature, sig1);
+    assert.equal(confirmedTombstones[0]!.outcome, "confirmed");
 
     // Reload again after expiry clears and unlocks a fresh attempt.
     env.setSend(async () => {
@@ -832,7 +868,7 @@ test("FIX-WEBSIGN2 reload: pending submission survives page reload in browser st
     });
     await session3.start();
     assert.equal(session3.phase().p, "failed");
-    assert.equal(storage.data.size, 0);
+    assert.equal(storage.getItem(scopedKey), null);
     await session3.retry();
     assert.equal(session3.phase().p, "ready");
     session3.dispose();
@@ -937,14 +973,15 @@ test("FIX-WEBSIGN2 two tabs: a second tab already ready or opened later sees the
     assert.equal(tab3.phase().p, "unsettled");
     assert.equal((tab3.phase() as Extract<Phase, { p: "unsettled" }>).signature, sig1);
 
-    // Tab 1 decides confirmed -> clears shared storage; Tab 2 re-check sees storage cleared.
+    // Tab 1 decides confirmed -> clears pending key and records tombstone; Tab 2 re-check sees tombstone and clears mirror.
     env.setDecide(async (sig) => ({
       state: "confirmed",
       status: { signature: sig, slot: SLOT, confirmationStatus: "confirmed", err: null },
     }));
     await tab1.retry();
     assert.equal(tab1.phase().p, "done");
-    assert.equal(storage.data.size, 0);
+    assert.equal(storage.getItem(pendingStorageKey(env.multisig, signer)), null);
+    assert.ok(storage.getItem(pendingTombstoneStorageKey(env.multisig, signer)));
     dispatchStorage(pendingStorageKey(env.multisig, signer));
     await tab2.retry();
     assert.equal(walletCallsTab2, 0);
@@ -1019,6 +1056,77 @@ test("FIX-WEBSIGN2 scoping: a pending record for one member does not block a dif
 
     ctrlA.dispose();
     ctrlB.dispose();
+  });
+
+  // Also verify approveAndExecute by Member A blocks Member B's execute and Member A's approve,
+  // while leaving Member B's independent approve vote unblocked.
+  await withWindowStorage(new MemoryStorage(), async () => {
+    const env = makeEnv({ status: "active", timeLockSec: 0, threshold: 1 });
+    const memberA = env.member.publicKey.toBase58();
+    const memberB = env.other.publicKey.toBase58();
+    let walletCallsA = 0;
+    let walletCallsB = 0;
+    env.setSend(async () => {
+      throw new Error("HTTP read timed out");
+    });
+    env.setDecide(async () => ({ state: "undecided", message: "Still checking." }));
+
+    const ctrlA = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "1",
+      action: "approveAndExecute",
+      signer: memberA,
+      signTransaction: realSigner(env.member, () => walletCallsA++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlA.start();
+    await ctrlA.confirm();
+    assert.equal(walletCallsA, 1);
+    assert.equal(ctrlA.phase().p, "unsettled");
+    const sigA = (ctrlA.phase() as Extract<Phase, { p: "unsettled" }>).signature;
+
+    // Member B opening execute sees Member A's pending approveAndExecute attributed to Member A.
+    const ctrlBExec = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "1",
+      action: "execute",
+      signer: memberB,
+      signTransaction: realSigner(env.other, () => walletCallsB++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlBExec.start();
+    assert.equal(walletCallsB, 0);
+    const bExecPhase = ctrlBExec.phase();
+    assert.equal(bExecPhase.p, "unsettled");
+    if (bExecPhase.p === "unsettled") {
+      assert.equal(bExecPhase.signature, sigA);
+      assert.equal(bExecPhase.otherSigner, memberA);
+    }
+
+    // Member B opening approve (a vote, not an execution) is not blocked by Member A's pending record.
+    const ctrlBApprove = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "1",
+      action: "approve",
+      signer: memberB,
+      signTransaction: realSigner(env.other, () => walletCallsB++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlBApprove.start();
+    assert.equal(ctrlBApprove.phase().p, "ready");
+
+    ctrlA.dispose();
+    ctrlBExec.dispose();
+    ctrlBApprove.dispose();
   });
 });
 
@@ -1280,54 +1388,822 @@ test("FIX-WEBSIGN2 private mode: unavailable or unwritable browser storage falls
     assert.equal(walletCalls, 1);
     ctrl.dispose();
   });
+});
 
-  // Case 3: storage is writable on start, then throws QuotaExceededError when persisting the signed record.
-  let blockWrites = false;
-  const quotaStorage = {
-    getItem: () => null,
-    setItem: (k: string) => {
-      if (blockWrites && k.startsWith("opensquadron.sign.pending.v1:")) {
-        throw new Error("QuotaExceededError");
+function createMockWebLocks(): WebLockManager & { heldNames: () => string[] } {
+  const held = new Set<string>();
+  return {
+    heldNames: () => [...held],
+    async request<T>(
+      name: string,
+      options: { mode?: "exclusive" | "shared"; ifAvailable?: boolean },
+      callback: (lock: { name: string } | null) => Promise<T> | T,
+    ): Promise<T> {
+      if (held.has(name)) {
+        if (options.ifAvailable) return await callback(null);
+        throw new Error(`Unexpected blocking lock request for ${name}`);
+      }
+      held.add(name);
+      try {
+        return await callback({ name });
+      } finally {
+        held.delete(name);
       }
     },
-    removeItem: () => undefined,
+    async query() {
+      return { held: [...held].map((name) => ({ name, mode: "exclusive" })) };
+    },
   };
-  await withWindowStorage(quotaStorage, async () => {
-    const env = makeEnv();
-    const store = new PendingStore();
-    let walletCalls = 0;
+}
+
+test("FIX-WEBSIGN3 F1: storage write failure aborts before wallet on pre-write failure and refuses to broadcast after wallet return until persisted or memory-only opt-in", async () => {
+  // Part A: pre-write failure while persistent storage was available aborts before opening wallet,
+  // and allows retry or explicit continuation in memory-only mode with the notice shown.
+  {
+    let failWrites = false;
+    const rawStore = new MemoryStorage();
+    const quotaStorage = {
+      getItem: (k: string) => rawStore.getItem(k),
+      setItem: (k: string, v: string) => {
+        if (failWrites && k.startsWith("opensquadron.sign.pending.v1:")) {
+          throw new Error("QuotaExceededError");
+        }
+        rawStore.setItem(k, v);
+      },
+      removeItem: (k: string) => rawStore.removeItem(k),
+    };
+    await withWindowStorage(quotaStorage, async () => {
+      const env = makeEnv();
+      let walletCalls = 0;
+      const ctrl = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer: env.member.publicKey.toBase58(),
+        signTransaction: realSigner(env.member, () => walletCalls++),
+        store: new PendingStore(),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      await ctrl.start();
+      assert.equal(ctrl.phase().p, "ready");
+      assert.equal(ctrl.phase().storageMode, "persistent");
+
+      failWrites = true;
+      await ctrl.confirm();
+      assert.equal(walletCalls, 0, "wallet must not open when pre-write persistence fails");
+      assert.equal(env.sendCalls(), 0, "must not broadcast when pre-write persistence fails");
+      const blocked = ctrl.phase();
+      assert.equal(blocked.p, "blocked");
+      if (blocked.p === "blocked") {
+        assert.equal(blocked.block.kind, "pendingPersist");
+        if (blocked.block.kind === "pendingPersist") {
+          assert.equal(blocked.block.hasSignedTx, false);
+        }
+      }
+
+      // Explicit opt-in to memory-only mode returns to ready WITH storageNotice, then signs in memory-only mode.
+      await ctrl.continueMemoryOnly();
+      assert.equal(ctrl.phase().p, "ready");
+      assert.equal(ctrl.phase().storageMode, "memoryFallback");
+      assert.equal(ctrl.phase().storageNotice, STORAGE_UNAVAILABLE_NOTICE);
+      await ctrl.confirm();
+      assert.equal(walletCalls, 1);
+      assert.equal(env.sendCalls(), 1);
+      assert.equal(ctrl.phase().p, "done");
+      assert.equal(ctrl.phase().storageMode, "memoryFallback");
+      ctrl.dispose();
+    });
+  }
+
+  // Part B: post-wallet failure keeps signed tx in memory, blocks without broadcasting across reopen,
+  // and broadcasts ONLY once retrying the write succeeds (zero second wallet calls).
+  {
+    let failWrites = false;
+    const rawStore = new MemoryStorage();
+    const quotaStorage = {
+      getItem: (k: string) => rawStore.getItem(k),
+      setItem: (k: string, v: string) => {
+        if (failWrites && k.startsWith("opensquadron.sign.pending.v1:")) {
+          throw new Error("QuotaExceededError");
+        }
+        rawStore.setItem(k, v);
+      },
+      removeItem: (k: string) => rawStore.removeItem(k),
+    };
+    await withWindowStorage(quotaStorage, async () => {
+      const env = makeEnv();
+      const store = new PendingStore();
+      let walletCalls = 0;
+      const ctrl = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer: env.member.publicKey.toBase58(),
+        signTransaction: async (tx) => {
+          walletCalls++;
+          tx.sign([env.member]);
+          // Storage fills up while the user is confirming in the wallet.
+          failWrites = true;
+          return tx;
+        },
+        store,
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      await ctrl.start();
+      await ctrl.confirm();
+      assert.equal(walletCalls, 1);
+      assert.equal(env.sendCalls(), 0, "must NOT broadcast when persisting verified signature fails");
+      const blocked = ctrl.phase();
+      assert.equal(blocked.p, "blocked");
+      if (blocked.p === "blocked") {
+        assert.equal(blocked.block.kind, "pendingPersist");
+        if (blocked.block.kind === "pendingPersist") {
+          assert.equal(blocked.block.hasSignedTx, true);
+          assert.ok(blocked.block.signature && blocked.block.signature.length >= 64);
+        }
+      }
+
+      // Confirm and retry while storage is still full stay blocked with zero broadcast and zero second wallet call.
+      await ctrl.confirm();
+      await ctrl.retry();
+      assert.equal(walletCalls, 1);
+      assert.equal(env.sendCalls(), 0);
+      assert.equal(ctrl.phase().p, "blocked");
+
+      // Closing and reopening in the same tab keeps the signed tx blocked without broadcasting or re-signing.
+      ctrl.dispose();
+      const reopened = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer: env.member.publicKey.toBase58(),
+        signTransaction: realSigner(env.member, () => walletCalls++),
+        store,
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      await reopened.start();
+      assert.equal(reopened.phase().p, "blocked");
+      assert.equal(walletCalls, 1);
+      assert.equal(env.sendCalls(), 0);
+
+      // Free storage and retry -> persists record and broadcasts kept signed tx without re-opening wallet.
+      failWrites = false;
+      await reopened.retry();
+      assert.equal(walletCalls, 1);
+      assert.equal(env.sendCalls(), 1);
+      assert.equal(reopened.phase().p, "done");
+      assert.equal(reopened.phase().storageMode, "persistent");
+      reopened.dispose();
+    });
+  }
+
+  // Part C: post-wallet failure with explicit continueMemoryOnly broadcasts the kept signed tx in memory-only mode.
+  {
+    let failWrites = false;
+    const rawStore = new MemoryStorage();
+    const quotaStorage = {
+      getItem: (k: string) => rawStore.getItem(k),
+      setItem: (k: string, v: string) => {
+        if (failWrites && k.startsWith("opensquadron.sign.pending.v1:")) {
+          throw new Error("QuotaExceededError");
+        }
+        rawStore.setItem(k, v);
+      },
+      removeItem: (k: string) => rawStore.removeItem(k),
+    };
+    await withWindowStorage(quotaStorage, async () => {
+      const env = makeEnv();
+      const store = new PendingStore();
+      let walletCalls = 0;
+      env.setSend(async () => {
+        throw new Error("HTTP read timed out");
+      });
+      env.setDecide(async () => ({ state: "undecided", message: "Still checking." }));
+      const ctrl = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer: env.member.publicKey.toBase58(),
+        signTransaction: async (tx) => {
+          walletCalls++;
+          tx.sign([env.member]);
+          failWrites = true;
+          return tx;
+        },
+        store,
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      await ctrl.start();
+      await ctrl.confirm();
+      assert.equal(walletCalls, 1);
+      assert.equal(env.sendCalls(), 0);
+      assert.equal(ctrl.phase().p, "blocked");
+
+      await ctrl.continueMemoryOnly();
+      assert.equal(walletCalls, 1);
+      assert.equal(env.sendCalls(), 1);
+      assert.equal(ctrl.phase().p, "unsettled");
+      assert.equal(ctrl.phase().storageMode, "memoryFallback");
+      assert.equal(ctrl.phase().storageNotice, STORAGE_UNAVAILABLE_NOTICE);
+      // In-memory lock remains active after explicit memory-only continuation.
+      await ctrl.confirm();
+      assert.equal(walletCalls, 1);
+      ctrl.dispose();
+    });
+  }
+});
+
+test("FIX-WEBSIGN3 F2: two tabs racing confirm serialize via Web Locks and storage CAS fallback, and loser shows Signing in another tab", async () => {
+  // Part A: Web Locks API serialization across tabs.
+  {
+    const storage = new MemoryStorage();
+    const webLocks = createMockWebLocks();
+    await withWindowStorage(storage, async () => {
+      const env = makeEnv();
+      const signer = env.member.publicKey.toBase58();
+      env.setSend(async () => {
+        throw new Error("HTTP read timed out");
+      });
+      env.setDecide(async () => ({ state: "undecided", message: "Still checking." }));
+      let walletCalls1 = 0;
+      let walletCalls2 = 0;
+      let markWallet1Open!: () => void;
+      const wallet1Opened = new Promise<void>((resolve) => {
+        markWallet1Open = resolve;
+      });
+      let releaseWallet1!: () => void;
+      const wallet1Hold = new Promise<void>((resolve) => {
+        releaseWallet1 = resolve;
+      });
+
+      const tab1 = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: async (tx) => {
+          walletCalls1++;
+          markWallet1Open();
+          await wallet1Hold;
+          tx.sign([env.member]);
+          return tx;
+        },
+        store: new PendingStore({ locks: webLocks }),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      const tab2 = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls2++),
+        store: new PendingStore({ locks: webLocks }),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+
+      await Promise.all([tab1.start(), tab2.start()]);
+      const c1 = tab1.confirm();
+      await wallet1Opened;
+      assert.equal(webLocks.heldNames().length, 1);
+
+      // Tab 2 tries confirm while Tab 1 holds the Web Lock -> immediately loses and shows "Signing in another tab".
+      await tab2.confirm();
+      assert.equal(walletCalls1, 1);
+      assert.equal(walletCalls2, 0);
+      const t2Phase = tab2.phase();
+      assert.equal(t2Phase.p, "blocked");
+      if (t2Phase.p === "blocked") {
+        assert.equal(t2Phase.block.kind, "signingInOtherTab");
+        if (t2Phase.block.kind === "signingInOtherTab") {
+          assert.equal(t2Phase.block.title, "Signing in another tab");
+        }
+      }
+
+      // Tab 3 opening fresh while Tab 1 holds the Web Lock also sees "Signing in another tab".
+      const tab3 = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls2++),
+        store: new PendingStore({ locks: webLocks }),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      await tab3.start();
+      const t3Phase = tab3.phase();
+      assert.equal(t3Phase.p, "blocked");
+      if (t3Phase.p === "blocked") {
+        assert.equal(t3Phase.block.kind, "signingInOtherTab");
+      }
+
+      // Release Tab 1's wallet -> persists pending record, releases Web Lock, enters unsettled.
+      releaseWallet1();
+      await c1;
+      assert.equal(webLocks.heldNames().length, 0);
+      assert.equal(tab1.phase().p, "unsettled");
+
+      // Now Tab 2 re-checks -> sees Tab 1's persisted pending record and never opens wallet.
+      await tab2.retry();
+      assert.equal(walletCalls2, 0);
+      assert.equal(tab2.phase().p, "unsettled");
+
+      tab1.dispose();
+      tab2.dispose();
+      tab3.dispose();
+    });
+  }
+
+  // Part B: Storage-based compare-and-set fallback (locks: null) with random owner id and re-read after write.
+  {
+    const baseStorage = new MemoryStorage();
+    let getCount = 0;
+    const racingStorage = {
+      getItem: (k: string) => {
+        // Simulate a simultaneous race where both tabs initially observe null before either writes to the lock key.
+        if (k.startsWith("opensquadron.sign.lock.v1:") && getCount < 2) {
+          getCount++;
+          return null;
+        }
+        return baseStorage.getItem(k);
+      },
+      setItem: (k: string, v: string) => baseStorage.setItem(k, v),
+      removeItem: (k: string) => baseStorage.removeItem(k),
+    };
+    await withWindowStorage(racingStorage, async () => {
+      const env = makeEnv();
+      const signer = env.member.publicKey.toBase58();
+      let walletCalls1 = 0;
+      let walletCalls2 = 0;
+
+      const tab1 = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls1++),
+        store: new PendingStore({ locks: null }),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      const tab2 = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls2++),
+        store: new PendingStore({ locks: null }),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+
+      await Promise.all([tab1.start(), tab2.start()]);
+      // Force both tabs to enter confirm() simultaneously and race the storage CAS write + re-read.
+      await Promise.all([tab1.confirm(), tab2.confirm()]);
+
+      assert.equal(walletCalls1 + walletCalls2, 1, "exactly one tab must win the storage CAS race and open wallet");
+      const loser = walletCalls1 === 0 ? tab1 : tab2;
+      const loserPhase = loser.phase();
+      assert.equal(loserPhase.p, "blocked");
+      if (loserPhase.p === "blocked") {
+        assert.equal(loserPhase.block.kind, "signingInOtherTab");
+        if (loserPhase.block.kind === "signingInOtherTab") {
+          assert.equal(loserPhase.block.title, "Signing in another tab");
+        }
+      }
+      tab1.dispose();
+      tab2.dispose();
+    });
+  }
+
+  // Part C: Member A and Member B racing execute on the same proposal serialize, while approve stays member-scoped.
+  {
+    const storage = new MemoryStorage();
+    const webLocks = createMockWebLocks();
+    await withWindowStorage(storage, async () => {
+      const env = makeEnv({ status: "approved", timeLockSec: 0 });
+      const memberA = env.member.publicKey.toBase58();
+      const memberB = env.other.publicKey.toBase58();
+      let walletCallsA = 0;
+      let walletCallsB = 0;
+      let markAOpen!: () => void;
+      const aOpened = new Promise<void>((resolve) => {
+        markAOpen = resolve;
+      });
+      let releaseA!: () => void;
+      const aHold = new Promise<void>((resolve) => {
+        releaseA = resolve;
+      });
+
+      const tabA = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "execute",
+        signer: memberA,
+        signTransaction: async (tx) => {
+          walletCallsA++;
+          markAOpen();
+          await aHold;
+          tx.sign([env.member]);
+          return tx;
+        },
+        store: new PendingStore({ locks: webLocks }),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+      const tabB = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "execute",
+        signer: memberB,
+        signTransaction: realSigner(env.other, () => walletCallsB++),
+        store: new PendingStore({ locks: webLocks }),
+        now: () => Number(NOW_S) * 1000,
+        onPhase: () => undefined,
+      });
+
+      await Promise.all([tabA.start(), tabB.start()]);
+      const cA = tabA.confirm();
+      await aOpened;
+      await tabB.confirm();
+      assert.equal(walletCallsA, 1);
+      assert.equal(walletCallsB, 0);
+      const tBPhase = tabB.phase();
+      assert.equal(tBPhase.p, "blocked");
+      if (tBPhase.p === "blocked") {
+        assert.equal(tBPhase.block.kind, "signingInOtherTab");
+      }
+      releaseA();
+      await cA;
+      tabA.dispose();
+      tabB.dispose();
+    });
+  }
+});
+
+test("FIX-WEBSIGN3 F3: execute pending lock is scoped by squadron and proposal so member B sees member A unsettled execute as theirs", async () => {
+  const storage = new MemoryStorage();
+  await withWindowStorage(storage, async () => {
+    const env = makeEnv({ status: "approved", timeLockSec: 0 });
+    env.addProposal("2");
+    const memberA = env.member.publicKey.toBase58();
+    const memberB = env.other.publicKey.toBase58();
+    let walletCallsA = 0;
+    let walletCallsB = 0;
     env.setSend(async () => {
       throw new Error("HTTP read timed out");
     });
     env.setDecide(async () => ({ state: "undecided", message: "Still checking." }));
 
-    const ctrl = createSignFlowController({
+    const ctrlA = createSignFlowController({
       engine: env.engine,
       multisig: env.multisig,
-      index: env.index,
-      action: "approve",
-      signer: env.member.publicKey.toBase58(),
-      signTransaction: realSigner(env.member, () => walletCalls++),
-      store,
+      index: "1",
+      action: "execute",
+      signer: memberA,
+      signTransaction: realSigner(env.member, () => walletCallsA++),
+      store: new PendingStore(),
       now: () => Number(NOW_S) * 1000,
       onPhase: () => undefined,
     });
-    await ctrl.start();
-    assert.equal(ctrl.phase().p, "ready");
-    assert.equal(ctrl.phase().storageMode, "persistent");
+    await ctrlA.start();
+    assert.equal(ctrlA.phase().p, "ready");
+    await ctrlA.confirm();
+    assert.equal(walletCallsA, 1);
+    assert.equal(ctrlA.phase().p, "unsettled");
+    const sigA = (ctrlA.phase() as Extract<Phase, { p: "unsettled" }>).signature;
 
-    blockWrites = true;
-    await ctrl.confirm();
-    assert.equal(walletCalls, 1);
-    assert.equal(ctrl.phase().p, "unsettled");
-    assert.equal(ctrl.phase().storageMode, "memoryFallback");
-    assert.equal(ctrl.phase().storageNotice, STORAGE_UNAVAILABLE_NOTICE);
+    // Stored under proposal-scoped execute key, NOT signer-scoped vote key.
+    assert.ok(storage.getItem(pendingExecuteStorageKey(env.multisig, "1")));
+    assert.equal(storage.getItem(pendingStorageKey(env.multisig, memberA)), null);
 
-    // Even if probe writes would still succeed, the unpersisted lock keeps memoryFallback and stays locked.
-    await ctrl.retry();
-    assert.equal(walletCalls, 1);
-    assert.equal(ctrl.phase().p, "unsettled");
-    assert.equal(ctrl.phase().storageMode, "memoryFallback");
-    ctrl.dispose();
+    // Member B opens execute on proposal #1: sees Member A's unsettled execute attributed to Member A.
+    const ctrlB = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "1",
+      action: "execute",
+      signer: memberB,
+      signTransaction: realSigner(env.other, () => walletCallsB++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlB.start();
+    assert.equal(walletCallsB, 0);
+    const bPhase = ctrlB.phase();
+    assert.equal(bPhase.p, "unsettled");
+    if (bPhase.p === "unsettled") {
+      assert.equal(bPhase.signature, sigA);
+      assert.equal(bPhase.otherSigner, memberA);
+      assert.match(bPhase.message, /another member/i);
+    }
+    await ctrlB.confirm();
+    assert.equal(walletCallsB, 0);
+
+    // Proposal #2 execute for Member B is NOT blocked by Proposal #1's execute lock.
+    const ctrlB2 = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "2",
+      action: "execute",
+      signer: memberB,
+      signTransaction: realSigner(env.other, () => walletCallsB++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlB2.start();
+    assert.equal(ctrlB2.phase().p, "ready");
+    ctrlB2.dispose();
+
+    // When Member A's execute confirms while Member B checks status, Member B sees Executed (closed) + tombstone recorded.
+    env.setDecide(async (sig) => ({
+      state: "confirmed",
+      status: { signature: sig, slot: SLOT, confirmationStatus: "confirmed", err: null },
+    }));
+    await ctrlB.retry();
+    const bConfirmed = ctrlB.phase();
+    assert.equal(bConfirmed.p, "blocked");
+    if (bConfirmed.p === "blocked") {
+      assert.deepEqual(bConfirmed.block, { kind: "closed", text: CLOSED.executed });
+    }
+    assert.equal(storage.getItem(pendingExecuteStorageKey(env.multisig, "1")), null);
+    assert.ok(storage.getItem(pendingExecuteTombstoneStorageKey(env.multisig, "1")));
+
+    // Also verify when Member A's execute expires, Member B sees OTHER_EXECUTE_EXPIRED and can retry to execute.
+    env.setDecide(async () => ({ state: "undecided", message: "Still checking." }));
+    await ctrlA.retry();
+    assert.equal(ctrlA.phase().p, "ready");
+    await ctrlA.confirm();
+    assert.equal(ctrlA.phase().p, "unsettled");
+    env.setDecide(async () => ({ state: "expired" }));
+    await ctrlB.retry();
+    const bExpired = ctrlB.phase();
+    assert.equal(bExpired.p, "failed");
+    if (bExpired.p === "failed") {
+      assert.equal(bExpired.message, OTHER_EXECUTE_EXPIRED);
+      assert.equal(bExpired.otherSigner, memberA);
+    }
+    await ctrlB.retry();
+    assert.equal(ctrlB.phase().p, "ready");
+
+    ctrlA.dispose();
+    ctrlB.dispose();
   });
+
+  // Also verify approveAndExecute by Member A blocks Member B's execute and Member A's approve,
+  // while leaving Member B's independent approve vote unblocked.
+  await withWindowStorage(new MemoryStorage(), async () => {
+    const env = makeEnv({ status: "active", timeLockSec: 0, threshold: 1 });
+    const memberA = env.member.publicKey.toBase58();
+    const memberB = env.other.publicKey.toBase58();
+    let walletCallsA = 0;
+    let walletCallsB = 0;
+    env.setSend(async () => {
+      throw new Error("HTTP read timed out");
+    });
+    env.setDecide(async () => ({ state: "undecided", message: "Still checking." }));
+
+    const ctrlA = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "1",
+      action: "approveAndExecute",
+      signer: memberA,
+      signTransaction: realSigner(env.member, () => walletCallsA++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlA.start();
+    await ctrlA.confirm();
+    assert.equal(walletCallsA, 1);
+    assert.equal(ctrlA.phase().p, "unsettled");
+    const sigA = (ctrlA.phase() as Extract<Phase, { p: "unsettled" }>).signature;
+
+    // Member B opening execute sees Member A's pending approveAndExecute attributed to Member A.
+    const ctrlBExec = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "1",
+      action: "execute",
+      signer: memberB,
+      signTransaction: realSigner(env.other, () => walletCallsB++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlBExec.start();
+    assert.equal(walletCallsB, 0);
+    const bExecPhase = ctrlBExec.phase();
+    assert.equal(bExecPhase.p, "unsettled");
+    if (bExecPhase.p === "unsettled") {
+      assert.equal(bExecPhase.signature, sigA);
+      assert.equal(bExecPhase.otherSigner, memberA);
+    }
+
+    // Member B opening approve (a vote, not an execution) is not blocked by Member A's pending record.
+    const ctrlBApprove = createSignFlowController({
+      engine: env.engine,
+      multisig: env.multisig,
+      index: "1",
+      action: "approve",
+      signer: memberB,
+      signTransaction: realSigner(env.other, () => walletCallsB++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlBApprove.start();
+    assert.equal(ctrlBApprove.phase().p, "ready");
+
+    ctrlA.dispose();
+    ctrlBExec.dispose();
+    ctrlBApprove.dispose();
+  });
+});
+
+test("FIX-WEBSIGN3 F4: deleted storage key without tombstone keeps lock and re-checks both endpoints, tombstones settle and prune, and confirm always re-reads chain before wallet", async () => {
+  // Part A: unexplained storage key deletion (without tombstone) keeps lock and re-checks both endpoints.
+  {
+    const storage = new MemoryStorage();
+    await withWindowStorage(storage, async () => {
+      const env = makeEnv();
+      const signer = env.member.publicKey.toBase58();
+      let clockMs = Number(NOW_S) * 1000;
+      let walletCalls = 0;
+      env.setSend(async () => {
+        throw new Error("HTTP read timed out");
+      });
+      env.setDecide(async () => ({ state: "undecided", message: "Still checking." }));
+
+      const ctrl = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls++),
+        store: new PendingStore(),
+        now: () => clockMs,
+        onPhase: () => undefined,
+      });
+      await ctrl.start();
+      await ctrl.confirm();
+      assert.equal(walletCalls, 1);
+      assert.equal(ctrl.phase().p, "unsettled");
+      assert.equal(env.decideCalls(), 1);
+      const sig1 = (ctrl.phase() as Extract<Phase, { p: "unsettled" }>).signature;
+
+      // Delete the persisted pending key directly (no settlement tombstone!).
+      storage.removeItem(pendingStorageKey(env.multisig, signer));
+
+      // Retrying / confirming must NOT drop the lock or open a second wallet; must re-check both endpoints.
+      await ctrl.retry();
+      assert.equal(ctrl.phase().p, "unsettled");
+      assert.equal(env.decideCalls(), 2);
+      await ctrl.confirm();
+      assert.equal(walletCalls, 1, "must never open a second wallet after unexplained storage key deletion");
+      assert.equal(env.decideCalls(), 3);
+
+      // A corrupt tombstone bucket is also never accepted as settlement.
+      storage.removeItem(pendingStorageKey(env.multisig, signer));
+      storage.setItem(pendingTombstoneStorageKey(env.multisig, signer), "{corrupt");
+      await ctrl.retry();
+      assert.equal(ctrl.phase().p, "unsettled");
+      assert.equal(env.decideCalls(), 4);
+
+      // Clear corrupt tombstone; another tab settles legitimately with a tombstone -> Tab 1 accepts settlement.
+      storage.removeItem(pendingTombstoneStorageKey(env.multisig, signer));
+      const tab2 = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls++),
+        store: new PendingStore(),
+        now: () => clockMs,
+        onPhase: () => undefined,
+      });
+      env.setDecide(async (sig) => ({
+        state: "confirmed",
+        status: { signature: sig, slot: SLOT, confirmationStatus: "confirmed", err: null },
+      }));
+      await tab2.start();
+      assert.equal(tab2.phase().p, "done");
+      const rawTombstone = storage.getItem(pendingTombstoneStorageKey(env.multisig, signer));
+      assert.ok(rawTombstone);
+      const tombstones = JSON.parse(rawTombstone!) as { signature: string; outcome: string; settledAt: number }[];
+      assert.equal(tombstones[0]!.signature, sig1);
+      assert.equal(tombstones[0]!.outcome, "confirmed");
+      assert.equal(tombstones[0]!.settledAt, clockMs);
+
+      // Tab 1 sees explicit tombstone -> drops stale local mirror cleanly without opening wallet.
+      await ctrl.retry();
+      assert.equal(walletCalls, 1);
+      assert.equal(ctrl.phase().p, "ready");
+
+      // Advance clock past tombstone TTL -> tombstone is pruned cleanly.
+      clockMs += DEFAULT_TOMBSTONE_TTL_MS + 1;
+      await ctrl.retry();
+      assert.equal(storage.getItem(pendingTombstoneStorageKey(env.multisig, signer)), null);
+
+      ctrl.dispose();
+      tab2.dispose();
+    });
+  }
+
+  // Part B: before ANY wallet request (even within FRESH_MS), confirm re-reads proposal from both endpoints
+  // and refuses when chain already shows this member's approval or proposal execution.
+  {
+    // Approve when chain already shows this member's approval within FRESH_MS.
+    const storage = new MemoryStorage();
+    await withWindowStorage(storage, async () => {
+      const env = makeEnv({ threshold: 2, status: "active" });
+      const signer = env.member.publicKey.toBase58();
+      let walletCalls = 0;
+      const clockMs = Number(NOW_S) * 1000;
+      const ctrl = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "approve",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls++),
+        store: new PendingStore(),
+        now: () => clockMs,
+        onPhase: () => undefined,
+      });
+      await ctrl.start();
+      assert.equal(ctrl.phase().p, "ready");
+      const readsAfterStart = env.readCalls();
+
+      // Within FRESH_MS (0 ms elapsed!), chain now shows this member's approval already landed.
+      env.setProposalState({ status: "active", approved: [signer] });
+      await ctrl.confirm();
+      assert.ok(env.readCalls() > readsAfterStart, "must re-read proposal from both endpoints before opening wallet");
+      assert.equal(walletCalls, 0, "must refuse before wallet open when approval already landed on chain");
+      assert.equal(env.sendCalls(), 0);
+      const cur = ctrl.phase();
+      assert.equal(cur.p, "blocked");
+      if (cur.p === "blocked") {
+        assert.equal(cur.block.kind, "closed");
+      }
+      ctrl.dispose();
+    });
+
+    // Execute when chain already shows execution within FRESH_MS.
+    await withWindowStorage(new MemoryStorage(), async () => {
+      const env = makeEnv({ status: "approved", timeLockSec: 0 });
+      const signer = env.member.publicKey.toBase58();
+      let walletCalls = 0;
+      const clockMs = Number(NOW_S) * 1000;
+      const ctrl = createSignFlowController({
+        engine: env.engine,
+        multisig: env.multisig,
+        index: env.index,
+        action: "execute",
+        signer,
+        signTransaction: realSigner(env.member, () => walletCalls++),
+        store: new PendingStore(),
+        now: () => clockMs,
+        onPhase: () => undefined,
+      });
+      await ctrl.start();
+      assert.equal(ctrl.phase().p, "ready");
+      const readsAfterStart = env.readCalls();
+
+      // Within FRESH_MS (0 ms elapsed!), another member executed the proposal on-chain.
+      env.setProposalState({ status: "executed" });
+      await ctrl.confirm();
+      assert.ok(env.readCalls() > readsAfterStart);
+      assert.equal(walletCalls, 0, "must refuse before wallet open when execution already landed on chain");
+      assert.equal(env.sendCalls(), 0);
+      const cur = ctrl.phase();
+      assert.equal(cur.p, "blocked");
+      if (cur.p === "blocked") {
+        assert.deepEqual(cur.block, { kind: "closed", text: CLOSED.executed });
+      }
+      ctrl.dispose();
+    });
+  }
 });

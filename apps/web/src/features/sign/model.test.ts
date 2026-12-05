@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedAction, RiskFlag } from "@opensquadron/contracts";
 import type { SigningRead } from "./engine.ts";
-import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, CLOSED, mainAction, needsAck, sameShown, summaryOf } from "./model.ts";
+import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, CLOSED, mainAction, needsAck, pendingPersistBlock, sameShown, signingInOtherTabBlock, summaryOf } from "./model.ts";
 import { SHEET_ACTIONS as SHEET_ACTIONS_FOR_TEST } from "./engine.ts";
 
 const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
@@ -172,4 +172,22 @@ test("unknown instructions hard-block approve, approveAndExecute and execute wit
   assert.equal(needsAck("approve", activeUnknown), false);
   assert.equal(needsAck("execute", approvedUnknown), false);
   assert.equal(needsAck("approve", readOf({ actions: [unknownAction], flags: [takeoverFlag, unknownFlag] }), { flags: [], simulation: { verdict: "contradicted" } as never }), false);
+});
+
+test("pendingPersist and signingInOtherTab blocks carry clear wording (FIX-WEBSIGN3)", () => {
+  const pre = pendingPersistBlock({ hasSignedTx: false });
+  assert.equal(pre.kind, "pendingPersist");
+  assert.equal(pre.hasSignedTx, false);
+  assert.doesNotMatch(`${pre.title} ${pre.detail}`, /[·•→←]/);
+
+  const post = pendingPersistBlock({ hasSignedTx: true, signature: "2".repeat(88) });
+  assert.equal(post.kind, "pendingPersist");
+  assert.equal(post.hasSignedTx, true);
+  assert.equal(post.signature, "2".repeat(88));
+  assert.doesNotMatch(`${post.title} ${post.detail}`, /[·•→←]/);
+
+  const otherTab = signingInOtherTabBlock();
+  assert.equal(otherTab.kind, "signingInOtherTab");
+  assert.equal(otherTab.title, "Signing in another tab");
+  assert.doesNotMatch(`${otherTab.title} ${otherTab.detail}`, /[·•→←]/);
 });

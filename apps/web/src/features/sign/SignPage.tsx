@@ -334,7 +334,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
         : undefined,
     [hasSignOnly, signTransaction, adapter],
   );
-  const { phase, confirm, retry } = useSignFlow({
+  const { phase, confirm, retry, continueMemoryOnly } = useSignFlow({
     engine: open ? stack.engine : null,
     multisig,
     index,
@@ -355,6 +355,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
       explorer={(kind, value) => explorerUrl(settings, kind, value)}
       onConfirm={() => void confirm()}
       onRetry={retry}
+      onContinueMemoryOnly={continueMemoryOnly}
       onClose={onClose}
       connect={<IdentityControl />}
     />
