@@ -5,7 +5,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import type {
-  AccountInfo, Address, Rpc, Sig, SpendingLimitView, SquadronSnapshot, U64, UnixMs, VerifiedRead,
+  AccountInfo, Address, Rpc, Sig, SignatureStatus, SpendingLimitView, SquadronSnapshot, U64, UnixMs, VerifiedRead,
 } from "@opensquadron/contracts";
 import {
   AgentRunRecordSchema, agentMemo, canonicalJson,
@@ -13,7 +13,7 @@ import {
 import type {
   AgentRunOption, AgentRunRecord, NamedReading, Policy, PolicyEvaluation,
 } from "@opensquadron/contracts/agentic";
-import { breaches, checkPolicy } from "@opensquadron/policy";
+import { breaches, checkPolicyThreshold } from "@opensquadron/policy";
 import { compare } from "@opensquadron/risk";
 import {
   SQUADS_PROGRAM_ID, accountFilters, decodeSquadsAccount, loadProposals, proposalPda, proposalStatus,
@@ -205,6 +205,28 @@ export async function confirmSignature(
   }
 }
 
+function isConfirmedSuccess(status: SignatureStatus | null | undefined): boolean {
+  return Boolean(
+    status
+    && status.err === null
+    && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized"),
+  );
+}
+
+async function isExecuteSignatureConfirmed(rpc: Rpc, sig: Sig, secondaryRpc?: Rpc): Promise<boolean> {
+  try {
+    const [primary] = await rpc.getSignatureStatuses([sig]);
+    if (!isConfirmedSuccess(primary)) return false;
+    if (secondaryRpc) {
+      const [secondary] = await secondaryRpc.getSignatureStatuses([sig]);
+      if (!isConfirmedSuccess(secondary)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function readAllProposals(rpc: Rpc, multisig: Address, minContextSlot?: number): Promise<ProposalChainState[]> {
   const result: ProposalChainState[] = [];
   let beforeIndex: U64 | undefined;
@@ -372,8 +394,13 @@ export class AgentRunner {
 
     const at = this.#now();
     const runId = this.#generateRunId(at);
-    const policyCheck = await checkPolicy(policy, { multisig, snapshot: effectiveSnapshot });
-    if (!policyCheck.ok) {
+    const coSignatures = (await opts.policySignatures?.(policy)) ?? [];
+    const policyApproval = await checkPolicyThreshold(policy, {
+      multisig,
+      snapshot: effectiveSnapshot,
+      coSignatures,
+    });
+    if (policyApproval.state === "invalid") {
       const record = AgentRunRecordSchema.parse({
         runId,
         multisig,
@@ -385,11 +412,14 @@ export class AgentRunner {
         evaluations: [],
         options: [],
         status: "error",
-        error: `Policy check failed (${policyCheck.code}): ${policyCheck.detail}`,
+        error: `Policy check failed (${policyApproval.code}): ${policyApproval.detail}`,
       });
       await store.appendRun({ kind: "run", record, resolution: "error" });
       return record;
     }
+    const thresholdWaitingReason = policyApproval.state === "waitingForSignatures"
+      ? `Policy threshold not met: ${policyApproval.message} (${policyApproval.validSignatures} of ${policyApproval.threshold} voting members signed).`
+      : undefined;
 
     // 3. Read append-only audit store and on-chain proposals to reconstruct cap and dedupe state.
     const events = await store.readEvents(multisig);
@@ -405,13 +435,13 @@ export class AgentRunner {
       // Fail closed: leaving onChainProposals undefined treats previously proposed breaches as still open.
       onChainProposals = undefined;
     }
-    // Cross-check any tracked proposal omitted from discovery directly via two-endpoint PDA read so
-    // GPA omission never unblocks an open proposal and a closed account is distinguished from a missing read.
+    // Cross-check EVERY tracked proposal omitted from discovery directly via two-endpoint PDA read
+    // (including indexes <= staleTransactionIndex, because approved vault proposals stay executable
+    // when stale and rejected proposals stay rejected) so GPA omission never unblocks an open proposal
+    // and closed accounts are distinguished from missing reads.
     if (!opts.proposals && onChainProposals !== undefined && trackedIndexes.length > 0) {
       const seen = new Set(onChainProposals.map((p) => p.index));
-      const missing = trackedIndexes.filter(
-        (idx) => !seen.has(idx) && BigInt(idx) > BigInt(effectiveSnapshot.staleTransactionIndex),
-      );
+      const missing = trackedIndexes.filter((idx) => !seen.has(idx));
       if (missing.length > 0) {
         try {
           const pdas = missing.map((idx) => proposalPda(multisig, idx));
@@ -436,13 +466,39 @@ export class AgentRunner {
         }
       }
     }
+    const executedIndexes = new Set<U64>();
     const observedProposals: ObservedProposalState[] = [];
+    if (closedIndexes.size > 0 && opts.executeSignature) {
+      for (const idx of closedIndexes) {
+        try {
+          const execSig = await opts.executeSignature(idx);
+          if (execSig && await isExecuteSignatureConfirmed(rpc, execSig, opts.secondaryRpc)) {
+            executedIndexes.add(idx);
+            observedProposals.push({
+              index: idx,
+              status: "executed",
+              stale: BigInt(idx) <= BigInt(effectiveSnapshot.staleTransactionIndex),
+              executeSig: execSig,
+            });
+          }
+        } catch {
+          // Fail closed: an unreadable execute signature never unblocks a closed proposal.
+        }
+      }
+    }
     if (onChainProposals !== undefined && trackedIndexes.length > 0) {
       const trackedSet = new Set(trackedIndexes);
       for (const p of onChainProposals) {
         if (!trackedSet.has(p.index)) continue;
-        if (p.stale || p.status === "executed" || p.status === "rejected" || p.status === "cancelled") {
-          observedProposals.push({ index: p.index, status: p.status, stale: p.stale });
+        const stale = p.stale || BigInt(p.index) <= BigInt(effectiveSnapshot.staleTransactionIndex);
+        if (
+          p.status === "approved"
+          || p.status === "executed"
+          || p.status === "rejected"
+          || p.status === "cancelled"
+          || (stale && (p.status === "draft" || p.status === "active"))
+        ) {
+          observedProposals.push({ index: p.index, status: p.status, stale });
         }
       }
     }
@@ -451,6 +507,7 @@ export class AgentRunner {
       onChainProposals,
       staleTransactionIndex: effectiveSnapshot.staleTransactionIndex,
       ...(closedIndexes.size > 0 ? { closedIndexes } : {}),
+      ...(executedIndexes.size > 0 ? { executedIndexes } : {}),
     });
 
     // 4. Read CoinGecko prices and pools and run deterministic tools (PLAN section 3.7 steps 2-4).
@@ -493,6 +550,9 @@ export class AgentRunner {
       const refusedSummary = optionsList.length === 0 && allRefused.length > 0
         ? `Refused options by policy: ${allRefused.map((r) => `${r.id} (${r.reason})`).join("; ")}`
         : undefined;
+      const advisoryNote = [thresholdWaitingReason, refusedSummary]
+        .filter((part): part is string => part !== undefined)
+        .join(" ");
       const record = AgentRunRecordSchema.parse({
         runId,
         multisig,
@@ -504,7 +564,7 @@ export class AgentRunner {
         evaluations,
         options: optionsList,
         status: "advised",
-        ...(refusedSummary !== undefined ? { error: refusedSummary } : {}),
+        ...(advisoryNote.length > 0 ? { error: advisoryNote } : {}),
       });
       await store.appendRun({ kind: "run", record, resolution: "advised", ...eventMeta(extraRefused) });
       const openBreaches = breaches(evaluations);
@@ -523,6 +583,10 @@ export class AgentRunner {
 
     if (tools.status === "advised" || tools.options.length === 0) {
       return recordAdvised([], true);
+    }
+
+    if (policyApproval.state === "waitingForSignatures") {
+      return recordAdvised(tools.options, true);
     }
 
     if (!policy.agent.mayPropose) {

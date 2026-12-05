@@ -7,6 +7,7 @@ import type {
 import type {
   AGENT_TRIGGERS, AgentRunRecord, LlmProvider, Policy,
 } from "@opensquadron/contracts/agentic";
+import type { PolicySignature } from "@opensquadron/policy";
 import type { NamedLlmProvider } from "../llm/index.ts";
 import type { HedgeVenues, SwapPlanner, ToolsConfig, TreasurySource } from "../tools/index.ts";
 
@@ -53,6 +54,8 @@ export interface ObservedProposalState {
   index: U64;
   status: ProposalStatus;
   stale: boolean;
+  /** Confirmed execute transaction signature when execution was verified via `getSignatureStatuses`. */
+  executeSig?: Sig;
 }
 
 /** Completed run entry in the append-only audit store. */
@@ -63,7 +66,7 @@ export interface StoredRunEvent {
   resolution: RunResolution;
   /** Options dropped because they would breach the signed policy, with their reasons. */
   refusedOptions?: RefusedOptionSummary[];
-  /** Terminal on-chain statuses of tracked agent proposals observed during this run. */
+  /** On-chain statuses of tracked agent proposals observed during this run. */
   observedProposals?: ObservedProposalState[];
 }
 
@@ -149,6 +152,11 @@ export interface AgentRunnerCommonOptions {
   rpc: Rpc;
   source: TreasurySource;
   policy: () => Promise<Policy | null> | Policy | null;
+  /**
+   * Additional member signatures stored for `policy` (AG-2 threshold check when the squadron's
+   * on-chain threshold is above 1).
+   */
+  policySignatures?: (policy: Policy) => Promise<readonly PolicySignature[]> | readonly PolicySignature[];
   coingecko: MarketData | undefined;
   swap?: SwapPlanner;
   hedge?: HedgeVenues | ((now: UnixMs) => HedgeVenues);
@@ -157,6 +165,12 @@ export interface AgentRunnerCommonOptions {
   builders?: Pick<SquadsBuilders, "createProposal">;
   /** Reads on-chain proposal states to distinguish open proposals from executed or stale ones. */
   proposals?: (snapshot: SquadronSnapshot) => Promise<ProposalChainState[]>;
+  /**
+   * Optional lookup for an execute transaction signature of a tracked proposal index (AG-11).
+   * Verified via `rpc.getSignatureStatuses` (and `secondaryRpc` when configured) before counting a
+   * closed proposal account as executed.
+   */
+  executeSignature?: (index: U64) => Promise<Sig | null> | Sig | null;
   isPaused?: () => Promise<boolean> | boolean;
   toolsConfig?: ToolsConfig;
   onNotify?: (event: AgentRunnerNotification) => Promise<void> | void;

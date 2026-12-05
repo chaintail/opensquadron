@@ -6,15 +6,17 @@
  * Construction starts no timers and makes no network calls.
  */
 import { createHash } from "node:crypto";
+import { z } from "zod";
+import { AddressSchema, SHA256_HEX_PATTERN, SigSchema } from "@opensquadron/contracts";
 import type {
-  Address, MarketData, PerpsVenue, PreparedTx, PushType, Rpc, RpcClient, Severity, SignIntent,
+  Address, MarketData, PerpsVenue, PreparedTx, PushType, Rpc, RpcClient, Severity, Sig, SignIntent,
   SquadsBuilders, SquadronSnapshot, U64, UnixMs, VerifyOptions,
 } from "@opensquadron/contracts";
 import {
   AgentCreatedSchema, AgentViewSchema,
 } from "@opensquadron/contracts/agentic";
 import type {
-  AgentCreateRequest, AgentCreated, AgentPatch, AgentRunRecord, AgentView, LlmProviderId, Policy,
+  AgentCreateRequest, AgentCreated, AgentPatch, AgentRunRecord, LlmProviderId, Policy,
 } from "@opensquadron/contracts/agentic";
 import {
   createRuleProvider,
@@ -31,7 +33,7 @@ import {
   verifyOnChainAgentPermissions,
 } from "@opensquadron/agent/server";
 import type { DraftStepSigner, GuardedSignature } from "@opensquadron/agent/server";
-import { checkPolicy } from "@opensquadron/policy";
+import { checkPolicy, checkPolicyThreshold } from "@opensquadron/policy";
 import { decodeMultisig, squadronSnapshot } from "@opensquadron/squads";
 import { HttpError } from "../../core/errors.ts";
 import type { CoreServices } from "../../core/app.ts";
@@ -43,6 +45,72 @@ import {
 import {
   createAgentTreasurySource, createConfiguredPerpsVenues, createConfiguredSwapPlanner,
 } from "./treasury.ts";
+
+const Sha256HexSchema = z.string().regex(new RegExp(SHA256_HEX_PATTERN));
+
+/** Local server route request body for `POST /v1/squadrons/:multisig/policy/signatures` (AG-2). */
+export const PolicySignatureSubmissionSchema = z.strictObject({
+  hash: Sha256HexSchema,
+  signedBy: AddressSchema,
+  sig: SigSchema,
+});
+export type PolicySignatureSubmission = z.infer<typeof PolicySignatureSubmissionSchema>;
+
+export const PolicyApprovalReadySchema = z.strictObject({
+  state: z.literal("approved"),
+  policyHash: Sha256HexSchema,
+  version: z.int().min(1),
+  threshold: z.int().min(1),
+  validSignatures: z.int().min(1),
+  remainingSignatures: z.literal(0),
+  signers: z.array(AddressSchema),
+  message: z.string().min(1),
+});
+
+export const PolicyApprovalWaitingSchema = z.strictObject({
+  state: z.literal("waitingForSignatures"),
+  policyHash: Sha256HexSchema,
+  version: z.int().min(1),
+  threshold: z.int().min(2),
+  validSignatures: z.int().min(1),
+  remainingSignatures: z.int().min(1),
+  signers: z.array(AddressSchema),
+  message: z.string().min(1),
+});
+
+/** Local server response body for `POST /v1/squadrons/:multisig/policy/signatures` (AG-2). */
+export const PolicyApprovalResponseSchema = z.discriminatedUnion("state", [
+  PolicyApprovalReadySchema,
+  PolicyApprovalWaitingSchema,
+]);
+export type PolicyApprovalResponse = z.infer<typeof PolicyApprovalResponseSchema>;
+
+/** Typed policy signature status attached to `GET`/`PATCH /v1/squadrons/:multisig/agent` (AG-2). */
+export const AgentPolicyApprovalSchema = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("noPolicy") }),
+  PolicyApprovalReadySchema,
+  PolicyApprovalWaitingSchema,
+  z.strictObject({
+    state: z.literal("invalid"),
+    policyHash: Sha256HexSchema,
+    version: z.int().min(1),
+    code: z.string().min(1),
+    message: z.string().min(1),
+  }),
+  z.strictObject({
+    state: z.literal("unverified"),
+    policyHash: Sha256HexSchema,
+    version: z.int().min(1),
+    message: z.string().min(1),
+  }),
+]);
+export type AgentPolicyApproval = z.infer<typeof AgentPolicyApprovalSchema>;
+
+/** Local extension of frozen `AgentView` carrying typed policy signature threshold status. */
+export const AgentStateViewSchema = AgentViewSchema.extend({
+  policyApproval: AgentPolicyApprovalSchema.optional(),
+});
+export type AgentStateView = z.infer<typeof AgentStateViewSchema>;
 
 /** Subset of `AgentKeyService` the host needs; keeps key sealing isolated in `agent-host/keys`. */
 export interface AgentKeyServiceLike {
@@ -88,6 +156,8 @@ export interface AgentHostOptions {
   llm?: NamedLlmProvider;
   builders?: Pick<SquadsBuilders, "createProposal">;
   proposals?: (snapshot: SquadronSnapshot) => Promise<ProposalChainState[]>;
+  executeSignature?: (multisig: Address, index: U64) => Promise<Sig | null> | Sig | null;
+  maxPolicyWritesPerMemberPerDay?: number;
   toolsConfig?: ToolsConfig;
   publishNotification?: AgentNotificationPublisher;
   now?: () => UnixMs;
@@ -123,6 +193,7 @@ export class AgentHost {
   readonly #llm: NamedLlmProvider;
   readonly #builders: Pick<SquadsBuilders, "createProposal"> | undefined;
   readonly #proposals: ((snapshot: SquadronSnapshot) => Promise<ProposalChainState[]>) | undefined;
+  readonly #executeSignature: ((multisig: Address, index: U64) => Promise<Sig | null> | Sig | null) | undefined;
   readonly #toolsConfig: ToolsConfig | undefined;
   readonly #publishNotification: AgentNotificationPublisher | undefined;
   readonly #now: () => UnixMs;
@@ -135,7 +206,12 @@ export class AgentHost {
   #schedule: RunnerScheduleHandle | undefined;
 
   constructor(core: CoreServices, options: AgentHostOptions) {
-    this.store = options.store ?? new AgentHostStore(core.store.db);
+    this.store = options.store ?? new AgentHostStore(
+      core.store.db,
+      options.maxPolicyWritesPerMemberPerDay !== undefined
+        ? { maxPolicyWritesPerMemberPerDay: options.maxPolicyWritesPerMemberPerDay }
+        : {},
+    );
     this.#rpc = options.rpc;
     this.#secondaryRpc = options.secondaryRpc;
     this.#keys = options.keys;
@@ -145,6 +221,7 @@ export class AgentHost {
     this.#llm = options.llm ?? createRuleProvider();
     this.#builders = options.builders;
     this.#proposals = options.proposals;
+    this.#executeSignature = options.executeSignature;
     this.#toolsConfig = options.toolsConfig;
     this.#publishNotification = options.publishNotification;
     this.#now = options.now ?? Date.now;
@@ -190,13 +267,75 @@ export class AgentHost {
       if (error instanceof Error && error.message.startsWith("VERSION_OUT_OF_RANGE:")) {
         throw new HttpError(400, "MALFORMED", "Policy version exceeds the maximum supported version.");
       }
+      if (error instanceof Error && error.message.startsWith("POLICY_DAILY_WRITE_LIMIT:")) {
+        throw new HttpError(429, "POLICY_DAILY_WRITE_LIMIT", "Daily policy write limit reached for this member. Try again on the next UTC day.");
+      }
       throw error;
     }
   }
 
+  async addPolicySignature(multisig: Address, input: unknown): Promise<PolicyApprovalResponse> {
+    const parsed = PolicySignatureSubmissionSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new HttpError(400, "MALFORMED", "Provide a valid policy hash, signer address and base58 signature.");
+    }
+    const policy = this.store.getPolicy(multisig);
+    if (!policy) {
+      throw new HttpError(404, "POLICY_NOT_FOUND", "No policy has been stored for this squadron.");
+    }
+    if (parsed.data.hash !== policy.hash) {
+      throw new HttpError(409, "POLICY_HASH_MISMATCH", "The submitted signature does not match the current policy hash.");
+    }
+    const keyInfo = this.#safeGetKey(multisig);
+    const snapshot = await this.#readVerifiedMultisigSnapshot(multisig, keyInfo?.address);
+    const check = await checkPolicy(policy, {
+      multisig,
+      snapshot,
+      coSignatures: [{ signedBy: parsed.data.signedBy, sig: parsed.data.sig }],
+    });
+    if (!check.ok) {
+      throw new HttpError(check.status, check.code, check.detail);
+    }
+    try {
+      this.store.addPolicySignature(
+        multisig,
+        policy.hash,
+        policy.version,
+        { signedBy: parsed.data.signedBy, sig: parsed.data.sig },
+        this.#now(),
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === "SIGNATURE_ALREADY_STORED") {
+        throw new HttpError(409, "SIGNATURE_ALREADY_STORED", "This member has already signed the current policy version.");
+      }
+      if (error instanceof Error && error.message === "POLICY_HASH_MISMATCH") {
+        throw new HttpError(409, "POLICY_HASH_MISMATCH", "The submitted signature does not match the current policy hash.");
+      }
+      if (error instanceof Error && error.message === "POLICY_NOT_FOUND") {
+        throw new HttpError(404, "POLICY_NOT_FOUND", "No policy has been stored for this squadron.");
+      }
+      throw error;
+    }
+    const allCoSignatures = this.store.listPolicySignatures(multisig, policy.hash);
+    const approval = await checkPolicyThreshold(policy, { multisig, snapshot, coSignatures: allCoSignatures });
+    if (approval.state === "invalid") {
+      throw new HttpError(approval.status, approval.code, approval.detail);
+    }
+    return PolicyApprovalResponseSchema.parse({
+      state: approval.state,
+      policyHash: policy.hash,
+      version: policy.version,
+      threshold: approval.threshold,
+      validSignatures: approval.validSignatures,
+      remainingSignatures: approval.remainingSignatures,
+      signers: approval.signers,
+      message: approval.message,
+    });
+  }
+
   // ---- Agent lifecycle routes ----
 
-  async getAgent(multisig: Address): Promise<AgentView | null> {
+  async getAgent(multisig: Address): Promise<AgentStateView | null> {
     const key = this.#safeGetKey(multisig);
     if (!key) return null;
     return this.#buildView(multisig, key);
@@ -221,7 +360,7 @@ export class AgentHost {
     return AgentCreatedSchema.parse({ agent, addMember: issued.addMember });
   }
 
-  async patchAgent(multisig: Address, patch: AgentPatch): Promise<AgentView> {
+  async patchAgent(multisig: Address, patch: AgentPatch): Promise<AgentStateView> {
     if (!this.#keys) {
       throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key service is not configured.");
     }
@@ -460,6 +599,7 @@ export class AgentHost {
       ...(this.#secondaryRpc ? { secondaryRpc: this.#secondaryRpc } : {}),
       source: this.#source,
       policy: () => this.store.getPolicy(multisig),
+      policySignatures: (policy) => this.store.listPolicySignatures(multisig, policy.hash),
       coingecko: this.#coingecko,
       ...(this.#swap ? { swap: this.#swap } : {}),
       ...(this.#venues.length > 0 ? { hedge: (now) => ({ venues: this.#venues, ctx: { rpc: this.#rpc, now } }) } : {}),
@@ -468,6 +608,7 @@ export class AgentHost {
       signStep,
       ...(this.#builders ? { builders: this.#builders } : {}),
       ...(this.#proposals ? { proposals: this.#proposals } : {}),
+      ...(this.#executeSignature ? { executeSignature: (index) => this.#executeSignature!(multisig, index) } : {}),
       isPaused: () => this.#keys?.get(multisig)?.paused ?? true,
       ...(this.#toolsConfig ? { toolsConfig: this.#toolsConfig } : {}),
       onNotify: (event: AgentRunnerNotification) => {
@@ -495,13 +636,15 @@ export class AgentHost {
     multisig: Address,
     key: AgentKeyInfo,
     options: { assumeNotMember?: boolean } = {},
-  ): Promise<AgentView> {
+  ): Promise<AgentStateView> {
     const profile = this.store.getProfile(multisig);
     const stats = this.store.stats(multisig);
     const providerInfo = viewProvider(this.#llm);
+    const storedPolicy = this.store.getPolicy(multisig);
 
     let rentLamports: U64 = "0";
     let isInitiateOnlyMember = false;
+    let verifiedSnapshot: SquadronSnapshot | null = null;
     if (!options.assumeNotMember) {
       try {
         const [multisigAcc, agentAcc] = await this.#rpc.getAccounts([multisig, key.address]);
@@ -517,10 +660,69 @@ export class AgentHost {
         // Degrade safely on read projection: never claim `active` when on-chain permissions cannot be read.
         isInitiateOnlyMember = false;
       }
+      if (storedPolicy) {
+        try {
+          verifiedSnapshot = await this.#readVerifiedMultisigSnapshot(multisig, key.address);
+        } catch {
+          verifiedSnapshot = null;
+        }
+      }
+    }
+
+    let policyApproval: AgentPolicyApproval | undefined;
+    if (!options.assumeNotMember) {
+      if (!storedPolicy) {
+        policyApproval = { state: "noPolicy" };
+      } else if (!verifiedSnapshot) {
+        policyApproval = {
+          state: "unverified",
+          policyHash: storedPolicy.hash,
+          version: storedPolicy.version,
+          message: "Could not verify policy signatures across two RPC endpoints.",
+        };
+      } else {
+        const coSignatures = this.store.listPolicySignatures(multisig, storedPolicy.hash);
+        const approval = await checkPolicyThreshold(storedPolicy, {
+          multisig,
+          snapshot: verifiedSnapshot,
+          coSignatures,
+        });
+        if (approval.state === "approved") {
+          policyApproval = {
+            state: "approved",
+            policyHash: storedPolicy.hash,
+            version: storedPolicy.version,
+            threshold: approval.threshold,
+            validSignatures: approval.validSignatures,
+            remainingSignatures: 0,
+            signers: approval.signers,
+            message: approval.message,
+          };
+        } else if (approval.state === "waitingForSignatures") {
+          policyApproval = {
+            state: "waitingForSignatures",
+            policyHash: storedPolicy.hash,
+            version: storedPolicy.version,
+            threshold: approval.threshold,
+            validSignatures: approval.validSignatures,
+            remainingSignatures: approval.remainingSignatures,
+            signers: approval.signers,
+            message: approval.message,
+          };
+        } else {
+          policyApproval = {
+            state: "invalid",
+            policyHash: storedPolicy.hash,
+            version: storedPolicy.version,
+            code: approval.code,
+            message: approval.message,
+          };
+        }
+      }
     }
 
     const state = key.paused ? "paused" : isInitiateOnlyMember ? "active" : "notMember";
-    return AgentViewSchema.parse({
+    return AgentStateViewSchema.parse({
       multisig,
       key: key.address,
       label: profile?.label ?? DEFAULT_AGENT_LABEL,
@@ -534,6 +736,7 @@ export class AgentHost {
       proposalsCreated: stats.proposalsCreated,
       rentLamports,
       createdAt: key.createdAt,
+      ...(policyApproval !== undefined ? { policyApproval } : {}),
     });
   }
 }

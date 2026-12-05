@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { PublicKey } from "@solana/web3.js";
 import { z } from "zod";
-import { AddressSchema, SHA256_HEX_PATTERN, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
+import { AddressSchema, SHA256_HEX_PATTERN, SigSchema, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, OPTION_ID_PATTERN, RUN_ID_PATTERN } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord } from "@opensquadron/contracts/agentic";
@@ -54,6 +54,7 @@ export const ObservedProposalStateSchema = z.strictObject({
   index: U64Schema,
   status: z.enum(["draft", "active", "approved", "rejected", "executed", "cancelled"]),
   stale: z.boolean(),
+  executeSig: SigSchema.optional(),
 });
 
 export const StoredRunEventSchema = z.strictObject({

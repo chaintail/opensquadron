@@ -10,6 +10,7 @@ export {
   PolicyRefusedError,
   assertPolicy,
   checkPolicy,
+  checkPolicyThreshold,
   policyBody,
   policyHash,
   policyShapeProblems,
@@ -17,7 +18,13 @@ export {
   preparePolicy,
   verifyMessageSignature,
 } from "./signature.ts";
-export type { PolicyCheck, PolicyCheckContext, PolicyRefusalCode, PolicySignature } from "./signature.ts";
+export type {
+  PolicyCheck,
+  PolicyCheckContext,
+  PolicyRefusalCode,
+  PolicySignature,
+  PolicyThresholdResult,
+} from "./signature.ts";
 export { DEFAULT_STABLE_ASSETS, RATIO_PLACES, breaches, evaluate, groupByTag, permissionMask } from "./evaluate.ts";
 export type { PolicyInputs } from "./evaluate.ts";
 export { canonicalJson } from "./canonical.ts";

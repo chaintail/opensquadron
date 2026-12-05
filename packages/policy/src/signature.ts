@@ -93,8 +93,12 @@ export async function verifyMessageSignature(signer: Address, message: string, s
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
-/** Maximum policy version accepted; stays well below MAX_SAFE_INTEGER so versions can always advance. */
-export const MAX_POLICY_VERSION = 1_000_000;
+/**
+ * Maximum policy version accepted (`2^53 - 2`). Refuses `Number.MAX_SAFE_INTEGER` by shape so a single
+ * version jump cannot saturate JS integers, while remaining unreachable under consecutive +1 steps and
+ * the per-member daily policy write bound.
+ */
+export const MAX_POLICY_VERSION = Number.MAX_SAFE_INTEGER - 1;
 
 function isInt(v: unknown, min: number, max: number): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
@@ -285,6 +289,134 @@ export async function checkPolicy(policy: unknown, ctx: PolicyCheckContext): Pro
     }
   }
   return { ok: true, policy: p };
+}
+
+export type PolicyThresholdResult =
+  | {
+      ok: true;
+      state: "approved";
+      policy: Policy;
+      threshold: number;
+      validSignatures: number;
+      remainingSignatures: 0;
+      signers: Address[];
+      message: string;
+    }
+  | {
+      ok: false;
+      state: "waitingForSignatures";
+      policy: Policy;
+      code: "THRESHOLD_NOT_MET";
+      status: 403;
+      detail: string;
+      threshold: number;
+      validSignatures: number;
+      remainingSignatures: number;
+      signers: Address[];
+      message: string;
+    }
+  | {
+      ok: false;
+      state: "invalid";
+      code: Exclude<PolicyRefusalCode, "THRESHOLD_NOT_MET">;
+      status: 400 | 403 | 409;
+      detail: string;
+      threshold: number;
+      validSignatures: 0;
+      remainingSignatures: number;
+      signers: [];
+      message: string;
+    };
+
+/**
+ * Evaluates a stored policy and any additional co-signatures against `ctx.snapshot.threshold` using
+ * `checkPolicy(..., { requireThreshold: true })`. Only distinct current voting human members count;
+ * agent keys, non-voters, removed members and invalid co-signatures are ignored toward the threshold.
+ */
+export async function checkPolicyThreshold(
+  policy: unknown,
+  ctx: Omit<PolicyCheckContext, "requireThreshold">,
+): Promise<PolicyThresholdResult> {
+  const base = await checkPolicy(policy, {
+    multisig: ctx.multisig,
+    snapshot: ctx.snapshot,
+    ...(ctx.previous !== undefined ? { previous: ctx.previous } : {}),
+  });
+  if (!base.ok) {
+    return {
+      ok: false,
+      state: "invalid",
+      code: base.code as Exclude<PolicyRefusalCode, "THRESHOLD_NOT_MET">,
+      status: base.status,
+      detail: base.detail,
+      threshold: ctx.snapshot.threshold,
+      validSignatures: 0,
+      remainingSignatures: ctx.snapshot.threshold,
+      signers: [],
+      message: base.detail,
+    };
+  }
+  const p = base.policy;
+  const message = policySigningMessage(ctx.multisig, p);
+  const seen = new Set<Address>([p.signedBy]);
+  const validCoSignatures: PolicySignature[] = [];
+  for (const extra of ctx.coSignatures ?? []) {
+    if (seen.has(extra.signedBy)) continue;
+    const checked = await checkSignerSignature(extra.signedBy, extra.sig, message, p.version, ctx);
+    if (typeof checked !== "string") continue;
+    seen.add(checked);
+    validCoSignatures.push(extra);
+  }
+  const checked = await checkPolicy(p, {
+    multisig: ctx.multisig,
+    snapshot: ctx.snapshot,
+    coSignatures: validCoSignatures,
+    requireThreshold: true,
+  });
+  const signers = [...seen];
+  if (checked.ok) {
+    return {
+      ok: true,
+      state: "approved",
+      policy: checked.policy,
+      threshold: ctx.snapshot.threshold,
+      validSignatures: signers.length,
+      remainingSignatures: 0,
+      signers,
+      message: `policy approved (${signers.length} of ${ctx.snapshot.threshold} ${ctx.snapshot.threshold === 1 ? "signature" : "signatures"})`,
+    };
+  }
+  if (checked.code === "THRESHOLD_NOT_MET") {
+    const remainingSignatures = Math.max(1, ctx.snapshot.threshold - signers.length);
+    const waitingMessage = remainingSignatures === 1
+      ? "waiting for 1 more signature"
+      : `waiting for ${remainingSignatures} more signatures`;
+    return {
+      ok: false,
+      state: "waitingForSignatures",
+      policy: p,
+      code: "THRESHOLD_NOT_MET",
+      status: 403,
+      detail: checked.detail,
+      threshold: ctx.snapshot.threshold,
+      validSignatures: signers.length,
+      remainingSignatures,
+      signers,
+      message: waitingMessage,
+    };
+  }
+  return {
+    ok: false,
+    state: "invalid",
+    code: checked.code,
+    status: checked.status,
+    detail: checked.detail,
+    threshold: ctx.snapshot.threshold,
+    validSignatures: 0,
+    remainingSignatures: ctx.snapshot.threshold,
+    signers: [],
+    message: checked.detail,
+  };
 }
 
 /** Thrown by `assertPolicy`. */

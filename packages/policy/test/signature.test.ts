@@ -4,6 +4,7 @@ import {
   MAX_POLICY_VERSION,
   assertPolicy,
   checkPolicy,
+  checkPolicyThreshold,
   policyHash,
   policyShapeProblems,
   PolicyRefusedError,
@@ -275,4 +276,102 @@ test("AG-7: policy version is bounded and must advance consecutively on writes",
 
   const v2 = await signedPolicy(voter, body({ version: 2 }));
   assert.equal((await checkPolicy(v2, { multisig: MULTISIG, snapshot, previous: { version: 1 } })).ok, true);
+});
+
+test("AG-2: checkPolicyThreshold reports waitingForSignatures and ignores agent, non-voter, removed and duplicate signatures", async () => {
+  const voter1 = newKey();
+  const voter2 = newKey();
+  const voter3 = newKey();
+  const bot = newKey();
+  const agent = newKey();
+  const outsider = newKey();
+  const snapshot3 = {
+    ...fixtureSnapshot,
+    threshold: 3,
+    members: [
+      { key: voter1.address, initiate: true, vote: true, execute: true, kind: "human" as const },
+      { key: voter2.address, initiate: true, vote: true, execute: true, kind: "human" as const },
+      { key: voter3.address, initiate: true, vote: true, execute: true, kind: "human" as const },
+      { key: bot.address, initiate: true, vote: false, execute: false, kind: "human" as const },
+      { key: agent.address, initiate: true, vote: false, execute: false, kind: "agent" as const },
+    ],
+  };
+  const b = body({ version: 1 });
+  const p1 = await signedPolicy(voter1, b);
+  const p2 = await signedPolicy(voter2, b);
+  const p3 = await signedPolicy(voter3, b);
+  const pBot = await signedPolicy(bot, b);
+  const pAgent = await signedPolicy(agent, b);
+  const pOut = await signedPolicy(outsider, b);
+
+  // Only 1 voter signed on threshold 3 -> waiting for 2 more signatures.
+  // Agent, Initiate-only bot, non-member, bad sig and duplicate voter1 never count toward threshold.
+  const waiting2 = await checkPolicyThreshold(p1, {
+    multisig: MULTISIG,
+    snapshot: snapshot3,
+    coSignatures: [
+      { signedBy: p1.signedBy, sig: p1.sig },
+      { signedBy: pAgent.signedBy, sig: pAgent.sig },
+      { signedBy: pBot.signedBy, sig: pBot.sig },
+      { signedBy: pOut.signedBy, sig: pOut.sig },
+      { signedBy: voter2.address, sig: signText(voter2, "wrong message") },
+    ],
+  });
+  assert.equal(waiting2.ok, false);
+  assert.equal(waiting2.state, "waitingForSignatures");
+  if (waiting2.state === "waitingForSignatures") {
+    assert.equal(waiting2.code, "THRESHOLD_NOT_MET");
+    assert.equal(waiting2.threshold, 3);
+    assert.equal(waiting2.validSignatures, 1);
+    assert.equal(waiting2.remainingSignatures, 2);
+    assert.deepEqual(waiting2.signers, [voter1.address]);
+    assert.equal(waiting2.message, "waiting for 2 more signatures");
+  }
+
+  // Second distinct voter -> waiting for 1 more signature.
+  const waiting1 = await checkPolicyThreshold(p1, {
+    multisig: MULTISIG,
+    snapshot: snapshot3,
+    coSignatures: [{ signedBy: p2.signedBy, sig: p2.sig }],
+  });
+  assert.equal(waiting1.ok, false);
+  assert.equal(waiting1.state, "waitingForSignatures");
+  if (waiting1.state === "waitingForSignatures") {
+    assert.equal(waiting1.validSignatures, 2);
+    assert.equal(waiting1.remainingSignatures, 1);
+    assert.equal(waiting1.message, "waiting for 1 more signature");
+  }
+
+  // Third distinct voter -> approved.
+  const approved = await checkPolicyThreshold(p1, {
+    multisig: MULTISIG,
+    snapshot: snapshot3,
+    coSignatures: [
+      { signedBy: p2.signedBy, sig: p2.sig },
+      { signedBy: p3.signedBy, sig: p3.sig },
+    ],
+  });
+  assert.equal(approved.ok, true);
+  assert.equal(approved.state, "approved");
+  if (approved.state === "approved") {
+    assert.equal(approved.validSignatures, 3);
+    assert.equal(approved.remainingSignatures, 0);
+    assert.deepEqual(approved.signers, [voter1.address, voter2.address, voter3.address]);
+  }
+});
+
+test("AG-10: MAX_POLICY_VERSION is MAX_SAFE_INTEGER - 1 so version 1_000_001 is accepted while MAX_SAFE_INTEGER stays refused", async () => {
+  assert.equal(MAX_POLICY_VERSION, Number.MAX_SAFE_INTEGER - 1);
+  const voter = newKey();
+  const snapshot = snapshotWith(voter);
+
+  // Previously frozen at the 1_000_000 cap: version 1_000_001 must pass shape and consecutive check.
+  const afterMillion = await signedPolicy(voter, body({ version: 1_000_001, agent: { mayPropose: false, maxProposalsPerDay: 0, actions: ["alert"] } }));
+  assert.deepEqual(policyShapeProblems(afterMillion), []);
+  const ok = await checkPolicy(afterMillion, { multisig: MULTISIG, snapshot, previous: { version: 1_000_000 } });
+  assert.equal(ok.ok, true);
+
+  // Number.MAX_SAFE_INTEGER itself remains refused by shape (AG-7).
+  const maxSafe = await signedPolicy(voter, body({ version: Number.MAX_SAFE_INTEGER }));
+  assert.ok(policyShapeProblems(maxSafe).some((line) => line.startsWith("version:")));
 });
