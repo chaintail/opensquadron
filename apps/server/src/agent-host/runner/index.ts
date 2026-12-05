@@ -16,15 +16,19 @@ export {
   MAX_POLICY_WRITES_PER_SQUADRON_PER_DAY_CEILING,
 } from "./store.ts";
 export type {
+  AddedPolicySignatureResult,
   AgentHostStoreOptions,
   AgentProfile,
   PendingPolicyWriteStoreOptions,
   PolicySignatureWriteStoreOptions,
   PolicyWriteStoreOptions,
   StoredPendingPolicy,
+  StoredPolicyPromotion,
   StoredPolicySignature,
 } from "./store.ts";
 export {
+  DEFAULT_EXECUTE_SIGNATURE_MAX_PAGES,
+  DEFAULT_EXECUTE_SIGNATURE_MAX_TX_CHECKS,
   DEFAULT_EXECUTE_SIGNATURE_SCAN_LIMIT,
   createVerifiedExecuteSignatureLookup,
   verifyVaultExecuteTransaction,
@@ -46,6 +50,12 @@ export {
   BriefingListResponseSchema,
   BriefingResponseSchema,
   DEFAULT_BRIEFING_INTERVAL_MS,
+  DEFAULT_MAX_CONCURRENT_AUDITS,
+  DEFAULT_MAX_CONCURRENT_RUNS,
+  DEFAULT_MIN_AUDIT_INTERVAL_MS,
+  DEFAULT_MIN_RUN_INTERVAL_MS,
+  DEFAULT_POLL_CONCURRENCY,
+  DEFAULT_POLL_SQUADRON_TIMEOUT_MS,
   PendingPolicyApprovalSchema,
   PendingPolicyStateResponseSchema,
   PendingPolicyUnverifiedSchema,

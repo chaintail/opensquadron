@@ -17,6 +17,7 @@ export {
 } from "./store.ts";
 export {
   AgentRunner,
+  DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS,
   DEFAULT_SCHEDULE_INTERVAL_MS,
   computeInputsHash,
   confirmSignature,

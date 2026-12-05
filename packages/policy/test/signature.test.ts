@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PENDING_POLICY_TTL_MS,
+  MAX_PENDING_POLICY_AUTHOR_REVISIONS,
   MAX_POLICY_VERSION,
   assertPolicy,
   canReplacePendingPolicy,
@@ -457,4 +458,75 @@ test("AG-16: canReplacePendingPolicy stops another member from aborting co-signi
     }),
     { allowed: true, reason: "invalid-existing" },
   );
+});
+
+test("AG-19: canReplacePendingPolicy caps author revisions and author slot lifetime so another member can replace", () => {
+  const mallory = newKey().address;
+  const alice = newKey().address;
+  const now = 1_765_000_000_000;
+  const ttl = 3_600_000;
+  const base = {
+    version: 2,
+    hash: "a".repeat(64),
+    signedBy: mallory,
+    validSignatures: 1,
+    storedAt: now,
+    expiresAt: now + ttl,
+    lockExpiresAt: now + ttl,
+    revisionCount: 0,
+  };
+
+  // Author may revise while below MAX_PENDING_POLICY_AUTHOR_REVISIONS (3).
+  assert.deepEqual(
+    canReplacePendingPolicy({
+      existing: { ...base, revisionCount: MAX_PENDING_POLICY_AUTHOR_REVISIONS - 1 },
+      incoming: { version: 2, hash: "b".repeat(64), signedBy: mallory, validSignatures: 1 },
+      now: now + 1_000,
+    }),
+    { allowed: true, reason: "author-revision" },
+  );
+
+  // At MAX_PENDING_POLICY_AUTHOR_REVISIONS, author is refused and another member can immediately replace.
+  const revLimit = canReplacePendingPolicy({
+    existing: { ...base, revisionCount: MAX_PENDING_POLICY_AUTHOR_REVISIONS },
+    incoming: { version: 2, hash: "c".repeat(64), signedBy: mallory, validSignatures: 1 },
+    now: now + 1_000,
+  });
+  assert.equal(revLimit.allowed, false);
+  assert.ok(!revLimit.allowed && revLimit.code === "PENDING_POLICY_REVISION_LIMIT");
+
+  assert.deepEqual(
+    canReplacePendingPolicy({
+      existing: { ...base, revisionCount: MAX_PENDING_POLICY_AUTHOR_REVISIONS },
+      incoming: { version: 2, hash: "d".repeat(64), signedBy: alice, validSignatures: 1 },
+      now: now + 1_000,
+    }),
+    { allowed: true, reason: "over-revised" },
+  );
+
+  // Once the author's cumulative lockExpiresAt has elapsed (even if expiresAt is in the future after re-submission),
+  // another voting member can immediately replace the un-cosigned draft.
+  assert.deepEqual(
+    canReplacePendingPolicy({
+      existing: { ...base, expiresAt: now + ttl * 2, lockExpiresAt: now + ttl },
+      incoming: { version: 2, hash: "e".repeat(64), signedBy: alice, validSignatures: 1 },
+      now: now + ttl,
+    }),
+    { allowed: true, reason: "author-slot-expired" },
+  );
+
+  // Co-signed drafts (validSignatures >= 2) stay protected until expiresAt despite revisionCount or lockExpiresAt.
+  const cosigned = canReplacePendingPolicy({
+    existing: {
+      ...base,
+      validSignatures: 2,
+      expiresAt: now + ttl * 2,
+      lockExpiresAt: now + ttl,
+      revisionCount: MAX_PENDING_POLICY_AUTHOR_REVISIONS,
+    },
+    incoming: { version: 2, hash: "f".repeat(64), signedBy: alice, validSignatures: 1 },
+    now: now + ttl + 1_000,
+  });
+  assert.equal(cosigned.allowed, false);
+  assert.ok(!cosigned.allowed && cosigned.code === "PENDING_POLICY_LOCKED");
 });

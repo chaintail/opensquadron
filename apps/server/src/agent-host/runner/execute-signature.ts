@@ -23,10 +23,18 @@ import {
   transactionPda,
 } from "@opensquadron/txcheck";
 import type { ParsedTransaction } from "@opensquadron/txcheck";
+import type { ExecuteSignatureLookupHint } from "@opensquadron/agent";
 import { encodeBase58 } from "../../core/base58.ts";
 
-export const DEFAULT_EXECUTE_SIGNATURE_SCAN_LIMIT = 20;
-const MAX_EXECUTE_SIGNATURE_SCAN_LIMIT = 100;
+/** Default signatures requested per `getSignaturesForAddress` page (AG-23; Solana RPC allows up to 1000). */
+export const DEFAULT_EXECUTE_SIGNATURE_SCAN_LIMIT = 100;
+/** Default maximum pages scanned per PDA across each endpoint (10 * 100 = 1,000 signatures/PDA, AG-23). */
+export const DEFAULT_EXECUTE_SIGNATURE_MAX_PAGES = 10;
+/** Default hard ceiling on total `getTransaction` pair verifications per lookup (AG-23). */
+export const DEFAULT_EXECUTE_SIGNATURE_MAX_TX_CHECKS = 1_000;
+const MAX_EXECUTE_SIGNATURE_SCAN_LIMIT = 1_000;
+const MAX_EXECUTE_SIGNATURE_MAX_PAGES = 25;
+const MAX_EXECUTE_SIGNATURE_MAX_TX_CHECKS = 2_500;
 const DEFAULT_RPC_TIMEOUT_MS = 10_000;
 
 export interface VerifiedExecuteSignatureLookupOptions {
@@ -36,14 +44,22 @@ export interface VerifiedExecuteSignatureLookupOptions {
   rpc: Pick<RpcClient, "readVerified">;
   fetcher?: typeof fetch;
   timeoutMs?: number;
+  /** Signatures per `getSignaturesForAddress` page (1..1000, default 100). */
   limit?: number;
+  /** Maximum pages scanned per PDA on each endpoint (1..25, default 10). */
+  maxPages?: number;
+  /** Maximum total `getTransaction` verifications across the entire lookup (1..2500, default 1000). */
+  maxTxChecks?: number;
 }
 
 const SignatureListItemSchema = z.object({
   signature: z.string(),
+  slot: z.int().nonnegative().optional(),
   err: z.unknown(),
   confirmationStatus: z.enum(["processed", "confirmed", "finalized"]).nullable().optional(),
 });
+
+type SignatureListItem = z.infer<typeof SignatureListItemSchema>;
 
 const SignaturesForAddressResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
@@ -192,28 +208,34 @@ async function rpcJsonCall(
   return response.json();
 }
 
-async function fetchCandidateSignatures(
+async function fetchSignaturePage(
   fetcher: typeof fetch,
   url: string,
-  proposalAddress: Address,
+  address: Address,
   limit: number,
   timeoutMs: number,
-): Promise<Sig[]> {
+  before?: Sig,
+  until?: Sig,
+): Promise<SignatureListItem[] | null> {
   try {
+    const config: Record<string, unknown> = {
+      limit,
+      commitment: "confirmed",
+      ...(before !== undefined ? { before } : {}),
+      ...(until !== undefined ? { until } : {}),
+    };
     const raw = await rpcJsonCall(
       fetcher,
       url,
       "getSignaturesForAddress",
-      [proposalAddress, { limit, commitment: "confirmed" }],
+      [address, config],
       timeoutMs,
     );
     const parsed = SignaturesForAddressResponseSchema.safeParse(raw);
-    if (!parsed.success) return [];
-    return parsed.data.result
-      .filter(isConfirmedSuccessItem)
-      .map((item) => item.signature);
+    if (!parsed.success) return null;
+    return parsed.data.result;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -252,13 +274,18 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * Builds the production `executeSignature(multisig, index)` callback for `AgentHost` (AG-11).
- * Always fails closed (`null`) unless two distinct RPC endpoints agree on a confirmed successful
- * Squads v4 `vault_transaction_execute` transaction for `(multisig, index)`.
+ * Builds the production `executeSignature(multisig, index, hint)` callback for `AgentHost` (AG-11, AG-23).
+ *
+ * Pages through confirmed history on BOTH independent endpoints using `before` cursors (up to
+ * `maxPages` pages of `limit` signatures per PDA, stopping once history crosses `hint.minSlot` or
+ * reaches `hint.untilSig`), checking `proposalPda` first and falling back to `transactionPda` so
+ * cheap spam transactions referencing only one PDA cannot hide a real `vault_transaction_execute`.
+ * Always fails closed (`null`) unless both distinct endpoints agree on slot, `meta.err === null`,
+ * exact transaction bytes, and canonical `vault_transaction_execute` decode.
  */
 export function createVerifiedExecuteSignatureLookup(
   options: VerifiedExecuteSignatureLookupOptions,
-): (multisig: Address, index: U64) => Promise<Sig | null> {
+): (multisig: Address, index: U64, hint?: ExecuteSignatureLookupHint) => Promise<Sig | null> {
   const primaryUrl = normalizeEndpoint(options.primaryRpcUrl);
   const secondaryUrl = normalizeEndpoint(options.secondaryRpcUrl);
   const fetcher = options.fetcher ?? fetch;
@@ -267,50 +294,151 @@ export function createVerifiedExecuteSignatureLookup(
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_EXECUTE_SIGNATURE_SCAN_LIMIT) {
     throw new RangeError(`limit must be an integer between 1 and ${MAX_EXECUTE_SIGNATURE_SCAN_LIMIT}`);
   }
+  const maxPages = options.maxPages ?? DEFAULT_EXECUTE_SIGNATURE_MAX_PAGES;
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > MAX_EXECUTE_SIGNATURE_MAX_PAGES) {
+    throw new RangeError(`maxPages must be an integer between 1 and ${MAX_EXECUTE_SIGNATURE_MAX_PAGES}`);
+  }
+  const maxTxChecks = options.maxTxChecks ?? DEFAULT_EXECUTE_SIGNATURE_MAX_TX_CHECKS;
+  if (!Number.isInteger(maxTxChecks) || maxTxChecks < 1 || maxTxChecks > MAX_EXECUTE_SIGNATURE_MAX_TX_CHECKS) {
+    throw new RangeError(`maxTxChecks must be an integer between 1 and ${MAX_EXECUTE_SIGNATURE_MAX_TX_CHECKS}`);
+  }
 
-  return async (multisig: Address, index: U64): Promise<Sig | null> => {
+  return async (
+    multisig: Address,
+    index: U64,
+    hint?: ExecuteSignatureLookupHint,
+  ): Promise<Sig | null> => {
     if (!primaryUrl || !secondaryUrl || primaryUrl === secondaryUrl) return null;
     if (!U64Schema.safeParse(index).success) return null;
     const txIndex = BigInt(index);
     if (txIndex < 1n) return null;
 
-    const proposalAddress = proposalPda(multisig, txIndex);
-    const [primarySigs, secondarySigs] = await Promise.all([
-      fetchCandidateSignatures(fetcher, primaryUrl, proposalAddress, limit, timeoutMs),
-      fetchCandidateSignatures(fetcher, secondaryUrl, proposalAddress, limit, timeoutMs),
-    ]);
-    const candidates = [...new Set([...primarySigs, ...secondarySigs])].slice(0, limit * 2);
-    if (candidates.length === 0) return null;
+    const minSlot = hint?.minSlot !== undefined && Number.isSafeInteger(hint.minSlot) && hint.minSlot >= 0
+      ? hint.minSlot
+      : undefined;
+    const untilSig = hint?.untilSig && SigSchema.safeParse(hint.untilSig).success
+      ? hint.untilSig
+      : undefined;
 
-    for (const sig of candidates) {
+    const checkedSigs = new Set<Sig>();
+    let txChecks = 0;
+
+    const verifyCandidate = async (sig: Sig): Promise<boolean> => {
       const [primaryTx, secondaryTx] = await Promise.all([
         fetchConfirmedTransaction(fetcher, primaryUrl, sig, timeoutMs),
         fetchConfirmedTransaction(fetcher, secondaryUrl, sig, timeoutMs),
       ]);
-      if (!primaryTx || !secondaryTx) continue;
-      if (primaryTx.slot !== secondaryTx.slot) continue;
-      if (!bytesEqual(primaryTx.bytes, secondaryTx.bytes)) continue;
+      if (!primaryTx || !secondaryTx) return false;
+      if (primaryTx.slot !== secondaryTx.slot) return false;
+      if (minSlot !== undefined && primaryTx.slot < minSlot) return false;
+      if (!bytesEqual(primaryTx.bytes, secondaryTx.bytes)) return false;
 
       let parsed: ParsedTransaction;
       try {
         parsed = parseTransaction(primaryTx.bytes);
       } catch {
-        continue;
+        return false;
       }
       if (parsed.signatures.length === 0 || encodeBase58(parsed.signatures[0]!) !== sig) {
-        continue;
+        return false;
       }
 
       const lookupTableKeys = parsed.message.lookups.map((l) => l.accountKey);
       const lookupTables = lookupTableKeys.length > 0
         ? await resolveVerifiedLookupTables(options.rpc, lookupTableKeys)
         : {};
-      if (lookupTables === null) continue;
+      if (lookupTables === null) return false;
 
-      if (verifyVaultExecuteTransaction(parsed, multisig, index, lookupTables)) {
-        return sig;
+      return verifyVaultExecuteTransaction(parsed, multisig, index, lookupTables);
+    };
+
+    const advanceCursor = (
+      items: readonly SignatureListItem[] | null,
+      prevBefore: Sig | undefined,
+    ): { nextBefore: Sig | undefined; hasMore: boolean } => {
+      if (items === null || items.length < limit) {
+        return { nextBefore: undefined, hasMore: false };
       }
-    }
-    return null;
+      for (const item of items) {
+        if (untilSig !== undefined && item.signature === untilSig) {
+          return { nextBefore: undefined, hasMore: false };
+        }
+        if (minSlot !== undefined && item.slot !== undefined && item.slot < minSlot) {
+          return { nextBefore: undefined, hasMore: false };
+        }
+      }
+      const lastSig = items.at(-1)?.signature;
+      if (!lastSig || !SigSchema.safeParse(lastSig).success || lastSig === prevBefore) {
+        return { nextBefore: undefined, hasMore: false };
+      }
+      return { nextBefore: lastSig, hasMore: true };
+    };
+
+    const eligibleSigsFrom = (items: readonly SignatureListItem[] | null): Sig[] => {
+      if (!items) return [];
+      const out: Sig[] = [];
+      for (const item of items) {
+        if (untilSig !== undefined && item.signature === untilSig) break;
+        if (minSlot !== undefined && item.slot !== undefined && item.slot < minSlot) break;
+        if (isConfirmedSuccessItem(item)) out.push(item.signature);
+      }
+      return out;
+    };
+
+    const scanAddress = async (targetAddress: Address): Promise<Sig | null> => {
+      let primaryBefore: Sig | undefined;
+      let secondaryBefore: Sig | undefined;
+      let primaryHasMore = true;
+      let secondaryHasMore = true;
+
+      for (let page = 0; page < maxPages && (primaryHasMore || secondaryHasMore); page++) {
+        if (txChecks >= maxTxChecks) return null;
+        const [primaryItems, secondaryItems] = await Promise.all([
+          primaryHasMore
+            ? fetchSignaturePage(fetcher, primaryUrl, targetAddress, limit, timeoutMs, primaryBefore, untilSig)
+            : Promise.resolve(null),
+          secondaryHasMore
+            ? fetchSignaturePage(fetcher, secondaryUrl, targetAddress, limit, timeoutMs, secondaryBefore, untilSig)
+            : Promise.resolve(null),
+        ]);
+
+        const primarySigs = eligibleSigsFrom(primaryItems);
+        const secondarySigs = eligibleSigsFrom(secondaryItems);
+        const secondarySet = new Set(secondarySigs);
+        // Check signatures reported by both endpoints first, then any remaining union candidates.
+        const orderedCandidates = [
+          ...primarySigs.filter((s) => secondarySet.has(s)),
+          ...primarySigs.filter((s) => !secondarySet.has(s)),
+          ...secondarySigs,
+        ];
+
+        for (const sig of orderedCandidates) {
+          if (checkedSigs.has(sig)) continue;
+          if (txChecks >= maxTxChecks) return null;
+          checkedSigs.add(sig);
+          txChecks++;
+          if (await verifyCandidate(sig)) {
+            return sig;
+          }
+        }
+
+        if (primaryHasMore) {
+          const next = advanceCursor(primaryItems, primaryBefore);
+          primaryBefore = next.nextBefore;
+          primaryHasMore = next.hasMore;
+        }
+        if (secondaryHasMore) {
+          const next = advanceCursor(secondaryItems, secondaryBefore);
+          secondaryBefore = next.nextBefore;
+          secondaryHasMore = next.hasMore;
+        }
+      }
+      return null;
+    };
+
+    const fromProposal = await scanAddress(proposalPda(multisig, txIndex));
+    if (fromProposal !== null) return fromProposal;
+    if (txChecks >= maxTxChecks) return null;
+    return scanAddress(transactionPda(multisig, txIndex));
   };
 }

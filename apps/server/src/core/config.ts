@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { checkEndpointPair } from "@opensquadron/solana";
 import { z } from "zod";
+import "./test-offline-guard.ts";
 
 const emptyAsUndefined = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((value) => (value === "" ? undefined : value), schema);

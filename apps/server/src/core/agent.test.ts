@@ -444,7 +444,9 @@ test("full fixture server wires one host, auditor verdict notification with body
   const pol = await signPolicy(multisigA, human1);
   const putPol = await callSocket(socketPath, `/v1/squadrons/${multisigA}/policy`, "PUT", pol, h1Headers);
   assert.equal(putPol.status, 200);
-  assert.equal(runtime.agentHost.getPolicy(multisigA)?.hash, pol.hash);
+  // AG-18: before threshold 2 is reached, policy is strictly pending (not active).
+  assert.equal(runtime.agentHost.getPolicy(multisigA), null);
+  assert.equal(runtime.agentHost.getPendingPolicy(multisigA)?.hash, pol.hash);
 
   // 4. Briefing duty (AGT-06): pollAll writes a template briefing to FileBriefingStore; member-gated routes serve it.
   now += 60_000;

@@ -47,6 +47,7 @@ import {
   countProposalsOnUtcDay,
   listUnresolvedAttempts,
   observedProposalMap,
+  proposalCreationHints,
   trackedProposalIndexes,
   withAgentMemberKind,
 } from "./rules.ts";
@@ -67,8 +68,12 @@ export interface AgentRunnerOptions extends AgentRunnerCommonOptions {
 }
 
 export const DEFAULT_SCHEDULE_INTERVAL_MS = 60_000;
+/** Default minimum interval (5 s) between automated watcher-triggered runs per squadron (AG-20). */
+export const DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS = 5_000;
+const MAX_MIN_WATCHER_RUN_INTERVAL_MS = 3_600_000;
 const DEFAULT_CONFIRM_TIMEOUT_MS = 30_000;
 const DEFAULT_CONFIRM_POLL_MS = 250;
+const NO_ACTIVE_POLICY_HASH = "0".repeat(64);
 
 /** Wraps an `AgentSigner` so every step goes through `signDraftStep` (`signProposalOnly`). */
 export function signerFromAgentSigner(signer: AgentSigner): DraftStepSigner {
@@ -620,6 +625,15 @@ async function checkIndexCreator(rpc: Rpc, multisig: Address, index: U64): Promi
   }
 }
 
+interface QueuedRunnerSlot {
+  trigger: AgentTrigger;
+  isWatcher: boolean;
+  force: boolean;
+  promise: Promise<AgentRunRecord | null>;
+  resolve: (value: AgentRunRecord | null) => void;
+  reject: (reason: unknown) => void;
+}
+
 export class AgentRunner {
   readonly #options: AgentRunnerOptions;
   readonly #llm: NamedLlmProvider | ReturnType<typeof createRuleProvider>;
@@ -627,7 +641,10 @@ export class AgentRunner {
   readonly #generateRunId: (now: UnixMs) => string;
   readonly #maxCollisionRetries: number;
   readonly #maxUnresolvedAttemptAgeMs: number;
-  #queue: Promise<unknown> = Promise.resolve();
+  readonly #minRunIntervalMs: number;
+  #activeRun: Promise<AgentRunRecord | null> | null = null;
+  #queuedRun: QueuedRunnerSlot | null = null;
+  #lastWatcherRunAt: UnixMs | null = null;
   #scheduled = false;
 
   constructor(options: AgentRunnerOptions) {
@@ -637,12 +654,19 @@ export class AgentRunner {
         `maxUnresolvedAttemptAgeMs must be a safe integer between ${MIN_UNRESOLVED_ATTEMPT_AGE_MS} and ${MAX_UNRESOLVED_ATTEMPT_AGE_MS}`,
       );
     }
+    const minRunInterval = options.minRunIntervalMs ?? DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS;
+    if (!Number.isSafeInteger(minRunInterval) || minRunInterval < 0 || minRunInterval > MAX_MIN_WATCHER_RUN_INTERVAL_MS) {
+      throw new RangeError(
+        `minRunIntervalMs must be a safe integer between 0 and ${MAX_MIN_WATCHER_RUN_INTERVAL_MS}`,
+      );
+    }
     this.#options = options;
     this.#llm = (options.llm as NamedLlmProvider | undefined) ?? createRuleProvider();
     this.#now = options.now ?? Date.now;
     this.#generateRunId = options.generateRunId ?? makeRunId;
     this.#maxCollisionRetries = options.maxCollisionRetries ?? 2;
     this.#maxUnresolvedAttemptAgeMs = maxAge;
+    this.#minRunIntervalMs = minRunInterval;
   }
 
   get multisig(): Address {
@@ -651,6 +675,11 @@ export class AgentRunner {
 
   get agentKey(): Address {
     return this.#options.agentKey;
+  }
+
+  /** True while a run is in flight or a coalesced follow-up run is queued for this squadron (AG-20). */
+  get isBusy(): boolean {
+    return this.#activeRun !== null || this.#queuedRun !== null;
   }
 
   /**
@@ -717,22 +746,62 @@ export class AgentRunner {
     return this.run(trigger);
   }
 
-  /** Waits for any queued or in-flight runs to finish. */
+  /** Waits for any in-flight or coalesced queued runs to finish. */
   async drain(): Promise<void> {
-    await this.#queue.catch(() => undefined);
+    while (this.#activeRun !== null || this.#queuedRun !== null) {
+      const pending = this.#activeRun ?? this.#queuedRun?.promise;
+      if (pending) await pending.catch(() => undefined);
+    }
   }
 
   /**
-   * Executes one serialized run for `trigger`. Overlapping triggers (schedule, watcher, runNow) queue
-   * behind the active run so two concurrent runs never race to propose for the same breach.
+   * Executes one serialized run for `trigger` with per-squadron coalescing (AG-20):
+   * at most one run is in flight and at most one follow-up run is queued, covering every trigger
+   * that arrived while the active run was executing. Sequential watcher triggers within
+   * `minRunIntervalMs` (default 5 s) of the previous watcher run are throttled.
    */
   run(trigger: AgentTrigger): Promise<AgentRunRecord | null> {
-    const execute = async (): Promise<AgentRunRecord | null> => {
-      return this.#runWithRetries(trigger, 0);
-    };
-    const next = this.#queue.then(execute, execute);
-    this.#queue = next.then(() => undefined, () => undefined);
-    return next;
+    const isWatcher = trigger.startsWith("watcher.");
+    const force = trigger === "runNow";
+    if (this.#activeRun === null) {
+      if (
+        isWatcher
+        && this.#minRunIntervalMs > 0
+        && this.#lastWatcherRunAt !== null
+        && this.#now() - this.#lastWatcherRunAt < this.#minRunIntervalMs
+      ) {
+        return Promise.resolve(null);
+      }
+      return this.#startRunSlot(trigger, isWatcher);
+    }
+    if (this.#queuedRun !== null) {
+      if (force) this.#queuedRun.force = true;
+      return this.#queuedRun.promise;
+    }
+    const { promise, resolve, reject } = Promise.withResolvers<AgentRunRecord | null>();
+    this.#queuedRun = { trigger, isWatcher, force, promise, resolve, reject };
+    return promise;
+  }
+
+  #startRunSlot(trigger: AgentTrigger, isWatcher: boolean): Promise<AgentRunRecord | null> {
+    let work: Promise<AgentRunRecord | null> | null = null;
+    work = (async () => {
+      try {
+        return await this.#runWithRetries(trigger, 0);
+      } finally {
+        if (isWatcher) this.#lastWatcherRunAt = this.#now();
+        if (this.#activeRun === work) {
+          this.#activeRun = null;
+        }
+        const next = this.#queuedRun;
+        if (next !== null) {
+          this.#queuedRun = null;
+          this.#startRunSlot(next.trigger, next.isWatcher).then(next.resolve, next.reject);
+        }
+      }
+    })();
+    this.#activeRun = work;
+    return work;
   }
 
   async #runWithRetries(trigger: AgentTrigger, retry: number): Promise<AgentRunRecord | null> {
@@ -753,9 +822,29 @@ export class AgentRunner {
     }
     const effectiveSnapshot = verifiedSnapshot ?? snapshot;
 
-    // 2. Load and cryptographically verify the member-signed policy against the verified snapshot.
+    // 2. Load and cryptographically verify the ACTIVE member-signed policy against the verified snapshot (AG-18).
     const policy = await opts.policy();
-    if (!policy) return null;
+    if (!policy) {
+      const reason = (await opts.noActivePolicyReason?.(effectiveSnapshot))?.trim();
+      if (!reason) return null;
+      const at = this.#now();
+      const runId = this.#generateRunId(at);
+      const record = AgentRunRecordSchema.parse({
+        runId,
+        multisig,
+        trigger,
+        at,
+        policyHash: NO_ACTIVE_POLICY_HASH,
+        inputsHash: computeInputsHash([]),
+        inputs: [],
+        evaluations: [],
+        options: [],
+        status: "advised",
+        error: reason,
+      });
+      await store.appendRun({ kind: "run", record, resolution: "advised" });
+      return record;
+    }
 
     const at = this.#now();
     const runId = this.#generateRunId(at);
@@ -777,13 +866,13 @@ export class AgentRunner {
         evaluations: [],
         options: [],
         status: "error",
-        error: `Policy check failed (${policyApproval.code}): ${policyApproval.detail}`,
+        error: `Active policy v${policy.version} suspended (${policyApproval.code}): proposing is disabled until members sign and promote a new policy version (${policyApproval.detail})`,
       });
       await store.appendRun({ kind: "run", record, resolution: "error" });
       return record;
     }
     const thresholdWaitingReason = policyApproval.state === "waitingForSignatures"
-      ? `Policy threshold not met: ${policyApproval.message} (${policyApproval.validSignatures} of ${policyApproval.threshold} voting members signed).`
+      ? `Active policy v${policy.version} suspended: proposing is disabled until members sign and promote a new policy version (${policyApproval.message}; ${policyApproval.validSignatures} of ${policyApproval.threshold} current voting members signed).`
       : undefined;
 
     // 3. Read append-only audit store and on-chain proposals to reconstruct cap and dedupe state.
@@ -878,6 +967,7 @@ export class AgentRunner {
     const executeSignatures = new Map<U64, Sig>();
     const observedProposals: ObservedProposalState[] = [];
     if (opts.executeSignature) {
+      const creationHints = proposalCreationHints(events);
       const candidates = new Set<U64>([
         ...closedIndexes,
         ...closedAwaitingExecuteSignature(events, policy.hash),
@@ -888,7 +978,7 @@ export class AgentRunner {
           continue;
         }
         try {
-          const execSig = await opts.executeSignature(idx);
+          const execSig = await opts.executeSignature(idx, creationHints.get(idx));
           if (execSig && await isExecuteSignatureConfirmed(rpc, execSig, opts.secondaryRpc)) {
             executeSignatures.set(idx, execSig);
             observedProposals.push({
@@ -1268,7 +1358,14 @@ export class AgentRunner {
       status: "proposed",
       ...(flaggedNote.length > 0 ? { error: flaggedNote } : {}),
     });
-    await store.appendRun({ kind: "run", record, breachKey, resolution: "proposed", ...eventMeta() });
+    await store.appendRun({
+      kind: "run",
+      record,
+      breachKey,
+      resolution: "proposed",
+      attemptSlot,
+      ...eventMeta(),
+    });
 
     await this.#notify({
       type: "agent.proposal",

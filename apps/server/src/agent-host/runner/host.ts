@@ -32,9 +32,10 @@ import {
 } from "@opensquadron/agent";
 import type {
   AgentRunnerNotification, AuditMarketSource, AuditNotificationStoreLike, AuditNotifier,
-  AuditReadOnlyRpc, AuditScanResult, BriefingAuditCheck, BriefingStore, ListBriefingsOptions,
-  ListRunsOptions, NamedLlmProvider, ProposalAuditorOptions, ProposalChainState, RenderedBriefing,
-  RunnerHooks, RunnerScheduleHandle, SwapPlanner, ToolsConfig, TreasurySource, WatcherTriggerEvent,
+  AuditReadOnlyRpc, AuditScanResult, BriefingAuditCheck, BriefingStore, ExecuteSignatureLookupHint,
+  ListBriefingsOptions, ListRunsOptions, NamedLlmProvider, ProposalAuditorOptions, ProposalChainState,
+  RenderedBriefing, RunnerHooks, RunnerScheduleHandle, SwapPlanner, ToolsConfig, TreasurySource,
+  WatcherTriggerEvent,
 } from "@opensquadron/agent";
 import {
   AgentRunner,
@@ -68,6 +69,22 @@ const Sha256HexSchema = z.string().regex(new RegExp(SHA256_HEX_PATTERN));
 
 /** Default interval between scheduled briefings (24 hours, daily morning brief). */
 export const DEFAULT_BRIEFING_INTERVAL_MS = 86_400_000;
+/** Default minimum interval (5 s) between automated runner runs per squadron (AG-20). */
+export const DEFAULT_MIN_RUN_INTERVAL_MS = 5_000;
+/** Default minimum interval (5 s) between automated proposal-auditor scans per squadron (AG-20). */
+export const DEFAULT_MIN_AUDIT_INTERVAL_MS = 5_000;
+/** Default global concurrency cap for agent runner executions across all squadrons (AG-20). */
+export const DEFAULT_MAX_CONCURRENT_RUNS = 4;
+/** Default global concurrency cap for proposal-auditor scans across all squadrons (AG-20). */
+export const DEFAULT_MAX_CONCURRENT_AUDITS = 4;
+/** Default per-squadron time bound (15 s) inside `pollAll` so one slow squadron cannot stall others (AG-20). */
+export const DEFAULT_POLL_SQUADRON_TIMEOUT_MS = 15_000;
+/** Default worker concurrency inside `pollAll` for fair parallel polling across squadrons (AG-20). */
+export const DEFAULT_POLL_CONCURRENCY = 4;
+const MAX_MIN_INTERVAL_MS = 3_600_000;
+const MAX_CONCURRENCY_CEILING = 64;
+const MIN_POLL_SQUADRON_TIMEOUT_MS = 25;
+const MAX_POLL_SQUADRON_TIMEOUT_MS = 300_000;
 /** Pattern accepted for briefing ids in briefing read routes. */
 export const BRIEFING_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$";
 
@@ -284,7 +301,7 @@ export interface AgentHostOptions {
   llm?: NamedLlmProvider;
   builders?: Pick<SquadsBuilders, "createProposal">;
   proposals?: (snapshot: SquadronSnapshot) => Promise<ProposalChainState[]>;
-  executeSignature?: (multisig: Address, index: U64) => Promise<Sig | null> | Sig | null;
+  executeSignature?: (multisig: Address, index: U64, hint?: ExecuteSignatureLookupHint) => Promise<Sig | null> | Sig | null;
   maxPolicyWritesPerMemberPerDay?: number;
   maxPolicyWritesPerSessionPerDay?: number;
   maxPolicyWritesPerSquadronPerDay?: number;
@@ -292,6 +309,18 @@ export interface AgentHostOptions {
   maxPolicySignatureWritesPerSessionPerDay?: number;
   maxPolicySignatureWritesPerSquadronPerDay?: number;
   pendingPolicyTtlMs?: number;
+  /** Minimum interval (ms) between automated watch runs per squadron (AG-20). Default 5_000. */
+  minRunIntervalMs?: number;
+  /** Minimum interval (ms) between automated audit scans per squadron (AG-20). Default 5_000. */
+  minAuditIntervalMs?: number;
+  /** Global concurrency cap for runner executions across squadrons (AG-20). Default 4. */
+  maxConcurrentRuns?: number;
+  /** Global concurrency cap for audit scans across squadrons (AG-20). Default 4. */
+  maxConcurrentAudits?: number;
+  /** Per-squadron time bound (ms) inside `pollAll` so a slow squadron cannot stall others (AG-20). Default 15_000. */
+  pollSquadronTimeoutMs?: number;
+  /** Concurrent workers in `pollAll` (AG-20). Default 4. */
+  pollConcurrency?: number;
   toolsConfig?: ToolsConfig;
   publishNotification?: AgentNotificationPublisher;
   now?: () => UnixMs;
@@ -350,6 +379,149 @@ function isValidHttpsOrigin(origin: string): boolean {
   }
 }
 
+function validateHostInt(name: string, value: number, min: number, max: number): number {
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new RangeError(`${name} must be a safe integer between ${min} and ${max}`);
+  }
+  return value;
+}
+
+/** Fair FIFO concurrency semaphore bounding in-flight runs or audits across all squadrons (AG-20). */
+class ConcurrencyLimiter {
+  readonly #max: number;
+  #active = 0;
+  readonly #waiters: Array<() => void> = [];
+
+  constructor(max: number) {
+    this.#max = max;
+  }
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.#active >= this.#max) {
+      await new Promise<void>((resolve) => {
+        this.#waiters.push(resolve);
+      });
+    }
+    this.#active++;
+    try {
+      return await fn();
+    } finally {
+      this.#active--;
+      const next = this.#waiters.shift();
+      if (next) next();
+    }
+  }
+}
+
+interface CoalescedQueuedEntry<T> {
+  trigger: string;
+  execute: (trigger: string) => Promise<T | null>;
+  force: boolean;
+  promise: Promise<T | null>;
+  resolve: (value: T | null) => void;
+  reject: (reason: unknown) => void;
+}
+
+interface SquadronSlot<T> {
+  active: Promise<T | null> | null;
+  queued: CoalescedQueuedEntry<T> | null;
+  lastCompletedAt: UnixMs | null;
+}
+
+/**
+ * Per-squadron trigger coalescer (AG-20):
+ * - At most 1 execution in flight and at most 1 queued follow-up per squadron.
+ * - Any number of additional triggers arriving while one is queued coalesce into that single queued slot.
+ * - Enforces a per-squadron minimum interval between automated executions and a global concurrency cap.
+ */
+class SquadronCoalescer<T> {
+  readonly #slots = new Map<Address, SquadronSlot<T>>();
+  readonly #limiter: ConcurrencyLimiter;
+  readonly #minIntervalMs: number;
+  readonly #now: () => UnixMs;
+
+  constructor(limiter: ConcurrencyLimiter, minIntervalMs: number, now: () => UnixMs) {
+    this.#limiter = limiter;
+    this.#minIntervalMs = minIntervalMs;
+    this.#now = now;
+  }
+
+  isBusy(multisig: Address): boolean {
+    const slot = this.#slots.get(multisig);
+    return Boolean(slot && (slot.active !== null || slot.queued !== null));
+  }
+
+  enqueue(
+    multisig: Address,
+    trigger: string,
+    execute: (trigger: string) => Promise<T | null>,
+    options: { bypassMinInterval?: boolean } = {},
+  ): Promise<T | null> {
+    let slot = this.#slots.get(multisig);
+    if (!slot) {
+      slot = { active: null, queued: null, lastCompletedAt: null };
+      this.#slots.set(multisig, slot);
+    }
+    const force = options.bypassMinInterval === true;
+    if (slot.active === null) {
+      if (
+        !force
+        && this.#minIntervalMs > 0
+        && slot.lastCompletedAt !== null
+        && this.#now() - slot.lastCompletedAt < this.#minIntervalMs
+      ) {
+        return Promise.resolve(null);
+      }
+      return this.#start(multisig, slot, trigger, execute);
+    }
+    if (slot.queued !== null) {
+      if (force) slot.queued.force = true;
+      return slot.queued.promise;
+    }
+    const { promise, resolve, reject } = Promise.withResolvers<T | null>();
+    slot.queued = { trigger, execute, force, promise, resolve, reject };
+    return promise;
+  }
+
+  #start(
+    multisig: Address,
+    slot: SquadronSlot<T>,
+    trigger: string,
+    execute: (trigger: string) => Promise<T | null>,
+  ): Promise<T | null> {
+    let work: Promise<T | null> | null = null;
+    work = (async () => {
+      try {
+        return await this.#limiter.run(() => execute(trigger));
+      } finally {
+        slot.lastCompletedAt = this.#now();
+        if (slot.active === work) {
+          slot.active = null;
+        }
+        const next = slot.queued;
+        if (next !== null) {
+          slot.queued = null;
+          this.#start(multisig, slot, next.trigger, next.execute).then(next.resolve, next.reject);
+        }
+      }
+    })();
+    slot.active = work;
+    return work;
+  }
+
+  async drain(): Promise<void> {
+    for (;;) {
+      const pending: Promise<unknown>[] = [];
+      for (const slot of this.#slots.values()) {
+        if (slot.active) pending.push(slot.active.catch(() => undefined));
+        if (slot.queued) pending.push(slot.queued.promise.catch(() => undefined));
+      }
+      if (pending.length === 0) return;
+      await Promise.all(pending);
+    }
+  }
+}
+
 export class AgentHost {
   readonly store: AgentHostStore;
   readonly briefingStore: BriefingStore;
@@ -380,7 +552,7 @@ export class AgentHost {
   readonly #llm: NamedLlmProvider;
   readonly #builders: Pick<SquadsBuilders, "createProposal"> | undefined;
   readonly #proposals: ((snapshot: SquadronSnapshot) => Promise<ProposalChainState[]>) | undefined;
-  readonly #executeSignature: ((multisig: Address, index: U64) => Promise<Sig | null> | Sig | null) | undefined;
+  readonly #executeSignature: ((multisig: Address, index: U64, hint?: ExecuteSignatureLookupHint) => Promise<Sig | null> | Sig | null) | undefined;
   readonly #toolsConfig: ToolsConfig | undefined;
   readonly #publishNotification: AgentNotificationPublisher | undefined;
   readonly #now: () => UnixMs;
@@ -392,8 +564,13 @@ export class AgentHost {
   readonly #runners = new Map<Address, AgentRunner>();
   readonly #auditors = new Map<Address, { auditor: ProposalAuditor; agentKey: Address | undefined }>();
   readonly #briefingQueues = new Map<Address, Promise<unknown>>();
+  readonly #policyLocks = new Map<Address, Promise<unknown>>();
   readonly #lastBriefingAttempt = new Map<Address, UnixMs>();
-  readonly #inflight = new Set<Promise<unknown>>();
+  readonly #watchCoalescer: SquadronCoalescer<AgentRunRecord>;
+  readonly #auditCoalescer: SquadronCoalescer<AuditScanResult>;
+  readonly #pollSquadronTimeoutMs: number;
+  readonly #pollConcurrency: number;
+  #pollCursor = 0;
   #schedule: RunnerScheduleHandle | undefined;
 
   constructor(core: CoreServices, options: AgentHostOptions) {
@@ -457,6 +634,52 @@ export class AgentHost {
     this.#confirmPollMs = options.confirmPollMs;
     this.#verifyPermissionsOnChain = options.verifyPermissionsOnChain ?? true;
     this.#hooks = options.hooks;
+    const minRunIntervalMs = validateHostInt(
+      "minRunIntervalMs",
+      options.minRunIntervalMs ?? DEFAULT_MIN_RUN_INTERVAL_MS,
+      0,
+      MAX_MIN_INTERVAL_MS,
+    );
+    const minAuditIntervalMs = validateHostInt(
+      "minAuditIntervalMs",
+      options.minAuditIntervalMs ?? DEFAULT_MIN_AUDIT_INTERVAL_MS,
+      0,
+      MAX_MIN_INTERVAL_MS,
+    );
+    const maxConcurrentRuns = validateHostInt(
+      "maxConcurrentRuns",
+      options.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS,
+      1,
+      MAX_CONCURRENCY_CEILING,
+    );
+    const maxConcurrentAudits = validateHostInt(
+      "maxConcurrentAudits",
+      options.maxConcurrentAudits ?? DEFAULT_MAX_CONCURRENT_AUDITS,
+      1,
+      MAX_CONCURRENCY_CEILING,
+    );
+    this.#pollSquadronTimeoutMs = validateHostInt(
+      "pollSquadronTimeoutMs",
+      options.pollSquadronTimeoutMs ?? DEFAULT_POLL_SQUADRON_TIMEOUT_MS,
+      MIN_POLL_SQUADRON_TIMEOUT_MS,
+      MAX_POLL_SQUADRON_TIMEOUT_MS,
+    );
+    this.#pollConcurrency = validateHostInt(
+      "pollConcurrency",
+      options.pollConcurrency ?? DEFAULT_POLL_CONCURRENCY,
+      1,
+      MAX_CONCURRENCY_CEILING,
+    );
+    this.#watchCoalescer = new SquadronCoalescer<AgentRunRecord>(
+      new ConcurrencyLimiter(maxConcurrentRuns),
+      minRunIntervalMs,
+      this.#now,
+    );
+    this.#auditCoalescer = new SquadronCoalescer<AuditScanResult>(
+      new ConcurrencyLimiter(maxConcurrentAudits),
+      minAuditIntervalMs,
+      this.#now,
+    );
     const baseAuditNotify: AuditNotifier = options.auditNotify
       ? options.auditNotify
       : options.auditNotificationStore
@@ -511,11 +734,24 @@ export class AgentHost {
   }
 
   /**
-   * Returns the active quorum-approved policy when one exists; falls back to an unexpired pending
-   * initial policy only when no policy has reached quorum yet (AG-16).
+   * Returns ONLY the active quorum-approved policy (never falls back to a pending policy, AG-18).
    */
   getPolicy(multisig: Address): Policy | null {
-    return this.store.getActivePolicy(multisig) ?? this.getPendingPolicy(multisig);
+    return this.store.getActivePolicy(multisig);
+  }
+
+  /** Serializes policy writes and co-signature promotions per squadron so concurrent co-signs cannot race (AG-18). */
+  #withPolicyLock<T>(multisig: Address, fn: () => Promise<T>): Promise<T> {
+    const prev = this.#policyLocks.get(multisig) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    const settled = next.then(() => undefined, () => undefined);
+    this.#policyLocks.set(multisig, settled);
+    settled.finally(() => {
+      if (this.#policyLocks.get(multisig) === settled) {
+        this.#policyLocks.delete(multisig);
+      }
+    });
+    return next;
   }
 
   /** Returns the current unexpired pending policy and its verified signature threshold progress. */
@@ -547,6 +783,10 @@ export class AgentHost {
     const coSignatures = this.store.listPendingPolicySignatures(multisig, pending.policy.hash);
     const approval = await checkPolicyThreshold(pending.policy, { multisig, snapshot, coSignatures });
     if (approval.state !== "waitingForSignatures") {
+      // AG-18: an on-chain threshold drop never promotes a pending policy automatically.
+      const unverifiedMessage = approval.state === "approved"
+        ? `Pending policy v${pending.policy.version} has not been explicitly promoted; an on-chain threshold change never promotes a pending policy automatically.`
+        : approval.message;
       return PendingPolicyStateResponseSchema.parse({
         policy: pending.policy,
         approval: {
@@ -556,7 +796,7 @@ export class AgentHost {
           signedBy: pending.policy.signedBy,
           storedAt: pending.storedAt,
           expiresAt: pending.expiresAt,
-          message: approval.message,
+          message: unverifiedMessage,
         },
       });
     }
@@ -583,147 +823,162 @@ export class AgentHost {
     input: unknown,
     options: { principal?: Address; coSignatures?: readonly PolicySignature[] } = {},
   ): Promise<Policy> {
-    let policyInput: unknown = input;
-    let coSignatures: readonly PolicySignature[] = options.coSignatures ?? [];
-    if (
-      options.coSignatures === undefined
-      && typeof input === "object"
-      && input !== null
-      && !Array.isArray(input)
-      && "coSignatures" in input
-    ) {
-      const { coSignatures: rawCoSigs, ...rest } = input as Record<string, unknown>;
-      if (rawCoSigs !== undefined) {
-        const parsedCoSigs = PolicyCoSignaturesSchema.safeParse(rawCoSigs);
-        if (!parsedCoSigs.success) {
-          throw new HttpError(400, "MALFORMED", "coSignatures must be an array of { signedBy, sig } entries.");
+    return this.#withPolicyLock(multisig, async () => {
+      let policyInput: unknown = input;
+      let coSignatures: readonly PolicySignature[] = options.coSignatures ?? [];
+      if (
+        options.coSignatures === undefined
+        && typeof input === "object"
+        && input !== null
+        && !Array.isArray(input)
+        && "coSignatures" in input
+      ) {
+        const { coSignatures: rawCoSigs, ...rest } = input as Record<string, unknown>;
+        if (rawCoSigs !== undefined) {
+          const parsedCoSigs = PolicyCoSignaturesSchema.safeParse(rawCoSigs);
+          if (!parsedCoSigs.success) {
+            throw new HttpError(400, "MALFORMED", "coSignatures must be an array of { signedBy, sig } entries.");
+          }
+          coSignatures = parsedCoSigs.data;
         }
-        coSignatures = parsedCoSigs.data;
+        policyInput = rest;
       }
-      policyInput = rest;
-    }
 
-    const keyInfo = this.#safeGetKey(multisig);
-    if (
-      options.principal !== undefined
-      && typeof policyInput === "object"
-      && policyInput !== null
-      && !Array.isArray(policyInput)
-      && typeof (policyInput as Record<string, unknown>).signedBy === "string"
-    ) {
-      const claimedSigner = (policyInput as Record<string, unknown>).signedBy as string;
-      if (claimedSigner !== keyInfo?.address && claimedSigner !== options.principal) {
-        throw new HttpError(403, "SIGNER_SESSION_MISMATCH", "The signed-in session must match the policy signer.");
+      const keyInfo = this.#safeGetKey(multisig);
+      if (
+        options.principal !== undefined
+        && typeof policyInput === "object"
+        && policyInput !== null
+        && !Array.isArray(policyInput)
+        && typeof (policyInput as Record<string, unknown>).signedBy === "string"
+      ) {
+        const claimedSigner = (policyInput as Record<string, unknown>).signedBy as string;
+        if (claimedSigner !== keyInfo?.address && claimedSigner !== options.principal) {
+          throw new HttpError(403, "SIGNER_SESSION_MISMATCH", "The signed-in session must match the policy signer.");
+        }
       }
-    }
 
-    const snapshot = await this.#readVerifiedMultisigSnapshot(multisig, keyInfo?.address);
-    if (coSignatures.length > 0) {
-      if (snapshot.threshold <= 1) {
-        throw new HttpError(
-          409,
-          "THRESHOLD_ALREADY_MET",
-          "Additional policy signatures are not required when the squadron threshold is 1.",
-        );
-      }
-      if (coSignatures.length >= snapshot.threshold) {
-        throw new HttpError(400, "MALFORMED", "Too many co-signatures submitted for this squadron threshold.");
-      }
-    }
-    const active = this.store.getActivePolicy(multisig);
-    const check = await checkPolicy(policyInput, {
-      multisig,
-      snapshot,
-      previous: active ?? null,
-      ...(coSignatures.length > 0 ? { coSignatures } : {}),
-    });
-    if (!check.ok) {
-      throw new HttpError(check.status, check.code, check.detail);
-    }
-    if (coSignatures.length > 0) {
-      const distinct = new Set<Address>([check.policy.signedBy]);
-      for (const extra of coSignatures) {
-        if (distinct.has(extra.signedBy)) {
+      const snapshot = await this.#readVerifiedMultisigSnapshot(multisig, keyInfo?.address);
+      if (coSignatures.length > 0) {
+        if (snapshot.threshold <= 1) {
           throw new HttpError(
-            400,
-            "MALFORMED",
-            "Co-signatures must come from distinct voting members other than the primary signer.",
+            409,
+            "THRESHOLD_ALREADY_MET",
+            "Additional policy signatures are not required when the squadron threshold is 1.",
           );
         }
-        distinct.add(extra.signedBy);
+        if (coSignatures.length >= snapshot.threshold) {
+          throw new HttpError(400, "MALFORMED", "Too many co-signatures submitted for this squadron threshold.");
+        }
       }
-    }
-
-    const now = this.#now();
-    const incomingValidSignatures = 1 + coSignatures.length;
-    const reachesThreshold = incomingValidSignatures >= snapshot.threshold;
-    const existingPending = this.store.getPendingPolicy(multisig);
-
-    if (existingPending !== null) {
-      let existingValidSignatures = 0;
-      if (existingPending.expiresAt > now && existingPending.policy.version === check.policy.version) {
-        const existingCoSigs = this.store.listPendingPolicySignatures(multisig, existingPending.policy.hash);
-        const existingApproval = await checkPolicyThreshold(existingPending.policy, {
-          multisig,
-          snapshot,
-          coSignatures: existingCoSigs,
-        });
-        existingValidSignatures = existingApproval.state === "invalid" ? 0 : existingApproval.validSignatures;
-      }
-      const replacement = canReplacePendingPolicy({
-        existing: {
-          version: existingPending.policy.version,
-          hash: existingPending.policy.hash,
-          signedBy: existingPending.policy.signedBy,
-          validSignatures: existingValidSignatures,
-          storedAt: existingPending.storedAt,
-          expiresAt: existingPending.expiresAt,
-        },
-        incoming: {
-          version: check.policy.version,
-          hash: check.policy.hash,
-          signedBy: check.policy.signedBy,
-          validSignatures: incomingValidSignatures,
-        },
-        now,
+      const active = this.store.getActivePolicy(multisig);
+      const check = await checkPolicy(policyInput, {
+        multisig,
+        snapshot,
+        previous: active ?? null,
+        ...(coSignatures.length > 0 ? { coSignatures } : {}),
       });
-      if (!replacement.allowed) {
-        throw new HttpError(409, replacement.code, replacement.detail);
+      if (!check.ok) {
+        throw new HttpError(check.status, check.code, check.detail);
       }
-    }
+      if (coSignatures.length > 0) {
+        const distinct = new Set<Address>([check.policy.signedBy]);
+        for (const extra of coSignatures) {
+          if (distinct.has(extra.signedBy)) {
+            throw new HttpError(
+              400,
+              "MALFORMED",
+              "Co-signatures must come from distinct voting members other than the primary signer.",
+            );
+          }
+          distinct.add(extra.signedBy);
+        }
+      }
 
-    try {
-      if (reachesThreshold) {
-        return this.store.putPolicy(multisig, check.policy, now, {
+      const now = this.#now();
+      const incomingValidSignatures = 1 + coSignatures.length;
+      const reachesThreshold = incomingValidSignatures >= snapshot.threshold;
+      const existingPending = this.store.getPendingPolicy(multisig);
+      let isAuthorRevision = false;
+
+      if (existingPending !== null) {
+        let existingValidSignatures = 0;
+        if (existingPending.expiresAt > now && existingPending.policy.version === check.policy.version) {
+          const existingCoSigs = this.store.listPendingPolicySignatures(multisig, existingPending.policy.hash);
+          const existingApproval = await checkPolicyThreshold(existingPending.policy, {
+            multisig,
+            snapshot,
+            coSignatures: existingCoSigs,
+          });
+          existingValidSignatures = existingApproval.state === "invalid" ? 0 : existingApproval.validSignatures;
+        }
+        const replacement = canReplacePendingPolicy({
+          existing: {
+            version: existingPending.policy.version,
+            hash: existingPending.policy.hash,
+            signedBy: existingPending.policy.signedBy,
+            validSignatures: existingValidSignatures,
+            storedAt: existingPending.storedAt,
+            expiresAt: existingPending.expiresAt,
+            lockExpiresAt: existingPending.lockExpiresAt,
+            revisionCount: existingPending.revisionCount,
+          },
+          incoming: {
+            version: check.policy.version,
+            hash: check.policy.hash,
+            signedBy: check.policy.signedBy,
+            validSignatures: incomingValidSignatures,
+          },
+          now,
+        });
+        if (!replacement.allowed) {
+          throw new HttpError(409, replacement.code, replacement.detail);
+        }
+        isAuthorRevision = replacement.reason === "author-revision";
+      }
+
+      try {
+        if (reachesThreshold) {
+          return this.store.putPolicy(multisig, check.policy, now, {
+            ...(options.principal !== undefined ? { principal: options.principal } : {}),
+            ...(coSignatures.length > 0 ? { coSignatures } : {}),
+            thresholdAtPromotion: snapshot.threshold,
+          });
+        }
+        const pending = this.store.putPendingPolicy(multisig, check.policy, now, {
           ...(options.principal !== undefined ? { principal: options.principal } : {}),
           ...(coSignatures.length > 0 ? { coSignatures } : {}),
+          expectedExistingHash: existingPending && existingPending.expiresAt > now ? existingPending.policy.hash : null,
+          expectedExistingStoredAt: existingPending && existingPending.expiresAt > now ? existingPending.storedAt : null,
+          isAuthorRevision,
         });
+        return pending.policy;
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("VERSION_NOT_RISING:")) {
+          throw new HttpError(409, "VERSION_NOT_RISING", "Policy version must be above the active policy version.");
+        }
+        if (error instanceof Error && error.message.startsWith("VERSION_NOT_CONSECUTIVE:")) {
+          throw new HttpError(409, "VERSION_NOT_CONSECUTIVE", "Policy version must advance by one from the active policy version.");
+        }
+        if (error instanceof Error && error.message.startsWith("VERSION_OUT_OF_RANGE:")) {
+          throw new HttpError(400, "MALFORMED", "Policy version exceeds the maximum supported version.");
+        }
+        if (error instanceof Error && error.message.startsWith("PENDING_POLICY_REVISION_LIMIT:")) {
+          throw new HttpError(
+            409,
+            "PENDING_POLICY_REVISION_LIMIT",
+            "This pending policy has reached the maximum author revisions; wait for co-signatures or let another voting member submit a proposal.",
+          );
+        }
+        if (error instanceof Error && error.message === "PENDING_POLICY_LOCKED") {
+          throw new HttpError(409, "PENDING_POLICY_LOCKED", "A pending policy proposal is still collecting signatures.");
+        }
+        if (error instanceof Error && error.message.startsWith("POLICY_DAILY_WRITE_LIMIT:")) {
+          throw new HttpError(429, "POLICY_DAILY_WRITE_LIMIT", "Daily policy write limit reached. Try again on the next UTC day.");
+        }
+        throw error;
       }
-      const pending = this.store.putPendingPolicy(multisig, check.policy, now, {
-        ...(options.principal !== undefined ? { principal: options.principal } : {}),
-        ...(coSignatures.length > 0 ? { coSignatures } : {}),
-        expectedExistingHash: existingPending && existingPending.expiresAt > now ? existingPending.policy.hash : null,
-        expectedExistingStoredAt: existingPending && existingPending.expiresAt > now ? existingPending.storedAt : null,
-      });
-      return pending.policy;
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith("VERSION_NOT_RISING:")) {
-        throw new HttpError(409, "VERSION_NOT_RISING", "Policy version must be above the active policy version.");
-      }
-      if (error instanceof Error && error.message.startsWith("VERSION_NOT_CONSECUTIVE:")) {
-        throw new HttpError(409, "VERSION_NOT_CONSECUTIVE", "Policy version must advance by one from the active policy version.");
-      }
-      if (error instanceof Error && error.message.startsWith("VERSION_OUT_OF_RANGE:")) {
-        throw new HttpError(400, "MALFORMED", "Policy version exceeds the maximum supported version.");
-      }
-      if (error instanceof Error && error.message === "PENDING_POLICY_LOCKED") {
-        throw new HttpError(409, "PENDING_POLICY_LOCKED", "A pending policy proposal is still collecting signatures.");
-      }
-      if (error instanceof Error && error.message.startsWith("POLICY_DAILY_WRITE_LIMIT:")) {
-        throw new HttpError(429, "POLICY_DAILY_WRITE_LIMIT", "Daily policy write limit reached. Try again on the next UTC day.");
-      }
-      throw error;
-    }
+    });
   }
 
   async addPolicySignature(
@@ -731,128 +986,164 @@ export class AgentHost {
     input: unknown,
     options: { principal?: Address } = {},
   ): Promise<PolicyApprovalResponse> {
-    const parsed = PolicySignatureSubmissionSchema.safeParse(input);
-    if (!parsed.success) {
-      throw new HttpError(400, "MALFORMED", "Provide a valid policy hash, signer address and base58 signature.");
-    }
-    const keyInfo = this.#safeGetKey(multisig);
-    const snapshot = await this.#readVerifiedMultisigSnapshot(multisig, keyInfo?.address);
-    const member = snapshot.members.find((m) => m.key === parsed.data.signedBy);
-    if (member && member.kind !== "human") {
-      throw new HttpError(403, "SIGNER_IS_AGENT", `${parsed.data.signedBy} is an agent key; only a human member signs a policy`);
-    }
-    if (options.principal !== undefined && parsed.data.signedBy !== options.principal) {
-      throw new HttpError(403, "SIGNER_SESSION_MISMATCH", "The signed-in session must match the co-signature signer.");
-    }
-    if (snapshot.threshold <= 1) {
-      throw new HttpError(
-        409,
-        "THRESHOLD_ALREADY_MET",
-        "Additional policy signatures are not required when the squadron threshold is 1.",
-      );
-    }
+    return this.#withPolicyLock(multisig, async () => {
+      const parsed = PolicySignatureSubmissionSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new HttpError(400, "MALFORMED", "Provide a valid policy hash, signer address and base58 signature.");
+      }
+      const keyInfo = this.#safeGetKey(multisig);
+      const snapshot = await this.#readVerifiedMultisigSnapshot(multisig, keyInfo?.address);
+      const member = snapshot.members.find((m) => m.key === parsed.data.signedBy);
+      if (member && member.kind !== "human") {
+        throw new HttpError(403, "SIGNER_IS_AGENT", `${parsed.data.signedBy} is an agent key; only a human member signs a policy`);
+      }
+      if (options.principal !== undefined && parsed.data.signedBy !== options.principal) {
+        throw new HttpError(403, "SIGNER_SESSION_MISMATCH", "The signed-in session must match the co-signature signer.");
+      }
+      if (snapshot.threshold <= 1) {
+        throw new HttpError(
+          409,
+          "THRESHOLD_ALREADY_MET",
+          "Additional policy signatures are not required when the squadron threshold is 1.",
+        );
+      }
 
-    const now = this.#now();
-    const pending = this.store.getPendingPolicy(multisig, now);
-    const active = this.store.getActivePolicy(multisig);
-    if (!pending) {
-      if (active && active.hash === parsed.data.hash) {
-        const alreadySigned = active.signedBy === parsed.data.signedBy
-          || this.store.listActivePolicySignatures(multisig, active.hash).some((s) => s.signedBy === parsed.data.signedBy);
+      const now = this.#now();
+      const pending = this.store.getPendingPolicy(multisig, now);
+      const active = this.store.getActivePolicy(multisig);
+      const rejectActiveHash = async (activePolicy: Policy): Promise<never> => {
+        const activeCoSigs = this.store.listActivePolicySignatures(multisig, activePolicy.hash);
+        const alreadySigned = activePolicy.signedBy === parsed.data.signedBy
+          || activeCoSigs.some((s) => s.signedBy === parsed.data.signedBy);
         if (alreadySigned) {
           throw new HttpError(409, "SIGNATURE_ALREADY_STORED", "This member has already signed the active policy version.");
         }
-        throw new HttpError(409, "THRESHOLD_ALREADY_MET", "This policy version has already reached the required signatures.");
-      }
-      if (!active) {
-        throw new HttpError(404, "POLICY_NOT_FOUND", "No pending policy is waiting for signatures for this squadron.");
-      }
-      throw new HttpError(409, "POLICY_HASH_MISMATCH", "The submitted signature does not match any pending policy.");
-    }
-    if (parsed.data.hash !== pending.policy.hash) {
-      if (active && active.hash === parsed.data.hash) {
-        const alreadySigned = active.signedBy === parsed.data.signedBy
-          || this.store.listActivePolicySignatures(multisig, active.hash).some((s) => s.signedBy === parsed.data.signedBy);
-        if (alreadySigned) {
-          throw new HttpError(409, "SIGNATURE_ALREADY_STORED", "This member has already signed the active policy version.");
+        const activeApproval = await checkPolicyThreshold(activePolicy, {
+          multisig,
+          snapshot,
+          coSignatures: activeCoSigs,
+        });
+        if (activeApproval.state !== "approved") {
+          throw new HttpError(
+            409,
+            "POLICY_SUSPENDED",
+            "This active policy no longer meets the current on-chain threshold or membership; sign and promote a new policy version.",
+          );
         }
         throw new HttpError(409, "THRESHOLD_ALREADY_MET", "This policy version has already reached the required signatures.");
-      }
-      throw new HttpError(409, "POLICY_HASH_MISMATCH", "The submitted signature does not match the pending policy hash.");
-    }
+      };
 
-    const check = await checkPolicy(pending.policy, {
-      multisig,
-      snapshot,
-      coSignatures: [{ signedBy: parsed.data.signedBy, sig: parsed.data.sig }],
-    });
-    if (!check.ok) {
-      throw new HttpError(check.status, check.code, check.detail);
-    }
-    const existingCoSignatures = this.store.listPendingPolicySignatures(multisig, pending.policy.hash);
-    if (
-      pending.policy.signedBy === parsed.data.signedBy
-      || existingCoSignatures.some((s) => s.signedBy === parsed.data.signedBy)
-    ) {
-      throw new HttpError(409, "SIGNATURE_ALREADY_STORED", "This member has already signed the pending policy version.");
-    }
-
-    const nextCoSignatures = [
-      ...existingCoSignatures,
-      { signedBy: parsed.data.signedBy, sig: parsed.data.sig },
-    ];
-    const approval = await checkPolicyThreshold(pending.policy, {
-      multisig,
-      snapshot,
-      coSignatures: nextCoSignatures,
-    });
-    if (approval.state === "invalid") {
-      throw new HttpError(approval.status, approval.code, approval.detail);
-    }
-
-    try {
-      this.store.addPolicySignature(
-        multisig,
-        pending.policy.hash,
-        pending.policy.version,
-        { signedBy: parsed.data.signedBy, sig: parsed.data.sig },
-        now,
-        {
-          ...(options.principal !== undefined ? { principal: options.principal } : {}),
-          promote: approval.state === "approved",
-        },
-      );
-    } catch (error) {
-      if (error instanceof Error && error.message === "SIGNATURE_ALREADY_STORED") {
-        throw new HttpError(409, "SIGNATURE_ALREADY_STORED", "This member has already signed this policy version.");
+      if (!pending) {
+        if (active && active.hash === parsed.data.hash) {
+          await rejectActiveHash(active);
+        }
+        if (!active) {
+          throw new HttpError(404, "POLICY_NOT_FOUND", "No pending policy is waiting for signatures for this squadron.");
+        }
+        throw new HttpError(409, "POLICY_HASH_MISMATCH", "The submitted signature does not match any pending policy.");
       }
-      if (error instanceof Error && error.message === "THRESHOLD_ALREADY_MET") {
-        throw new HttpError(409, "THRESHOLD_ALREADY_MET", "This policy version has already reached the required signatures.");
-      }
-      if (error instanceof Error && error.message === "POLICY_HASH_MISMATCH") {
+      if (parsed.data.hash !== pending.policy.hash) {
+        if (active && active.hash === parsed.data.hash) {
+          await rejectActiveHash(active);
+        }
         throw new HttpError(409, "POLICY_HASH_MISMATCH", "The submitted signature does not match the pending policy hash.");
       }
-      if (error instanceof Error && error.message === "POLICY_NOT_FOUND") {
-        throw new HttpError(404, "POLICY_NOT_FOUND", "No pending policy is waiting for signatures for this squadron.");
-      }
-      if (error instanceof Error && error.message.startsWith("VERSION_NOT_CONSECUTIVE:")) {
-        throw new HttpError(409, "VERSION_NOT_CONSECUTIVE", "Pending policy version no longer follows the active policy version.");
-      }
-      if (error instanceof Error && error.message.startsWith("POLICY_SIGNATURE_DAILY_LIMIT:")) {
-        throw new HttpError(429, "POLICY_SIGNATURE_DAILY_LIMIT", "Daily policy signature limit reached. Try again on the next UTC day.");
-      }
-      throw error;
-    }
 
-    return PolicyApprovalResponseSchema.parse({
-      state: approval.state,
-      policyHash: pending.policy.hash,
-      version: pending.policy.version,
-      threshold: approval.threshold,
-      validSignatures: approval.validSignatures,
-      remainingSignatures: approval.remainingSignatures,
-      signers: approval.signers,
-      message: approval.message,
+      const check = await checkPolicy(pending.policy, {
+        multisig,
+        snapshot,
+        coSignatures: [{ signedBy: parsed.data.signedBy, sig: parsed.data.sig }],
+      });
+      if (!check.ok) {
+        throw new HttpError(check.status, check.code, check.detail);
+      }
+      const existingCoSignatures = this.store.listPendingPolicySignatures(multisig, pending.policy.hash);
+      if (
+        pending.policy.signedBy === parsed.data.signedBy
+        || existingCoSignatures.some((s) => s.signedBy === parsed.data.signedBy)
+      ) {
+        throw new HttpError(409, "SIGNATURE_ALREADY_STORED", "This member has already signed the pending policy version.");
+      }
+
+      // Cryptographically re-verify all currently stored pending co-signatures against the verified snapshot
+      // before passing eligible voters + threshold into BEGIN IMMEDIATE for atomic promotion (AG-18).
+      const verifiedPrior = await checkPolicyThreshold(pending.policy, {
+        multisig,
+        snapshot,
+        coSignatures: [
+          ...existingCoSignatures,
+          { signedBy: parsed.data.signedBy, sig: parsed.data.sig },
+        ],
+      });
+      if (verifiedPrior.state === "invalid") {
+        throw new HttpError(verifiedPrior.status, verifiedPrior.code, verifiedPrior.detail);
+      }
+      const eligibleVoters = snapshot.members
+        .filter((m) => m.kind === "human" && m.vote)
+        .map((m) => m.key);
+
+      let stored;
+      try {
+        stored = this.store.addPolicySignature(
+          multisig,
+          pending.policy.hash,
+          pending.policy.version,
+          { signedBy: parsed.data.signedBy, sig: parsed.data.sig },
+          now,
+          {
+            ...(options.principal !== undefined ? { principal: options.principal } : {}),
+            threshold: snapshot.threshold,
+            eligibleVoters,
+          },
+        );
+      } catch (error) {
+        if (error instanceof Error && error.message === "SIGNATURE_ALREADY_STORED") {
+          throw new HttpError(409, "SIGNATURE_ALREADY_STORED", "This member has already signed this policy version.");
+        }
+        if (error instanceof Error && error.message === "THRESHOLD_ALREADY_MET") {
+          throw new HttpError(409, "THRESHOLD_ALREADY_MET", "This policy version has already reached the required signatures.");
+        }
+        if (error instanceof Error && error.message === "POLICY_HASH_MISMATCH") {
+          throw new HttpError(409, "POLICY_HASH_MISMATCH", "The submitted signature does not match the pending policy hash.");
+        }
+        if (error instanceof Error && error.message === "POLICY_NOT_FOUND") {
+          throw new HttpError(404, "POLICY_NOT_FOUND", "No pending policy is waiting for signatures for this squadron.");
+        }
+        if (error instanceof Error && error.message.startsWith("VERSION_NOT_CONSECUTIVE:")) {
+          throw new HttpError(409, "VERSION_NOT_CONSECUTIVE", "Pending policy version no longer follows the active policy version.");
+        }
+        if (error instanceof Error && error.message.startsWith("POLICY_SIGNATURE_DAILY_LIMIT:")) {
+          throw new HttpError(429, "POLICY_SIGNATURE_DAILY_LIMIT", "Daily policy signature limit reached. Try again on the next UTC day.");
+        }
+        throw error;
+      }
+
+      if (stored.promoted) {
+        return PolicyApprovalResponseSchema.parse({
+          state: "approved",
+          policyHash: pending.policy.hash,
+          version: pending.policy.version,
+          threshold: snapshot.threshold,
+          validSignatures: stored.validSignatures,
+          remainingSignatures: 0,
+          signers: stored.signers,
+          message: `policy approved (${stored.validSignatures} of ${snapshot.threshold} ${snapshot.threshold === 1 ? "signature" : "signatures"})`,
+        });
+      }
+      const remainingSignatures = Math.max(1, snapshot.threshold - stored.validSignatures);
+      const waitingMessage = remainingSignatures === 1
+        ? "waiting for 1 more signature"
+        : `waiting for ${remainingSignatures} more signatures`;
+      return PolicyApprovalResponseSchema.parse({
+        state: "waitingForSignatures",
+        policyHash: pending.policy.hash,
+        version: pending.policy.version,
+        threshold: snapshot.threshold,
+        validSignatures: stored.validSignatures,
+        remainingSignatures,
+        signers: stored.signers,
+        message: waitingMessage,
+      });
     });
   }
 
@@ -889,6 +1180,11 @@ export class AgentHost {
     }
     let key = this.#safeGetKey(multisig);
     if (!key) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent key.");
+    const isPurePause = patch.paused === true && patch.duties === undefined && patch.runNow === undefined;
+    if (isPurePause && key.paused) {
+      // AG-21: already-paused repeat pure-pause returns early without outbound RPC view reads.
+      return this.#buildView(multisig, key, { skipChainReads: true });
+    }
     if (patch.paused !== undefined) {
       try {
         key = this.#keys.setPaused(multisig, patch.paused);
@@ -940,12 +1236,11 @@ export class AgentHost {
     const key = this.#safeGetKey(multisig);
     if (!key) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent key.");
     if (key.paused) throw new HttpError(409, "AGENT_PAUSED", "Resume the agent before starting a run.");
-    if (!this.getPolicy(multisig)) {
-      throw new HttpError(409, "POLICY_REQUIRED", "Store a member-signed policy before running the agent.");
+    if (!this.store.getActivePolicy(multisig) && !this.getPendingPolicy(multisig)) {
+      throw new HttpError(409, "POLICY_REQUIRED", "No active policy has been promoted for this squadron. Store and promote a member-signed policy before running the agent.");
     }
-    const runner = this.#runnerFor(multisig, key.address);
     try {
-      const record = await runner.run("runNow");
+      const record = await this.#scheduleWatch(multisig, key.address, "runNow", { bypassMinInterval: true });
       if (!record) throw new HttpError(409, "AGENT_PAUSED", "The agent did not start a run.");
       return record;
     } catch (error) {
@@ -961,16 +1256,15 @@ export class AgentHost {
 
   /**
    * Runs one proposal-auditor scan for `multisig` when its duties include `audit` and the squadron
-   * is not paused. Needs no policy and no signing key.
+   * is not paused. Needs no policy and no signing key. Coalesced per squadron and bounded by the
+   * per-squadron minimum interval and global audit concurrency cap (AG-20).
    */
   async auditSquadron(multisig: Address, trigger = "schedule"): Promise<AuditScanResult | null> {
     const key = this.#safeGetKey(multisig);
     if (key?.paused) return null;
     const duties = this.#dutiesFor(multisig, { allowImplicitAudit: true });
     if (!duties.includes("audit")) return null;
-    const auditor = await this.#auditorFor(multisig);
-    if (!auditor) return null;
-    return auditor.scan(trigger);
+    return this.#scheduleAudit(multisig, trigger, { bypassMinInterval: true });
   }
 
   /**
@@ -991,24 +1285,63 @@ export class AgentHost {
     return next;
   }
 
+  #scheduleWatch(
+    multisig: Address,
+    agentKey: Address,
+    trigger: string,
+    options: { bypassMinInterval?: boolean } = {},
+  ): Promise<AgentRunRecord | null> {
+    return this.#watchCoalescer.enqueue(
+      multisig,
+      trigger,
+      (activeTrigger) => this.#runnerFor(multisig, agentKey).run(activeTrigger as Parameters<AgentRunner["run"]>[0]),
+      options,
+    );
+  }
+
+  #scheduleAudit(
+    multisig: Address,
+    trigger: string,
+    options: { bypassMinInterval?: boolean } = {},
+  ): Promise<AuditScanResult | null> {
+    return this.#auditCoalescer.enqueue(
+      multisig,
+      trigger,
+      async (activeTrigger) => {
+        const key = this.#safeGetKey(multisig);
+        if (key?.paused) return null;
+        const auditor = await this.#auditorFor(multisig);
+        if (!auditor) return null;
+        return auditor.scan(activeTrigger);
+      },
+      options,
+    );
+  }
+
   /**
    * Enqueues a watcher trigger event without blocking the caller (so a slow run never blocks the
-   * watcher loop). Runs remain strictly serialised per squadron and are drained before `close()`.
+   * watcher loop). Triggers coalesce per squadron (at most 1 in flight and 1 queued for watch runs
+   * and for audit scans), respect per-squadron minimum intervals and global concurrency caps (AG-20),
+   * and are drained before `close()`.
    */
   enqueueWatcherEvent(event: WatcherTriggerEvent): void {
-    const work = Promise.resolve()
-      .then(() => this.handleWatcherEvent(event))
-      .catch(() => undefined)
-      .finally(() => {
-        this.#inflight.delete(work);
-      });
-    this.#inflight.add(work);
+    const key = this.#safeGetKey(event.multisig);
+    if (key?.paused) return;
+    const duties = this.#dutiesFor(event.multisig, { allowImplicitAudit: event.kind === "watcher.proposal" });
+    if (event.kind === "watcher.proposal" && duties.includes("audit")) {
+      void this.#scheduleAudit(event.multisig, "watcher.proposal").catch(() => undefined);
+    }
+    if (this.#keys && key && duties.includes("watch") && (this.store.getActivePolicy(event.multisig) || this.getPendingPolicy(event.multisig))) {
+      const trigger = event.detail ? `${event.kind}:${event.detail}` : event.kind;
+      void this.#scheduleWatch(event.multisig, key.address, trigger).catch(() => undefined);
+    }
   }
 
   /**
    * Handles a watcher event for a squadron:
    * - Proposal events run the proposal auditor whenever `audit` duty is enabled (needs no policy or key).
    * - Active, unpaused squadrons with `watch` duty, an agent key and a stored policy run the agent runner.
+   * Both paths share the per-squadron coalescer, minimum interval, and global concurrency cap (AG-20).
    */
   async handleWatcherEvent(event: WatcherTriggerEvent): Promise<AgentRunRecord | null> {
     const key = this.#safeGetKey(event.multisig);
@@ -1018,16 +1351,16 @@ export class AgentHost {
     let auditRecord: AgentRunRecord | null = null;
     if (event.kind === "watcher.proposal" && duties.includes("audit")) {
       try {
-        const auditor = await this.#auditorFor(event.multisig);
-        const auditRes = auditor ? await auditor.handleWatcherEvent(event) : null;
+        const auditRes = await this.#scheduleAudit(event.multisig, "watcher.proposal");
         auditRecord = auditRes?.audited.at(-1)?.record ?? null;
       } catch {
         // Isolate audit errors so watch-duty triggers still proceed cleanly.
       }
     }
 
-    if (this.#keys && key && duties.includes("watch") && this.getPolicy(event.multisig)) {
-      const watchRecord = await this.#runnerFor(event.multisig, key.address).handleWatcherEvent(event);
+    if (this.#keys && key && duties.includes("watch") && (this.store.getActivePolicy(event.multisig) || this.getPendingPolicy(event.multisig))) {
+      const trigger = event.detail ? `${event.kind}:${event.detail}` : event.kind;
+      const watchRecord = await this.#scheduleWatch(event.multisig, key.address, trigger);
       return watchRecord ?? auditRecord;
     }
 
@@ -1035,47 +1368,102 @@ export class AgentHost {
   }
 
   /**
-   * Runs one scheduled pass over every known unpaused squadron:
-   * - `watch` duty runs when an agent key and signed policy are present.
-   * - `audit` duty scans for unaudited open proposals (needs no policy and no signing key).
-   * - `briefing` duty generates and stores a briefing when due according to the schedule interval.
+   * Runs one fair, bounded scheduled pass over every known unpaused squadron (AG-20):
+   * - Rotates the starting squadron round-robin across polls.
+   * - Runs up to `pollConcurrency` squadrons in parallel and skips squadrons whose watch or audit
+   *   slot is already busy, so a busy squadron never delays the rest.
+   * - Bounds each squadron's poll turn by `pollSquadronTimeoutMs` (default 15 s) so one slow
+   *   squadron cannot stall other squadrons beyond that bound.
    */
   async pollAll(): Promise<AgentHostPollResult> {
     const result: AgentHostPollResult = { squadrons: 0, proposed: 0, advised: 0, errors: [] };
-    for (const multisig of this.#knownSquadrons()) {
+    const known = this.#knownSquadrons();
+    if (known.length === 0) return result;
+    const offset = this.#pollCursor % known.length;
+    this.#pollCursor = (offset + 1) % known.length;
+    const ordered = offset === 0 ? known : [...known.slice(offset), ...known.slice(0, offset)];
+
+    const pollOne = async (multisig: Address): Promise<void> => {
       const key = this.#safeGetKey(multisig);
-      if (key?.paused) continue;
+      if (key?.paused) return;
       const duties = this.#dutiesFor(multisig);
+      let timedOut = false;
+      let watchAttempted = false;
 
-      if (this.#keys && key && duties.includes("watch") && this.getPolicy(multisig)) {
-        result.squadrons++;
-        try {
-          const record = await this.#runnerFor(multisig, key.address).run("schedule");
-          if (record?.status === "proposed") result.proposed++;
-          else if (record?.status === "advised") result.advised++;
-          else if (record?.status === "error" || record?.status === "refused-by-guard") result.errors.push(multisig);
-        } catch {
-          result.errors.push(multisig);
+      const work = (async () => {
+        if (
+          this.#keys
+          && key
+          && duties.includes("watch")
+          && (this.store.getActivePolicy(multisig) || this.getPendingPolicy(multisig))
+          && !this.#watchCoalescer.isBusy(multisig)
+        ) {
+          watchAttempted = true;
+          try {
+            const record = await this.#scheduleWatch(multisig, key.address, "schedule");
+            if (timedOut) return;
+            if (record !== null) {
+              result.squadrons++;
+              if (record.status === "proposed") result.proposed++;
+              else if (record.status === "advised") result.advised++;
+              else if (record.status === "error" || record.status === "refused-by-guard") result.errors.push(multisig);
+            }
+          } catch {
+            if (!timedOut) {
+              result.squadrons++;
+              result.errors.push(multisig);
+            }
+          }
         }
-      }
 
-      if (duties.includes("audit")) {
-        try {
-          const auditor = await this.#auditorFor(multisig);
-          if (auditor) await auditor.scan("schedule");
-        } catch {
-          // Audit failures are isolated per squadron and must not halt the schedule loop.
+        if (duties.includes("audit") && !this.#auditCoalescer.isBusy(multisig)) {
+          try {
+            await this.#scheduleAudit(multisig, "schedule");
+          } catch {
+            // Audit failures are isolated per squadron and must not halt the schedule loop.
+          }
         }
-      }
 
-      if (duties.includes("briefing")) {
-        try {
-          await this.#maybeRunScheduledBriefing(multisig);
-        } catch {
-          // Briefing failures are isolated per squadron and must not halt the schedule loop.
+        if (duties.includes("briefing")) {
+          try {
+            await this.#maybeRunScheduledBriefing(multisig);
+          } catch {
+            // Briefing failures are isolated per squadron and must not halt the schedule loop.
+          }
         }
+      })();
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), this.#pollSquadronTimeoutMs);
+        timer.unref();
+      });
+      try {
+        const outcome = await Promise.race([work.then(() => "done" as const), timeoutPromise]);
+        if (outcome === "timeout") {
+          timedOut = true;
+          if (watchAttempted) {
+            result.squadrons++;
+            result.errors.push(multisig);
+          }
+          // Detach safely: the underlying slot remains tracked in coalescers for `drain()` / `isBusy()`.
+          void work.catch(() => undefined);
+        }
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
       }
-    }
+    };
+
+    let nextIndex = 0;
+    const workerCount = Math.min(this.#pollConcurrency, ordered.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      for (;;) {
+        const i = nextIndex++;
+        if (i >= ordered.length) return;
+        await pollOne(ordered[i]!);
+      }
+    });
+    await Promise.all(workers);
     return result;
   }
 
@@ -1145,10 +1533,9 @@ export class AgentHost {
   }
 
   async drain(): Promise<void> {
-    while (this.#inflight.size > 0) {
-      await Promise.all([...this.#inflight]);
-    }
     await Promise.all([
+      this.#watchCoalescer.drain(),
+      this.#auditCoalescer.drain(),
       ...[...this.#runners.values()].map((r) => r.drain()),
       ...[...this.#auditors.values()].map((entry) => entry.auditor.drain()),
       ...[...this.#briefingQueues.values()].map((q) => q.catch(() => undefined)),
@@ -1178,7 +1565,7 @@ export class AgentHost {
   #dutiesFor(multisig: Address, options: { allowImplicitAudit?: boolean } = {}): readonly AgentDuty[] {
     const profile = this.store.getProfile(multisig);
     if (profile) return profile.duties;
-    if (this.#safeGetKey(multisig) || this.getPolicy(multisig)) return DEFAULT_AGENT_DUTIES;
+    if (this.#safeGetKey(multisig) || this.store.getActivePolicy(multisig) || this.getPendingPolicy(multisig)) return DEFAULT_AGENT_DUTIES;
     if (this.#hasAuditSubscriber) {
       return this.#hasAuditSubscriber(multisig) ? ["audit"] : [];
     }
@@ -1389,8 +1776,25 @@ export class AgentHost {
       rpc: this.#rpc,
       ...(this.#secondaryRpc ? { secondaryRpc: this.#secondaryRpc } : {}),
       source: this.#source,
-      policy: () => this.getPolicy(multisig),
-      policySignatures: (policy) => this.store.listPolicySignatures(multisig, policy.hash),
+      policy: () => this.store.getActivePolicy(multisig),
+      noActivePolicyReason: async (snapshot) => {
+        const pending = this.store.getPendingPolicy(multisig, this.#now());
+        if (!pending) return null;
+        const pendingCoSigs = this.store.listPendingPolicySignatures(multisig, pending.policy.hash);
+        const pendingApproval = await checkPolicyThreshold(pending.policy, {
+          multisig,
+          snapshot,
+          coSignatures: pendingCoSigs,
+        });
+        if (pendingApproval.state === "waitingForSignatures") {
+          return `No active policy: proposing is disabled until a policy is explicitly promoted (pending v${pending.policy.version}: ${pendingApproval.message}).`;
+        }
+        if (pendingApproval.state === "approved") {
+          return `No active policy: proposing is disabled because pending v${pending.policy.version} has not been explicitly promoted (an on-chain threshold change never promotes a pending policy).`;
+        }
+        return `No active policy: proposing is disabled until human voting members sign and promote a policy (pending v${pending.policy.version}: ${pendingApproval.message}).`;
+      },
+      policySignatures: (policy) => this.store.listActivePolicySignatures(multisig, policy.hash),
       coingecko: this.#coingecko,
       ...(this.#swap ? { swap: this.#swap } : {}),
       ...(this.#venues.length > 0 ? { hedge: (now) => ({ venues: this.#venues, ctx: { rpc: this.#rpc, now } }) } : {}),
@@ -1399,8 +1803,10 @@ export class AgentHost {
       signStep,
       ...(this.#builders ? { builders: this.#builders } : {}),
       ...(this.#proposals ? { proposals: this.#proposals } : {}),
-      ...(this.#executeSignature ? { executeSignature: (index) => this.#executeSignature!(multisig, index) } : {}),
+      ...(this.#executeSignature ? { executeSignature: (index, hint) => this.#executeSignature!(multisig, index, hint) } : {}),
       isPaused: () => this.#keys?.get(multisig)?.paused ?? true,
+      // AgentHost's SquadronCoalescer enforces minRunIntervalMs and global concurrency caps (AG-20).
+      minRunIntervalMs: 0,
       ...(this.#toolsConfig ? { toolsConfig: this.#toolsConfig } : {}),
       onNotify: async (event: AgentRunnerNotification) => {
         if (!this.#publishNotification) return;
@@ -1454,7 +1860,7 @@ export class AgentHost {
   async #buildView(
     multisig: Address,
     key: AgentKeyInfo,
-    options: { assumeNotMember?: boolean } = {},
+    options: { assumeNotMember?: boolean; skipChainReads?: boolean } = {},
   ): Promise<AgentStateView> {
     const now = this.#now();
     const profile = this.store.getProfile(multisig);
@@ -1466,7 +1872,8 @@ export class AgentHost {
     let rentLamports: U64 = "0";
     let isInitiateOnlyMember = false;
     let verifiedSnapshot: SquadronSnapshot | null = null;
-    if (!options.assumeNotMember) {
+    const skipChain = options.assumeNotMember === true || options.skipChainReads === true;
+    if (!skipChain) {
       try {
         const [multisigAcc, agentAcc] = await this.#rpc.getAccounts([multisig, key.address]);
         if (agentAcc) rentLamports = agentAcc.lamports;
@@ -1493,7 +1900,7 @@ export class AgentHost {
     let policyApproval: AgentPolicyApproval | undefined;
     let pendingPolicyApproval: PendingPolicyApproval | null | undefined;
     let policySummary: AgentPolicySummary | undefined;
-    if (!options.assumeNotMember) {
+    if (!skipChain) {
       let pendingRemaining: number | null = null;
       let pendingValid: number | null = null;
       let pendingThreshold: number | null = null;
@@ -1574,7 +1981,7 @@ export class AgentHost {
               validSignatures: approval.validSignatures,
               remainingSignatures: approval.remainingSignatures,
               signers: approval.signers,
-              message: approval.message,
+              message: `Active policy v${activePolicy.version} suspended (${approval.message}); sign and promote a new policy version.`,
             };
           } else {
             policyApproval = {
@@ -1582,7 +1989,7 @@ export class AgentHost {
               policyHash: activePolicy.hash,
               version: activePolicy.version,
               code: approval.code,
-              message: approval.message,
+              message: `Active policy v${activePolicy.version} suspended (${approval.code}): sign and promote a new policy version (${approval.message}).`,
             };
           }
         }
@@ -1613,15 +2020,12 @@ export class AgentHost {
             coSignatures: pendingCoSigs,
           });
           if (approval.state === "approved") {
+            // AG-18: never report a never-promoted pending policy as approved.
             policyApproval = {
-              state: "approved",
+              state: "unverified",
               policyHash: pendingRecord.policy.hash,
               version: pendingRecord.policy.version,
-              threshold: approval.threshold,
-              validSignatures: approval.validSignatures,
-              remainingSignatures: 0,
-              signers: approval.signers,
-              message: approval.message,
+              message: `Pending policy v${pendingRecord.policy.version} has not been explicitly promoted; an on-chain threshold change never promotes a pending policy automatically.`,
             };
           } else if (approval.state === "waitingForSignatures") {
             policyApproval = {

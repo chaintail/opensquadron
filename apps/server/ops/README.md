@@ -65,11 +65,11 @@ directory project name `ops` stored SQLite and sealed agent keys in
 Before starting the new container, `deploy.sh --apply` checks both volumes:
 
 - If `ops_opensquadron-state` does not exist, migration is skipped (`STATE-MIGRATION skipped files=0 bytes=0`).
-- If `ops_opensquadron-state` exists and `opensquadron-server_opensquadron-state` does not exist or is empty, `deploy.sh` stops the old `opensquadron-server` container, copies the legacy volume contents into the new volume via a throwaway container preserving owner and modes (`cp -a`), compares exact file count and total bytes on both volumes, and continues only when both match (`STATE-MIGRATION copied files=<n> bytes=<n>`). The legacy volume is never deleted.
-- If the new volume already has data and the running container is not under project `ops`, migration is skipped (`STATE-MIGRATION skipped files=<n> bytes=<n>`).
-- If the running container is still under project `ops` while the new volume is already non-empty, or if the copy or count/byte verification fails, `deploy.sh` refuses to start the new container (`STATE-MIGRATION refused files=<n> bytes=<n>`) and exits non-zero.
+- If `ops_opensquadron-state` exists and `opensquadron-server_opensquadron-state` does not exist, is empty, or holds an interrupted migration marked by `.opensquadron-migrating` (with only migration-owned entries and no `.opensquadron-migrated`), `deploy.sh` stops the old `opensquadron-server` container, cleans only the entries recorded in `.opensquadron-migrating` (refusing if any unexpected file is present), writes `.opensquadron-migrating`, copies legacy contents into `.opensquadron-staging/` preserving owner and modes (`cp -a`), verifies exact file count, total bytes and `opensquadron.sqlite` SHA-256 checksum, moves staged entries into place, re-verifies the destination, atomically writes `.opensquadron-migrated`, removes `.opensquadron-migrating`, and continues (`STATE-MIGRATION copied files=<n> bytes=<n>`). The legacy volume is never deleted.
+- If the new volume has a valid `.opensquadron-migrated` completion marker and the running container is not under project `ops`, migration is skipped (`STATE-MIGRATION skipped files=<n> bytes=<n>`).
+- If the new volume is non-empty without `.opensquadron-migrated` and without a valid resumable `.opensquadron-migrating` marker (or contains any file not written by the migration), if the running container is still under project `ops` while the new volume already has data, or if the copy or count/byte/checksum verification fails, `deploy.sh` refuses to start the new container (`STATE-MIGRATION refused files=<n> bytes=<n>`) and exits non-zero.
 
-`deploy.sh --check` inspects the volumes read-only and reports which `STATE-MIGRATION` case applies without modifying any container or volume.
+`deploy.sh --check` inspects the volumes read-only (never running a container) and reports the exact `STATE-MIGRATION` decision and reason without modifying any container or volume.
 
 ## Host rollout (Director steps)
 

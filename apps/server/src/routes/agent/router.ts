@@ -1,7 +1,7 @@
 /**
  * Agent, policy and briefing HTTP routes (PLAN section 4.3, `packages/contracts/openapi-agentic.yaml`):
  *
- *   GET   /v1/squadrons/:multisig/policy                    (public; active policy, or initial pending before quorum)
+ *   GET   /v1/squadrons/:multisig/policy                    (public; active policy only)
  *   GET   /v1/squadrons/:multisig/policy/pending            (public; pending policy collecting signatures)
  *   PUT   /v1/squadrons/:multisig/policy                    (member session, signed Policy)
  *   POST  /v1/squadrons/:multisig/policy/signatures         (member session, additional voter signature over policy hash)
@@ -19,7 +19,7 @@
  * of the target squadron.
  */
 import { Router } from "express";
-import type { Response } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import { PublicKey } from "@solana/web3.js";
 import { AddressSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
@@ -31,6 +31,10 @@ import {
   PolicySchema,
   RUN_ID_PATTERN,
 } from "@opensquadron/contracts/agentic";
+import {
+  DEFAULT_AGENT_PAUSE_RATE_MAX,
+  DEFAULT_AGENT_PAUSE_SESSION_RATE_MAX,
+} from "../../core/app.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { sessionFrom } from "../../core/auth.ts";
 import { HttpError } from "../../core/errors.ts";
@@ -47,12 +51,28 @@ import type { AgentHost } from "../../agent-host/runner/index.ts";
 export interface AgentRouterOptions {
   now?: () => number;
   writeRateMax?: number;
+  writeSessionRateMax?: number;
   runNowRateMax?: number;
+  runNowSessionRateMax?: number;
+  pauseRateMax?: number;
+  pauseSessionRateMax?: number;
   env?: NodeJS.ProcessEnv;
 }
 
 const RUN_ID_RE = new RegExp(RUN_ID_PATTERN);
 const BRIEFING_ID_RE = new RegExp(BRIEFING_ID_PATTERN);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function isPurePauseBody(body: unknown): boolean {
+  if (!isPlainObject(body)) return false;
+  const keys = Object.keys(body);
+  return keys.length === 1 && keys[0] === "paused" && body.paused === true;
+}
 
 function parsePositiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number, max: number): number {
   const raw = env[name];
@@ -113,7 +133,15 @@ export function createAgentRouter(
   const now = options.now ?? Date.now;
   const windowMs = core.config.rateLimitWindowMs;
   const writeRateMax = options.writeRateMax ?? parsePositiveInt(env, "AGENT_WRITE_RATE_MAX", 30, 10_000);
+  const writeSessionRateMax = options.writeSessionRateMax
+    ?? parsePositiveInt(env, "AGENT_WRITE_SESSION_RATE_MAX", Math.max(writeRateMax * 2, 60), 20_000);
   const runNowRateMax = options.runNowRateMax ?? parsePositiveInt(env, "AGENT_RUN_NOW_RATE_MAX", 6, 1_000);
+  const runNowSessionRateMax = options.runNowSessionRateMax
+    ?? parsePositiveInt(env, "AGENT_RUN_NOW_SESSION_RATE_MAX", Math.max(runNowRateMax * 2, 12), 2_000);
+  const pauseRateMax = options.pauseRateMax
+    ?? parsePositiveInt(env, "AGENT_PAUSE_RATE_MAX", DEFAULT_AGENT_PAUSE_RATE_MAX, 1_000);
+  const pauseSessionRateMax = options.pauseSessionRateMax
+    ?? parsePositiveInt(env, "AGENT_PAUSE_SESSION_RATE_MAX", Math.max(DEFAULT_AGENT_PAUSE_SESSION_RATE_MAX, pauseRateMax * 2), 2_000);
 
   const chargeLimit = (res: Response, key: string, max: number): void => {
     const time = now();
@@ -121,6 +149,45 @@ export function createAgentRouter(
     if (!result.allowed) {
       res.setHeader("Retry-After", String(Math.max(1, Math.ceil((result.resetAt - time) / 1000))));
       throw new HttpError(429, "RATE_LIMITED", "Too many agent requests. Try again shortly.");
+    }
+  };
+
+  const applyWriteLimits = (req: Request, res: Response, multisig: Address, sessionAddress: Address): void => {
+    const isPatch = req.method === "PATCH";
+    const pauseOnly = isPatch && isPurePauseBody(req.body);
+    if (pauseOnly) {
+      if (!res.locals.agentPauseRateChecked) {
+        chargeLimit(res, `agent:pause:${multisig}:${sessionAddress}`, pauseRateMax);
+        chargeLimit(res, `agent:pause:session:${sessionAddress}`, pauseSessionRateMax);
+        res.locals.agentPauseRateChecked = true;
+      }
+      return;
+    }
+    if (!res.locals.agentWriteRateChecked) {
+      chargeLimit(res, `agent:write:${multisig}:${sessionAddress}`, writeRateMax);
+      chargeLimit(res, `agent:write:session:${sessionAddress}`, writeSessionRateMax);
+      if (isPatch && isPlainObject(req.body) && req.body.runNow === true) {
+        chargeLimit(res, `agent:run-now:${multisig}:${sessionAddress}`, runNowRateMax);
+        chargeLimit(res, `agent:run-now:session:${sessionAddress}`, runNowSessionRateMax);
+      }
+      res.locals.agentWriteRateChecked = true;
+    }
+  };
+
+  // AG-21: authenticate locally from SQLite and enforce per-session and per-squadron limits
+  // BEFORE `requireSquadronMember` performs any outbound membership RPC read.
+  const limitAgentWriteBeforeMembership: RequestHandler = (req, res, next) => {
+    try {
+      if (typeof core.auth.authenticate !== "function") {
+        next();
+        return;
+      }
+      const principal = core.auth.authenticate(req.get("authorization"));
+      const multisig = parseMultisig(req.params.multisig);
+      applyWriteLimits(req, res, multisig, principal.address);
+      next();
+    } catch (error) {
+      next(error);
     }
   };
 
@@ -144,10 +211,10 @@ export function createAgentRouter(
     res.json(PendingPolicyStateResponseSchema.parse(pending));
   });
 
-  router.put("/squadrons/:multisig/policy", requireSquadronMember, async (req, res) => {
+  router.put("/squadrons/:multisig/policy", limitAgentWriteBeforeMembership, requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
     const principal = sessionFrom(res);
-    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
+    applyWriteLimits(req, res, multisig, principal.address);
     try {
       const stored = await requireHost(host).putPolicy(multisig, req.body, { principal: principal.address });
       res.json(PolicySchema.parse(stored));
@@ -161,10 +228,10 @@ export function createAgentRouter(
     }
   });
 
-  router.post("/squadrons/:multisig/policy/signatures", requireSquadronMember, async (req, res) => {
+  router.post("/squadrons/:multisig/policy/signatures", limitAgentWriteBeforeMembership, requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
     const principal = sessionFrom(res);
-    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
+    applyWriteLimits(req, res, multisig, principal.address);
     try {
       const approval = await requireHost(host).addPolicySignature(multisig, req.body, { principal: principal.address });
       res.status(201).json(PolicyApprovalResponseSchema.parse(approval));
@@ -187,10 +254,10 @@ export function createAgentRouter(
     res.json(AgentStateViewSchema.parse(view));
   });
 
-  router.post("/squadrons/:multisig/agent", requireSquadronMember, async (req, res) => {
+  router.post("/squadrons/:multisig/agent", limitAgentWriteBeforeMembership, requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
     const principal = sessionFrom(res);
-    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
+    applyWriteLimits(req, res, multisig, principal.address);
     const rawBody = req.body === undefined || req.body === null ? {} : req.body;
     const parsed = AgentCreateRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
@@ -200,7 +267,7 @@ export function createAgentRouter(
     res.status(201).json(AgentCreatedSchema.parse(created));
   });
 
-  router.patch("/squadrons/:multisig/agent", requireSquadronMember, async (req, res) => {
+  router.patch("/squadrons/:multisig/agent", limitAgentWriteBeforeMembership, requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
     const parsed = AgentPatchSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -210,13 +277,7 @@ export function createAgentRouter(
       throw new HttpError(400, "INVALID_REQUEST", "Cannot pause and run the agent in the same request.");
     }
     const principal = sessionFrom(res);
-    const isPauseOnly = parsed.data.paused === true && parsed.data.duties === undefined && parsed.data.runNow === undefined;
-    if (!isPauseOnly) {
-      chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
-    }
-    if (parsed.data.runNow === true) {
-      chargeLimit(res, `agent:run-now:${multisig}:${principal.address}`, runNowRateMax);
-    }
+    applyWriteLimits(req, res, multisig, principal.address);
     try {
       const view = await requireHost(host).patchAgent(multisig, parsed.data);
       res.json(AgentStateViewSchema.parse(view));

@@ -72,7 +72,7 @@ function makeWallet() {
 }
 
 function makeCore(dbPath: string): { core: CoreServices; close: () => void } {
-  const config = loadConfig({ PORT: "38011", DATABASE_PATH: dbPath, SIWS_ORIGIN: "https://treasury.example" });
+  const config = loadConfig({ PORT: "38011", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: dbPath, SIWS_ORIGIN: "https://treasury.example" });
   const store = new Store(dbPath);
   const auth = new Auth(config, store, async () => null, () => NOW);
   return { core: { config, store, auth }, close: () => store.close() };
@@ -1339,4 +1339,687 @@ test("AG-11: two-endpoint verified executeSignature unblocks fast approve+execut
     false,
     "wrong transaction index must fail closed",
   );
+});
+
+/** Rewrites Squads v4 Multisig.threshold (u16 at offset 8+32+32) as an executed config change would. */
+function setMultisigThreshold(svm: Svm, msPda: PublicKey, threshold: number): void {
+  const acc = svm.getAccount(msPda);
+  assert.ok(acc, "multisig account must exist");
+  const data = Buffer.from(acc.data);
+  data.writeUInt16LE(threshold, 72);
+  svm.setAccount(msPda, { ...acc, data });
+}
+
+test("AG-18: runner, auditor and alerts use ONLY an explicitly promoted active policy; threshold changes never auto-promote pending; pruning never erases active or proposal-referenced policies", async () => {
+  const root = tempDir("agt02-host-ag18-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    const svm = makeSvm();
+    const alice = makeWallet();
+    const bob = makeWallet();
+    const carol = makeWallet();
+    const createKey = Keypair.generate();
+    const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+    const msAddr = msPda.toBase58();
+
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 11)) });
+    const issued = keys.create(msAddr);
+    const squad = setupMultisig(svm, {
+      member: alice.keypair,
+      createKey,
+      threshold: 3,
+      timeLock: 60,
+      members: [
+        { key: alice.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: bob.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: carol.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      ],
+    });
+    svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+    svm.airdrop(squad.vaultPda, 1_000_000_000n);
+    const vault0 = squad.vaultPda.toBase58();
+    const rpcHarness = makeLocalRpc(svm);
+
+    let now = NOW;
+    const alerts: { type: string; multisig: string; body?: string }[] = [];
+    const baseAuditRpc = localRpc(svm);
+    const host = createAgentHost(core, {
+      rpc: rpcHarness.rpc,
+      auditRpc: {
+        ...baseAuditRpc,
+        async getProgramAccounts(programId: Address, filters: readonly ({ memcmp: { offset: number; bytesB58: string } } | { dataSize: number })[]) {
+          const sl = accountFilters("SpendingLimit")[0]!;
+          const first = filters[0];
+          if (first && "memcmp" in first && "memcmp" in sl && first.memcmp.bytesB58 === sl.memcmp.bytesB58) return [];
+          return baseAuditRpc.getProgramAccounts(programId, [...filters]);
+        },
+      } as unknown as RpcClient,
+      keys,
+      now: () => now,
+      webOrigin: "https://treasury.example",
+      pendingPolicyTtlMs: 3_600_000,
+      publishNotification: (n) => { alerts.push(n); return true; },
+      source: {
+        snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [issued.key.address] }),
+        balances: async () => thinBalances(vault0),
+        positions: async () => [],
+      },
+      coingecko: makeCoinGecko(() => now),
+      swap: swapPlanner,
+    });
+
+    // 1. 3-of-3 squadron: Alice puts v1 and Bob co-signs (2 of 3 -> stays pending, no active policy).
+    const v1Pending = await signPolicy(msAddr, alice, {
+      version: 1,
+      allowedPrograms: [Keypair.generate().publicKey.toBase58()],
+      agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["swap", "alert"] },
+    });
+    await host.putPolicy(msAddr, v1Pending, { principal: alice.address });
+    const bobCoSig = await host.addPolicySignature(
+      msAddr,
+      { hash: v1Pending.hash, signedBy: bob.address, sig: bob.signMessage(policySigningMessage(msAddr, v1Pending)) },
+      { principal: bob.address },
+    );
+    assert.equal(bobCoSig.state, "waitingForSignatures");
+    assert.equal(host.getActivePolicy(msAddr), null);
+    assert.equal(host.getPolicy(msAddr), null, "getPolicy must never fall back to a pending policy");
+
+    // 2. On-chain threshold drops 3 -> 2. Pending v1 is NOT promoted automatically!
+    setMultisigThreshold(svm, msPda, 2);
+    now += 10_000;
+
+    const pendingStateAfterDrop = await host.getPendingPolicyState(msAddr);
+    assert.equal(pendingStateAfterDrop?.approval.state, "unverified");
+    assert.match(pendingStateAfterDrop?.approval.message ?? "", /never promotes a pending policy/i);
+    assert.equal(host.getActivePolicy(msAddr), null);
+
+    const viewAfterDrop = await host.getAgent(msAddr);
+    assert.notEqual(viewAfterDrop?.policyApproval?.state, "approved", "never-promoted pending policy must never show approved");
+
+    // Runner proposes NOTHING, evaluates NO pending rules, emits ZERO policy.breach alerts, and says why.
+    const runWithoutActive = await host.runNow(msAddr);
+    assert.equal(runWithoutActive.status, "advised");
+    assert.equal(runWithoutActive.policyHash, "0".repeat(64));
+    assert.equal(runWithoutActive.options.length, 0);
+    assert.match(runWithoutActive.error ?? "", /no active policy/i);
+    assert.equal(rpcHarness.sent.length, 0, "agent must never propose under a never-promoted pending policy");
+    assert.equal(alerts.filter((a) => a.type === "policy.breach").length, 0);
+
+    // Auditor uses ONLY active policy (none here), never pending v1's allowedPrograms!
+    createVaultTransaction(svm, squad, [new TransactionInstruction({
+      programId: SystemProgram.programId,
+      data: systemTransferData(1_000_000n),
+      keys: [
+        { pubkey: squad.vaultPda, isSigner: true, isWritable: true },
+        { pubkey: alice.keypair.publicKey, isSigner: false, isWritable: true },
+      ],
+    })]);
+    requireSuccess(propose(svm, squad));
+    const auditNoActive = await host.auditSquadron(msAddr, "schedule");
+    assert.equal(auditNoActive?.audited.length, 1);
+    assert.equal(auditNoActive?.audited[0]!.record.policyHash, "0".repeat(64));
+    assert.ok(
+      !auditNoActive?.audited[0]!.findings.some((f) => f.check === "policy"),
+      "auditor must not enforce an unpromoted pending policy's allowedPrograms",
+    );
+
+    // 3. Defense-in-depth pruning guard: if an audit proposal/attempt references a pending hash,
+    // prunePendingPolicies must NEVER delete that pending policy or its signatures even past expiry.
+    const legacyPendingHash = v1Pending.hash;
+    host.store.appendAttempt({
+      kind: "attempt",
+      runId: "run-legacy-prune-check",
+      multisig: msAddr,
+      breachKey: "runway",
+      optionId: "swap.runway.sol",
+      transactionIndex: "99",
+      policyHash: legacyPendingHash,
+      inputsHash: "1".repeat(64),
+      at: now,
+    });
+    host.store.prunePendingPolicies(now + 10_000_000);
+    assert.equal(
+      Number(core.store.db.prepare("SELECT COUNT(*) AS n FROM agent_pending_policies WHERE multisig = ? AND hash = ?").get(msAddr, legacyPendingHash)?.n ?? 0),
+      1,
+      "pruning must never delete a pending policy referenced by a proposal/attempt",
+    );
+    assert.equal(
+      Number(core.store.db.prepare("SELECT COUNT(*) AS n FROM agent_pending_policy_signatures WHERE multisig = ? AND policy_hash = ?").get(msAddr, legacyPendingHash)?.n ?? 0),
+      1,
+      "pruning must never delete signatures of a pending policy referenced by a proposal/attempt",
+    );
+
+    // 4. Restore threshold = 3, expire v1Pending (put a fresh v1 after expiry) and test CONCURRENT co-signs!
+    setMultisigThreshold(svm, msPda, 3);
+    now += 3_600_001;
+    const v1Concurrent = await signPolicy(msAddr, alice, {
+      version: 1,
+      agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    await host.putPolicy(msAddr, v1Concurrent, { principal: alice.address });
+    const msg1 = policySigningMessage(msAddr, v1Concurrent);
+    const [resBob, resCarol] = await Promise.all([
+      host.addPolicySignature(msAddr, { hash: v1Concurrent.hash, signedBy: bob.address, sig: bob.signMessage(msg1) }, { principal: bob.address }),
+      host.addPolicySignature(msAddr, { hash: v1Concurrent.hash, signedBy: carol.address, sig: carol.signMessage(msg1) }, { principal: carol.address }),
+    ]);
+    const states = [resBob.state, resCarol.state].sort();
+    assert.deepEqual(states, ["approved", "waitingForSignatures"], "concurrent co-signs must atomically promote once threshold is met");
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v1Concurrent.hash);
+    assert.equal(host.getPendingPolicy(msAddr), null);
+
+    // Explicit promotion event is durably recorded and protected by append-only SQLite triggers.
+    const promotion = host.store.getPolicyPromotion(msAddr, 1);
+    assert.ok(promotion);
+    assert.equal(promotion!.policyHash, v1Concurrent.hash);
+    assert.equal(promotion!.thresholdAtPromotion, 3);
+    assert.equal(promotion!.signerCount, 3);
+    assert.throws(
+      () => core.store.db.prepare("DELETE FROM agent_policy_promotions WHERE multisig = ?").run(msAddr),
+      /append-only/,
+    );
+    assert.throws(
+      () => core.store.db.prepare("UPDATE agent_policy_promotions SET threshold_at_promotion = 1 WHERE multisig = ?").run(msAddr),
+      /append-only/,
+    );
+
+    // 5. Active policy under on-chain threshold changes:
+    // 5a. Lowering threshold 3 -> 2 keeps active v1 proposing (its 3 signers still >= 2 current voting members).
+    setMultisigThreshold(svm, msPda, 2);
+    now += 10_000;
+    const runWhileValid = await host.runNow(msAddr);
+    assert.equal(runWhileValid.status, "proposed");
+    assert.equal(runWhileValid.policyHash, v1Concurrent.hash);
+    assert.equal(rpcHarness.sent.length, 1);
+
+    // 5b. Promote v2 at threshold 2 (Alice + Bob only), then raise threshold 2 -> 3 (exceeding v2's 2 signers):
+    // proposing is suspended until re-signed, and Carol attempting to top up active v2 receives 409 POLICY_SUSPENDED.
+    const v2 = await signPolicy(msAddr, alice, {
+      version: 2,
+      agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    await host.putPolicy(
+      msAddr,
+      v2,
+      { principal: alice.address, coSignatures: [{ signedBy: bob.address, sig: bob.signMessage(policySigningMessage(msAddr, v2)) }] },
+    );
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v2.hash);
+    setMultisigThreshold(svm, msPda, 3);
+    now += 10_000;
+    const runSuspended = await host.runNow(msAddr);
+    assert.equal(runSuspended.status, "advised");
+    assert.match(runSuspended.error ?? "", /suspended/i);
+    assert.equal(rpcHarness.sent.length, 1);
+
+    await assert.rejects(
+      host.addPolicySignature(
+        msAddr,
+        { hash: v2.hash, signedBy: carol.address, sig: carol.signMessage(policySigningMessage(msAddr, v2)) },
+        { principal: carol.address },
+      ),
+      (e: unknown) => e instanceof HttpError && e.status === 409 && e.code === "POLICY_SUSPENDED",
+    );
+
+    // Pruning never deletes active policies or their signatures.
+    host.store.prunePendingPolicies(now + 100_000_000);
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v2.hash);
+    assert.equal(host.store.listActivePolicySignatures(msAddr, v1Concurrent.hash).length, 2);
+    assert.equal(host.store.listActivePolicySignatures(msAddr, v2.hash).length, 1);
+    await host.close();
+  } finally {
+    close();
+  }
+});
+
+test("AG-19: author revisions do not extend pending expiry, over-revised drafts can be replaced immediately, and re-squatting after expiry cannot lock out other members", async () => {
+  const root = tempDir("agt02-host-ag19-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    const svm = makeSvm();
+    const alice = makeWallet();
+    const bob = makeWallet();
+    const mallory = makeWallet();
+    const createKey = Keypair.generate();
+    const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+    const msAddr = msPda.toBase58();
+
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 12)) });
+    const issued = keys.create(msAddr);
+    const squad = setupMultisig(svm, {
+      member: alice.keypair,
+      createKey,
+      threshold: 2,
+      timeLock: 60,
+      members: [
+        { key: alice.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: bob.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: mallory.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      ],
+    });
+    svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+    svm.airdrop(squad.vaultPda, 1_000_000_000n);
+    const rpcHarness = makeLocalRpc(svm);
+
+    const ttl = 3_600_000;
+    let now = NOW;
+    const host = createAgentHost(core, {
+      rpc: rpcHarness.rpc,
+      keys,
+      now: () => now,
+      pendingPolicyTtlMs: ttl,
+      source: {
+        snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [issued.key.address] }),
+        balances: async () => thinBalances(squad.vaultPda.toBase58()),
+        positions: async () => [],
+      },
+      coingecko: makeCoinGecko(() => now),
+      swap: swapPlanner,
+    });
+
+    // Establish active v1 (Alice + Bob).
+    const v1 = await signPolicy(msAddr, alice, { version: 1, agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] } });
+    await host.putPolicy(
+      msAddr,
+      v1,
+      { principal: alice.address, coSignatures: [{ signedBy: bob.address, sig: bob.signMessage(policySigningMessage(msAddr, v1)) }] },
+    );
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v1.hash);
+
+    // 1. Mallory takes the pending v2 slot and revises just before expiry -> expiresAt stays fixed at NOW + ttl!
+    const mRev0 = await signPolicy(msAddr, mallory, { version: 2, minRunwayMonths: 101 });
+    await host.putPolicy(msAddr, mRev0, { principal: mallory.address });
+    const initialPending = host.store.getPendingPolicy(msAddr, now);
+    assert.equal(initialPending?.expiresAt, NOW + ttl);
+    assert.equal(initialPending?.lockExpiresAt, NOW + ttl);
+
+    now += ttl - 1_000;
+    const mRev1 = await signPolicy(msAddr, mallory, { version: 2, minRunwayMonths: 102 });
+    await host.putPolicy(msAddr, mRev1, { principal: mallory.address });
+    const revisedPending = host.store.getPendingPolicy(msAddr, now);
+    assert.equal(revisedPending?.expiresAt, NOW + ttl, "author revision must NEVER extend expiresAt");
+    assert.equal(revisedPending?.lockExpiresAt, NOW + ttl, "author revision must NEVER extend lockExpiresAt");
+    assert.equal(revisedPending?.revisionCount, 1);
+
+    // 2. Even if Mallory re-submits after expiry (final-host.test.ts loop), her cumulative lock is exhausted -> Alice replaces immediately!
+    for (let i = 0; i < 2; i++) {
+      now += ttl - 1_000;
+      const reSquat = await signPolicy(msAddr, mallory, { version: 2, minRunwayMonths: 103 + i });
+      await host.putPolicy(msAddr, reSquat, { principal: mallory.address });
+    }
+    now += 2_000;
+    const v2Alice = await signPolicy(msAddr, alice, { version: 2, minRunwayMonths: 7 });
+    await host.putPolicy(msAddr, v2Alice, { principal: alice.address });
+    assert.equal(host.getPendingPolicy(msAddr)?.hash, v2Alice.hash, "Alice must replace Mallory's re-squatted draft once Mallory's slot lifetime is spent");
+
+    // Promote v2 (Bob co-signs) to start a clean v3 test for the over-revision cap.
+    const a2 = await host.addPolicySignature(
+      msAddr,
+      { hash: v2Alice.hash, signedBy: bob.address, sig: bob.signMessage(policySigningMessage(msAddr, v2Alice)) },
+      { principal: bob.address },
+    );
+    assert.equal(a2.state, "approved");
+
+    // 3. Over-revision cap (MAX_PENDING_POLICY_AUTHOR_REVISIONS = 3):
+    // Mallory opens v3 and revises 3 times within 10 s -> 4th revision refused, and Alice replaces immediately BEFORE ttl!
+    const v3Start = now;
+    const m3_0 = await signPolicy(msAddr, mallory, { version: 3, minRunwayMonths: 90 });
+    await host.putPolicy(msAddr, m3_0, { principal: mallory.address });
+    for (let r = 1; r <= 3; r++) {
+      now += 1_000;
+      const m3_r = await signPolicy(msAddr, mallory, { version: 3, minRunwayMonths: 90 + r });
+      await host.putPolicy(msAddr, m3_r, { principal: mallory.address });
+    }
+    now += 1_000;
+    const m3_4 = await signPolicy(msAddr, mallory, { version: 3, minRunwayMonths: 99 });
+    await assert.rejects(
+      host.putPolicy(msAddr, m3_4, { principal: mallory.address }),
+      (e: unknown) => e instanceof HttpError && e.status === 409 && e.code === "PENDING_POLICY_REVISION_LIMIT",
+    );
+    assert.ok(now < v3Start + ttl, "still well inside the initial TTL");
+    const v3Alice = await signPolicy(msAddr, alice, { version: 3, minRunwayMonths: 8 });
+    await host.putPolicy(msAddr, v3Alice, { principal: alice.address });
+    assert.equal(host.getPendingPolicy(msAddr)?.hash, v3Alice.hash, "Alice must be able to replace an over-revised pending version immediately");
+
+    await host.close();
+  } finally {
+    close();
+  }
+});
+
+test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respect minimum intervals and global concurrency caps, and pollAll stays fair across slow/busy squadrons", async () => {
+  const root = tempDir("agt02-host-ag20-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    const svm = makeSvm();
+    const alice = makeWallet();
+    const bob = makeWallet();
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 13)) });
+
+    // Create 5 distinct squadrons (A..E) so we can test coalescing, min intervals, global concurrency cap (2), and fair pollAll.
+    const squads: { addr: Address; vault: Address; agentKey: Address }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const createKey = Keypair.generate();
+      const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+      const addr = msPda.toBase58();
+      const issued = keys.create(addr);
+      const squad = setupMultisig(svm, {
+        member: alice.keypair,
+        createKey,
+        threshold: 2,
+        timeLock: 60,
+        members: [
+          { key: alice.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+          { key: bob.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+          { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+        ],
+      });
+      svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+      svm.airdrop(squad.vaultPda, 1_000_000_000n);
+      squads.push({ addr, vault: squad.vaultPda.toBase58(), agentKey: issued.key.address });
+    }
+    squads.sort((a, b) => a.addr.localeCompare(b.addr));
+    const [sqA, sqB, sqC, sqD, sqE] = squads as [
+      { addr: Address; vault: Address; agentKey: Address },
+      { addr: Address; vault: Address; agentKey: Address },
+      { addr: Address; vault: Address; agentKey: Address },
+      { addr: Address; vault: Address; agentKey: Address },
+      { addr: Address; vault: Address; agentKey: Address },
+    ];
+    const vaultByMs = new Map(squads.map((s) => [s.addr, s.vault]));
+    const agentByMs = new Map(squads.map((s) => [s.addr, s.agentKey]));
+    const rpcHarness = makeLocalRpc(svm);
+
+    let now = NOW;
+    let priceCalls = 0;
+    let auditScanCalls = 0;
+    let activeRuns = 0;
+    let peakRuns = 0;
+    let activeAudits = 0;
+    let peakAudits = 0;
+    let slowMultisig: Address | null = null;
+    let slowGate: Promise<void> | null = null;
+    let slowEntered = Promise.withResolvers<void>();
+    const runDelayMs = { value: 0 };
+
+    const baseCg = makeCoinGecko(() => now);
+    const host = createAgentHost(core, {
+      rpc: rpcHarness.rpc,
+      keys,
+      now: () => now,
+      webOrigin: "https://treasury.example",
+      minRunIntervalMs: 5_000,
+      minAuditIntervalMs: 5_000,
+      maxConcurrentRuns: 2,
+      maxConcurrentAudits: 2,
+      pollConcurrency: 1,
+      pollSquadronTimeoutMs: 80,
+      auditLoadProposals: async () => {
+        auditScanCalls++;
+        activeAudits++;
+        peakAudits = Math.max(peakAudits, activeAudits);
+        try {
+          if (runDelayMs.value > 0) await new Promise((r) => setTimeout(r, runDelayMs.value));
+          return [];
+        } finally {
+          activeAudits--;
+        }
+      },
+      source: {
+        snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agentByMs.get(m)!] }),
+        balances: async (snap) => {
+          activeRuns++;
+          peakRuns = Math.max(peakRuns, activeRuns);
+          try {
+            if (snap.multisig === slowMultisig && slowGate) {
+              slowEntered.resolve();
+              await slowGate;
+            } else if (runDelayMs.value > 0) {
+              await new Promise((r) => setTimeout(r, runDelayMs.value));
+            }
+            return thinBalances(vaultByMs.get(snap.multisig)!);
+          } finally {
+            activeRuns--;
+          }
+        },
+        positions: async () => [],
+      },
+      coingecko: {
+        ...baseCg,
+        async prices(mints) {
+          priceCalls++;
+          return baseCg.prices(mints);
+        },
+      },
+      swap: swapPlanner,
+    });
+
+    // Store active advise-only policy on every squadron.
+    for (const s of squads) {
+      const pol = await signPolicy(s.addr, alice, { agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] } });
+      await host.putPolicy(
+        s.addr,
+        pol,
+        { principal: alice.address, coSignatures: [{ signedBy: bob.address, sig: bob.signMessage(policySigningMessage(s.addr, pol)) }] },
+      );
+      host.store.saveProfile(s.addr, { duties: ["watch", "audit"], updatedAt: now });
+    }
+
+    // 1. Exact AG-20 proof: 25 watcher.proposal events for sqA coalesce to <= 2 runs, <= 2 price calls, and <= 2 audit scans.
+    const priceBefore = priceCalls;
+    const auditBefore = auditScanCalls;
+    for (let i = 0; i < 25; i++) {
+      host.enqueueWatcherEvent({ kind: "watcher.proposal", multisig: sqA.addr, detail: `proposal:${100 + i}` });
+    }
+    await host.drain();
+    const runsA = host.listRuns(sqA.addr, { limit: 100 }).filter((r) => String(r.trigger).startsWith("watcher.proposal")).length;
+    const deltaPrices = priceCalls - priceBefore;
+    const deltaAudits = auditScanCalls - auditBefore;
+    assert.ok(runsA >= 1 && runsA <= 2, `25 watcher events produced ${runsA} runner runs (expected 1..2)`);
+    assert.ok(deltaPrices >= 1 && deltaPrices <= 2, `25 watcher events produced ${deltaPrices} market price calls (expected 1..2)`);
+    assert.ok(deltaAudits >= 1 && deltaAudits <= 2, `25 watcher events produced ${deltaAudits} audit scans (expected 1..2)`);
+
+    // 2. Sequential events inside the 5_000 ms per-squadron minimum interval are throttled for both runs and audits.
+    for (let i = 0; i < 5; i++) {
+      now += 200;
+      const res = await host.handleWatcherEvent({ kind: "watcher.proposal", multisig: sqA.addr, detail: `seq:${i}` });
+      assert.equal(res, null);
+    }
+    assert.equal(host.listRuns(sqA.addr, { limit: 100 }).filter((r) => String(r.trigger).startsWith("watcher.proposal")).length, runsA);
+    assert.equal(auditScanCalls - auditBefore, deltaAudits);
+
+    // 3. Global concurrency cap (maxConcurrentRuns=2, maxConcurrentAudits=2) across 5 squadrons firing simultaneously.
+    now += 10_000;
+    peakRuns = 0;
+    peakAudits = 0;
+    runDelayMs.value = 25;
+    for (const s of [sqA, sqB, sqC, sqD, sqE]) {
+      host.enqueueWatcherEvent({ kind: "watcher.proposal", multisig: s.addr, detail: "fanout" });
+    }
+    await host.drain();
+    runDelayMs.value = 0;
+    assert.ok(peakRuns >= 1 && peakRuns <= 2, `global run concurrency exceeded cap 2: peak=${peakRuns}`);
+    assert.ok(peakAudits >= 1 && peakAudits <= 2, `global audit concurrency exceeded cap 2: peak=${peakAudits}`);
+
+    // 4. Fair pollAll: sqA stalls behind slowGate; even with pollConcurrency=1 and pollSquadronTimeoutMs=80,
+    // pollAll finishes quickly (bounded!) and still runs sqB..sqE instead of stalling behind sqA.
+    now += 10_000;
+    const beforeCounts = new Map([sqB, sqC, sqD, sqE].map((s) => [s.addr, host.listRuns(s.addr, { limit: 100 }).length]));
+    const releaseSlow = Promise.withResolvers<void>();
+    slowMultisig = sqA.addr;
+    slowGate = releaseSlow.promise;
+    slowEntered = Promise.withResolvers<void>();
+    const startedAt = Date.now();
+    const pollRes = await host.pollAll();
+    const elapsedMs = Date.now() - startedAt;
+    assert.ok(elapsedMs < 2_000, `pollAll stalled behind slow squadron A (${elapsedMs} ms)`);
+    assert.ok(pollRes.errors.includes(sqA.addr), "slow squadron A should time out cleanly in pollAll");
+    for (const s of [sqB, sqC, sqD, sqE]) {
+      assert.equal(
+        host.listRuns(s.addr, { limit: 100 }).length,
+        beforeCounts.get(s.addr)! + 1,
+        `squadron ${s.addr} must still run during pollAll despite slow squadron A`,
+      );
+    }
+
+    // 5. While sqA is STILL busy, a second pollAll skips sqA immediately (0 timeout delay!) and advances sqB..sqE.
+    now += 10_000;
+    const beforeSkipCounts = new Map([sqB, sqC, sqD, sqE].map((s) => [s.addr, host.listRuns(s.addr, { limit: 100 }).length]));
+    const skipStarted = Date.now();
+    const skipRes = await host.pollAll();
+    assert.ok(Date.now() - skipStarted < 1_000);
+    assert.ok(!skipRes.errors.includes(sqA.addr), "already-busy squadron A is skipped immediately without waiting");
+    for (const s of [sqB, sqC, sqD, sqE]) {
+      assert.equal(host.listRuns(s.addr, { limit: 100 }).length, beforeSkipCounts.get(s.addr)! + 1);
+    }
+
+    releaseSlow.resolve();
+    slowGate = null;
+    slowMultisig = null;
+    await host.close();
+  } finally {
+    close();
+  }
+});
+
+test("AG-23: verified execute lookup pages through both endpoints up to creation slot and falls back to transactionPda so spam signatures cannot hide a real execute", async () => {
+  const multisigAddr = Keypair.generate().publicKey.toBase58();
+  const index = "7";
+  const member = Keypair.generate();
+  const proposal = proposalPda(multisigAddr, 7n);
+  const txPdaAddr = transactionPda(multisigAddr, 7n);
+  const disc = createHash("sha256").update("global:vault_transaction_execute").digest().subarray(0, 8);
+  const msg = new TransactionMessage({
+    payerKey: member.publicKey,
+    recentBlockhash: Keypair.generate().publicKey.toBase58(),
+    instructions: [
+      new TransactionInstruction({
+        programId: new PublicKey(SQUADS_PROGRAM_ID),
+        keys: [
+          { pubkey: new PublicKey(multisigAddr), isSigner: false, isWritable: false },
+          { pubkey: new PublicKey(proposal), isSigner: false, isWritable: true },
+          { pubkey: new PublicKey(txPdaAddr), isSigner: false, isWritable: false },
+          { pubkey: member.publicKey, isSigner: true, isWritable: false },
+        ],
+        data: Buffer.from(disc),
+      }),
+    ],
+  }).compileToV0Message();
+  const execTx = new VersionedTransaction(msg);
+  execTx.sign([member]);
+  const execSig = encodeBase58(execTx.signatures[0]!);
+  const execB64 = Buffer.from(execTx.serialize()).toString("base64");
+
+  const makePaginatedFetcher = (
+    byAddress: Record<string, { signature: Sig; slot?: number }[]>,
+    stats: { pagesByUrl: Record<string, number>; pagesByAddr: Record<string, number> },
+  ): typeof fetch => (async (input, init) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? "{}")) as { method: string; params: unknown[] };
+    if (body.method === "getSignaturesForAddress") {
+      const addr = body.params[0] as Address;
+      const cfg = (body.params[1] ?? {}) as { limit?: number; before?: Sig; until?: Sig };
+      stats.pagesByUrl[url] = (stats.pagesByUrl[url] ?? 0) + 1;
+      stats.pagesByAddr[addr] = (stats.pagesByAddr[addr] ?? 0) + 1;
+      const list = byAddress[addr] ?? [];
+      let start = 0;
+      if (cfg.before !== undefined) {
+        const idx = list.findIndex((item) => item.signature === cfg.before);
+        start = idx >= 0 ? idx + 1 : list.length;
+      }
+      let slice = list.slice(start);
+      if (cfg.until !== undefined) {
+        const untilIdx = slice.findIndex((item) => item.signature === cfg.until);
+        if (untilIdx >= 0) slice = slice.slice(0, untilIdx);
+      }
+      const page = slice.slice(0, cfg.limit ?? 100).map((item) => ({
+        signature: item.signature,
+        ...(item.slot !== undefined ? { slot: item.slot } : {}),
+        err: null,
+        confirmationStatus: "finalized",
+      }));
+      return Response.json({ jsonrpc: "2.0", id: 1, result: page });
+    }
+    if (body.method === "getTransaction") {
+      const sig = body.params[0] as Sig;
+      if (sig === execSig) {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { slot: 500, meta: { err: null }, transaction: [execB64, "base64"] },
+        });
+      }
+      return Response.json({ jsonrpc: "2.0", id: 1, result: null });
+    }
+    return new Response("{}", { status: 400 });
+  }) as typeof fetch;
+
+  const baseOpts = {
+    primaryRpcUrl: "http://rpc-a.test",
+    secondaryRpcUrl: "http://rpc-b.test",
+    rpc: { readVerified: async () => { throw new Error("no ALT"); } } as unknown as Pick<RpcClient, "readVerified">,
+  };
+
+  const makeStats = (): { pagesByUrl: Record<string, number>; pagesByAddr: Record<string, number> } => ({
+    pagesByUrl: {},
+    pagesByAddr: {},
+  });
+
+  // 1. Exact AG-23 proof: 20 newer spam signatures on proposalPda do NOT hide execSig.
+  const spam20 = Array.from({ length: 20 }, (_, i) => ({ signature: encodeBase58(randomBytes(64)), slot: 700 - i }));
+  const stats1 = makeStats();
+  const found20 = await createVerifiedExecuteSignatureLookup({
+    ...baseOpts,
+    fetcher: makePaginatedFetcher({ [proposal]: [...spam20, { signature: execSig, slot: 500 }] }, stats1),
+  })(multisigAddr, index);
+  assert.equal(found20, execSig, "20 newer spam signatures must not hide the real execute");
+
+  // 2. Multi-page `before` pagination across BOTH endpoints (65 spam sigs with page limit 20 -> found on page 4).
+  const spam65 = Array.from({ length: 65 }, (_, i) => ({ signature: encodeBase58(randomBytes(64)), slot: 800 - i }));
+  const stats2 = makeStats();
+  const foundPaged = await createVerifiedExecuteSignatureLookup({
+    ...baseOpts,
+    limit: 20,
+    maxPages: 10,
+    fetcher: makePaginatedFetcher({ [proposal]: [...spam65, { signature: execSig, slot: 500 }] }, stats2),
+  })(multisigAddr, index, { minSlot: 450 });
+  assert.equal(foundPaged, execSig, "65 newer spam signatures across 4 pages must still find execSig");
+  assert.equal(stats2.pagesByUrl["http://rpc-a.test"], 4);
+  assert.equal(stats2.pagesByUrl["http://rpc-b.test"], 4);
+
+  // 3. Creation-slot (`minSlot`) stops pagination cleanly without scanning older pre-creation history.
+  const afterCreation = Array.from({ length: 15 }, (_, i) => ({ signature: encodeBase58(randomBytes(64)), slot: 520 - i }));
+  const beforeCreation = Array.from({ length: 200 }, (_, i) => ({ signature: encodeBase58(randomBytes(64)), slot: 400 - i }));
+  const stats3 = makeStats();
+  const stoppedAtSlot = await createVerifiedExecuteSignatureLookup({
+    ...baseOpts,
+    limit: 20,
+    maxPages: 10,
+    fetcher: makePaginatedFetcher(
+      { [proposal]: [...afterCreation, ...beforeCreation], [txPdaAddr]: [...afterCreation, ...beforeCreation] },
+      stats3,
+    ),
+  })(multisigAddr, index, { minSlot: 450 });
+  assert.equal(stoppedAtSlot, null);
+  assert.equal(stats3.pagesByAddr[proposal], 2, "must stop at page 1 per endpoint when crossing minSlot (2 calls = 1 primary + 1 secondary)");
+  assert.equal(stats3.pagesByAddr[txPdaAddr], 2);
+
+  // 4. Fallback to transactionPda when proposalPda is flooded past maxPages * limit.
+  const heavyProposalSpam = Array.from({ length: 120 }, (_, i) => ({ signature: encodeBase58(randomBytes(64)), slot: 900 - i }));
+  const stats4 = makeStats();
+  const foundViaTxPda = await createVerifiedExecuteSignatureLookup({
+    ...baseOpts,
+    limit: 20,
+    maxPages: 5,
+    fetcher: makePaginatedFetcher(
+      {
+        [proposal]: [...heavyProposalSpam, { signature: execSig, slot: 500 }],
+        [txPdaAddr]: [{ signature: execSig, slot: 500 }],
+      },
+      stats4,
+    ),
+  })(multisigAddr, index, { minSlot: 450 });
+  assert.equal(foundViaTxPda, execSig, "fallback scan on transactionPda must find execSig when proposalPda is flooded");
+  assert.equal(stats4.pagesByAddr[proposal], 10, "proposalPda scan must stay bounded at maxPages=5 per endpoint");
+  assert.equal(stats4.pagesByAddr[txPdaAddr], 2, "transactionPda scan finds execSig on page 1");
 });

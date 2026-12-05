@@ -269,7 +269,7 @@ async function startFixtureServer(t: TestContext, options: {
   if (preIssued) svm.airdrop(new PublicKey(preIssued.key.address), 1_000_000_000n);
   svm.airdrop(squad.vaultPda, 1_000_000_000n);
 
-  const config = loadConfig({ PORT: "38012", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example", RATE_LIMIT_WINDOW_MS: "60000" });
+  const config = loadConfig({ PORT: "38012", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example", RATE_LIMIT_WINDOW_MS: "60000" });
   const store = new Store(":memory:");
   const auth = new Auth(config, store, async (ms, key) => {
     if (ms === multisigAddr && key === member.address) return { key, initiate: true, vote: true, execute: true };
@@ -504,7 +504,7 @@ test("without AGENT_KEY_SECRET, createRouter mounts cleanly, reads work and muta
   assert.equal(ApiErrorSchema.parse(post.body).error.code, "AGENT_UNAVAILABLE");
 
   // Also verify folder-discovery createRouter(core, {}) with empty env succeeds cleanly.
-  const config = loadConfig({ PORT: "38013", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
+  const config = loadConfig({ PORT: "38013", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
   const store = new Store(":memory:");
   t.after(() => store.close());
   const core: CoreServices = { config, store, auth: new Auth(config, store, async () => null) };
@@ -513,7 +513,7 @@ test("without AGENT_KEY_SECRET, createRouter mounts cleanly, reads work and muta
 });
 
 test("core folder discovery mounts apps/server/src/routes/agent automatically under /v1", async (t) => {
-  const config = loadConfig({ PORT: "38014", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
+  const config = loadConfig({ PORT: "38014", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
   const runtime = await createApp(config);
   t.after(() => runtime.close());
   assert.ok(runtime.mountedRoutes.includes("agent"), `expected 'agent' in ${JSON.stringify(runtime.mountedRoutes)}`);
@@ -636,7 +636,8 @@ test("AG-2: threshold > 1 reports waitingForSignatures on GET /agent and blocks 
   assert.ok(waitingAfterRun.lastRunId);
   const runDetail = AgentRunRecordSchema.parse((await f.call(`${runsPath}/${waitingAfterRun.lastRunId}`, "GET", undefined, member1Headers)).body);
   assert.equal(runDetail.status, "advised");
-  assert.ok(runDetail.options.length > 0);
+  assert.equal(runDetail.options.length, 0, "AG-18: runner must not evaluate options against an unpromoted pending policy");
+  assert.match(runDetail.error ?? "", /no active policy/i);
   assert.match(runDetail.error ?? "", /waiting for 1 more signature/i);
 
   // POST /policy/signatures enforces sign-in, membership, matching hash, voting human member, valid sig and non-duplicate.
@@ -816,7 +817,7 @@ test("AG-17: single signed-in session and 1-of-N attacker multisig are bounded p
   const msC = squadC.multisigPda.toBase58();
   const rpcHarness = makeLocalRpc(svm);
 
-  const config = loadConfig({ PORT: "38117", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
+  const config = loadConfig({ PORT: "38117", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
   const store = new Store(":memory:");
   t.after(() => store.close());
   const walletAddrs = new Set(wallets.map((w) => w.address));

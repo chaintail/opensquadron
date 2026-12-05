@@ -103,6 +103,13 @@ export const MAX_POLICY_VERSION = Number.MAX_SAFE_INTEGER - 1;
 /** Default lifetime (24 hours) for an unapproved pending policy proposal collecting co-signatures (AG-16). */
 export const DEFAULT_PENDING_POLICY_TTL_MS = 86_400_000;
 
+/**
+ * Maximum times the original author may revise their own un-cosigned pending draft without another
+ * voting member co-signing (AG-19). Once reached, another voting member may replace the draft
+ * immediately and further author revisions are refused.
+ */
+export const MAX_PENDING_POLICY_AUTHOR_REVISIONS = 3;
+
 export interface PendingPolicySummary {
   version: number;
   hash: string;
@@ -110,6 +117,13 @@ export interface PendingPolicySummary {
   validSignatures: number;
   storedAt: number;
   expiresAt: number;
+  /**
+   * Cumulative exclusive lock deadline for this author on `(multisig, version)` (AG-19).
+   * Never extended on author revisions or post-expiry re-submissions. Defaults to `expiresAt`.
+   */
+  lockExpiresAt?: number;
+  /** Number of author revisions applied to this pending slot (starts at 0, AG-19). */
+  revisionCount?: number;
 }
 
 export interface PendingPolicyReplacementInput {
@@ -121,33 +135,47 @@ export interface PendingPolicyReplacementInput {
     validSignatures: number;
   };
   now: number;
+  /** Override for maximum author revisions before another voter may replace. Defaults to `MAX_PENDING_POLICY_AUTHOR_REVISIONS` (3). */
+  maxAuthorRevisions?: number;
 }
 
 export type PendingPolicyReplacementReason =
   | "stale-version"
   | "expired"
+  | "author-slot-expired"
+  | "over-revised"
   | "invalid-existing"
   | "more-signatures"
   | "author-revision";
 
 export type PendingPolicyReplacementResult =
   | { allowed: true; reason: PendingPolicyReplacementReason }
-  | { allowed: false; code: "PENDING_POLICY_DUPLICATE" | "PENDING_POLICY_LOCKED"; detail: string };
+  | {
+      allowed: false;
+      code: "PENDING_POLICY_DUPLICATE" | "PENDING_POLICY_LOCKED" | "PENDING_POLICY_REVISION_LIMIT";
+      detail: string;
+    };
 
 /**
- * Pure replacement rule for the single pending policy slot on a `threshold > 1` squadron (AG-16).
+ * Pure replacement rule for the single pending policy slot on a `threshold > 1` squadron (AG-16, AG-19).
  *
  * A new pending proposal replaces an existing pending proposal only when:
  * - the existing pending row is for a stale version, has expired, or has zero remaining valid voting
  *   signers (e.g. its author lost Vote permission or was removed on chain); OR
  * - the incoming proposal carries strictly more distinct valid voting human signatures than the
  *   existing pending proposal (preventing single-member squatting); OR
- * - the incoming proposal is authored by the same member while no other voter has co-signed yet
- *   (`existing.validSignatures === 1`), letting an author revise their own draft without aborting
- *   another voter's co-signature.
+ * - the existing pending proposal is still un-cosigned (`existing.validSignatures === 1`) and:
+ *   - another voting member submits after the author's cumulative slot lock (`lockExpiresAt`) expired
+ *     or after the author reached `maxAuthorRevisions` (AG-19); OR
+ *   - the original author revises their own draft while below `maxAuthorRevisions` (without extending
+ *     expiry or `lockExpiresAt`).
  */
 export function canReplacePendingPolicy(input: PendingPolicyReplacementInput): PendingPolicyReplacementResult {
   const { existing, incoming, now } = input;
+  const maxRevisions = input.maxAuthorRevisions ?? MAX_PENDING_POLICY_AUTHOR_REVISIONS;
+  const revisionCount = existing.revisionCount ?? 0;
+  const lockExpiresAt = existing.lockExpiresAt ?? existing.expiresAt;
+
   if (existing.version !== incoming.version) {
     return { allowed: true, reason: "stale-version" };
   }
@@ -167,8 +195,24 @@ export function canReplacePendingPolicy(input: PendingPolicyReplacementInput): P
       detail: "This policy version is already pending signatures.",
     };
   }
-  if (incoming.signedBy === existing.signedBy && existing.validSignatures === 1) {
-    return { allowed: true, reason: "author-revision" };
+  if (existing.validSignatures === 1) {
+    if (incoming.signedBy !== existing.signedBy) {
+      if (now >= lockExpiresAt) {
+        return { allowed: true, reason: "author-slot-expired" };
+      }
+      if (revisionCount >= maxRevisions) {
+        return { allowed: true, reason: "over-revised" };
+      }
+    } else {
+      if (revisionCount >= maxRevisions) {
+        return {
+          allowed: false,
+          code: "PENDING_POLICY_REVISION_LIMIT",
+          detail: `This pending policy has reached the maximum author revisions (${maxRevisions}); wait for co-signatures or let another voting member submit a proposal.`,
+        };
+      }
+      return { allowed: true, reason: "author-revision" };
+    }
   }
   return {
     allowed: false,

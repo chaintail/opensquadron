@@ -8,8 +8,8 @@ import { PERMISSION_MASK } from "@opensquadron/contracts/agentic";
 import { permissionMask } from "@opensquadron/policy";
 import type {
   AgentPermissionCheck, AgentPermissionRefusalCode, AttemptResolution, AuditEvent, BlockHeightExpiryResult,
-  BlockHeightReading, BreachBlock, ClosedProposalDecisionInput, ClosedProposalOutcome, ObservedProposalState,
-  ProposalAttempt, ProposalChainState, UnresolvedAttemptEntry,
+  BlockHeightReading, BreachBlock, ClosedProposalDecisionInput, ClosedProposalOutcome, ExecuteSignatureLookupHint,
+  ObservedProposalState, ProposalAttempt, ProposalChainState, UnresolvedAttemptEntry,
 } from "./types.ts";
 
 /** Maximum accounts passed in one `rpc.readVerified` snapshot (matches `SolanaRpc`'s 100-account cap, AG-15). */
@@ -425,6 +425,7 @@ function foldEvents(
 
     if (event.record.status === "proposed" && event.record.proposal) {
       const breachKey = event.breachKey ?? attempt?.breachKey ?? inferBreachKeyFromRecord(event.record);
+      const attemptSlot = event.attemptSlot ?? attempt?.attemptSlot;
       if (breachKey) {
         pushEntry(breachKey, {
           kind: "proposed",
@@ -433,6 +434,7 @@ function foldEvents(
           policyHash: event.record.policyHash,
           at: event.record.at,
           createSig: event.record.proposal.sig,
+          ...(attemptSlot !== undefined ? { attemptSlot } : {}),
           passedAfter: false,
         });
       }
@@ -535,6 +537,39 @@ export function closedAwaitingExecuteSignature(events: readonly AuditEvent[], po
 /** Map of the strongest observed on-chain state per proposal index in the append-only audit store. */
 export function observedProposalMap(events: readonly AuditEvent[]): Map<U64, ObservedProposalState> {
   return foldEvents(events).observedByIndex;
+}
+
+/**
+ * Extracts per-proposal creation-slot and create-signature hints from the append-only audit log so
+ * paginated execute-signature lookups stop cleanly at the proposal's creation boundary (AG-23).
+ */
+export function proposalCreationHints(events: readonly AuditEvent[]): Map<U64, ExecuteSignatureLookupHint> {
+  const hints = new Map<U64, ExecuteSignatureLookupHint>();
+  const merge = (index: U64, minSlot?: number, untilSig?: Sig): void => {
+    if (index === "0") return;
+    const prev = hints.get(index) ?? {};
+    const nextMinSlot = minSlot !== undefined
+      ? (prev.minSlot !== undefined ? Math.min(prev.minSlot, minSlot) : minSlot)
+      : prev.minSlot;
+    const nextUntilSig = prev.untilSig ?? untilSig;
+    if (nextMinSlot !== undefined || nextUntilSig !== undefined) {
+      hints.set(index, {
+        ...(nextMinSlot !== undefined ? { minSlot: nextMinSlot } : {}),
+        ...(nextUntilSig !== undefined ? { untilSig: nextUntilSig } : {}),
+      });
+    }
+  };
+  for (const event of events) {
+    if (event.kind === "attempt") {
+      merge(event.transactionIndex, event.attemptSlot, event.createSig);
+      continue;
+    }
+    const idx = event.record.proposal?.index;
+    if (idx) {
+      merge(idx, event.attemptSlot, event.createSig ?? event.record.proposal?.sig);
+    }
+  }
+  return hints;
 }
 
 function blockPriority(reason: BreachBlock["reason"]): number {

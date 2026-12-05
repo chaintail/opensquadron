@@ -2605,3 +2605,66 @@ test("AG-15: trackedProposalIndexes retires closed and terminal historical propo
     `Run 2 must not re-read any of the 105 retired closed proposal PDAs; got ${JSON.stringify(batchAddrs)}`,
   );
 });
+
+test("AG-20: AgentRunner coalesces concurrent watcher bursts to at most 1 in-flight + 1 queued and throttles rapid sequential watcher runs", async () => {
+  const fx = setupSquadron();
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1, {
+    agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] },
+  });
+  const store = new FileAuditStore(join(tempDir("agt02-ag20-"), "audit"));
+  let now = NOW;
+  let priceCalls = 0;
+  const cg = makeCoinGecko(() => now);
+  const countingCg: MarketData = {
+    ...cg,
+    async prices(mints) {
+      priceCalls++;
+      return cg.prices(mints);
+    },
+  };
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
+    coingecko: countingCg,
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  // 1. 25 simultaneous watcher events coalesce into at most 2 runs (1 in-flight + 1 coalesced queued).
+  await Promise.all(
+    Array.from({ length: 25 }, (_, i) =>
+      runner.handleWatcherEvent({ kind: "watcher.proposal", multisig: fx.multisigAddr, detail: `proposal:${100 + i}` }),
+    ),
+  );
+  const runsAfterBurst = store.listRuns(fx.multisigAddr, { limit: 100 });
+  assert.ok(
+    runsAfterBurst.length <= 2 && priceCalls <= 2,
+    `25 concurrent watcher events produced ${runsAfterBurst.length} runs and ${priceCalls} price calls`,
+  );
+
+  // 2. Rapid sequential watcher events inside DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS (5_000 ms) are throttled.
+  const countBeforeThrottle = runsAfterBurst.length;
+  for (let i = 0; i < 10; i++) {
+    now += 100;
+    const skipped = await runner.handleWatcherEvent({ kind: "watcher.balance", multisig: fx.multisigAddr, detail: `seq:${i}` });
+    assert.equal(skipped, null);
+  }
+  assert.equal(store.listRuns(fx.multisigAddr, { limit: 100 }).length, countBeforeThrottle);
+
+  // 3. Explicit runNow bypasses the watcher minimum interval, and advancing past 5_000 ms unblocks watcher triggers.
+  const manual = await runner.run("runNow");
+  assert.equal(manual?.status, "advised");
+  assert.equal(store.listRuns(fx.multisigAddr, { limit: 100 }).length, countBeforeThrottle + 1);
+
+  now += 5_000;
+  const afterInterval = await runner.handleWatcherEvent({ kind: "watcher.balance", multisig: fx.multisigAddr, detail: "after-interval" });
+  assert.equal(afterInterval?.status, "advised");
+  assert.equal(store.listRuns(fx.multisigAddr, { limit: 100 }).length, countBeforeThrottle + 2);
+});

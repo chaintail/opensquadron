@@ -220,6 +220,7 @@ test("health.sh verifies real server /v1/health locally and over TLS with Cloudf
 
   const config = loadConfig({
     PORT: "27461",
+    RPC_URL: "http://127.0.0.1:9/",
     DATABASE_PATH: ":memory:",
     SIWS_ORIGIN: "https://app.opensquadron.com",
   });
@@ -490,7 +491,7 @@ test("deploy.sh --apply removes an old-project container, passes --access-env an
   );
   chmodSync(fakeDocker, 0o755);
 
-  const config = loadConfig({ PORT: "27461", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://app.opensquadron.com" });
+  const config = loadConfig({ PORT: "27461", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://app.opensquadron.com" });
   const runtime = await startServer(config, { socketPath: localSock });
   const { certPath, keyPath } = generateTlsMaterial(dir, "api.opensquadron.com");
 
@@ -693,21 +694,29 @@ test("compose, Caddy snippet, tunnel ingress, Dockerfile and deploy workflow mee
   assert.match(allRuns, /docker build[\s\S]*apps\/server\/ops\/Dockerfile/);
 });
 
-test("deploy.sh state volume migration covers copied, skipped and refused cases in --check and --apply with stubbed docker", async () => {
+test("deploy.sh state volume migration covers copied, skipped, resumable and refused cases in --check and --apply with stubbed docker", async () => {
   const dir = makeTempDir("osq-migrate-");
   const envFile = join(dir, "server.env");
   const fakeBin = join(dir, "bin");
   const dockerLog = join(dir, "docker.log");
   const legacyDir = join(dir, "vol-legacy");
   const newDir = join(dir, "vol-new");
+  const migratedDir = join(dir, "vol-migrated");
   const localSock = join(dir, "local.sock");
   const remoteSock = join(dir, "remote.sock");
 
-  execFileSync("mkdir", ["-p", fakeBin, join(legacyDir, "agent-keys"), newDir]);
+  execFileSync("mkdir", ["-p", fakeBin, join(legacyDir, "agent-keys"), newDir, join(migratedDir, "agent-keys")]);
   writeFileSync(envFile, "SIWS_ORIGIN=https://app.opensquadron.com\n", { mode: 0o600 });
   chmodSync(envFile, 0o600);
   writeFileSync(join(legacyDir, "opensquadron.sqlite"), "sqlite-bytes-1234567890", { mode: 0o600 });
   writeFileSync(join(legacyDir, "agent-keys", "squad.json"), "{\"sealed\":true}", { mode: 0o600 });
+  writeFileSync(join(migratedDir, "opensquadron.sqlite"), "sqlite-bytes-1234567890", { mode: 0o600 });
+  writeFileSync(join(migratedDir, "agent-keys", "squad.json"), "{\"sealed\":true}", { mode: 0o600 });
+  writeFileSync(
+    join(migratedDir, ".opensquadron-migrated"),
+    JSON.stringify({ version: 1, legacyVolume: "ops_opensquadron-state", files: 2, bytes: 38, dbSha256: "0".repeat(64) }) + "\n",
+    { mode: 0o600 },
+  );
   const expectedFiles = 2;
   const expectedBytes = Buffer.byteLength("sqlite-bytes-1234567890") + Buffer.byteLength("{\"sealed\":true}");
 
@@ -748,21 +757,25 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
       "fi",
       'if [ "$1" = "run" ]; then',
       '  case "$*" in',
-      '    *"cp -a /from/. /to/"*)',
+      '    *"cp -a /from/. /to/.opensquadron-staging/"*)',
       '      if [ "${FAKE_COPY_FAIL:-0}" = "1" ]; then exit 1; fi',
       "      exit 0",
       "      ;;",
+      '    *"destination already contains completion marker"*)',
+      '      if [ "${FAKE_PREPARE_FAIL:-0}" = "1" ]; then exit 1; fi',
+      "      exit 0",
+      "      ;;",
+      '    *"staging mismatch"*)',
+      '      if [ "${FAKE_VERIFY_FAIL:-0}" = "1" ]; then exit 1; fi',
+      '      printf "%s\\n" "${FAKE_FINAL_STATS:-0 0 none}"',
+      "      exit 0",
+      "      ;;",
       '    *"ops_opensquadron-state:/data:ro"*)',
-      '      printf "%s\\n" "${FAKE_SRC_STATS:-0 0}"',
+      '      printf "%s\\n" "${FAKE_SRC_STATS:-0 0 none empty}"',
       "      exit 0",
       "      ;;",
       '    *"opensquadron-server_opensquadron-state:/data:ro"*)',
-      '      if [ "${FAKE_DST_STAGE_FILE:-}" != "" ] && [ -f "$FAKE_DST_STAGE_FILE" ]; then',
-      '        printf "%s\\n" "${FAKE_DST_AFTER_STATS:-0 0}"',
-      "      else",
-      '        if [ "${FAKE_DST_STAGE_FILE:-}" != "" ]; then : > "$FAKE_DST_STAGE_FILE"; fi',
-      '        printf "%s\\n" "${FAKE_DST_BEFORE_STATS:-0 0}"',
-      "      fi",
+      '      printf "%s\\n" "${FAKE_DST_BEFORE_STATS:-0 0 none empty}"',
       "      exit 0",
       "      ;;",
       "  esac",
@@ -776,7 +789,7 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
 
   const baseEnv = { PATH: `${fakeBin}:${process.env.PATH ?? ""}` };
 
-  const config = loadConfig({ PORT: "27461", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://app.opensquadron.com" });
+  const config = loadConfig({ PORT: "27461", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://app.opensquadron.com" });
   const runtime = await startServer(config, { socketPath: localSock });
   const { certPath, keyPath } = generateTlsMaterial(dir, "api.opensquadron.com");
   const remoteServer = createHttpsServer({ cert: readFileSync(certPath), key: readFileSync(keyPath) }, (_req, res) => {
@@ -827,19 +840,20 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
     assert.equal(checkCopyEmpty.status, 0);
     assert.match(checkCopyEmpty.stdout, new RegExp(`^STATE-MIGRATION copied files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
 
-    // Case 4: legacy exists, new exists and non-empty, container already under opensquadron-server -> skipped
+    // Case 4: legacy exists, new exists WITH .opensquadron-migrated marker, container under opensquadron-server -> skipped
     const checkAlready = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
       ...baseEnv,
       FAKE_LEGACY_EXISTS: "1",
       FAKE_LEGACY_MP: legacyDir,
       FAKE_NEW_EXISTS: "1",
-      FAKE_NEW_MP: legacyDir,
+      FAKE_NEW_MP: migratedDir,
       FAKE_EXISTING_PROJECT: "opensquadron-server",
     });
     assert.equal(checkAlready.status, 0);
+    assert.match(checkAlready.stdout, /state_migration: skipped \(already_migrated\)/);
     assert.match(checkAlready.stdout, new RegExp(`^STATE-MIGRATION skipped files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
 
-    // Case 5: legacy exists, new exists and non-empty, active container STILL under ops -> refused
+    // Case 5: legacy exists, new exists and non-empty without marker, active container STILL under ops -> refused
     const checkRefused = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
       ...baseEnv,
       FAKE_LEGACY_EXISTS: "1",
@@ -851,6 +865,19 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
     assert.equal(checkRefused.status, 0);
     assert.match(checkRefused.stdout, new RegExp(`^STATE-MIGRATION refused files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
 
+    // Case 5b (AG-22): legacy exists, new exists and non-empty WITHOUT completion or migrating marker, NO container -> refused
+    const checkUnmarked = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_LEGACY_MP: legacyDir,
+      FAKE_NEW_EXISTS: "1",
+      FAKE_NEW_MP: legacyDir,
+      FAKE_EXISTING_PROJECT: "",
+    });
+    assert.equal(checkUnmarked.status, 0);
+    assert.match(checkUnmarked.stdout, /state_migration: refused \(incomplete_migration_no_marker\)/);
+    assert.match(checkUnmarked.stdout, new RegExp(`^STATE-MIGRATION refused files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
+
     // ---- --apply execution cases ----
     const applyArgs = ["--apply", "--no-pull", "--env-file", envFile, "--host", "api.opensquadron.com"];
     const applyBaseEnv = {
@@ -860,21 +887,23 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
       OPENSQUADRON_HEALTH_CACERT: certPath,
     };
 
-    // Case 6: legacy exists, new absent -> stops old container, copies with --user 0:0 and :ro legacy mount, verifies match, prints copied, never deletes legacy.
+    // Case 6: legacy exists, new absent -> stops old container, copies into staging with --user 0:0 and :ro legacy mount,
+    // verifies files+bytes+dbSha256, prints copied, never deletes legacy.
     writeFileSync(dockerLog, "");
+    const dbHash = "a".repeat(64);
     const applyCopied = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
       ...applyBaseEnv,
       FAKE_LEGACY_EXISTS: "1",
       FAKE_NEW_EXISTS: "0",
       FAKE_EXISTING_PROJECT: "ops",
-      FAKE_SRC_STATS: "3 4096",
-      FAKE_DST_BEFORE_STATS: "3 4096",
+      FAKE_SRC_STATS: `3 4096 ${dbHash} unmarked`,
+      FAKE_FINAL_STATS: `3 4096 ${dbHash}`,
     });
     assert.equal(applyCopied.status, 0, applyCopied.stdout + applyCopied.stderr);
     assert.match(applyCopied.stdout, /^STATE-MIGRATION copied files=3 bytes=4096$/m);
     const copiedLog = readFileSync(dockerLog, "utf8").trim().split("\n");
     const stopPos = copiedLog.findIndex((l) => l === "stop opensquadron-server");
-    const copyPos = copiedLog.findIndex((l) => l.includes("cp -a /from/. /to/"));
+    const copyPos = copiedLog.findIndex((l) => l.includes("cp -a /from/. /to/.opensquadron-staging/"));
     const upPos = copiedLog.findIndex((l) => l.includes(" up -d --remove-orphans"));
     assert.ok(stopPos >= 0 && copyPos > stopPos && upPos > copyPos, `expected stop -> copy -> up order: ${copiedLog.join(" | ")}`);
     assert.ok(copiedLog[copyPos]!.includes("--user 0:0"), "copy container must run as uid 0 to preserve owner and modes");
@@ -883,33 +912,31 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
 
     // Case 7: legacy exists, new exists and is empty -> copies and verifies match.
     writeFileSync(dockerLog, "");
-    const stageFile = join(dir, "stage-empty");
     const applyFromEmpty = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
       ...applyBaseEnv,
       FAKE_LEGACY_EXISTS: "1",
       FAKE_NEW_EXISTS: "1",
       FAKE_EXISTING_PROJECT: "ops",
-      FAKE_SRC_STATS: "4 8192",
-      FAKE_DST_STAGE_FILE: stageFile,
-      FAKE_DST_BEFORE_STATS: "0 0",
-      FAKE_DST_AFTER_STATS: "4 8192",
+      FAKE_SRC_STATS: `4 8192 ${dbHash} unmarked`,
+      FAKE_DST_BEFORE_STATS: "0 0 none empty",
+      FAKE_FINAL_STATS: `4 8192 ${dbHash}`,
     });
     assert.equal(applyFromEmpty.status, 0, applyFromEmpty.stdout + applyFromEmpty.stderr);
     assert.match(applyFromEmpty.stdout, /^STATE-MIGRATION copied files=4 bytes=8192$/m);
 
-    // Case 8: file/byte verification mismatch -> prints refused, exits non-zero, does NOT start new container.
+    // Case 8: file/byte/checksum verification mismatch -> prints refused, exits non-zero, does NOT start new container.
     writeFileSync(dockerLog, "");
     const applyMismatch = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
       ...applyBaseEnv,
       FAKE_LEGACY_EXISTS: "1",
       FAKE_NEW_EXISTS: "0",
       FAKE_EXISTING_PROJECT: "ops",
-      FAKE_SRC_STATS: "3 4096",
-      FAKE_DST_BEFORE_STATS: "2 1024",
+      FAKE_SRC_STATS: `3 4096 ${dbHash} unmarked`,
+      FAKE_FINAL_STATS: `3 4096 ${"b".repeat(64)}`,
     });
     assert.notEqual(applyMismatch.status, 0);
-    assert.match(applyMismatch.stdout, /^STATE-MIGRATION refused files=2 bytes=1024$/m);
-    assert.ok(!readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"), "must not start new container after mismatch");
+    assert.match(applyMismatch.stdout, /^STATE-MIGRATION refused files=3 bytes=4096$/m);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"), "must not start new container after db checksum mismatch");
 
     // Case 9: active ops container with already non-empty new volume -> refused, exits non-zero, does NOT stop or start container.
     writeFileSync(dockerLog, "");
@@ -918,7 +945,7 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
       FAKE_LEGACY_EXISTS: "1",
       FAKE_NEW_EXISTS: "1",
       FAKE_EXISTING_PROJECT: "ops",
-      FAKE_DST_BEFORE_STATS: "2 512",
+      FAKE_DST_BEFORE_STATS: `2 512 ${dbHash} migrated`,
     });
     assert.notEqual(applyConflict.status, 0);
     assert.match(applyConflict.stdout, /^STATE-MIGRATION refused files=2 bytes=512$/m);
@@ -926,18 +953,256 @@ test("deploy.sh state volume migration covers copied, skipped and refused cases 
     assert.ok(!conflictLog.includes("stop opensquadron-server"));
     assert.ok(!conflictLog.includes(" up -d --remove-orphans"));
 
-    // Case 10: already migrated (new non-empty, container under opensquadron-server) -> skipped, continues to compose up.
+    // Case 10: already migrated (valid .opensquadron-migrated marker, container under opensquadron-server) -> skipped, continues to compose up.
     writeFileSync(dockerLog, "");
     const applySkipped = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
       ...applyBaseEnv,
       FAKE_LEGACY_EXISTS: "1",
       FAKE_NEW_EXISTS: "1",
       FAKE_EXISTING_PROJECT: "opensquadron-server",
-      FAKE_DST_BEFORE_STATS: "3 4096",
+      FAKE_DST_BEFORE_STATS: `3 4096 ${dbHash} migrated`,
     });
     assert.equal(applySkipped.status, 0, applySkipped.stdout + applySkipped.stderr);
     assert.match(applySkipped.stdout, /^STATE-MIGRATION skipped files=3 bytes=4096$/m);
     assert.ok(!readFileSync(dockerLog, "utf8").includes("cp -a /from/. /to/"));
+
+    // Case 11 (AG-22 exact proof): non-empty partial volume WITHOUT completion or migrating marker, no container -> refused, never starts server!
+    writeFileSync(dockerLog, "");
+    const applyPartialUnmarked = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...applyBaseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_NEW_EXISTS: "1",
+      FAKE_EXISTING_PROJECT: "",
+      FAKE_SRC_STATS: `5 9000000 ${dbHash} unmarked`,
+      FAKE_DST_BEFORE_STATS: "2 4096",
+    });
+    assert.notEqual(applyPartialUnmarked.status, 0);
+    assert.match(applyPartialUnmarked.stdout, /^STATE-MIGRATION refused files=2 bytes=4096$/m);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"), "must never start server on an unmarked partial volume");
+  } finally {
+    await new Promise<void>((resolveClose) => remoteServer.close(() => resolveClose()));
+    await runtime.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("AG-22: atomic resumable migration executes real marker, staging, DB checksum, resume and foreign-file refusal logic on temp directories via stubbed docker", async () => {
+  const dir = makeTempDir("osq-ag22-");
+  const envFile = join(dir, "server.env");
+  const fakeBin = join(dir, "bin");
+  const dockerLog = join(dir, "docker.log");
+  const legacyDir = join(dir, "vol-legacy");
+  const newDir = join(dir, "vol-new");
+  const localSock = join(dir, "local.sock");
+  const remoteSock = join(dir, "remote.sock");
+
+  execFileSync("mkdir", ["-p", fakeBin, join(legacyDir, "agent-keys")]);
+  writeFileSync(envFile, "SIWS_ORIGIN=https://app.opensquadron.com\n", { mode: 0o600 });
+  chmodSync(envFile, 0o600);
+  const dbContent = "SQLite format 3\0opensquadron-state-v1-payload-1234567890";
+  const keyContent = "{\"version\":1,\"sealed\":\"ciphertext\"}";
+  writeFileSync(join(legacyDir, "opensquadron.sqlite"), dbContent, { mode: 0o600 });
+  writeFileSync(join(legacyDir, "agent-keys", "squad1.json"), keyContent, { mode: 0o600 });
+  const expectedFiles = 2;
+  const expectedBytes = Buffer.byteLength(dbContent) + Buffer.byteLength(keyContent);
+
+  // Directory-backed stubbed docker: actually runs deploy.sh's embedded node/sh migration commands
+  // with `/from` -> legacyDir and `/to` (or `/data`) -> mapped temp directory, never touching Docker!
+  const fakeDocker = join(fakeBin, "docker");
+  writeFileSync(
+    fakeDocker,
+    [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      `printf '%s\\n' "$*" >> ${JSON.stringify(dockerLog)}`,
+      'if [ "$1" = "compose" ] && [ "${2:-}" = "version" ]; then echo "Docker Compose version v2.29.0"; exit 0; fi',
+      'if [ "$1" = "compose" ]; then exit 0; fi',
+      'if [ "$1" = "container" ] && [ "${2:-}" = "inspect" ]; then',
+      '  if [ -z "${FAKE_EXISTING_PROJECT:-}" ]; then exit 1; fi',
+      '  if [ "${3:-}" = "-f" ]; then printf "%s\\n" "$FAKE_EXISTING_PROJECT"; fi',
+      "  exit 0",
+      "fi",
+      'if [ "$1" = "volume" ] && [ "${2:-}" = "inspect" ]; then',
+      '  fmt="${4:-}"; vol="${5:-}"',
+      '  if [ "$vol" = "ops_opensquadron-state" ]; then',
+      '    if [ ! -d "$FAKE_LEGACY_DIR" ]; then echo "Error: No such volume: $vol" >&2; exit 1; fi',
+      '    if [ "$fmt" = "{{.Mountpoint}}" ]; then printf "%s\\n" "$FAKE_LEGACY_DIR"; else printf "%s\\n" "$vol"; fi',
+      "    exit 0",
+      "  fi",
+      '  if [ "$vol" = "opensquadron-server_opensquadron-state" ]; then',
+      '    if [ ! -d "$FAKE_NEW_DIR" ]; then echo "Error: No such volume: $vol" >&2; exit 1; fi',
+      '    if [ "$fmt" = "{{.Mountpoint}}" ]; then printf "%s\\n" "$FAKE_NEW_DIR"; else printf "%s\\n" "$vol"; fi',
+      "    exit 0",
+      "  fi",
+      '  echo "Error: No such volume: $vol" >&2; exit 1',
+      "fi",
+      'if [ "$1" = "volume" ] && [ "${2:-}" = "create" ]; then mkdir -p "$FAKE_NEW_DIR"; exit 0; fi',
+      'if [ "$1" = "volume" ] && [ "${2:-}" = "rm" ]; then echo "FORBIDDEN_DELETE" >&2; exit 99; fi',
+      'if [ "$1" = "run" ]; then',
+      "  shift",
+      '  entry=""',
+      '  data_dir=""',
+      '  while [ "$#" -gt 0 ]; do',
+      '    case "$1" in',
+      '      --entrypoint) entry="$2"; shift 2 ;;',
+      '      -v)',
+      '        case "$2" in',
+      '          ops_opensquadron-state:/data:ro) data_dir="$FAKE_LEGACY_DIR" ;;',
+      '          opensquadron-server_opensquadron-state:/data:ro) data_dir="$FAKE_NEW_DIR" ;;',
+      "        esac",
+      "        shift 2",
+      "        ;;",
+      '      --rm=*|--user) shift ;;',
+      '      0:0|opensquadron-server:local) shift ;;',
+      '      *) break ;;',
+      "    esac",
+      "  done",
+      '  if [ "$entry" = "sh" ]; then',
+      '    if [ "${FAKE_COPY_PARTIAL_FAIL:-0}" = "1" ]; then',
+      '      cp "$FAKE_LEGACY_DIR/opensquadron.sqlite" "$FAKE_NEW_DIR/.opensquadron-staging/opensquadron.sqlite"',
+      '      echo "cp: write error: No space left on device" >&2',
+      "      exit 1",
+      "    fi",
+      '    cp -a "$FAKE_LEGACY_DIR/." "$FAKE_NEW_DIR/.opensquadron-staging/"',
+      '    if [ "${FAKE_CORRUPT_DB:-0}" = "1" ]; then',
+      `      ${JSON.stringify(process.execPath)} -e 'const fs=require("node:fs"),p=process.argv[1];const b=fs.readFileSync(p);b[b.length-1]^=1;fs.writeFileSync(p,b);' "$FAKE_NEW_DIR/.opensquadron-staging/opensquadron.sqlite"`,
+      "    fi",
+      "    exit 0",
+      "  fi",
+      '  if [ "$entry" = "node" ]; then',
+      '    # Run deploy.sh embedded node code rewriting /from, /to, /data to temp directories.',
+      '    shift # -e',
+      '    code="$1"; shift',
+      '    rewritten=$(node -e \'const [code, from, to, data] = process.argv.slice(1); console.log(code.replaceAll("/from", from).replaceAll("/to", to).replaceAll("/data", data));\' "$code" "$FAKE_LEGACY_DIR" "$FAKE_NEW_DIR" "${data_dir:-$FAKE_NEW_DIR}")',
+      `    exec ${JSON.stringify(process.execPath)} -e "$rewritten" "$@"`,
+      "  fi",
+      "fi",
+      "exit 0",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  chmodSync(fakeDocker, 0o755);
+
+  const config = loadConfig({ PORT: "27461", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://app.opensquadron.com" });
+  const runtime = await startServer(config, { socketPath: localSock });
+  const { certPath, keyPath } = generateTlsMaterial(dir, "api.opensquadron.com");
+  const remoteServer = createHttpsServer({ cert: readFileSync(certPath), key: readFileSync(keyPath) }, (_req, res) => {
+    res.writeHead(302, { Location: "https://opensquadron.cloudflareaccess.com/cdn-cgi/access/login" });
+    res.end();
+  });
+  await new Promise<void>((resolveListen, rejectListen) => {
+    remoteServer.once("error", rejectListen);
+    remoteServer.listen(remoteSock, () => resolveListen());
+  });
+
+  const baseEnv = {
+    PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+    FAKE_LEGACY_DIR: legacyDir,
+    FAKE_NEW_DIR: newDir,
+    OPENSQUADRON_LOCAL_SOCKET: localSock,
+    OPENSQUADRON_REMOTE_SOCKET: remoteSock,
+    OPENSQUADRON_HEALTH_CACERT: certPath,
+  };
+  const applyArgs = ["--apply", "--no-pull", "--env-file", envFile, "--host", "api.opensquadron.com"];
+
+  try {
+    // 1. Run A: copy fails halfway (ENOSPC) after writing 1 of 2 files into .opensquadron-staging.
+    writeFileSync(dockerLog, "");
+    const runA = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "ops",
+      FAKE_COPY_PARTIAL_FAIL: "1",
+    });
+    assert.notEqual(runA.status, 0);
+    assert.match(runA.stdout, /^STATE-MIGRATION refused /m);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"), "must not start server after interrupted copy");
+
+    // 2. --check after Run A reports resumable incomplete migration without touching anything or running docker run.
+    writeFileSync(dockerLog, "");
+    const checkResumable = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "",
+    });
+    assert.equal(checkResumable.status, 0);
+    assert.match(checkResumable.stdout, /state_migration: copied \(resume_incomplete_migration\)/);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes("run "), "--check must never call docker run");
+
+    // 3. If an unexpected foreign file appears in the incomplete volume, BOTH --check and --apply REFUSE and wipe NOTHING!
+    const foreignPath = join(newDir, "operator-manual-file.txt");
+    writeFileSync(foreignPath, "do-not-delete");
+    const checkForeign = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "",
+    });
+    assert.equal(checkForeign.status, 0);
+    assert.match(checkForeign.stdout, /state_migration: refused \(incomplete_migration_foreign_files\)/);
+
+    writeFileSync(dockerLog, "");
+    const applyForeign = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "",
+    });
+    assert.notEqual(applyForeign.status, 0);
+    assert.match(applyForeign.stdout, /^STATE-MIGRATION refused /m);
+    assert.equal(readFileSync(foreignPath, "utf8"), "do-not-delete", "refused migration must never wipe unexpected files");
+    assert.ok(!readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"));
+
+    // Remove the foreign test file to verify DB corruption check & clean resume.
+    rmSync(foreignPath);
+
+    // 4. DB checksum mismatch (exact same file count & byte size, 1-bit flip in SQLite) -> refuses, writes NO completion marker, does NOT start server!
+    writeFileSync(dockerLog, "");
+    const applyCorrupt = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "",
+      FAKE_CORRUPT_DB: "1",
+    });
+    assert.notEqual(applyCorrupt.status, 0);
+    assert.match(applyCorrupt.stdout, /^STATE-MIGRATION refused /m);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"), "must never start server when DB SHA-256 mismatches");
+
+    // 5. Run B: clean resume wipes only migration-written staging, copies fresh, verifies count+bytes+DB SHA-256,
+    // writes .opensquadron-migrated, removes .opensquadron-migrating, and starts the server!
+    writeFileSync(dockerLog, "");
+    const runB = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "",
+    });
+    assert.equal(runB.status, 0, runB.stdout + runB.stderr);
+    assert.match(runB.stdout, new RegExp(`^STATE-MIGRATION copied files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
+    assert.ok(readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"));
+    assert.equal(readFileSync(join(newDir, "opensquadron.sqlite"), "utf8"), dbContent);
+    assert.equal(readFileSync(join(newDir, "agent-keys", "squad1.json"), "utf8"), keyContent);
+    const marker = JSON.parse(readFileSync(join(newDir, ".opensquadron-migrated"), "utf8")) as {
+      version: number;
+      legacyVolume: string;
+      files: number;
+      bytes: number;
+      dbSha256: string;
+    };
+    assert.equal(marker.version, 1);
+    assert.equal(marker.legacyVolume, "ops_opensquadron-state");
+    assert.equal(marker.files, expectedFiles);
+    assert.equal(marker.bytes, expectedBytes);
+    assert.match(marker.dbSha256, /^[0-9a-f]{64}$/);
+    assert.throws(() => readFileSync(join(newDir, ".opensquadron-migrating")), /ENOENT/);
+
+    // 6. Run C: re-running --check and --apply now sees .opensquadron-migrated -> skipped (already_migrated), no re-copy!
+    const checkDone = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "opensquadron-server",
+    });
+    assert.equal(checkDone.status, 0);
+    assert.match(checkDone.stdout, /state_migration: skipped \(already_migrated\)/);
+
+    writeFileSync(dockerLog, "");
+    const runC = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...baseEnv,
+      FAKE_EXISTING_PROJECT: "opensquadron-server",
+    });
+    assert.equal(runC.status, 0, runC.stdout + runC.stderr);
+    assert.match(runC.stdout, new RegExp(`^STATE-MIGRATION skipped files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
+    assert.ok(!readFileSync(dockerLog, "utf8").includes("cp -a "));
   } finally {
     await new Promise<void>((resolveClose) => remoteServer.close(() => resolveClose()));
     await runtime.close();

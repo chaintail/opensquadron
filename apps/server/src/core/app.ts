@@ -42,6 +42,22 @@ export interface AppOptions {
 
 const BEARER_SESSION_RE = /^Bearer ([A-Za-z0-9_-]{43})$/i;
 const AGENT_ROUTE_RE = /^\/v1\/squadrons\/([1-9A-HJ-NP-Za-km-z]{32,44})\/agent\/?$/;
+/** Default per-session, per-squadron pure-pause limit per rate-limit window (AG-21). */
+export const DEFAULT_AGENT_PAUSE_RATE_MAX = 15;
+/** Default per-session pure-pause limit across all squadrons per rate-limit window (AG-21). */
+export const DEFAULT_AGENT_PAUSE_SESSION_RATE_MAX = 30;
+const MAX_AGENT_PAUSE_RATE_CEILING = 1_000;
+const MAX_AGENT_PAUSE_SESSION_RATE_CEILING = 2_000;
+
+function parseBoundedRateInt(env: NodeJS.ProcessEnv, name: string, fallback: number, max: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new Error(`Invalid agent rate configuration: ${name}`);
+  }
+  return value;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -193,6 +209,19 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
       }
     };
 
+    const pauseRateMax = parseBoundedRateInt(
+      agentEnv,
+      "AGENT_PAUSE_RATE_MAX",
+      DEFAULT_AGENT_PAUSE_RATE_MAX,
+      MAX_AGENT_PAUSE_RATE_CEILING,
+    );
+    const pauseSessionRateMax = parseBoundedRateInt(
+      agentEnv,
+      "AGENT_PAUSE_SESSION_RATE_MAX",
+      Math.max(DEFAULT_AGENT_PAUSE_SESSION_RATE_MAX, pauseRateMax * 2),
+      MAX_AGENT_PAUSE_SESSION_RATE_CEILING,
+    );
+
     const publicLimiter: RequestHandler = (req, res, next) => {
       try {
         // Sign-in is verified and rate-limited in POST /v1/session (post-verify per-wallet for valid proofs,
@@ -205,7 +234,8 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
         const sessionAddress = verifiedSessionAddress(req, time);
 
         // Pure agent pause stays reachable under a shared-address flood ONLY when Authorization carries a
-        // valid non-expired session; non-member 403s charge a per-session failure bucket to block RPC floods.
+        // valid non-expired session, and enforces strict per-session-per-squadron and per-session pause
+        // limits BEFORE any outbound membership RPC read (AG-12, AG-21).
         const pauseMultisig = purePauseMultisig(req);
         if (pauseMultisig !== null && sessionAddress !== null) {
           maybePrune(time);
@@ -214,6 +244,9 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
             res.setHeader("Retry-After", String(Math.max(1, Math.ceil((deniedStatus.resetAt - time) / 1000))));
             throw new HttpError(429, "RATE_LIMITED", "Too many requests. Try again shortly.");
           }
+          enforceLimit(res, `agent:pause:${pauseMultisig}:${sessionAddress}`, pauseRateMax, time);
+          enforceLimit(res, `agent:pause:session:${sessionAddress}`, pauseSessionRateMax, time);
+          res.locals.agentPauseRateChecked = true;
           next();
           return;
         }

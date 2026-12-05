@@ -19,7 +19,11 @@ import {
 import type {
   AgentAuditStore, AgentRunStats, AuditEvent, ListRunsOptions, ProposalAttempt, StoredRunEvent,
 } from "@opensquadron/agent/server";
-import { DEFAULT_PENDING_POLICY_TTL_MS, MAX_POLICY_VERSION } from "@opensquadron/policy";
+import {
+  DEFAULT_PENDING_POLICY_TTL_MS,
+  MAX_PENDING_POLICY_AUTHOR_REVISIONS,
+  MAX_POLICY_VERSION,
+} from "@opensquadron/policy";
 import type { PolicySignature } from "@opensquadron/policy";
 
 export const DEFAULT_AGENT_LABEL = "Treasury agent";
@@ -64,27 +68,58 @@ export interface StoredPolicySignature extends PolicySignature {
   storedAt: UnixMs;
 }
 
+export interface StoredPolicyPromotion {
+  multisig: Address;
+  version: number;
+  policyHash: string;
+  thresholdAtPromotion: number;
+  signerCount: number;
+  signers: Address[];
+  promotedAt: UnixMs;
+  promotedBy: Address;
+}
+
 export interface StoredPendingPolicy {
   multisig: Address;
   policy: Policy;
   storedAt: UnixMs;
   expiresAt: UnixMs;
+  /** Cumulative exclusive lock deadline for this author on `(multisig, version)` (AG-19). */
+  lockExpiresAt: UnixMs;
+  /** Number of author revisions applied to this pending slot (AG-19). */
+  revisionCount: number;
 }
 
 export interface PolicyWriteStoreOptions {
   principal?: Address;
   coSignatures?: readonly PolicySignature[];
+  /** On-chain threshold verified at promotion time (AG-18). */
+  thresholdAtPromotion?: number;
 }
 
 export interface PendingPolicyWriteStoreOptions extends PolicyWriteStoreOptions {
   expectedExistingHash?: string | null;
   expectedExistingStoredAt?: UnixMs | null;
   ttlMs?: number;
+  /** True when revising the author's own un-cosigned draft without extending expiry (AG-19). */
+  isAuthorRevision?: boolean;
+  /** Maximum author revisions before refusal (AG-19). Defaults to `MAX_PENDING_POLICY_AUTHOR_REVISIONS`. */
+  maxAuthorRevisions?: number;
 }
 
 export interface PolicySignatureWriteStoreOptions {
   principal?: Address;
   promote?: boolean;
+  /** Verified on-chain threshold used to decide atomic promotion inside `BEGIN IMMEDIATE` (AG-18). */
+  threshold?: number;
+  /** Distinct current on-chain voting human member keys used for atomic promotion inside `BEGIN IMMEDIATE` (AG-18). */
+  eligibleVoters?: readonly Address[];
+}
+
+export interface AddedPolicySignatureResult extends StoredPolicySignature {
+  promoted: boolean;
+  validSignatures: number;
+  signers: Address[];
 }
 
 export interface AgentProfile {
@@ -240,6 +275,28 @@ export class AgentHostStore implements AgentAuditStore {
         SELECT RAISE(ABORT, 'agent_policy_signatures is append-only');
       END;
 
+      CREATE TABLE IF NOT EXISTS agent_policy_promotions (
+        multisig TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        policy_hash TEXT NOT NULL,
+        threshold_at_promotion INTEGER NOT NULL,
+        signer_count INTEGER NOT NULL,
+        signers_json TEXT NOT NULL,
+        promoted_at INTEGER NOT NULL,
+        promoted_by TEXT NOT NULL,
+        PRIMARY KEY(multisig, version)
+      ) STRICT;
+      CREATE TRIGGER IF NOT EXISTS agent_policy_promotions_no_update
+      BEFORE UPDATE ON agent_policy_promotions
+      BEGIN
+        SELECT RAISE(ABORT, 'agent_policy_promotions is append-only');
+      END;
+      CREATE TRIGGER IF NOT EXISTS agent_policy_promotions_no_delete
+      BEFORE DELETE ON agent_policy_promotions
+      BEGIN
+        SELECT RAISE(ABORT, 'agent_policy_promotions is append-only');
+      END;
+
       CREATE TABLE IF NOT EXISTS agent_pending_policies (
         multisig TEXT PRIMARY KEY,
         version INTEGER NOT NULL,
@@ -247,9 +304,21 @@ export class AgentHostStore implements AgentAuditStore {
         signed_by TEXT NOT NULL,
         policy_json TEXT NOT NULL,
         stored_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
+        expires_at INTEGER NOT NULL,
+        lock_expires_at INTEGER NOT NULL DEFAULT 0,
+        revision_count INTEGER NOT NULL DEFAULT 0
       ) STRICT;
       CREATE INDEX IF NOT EXISTS agent_pending_policies_expires ON agent_pending_policies(expires_at);
+
+      CREATE TABLE IF NOT EXISTS agent_pending_author_locks (
+        multisig TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        signed_by TEXT NOT NULL,
+        first_opened_at INTEGER NOT NULL,
+        lock_expires_at INTEGER NOT NULL,
+        PRIMARY KEY(multisig, version, signed_by)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS agent_pending_author_locks_expires ON agent_pending_author_locks(lock_expires_at);
 
       CREATE TABLE IF NOT EXISTS agent_pending_policy_signatures (
         multisig TEXT NOT NULL,
@@ -277,6 +346,15 @@ export class AgentHostStore implements AgentAuditStore {
         updated_at INTEGER NOT NULL
       ) STRICT;
     `);
+    const pendingCols = new Set(
+      (db.prepare("PRAGMA table_info(agent_pending_policies)").all() as { name: string }[]).map((c) => c.name),
+    );
+    if (!pendingCols.has("lock_expires_at")) {
+      db.exec("ALTER TABLE agent_pending_policies ADD COLUMN lock_expires_at INTEGER NOT NULL DEFAULT 0;");
+    }
+    if (!pendingCols.has("revision_count")) {
+      db.exec("ALTER TABLE agent_pending_policies ADD COLUMN revision_count INTEGER NOT NULL DEFAULT 0;");
+    }
   }
 
   get maxPolicyWritesPerMemberPerDay(): number {
@@ -395,7 +473,31 @@ export class AgentHostStore implements AgentAuditStore {
 
   #pruneStaleState(nowMs: UnixMs): void {
     const day = this.#utcDay(nowMs);
-    this.db.prepare("DELETE FROM agent_pending_policies WHERE expires_at <= ?").run(nowMs);
+    // AG-18: Pruning NEVER deletes a policy version or its signatures that was ever active/promoted
+    // (append-only tables already enforce abort triggers) or under which any proposal/attempt was created.
+    this.db.prepare(`
+      DELETE FROM agent_pending_policies
+      WHERE expires_at <= ?
+        AND (
+          EXISTS (
+            SELECT 1 FROM agent_policies a
+            WHERE a.multisig = agent_pending_policies.multisig
+              AND a.hash = agent_pending_policies.hash
+          )
+          OR NOT EXISTS (
+            SELECT 1 FROM agent_audit_events e
+            WHERE e.multisig = agent_pending_policies.multisig
+              AND (
+                (e.kind = 'attempt' AND json_extract(e.payload, '$.policyHash') = agent_pending_policies.hash)
+                OR (
+                  e.kind = 'run'
+                  AND (e.status = 'proposed' OR e.resolution IN ('proposed', 'send-uncertain'))
+                  AND json_extract(e.payload, '$.record.policyHash') = agent_pending_policies.hash
+                )
+              )
+          )
+        )
+    `).run(nowMs);
     this.db.prepare(`
       DELETE FROM agent_pending_policy_signatures
       WHERE NOT EXISTS (
@@ -403,7 +505,34 @@ export class AgentHostStore implements AgentAuditStore {
         WHERE p.multisig = agent_pending_policy_signatures.multisig
           AND p.hash = agent_pending_policy_signatures.policy_hash
       )
+      AND (
+        EXISTS (
+          SELECT 1 FROM agent_policies a
+          WHERE a.multisig = agent_pending_policy_signatures.multisig
+            AND a.hash = agent_pending_policy_signatures.policy_hash
+        )
+        OR NOT EXISTS (
+          SELECT 1 FROM agent_audit_events e
+          WHERE e.multisig = agent_pending_policy_signatures.multisig
+            AND (
+              (e.kind = 'attempt' AND json_extract(e.payload, '$.policyHash') = agent_pending_policy_signatures.policy_hash)
+              OR (
+                e.kind = 'run'
+                AND (e.status = 'proposed' OR e.resolution IN ('proposed', 'send-uncertain'))
+                AND json_extract(e.payload, '$.record.policyHash') = agent_pending_policy_signatures.policy_hash
+              )
+            )
+        )
+      )
     `).run();
+    this.db.prepare(`
+      DELETE FROM agent_pending_author_locks
+      WHERE version <= COALESCE(
+        (SELECT MAX(version) FROM agent_policies a WHERE a.multisig = agent_pending_author_locks.multisig),
+        0
+      )
+      OR lock_expires_at <= ?
+    `).run(nowMs - 7 * UTC_DAY_MS);
     this.db.prepare("DELETE FROM agent_policy_daily_writes WHERE utc_day < ?").run(day - 1);
   }
 
@@ -462,20 +591,65 @@ export class AgentHostStore implements AgentAuditStore {
     return this.getActivePolicy(multisig);
   }
 
+  /** Returns the explicit promotion record for an active policy version, if recorded (AG-18). */
+  getPolicyPromotion(multisig: Address, version: number): StoredPolicyPromotion | null {
+    const target = assertMultisig(multisig);
+    const row = this.db.prepare(`
+      SELECT multisig, version, policy_hash, threshold_at_promotion, signer_count, signers_json, promoted_at, promoted_by
+      FROM agent_policy_promotions
+      WHERE multisig = ? AND version = ?
+    `).get(target, version);
+    if (!row) return null;
+    return {
+      multisig: row.multisig as Address,
+      version: row.version as number,
+      policyHash: row.policy_hash as string,
+      thresholdAtPromotion: row.threshold_at_promotion as number,
+      signerCount: row.signer_count as number,
+      signers: JSON.parse(row.signers_json as string) as Address[],
+      promotedAt: row.promoted_at as UnixMs,
+      promotedBy: row.promoted_by as Address,
+    };
+  }
+
+  /** Lists all recorded policy promotion events for `multisig`, oldest version first (AG-18). */
+  listPolicyPromotions(multisig: Address): StoredPolicyPromotion[] {
+    const target = assertMultisig(multisig);
+    const rows = this.db.prepare(`
+      SELECT multisig, version, policy_hash, threshold_at_promotion, signer_count, signers_json, promoted_at, promoted_by
+      FROM agent_policy_promotions
+      WHERE multisig = ?
+      ORDER BY version ASC
+    `).all(target);
+    return rows.map((row) => ({
+      multisig: row.multisig as Address,
+      version: row.version as number,
+      policyHash: row.policy_hash as string,
+      thresholdAtPromotion: row.threshold_at_promotion as number,
+      signerCount: row.signer_count as number,
+      signers: JSON.parse(row.signers_json as string) as Address[],
+      promotedAt: row.promoted_at as UnixMs,
+      promotedBy: row.promoted_by as Address,
+    }));
+  }
+
   /** Returns the single pending policy proposal for `multisig` (or `null` when absent or expired at `nowMs`). */
   getPendingPolicy(multisig: Address, nowMs?: UnixMs): StoredPendingPolicy | null {
     const target = assertMultisig(multisig);
     const row = this.db.prepare(
-      "SELECT policy_json, stored_at, expires_at FROM agent_pending_policies WHERE multisig = ?",
+      "SELECT policy_json, stored_at, expires_at, lock_expires_at, revision_count FROM agent_pending_policies WHERE multisig = ?",
     ).get(target);
     if (!row) return null;
     const expiresAt = row.expires_at as UnixMs;
     if (nowMs !== undefined && expiresAt <= nowMs) return null;
+    const rawLock = Number(row.lock_expires_at ?? 0);
     return {
       multisig: target,
       policy: PolicySchema.parse(JSON.parse(row.policy_json as string)),
       storedAt: row.stored_at as UnixMs,
       expiresAt,
+      lockExpiresAt: rawLock > 0 ? rawLock : expiresAt,
+      revisionCount: Number(row.revision_count ?? 0),
     };
   }
 
@@ -524,6 +698,11 @@ export class AgentHostStore implements AgentAuditStore {
       if (parsed.version !== expected) {
         throw new Error(`VERSION_NOT_CONSECUTIVE:${expected}`);
       }
+      const distinctSigners = [...new Set<Address>([parsed.signedBy, ...coSigs.map((s) => s.signedBy)])];
+      const thresholdAtPromotion = options.thresholdAtPromotion ?? distinctSigners.length;
+      if (!Number.isInteger(thresholdAtPromotion) || thresholdAtPromotion < 1 || distinctSigners.length < thresholdAtPromotion) {
+        throw new Error(`THRESHOLD_NOT_MET:${distinctSigners.length}:${thresholdAtPromotion}`);
+      }
       this.#checkAndChargeDailyBuckets(this.#policyWriteBuckets(target, actor), storedAt);
       this.db.prepare(
         "INSERT INTO agent_policies(multisig, version, hash, policy_json, stored_at) VALUES (?, ?, ?, ?, ?)",
@@ -536,8 +715,23 @@ export class AgentHostStore implements AgentAuditStore {
           insertSig.run(target, parsed.hash, parsed.version, entry.signedBy, entry.sig, storedAt);
         }
       }
+      this.db.prepare(`
+        INSERT INTO agent_policy_promotions(
+          multisig, version, policy_hash, threshold_at_promotion, signer_count, signers_json, promoted_at, promoted_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        target,
+        parsed.version,
+        parsed.hash,
+        thresholdAtPromotion,
+        distinctSigners.length,
+        JSON.stringify(distinctSigners),
+        storedAt,
+        actor,
+      );
       this.db.prepare("DELETE FROM agent_pending_policies WHERE multisig = ?").run(target);
       this.db.prepare("DELETE FROM agent_pending_policy_signatures WHERE multisig = ?").run(target);
+      this.db.prepare("DELETE FROM agent_pending_author_locks WHERE multisig = ? AND version <= ?").run(target, parsed.version);
       this.db.exec("COMMIT");
       return parsed;
     } catch (error) {
@@ -583,12 +777,14 @@ export class AgentHostStore implements AgentAuditStore {
       if (parsed.version !== expected) {
         throw new Error(`VERSION_NOT_CONSECUTIVE:${expected}`);
       }
+      const maxRevisions = options.maxAuthorRevisions ?? MAX_PENDING_POLICY_AUTHOR_REVISIONS;
+      const currentPending = this.db.prepare(
+        "SELECT hash, signed_by, stored_at, expires_at, lock_expires_at, revision_count FROM agent_pending_policies WHERE multisig = ?",
+      ).get(target);
       if (options.expectedExistingHash !== undefined || options.expectedExistingStoredAt !== undefined) {
-        const currentPending = this.db.prepare(
-          "SELECT hash, stored_at FROM agent_pending_policies WHERE multisig = ?",
-        ).get(target);
-        const gotHash = currentPending ? (currentPending.hash as string) : null;
-        const gotStoredAt = currentPending ? (currentPending.stored_at as number) : null;
+        const unexpired = currentPending && (currentPending.expires_at as number) > storedAt ? currentPending : undefined;
+        const gotHash = unexpired ? (unexpired.hash as string) : null;
+        const gotStoredAt = unexpired ? (unexpired.stored_at as number) : null;
         if (
           gotHash !== (options.expectedExistingHash ?? null)
           || gotStoredAt !== (options.expectedExistingStoredAt ?? null)
@@ -596,19 +792,90 @@ export class AgentHostStore implements AgentAuditStore {
           throw new Error("PENDING_POLICY_LOCKED");
         }
       }
+
+      // AG-19: cap the author's exclusive lock lifetime per (multisig, version, author).
+      // The first time an author opens a pending slot for this version, lock_expires_at is recorded
+      // as storedAt + ttlMs and is NEVER extended on revisions or post-expiry re-submissions.
+      const existingLock = this.db.prepare(
+        "SELECT lock_expires_at FROM agent_pending_author_locks WHERE multisig = ? AND version = ? AND signed_by = ?",
+      ).get(target, parsed.version, parsed.signedBy);
+      let authorLockExpiresAt: UnixMs;
+      if (existingLock) {
+        authorLockExpiresAt = existingLock.lock_expires_at as UnixMs;
+      } else {
+        authorLockExpiresAt = storedAt + ttlMs;
+        this.db.prepare(`
+          INSERT INTO agent_pending_author_locks(multisig, version, signed_by, first_opened_at, lock_expires_at)
+          VALUES (?, ?, ?, ?, ?)
+        `).run(target, parsed.version, parsed.signedBy, storedAt, authorLockExpiresAt);
+      }
+
+      let nextExpiresAt: UnixMs;
+      let nextLockExpiresAt: UnixMs;
+      let nextRevisionCount: number;
+      if (options.isAuthorRevision === true) {
+        if (
+          !currentPending
+          || (currentPending.signed_by as string) !== parsed.signedBy
+          || (currentPending.expires_at as number) <= storedAt
+        ) {
+          throw new Error("PENDING_POLICY_LOCKED");
+        }
+        const prevRevisions = Number(currentPending.revision_count ?? 0);
+        if (prevRevisions >= maxRevisions) {
+          throw new Error(`PENDING_POLICY_REVISION_LIMIT:${maxRevisions}`);
+        }
+        // Revision preserves original expires_at and lock_expires_at so the author cannot extend the slot.
+        nextExpiresAt = currentPending.expires_at as UnixMs;
+        const prevLock = Number(currentPending.lock_expires_at ?? 0);
+        nextLockExpiresAt = Math.min(prevLock > 0 ? prevLock : nextExpiresAt, authorLockExpiresAt);
+        nextRevisionCount = prevRevisions + 1;
+      } else {
+        nextExpiresAt = expiresAt;
+        nextLockExpiresAt = authorLockExpiresAt;
+        nextRevisionCount = 0;
+      }
+
       this.#checkAndChargeDailyBuckets(this.#policyWriteBuckets(target, actor), storedAt);
-      this.db.prepare("DELETE FROM agent_pending_policy_signatures WHERE multisig = ?").run(target);
       this.db.prepare(`
-        INSERT INTO agent_pending_policies(multisig, version, hash, signed_by, policy_json, stored_at, expires_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        DELETE FROM agent_pending_policy_signatures
+        WHERE multisig = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM agent_audit_events e
+            WHERE e.multisig = agent_pending_policy_signatures.multisig
+              AND (
+                (e.kind = 'attempt' AND json_extract(e.payload, '$.policyHash') = agent_pending_policy_signatures.policy_hash)
+                OR (
+                  e.kind = 'run'
+                  AND (e.status = 'proposed' OR e.resolution IN ('proposed', 'send-uncertain'))
+                  AND json_extract(e.payload, '$.record.policyHash') = agent_pending_policy_signatures.policy_hash
+                )
+              )
+          )
+      `).run(target);
+      this.db.prepare(`
+        INSERT INTO agent_pending_policies(multisig, version, hash, signed_by, policy_json, stored_at, expires_at, lock_expires_at, revision_count)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(multisig) DO UPDATE SET
           version = excluded.version,
           hash = excluded.hash,
           signed_by = excluded.signed_by,
           policy_json = excluded.policy_json,
           stored_at = excluded.stored_at,
-          expires_at = excluded.expires_at
-      `).run(target, parsed.version, parsed.hash, parsed.signedBy, JSON.stringify(parsed), storedAt, expiresAt);
+          expires_at = excluded.expires_at,
+          lock_expires_at = excluded.lock_expires_at,
+          revision_count = excluded.revision_count
+      `).run(
+        target,
+        parsed.version,
+        parsed.hash,
+        parsed.signedBy,
+        JSON.stringify(parsed),
+        storedAt,
+        nextExpiresAt,
+        nextLockExpiresAt,
+        nextRevisionCount,
+      );
       if (coSigs.length > 0) {
         const insertSig = this.db.prepare(
           "INSERT INTO agent_pending_policy_signatures(multisig, policy_hash, version, signed_by, sig, stored_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -618,7 +885,14 @@ export class AgentHostStore implements AgentAuditStore {
         }
       }
       this.db.exec("COMMIT");
-      return { multisig: target, policy: parsed, storedAt, expiresAt };
+      return {
+        multisig: target,
+        policy: parsed,
+        storedAt,
+        expiresAt: nextExpiresAt,
+        lockExpiresAt: nextLockExpiresAt,
+        revisionCount: nextRevisionCount,
+      };
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
@@ -686,7 +960,7 @@ export class AgentHostStore implements AgentAuditStore {
     signature: PolicySignature,
     storedAt: UnixMs,
     options: PolicySignatureWriteStoreOptions = {},
-  ): StoredPolicySignature {
+  ): AddedPolicySignatureResult {
     const target = assertMultisig(multisig);
     if (!SHA256_HEX_RE.test(policyHash)) throw new Error("Invalid policy hash");
     if (!Number.isSafeInteger(version) || version < 1 || version > MAX_POLICY_VERSION) {
@@ -695,6 +969,9 @@ export class AgentHostStore implements AgentAuditStore {
     const signedBy = assertMultisig(signature.signedBy);
     const sig = SigSchema.parse(signature.sig);
     const actor = options.principal !== undefined ? assertMultisig(options.principal) : signedBy;
+    const eligibleSet = options.eligibleVoters !== undefined
+      ? new Set<Address>(options.eligibleVoters.map((v) => assertMultisig(v)))
+      : null;
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -731,7 +1008,29 @@ export class AgentHostStore implements AgentAuditStore {
         throw new Error("SIGNATURE_ALREADY_STORED");
       }
       this.#checkAndChargeDailyBuckets(this.#signatureWriteBuckets(target, actor), storedAt);
-      if (options.promote === true) {
+      const priorPendingSigs = this.db.prepare(
+        "SELECT signed_by, sig, stored_at FROM agent_pending_policy_signatures WHERE multisig = ? AND policy_hash = ? ORDER BY stored_at ASC, signed_by ASC",
+      ).all(target, policyHash);
+
+      // AG-18: decide promotion atomically inside BEGIN IMMEDIATE from committed rows + incoming signature.
+      const allCandidateSigners: Address[] = [
+        pendingPolicy.signedBy,
+        ...priorPendingSigs.map((row) => row.signed_by as Address),
+        signedBy,
+      ];
+      const validSigners: Address[] = [];
+      const seenSigners = new Set<Address>();
+      for (const s of allCandidateSigners) {
+        if (seenSigners.has(s)) continue;
+        if (eligibleSet !== null && !eligibleSet.has(s)) continue;
+        seenSigners.add(s);
+        validSigners.push(s);
+      }
+      const shouldPromote = options.threshold !== undefined
+        ? validSigners.length >= options.threshold
+        : options.promote === true;
+
+      if (shouldPromote) {
         const currentActive = this.db.prepare(
           "SELECT version FROM agent_policies WHERE multisig = ? ORDER BY version DESC LIMIT 1",
         ).get(target);
@@ -739,9 +1038,7 @@ export class AgentHostStore implements AgentAuditStore {
         if (pendingPolicy.version !== expectedVersion) {
           throw new Error(`VERSION_NOT_CONSECUTIVE:${expectedVersion}`);
         }
-        const priorPendingSigs = this.db.prepare(
-          "SELECT signed_by, sig, stored_at FROM agent_pending_policy_signatures WHERE multisig = ? AND policy_hash = ? ORDER BY stored_at ASC, signed_by ASC",
-        ).all(target, policyHash);
+        const thresholdAtPromotion = options.threshold ?? validSigners.length;
         this.db.prepare(
           "INSERT INTO agent_policies(multisig, version, hash, policy_json, stored_at) VALUES (?, ?, ?, ?, ?)",
         ).run(target, pendingPolicy.version, pendingPolicy.hash, JSON.stringify(pendingPolicy), storedAt);
@@ -759,15 +1056,40 @@ export class AgentHostStore implements AgentAuditStore {
           );
         }
         insertActiveSig.run(target, policyHash, version, signedBy, sig, storedAt);
+        this.db.prepare(`
+          INSERT INTO agent_policy_promotions(
+            multisig, version, policy_hash, threshold_at_promotion, signer_count, signers_json, promoted_at, promoted_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          target,
+          pendingPolicy.version,
+          policyHash,
+          thresholdAtPromotion,
+          validSigners.length,
+          JSON.stringify(validSigners),
+          storedAt,
+          actor,
+        );
         this.db.prepare("DELETE FROM agent_pending_policies WHERE multisig = ?").run(target);
         this.db.prepare("DELETE FROM agent_pending_policy_signatures WHERE multisig = ?").run(target);
+        this.db.prepare("DELETE FROM agent_pending_author_locks WHERE multisig = ? AND version <= ?").run(target, pendingPolicy.version);
       } else {
         this.db.prepare(
           "INSERT INTO agent_pending_policy_signatures(multisig, policy_hash, version, signed_by, sig, stored_at) VALUES (?, ?, ?, ?, ?, ?)",
         ).run(target, policyHash, version, signedBy, sig, storedAt);
       }
       this.db.exec("COMMIT");
-      return { multisig: target, policyHash, version, signedBy, sig, storedAt };
+      return {
+        multisig: target,
+        policyHash,
+        version,
+        signedBy,
+        sig,
+        storedAt,
+        promoted: shouldPromote,
+        validSignatures: validSigners.length,
+        signers: validSigners,
+      };
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;

@@ -47,6 +47,7 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
   const agentEnv = {
     AGENT_KEY_SECRET: randomBytes(32).toString("hex"),
     AGENT_KEYS_DIR: join(dir, "keys"),
+    READ_RPC_SECONDARY: "http://127.0.0.2:9/",
   };
   AgentKeyService.fromEnv(agentEnv).create(multisig);
 
@@ -54,6 +55,7 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
   const runtime = await createApp(
     loadConfig({
       PORT: "38099",
+      RPC_URL: "http://127.0.0.1:9/",
       DATABASE_PATH: ":memory:",
       SIWS_ORIGIN: "https://treasury.example",
       RATE_LIMIT_MAX: "120",
@@ -202,6 +204,7 @@ test("AG-12: CF-Connecting-IP is honored only when socket peer matches TRUSTED_P
     const runtime = await createApp(
       loadConfig({
         PORT: "38100",
+        RPC_URL: "http://127.0.0.1:9/",
         DATABASE_PATH: ":memory:",
         SIWS_ORIGIN: "https://treasury.example",
         RATE_LIMIT_MAX: "2",
@@ -240,4 +243,171 @@ test("AG-12: CF-Connecting-IP is honored only when socket peer matches TRUSTED_P
   assert.equal((await fetch(`${trustedBase}/v1/health`, { headers: { "x-forwarded-for": "198.51.100.1" } })).status, 200);
   assert.equal((await fetch(`${trustedBase}/v1/health`, { headers: { "cf-connecting-ip": "198.51.100.2, 198.51.100.3" } })).status, 200);
   assert.equal((await fetch(`${trustedBase}/v1/health`, { headers: { "x-forwarded-for": "198.51.100.4" } })).status, 429);
+});
+
+test("AG-21: pause and every agent write route enforce strict per-session and per-squadron limits BEFORE any outbound membership read while pause stays reachable under shared-peer flood", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "os-ag21-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const ownMultisig1 = "11111111111111111111111111111112";
+  const ownMultisig2 = "SysvarC1ock11111111111111111111111111111111";
+  const ownMultisig3 = "SysvarRent111111111111111111111111111111111";
+  const victimMultisig = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const attacker = makeWallet();
+  const victim = makeWallet();
+
+  const agentEnv = {
+    AGENT_KEY_SECRET: randomBytes(32).toString("hex"),
+    AGENT_KEYS_DIR: join(dir, "keys"),
+    READ_RPC_SECONDARY: "http://127.0.0.2:9/",
+    AGENT_WRITE_RATE_MAX: "3",
+    AGENT_WRITE_SESSION_RATE_MAX: "5",
+    AGENT_PAUSE_RATE_MAX: "15",
+    AGENT_PAUSE_SESSION_RATE_MAX: "30",
+  };
+  const keySvc = AgentKeyService.fromEnv(agentEnv);
+  keySvc.create(ownMultisig1);
+  keySvc.create(ownMultisig2);
+  keySvc.create(ownMultisig3);
+  keySvc.create(victimMultisig);
+
+  let readMemberCalls = 0;
+  const runtime = await createApp(
+    loadConfig({
+      PORT: "38098",
+      RPC_URL: "http://127.0.0.1:9/",
+      DATABASE_PATH: ":memory:",
+      SIWS_ORIGIN: "https://treasury.example",
+      RATE_LIMIT_MAX: "120",
+      SESSION_RATE_LIMIT_MAX: "10",
+    }),
+    {
+      now: () => INSTANT,
+      readMember: async (ms, key) => {
+        readMemberCalls++;
+        if (key === attacker.address && (ms === ownMultisig1 || ms === ownMultisig2 || ms === ownMultisig3)) {
+          return { key, initiate: true, vote: true, execute: true };
+        }
+        if (key === victim.address && ms === victimMultisig) {
+          return { key, initiate: true, vote: true, execute: true };
+        }
+        return null;
+      },
+      agent: { env: agentEnv },
+    },
+  );
+  t.after(() => runtime.close());
+  const server = createServer(runtime.app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const login = async (w: ReturnType<typeof makeWallet>) => {
+    const res = await fetch(`${base}/v1/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(w.proof()),
+    });
+    assert.equal(res.status, 200);
+    return (await res.json() as { token: string }).token;
+  };
+  const attackerToken = await login(attacker);
+  const victimToken = await login(victim);
+
+  // 1. Exact AG-21 proof: 300 pure-pause PATCHes on ownMultisig1 hit 429 after 15 (per-session-per-squadron cap),
+  // with ZERO further outbound membership reads after 15!
+  const statuses = new Map<number, number>();
+  for (let i = 0; i < 300; i++) {
+    const res = await fetch(`${base}/v1/squadrons/${ownMultisig1}/agent`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: `Bearer ${attackerToken}` },
+      body: '{"paused":true}',
+    });
+    await res.arrayBuffer();
+    statuses.set(res.status, (statuses.get(res.status) ?? 0) + 1);
+  }
+  assert.equal(statuses.get(200), 15);
+  assert.equal(statuses.get(429), 285);
+  assert.equal(readMemberCalls, 15, "429-rejected pauses must never trigger outbound membership RPC reads");
+
+  // 2. Per-session pause limit across all squadrons (30): 15 more on ownMultisig2 hit 30 total,
+  // then ownMultisig3 immediately returns 429 with 0 outbound membership reads!
+  for (let i = 0; i < 15; i++) {
+    const res = await fetch(`${base}/v1/squadrons/${ownMultisig2}/agent`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: `Bearer ${attackerToken}` },
+      body: '{"paused":true}',
+    });
+    assert.equal(res.status, 200);
+    await res.arrayBuffer();
+  }
+  assert.equal(readMemberCalls, 30);
+  const crossSquadPauseLimited = await fetch(`${base}/v1/squadrons/${ownMultisig3}/agent`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${attackerToken}` },
+    body: '{"paused":true}',
+  });
+  assert.equal(crossSquadPauseLimited.status, 429);
+  assert.equal(readMemberCalls, 30, "per-session pause cap must reject before outbound membership read");
+
+  // 3. Shared anonymous public bucket is exhausted, yet victim member can STILL pause victimMultisig!
+  for (let i = 0; i < 120; i++) {
+    await (await fetch(`${base}/v1/no-such-route`)).arrayBuffer();
+  }
+  assert.equal((await fetch(`${base}/v1/no-such-route`)).status, 429);
+  const victimPause = await fetch(`${base}/v1/squadrons/${victimMultisig}/agent`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${victimToken}` },
+    body: '{"paused":true}',
+  });
+  assert.equal(victimPause.status, 200);
+  assert.equal((await victimPause.json() as { state: string }).state, "paused");
+
+  // 4. Every non-pause agent write route enforces per-squadron (3) AND per-session (5) limits
+  // BEFORE any outbound membership read!
+  const callsBeforeWrites = readMemberCalls;
+  // 3 writes on ownMultisig1 (PUT /policy, POST /policy/signatures, POST /agent) consume squadron bucket (3/3) and session bucket (3/5).
+  for (const [method, path, body] of [
+    ["PUT", `/v1/squadrons/${ownMultisig1}/policy`, "{}"],
+    ["POST", `/v1/squadrons/${ownMultisig1}/policy/signatures`, "{}"],
+    ["POST", `/v1/squadrons/${ownMultisig1}/agent`, "{}"],
+  ] as const) {
+    const r = await fetch(`${base}${path}`, {
+      method,
+      headers: { "content-type": "application/json", authorization: `Bearer ${attackerToken}` },
+      body,
+    });
+    assert.notEqual(r.status, 429);
+    await r.arrayBuffer();
+  }
+  assert.equal(readMemberCalls, callsBeforeWrites + 3);
+
+  // 4th write on ownMultisig1 (PATCH duties) hits per-squadron cap (3) -> 429 BEFORE readMember!
+  const squadLimited = await fetch(`${base}/v1/squadrons/${ownMultisig1}/agent`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${attackerToken}` },
+    body: '{"duties":["watch"]}',
+  });
+  assert.equal(squadLimited.status, 429);
+  assert.equal(readMemberCalls, callsBeforeWrites + 3, "per-squadron write limit must run before readMember");
+
+  // 2 more writes on ownMultisig2 hit per-session write cap (5/5), then a 6th write on ownMultisig3 hits 429 BEFORE readMember!
+  for (let i = 0; i < 2; i++) {
+    const r = await fetch(`${base}/v1/squadrons/${ownMultisig2}/agent`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: `Bearer ${attackerToken}` },
+      body: '{"duties":["watch"]}',
+    });
+    assert.equal(r.status, 200);
+    await r.arrayBuffer();
+  }
+  assert.equal(readMemberCalls, callsBeforeWrites + 5);
+
+  const sessionWriteLimited = await fetch(`${base}/v1/squadrons/${ownMultisig3}/policy`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", authorization: `Bearer ${attackerToken}` },
+    body: "{}",
+  });
+  assert.equal(sessionWriteLimited.status, 429);
+  assert.equal(readMemberCalls, callsBeforeWrites + 5, "per-session write limit must run before readMember");
 });

@@ -89,6 +89,14 @@ export interface AttemptResolution {
 /** Outcome of classifying a confirmed-closed proposal account for breach deduplication (AG-11, AG-13). */
 export type ClosedProposalOutcome = "executed" | "stale" | "rejected";
 
+/** Creation-boundary hint passed to `executeSignature` so paginated lookup stops at proposal creation (AG-23). */
+export interface ExecuteSignatureLookupHint {
+  /** Earliest slot where the proposal existed (from `attemptSlot`); lookup stops once history falls below this slot. */
+  minSlot?: number;
+  /** Recorded proposal creation signature, if known; lookup stops once reached. */
+  untilSig?: Sig;
+}
+
 /** Input to `classifyClosedProposal` deciding executed vs dead-stale vs rejected for a closed account. */
 export interface ClosedProposalDecisionInput {
   /** Last on-chain state observed for this proposal in the append-only audit store, if any. */
@@ -235,6 +243,12 @@ export interface AgentRunnerCommonOptions {
   source: TreasurySource;
   policy: () => Promise<Policy | null> | Policy | null;
   /**
+   * Optional explanation returned when `policy()` returns `null` (no active policy), so the runner
+   * records an `advised` run explaining why nothing was proposed instead of silently returning `null`
+   * (AG-18). The runner never evaluates, sizes options against, or proposes under a pending policy.
+   */
+  noActivePolicyReason?: (snapshot: SquadronSnapshot) => Promise<string | null> | string | null;
+  /**
    * Additional member signatures stored for `policy` (AG-2 threshold check when the squadron's
    * on-chain threshold is above 1).
    */
@@ -263,7 +277,7 @@ export interface AgentRunnerCommonOptions {
    *   omitted or returning `null`, the runner falls back strictly to the append-only audit store's last
    *   observed state (`observedProposals`) and never treats absence or `approved` alone as executed (AG-13).
    */
-  executeSignature?: (index: U64) => Promise<Sig | null> | Sig | null;
+  executeSignature?: (index: U64, hint?: ExecuteSignatureLookupHint) => Promise<Sig | null> | Sig | null;
   /**
    * Optional reader for an endpoint's current block height and context slot (AG-14).
    * Defaults to deriving `{ blockHeight: latest.lastValidBlockHeight - 150, slot: latest.slot }`
@@ -276,6 +290,12 @@ export interface AgentRunnerCommonOptions {
    * Defaults to `DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS` (900_000 ms = 15 minutes).
    */
   maxUnresolvedAttemptAgeMs?: number;
+  /**
+   * Minimum interval in milliseconds between automated watcher-triggered runs for this squadron (AG-20).
+   * Explicit `runNow` and scheduled ticks bypass this throttle; overlapping triggers always coalesce to
+   * at most one in flight and one queued. Defaults to `DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS` (5_000 ms).
+   */
+  minRunIntervalMs?: number;
   isPaused?: () => Promise<boolean> | boolean;
   toolsConfig?: ToolsConfig;
   onNotify?: (event: AgentRunnerNotification) => Promise<void> | void;
