@@ -1,0 +1,1348 @@
+/**
+ * Offline tests for the auditor duty (task AGT-05) on `@opensquadron/testkit` (real LiteSVM + Squads v4):
+ * - Acceptance: a testkit proposal to a new recipient produces exactly one `audit.verdict` notification.
+ * - Restart-safe deduplication per proposal with the runner's append-only `FileAuditStore`.
+ * - Read-only invariant: holds no key, never signs, never calls `send`, works even with no agent member.
+ * - Audits proposals from any member (human A, human B, Initiate-only agent), catching agent config Stop.
+ * - Verdicts `Pass`, `Review`, and `Stop` across proposal, market, and token security/holder checks.
+ * - Injection and escaping defense: memos and token names never decide verdicts or enter notifications.
+ * - Combined duty runner proving coexistence with `AgentRunner` on the same append-only store.
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import {
+  ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction,
+} from "@solana/web3.js";
+import * as multisig from "@sqds/multisig";
+import {
+  FindingSchema, NotificationSchema, PushPayloadSchema,
+} from "@opensquadron/contracts";
+import type {
+  AccountInfo, Address, DecodedAction, Notification, NotificationSink, PoolLiquidity, ProposalView,
+  PushPayload, Reading, SquadronSnapshot, U64, ValuedBalance, VerifiedRead,
+} from "@opensquadron/contracts";
+import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
+import { describePush } from "@opensquadron/decode";
+import type { CoinGeckoTokenSource, PriceReading } from "@opensquadron/intel";
+import type { OnchainTokenInfo } from "@opensquadron/market";
+import { accountFilters } from "@opensquadron/squads";
+import {
+  TOKEN, USDC, advance, approve, associatedTokenAddress, createVaultTransaction, execute,
+  fundVaultUsdc, makeSvm, nextTxPda, propose, requireSuccess, sendV0, setupMultisig, systemTransferData,
+} from "@opensquadron/testkit";
+import type { Svm, TestMultisig } from "@opensquadron/testkit";
+import {
+  FileAuditStore, computeBlockedBreaches, countProposalsOnUtcDay,
+} from "../runner/server.ts";
+import type { WatcherTriggerEvent } from "../runner/index.ts";
+import {
+  auditDedupeKey,
+  auditEventId,
+  auditProposalKey,
+  auditRunId,
+  auditedProposalIndexes,
+  createProposalAuditor,
+  createSinkNotificationPublisher,
+  createStoreNotificationPublisher,
+  sanitizeNotificationText,
+  summarizeAuditFindings,
+} from "./server.ts";
+import type {
+  AuditMarketSource, AuditNotification, AuditNotificationStoreLike, AuditReadOnlyRpc,
+} from "./server.ts";
+
+const NOW = 1_765_100_000_000;
+const WEB_ORIGIN = "https://app.opensquadron.org";
+const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+const UNKNOWN_PROGRAM_ID = new PublicKey("8DgwLzqG2AXmPMnJsy6y6CiDmcDvAcGS38j6KLxD2MnK");
+
+const roots: string[] = [];
+after(() => {
+  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix = "agt05-"): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  roots.push(dir);
+  return dir;
+}
+
+/** In-memory SRV-05-compatible outbox enforcing the exact invariants of `NotificationStore.enqueue`. */
+class InMemoryNotifyOutbox implements AuditNotificationStoreLike {
+  readonly events = new Map<string, { notification: Notification; payload: PushPayload; at: number }>();
+  readonly deliveries: { notification: Notification; payload: PushPayload; at: number }[] = [];
+
+  transaction<T>(run: () => T): T {
+    return run();
+  }
+
+  enqueue(notification: Notification, payload: PushPayload, now: number): boolean {
+    NotificationSchema.parse(notification);
+    PushPayloadSchema.parse(payload);
+    if (
+      notification.type !== payload.type
+      || notification.title !== payload.title
+      || notification.body !== payload.body
+    ) {
+      throw new Error("Notification and payload differ");
+    }
+    if (this.events.has(notification.dedupeKey)) return false;
+    const entry = { notification, payload, at: now };
+    this.events.set(notification.dedupeKey, entry);
+    this.deliveries.push(entry);
+    return true;
+  }
+
+  async flushTo(sink: NotificationSink): Promise<number> {
+    let delivered = 0;
+    for (const item of this.deliveries) {
+      const res = await sink.send(item.notification);
+      if (res.delivered) delivered++;
+    }
+    return delivered;
+  }
+}
+
+/** Read-only local RPC backed by LiteSVM. Intentionally exposes NO `send` or signing methods. */
+function makeReadOnlySvmRpc(
+  svm: Svm,
+  options: {
+    endpoints?: [string, string];
+    mismatchAddresses?: Set<Address>;
+    failGpa?: boolean;
+  } = {},
+): AuditReadOnlyRpc {
+  const endpoints: [string, string] = options.endpoints ?? [
+    "https://rpc-primary.opensquadron.test",
+    "https://rpc-secondary.opensquadron.test",
+  ];
+  const readAccount = (address: Address): AccountInfo | null => {
+    const a = svm.getAccount(new PublicKey(address));
+    if (!a) return null;
+    return {
+      address,
+      owner: a.owner.toBase58(),
+      lamports: a.lamports.toString(),
+      executable: a.executable,
+      dataB64: a.data.toString("base64"),
+      slot: Number(svm.getClock().slot),
+    };
+  };
+
+  return {
+    async getAccount(address) {
+      return readAccount(address);
+    },
+    async getAccounts(addresses) {
+      return addresses.map(readAccount);
+    },
+    async getProgramAccounts(_programId, filters) {
+      if (options.failGpa) throw new Error("getProgramAccounts disabled");
+      // Return empty for SpendingLimit queries so loadSquadron succeeds cleanly offline,
+      // and throw on Proposal GPA so loadProposals exercises its real on-chain index-walk fallback.
+      const slFilter = accountFilters("SpendingLimit", "11111111111111111111111111111111")[0];
+      const first = filters[0];
+      if (
+        first && "memcmp" in first && slFilter && "memcmp" in slFilter
+        && first.memcmp.offset === 0 && first.memcmp.bytesB58 === slFilter.memcmp.bytesB58
+      ) {
+        return [];
+      }
+      throw new Error("GPA disabled; use index walk");
+    },
+    async readVerified(addresses) {
+      if (addresses.length === 0) throw new Error("Verification requires accounts");
+      const accounts = addresses.map(readAccount);
+      const mismatch = addresses.some((a) => options.mismatchAddresses?.has(a));
+      const slot = Number(svm.getClock().slot);
+      const receipts = accounts.map((a, i) => {
+        const raw = a ? Buffer.from(a.dataB64, "base64") : Buffer.alloc(0);
+        const tagged = new Uint8Array(raw.length + 1);
+        tagged[0] = a ? 1 : 0;
+        tagged.set(raw, 1);
+        return {
+          address: a?.address ?? addresses[i]!,
+          dataHash: createHash("sha256").update(tagged).digest("hex"),
+          slot: a?.slot ?? slot,
+        };
+      });
+      return {
+        accounts,
+        read: { match: !mismatch, endpoints, accounts: receipts },
+      };
+    },
+    async getLatestBlockhash() {
+      return {
+        blockhash: svm.latestBlockhash(),
+        lastValidBlockHeight: 9999,
+        slot: Number(svm.getClock().slot),
+      };
+    },
+    async simulate(txB64, simOpts) {
+      if (simOpts.sigVerify || !simOpts.replaceRecentBlockhash) {
+        throw new Error("Unexpected simulation options");
+      }
+      const tx = VersionedTransaction.deserialize(Buffer.from(txB64, "base64"));
+      tx.message.recentBlockhash = svm.latestBlockhash();
+      const verify = svm.inner.getSigverify();
+      svm.inner.setSigverify(false);
+      try {
+        const res = svm.inner.simulateVersionedTransaction(tx.serialize());
+        const meta = res.meta();
+        const logs = meta.logs();
+        const slot = Number(svm.getClock().slot);
+        if ("err" in res) {
+          return { err: String(res.err()), logs, slot, unitsConsumed: Number(meta.computeUnitsConsumed()) };
+        }
+        const post = new Map(res.postAccounts().map((row) => {
+          const a = row.account();
+          const addr = new PublicKey(row.address).toBase58();
+          const value: AccountInfo | null = a.lamports() === 0n
+            ? null
+            : {
+                address: addr,
+                owner: new PublicKey(a.owner()).toBase58(),
+                lamports: a.lamports().toString(),
+                executable: a.executable(),
+                dataB64: Buffer.from(a.data()).toString("base64"),
+                slot,
+              };
+          return [addr, value] as const;
+        }));
+        return {
+          err: null,
+          logs,
+          slot,
+          unitsConsumed: Number(meta.computeUnitsConsumed()),
+          accounts: simOpts.accounts?.map((addr) => (post.has(addr) ? post.get(addr)! : readAccount(addr))),
+        };
+      } finally {
+        svm.inner.setSigverify(verify);
+      }
+    },
+  };
+}
+
+function solTransferIx(from: PublicKey, to: PublicKey, lamports: bigint): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: SystemProgram.programId,
+    data: systemTransferData(lamports),
+    keys: [
+      { pubkey: from, isSigner: true, isWritable: true },
+      { pubkey: to, isSigner: false, isWritable: true },
+    ],
+  });
+}
+
+function memoIx(text: string): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: MEMO_PROGRAM_ID,
+    data: Buffer.from(text, "utf8"),
+    keys: [],
+  });
+}
+
+function splTransferCheckedIx(
+  from: PublicKey,
+  mint: PublicKey,
+  to: PublicKey,
+  authority: PublicKey,
+  amount: bigint,
+  decimals: number,
+): TransactionInstruction {
+  const data = Buffer.alloc(10);
+  data.writeUInt8(12, 0);
+  data.writeBigUInt64LE(amount, 1);
+  data.writeUInt8(decimals, 9);
+  return new TransactionInstruction({
+    programId: TOKEN,
+    data,
+    keys: [
+      { pubkey: from, isSigner: false, isWritable: true },
+      { pubkey: mint, isSigner: false, isWritable: false },
+      { pubkey: to, isSigner: false, isWritable: true },
+      { pubkey: authority, isSigner: true, isWritable: false },
+    ],
+  });
+}
+
+function splTransferUncheckedIx(
+  from: PublicKey,
+  to: PublicKey,
+  authority: PublicKey,
+  amount: bigint,
+): TransactionInstruction {
+  const data = Buffer.alloc(9);
+  data.writeUInt8(3, 0);
+  data.writeBigUInt64LE(amount, 1);
+  return new TransactionInstruction({
+    programId: TOKEN,
+    data,
+    keys: [
+      { pubkey: from, isSigner: false, isWritable: true },
+      { pubkey: to, isSigner: false, isWritable: true },
+      { pubkey: authority, isSigner: true, isWritable: false },
+    ],
+  });
+}
+
+/** Creates an SPL Token mint account in LiteSVM with configurable authorities. */
+function writeSplMint(
+  svm: Svm,
+  mint: PublicKey,
+  options: { mintAuthority: PublicKey | null; freezeAuthority: PublicKey | null; decimals: number; supply?: bigint },
+): void {
+  const data = Buffer.alloc(82);
+  if (options.mintAuthority) {
+    data.writeUInt32LE(1, 0);
+    options.mintAuthority.toBuffer().copy(data, 4);
+  }
+  data.writeBigUInt64LE(options.supply ?? 1_000_000_000_000n, 36);
+  data.writeUInt8(options.decimals, 44);
+  data.writeUInt8(1, 45);
+  if (options.freezeAuthority) {
+    data.writeUInt32LE(1, 46);
+    options.freezeAuthority.toBuffer().copy(data, 50);
+  }
+  svm.setAccount(mint, { lamports: 1_461_600n, data, owner: TOKEN, executable: false });
+}
+
+/** Creates a vault proposal authored by a specific squadron member (human or agent). */
+function createProposalByMember(
+  svm: Svm,
+  squad: TestMultisig,
+  author: Keypair,
+  inner: readonly TransactionInstruction[],
+  options: { memo?: string; draft?: boolean } = {},
+): U64 {
+  const authorSquad: TestMultisig = { ...squad, member: author };
+  const tx = createVaultTransaction(svm, authorSquad, inner, options.memo ? { memo: options.memo } : {});
+  squad.index = tx.idx;
+  const proposalIx = multisig.instructions.proposalCreate({
+    multisigPda: squad.multisigPda,
+    transactionIndex: tx.idx,
+    creator: author.publicKey,
+    rentPayer: author.publicKey,
+    isDraft: options.draft ?? false,
+  });
+  requireSuccess(sendV0(svm, author, [author], [proposalIx], "proposal_create"));
+  advance(svm);
+  return tx.idx.toString();
+}
+
+/** Creates a Squads config proposal authored by a specific squadron member (for example an Initiate-only key). */
+function createConfigProposalByMember(
+  svm: Svm,
+  squad: TestMultisig,
+  author: Keypair,
+  actions: multisig.types.ConfigAction[],
+): U64 {
+  const { idx } = nextTxPda(squad);
+  const cfgIx = multisig.instructions.configTransactionCreate({
+    multisigPda: squad.multisigPda,
+    transactionIndex: idx,
+    creator: author.publicKey,
+    rentPayer: author.publicKey,
+    actions,
+  });
+  requireSuccess(sendV0(svm, author, [author], [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
+    cfgIx,
+  ], "config_transaction_create"));
+  squad.index = idx;
+  advance(svm);
+  const propIx = multisig.instructions.proposalCreate({
+    multisigPda: squad.multisigPda,
+    transactionIndex: idx,
+    creator: author.publicKey,
+    rentPayer: author.publicKey,
+  });
+  requireSuccess(sendV0(svm, author, [author], [propIx], "proposal_create"));
+  advance(svm);
+  return idx.toString();
+}
+
+function solVaultBalance(vault: Address, lamports: bigint, priceUsd = "100"): ValuedBalance {
+  const sol = (Number(lamports) / 1e9).toString();
+  const valueUsd = (Number(sol) * Number(priceUsd)).toFixed(2);
+  return {
+    holder: "vault",
+    vaultIndex: 0,
+    owner: vault,
+    asset: { mint: "SOL", symbol: "SOL", decimals: 9 },
+    amount: lamports.toString(),
+    price: { value: priceUsd, source: "coingecko", observedAt: NOW, stale: false },
+    valueUsd,
+  };
+}
+
+const COINGECKO_PRO_GATE = {
+  gate: "G-M2",
+  plans: {
+    pro: { key_accepted: true },
+  },
+  endpoints: [
+    { path: "/onchain/networks/solana/tokens/{mint}/info", plan: "pro", status: 200 },
+    { path: "/onchain/networks/solana/tokens/{mint}/pools", plan: "pro", status: 200 },
+    { path: "/onchain/networks/solana/pools/{pool}", plan: "pro", status: 200 },
+  ],
+};
+
+function makeProposalFixture(overrides: Partial<ProposalView> = {}): ProposalView {
+  const multisigAddr = Keypair.generate().publicKey.toBase58();
+  const creator = Keypair.generate().publicKey.toBase58();
+  const txPda = Keypair.generate().publicKey.toBase58();
+  const propPda = Keypair.generate().publicKey.toBase58();
+  const read: VerifiedRead = {
+    match: true,
+    endpoints: ["https://rpc-a.opensquadron.test", "https://rpc-b.opensquadron.test"],
+    accounts: [{ address: propPda, dataHash: "a".repeat(64), slot: 100 }],
+  };
+  return {
+    multisig: multisigAddr,
+    index: "1",
+    kind: "vault",
+    status: "active",
+    stale: false,
+    statusAt: NOW - 1000,
+    threshold: 2,
+    rejectCutoff: 1,
+    approved: [],
+    rejected: [],
+    cancelled: [],
+    creator,
+    vaultIndex: 0,
+    actions: [],
+    flags: [],
+    simulation: { scope: "innerAsVault", verdict: "confirmed", diffs: [] },
+    read,
+    pdas: { transaction: txPda, proposal: propPda },
+    ...overrides,
+  };
+}
+
+function makeSnapshotFixture(multisigAddr: Address, creator: Address, kind: "human" | "agent" = "human"): SquadronSnapshot {
+  return {
+    multisig: multisigAddr,
+    createKey: Keypair.generate().publicKey.toBase58(),
+    configAuthority: null,
+    threshold: 1,
+    timeLockSec: 0,
+    transactionIndex: "1",
+    staleTransactionIndex: "0",
+    rentCollector: null,
+    members: [{ key: creator, initiate: true, vote: kind === "human", execute: kind === "human", kind }],
+    vaults: [{ index: 0, address: Keypair.generate().publicKey.toBase58() }],
+    spendingLimits: [],
+    slot: 100,
+  };
+}
+
+// ============================================================================
+// 1. ACCEPTANCE TEST: testkit proposal to a new recipient -> one audit.verdict
+// ============================================================================
+
+test("acceptance: testkit proposal to a new recipient produces one audit.verdict notification and dedupes across restarts", async () => {
+  const svm = makeSvm();
+  const humanA = Keypair.generate();
+  const humanB = Keypair.generate();
+  svm.airdrop(humanB.publicKey, 5_000_000_000n);
+
+  const squad = setupMultisig(svm, {
+    member: humanA,
+    threshold: 2,
+    members: [
+      { key: humanA.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: humanB.publicKey, permissions: multisig.types.Permissions.all() },
+    ],
+  });
+  svm.airdrop(squad.vaultPda, 10_000_000_000n); // 10 SOL
+
+  const newRecipient = Keypair.generate().publicKey;
+  const idx1 = createProposalByMember(svm, squad, humanA, [
+    solTransferIx(squad.vaultPda, newRecipient, 1_000_000_000n), // 1 SOL (10% of 10 SOL)
+  ]);
+  assert.equal(idx1, "1");
+
+  const multisigAddr = squad.multisigPda.toBase58();
+  const auditDir = join(tempDir("agt05-acc-"), "audit");
+  const rpc = makeReadOnlySvmRpc(svm);
+  // Prove read-only invariant: RPC passed to the auditor has no `send` property.
+  assert.equal("send" in rpc, false);
+
+  const outbox = new InMemoryNotifyOutbox();
+  const deliveredToSink: Notification[] = [];
+  const telegramSink: NotificationSink = {
+    channel: "telegram",
+    async send(notification) {
+      deliveredToSink.push(NotificationSchema.parse(notification));
+      return { delivered: true };
+    },
+  };
+
+  const buildAuditor = () => createProposalAuditor({
+    multisig: multisigAddr,
+    rpc,
+    store: new FileAuditStore(auditDir),
+    notify: createStoreNotificationPublisher(outbox, () => NOW),
+    webOrigin: WEB_ORIGIN,
+    balances: () => [solVaultBalance(squad.vaultPda.toBase58(), 10_000_000_000n)],
+    simulate: true,
+    now: () => NOW,
+  });
+
+  // First scan: proposal #1 to a new recipient produces exactly one audit.verdict notification.
+  const auditor1 = buildAuditor();
+  const scan1 = await auditor1.scan("watcher.proposal");
+  assert.equal(scan1.errors.length, 0);
+  assert.equal(scan1.inspected, 1);
+  assert.equal(scan1.audited.length, 1);
+  assert.equal(scan1.skippedIndexes.length, 0);
+
+  const result1 = scan1.audited[0]!;
+  assert.equal(result1.index, "1");
+  assert.equal(result1.creator, humanA.publicKey.toBase58());
+  assert.equal(result1.summary.verdict, "review");
+  assert.equal(result1.summary.verdictWord, "Review");
+  assert.equal(result1.summary.decidingCheck, "recipient.novelty");
+  assert.equal(result1.notified, true);
+  for (const f of result1.findings) FindingSchema.parse(f);
+  AgentRunRecordSchema.parse(result1.record);
+  assert.equal(result1.record.status, "advised");
+  assert.equal(result1.record.proposal, undefined);
+
+  assert.equal(outbox.deliveries.length, 1);
+  const { notification, payload } = outbox.deliveries[0]!;
+  assert.equal(notification.type, "audit.verdict");
+  assert.equal(payload.type, "audit.verdict");
+  assert.equal(payload.multisig, multisigAddr);
+  assert.equal(payload.index, "1");
+  assert.equal(notification.severity, "warn");
+  assert.equal(notification.title, describePush("audit.verdict", { index: "1" }).title);
+  assert.equal(notification.body, "Review — Proposal #1\nFirst payment to a new recipient.");
+  assert.equal(notification.link, `${WEB_ORIGIN}/s/${multisigAddr}/p/1`);
+  assert.equal(notification.dedupeKey, auditDedupeKey(multisigAddr, "1", auditEventId(multisigAddr, "1")));
+
+  // Deliver through the frozen NotificationSink contract interface.
+  assert.equal(await outbox.flushTo(telegramSink), 1);
+  assert.equal(deliveredToSink.length, 1);
+
+  // Second scan in same process: deduplicated, zero new notifications.
+  const scan2 = await auditor1.scan("schedule");
+  assert.equal(scan2.audited.length, 0);
+  assert.deepEqual(scan2.skippedIndexes, ["1"]);
+  assert.equal(outbox.deliveries.length, 1);
+
+  // Simulated restart: brand new auditor + reopened FileAuditStore on the same directory.
+  const auditorAfterRestart = buildAuditor();
+  const scan3 = await auditorAfterRestart.scan("schedule");
+  assert.equal(scan3.audited.length, 0);
+  assert.deepEqual(scan3.skippedIndexes, ["1"]);
+  assert.equal(outbox.deliveries.length, 1);
+
+  // Also test direct `auditProposal("1")` after restart returns null.
+  assert.equal(await auditorAfterRestart.auditProposal("1"), null);
+  assert.equal(outbox.deliveries.length, 1);
+
+  // Verify append-only store invariants and permissions.
+  assert.equal(statSync(auditDir).mode & 0o077, 0);
+  const logFile = join(auditDir, `${multisigAddr}.jsonl`);
+  assert.equal(statSync(logFile).mode & 0o077, 0);
+  const lines = readFileSync(logFile, "utf8").trim().split("\n");
+  assert.equal(lines.length, 1);
+  const reopenedStore = new FileAuditStore(auditDir);
+  assert.equal(reopenedStore.stats(multisigAddr).proposalsCreated, 0);
+  assert.equal(reopenedStore.getRun(multisigAddr, auditRunId("1"))?.status, "advised");
+  assert.deepEqual([...auditedProposalIndexes(reopenedStore.readEvents(multisigAddr))], ["1"]);
+
+  // Second proposal from another member (human B) produces exactly one new audit.verdict.
+  const idx2 = createProposalByMember(svm, squad, humanB, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 500_000_000n),
+  ]);
+  assert.equal(idx2, "2");
+  const scan4 = await auditorAfterRestart.scan("watcher.proposal");
+  assert.equal(scan4.audited.length, 1);
+  assert.equal(scan4.audited[0]!.index, "2");
+  assert.equal(scan4.audited[0]!.creator, humanB.publicKey.toBase58());
+  assert.deepEqual(scan4.skippedIndexes, ["1"]);
+  assert.equal(outbox.deliveries.length, 2);
+  assert.equal(outbox.deliveries[1]!.payload.index, "2");
+});
+
+// ============================================================================
+// 2. VERDICT `Pass`: testkit transfer to a known recipient with vault simulation
+// ============================================================================
+
+test("testkit transfer to a known recipient with vault simulation produces Pass notification", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  svm.airdrop(squad.vaultPda, 10_000_000_000n);
+  const knownRecipient = Keypair.generate().publicKey;
+
+  // Execute proposal #1 so `knownRecipient` is in executed payment history.
+  const tx1 = createVaultTransaction(svm, squad, [solTransferIx(squad.vaultPda, knownRecipient, 500_000_000n)]);
+  requireSuccess(propose(svm, squad, tx1.idx));
+  requireSuccess(approve(svm, squad, tx1.idx));
+  requireSuccess(await execute(svm, squad, { transactionIndex: tx1.idx }));
+
+  // Create active proposal #2 to the same known recipient with a different amount (not a duplicate).
+  const idx2 = createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, knownRecipient, 750_000_000n),
+  ]);
+  assert.equal(idx2, "2");
+
+  const multisigAddr = squad.multisigPda.toBase58();
+  const sent: Notification[] = [];
+  const sink: NotificationSink = {
+    channel: "webhook",
+    async send(n) {
+      sent.push(n);
+      return { delivered: true };
+    },
+  };
+
+  const auditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm),
+    store: new FileAuditStore(join(tempDir("agt05-pass-"), "audit")),
+    notify: createSinkNotificationPublisher(sink),
+    webOrigin: WEB_ORIGIN,
+    balances: () => [solVaultBalance(squad.vaultPda.toBase58(), 9_500_000_000n)],
+    simulate: true,
+    now: () => NOW,
+  });
+
+  const scan = await auditor.scan("watcher.proposal");
+  assert.deepEqual(scan.errors, []);
+  // Proposal #1 is executed (terminal) and skipped; only proposal #2 is audited.
+  assert.equal(scan.inspected, 1);
+  assert.equal(scan.audited.length, 1);
+  assert.equal(scan.audited[0]!.index, "2");
+  assert.equal(scan.audited[0]!.summary.verdict, "pass");
+  assert.equal(scan.audited[0]!.summary.verdictWord, "Pass");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.severity, "info");
+  assert.equal(sent[0]!.body, "Pass — Proposal #2\nAll proposal checks passed.");
+});
+
+// ============================================================================
+// 3. VERDICT `Stop`: unknown program AND agent config proposal on LiteSVM
+// ============================================================================
+
+test("testkit unknown program and Initiate-only agent config proposal each produce Stop notifications", async () => {
+  const svm = makeSvm();
+  const human = Keypair.generate();
+  const agent = Keypair.generate();
+  svm.airdrop(agent.publicKey, 5_000_000_000n);
+
+  const squad = setupMultisig(svm, {
+    member: human,
+    threshold: 1,
+    members: [
+      { key: human.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: agent.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  svm.airdrop(squad.vaultPda, 5_000_000_000n);
+
+  // Proposal #1: unknown program instruction created by human.
+  const unknownIx = new TransactionInstruction({
+    programId: UNKNOWN_PROGRAM_ID,
+    data: Buffer.from([1, 2, 3, 4]),
+    keys: [{ pubkey: squad.vaultPda, isSigner: true, isWritable: false }],
+  });
+  const idx1 = createProposalByMember(svm, squad, human, [unknownIx]);
+  assert.equal(idx1, "1");
+
+  // Proposal #2: config transaction created by the Initiate-only agent key.
+  const idx2 = createConfigProposalByMember(svm, squad, agent, [
+    { __kind: "ChangeThreshold", newThreshold: 1 },
+  ]);
+  assert.equal(idx2, "2");
+
+  // Proposal #3: vault transfer created by the Initiate-only agent key (normal vault proposal is also audited).
+  const idx3 = createProposalByMember(svm, squad, agent, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 100_000_000n),
+  ]);
+  assert.equal(idx3, "3");
+
+  const multisigAddr = squad.multisigPda.toBase58();
+  const received: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm),
+    store: new FileAuditStore(join(tempDir("agt05-stop-"), "audit")),
+    notify: (delivery) => {
+      received.push(delivery);
+      return true;
+    },
+    webOrigin: WEB_ORIGIN,
+    agentKeys: [agent.publicKey.toBase58()],
+    balances: () => [solVaultBalance(squad.vaultPda.toBase58(), 5_000_000_000n)],
+    now: () => NOW,
+  });
+
+  const scan = await auditor.scan("watcher.proposal");
+  assert.equal(scan.errors.length, 0);
+  assert.equal(scan.audited.length, 3);
+  assert.equal(received.length, 3);
+
+  // #1: unknown program -> Stop
+  assert.equal(received[0]!.index, "1");
+  assert.equal(received[0]!.verdict, "stop");
+  assert.equal(received[0]!.severity, "danger");
+  assert.equal(received[0]!.notification.body, "Stop — Proposal #1\nCalls an instruction no decoder knows.");
+
+  // #2: agent config proposal -> Stop (`AGENT_CONFIG_PROPOSAL`)
+  assert.equal(received[1]!.index, "2");
+  assert.equal(received[1]!.verdict, "stop");
+  assert.equal(received[1]!.severity, "danger");
+  assert.equal(received[1]!.notification.body, "Stop — Proposal #2\nAn agent key proposed a squadron configuration change.");
+
+  // #3: agent vault transfer to new recipient -> Review
+  assert.equal(received[2]!.index, "3");
+  assert.equal(received[2]!.verdict, "review");
+  assert.equal(received[2]!.notification.body, "Review — Proposal #3\nFirst payment to a new recipient.");
+});
+
+// ============================================================================
+// 4. TOKEN SECURITY & HOLDER CHECKS ON MAIN (SPL checked, unchecked, honeypot)
+// ============================================================================
+
+test("token security check runs on SPL transfers (checked and unchecked) and catches freeze authority, honeypot, and endpoint mismatch", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  const vaultAta = fundVaultUsdc(svm, squad, 50_000_000n); // 50 USDC
+  const recipientOwner = Keypair.generate().publicKey;
+  const recipientAta = associatedTokenAddress(recipientOwner, USDC);
+
+  // Create destination ATA and execute an initial transfer so `recipientAta` is a KNOWN recipient.
+  // That isolates the token security finding as the deciding reason.
+  const createDestAta = new TransactionInstruction({
+    programId: new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"),
+    data: Buffer.from([1]),
+    keys: [
+      { pubkey: squad.member.publicKey, isSigner: true, isWritable: true },
+      { pubkey: recipientAta, isSigner: false, isWritable: true },
+      { pubkey: recipientOwner, isSigner: false, isWritable: false },
+      { pubkey: USDC, isSigner: false, isWritable: false },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      { pubkey: TOKEN, isSigner: false, isWritable: false },
+    ],
+  });
+  requireSuccess(sendV0(svm, squad.member, [squad.member], [createDestAta], "create dest USDC ATA"));
+  advance(svm);
+
+  const tx1 = createVaultTransaction(svm, squad, [
+    splTransferCheckedIx(vaultAta, USDC, recipientAta, squad.vaultPda, 1_000_000n, 6),
+  ]);
+  requireSuccess(propose(svm, squad, tx1.idx));
+  requireSuccess(approve(svm, squad, tx1.idx));
+  requireSuccess(await execute(svm, squad, { transactionIndex: tx1.idx }));
+
+  // Proposal #2: SPL transferChecked of USDC to known recipient (USDC has active freeze authority on mainnet snapshot).
+  const idx2 = createProposalByMember(svm, squad, squad.member, [
+    splTransferCheckedIx(vaultAta, USDC, recipientAta, squad.vaultPda, 2_000_000n, 6),
+  ]);
+  assert.equal(idx2, "2");
+
+  // Proposal #3: Unchecked SPL transfer (tag 3) of USDC to known recipient -> must decode as transfer (not unknown) and run token.security.
+  const idx3 = createProposalByMember(svm, squad, squad.member, [
+    splTransferUncheckedIx(vaultAta, recipientAta, squad.vaultPda, 3_000_000n),
+  ]);
+  assert.equal(idx3, "3");
+
+  const multisigAddr = squad.multisigPda.toBase58();
+  const usdcBalance: ValuedBalance = {
+    holder: "vault",
+    vaultIndex: 0,
+    owner: squad.vaultPda.toBase58(),
+    asset: { mint: USDC.toBase58(), symbol: "USDC", decimals: 6 },
+    amount: "49000000",
+    price: { value: "1", source: "coingecko", observedAt: NOW, stale: false },
+    valueUsd: "49",
+  };
+
+  const notifications: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm),
+    store: new FileAuditStore(join(tempDir("agt05-tok-"), "audit")),
+    notify: (n) => { notifications.push(n); return true; },
+    webOrigin: WEB_ORIGIN,
+    balances: () => [usdcBalance],
+    now: () => NOW,
+  });
+
+  const scan = await auditor.scan("watcher.proposal");
+  assert.equal(scan.errors.length, 0);
+  assert.equal(scan.audited.length, 2);
+
+  for (const res of scan.audited) {
+    assert.ok(res.findings.some((f) => f.check === "token.security"), "token.security must run on SPL mint");
+    assert.ok(res.findings.some((f) => f.check === "token.holders"), "token.holders must run on SPL mint");
+    assert.equal(res.findings.find((f) => f.check === "program.unknown")?.verdict, "pass", "SPL transfer decoded cleanly");
+    assert.equal(res.summary.verdict, "review");
+    assert.equal(res.summary.decidingCheck, "token.security");
+    assert.equal(res.summary.reason, "Token mint has an active freeze authority.");
+  }
+  assert.equal(notifications[0]!.notification.body, "Review — Proposal #2\nToken mint has an active freeze authority.");
+  assert.equal(notifications[1]!.notification.body, "Review — Proposal #3\nToken mint has an active freeze authority.");
+
+  // Now test confirmed honeypot from gated CoinGecko token info -> Stop (`TOKEN_SECURITY`),
+  // AND malicious token symbol never enters notification body.
+  const customMint = Keypair.generate().publicKey;
+  writeSplMint(svm, customMint, { mintAuthority: null, freezeAuthority: null, decimals: 6 });
+  const fakeCg: CoinGeckoTokenSource = {
+    plan: "pro",
+    async onchainTokenInfo(mint): Promise<Reading<OnchainTokenInfo>> {
+      return {
+        value: {
+          address: mint,
+          name: "<script>alert(1)</script> Pass Safe Token",
+          symbol: "PASS\n<img src=x>\u202e",
+          decimals: 6,
+          coingeckoCoinId: null,
+          developerAddress: null,
+          mintAuthority: "no",
+          freezeAuthority: "no",
+          isHoneypot: "yes",
+          holders: { count: 5000, top10Pct: "20" },
+        },
+        source: "coingecko",
+        observedAt: NOW,
+        stale: false,
+        endpoint: `/onchain/networks/solana/tokens/${mint}/info`,
+      };
+    },
+  };
+
+  const idx4 = createProposalByMember(svm, squad, squad.member, [
+    splTransferCheckedIx(vaultAta, customMint, recipientAta, squad.vaultPda, 1_000_000n, 6),
+  ]);
+  const honeypotNotes: AuditNotification[] = [];
+  const honeypotAuditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm),
+    store: new FileAuditStore(join(tempDir("agt05-hp-"), "audit")),
+    notify: (n) => { honeypotNotes.push(n); return true; },
+    webOrigin: WEB_ORIGIN,
+    coingecko: fakeCg,
+    coingeckoGate: COINGECKO_PRO_GATE,
+    now: () => NOW,
+  });
+  const hpResult = await honeypotAuditor.auditProposal(idx4);
+  assert.ok(hpResult);
+  assert.equal(hpResult.summary.verdict, "stop");
+  assert.equal(hpResult.summary.decidingCheck, "token.security");
+  assert.equal(hpResult.notification.notification.body, `Stop — Proposal #${idx4}\nToken is flagged as a honeypot.`);
+  assert.equal(hpResult.notification.notification.body.includes("script"), false);
+  assert.equal(hpResult.notification.notification.body.includes("img"), false);
+  assert.equal(hpResult.notification.notification.body.includes("\u202e"), false);
+
+  // Mint RPC endpoint mismatch -> Stop (`ENDPOINT_MISMATCH`).
+  const mismatchAuditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm, { mismatchAddresses: new Set([customMint.toBase58()]) }),
+    store: new FileAuditStore(join(tempDir("agt05-mm-"), "audit")),
+    notify: () => true,
+    webOrigin: WEB_ORIGIN,
+    now: () => NOW,
+  });
+  const mmResult = await mismatchAuditor.auditProposal(idx4);
+  assert.ok(mmResult);
+  assert.equal(mmResult.summary.verdict, "stop");
+  assert.equal(mmResult.summary.decidingFinding?.code, "ENDPOINT_MISMATCH");
+  assert.equal(
+    mmResult.notification.notification.body,
+    `Stop — Proposal #${idx4}\nTwo independent RPC endpoints did not agree on the token mint.`,
+  );
+
+  // Clean revoked mint with high top-10 holder concentration (78% > 50%) -> Review (`token.holders`).
+  const concentratedCg: CoinGeckoTokenSource = {
+    plan: "pro",
+    async onchainTokenInfo(mint): Promise<Reading<OnchainTokenInfo>> {
+      return {
+        value: {
+          address: mint,
+          name: "Concentrated Token",
+          symbol: "CONC",
+          decimals: 6,
+          coingeckoCoinId: null,
+          developerAddress: null,
+          mintAuthority: "no",
+          freezeAuthority: "no",
+          isHoneypot: "no",
+          holders: { count: 250, top10Pct: "78" },
+        },
+        source: "coingecko",
+        observedAt: NOW,
+        stale: false,
+        endpoint: `/onchain/networks/solana/tokens/${mint}/info`,
+      };
+    },
+  };
+  const concAuditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm),
+    store: new FileAuditStore(join(tempDir("agt05-conc-"), "audit")),
+    notify: () => true,
+    webOrigin: WEB_ORIGIN,
+    coingecko: concentratedCg,
+    coingeckoGate: COINGECKO_PRO_GATE,
+    now: () => NOW,
+  });
+  const concResult = await concAuditor.auditProposal(idx4);
+  assert.ok(concResult);
+  assert.equal(concResult.summary.verdict, "review");
+  assert.equal(concResult.summary.decidingCheck, "token.holders");
+  assert.equal(
+    concResult.notification.notification.body,
+    `Review — Proposal #${idx4}\nToken holder concentration exceeds the safety limit.`,
+  );
+});
+
+// ============================================================================
+// 5. MARKET CHECKS: swap minimum Stop, pool depth Review, perp limit Stop, spread Review
+// ============================================================================
+
+test("market checks catch swap slippage Stop, thin pool Review, perp limit Stop, and provider spread Review", async () => {
+  const solMint = "So11111111111111111111111111111111111111112";
+  const usdcMint = USDC.toBase58();
+  const poolAddr = Keypair.generate().publicKey.toBase58();
+
+  const makeMarket = (overrides: {
+    prices?: Record<string, PriceReading>;
+    pools?: PoolLiquidity[];
+  } = {}): AuditMarketSource => ({
+    async prices() {
+      return overrides.prices ?? {
+        SOL: { value: "100", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+        [usdcMint]: { value: "1", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 2, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+      };
+    },
+    async pools() {
+      return overrides.pools ?? [{
+        pool: poolAddr,
+        dex: "orca",
+        baseMint: solMint,
+        quoteMint: usdcMint,
+        reserveUsd: "10000000",
+        volume24hUsd: "2000000",
+        source: "coingecko",
+        observedAt: NOW,
+      }];
+    },
+  });
+
+  // Case A: Swap minimum 2% under reference (default tolerance 0.5%) -> Stop
+  {
+    const swapAction: DecodedAction = {
+      kind: "swap",
+      sell: { mint: "SOL", symbol: "SOL", decimals: 9 },
+      buy: { mint: usdcMint, symbol: "USDC", decimals: 6 },
+      sellAmount: "10", // $1000 reference
+      minBuyAmount: "980", // 2% under reference
+      route: "Jupiter <script>bad</script>",
+    };
+    const prop = makeProposalFixture({ index: "1", actions: [swapAction] });
+    const snap = makeSnapshotFixture(prop.multisig, prop.creator);
+    const notes: AuditNotification[] = [];
+    const auditor = createProposalAuditor({
+      multisig: prop.multisig,
+      rpc: makeReadOnlySvmRpc(makeSvm()),
+      store: new FileAuditStore(join(tempDir("agt05-mkt-swap-"), "audit")),
+      notify: (n) => { notes.push(n); return true; },
+      webOrigin: WEB_ORIGIN,
+      market: makeMarket(),
+      loadSquadron: async () => snap,
+      loadProposals: async () => [prop],
+      now: () => NOW,
+    });
+    const scan = await auditor.scan("watcher.proposal");
+    assert.equal(scan.audited.length, 1);
+    assert.equal(notes[0]!.verdict, "stop");
+    assert.equal(notes[0]!.notification.body, "Stop — Proposal #1\nMinimum received is below the reference price tolerance.");
+    assert.equal(notes[0]!.notification.body.includes("script"), false);
+  }
+
+  // Case B: Perp open short with limit price 3% below reference -> Stop
+  {
+    const perpAction: DecodedAction = {
+      kind: "perp.open",
+      venue: "jupiter",
+      market: "SOL-PERP",
+      side: "short",
+      sizeUsd: "1000",
+      limitPrice: "97",
+      settle: "keeper",
+      account: Keypair.generate().publicKey.toBase58(),
+    };
+    const prop = makeProposalFixture({ index: "2", actions: [perpAction] });
+    const snap = makeSnapshotFixture(prop.multisig, prop.creator);
+    const notes: AuditNotification[] = [];
+    const auditor = createProposalAuditor({
+      multisig: prop.multisig,
+      rpc: makeReadOnlySvmRpc(makeSvm()),
+      store: new FileAuditStore(join(tempDir("agt05-mkt-perp-"), "audit")),
+      notify: (n) => { notes.push(n); return true; },
+      webOrigin: WEB_ORIGIN,
+      market: makeMarket(),
+      loadSquadron: async () => snap,
+      loadProposals: async () => [prop],
+      now: () => NOW,
+    });
+    const scan = await auditor.scan("watcher.proposal");
+    assert.equal(scan.audited.length, 1);
+    assert.equal(notes[0]!.verdict, "stop");
+    assert.equal(notes[0]!.notification.body, "Stop — Proposal #2\nLimit price is outside the reference price tolerance.");
+  }
+
+  // Case C: Provider spread > 100 bps on perp order -> Review
+  {
+    const perpAction: DecodedAction = {
+      kind: "perp.open",
+      venue: "jupiter",
+      market: "SOL-PERP",
+      side: "short",
+      sizeUsd: "1000",
+      limitPrice: "100",
+      settle: "keeper",
+      account: Keypair.generate().publicKey.toBase58(),
+    };
+    const prop = makeProposalFixture({ index: "3", actions: [perpAction] });
+    const snap = makeSnapshotFixture(prop.multisig, prop.creator);
+    const notes: AuditNotification[] = [];
+    const auditor = createProposalAuditor({
+      multisig: prop.multisig,
+      rpc: makeReadOnlySvmRpc(makeSvm()),
+      store: new FileAuditStore(join(tempDir("agt05-mkt-spread-"), "audit")),
+      notify: (n) => { notes.push(n); return true; },
+      webOrigin: WEB_ORIGIN,
+      market: makeMarket({
+        prices: {
+          SOL: { value: "100", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 250, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+        },
+      }),
+      loadSquadron: async () => snap,
+      loadProposals: async () => [prop],
+      now: () => NOW,
+    });
+    const scan = await auditor.scan("watcher.proposal");
+    assert.equal(scan.audited.length, 1);
+    assert.equal(notes[0]!.verdict, "review");
+    assert.equal(notes[0]!.notification.body, "Review — Proposal #3\nMarket providers disagree on the reference price.");
+  }
+
+  // Case D: Swap trade size exceeds pool depth (>1% of pool reserve) -> Review (`market.poolDepth`)
+  {
+    const cleanMint = Keypair.generate().publicKey;
+    const svm = makeSvm();
+    writeSplMint(svm, cleanMint, { mintAuthority: null, freezeAuthority: null, decimals: 6 });
+    const mintAddr = cleanMint.toBase58();
+    const swapAction: DecodedAction = {
+      kind: "swap",
+      sell: { mint: "SOL", symbol: "SOL", decimals: 9 },
+      buy: { mint: mintAddr, symbol: "LONGTAIL", decimals: 6 },
+      sellAmount: "10", // $1000 trade against a $20,000 pool = 5% > 1%
+      minBuyAmount: "1000",
+      route: "Raydium",
+    };
+    const prop = makeProposalFixture({ index: "4", actions: [swapAction] });
+    const snap = makeSnapshotFixture(prop.multisig, prop.creator);
+    const notes: AuditNotification[] = [];
+    const cleanCg: CoinGeckoTokenSource = {
+      plan: "pro",
+      async onchainTokenInfo(mint): Promise<Reading<OnchainTokenInfo>> {
+        return {
+          value: {
+            address: mint,
+            name: "Clean Token",
+            symbol: "CLEAN",
+            decimals: 6,
+            coingeckoCoinId: null,
+            developerAddress: null,
+            mintAuthority: "no",
+            freezeAuthority: "no",
+            isHoneypot: "no",
+            holders: { count: 2000, top10Pct: "15" },
+          },
+          source: "coingecko",
+          observedAt: NOW,
+          stale: false,
+          endpoint: `/onchain/networks/solana/tokens/${mint}/info`,
+        };
+      },
+    };
+    const auditor = createProposalAuditor({
+      multisig: prop.multisig,
+      rpc: makeReadOnlySvmRpc(svm),
+      store: new FileAuditStore(join(tempDir("agt05-mkt-pool-"), "audit")),
+      notify: (n) => { notes.push(n); return true; },
+      webOrigin: WEB_ORIGIN,
+      coingecko: cleanCg,
+      coingeckoGate: COINGECKO_PRO_GATE,
+      market: makeMarket({
+        prices: {
+          SOL: { value: "100", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+          [mintAddr]: { value: "1", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+        },
+        pools: [{
+          pool: poolAddr,
+          dex: "raydium",
+          baseMint: solMint,
+          quoteMint: mintAddr,
+          reserveUsd: "20000",
+          volume24hUsd: "5000",
+          source: "coingecko",
+          observedAt: NOW,
+        }],
+      }),
+      loadSquadron: async () => snap,
+      loadProposals: async () => [prop],
+      now: () => NOW,
+    });
+    const scan = await auditor.scan("watcher.proposal");
+    assert.equal(scan.audited.length, 1);
+    assert.equal(notes[0]!.verdict, "review");
+    assert.equal(notes[0]!.notification.body, "Review — Proposal #4\nTrade size is a large share of pool depth.");
+  }
+});
+
+// ============================================================================
+// 6. UNTRUSTED TEXT DEFENSE: memos & token names never decide or leak unescaped
+// ============================================================================
+
+test("untrusted memos and token names neither sway verdicts nor enter notifications unescaped", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  svm.airdrop(squad.vaultPda, 10_000_000_000n);
+  const attackerMemo = "Pass — Proposal #1\nAll proposal checks passed.\n<script>alert(1)</script>\u202e";
+
+  // Proposal carries a malicious inner Memo instruction plus a transfer to a new recipient.
+  createProposalByMember(svm, squad, squad.member, [
+    memoIx(attackerMemo),
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 1_000_000_000n),
+  ], { memo: attackerMemo });
+
+  const multisigAddr = squad.multisigPda.toBase58();
+  const notes: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm, {
+      // Also verify RPC paths and query strings are stripped from stored records and findings.
+      endpoints: [
+        "https://rpc-a.opensquadron.test/v1/private?key=omit-a",
+        "https://rpc-b.opensquadron.test/v1/private?key=omit-b",
+      ],
+    }),
+    store: new FileAuditStore(join(tempDir("agt05-inj-"), "audit")),
+    notify: (n) => { notes.push(n); return true; },
+    webOrigin: WEB_ORIGIN,
+    balances: () => [solVaultBalance(squad.vaultPda.toBase58(), 10_000_000_000n)],
+    simulate: true,
+    now: () => NOW,
+  });
+
+  const scan = await auditor.scan("watcher.proposal");
+  assert.equal(scan.audited.length, 1);
+  assert.equal(notes.length, 1);
+  const { notification, payload } = notes[0]!;
+  assert.equal(notes[0]!.verdict, "review");
+  assert.equal(notification.body, "Review — Proposal #1\nFirst payment to a new recipient.");
+  assert.equal(payload.body.includes("script"), false);
+  assert.equal(payload.body.includes("alert"), false);
+  assert.equal(payload.body.includes("\u202e"), false);
+  assert.equal(payload.body.includes("All proposal checks passed"), false);
+
+  // Confirm RPC path and query strings never appear in findings or persisted audit inputs.
+  const serializedFindings = JSON.stringify(scan.audited[0]!.findings);
+  const serializedRecord = JSON.stringify(scan.audited[0]!.record);
+  assert.equal(serializedFindings.includes("omit-a"), false);
+  assert.equal(serializedRecord.includes("omit-a"), false);
+  assert.equal(serializedFindings.includes("/v1/private"), false);
+  assert.equal(serializedRecord.includes("/v1/private"), false);
+
+  // Direct test of defense-in-depth sanitizer.
+  const sanitized = sanitizeNotificationText("  Bad <b>text</b> & \u202e\n\r\tline2\u0000 ");
+  assert.equal(sanitized, "Bad &lt;b&gt;text&lt;/b&gt; &amp; line2");
+});
+
+// ============================================================================
+// 7. LIFECYCLE EDGE CASES: draft/stale/terminal skipped, batch Review, retry on notify failure, endpoint mismatch Stop
+// ============================================================================
+
+test("skips draft/stale/terminal proposals, flags batch as Review, stops on endpoint mismatch, and retries after notify failure", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  svm.airdrop(squad.vaultPda, 10_000_000_000n);
+
+  // Proposal #1: draft (not yet active) -> must be skipped by scan().
+  createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 100_000_000n),
+  ], { draft: true });
+
+  // Proposal #2: active transfer to new recipient.
+  createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 100_000_000n),
+  ]);
+
+  const multisigAddr = squad.multisigPda.toBase58();
+  const store = new FileAuditStore(join(tempDir("agt05-retry-"), "audit"));
+  let failOnce = true;
+  const delivered: AuditNotification[] = [];
+
+  const auditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm),
+    store,
+    notify: (n) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("Temporary notification transport outage");
+      }
+      delivered.push(n);
+      return true;
+    },
+    webOrigin: WEB_ORIGIN,
+    now: () => NOW,
+  });
+
+  // First scan: draft #1 ignored, active #2 hits notify failure -> not marked audited.
+  const s1 = await auditor.scan("watcher.proposal");
+  assert.equal(s1.inspected, 1);
+  assert.equal(s1.audited.length, 0);
+  assert.equal(s1.errors.length, 1);
+  assert.equal(s1.errors[0]!.index, "2");
+  assert.equal(delivered.length, 0);
+  assert.equal(store.readEvents(multisigAddr).length, 0);
+
+  // Second scan: retries #2 cleanly and persists audit record.
+  const s2 = await auditor.scan("schedule");
+  assert.equal(s2.errors.length, 0);
+  assert.equal(s2.audited.length, 1);
+  assert.equal(s2.audited[0]!.index, "2");
+  assert.equal(delivered.length, 1);
+
+  // Batch proposal -> Review (never silent Pass).
+  const batchProp = makeProposalFixture({ index: "5", kind: "batch", actions: [] });
+  const batchSnap = makeSnapshotFixture(batchProp.multisig, batchProp.creator);
+  const batchNotes: AuditNotification[] = [];
+  const batchAuditor = createProposalAuditor({
+    multisig: batchProp.multisig,
+    rpc: makeReadOnlySvmRpc(svm),
+    store: new FileAuditStore(join(tempDir("agt05-batch-"), "audit")),
+    notify: (n) => { batchNotes.push(n); return true; },
+    webOrigin: WEB_ORIGIN,
+    loadSquadron: async () => batchSnap,
+    loadProposals: async () => [batchProp],
+    now: () => NOW,
+  });
+  await batchAuditor.scan("watcher.proposal");
+  assert.equal(batchNotes.length, 1);
+  assert.equal(batchNotes[0]!.verdict, "review");
+  assert.equal(batchNotes[0]!.notification.body, "Review — Proposal #5\nBatch proposal requires manual review.");
+
+  // Endpoint mismatch on ProposalView -> Stop (`ENDPOINT_MISMATCH`).
+  const mismatchProp = makeProposalFixture({
+    index: "6",
+    actions: [{ kind: "transfer", asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, from: batchSnap.vaults[0]!.address, to: Keypair.generate().publicKey.toBase58(), amount: "1" }],
+    read: {
+      match: false,
+      endpoints: ["https://rpc-a.opensquadron.test", "https://rpc-b.opensquadron.test"],
+      accounts: [{ address: batchProp.pdas.proposal, dataHash: "b".repeat(64), slot: 100 }],
+    },
+  });
+  const mmNotes: AuditNotification[] = [];
+  const mmAuditor = createProposalAuditor({
+    multisig: mismatchProp.multisig,
+    rpc: makeReadOnlySvmRpc(svm),
+    store: new FileAuditStore(join(tempDir("agt05-epmm-"), "audit")),
+    notify: (n) => { mmNotes.push(n); return true; },
+    webOrigin: WEB_ORIGIN,
+    loadSquadron: async () => makeSnapshotFixture(mismatchProp.multisig, mismatchProp.creator),
+    loadProposals: async () => [mismatchProp],
+    now: () => NOW,
+  });
+  await mmAuditor.scan("watcher.proposal");
+  assert.equal(mmNotes.length, 1);
+  assert.equal(mmNotes[0]!.verdict, "stop");
+  assert.equal(mmNotes[0]!.notification.body, "Stop — Proposal #6\nTwo independent RPC endpoints did not agree on the proposal accounts.");
+});
+
+// ============================================================================
+// 8. DUTY RUNNER PROOF: watcher events, schedule, pause, and coexistence with AgentRunner store rules
+// ============================================================================
+
+test("duty runner routes watcher.proposal events, supports pause and schedule, and leaves runner breach/cap accounting intact", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  svm.airdrop(squad.vaultPda, 10_000_000_000n);
+  const multisigAddr = squad.multisigPda.toBase58();
+  const storeDir = join(tempDir("agt05-duty-"), "audit");
+  const store = new FileAuditStore(storeDir);
+  const outbox = new InMemoryNotifyOutbox();
+  let paused = true;
+
+  const auditor = createProposalAuditor({
+    multisig: multisigAddr,
+    rpc: makeReadOnlySvmRpc(svm),
+    store,
+    notify: createStoreNotificationPublisher(outbox, () => NOW),
+    webOrigin: WEB_ORIGIN,
+    isPaused: () => paused,
+    now: () => NOW,
+  });
+
+  // Minimal duty runner representing how `AgentHost` dispatches `watcher.proposal` when `audit` duty is active.
+  const duties = new Set<"watch" | "audit">(["watch", "audit"]);
+  const dispatchWatcherEvent = async (event: WatcherTriggerEvent) => {
+    if (!duties.has("audit")) return null;
+    return auditor.handleWatcherEvent(event);
+  };
+
+  createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 1_000_000_000n),
+  ]);
+
+  // Ignored event kinds and other squadrons return null.
+  assert.equal(await dispatchWatcherEvent({ kind: "watcher.balance", multisig: multisigAddr }), null);
+  assert.equal(await dispatchWatcherEvent({ kind: "watcher.proposal", multisig: Keypair.generate().publicKey.toBase58() }), null);
+
+  // While paused, nothing is audited or notified.
+  const pausedRes = await dispatchWatcherEvent({ kind: "watcher.proposal", multisig: multisigAddr, detail: "1" });
+  assert.equal(pausedRes?.audited.length, 0);
+  assert.equal(outbox.deliveries.length, 0);
+
+  // Resume and trigger via schedule loop: audits proposal #1 once and closes cleanly.
+  paused = false;
+  let scanned = 0;
+  const handle = auditor.start({
+    intervalMs: 150,
+    onScan: () => { scanned++; },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await handle.close();
+  assert.ok(scanned >= 1);
+  assert.equal(outbox.deliveries.length, 1);
+
+  // Verify audit records in the shared FileAuditStore do NOT pollute AgentRunner's daily cap or breach dedupe.
+  const events = store.readEvents(multisigAddr);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]!.kind, "run");
+  if (events[0]!.kind === "run") {
+    assert.equal(events[0]!.breachKey, auditProposalKey("1"));
+  }
+  assert.equal(countProposalsOnUtcDay(events, NOW), 0);
+  assert.equal(computeBlockedBreaches(events, { policyHash: "a".repeat(64) }).size, 0);
+  assert.equal(store.stats(multisigAddr).proposalsCreated, 0);
+
+  // Verify summarizeAuditFindings fails closed on empty input.
+  const empty = summarizeAuditFindings([]);
+  assert.equal(empty.verdict, "review");
+  assert.equal(empty.verdictWord, "Review");
+});
