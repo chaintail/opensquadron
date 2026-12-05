@@ -182,7 +182,7 @@ I-09: apps/ios/integration/**
 QA-01: apps/web/e2e/** .github/workflows/web-e2e.yml
 QA-02: tools/proof/diff/** proof/diff/android.json
 QA-02b: tools/proof/diff-swift/** proof/diff/ios.json
-QA-03a: docs/security-review/core.md
+QA-03a: docs/security-review/core.md docs/security-review/web-sign-followup.md
 QA-03b: docs/security-review/android.md
 QA-03c: docs/security-review/agent.md
 QA-04: tools/proof/cut1/** proof/cut1/signatures.json
