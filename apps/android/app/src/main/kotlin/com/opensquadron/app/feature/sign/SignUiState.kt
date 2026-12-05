@@ -90,6 +90,10 @@ enum class SignFlowAction(
     /** Defensive votes ([Reject], [Cancel]) remain open on undecoded proposals; approval and execution require a complete local decode. */
     val requiresCompleteDecode: Boolean
         get() = this == Approve || this == Execute || this == ApproveAndExecute
+
+    /** Approval and execution run only through sign-only (`signTransactions`), never wallet broadcast. */
+    val requiresSignOnly: Boolean
+        get() = this == Approve || this == Execute || this == ApproveAndExecute
 }
 
 /** Reasons an action is unavailable for the current member or proposal state. */
@@ -162,6 +166,11 @@ sealed interface SignBlock {
         val detail: String = "This proposal contains instructions this device cannot decode in full.",
     ) : SignBlock {
         override val message: String = "$detail Nothing to sign."
+    }
+
+    /** Live wallet session does not offer sign-only (`solana:signTransactions`) for Approve, Execute or ApproveAndExecute. Non-acknowledgeable. */
+    data object WalletCannotSignOnly : SignBlock {
+        override val message: String = SignRules.WALLET_CANNOT_SIGN_ONLY_MESSAGE
     }
 
     /** Proposal state or member permissions do not permit this action right now. */
@@ -305,6 +314,18 @@ data class SettlementUiState(
     val steps: List<SettlementStepUi>,
 )
 
+/** Decided or unsettled status of a submitted signed transaction read from both RPC endpoints. */
+enum class PendingSendOutcome {
+    /** Status could not be decided from both endpoints yet; ask again before starting another wallet session. */
+    Unknown,
+
+    /** Neither endpoint found the signature and both passed `lastValidBlockHeight`; a new attempt is allowed. */
+    Expired,
+
+    /** Both endpoints confirmed or finalized the transaction with an on-chain error; a new attempt is allowed. */
+    FailedOnChain,
+}
+
 /** Terminal outcome of one signing attempt. */
 sealed interface SignResultOutcome {
     data class Confirmed(
@@ -323,6 +344,7 @@ sealed interface SignResultOutcome {
         val signature: Sig? = null,
         val retryable: Boolean = true,
         val unsettled: Boolean = false,
+        val pendingOutcome: PendingSendOutcome? = null,
     ) : SignResultOutcome
 }
 
@@ -376,6 +398,12 @@ object SignRules {
 
     const val WALLET_DECLINED_MESSAGE: String = "The wallet closed before signing."
     const val NETWORK_REFUSED_MESSAGE: String = "The network refused the transaction."
+    const val WALLET_CANNOT_SIGN_ONLY_MESSAGE: String =
+        "This wallet cannot sign without sending. Use another wallet."
+    const val TRANSACTION_UNKNOWN_MESSAGE: String =
+        "Transaction status is unknown. Check again."
+    const val TRANSACTION_EXPIRED_MESSAGE: String =
+        "The transaction expired before it landed. Try again."
 
     private val SETUP_KINDS = setOf("compute.budget", "token.account.create", "memo", "perp.account")
     private val QUIET_KINDS = setOf("compute.budget", "memo")

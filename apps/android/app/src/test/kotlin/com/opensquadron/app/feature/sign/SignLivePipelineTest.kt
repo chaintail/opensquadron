@@ -1,5 +1,6 @@
 package com.opensquadron.app.feature.sign
 
+import com.opensquadron.app.feature.links.InMemoryLinkStore
 import com.opensquadron.app.wallet.AppIdentity
 import com.opensquadron.app.wallet.Authorization
 import com.opensquadron.app.wallet.MemoryAuthorizationStore
@@ -221,20 +222,21 @@ class SignLivePipelineTest {
                             maxTransactionsPerRequest = 1,
                             versions = setOf(TxVersion.Legacy, TxVersion.V0),
                             signAndSend = true,
-                            signTransactions = false,
+                            signTransactions = true,
                         )
 
-                        override suspend fun signAndSend(release: Release): ByteArray {
+                        override suspend fun signAndSend(release: Release): ByteArray =
+                            error("approve and execute must use signTransactions, never signAndSend")
+
+                        override suspend fun signTransactions(release: Release): ByteArray {
                             sent++
                             currentProposalBytes = if (currentProposalBytes.contentEquals(proposalActiveBytes)) {
                                 proposalApprovedBytes
                             } else {
                                 proposalExecutedBytes
                             }
-                            return liveMember2Pair.signTxMessage(release.transaction())
+                            return liveMember2Pair.signTransaction(release.transaction(), slot = 0)
                         }
-
-                        override suspend fun signTransactions(release: Release): ByteArray = error("unused")
                     }
                     return try {
                         channel.block()
@@ -881,6 +883,196 @@ class SignLivePipelineTest {
         assertEquals(DecodedActionPerpAccountOp.V_close, okClose.op)
         assertEquals(Address(shortPortfolio), okClose.account)
         assertEquals(null, SignRules.blockFor(SignFlowAction.Approve, closeVaultSnap, vectorMember2, 1_700_000_100_000L))
+    }
+
+    @Test
+    fun liveDualEndpointSignatureStatusBlockHeightExpiryAndProcessRestart(): Unit = runBlocking {
+        val oldMember2Bytes = Base58.address(vectorMember2.value)
+        val newMember2Bytes = liveMember2Pair.publicKey
+        val multisigBytes = replaceKeyBytes(vectorBytes("multisig_rent_some"), oldMember2Bytes, newMember2Bytes)
+        val proposalActiveBytes = replaceKeyBytes(vectorBytes("proposal_active"), oldMember2Bytes, newMember2Bytes)
+        val proposalApprovedBytes = replaceKeyBytes(vectorBytes("proposal_approved"), oldMember2Bytes, newMember2Bytes)
+        val vaultTxBytes = vectorBytes("vault_transaction_transfer_no_lookup")
+
+        var currentProposalBytes = proposalActiveBytes
+        var failSendTransaction = true
+        var primarySigStatus: () -> JsonElement = { JsonNull }
+        var secondarySigStatus: () -> JsonElement = { JsonNull }
+        var primaryBlockHeight = 399_999_990L
+        var secondaryBlockHeight = 399_999_990L
+
+        fun confirmedStatus(err: JsonElement = JsonNull, slot: Long = 318_000_020L): JsonObject = buildJsonObject {
+            put("slot", slot)
+            put("confirmations", 10L)
+            put("err", err)
+            put("confirmationStatus", "confirmed")
+        }
+
+        fun accounts() = mapOf(
+            vectorMultisig.value to rpcAccount(multisigBytes, SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda to rpcAccount(currentProposalBytes, SquadsAccounts.PROGRAM_ID),
+            vectorTxPda to rpcAccount(vaultTxBytes, SquadsAccounts.PROGRAM_ID),
+            TwoEndpointChainClockReader.CLOCK_SYSVAR to rpcAccount(
+                clockBytes(318_000_010L, 700L, 1_700_000_100L),
+                TwoEndpointChainClockReader.SYSVAR_OWNER,
+            ),
+        )
+
+        primaryHandler = { req ->
+            when (req.getValue("method").jsonPrimitive.content) {
+                "sendTransaction" -> if (failSendTransaction) {
+                    buildJsonObject {
+                        put("jsonrpc", "2.0")
+                        put("id", req.getValue("id"))
+                        put("error", buildJsonObject {
+                            put("code", -32005)
+                            put("message", "Node overloaded")
+                        })
+                    }
+                } else {
+                    handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
+                }
+                "getSignatureStatuses" -> rpcResult(req, contextual(JsonArray(listOf(primarySigStatus()))))
+                "getBlockHeight" -> rpcResult(req, JsonPrimitive(primaryBlockHeight))
+                else -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
+            }
+        }
+        secondaryHandler = { req ->
+            when (req.getValue("method").jsonPrimitive.content) {
+                "getSignatureStatuses" -> rpcResult(req, contextual(JsonArray(listOf(secondarySigStatus()))))
+                "getBlockHeight" -> rpcResult(req, JsonPrimitive(secondaryBlockHeight))
+                else -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
+            }
+        }
+
+        val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, rpcTransport, confirmPollIntervalMs = 10L)
+        val probeSig = Sig(Base58.encode(ByteArray(64) { (it + 7).toByte() }))
+        val lastValid = 400_000_000L
+
+        // 1. Primary says confirmed, secondary says null -> Unknown (requires BOTH endpoints).
+        primarySigStatus = { confirmedStatus() }
+        secondarySigStatus = { JsonNull }
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 2. Endpoints disagree on error -> Unknown.
+        secondarySigStatus = { confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\"")) }
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 3. Both endpoints confirm on-chain error at same slot -> FailedOnChain.
+        primarySigStatus = { confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\"")) }
+        assertIs<SignatureCheckResult.FailedOnChain>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 4. Both null; only primary past lastValidBlockHeight -> Unknown (requires BOTH endpoints past expiry).
+        primarySigStatus = { JsonNull }
+        secondarySigStatus = { JsonNull }
+        primaryBlockHeight = lastValid + 5L
+        secondaryBlockHeight = lastValid
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 5. Both null and BOTH past lastValidBlockHeight -> Expired.
+        secondaryBlockHeight = lastValid + 2L
+        assertIs<SignatureCheckResult.Expired>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 6. Race guard: null before getBlockHeight, then confirmed on both during post-height recheck -> Landed.
+        var primaryChecks = 0
+        var secondaryChecks = 0
+        primarySigStatus = { if (primaryChecks++ == 0) JsonNull else confirmedStatus() }
+        secondarySigStatus = { if (secondaryChecks++ == 0) JsonNull else confirmedStatus() }
+        assertIs<SignatureCheckResult.Landed>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 7. End-to-end SignFlowStateHolder.live: ambiguous send failure persists state across process restart
+        // and blocks a second wallet session until both MockWebServers agree on signature status.
+        primarySigStatus = { confirmedStatus() }
+        secondarySigStatus = { JsonNull }
+        primaryBlockHeight = lastValid - 10L
+        secondaryBlockHeight = lastValid - 10L
+        val sharedKv = InMemoryLinkStore()
+        val signOnlyCaps = WalletCapabilities(1, setOf(TxVersion.Legacy, TxVersion.V0), true, true)
+        var wallet1Calls = 0
+        val transport1 = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                wallet1Calls++
+                val channel = object : WalletChannel {
+                    override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?) =
+                        WalletGrant("tok-1", listOf(member2Account), null)
+                    override suspend fun capabilities() = signOnlyCaps
+                    override suspend fun signAndSend(release: Release): ByteArray = error("must not call signAndSend")
+                    override suspend fun signTransactions(release: Release): ByteArray =
+                        liveMember2Pair.signTransaction(release.transaction(), slot = 0)
+                }
+                return channel.block()
+            }
+        }
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val firstSig = try {
+            val holder1 = SignFlowStateHolder.live(
+                scope = scope1,
+                primaryRpcEndpoint = primaryUrl,
+                verificationRpcEndpoint = secondaryUrl,
+                walletTransport = transport1,
+                authorizationStore = MemoryAuthorizationStore(
+                    Authorization(null, member2Account, "tok-1", null, signOnlyCaps),
+                ),
+                rpcTransport = rpcTransport,
+                confirmPollIntervalMs = 20L,
+                pendingSubmissionStore = PendingSubmissionStore.fromKeyValue(sharedKv),
+            )
+            holder1.approve(vectorMultisig, vectorIndex)
+            withTimeout(5_000L) { holder1.state.first { it.phase is SignPhase.Ready } }
+            holder1.onHoldProgress(1.0f)
+            val failed = withTimeout(5_000L) { holder1.state.first { it.phase is SignPhase.Result } }
+            val outcome = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(failed.phase).outcome)
+            assertTrue(outcome.unsettled)
+            assertEquals(PendingSendOutcome.Unknown, outcome.pendingOutcome)
+            assertEquals(1, wallet1Calls)
+            outcome.signature!!
+        } finally {
+            scope1.cancel()
+        }
+
+        // Fresh process with same persistent store: secondary still null -> stays Unknown, zero wallet calls.
+        var wallet2Calls = 0
+        val transport2 = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                wallet2Calls++
+                error("must not open second wallet session while pending signature is undecided")
+            }
+        }
+        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder2 = SignFlowStateHolder.live(
+                scope = scope2,
+                primaryRpcEndpoint = primaryUrl,
+                verificationRpcEndpoint = secondaryUrl,
+                walletTransport = transport2,
+                authorizationStore = MemoryAuthorizationStore(
+                    Authorization(null, member2Account, "tok-1", null, signOnlyCaps),
+                ),
+                rpcTransport = rpcTransport,
+                confirmPollIntervalMs = 20L,
+                pendingSubmissionStore = PendingSubmissionStore.fromKeyValue(sharedKv),
+            )
+            holder2.approve(vectorMultisig, vectorIndex)
+            val stillUnknown = withTimeout(5_000L) { holder2.state.first { it.phase is SignPhase.Result } }
+            val unknownOut = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(stillUnknown.phase).outcome)
+            assertTrue(unknownOut.unsettled)
+            assertEquals(firstSig, unknownOut.signature)
+            assertEquals(0, wallet2Calls)
+
+            // Secondary catches up and agrees on confirmed -> reconciles to Confirmed with zero wallet calls.
+            currentProposalBytes = proposalApprovedBytes
+            secondarySigStatus = { confirmedStatus() }
+            holder2.retry()
+            val confirmed = withTimeout(5_000L) {
+                holder2.state.first { (it.phase as? SignPhase.Result)?.outcome is SignResultOutcome.Confirmed }
+            }
+            val confirmedOut = assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(confirmed.phase).outcome)
+            assertEquals(firstSig, confirmedOut.signature)
+            assertEquals("Approved", confirmedOut.resultWord)
+            assertEquals(0, wallet2Calls)
+        } finally {
+            scope2.cancel()
+        }
     }
 
     // -------------------------------------------------------------------------
