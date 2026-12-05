@@ -2397,6 +2397,36 @@ public struct DecodedActionPerpOpenCollateral: Codable, Equatable, Hashable, Sen
     }
 }
 
+public struct DecodedActionPerpOpenCounterparty: Codable, Equatable, Hashable, Sendable {
+    public let account: Address
+    public let side: Side
+
+    public init(
+        account: Address,
+        side: Side
+    ) {
+        self.account = account
+        self.side = side
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case account = "account"
+        case side = "side"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.account = try container.decode(Address.self, forKey: .account)
+        self.side = try container.decode(Side.self, forKey: .side)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.account, forKey: .account)
+        try container.encode(self.side, forKey: .side)
+    }
+}
+
 public struct DecodedActionPerpOpen: Codable, Equatable, Hashable, Sendable {
     public let kind: String
     public let venue: VenueId
@@ -2408,6 +2438,7 @@ public struct DecodedActionPerpOpen: Codable, Equatable, Hashable, Sendable {
     public let limitPrice: Exact
     public let settle: SettleMode
     public let account: Address
+    public let counterparty: DecodedActionPerpOpenCounterparty?
 
     public init(
         venue: VenueId,
@@ -2418,7 +2449,8 @@ public struct DecodedActionPerpOpen: Codable, Equatable, Hashable, Sendable {
         collateral: DecodedActionPerpOpenCollateral? = nil,
         limitPrice: Exact,
         settle: SettleMode,
-        account: Address
+        account: Address,
+        counterparty: DecodedActionPerpOpenCounterparty? = nil
     ) {
         self.kind = "perp.open"
         self.venue = venue
@@ -2430,6 +2462,7 @@ public struct DecodedActionPerpOpen: Codable, Equatable, Hashable, Sendable {
         self.limitPrice = limitPrice
         self.settle = settle
         self.account = account
+        self.counterparty = counterparty
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -2443,6 +2476,7 @@ public struct DecodedActionPerpOpen: Codable, Equatable, Hashable, Sendable {
         case limitPrice = "limitPrice"
         case settle = "settle"
         case account = "account"
+        case counterparty = "counterparty"
     }
 
     public init(from decoder: Decoder) throws {
@@ -2477,6 +2511,11 @@ public struct DecodedActionPerpOpen: Codable, Equatable, Hashable, Sendable {
         self.limitPrice = try container.decode(Exact.self, forKey: .limitPrice)
         self.settle = try container.decode(SettleMode.self, forKey: .settle)
         self.account = try container.decode(Address.self, forKey: .account)
+        if container.contains(.counterparty) {
+            self.counterparty = try container.decode(DecodedActionPerpOpenCounterparty.self, forKey: .counterparty)
+        } else {
+            self.counterparty = nil
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -2491,6 +2530,7 @@ public struct DecodedActionPerpOpen: Codable, Equatable, Hashable, Sendable {
         try container.encode(self.limitPrice, forKey: .limitPrice)
         try container.encode(self.settle, forKey: .settle)
         try container.encode(self.account, forKey: .account)
+        try container.encodeIfPresent(self.counterparty, forKey: .counterparty)
     }
 }
 
@@ -2524,6 +2564,36 @@ public struct DecodedActionPerpCloseCollateral: Codable, Equatable, Hashable, Se
     }
 }
 
+public struct DecodedActionPerpCloseCounterparty: Codable, Equatable, Hashable, Sendable {
+    public let account: Address
+    public let side: Side
+
+    public init(
+        account: Address,
+        side: Side
+    ) {
+        self.account = account
+        self.side = side
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case account = "account"
+        case side = "side"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.account = try container.decode(Address.self, forKey: .account)
+        self.side = try container.decode(Side.self, forKey: .side)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.account, forKey: .account)
+        try container.encode(self.side, forKey: .side)
+    }
+}
+
 public struct DecodedActionPerpClose: Codable, Equatable, Hashable, Sendable {
     public let kind: String
     public let venue: VenueId
@@ -2535,6 +2605,7 @@ public struct DecodedActionPerpClose: Codable, Equatable, Hashable, Sendable {
     public let limitPrice: Exact
     public let settle: SettleMode
     public let account: Address
+    public let counterparty: DecodedActionPerpCloseCounterparty?
 
     public init(
         venue: VenueId,
@@ -2545,7 +2616,8 @@ public struct DecodedActionPerpClose: Codable, Equatable, Hashable, Sendable {
         collateral: DecodedActionPerpCloseCollateral? = nil,
         limitPrice: Exact,
         settle: SettleMode,
-        account: Address
+        account: Address,
+        counterparty: DecodedActionPerpCloseCounterparty? = nil
     ) {
         self.kind = "perp.close"
         self.venue = venue
@@ -2557,6 +2629,7 @@ public struct DecodedActionPerpClose: Codable, Equatable, Hashable, Sendable {
         self.limitPrice = limitPrice
         self.settle = settle
         self.account = account
+        self.counterparty = counterparty
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -2570,6 +2643,7 @@ public struct DecodedActionPerpClose: Codable, Equatable, Hashable, Sendable {
         case limitPrice = "limitPrice"
         case settle = "settle"
         case account = "account"
+        case counterparty = "counterparty"
     }
 
     public init(from decoder: Decoder) throws {
@@ -2604,6 +2678,11 @@ public struct DecodedActionPerpClose: Codable, Equatable, Hashable, Sendable {
         self.limitPrice = try container.decode(Exact.self, forKey: .limitPrice)
         self.settle = try container.decode(SettleMode.self, forKey: .settle)
         self.account = try container.decode(Address.self, forKey: .account)
+        if container.contains(.counterparty) {
+            self.counterparty = try container.decode(DecodedActionPerpCloseCounterparty.self, forKey: .counterparty)
+        } else {
+            self.counterparty = nil
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -2618,6 +2697,7 @@ public struct DecodedActionPerpClose: Codable, Equatable, Hashable, Sendable {
         try container.encode(self.limitPrice, forKey: .limitPrice)
         try container.encode(self.settle, forKey: .settle)
         try container.encode(self.account, forKey: .account)
+        try container.encodeIfPresent(self.counterparty, forKey: .counterparty)
     }
 }
 
@@ -2697,16 +2777,19 @@ public struct DecodedActionPerpAccount: Codable, Equatable, Hashable, Sendable {
     public let venue: VenueId
     public let op: DecodedActionPerpAccountOp
     public let account: Address
+    public let rentRecipient: Address?
 
     public init(
         venue: VenueId,
         op: DecodedActionPerpAccountOp,
-        account: Address
+        account: Address,
+        rentRecipient: Address? = nil
     ) {
         self.kind = "perp.account"
         self.venue = venue
         self.op = op
         self.account = account
+        self.rentRecipient = rentRecipient
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -2714,6 +2797,7 @@ public struct DecodedActionPerpAccount: Codable, Equatable, Hashable, Sendable {
         case venue = "venue"
         case op = "op"
         case account = "account"
+        case rentRecipient = "rentRecipient"
     }
 
     public init(from decoder: Decoder) throws {
@@ -2730,6 +2814,11 @@ public struct DecodedActionPerpAccount: Codable, Equatable, Hashable, Sendable {
         self.venue = try container.decode(VenueId.self, forKey: .venue)
         self.op = try container.decode(DecodedActionPerpAccountOp.self, forKey: .op)
         self.account = try container.decode(Address.self, forKey: .account)
+        if container.contains(.rentRecipient) {
+            self.rentRecipient = try container.decode(Address.self, forKey: .rentRecipient)
+        } else {
+            self.rentRecipient = nil
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -2738,6 +2827,7 @@ public struct DecodedActionPerpAccount: Codable, Equatable, Hashable, Sendable {
         try container.encode(self.venue, forKey: .venue)
         try container.encode(self.op, forKey: .op)
         try container.encode(self.account, forKey: .account)
+        try container.encodeIfPresent(self.rentRecipient, forKey: .rentRecipient)
     }
 }
 

@@ -30,9 +30,11 @@ export type DecodedAction =
       limitPrice: Exact;
       settle: "sync" | "keeper";
       account: Address;
+      /** v1.5. Optional counterparty leg on a bilateral trade (portfolio account and side). */
+      counterparty?: { account: Address; side: "long" | "short" };
     }
   | { kind: "perp.collateral"; venue: VenueId; direction: "deposit" | "withdraw"; asset: AssetRef; amount: Exact; account: Address }
-  | { kind: "perp.account"; venue: VenueId; op: "create" | "close"; account: Address }
+  | { kind: "perp.account"; venue: VenueId; op: "create" | "close"; account: Address; /** v1.5. Optional rent recipient on account close. */ rentRecipient?: Address }
   | { kind: "config"; op: ConfigOp; before: string; after: string }
   | { kind: "token.authority"; op: "approve" | "setAuthority" | "closeAccount"; account: Address; to?: Address }
   | { kind: "system.takeover"; op: "assign" | "allocate"; account: Address; to?: Address }
@@ -187,6 +189,7 @@ export const DecodedActionSchema = z.discriminatedUnion("kind", [
     limitPrice: ExactSchema,
     settle: SettleModeSchema,
     account: AddressSchema,
+    counterparty: z.object({ account: AddressSchema, side: SideSchema }).optional(),
   }),
   z.object({
     kind: z.literal("perp.collateral"),
@@ -196,7 +199,13 @@ export const DecodedActionSchema = z.discriminatedUnion("kind", [
     amount: ExactSchema,
     account: AddressSchema,
   }),
-  z.object({ kind: z.literal("perp.account"), venue: VenueIdSchema, op: z.enum(["create", "close"]), account: AddressSchema }),
+  z.object({
+    kind: z.literal("perp.account"),
+    venue: VenueIdSchema,
+    op: z.enum(["create", "close"]),
+    account: AddressSchema,
+    rentRecipient: AddressSchema.optional(),
+  }),
   z.object({ kind: z.literal("config"), op: ConfigOpSchema, before: z.string(), after: z.string() }),
   z.object({
     kind: z.literal("token.authority"),

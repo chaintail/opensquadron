@@ -1201,6 +1201,22 @@
             },
             "account": {
               "$ref": "#/$defs/Address"
+            },
+            "counterparty": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "$ref": "#/$defs/Address"
+                },
+                "side": {
+                  "$ref": "#/$defs/Side"
+                }
+              },
+              "required": [
+                "account",
+                "side"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -1269,6 +1285,9 @@
               ]
             },
             "account": {
+              "$ref": "#/$defs/Address"
+            },
+            "rentRecipient": {
               "$ref": "#/$defs/Address"
             }
           },

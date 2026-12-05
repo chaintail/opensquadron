@@ -361,4 +361,40 @@ class RpcTest {
         first = { accounts(listOf(info(valid, owner = LookupTables.PROGRAM_ID))) }; second = first
         assertEquals(JsonNull, client().getLookupTable(other)!!.field("authority"))
     }
+
+    @Test fun readVerifiedProgramAccountsComparesBothProvidersAndSendTransactionUsesNoRetries() {
+        val entryA = buildJsonObject { put("pubkey", address); put("account", info(byteArrayOf(1, 2), owner = other)) }
+        val entryB = buildJsonObject { put("pubkey", other); put("account", info(byteArrayOf(3, 4), owner = other)) }
+        first = { contextual(JsonArray(listOf(entryB, entryA)), slot = 500) }
+        second = { contextual(JsonArray(listOf(entryA, entryB)), slot = 505) }
+        val verified = client().readVerifiedProgramAccounts(other)
+        assertEquals(JsonPrimitive(true), verified.field("read").obj()["match"])
+        assertEquals(2, verified.field("accounts").array().size)
+
+        // Missing account on second endpoint is a non-acknowledgeable mismatch.
+        second = { contextual(JsonArray(listOf(entryA)), slot = 505) }
+        val mismatch = assertFailsWith<VerificationMismatchException> { client().readVerifiedProgramAccounts(other) }
+        assertEquals(JsonPrimitive(false), mismatch.read["match"])
+
+        // Slot gap > 150 fails closed.
+        second = { contextual(JsonArray(listOf(entryA, entryB)), slot = 700) }
+        assertFailsWith<RpcProtocolException> { client().readVerifiedProgramAccounts(other) }
+
+        // Empty agreement succeeds.
+        first = { contextual(JsonArray(emptyList()), slot = 510) }
+        second = { contextual(JsonArray(emptyList()), slot = 510) }
+        assertEquals(0, client().readVerifiedProgramAccounts(other).field("accounts").array().size)
+
+        // sendTransaction passes base64 encoding and maxRetries = 0, and validates signature response.
+        repeat(4) { request() }
+        first = { JsonPrimitive(signature) }
+        assertEquals(signature, client().sendTransaction("AQID"))
+        val sentReq = request()
+        assertEquals(JsonPrimitive("sendTransaction"), sentReq["method"])
+        val cfg = sentReq.field("params").array()[1].obj()
+        assertEquals(JsonPrimitive("base64"), cfg["encoding"])
+        assertEquals(JsonPrimitive(0), cfg["maxRetries"])
+        first = { JsonPrimitive("not-a-valid-sig") }
+        assertFailsWith<IllegalArgumentException> { client().sendTransaction("AQID") }
+    }
 }

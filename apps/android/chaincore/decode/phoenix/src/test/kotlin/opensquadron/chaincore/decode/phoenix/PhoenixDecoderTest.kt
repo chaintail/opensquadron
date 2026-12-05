@@ -69,6 +69,20 @@ class PhoenixDecoderTest {
     private fun sequenceCases(): List<JsonObject> =
         sequenceDoc().getValue("cases").jsonArray.map { it.jsonObject }
 
+    private fun ven07Doc(): JsonObject =
+        ContractJson.codec.parseToJsonElement(Files.readString(vectorDir.resolve("ven07.json"))).jsonObject
+
+    private fun ven07Cases(): List<JsonObject> =
+        ven07Doc().getValue("cases").jsonArray.map { it.jsonObject }
+
+    private fun ven07Messages(): List<JsonObject> =
+        ven07Doc().getValue("storedMessages").jsonArray.map { it.jsonObject }
+
+    private fun hexBytes(hex: String): ByteArray {
+        require(hex.length % 2 == 0) { "Odd hex string length" }
+        return ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+    }
+
     private fun instruction(case: JsonObject): Ix =
         ContractJson.codec.decodeFromJsonElement(Ix.serializer(), case.getValue("input"))
 
@@ -135,6 +149,8 @@ class PhoenixDecoderTest {
         assertEquals(6, coverage.getValue("sequenceCases").jsonPrimitive.int)
         assertEquals(40, ixCases().size)
         assertEquals(6, sequenceCases().size)
+        assertEquals(10, ven07Cases().size)
+        assertEquals(8, ven07Messages().size)
 
         for ((name, entry) in manifest.getValue("files").jsonObject) {
             val bytes = Files.readAllBytes(vectorDir.resolve(name))
@@ -229,6 +245,66 @@ class PhoenixDecoderTest {
         }
 
     @TestFactory
+    fun `all 10 ven07 compiled Phoenix single-instruction vectors match exact contract JSON`(): List<DynamicTest> =
+        ven07Cases().map { case ->
+            val name = case.getValue("name").jsonPrimitive.content
+            DynamicTest.dynamicTest("decode-phoenix/ven07/$name") {
+                val ix = instruction(case)
+                val expectedAction = case.getValue("expected").jsonObject
+                val expectedFlags = case.getValue("expectedFlags").jsonArray
+
+                val actual = PhoenixDecoder.decodeInstruction(ix)
+                val encodedActions = ContractJson.encodeToElement(actual.actions)
+                val encodedFlags = ContractJson.encodeToElement(actual.flags)
+                assertEquals(JsonArray(listOf(expectedAction)), encodedActions, "actions mismatch: $name")
+                assertEquals(expectedFlags, encodedFlags, "flags mismatch: $name")
+                ContractJson.validate("DecodedAction[]", encodedActions)
+                actual.flags.forEach { ContractJson.validate("RiskFlag", ContractJson.encodeToElement(it)) }
+
+                val isPinnedSingleApprove =
+                    name == "ven07_withdraw_approve_ember" || name == "ven07_withdraw_approve_checked_ember"
+                val regResult = registry.decode(ix)
+                if (!isPinnedSingleApprove) {
+                    assertEquals(JsonArray(listOf(expectedAction)), ContractJson.encodeToElement(regResult.actions), "registry actions: $name")
+                    assertEquals(expectedFlags, ContractJson.encodeToElement(regResult.flags), "registry flags: $name")
+                } else {
+                    assertIs<DecodedActionTokenAuthority>(regResult.actions.single())
+                    assertEquals(listOf(RiskCode.V_TOKEN_DELEGATE_OR_CLOSE), regResult.flags.map { it.code })
+                }
+            }
+        }
+
+    @TestFactory
+    fun `all 8 ven07 compiled Squads stored messages decode directly through StoredMessages`(): List<DynamicTest> =
+        ven07Messages().map { msg ->
+            val name = msg.getValue("name").jsonPrimitive.content
+            DynamicTest.dynamicTest("decode-phoenix/ven07-msg/$name") {
+                val bytes = hexBytes(msg.getValue("compactHex").jsonPrimitive.content)
+                val encoding = if (msg.getValue("encoding").jsonPrimitive.content == "compact") {
+                    StoredMessages.Encoding.COMPACT
+                } else {
+                    StoredMessages.Encoding.BORSH
+                }
+                val ixs = StoredMessages.decompile(bytes, encoding = encoding)
+                assertEquals(instructions(msg), ixs, "decompiled inputs mismatch: $name")
+                val expectedActions = msg.getValue("expectedActions").jsonArray
+                val expectedFlags = msg.getValue("expectedFlags").jsonArray
+
+                for ((mode, result) in listOf(
+                    "standalone" to PhoenixDecoder.decodeInstructions(ixs),
+                    "registry" to registry.decodeAllWithPhoenix(ixs),
+                )) {
+                    val encodedActions = ContractJson.encodeToElement(result.actions)
+                    val encodedFlags = ContractJson.encodeToElement(result.flags)
+                    assertEquals(expectedActions, encodedActions, "$mode actions mismatch: $name")
+                    assertEquals(expectedFlags, encodedFlags, "$mode flags mismatch: $name")
+                    ContractJson.validate("DecodedAction[]", encodedActions)
+                    result.flags.forEach { ContractJson.validate("RiskFlag", ContractJson.encodeToElement(it)) }
+                }
+            }
+        }
+
+    @TestFactory
     fun `truncated or extended semantic Eternal and Ember layouts fail closed to unknown`(): List<DynamicTest> =
         ixCases().filter { case ->
             val ix = instruction(case)
@@ -273,6 +349,8 @@ class PhoenixDecoderTest {
         return targetNames.map { name ->
             DynamicTest.dynamicTest("accounts/$name") {
                 val ix = instruction(ixCaseNamed(name))
+                val ownerIndex = if (ix.programId.value == PhoenixDecoder.EMBER_PROGRAM) 0 else 3
+                val baseline = registry.decode(ix)
                 for (index in ix.keys.indices) {
                     val flippedSigner = ix.keys.toMutableList().apply {
                         this[index] = this[index].copy(isSigner = !this[index].isSigner)
@@ -282,7 +360,12 @@ class PhoenixDecoderTest {
                     val flippedWritable = ix.keys.toMutableList().apply {
                         this[index] = this[index].copy(isWritable = !this[index].isWritable)
                     }
-                    assertUnknown(ix.copy(keys = flippedWritable))
+                    if (index == ownerIndex) {
+                        // Compiled Squads messages promote the vault signer to writable (payerKey).
+                        assertEquals(baseline, registry.decode(ix.copy(keys = flippedWritable)))
+                    } else {
+                        assertUnknown(ix.copy(keys = flippedWritable))
+                    }
 
                     if (ix.keys[index].pubkey != vault && ix.keys[index].pubkey != traderPda) {
                         val substituted = ix.keys.toMutableList().apply {

@@ -62,16 +62,22 @@ test('550-message generator is byte-deterministic and matches committed corpus',
   assert.ok(loadedProgramIds >= 15, `expected >= 15 lookup-loaded program ID messages, got ${loadedProgramIds}`);
 });
 
-test('TypeScript differential run covers all 153 decode vectors, 10 Squads messages and 550 generated messages', async () => {
+test('TypeScript differential run covers all 223 decode vectors/messages, 10 Squads messages and 550 generated messages', async () => {
   const result = await runTypeScriptDiff(REPO_ROOT);
   assert.equal(result.vectorExpectationChecks.decodeCoreMatched, 95);
   assert.equal(result.vectorExpectationChecks.decodeJupiterMatched, 12);
+  assert.equal(result.vectorExpectationChecks.decodePercolatorMatched, 33);
+  assert.equal(result.vectorExpectationChecks.decodePercolatorVen04Matched, 15);
+  assert.equal(result.vectorExpectationChecks.decodePercolatorMessagesMatched, 4);
   assert.equal(result.vectorExpectationChecks.decodePhoenixSingleMatched, 40);
   assert.equal(result.vectorExpectationChecks.decodePhoenixSequenceMatched, 6);
+  assert.equal(result.vectorExpectationChecks.decodePhoenixVen07Matched, 10);
+  assert.equal(result.vectorExpectationChecks.decodePhoenixVen07MessagesMatched, 8);
   assert.equal(result.vectorExpectationChecks.squadsMessagesMatched, 10);
-  assert.equal(result.manifest.sections.decodePhoenix.count, 46);
+  assert.equal(result.manifest.sections.decodePercolator.count, 52);
+  assert.equal(result.manifest.sections.decodePhoenix.count, 64);
   assert.equal(result.manifest.sections.generatedMessages.count, 550);
-  assert.equal(result.manifest.totalCases, 713);
+  assert.equal(result.manifest.totalCases, 783);
 
   for (const rec of result.records) {
     for (const action of rec.actions) DecodedActionSchema.parse(action);
@@ -114,6 +120,7 @@ test('comparator catches single-field, flag, wording and hash mutations', async 
     `overallSha256=${result.manifest.overallSha256}`,
     `decodeCore=${result.manifest.sections.decodeCore.sha256}`,
     `decodeJupiter=${result.manifest.sections.decodeJupiter.sha256}`,
+    `decodePercolator=${result.manifest.sections.decodePercolator.sha256}`,
     `decodePhoenix=${result.manifest.sections.decodePhoenix.sha256}`,
     `squadsMessages=${result.manifest.sections.squadsMessages.sha256}`,
     `generatedMessages=${result.manifest.sections.generatedMessages.sha256}`,
@@ -122,8 +129,9 @@ test('comparator catches single-field, flag, wording and hash mutations', async 
   const parsed = parseKotlinGateDigest(`noise\n${line}\nmore`);
   assert.ok(parsed);
   assert.equal(parsed.overallSha256, result.manifest.overallSha256);
+  assert.equal(parsed.decodePercolator, result.manifest.sections.decodePercolator.sha256);
   assert.equal(parsed.decodePhoenix, result.manifest.sections.decodePhoenix.sha256);
-  assert.equal(parsed.cases, 713);
+  assert.equal(parsed.cases, 783);
   assert.equal(parsed.mismatches, 0);
   assert.deepEqual(diffJson({ a: 1 }, { a: 1 }), []);
 });

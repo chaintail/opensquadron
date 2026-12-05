@@ -188,6 +188,71 @@ final class PhoenixDecoderTests: XCTestCase {
         }
     }
 
+    func testAll10Ven07SingleVectorsAnd8CompiledStoredMessages() throws {
+        let loader = try makeLoader()
+        let ven07 = try JSONValue.parse(try loader.data("decode-phoenix/ven07.json"))
+        let singleCases = try XCTUnwrap(ven07["cases"]?.arrayValue)
+        let storedMessages = try XCTUnwrap(ven07["storedMessages"]?.arrayValue)
+        XCTAssertEqual(singleCases.count, 10)
+        XCTAssertEqual(storedMessages.count, 8)
+
+        for item in singleCases {
+            let name = try XCTUnwrap(item["name"]?.stringValue)
+            let ix = try decodeIx(try XCTUnwrap(item["input"]))
+            let expectedAction = try XCTUnwrap(item["expected"])
+            let expectedFlags = try XCTUnwrap(item["expectedFlags"])
+
+            let actual = try PhoenixDecoder.decodeInstruction(ix)
+            let encodedActions = try ContractJson.encodeToValue(actual.actions)
+            let encodedFlags = try ContractJson.encodeToValue(actual.flags)
+            XCTAssertEqual(encodedActions, .array([expectedAction]), "ven07 actions mismatch: \(name)")
+            XCTAssertEqual(encodedFlags, expectedFlags, "ven07 flags mismatch: \(name)")
+            try ContractJson.validate(shape: "DecodedAction[]", value: encodedActions)
+            for flag in actual.flags {
+                try ContractJson.validate(shape: "RiskFlag", value: try ContractJson.encodeToValue(flag))
+            }
+
+            let isPinnedSingleApprove =
+                name == "ven07_withdraw_approve_ember" || name == "ven07_withdraw_approve_checked_ember"
+            let regResult = try registry.decode(ix)
+            if !isPinnedSingleApprove {
+                XCTAssertEqual(try ContractJson.encodeToValue(regResult.actions), .array([expectedAction]), "ven07 registry actions: \(name)")
+                XCTAssertEqual(try ContractJson.encodeToValue(regResult.flags), expectedFlags, "ven07 registry flags: \(name)")
+            } else {
+                XCTAssertEqual(regResult.actions.first?.kind, "token.authority", "ven07 registry standalone approve: \(name)")
+                XCTAssertEqual(regResult.flags.map(\.code), [.TOKEN_DELEGATE_OR_CLOSE], "ven07 registry standalone approve flag: \(name)")
+            }
+        }
+
+        for msg in storedMessages {
+            let name = try XCTUnwrap(msg["name"]?.stringValue)
+            let compactHex = try XCTUnwrap(msg["compactHex"]?.stringValue)
+            let encoding: StoredMessageEncoding = (msg["encoding"]?.stringValue == "compact") ? .compact : .borsh
+            let data = try ByteCodec.hexDecode(compactHex)
+            let ixs = try StoredMessages.decompile(data, encoding: encoding)
+            let expectedInputs = try XCTUnwrap(msg["inputs"]?.arrayValue).map { try decodeIx($0) }
+            XCTAssertEqual(ixs, expectedInputs, "ven07 decompiled inputs mismatch: \(name)")
+
+            let expectedActions = try XCTUnwrap(msg["expectedActions"])
+            let expectedFlags = try XCTUnwrap(msg["expectedFlags"])
+            let modes: [(String, DecodeResult)] = [
+                ("standalone", try PhoenixDecoder.decodeInstructions(ixs)),
+                ("decodeAllWithPhoenix", try registry.decodeAllWithPhoenix(ixs)),
+                ("decodeAll", try registry.decodeAll(ixs)),
+            ]
+            for (mode, result) in modes {
+                let encodedActions = try ContractJson.encodeToValue(result.actions)
+                let encodedFlags = try ContractJson.encodeToValue(result.flags)
+                XCTAssertEqual(encodedActions, expectedActions, "ven07 \(mode) actions mismatch: \(name)")
+                XCTAssertEqual(encodedFlags, expectedFlags, "ven07 \(mode) flags mismatch: \(name)")
+                try ContractJson.validate(shape: "DecodedAction[]", value: encodedActions)
+                for flag in result.flags {
+                    try ContractJson.validate(shape: "RiskFlag", value: try ContractJson.encodeToValue(flag))
+                }
+            }
+        }
+    }
+
     func testTruncatedExtendedTamperedAccountsAndOrderFieldsFailClosed() throws {
         let loader = try makeLoader()
         let semanticEternalOrEmber = try ixCases(loader: loader).filter { item in
@@ -225,6 +290,8 @@ final class PhoenixDecoderTests: XCTestCase {
             "sol_market_order_multi_arena",
         ] {
             let ix = try decodeIx(try XCTUnwrap(try ixCaseNamed(name, loader: loader)["input"]))
+            let ownerIndex = (ix.programId.value == PhoenixDecoder.emberProgramId) ? 0 : 3
+            let baseline = try registry.decode(ix)
             for idx in 0..<ix.keys.count {
                 var flipSigner = ix.keys
                 flipSigner[idx] = IxKey(pubkey: ix.keys[idx].pubkey, isSigner: !ix.keys[idx].isSigner, isWritable: ix.keys[idx].isWritable)
@@ -232,7 +299,12 @@ final class PhoenixDecoderTests: XCTestCase {
 
                 var flipWritable = ix.keys
                 flipWritable[idx] = IxKey(pubkey: ix.keys[idx].pubkey, isSigner: ix.keys[idx].isSigner, isWritable: !ix.keys[idx].isWritable)
-                try assertUnknown(Ix(programId: ix.programId, keys: flipWritable, dataB64: ix.dataB64))
+                if idx == ownerIndex {
+                    // Compiled Squads messages promote the vault signer to writable (payerKey).
+                    XCTAssertEqual(try registry.decode(Ix(programId: ix.programId, keys: flipWritable, dataB64: ix.dataB64)), baseline)
+                } else {
+                    try assertUnknown(Ix(programId: ix.programId, keys: flipWritable, dataB64: ix.dataB64))
+                }
 
                 if ix.keys[idx].pubkey != vault && ix.keys[idx].pubkey != traderPda {
                     var sub = ix.keys

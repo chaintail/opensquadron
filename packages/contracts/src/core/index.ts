@@ -1,5 +1,5 @@
 /**
- * @opensquadron/contracts / core (contracts-v1, with the v1.1, v1.2 and v1.3 changes of `README.md`)
+ * @opensquadron/contracts / core (contracts-v1, with the v1.1, v1.2, v1.3, v1.4 and v1.5 changes of `README.md`)
  *
  * TypeScript types of PLAN section 4.2 with their zod schemas, the detail-panel registry, the wording key
  * list, the data-hook names, the compile argument schemas and the bodies of the core HTTP API.
