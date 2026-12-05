@@ -42,5 +42,9 @@ export function useSignFlow({ engine, multisig, index, action, signer, signTrans
     void controller.current?.retry();
   }, []);
 
-  return { phase, confirm, retry };
+  const continueMemoryOnly = useCallback(() => {
+    void controller.current?.continueMemoryOnly();
+  }, []);
+
+  return { phase, confirm, retry, continueMemoryOnly };
 }

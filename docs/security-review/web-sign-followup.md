@@ -70,3 +70,89 @@ Paths outside `FIX-WEBSIGN` ownership were not modified:
   `WEB-GATE PASS suites=2/2 tests=71/71 failed=- duration=330 log=/home/claude/claudes-world/tmp/opensquadron-ci/web-gate-wsign-20261204-203417.log`
   (`sign` 32/32, `proposals` 39/39).
 - Consolidated `apps/web/e2e/sign-flows.spec.ts` also verified via `ops/run-box/web-gate.sh /home/claude/code/opensquadron-wt/FIX-WEBSIGN wsign e2e`: 20/20 passed (10 desktop + 10 phone).
+
+## Review round 1
+
+Follow-up fixes for both findings in `review-websign-codex.md` (`COUNTS block=1 high=0 medium=1 low=0`, base commit `a79986b`):
+
+### Finding 1 (Block) — Remove hand-written Ed25519 verifier and verify with `@noble/curves`
+- **Root cause:** `apps/web/src/features/sign/ed25519.ts` was bespoke hand-written cryptography and checked low-order points only on the public key `A`, accepting a signature with identity `R` (`01 00…00`, `S = H(R‖A‖M)·a mod L`).
+- **Changes:**
+  - Deleted `apps/web/src/features/sign/ed25519.ts`.
+  - Added `"@noble/curves": "2.4.0"` as a direct dependency of `@opensquadron/web` (`apps/web/package.json`), pinning the exact version already locked in `package-lock.json` (`git diff package-lock.json` adds only the single dependency line under `apps/web`; zero new packages added).
+  - Replaced `verifyEd25519` in `apps/web/src/features/sign/intent.ts` using `@noble/curves/ed25519.js`: exact `Uint8Array` and length checks (`64` bytes signature, `32` bytes public key) before calling the library, canonical point decoding (`ed25519.Point.fromBytes(..., false)`), explicit rejection of identity or small-order `R` (`rPoint.is0() || rPoint.isSmallOrder()`) and identity or small-order public key `A` (`aPoint.is0() || aPoint.isSmallOrder()`), and strict RFC 8032 verification (`ed25519.verify(signature, message, publicKey, { zip215: false })`). Public function names (`verifyEd25519`, `verifySignedTransaction`) are unchanged.
+- **Tests (`apps/web/src/features/sign/ed25519.test.ts`):**
+  - `verifyEd25519 passes RFC 8032 section 7.1 test vectors 1, 2 and 3`
+  - `verifyEd25519 rejects malleated S >= L, non-canonical y >= p, and identity/low-order public keys` (covers `S = s + L`, `S = L`, non-canonical `y >= p` for both `A` and `R`)
+  - `verifyEd25519 and verifySignedTransaction reject identity R, small-order R, small-order public keys, wrong lengths, and wrong messages (FIX-WEBSIGN2)` (failed before the fix on identity `R`; covers identity `R`, all 7 non-identity 8-torsion `R` points, all 8 torsion public keys paired with a prime-order `R`, wrong signature/key lengths, and valid signature for a different message)
+  - `verifySignedTransaction authenticates real Ed25519 signatures and rejects bogus, wrong-key, and altered-message bytes (AND-02)`
+
+### Finding 2 (Medium) — Durable pending-submission lock in browser storage and expiry plausibility checks
+- **Root cause:** `defaultPendingStore` in `apps/web/src/features/sign/flow.ts` held pending signed submissions in process memory only, so reloading between sign and dual-endpoint decision lost the lock and allowed a second wallet request while the first transaction could still land. In addition, `decideSignature` in `apps/web/src/features/sign/engine.ts` accepted two `TransactionExpiredError` results without checking slot/block-height plausibility or cross-endpoint height agreement.
+- **Changes:**
+  - Added `apps/web/src/features/sign/pending.ts` (re-exported from `flow.ts`) implementing durable `PendingStore` persistence in `window.localStorage` under keys scoped by squadron and member key (`opensquadron.sign.pending.v1:<multisig>:<signer>`). Persists only non-secret metadata (`v`, `multisig`, `index`, `action`, `signer`, `signature`, `lastValidBlockHeight`, `createdAt`).
+  - `createSignFlowController` (`apps/web/src/features/sign/flow.ts`) reads persisted pending records in `start()`, at the start of `confirm()`, and again right before opening the wallet (after freshness refresh), and listens to cross-tab `storage` events. Any matching/conflicting pending record is decided via dual-endpoint `decideSignature` before the wallet can open again, and is cleared only on a decided outcome (`preflightRefused`, `confirmed`, `failed`, `expired`).
+  - Unparseable or malformed storage records return `{ status: "corrupt" }` without overwriting or deleting storage and transition to `blocked` (`block.kind === "pendingCorrupt"` in `model.ts`, rendered with a `"Check again"` re-check action in `SignSheet.tsx`), never silently unlocking.
+  - Unavailable or unwritable browser storage (private mode / `SecurityError` / `QuotaExceededError`) falls back to the in-memory lock and reports `storageMode: "memoryFallback"` and `storageNotice` on `Phase` (rendered in `SignSheet.tsx`).
+  - Added expiry plausibility checks in `apps/web/src/features/sign/engine.ts` (`decideOnEndpoint`, `combineSignatureDecisions`): requires `blockHeight > lastValidBlockHeight`, rejects `blockHeight >= slot` when `slot > 0` (slot-as-height bug), and requires both endpoints' reported block heights and slots to agree within `MAX_EXPIRY_HEIGHT_GAP` (`150`).
+- **Tests (`apps/web/src/features/sign/flow.test.ts`, `apps/web/src/features/sign/engine.test.ts`):**
+  - `FIX-WEBSIGN2 reload: pending submission survives page reload in browser storage and blocks a second wallet request until both endpoints decide` (failed before the fix)
+  - `FIX-WEBSIGN2 two tabs: a second tab already ready or opened later sees the persisted record and never opens a second wallet request`
+  - `FIX-WEBSIGN2 scoping: a pending record for one member does not block a different member on the same proposal`
+  - `FIX-WEBSIGN2 scoping: a pending record for one proposal does not block a different proposal for the same member`
+  - `FIX-WEBSIGN2 corrupt record: unparseable or malformed storage record blocks with pendingCorrupt, never silently unlocks, and allows re-check`
+  - `FIX-WEBSIGN2 private mode: unavailable or unwritable browser storage falls back to in-memory lock and says so in the state`
+  - `decideSignature requires both endpoints to agree on confirmed, failed, or expired (AND-06)` (extended with `blockHeight == slot` and >150-block height disagreement cases, which failed before the fix)
+
+### Review round 1 verification
+- `npm -w @opensquadron/web test`: PASS (`442/442`, including `51/51` in `apps/web/src/features/sign/**`).
+- `npm run typecheck`: PASS (exit 0 across all workspaces).
+- `npm ls @noble/curves`: `@opensquadron/web` depends directly on `@noble/curves@2.4.0` (exact version already locked; `package-lock.json` gained no new package).
+- Guards (`scripts/guards/check-boundaries`, `text-gate`, `secret-scan`, `check-frozen --base a79986b --label contract-cr`): PASS (`errors=0`).
+- `ops/run-box/web-gate.sh /home/claude/code/opensquadron-wt/FIX-WEBSIGN2 wsign2 sign proposals`:
+  `WEB-GATE PASS suites=2/2 tests=71/71 failed=- duration=1064 log=/home/claude/claudes-world/tmp/opensquadron-ci/web-gate-wsign2-20261204-211443.log`
+
+## Review round 2
+
+Follow-up fixes for all four Medium findings in `review-websign2-codex.md` (`COUNTS block=0 high=0 medium=4 low=0`, base commit `d2660a7`). Signature verification in `apps/web/src/features/sign/intent.ts` was accepted as-is and left untouched.
+
+### Finding 1 (Medium) — Refuse broadcast when persisting pending lock fails (`flow.ts:469`)
+- **Root cause:** When browser storage was otherwise writable (`persistent` mode) and persisting the pending record threw `QuotaExceededError` (or any storage write error), `PendingStore.set` silently downgraded to an in-memory lock and `flow.ts` still broadcast the transaction, losing lock protection across reload while the transaction could still land.
+- **Changes:**
+  - `apps/web/src/features/sign/pending.ts`: separated initial private-browsing capability probing (`#capability === "unavailable"`, shown before the hold) from transient/quota write failures when persistent storage is available. Added `preflightWrite(action)` to verify a record-sized write before opening the wallet, and updated `set(entry, { allowMemoryOnly })` to return `{ status: "persisted" | "memoryFallback" | "conflict" | "failed" }` (with atomic rollback across buckets for `approveAndExecute`). Kept `unsentSignedB64` strictly in memory (never serialized to browser storage).
+  - `apps/web/src/features/sign/model.ts`, `flow.ts`, `useSignFlow.ts`, `SignPage.tsx`, `SignSheet.tsx`: added `pendingPersist` block state (`hasSignedTx: false` on pre-write failure, aborting before opening the wallet; `hasSignedTx: true` on post-wallet failure, holding the verified signed transaction in memory without broadcasting). Added `retry()` persistence retry (re-persists and broadcasts the held signed transaction without re-opening the wallet once storage succeeds) and explicit `continueMemoryOnly()` continuation (broadcasts the held transaction or returns to `ready` in explicit `memoryFallback` mode with `STORAGE_UNAVAILABLE_NOTICE` shown).
+- **Regression test (`apps/web/src/features/sign/flow.test.ts`, failed before the fix):**
+  - `FIX-WEBSIGN3 F1: storage write failure aborts before wallet on pre-write failure and refuses to broadcast after wallet return until persisted or memory-only opt-in`
+
+### Finding 2 (Medium) — Exclusive cross-tab lock across read, wallet, and persist (`flow.ts:428`)
+- **Root cause:** Two tabs could both observe no persisted pending record, open wallets concurrently, and overwrite each other's pending record after their wallets returned.
+- **Changes:**
+  - `apps/web/src/features/sign/pending.ts`: added `crossTabLockNames`, `withCrossTabLock`, and `isLockedElsewhere`. Uses the Web Locks API (`navigator.locks.request(..., { mode: "exclusive", ifAvailable: true })`) where available, with a storage-based compare-and-set fallback carrying a cryptographically random owner id (`crypto.getRandomValues`), immediate and post-yield re-read after write, lease heartbeat renewal, ownership-checked release, and a `stillOwned()` check right before wallet open. Lock names are canonical and sorted (`execute` scoped to squadron+proposal; votes scoped to squadron+proposal+action+signer; `approveAndExecute` acquires both canonical locks in sorted order with rollback on contention).
+  - `apps/web/src/features/sign/model.ts`, `flow.ts`, `SignSheet.tsx`: `confirm()` acquires the exclusive cross-tab lock before reading storage and holds it through the chain re-read, pre-write probe, wallet sign, signature verification, and durable pending-record write (releasing right after write, before broadcast). Contended tabs transition immediately to `blocked` (`signingInOtherTab`: `"Signing in another tab"`), and `start()` checks `isLockedElsewhere`.
+- **Regression test (`apps/web/src/features/sign/flow.test.ts`, failed before the fix):**
+  - `FIX-WEBSIGN3 F2: two tabs racing confirm serialize via Web Locks and storage CAS fallback, and loser shows Signing in another tab`
+
+### Finding 3 (Medium) — Proposal-scoped `execute` lock visible across members (`pending.ts:81`)
+- **Root cause:** Pending records were keyed only by `(multisig, signer)`, so an unsettled `execute` (or `approveAndExecute`) signed by member A was invisible to member B on the same proposal.
+- **Changes:**
+  - `apps/web/src/features/sign/pending.ts`: added `pendingExecuteStorageKey(multisig, index)` (`opensquadron.sign.pending.v1:execute:<multisig>:<index>`), `parseExecuteBucket`, `isExecutionAction`, and `entryConflicts`. Plain `execute` records persist under `(multisig, index)`, votes (`approve`, `reject`, `cancel`) remain under `(multisig, signer)`, and `approveAndExecute` persists atomically to both scopes. `watchedStorageKeys` subscribes execution sheets to the proposal-scoped execute key as well.
+  - `apps/web/src/features/sign/flow.ts`, `SignSheet.tsx`: attached `otherSigner` when `entry.signer !== signer`, displaying another member's pending execute as theirs (`Pending execute signed by another member (...)`), resolving confirmed other-member executes to `blocked` (`Executed. Nothing to sign.`), and attributing expired/failed outcomes to the other member before unlocking retry.
+- **Regression test (`apps/web/src/features/sign/flow.test.ts`, failed before the fix):**
+  - `FIX-WEBSIGN3 F3: execute pending lock is scoped by squadron and proposal so member B sees member A unsettled execute as theirs`
+
+### Finding 4 (Medium) — Explicit settlement tombstones and unconditional pre-wallet dual-endpoint proposal re-read (`pending.ts:325`, `flow.ts`)
+- **Root cause:** `PendingStore.lookup` treated a missing persisted key as proof another tab had settled it and deleted the in-memory lock. In addition, before opening the wallet, `confirm()` only re-read the proposal from both endpoints when `now() - r.at > FRESH_MS` (20 s).
+- **Pre-wallet chain re-read audit (baseline `d2660a7`):** Partially existed, gated by `FRESH_MS`. `model.ts:120-162` (`blockFor`) already refused when `read.status === "executed"`, `read.approved.includes(key)`, `read.rejected.includes(key)`, or `read.cancelled.includes(key)`, and `flow.ts:306,317` (`check()`, called on `start()`) performed a two-endpoint `engine.read` + `blockFor`. However, `flow.ts:394` (`confirm()`) only ran `blockFor` against the cached `r.read`, and `flow.ts:407-424` only re-read from both endpoints when `now() - r.at > FRESH_MS` (20 s), so approvals or executions landing within 20 s were not caught before opening the wallet.
+- **Changes:**
+  - `apps/web/src/features/sign/pending.ts`: added explicit `SettlementTombstone` records (`opensquadron.sign.settled.v1:...` and `opensquadron.sign.settled.v1:execute:...`, validated by `parseTombstoneBucket` and pruned after `DEFAULT_TOMBSTONE_TTL_MS` = 24 h / max 64 per bucket). `PendingStore.clear(entry, outcome, nowMs)` writes the tombstone BEFORE removing the pending key (retrying after removal if quota was tight). `lookup` drops a local mirror ONLY when a valid, non-expired tombstone matches that exact signature; unexplained absence (or a corrupt tombstone) retains the lock in memory, restores persistence best-effort, and forces a dual-endpoint signature status re-check.
+  - `apps/web/src/features/sign/flow.ts`: inside the exclusive cross-tab lock in `confirm()`, unconditionally executes a fresh two-endpoint `engine.read(multisig, index)` + `blockFor` + `sameShown` check before ANY wallet request (even when `now() - r.at <= FRESH_MS`), refusing immediately when the chain already shows this member's approval, execution, mismatch, unknown instruction, or any change from what was shown.
+- **Regression tests (`apps/web/src/features/sign/flow.test.ts`, `model.test.ts`, failed before the fix):**
+  - `FIX-WEBSIGN3 F4: deleted storage key without tombstone keeps lock and re-checks both endpoints, tombstones settle and prune, and confirm always re-reads chain before wallet`
+  - `pendingPersist and signingInOtherTab blocks carry clear wording (FIX-WEBSIGN3)`
+
+### Review round 2 verification
+- `npm -w @opensquadron/web test`: PASS (`447/447`, including `56/56` in `apps/web/src/features/sign/**`, up from `442/442` / `51/51`).
+- `npm run typecheck`: PASS (exit 0 across all workspaces).
+- Guards (`scripts/guards/check-frozen --base d2660a7`, `check-boundaries`, `text-gate`, `secret-scan`): PASS (`errors=0`).
+- `ops/run-box/web-gate.sh /home/claude/code/opensquadron-wt/FIX-WEBSIGN3 wsign3 sign proposals`:
+  `WEB-GATE PASS suites=2/2 tests=71/71 failed=- duration=315 log=/home/claude/claudes-world/tmp/opensquadron-ci/web-gate-wsign3-20261204-215840.log`

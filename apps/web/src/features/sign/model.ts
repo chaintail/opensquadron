@@ -2,7 +2,7 @@
  * What the sheet may offer and how it reads, as pure rules over the device's two-endpoint read.
  * No DOM and no network here, so every rule runs under `node --test`.
  */
-import type { Address, DecodedAction, ProposalView, RiskFlag } from "@opensquadron/contracts";
+import type { Address, DecodedAction, ProposalView, RiskFlag, Sig } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
 import { decimalParts, MINUS, NBSP, tokenPlaces } from "@opensquadron/ui-web";
 import { assetLabel } from "../../app/address.ts";
@@ -54,6 +54,9 @@ export type Block =
   | { kind: "executeCheck" }
   | { kind: "unknown"; title: string; detail: string }
   | { kind: "unsupportedWallet"; title: string; detail: string }
+  | { kind: "pendingCorrupt"; title: string; detail: string }
+  | { kind: "pendingPersist"; title: string; detail: string; hasSignedTx: boolean; signature?: Sig }
+  | { kind: "signingInOtherTab"; title: string; detail: string }
   | { kind: "refused"; message: string }
   | { kind: "locked"; releaseAt: number }
   | { kind: "closed"; text: string };
@@ -76,6 +79,14 @@ export const CLOSED = {
   unsupportedWalletTitle: "Wallet cannot sign without sending.",
   unsupportedWalletDetail: "This wallet only supports sign-and-send and cannot be used to approve or execute.",
   unsupportedWalletActionDetail: "This wallet cannot sign transactions without sending them.",
+  pendingCorruptTitle: "Saved pending signature could not be read.",
+  pendingCorruptDetail: "Another wallet request is blocked while the saved signing record is unreadable. Check again after storage is restored or cleared.",
+  pendingPersistPreTitle: "Could not save signing lock to browser storage.",
+  pendingPersistPreDetail: "Free browser storage space and try again, or continue in memory-only mode where protection lasts only until reload.",
+  pendingPersistPostTitle: "Signed transaction was not sent because browser storage could not save the lock.",
+  pendingPersistPostDetail: "Your signed transaction is held in memory. Retry saving to send it, or continue in memory-only mode where protection lasts only until reload.",
+  signingInOtherTabTitle: "Signing in another tab",
+  signingInOtherTabDetail: "Another tab is currently signing this proposal. Finish there or check again once it completes.",
 } as const;
 
 /** True when the verified read contains any undecoded instruction or an unknown-program flag. */
@@ -97,6 +108,36 @@ export function unsupportedWalletBlock(action: SheetAction): Extract<Block, { ki
     kind: "unsupportedWallet",
     title: CLOSED.unsupportedWalletTitle,
     detail: isApprovalOrExecute(action) ? CLOSED.unsupportedWalletDetail : CLOSED.unsupportedWalletActionDetail,
+  };
+}
+
+export function pendingCorruptBlock(detail?: string): Extract<Block, { kind: "pendingCorrupt" }> {
+  return {
+    kind: "pendingCorrupt",
+    title: CLOSED.pendingCorruptTitle,
+    detail: detail ?? CLOSED.pendingCorruptDetail,
+  };
+}
+
+export function pendingPersistBlock(opts: {
+  hasSignedTx: boolean;
+  signature?: Sig;
+  detail?: string;
+}): Extract<Block, { kind: "pendingPersist" }> {
+  return {
+    kind: "pendingPersist",
+    title: opts.hasSignedTx ? CLOSED.pendingPersistPostTitle : CLOSED.pendingPersistPreTitle,
+    detail: opts.detail ?? (opts.hasSignedTx ? CLOSED.pendingPersistPostDetail : CLOSED.pendingPersistPreDetail),
+    hasSignedTx: opts.hasSignedTx,
+    ...(opts.signature ? { signature: opts.signature } : {}),
+  };
+}
+
+export function signingInOtherTabBlock(detail?: string): Extract<Block, { kind: "signingInOtherTab" }> {
+  return {
+    kind: "signingInOtherTab",
+    title: CLOSED.signingInOtherTabTitle,
+    detail: detail ?? CLOSED.signingInOtherTabDetail,
   };
 }
 
