@@ -1,17 +1,15 @@
 package com.opensquadron.app.shell
 
 import android.net.Uri
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
-import com.opensquadron.app.shell.theme.OsTheme
-import opensquadron.ui.tokens.OsColor
-import opensquadron.ui.tokens.OsType
 
 /** Where a screen sits in the shell. */
 enum class Placement {
-    /** In the bottom tab bar, ordered by [Feature.order]. */
+    /** In the bottom navigation bar, ordered by [Feature.order]. */
     Tab,
 
     /** In the app bar menu, ordered by [Feature.order]; opens as a pushed screen. */
@@ -59,8 +57,7 @@ interface Feature {
     fun BarTitle(args: RouteArgs) {
         Text(
             text = title,
-            style = OsTheme.text(OsType.heading),
-            color = OsColor.Text.primary,
+            style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -72,7 +69,7 @@ interface Feature {
 
 /**
  * A feature that also implements this supplies the app bar title on tab screens: the squadron
- * name and its threshold, opening the squadron list on tap. Without one the bar shows the wordmark.
+ * name and its threshold, opening the squadron list on tap. Without one the bar shows the product title.
  */
 interface SquadronHeader {
     @Composable

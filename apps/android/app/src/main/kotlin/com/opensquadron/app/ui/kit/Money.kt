@@ -5,12 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,7 +27,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,17 +34,15 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opensquadron.app.shell.theme.OsSpacing
+import com.opensquadron.app.shell.theme.OsTheme
 import kotlinx.coroutines.delay
-import opensquadron.ui.tokens.OsColor
-import opensquadron.ui.tokens.OsLayout
-import opensquadron.ui.tokens.OsMotion
-import opensquadron.ui.tokens.OsSpace
-import opensquadron.ui.tokens.OsType
 
 /**
- * "$319.53". With [signed] the sign is always shown and a positive change takes the up colour;
- * a negative one stays ink (the minus says it). [value] is a contract `Exact` string.
+ * "$319.53" in tabular figures. With [signed], positive amounts use `OsTheme.semantic.positive`
+ * and negative amounts use `MaterialTheme.colorScheme.error`. [value] is an exact decimal string.
  */
 @Composable
 fun Money(
@@ -54,17 +50,17 @@ fun Money(
     rounding: Rounding,
     modifier: Modifier = Modifier,
     signed: Boolean = false,
-    style: TextStyle = roleStyle(OsType.body),
-    color: Color = OsColor.Text.primary,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val dir = if (signed) Fmt.compareExact(value, "0") else 0
     Text(
         text = Fmt.usd(value, rounding, if (signed) SignStyle.Always else SignStyle.Negative),
         modifier = modifier,
-        style = style,
+        style = style.tabular(),
         color = when {
-            dir > 0 -> OsColor.Pnl.up
-            dir < 0 -> OsColor.Pnl.down
+            dir > 0 -> OsTheme.semantic.positive
+            dir < 0 -> MaterialTheme.colorScheme.error
             else -> color
         },
         maxLines = 1,
@@ -72,39 +68,41 @@ fun Money(
     )
 }
 
-/** The one hero figure of a screen: `OsType.display`, "$" and the cents in the muted colour, cents at half size. */
+/** Hero money figure in Material 3 `displayMedium` with tabular figures; symbol and cents muted. */
 @Composable
 fun MoneyDisplay(value: String, rounding: Rounding, modifier: Modifier = Modifier) {
     val p = Fmt.usdParts(value, rounding)
-    val style = roleStyle(OsType.display)
+    val scheme = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.displayMedium.tabular()
     val text = buildAnnotatedString {
         append(p.sign)
-        withStyle(SpanStyle(color = OsColor.Text.muted)) { append(p.symbol) }
+        withStyle(SpanStyle(color = scheme.onSurfaceVariant)) { append(p.symbol) }
         append(p.whole)
-        withStyle(SpanStyle(color = OsColor.Text.muted, fontSize = style.fontSize * 0.5f, letterSpacing = 0.sp)) { append(p.cents) }
+        withStyle(SpanStyle(color = scheme.onSurfaceVariant, fontSize = style.fontSize * 0.55f, letterSpacing = 0.sp)) {
+            append(p.cents)
+        }
     }
     Text(
         text = text,
         modifier = modifier.clearAndSetSemantics { contentDescription = Fmt.usd(value, rounding) },
         style = style,
-        color = OsColor.Text.primary,
+        color = scheme.onSurface,
         maxLines = 1,
         softWrap = false,
     )
 }
 
 /**
- * A formatted value that updates in place. [value] is the exact figure behind [text], compared to
- * the previous one: a rise takes the up colour on a pass wash, a fall the down colour on a stop
- * wash, both fading over `OsMotion.highlightMs`. Nothing moves and nothing tints on first render.
+ * A formatted value that updates in place with tabular figures. A rise tints positive and a fall
+ * tints error, fading over [KitMotion.HIGHLIGHT_MS]. Nothing moves or flashes on first render.
  */
 @Composable
 fun LiveValue(
     value: String,
     text: String,
     modifier: Modifier = Modifier,
-    style: TextStyle = roleStyle(OsType.body),
-    color: Color = OsColor.Text.primary,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     var previous by remember { mutableStateOf(value) }
     var direction by remember { mutableIntStateOf(0) }
@@ -115,17 +113,19 @@ fun LiveValue(
         if (c != 0) {
             direction = c
             tint.snapTo(1f)
-            tint.animateTo(0f, tween(OsMotion.highlightMs, easing = OsMotion.Ease.out))
+            tint.animateTo(0f, tween(KitMotion.HIGHLIGHT_MS, easing = KitMotion.EaseOut))
         }
     }
-    val ink = if (direction > 0) OsColor.Pnl.up else OsColor.Pnl.down
-    val wash = if (direction > 0) OsColor.Verdict.passWash else OsColor.Verdict.stopWash
+    val scheme = MaterialTheme.colorScheme
+    val semantic = OsTheme.semantic
+    val ink = if (direction > 0) semantic.positive else scheme.error
+    val wash = if (direction > 0) semantic.positiveContainer else scheme.errorContainer
     BasicText(
         text = text,
         modifier = modifier.drawBehind {
             val k = tint.value
             if (k > 0f) {
-                val pad = (OsSpace.step1 / 2).toPx()
+                val pad = 2.dp.toPx()
                 drawRoundRect(
                     color = wash.copy(alpha = wash.alpha * k),
                     topLeft = Offset(-pad, 0f),
@@ -134,7 +134,7 @@ fun LiveValue(
                 )
             }
         },
-        style = style,
+        style = style.tabular(),
         color = { lerp(color, ink, tint.value) },
         maxLines = 1,
         softWrap = false,
@@ -142,18 +142,22 @@ fun LiveValue(
 }
 
 /**
- * A key or signature in `OsType.mono`: short "5Fq2…Wd8K" by default, or the full value wrapping
- * anywhere, with a copy button in a 48 dp hit area. After a copy the glyph turns to a check in the
- * pass colour for `OsMotion.highlightMs`.
+ * An address, key or signature in `FontFamily.Monospace`: short "5Fq2…Wd8K" by default, or the
+ * full value wrapping, paired with a stock Material 3 copy `IconButton`.
  */
 @Composable
-fun KeyText(value: String, modifier: Modifier = Modifier, full: Boolean = false, short: (String) -> String = Fmt::shortKey) {
+fun KeyText(
+    value: String,
+    modifier: Modifier = Modifier,
+    full: Boolean = false,
+    short: (String) -> String = Fmt::shortKey,
+) {
     Row(modifier, verticalAlignment = if (full) Alignment.Top else Alignment.CenterVertically) {
         Text(
             text = if (full) value else short(value),
             modifier = Modifier.weight(1f, fill = false),
-            style = roleStyle(OsType.mono),
-            color = OsColor.Text.primary,
+            style = MaterialTheme.typography.bodyMedium.mono(),
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = if (full) Int.MAX_VALUE else 1,
             softWrap = full,
         )
@@ -161,39 +165,35 @@ fun KeyText(value: String, modifier: Modifier = Modifier, full: Boolean = false,
     }
 }
 
-/** "9f2c41ab…7e10": a policy or input hash, eight and four, with copy. */
+/** "9f2c41ab…7e10": a policy or input hash in monospace, eight and four, with copy. */
 @Composable
 fun HashText(value: String, modifier: Modifier = Modifier) = KeyText(value, modifier, short = Fmt::shortHash)
 
-/** Copies [value]; the glyph turns to a check for `OsMotion.highlightMs`. 48 dp hit area. */
+/** Stock Material 3 `IconButton` (48 dp target) that copies [value] and confirms with a check icon. */
 @Composable
 fun CopyButton(value: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
-            delay(OsMotion.highlightMs.toLong())
+            delay(KitMotion.HIGHLIGHT_MS.toLong())
             copied = false
         }
     }
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .size(OsLayout.touchTarget)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("key", value))
-                    copied = true
-                }
+    IconButton(
+        onClick = {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("key", value))
+                copied = true
             }
-            .semantics { contentDescription = if (copied) "Copied" else "Copy" },
-        contentAlignment = Alignment.Center,
+        },
+        modifier = modifier.semantics { contentDescription = if (copied) "Copied" else "Copy" },
     ) {
         KitGlyph(
             glyph = if (copied) Glyph.Check else Glyph.Copy,
-            modifier = Modifier.size(OsLayout.iconSmall).pressScale(interaction),
-            tint = if (copied) OsColor.Verdict.pass else OsColor.Text.muted,
+            modifier = Modifier.size(OsSpacing.iconSmall),
+            tint = if (copied) OsTheme.semantic.positive else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
