@@ -4,13 +4,14 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 
 const HARNESS = "/src/features/overview/tests/harness.html";
 const MULTISIG = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
 
 type Box = { x: number; y: number; width: number; height: number };
 
-const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= tokens.layout.desktopMin;
 
 async function box(l: Locator): Promise<Box> {
   const b = await l.boundingBox();
@@ -72,12 +73,15 @@ test("numeric targets of the default state", async ({ page }) => {
 
   const main = await box(page.locator("main"));
   const lead = await box(page.locator(desk ? ".s05-cover" : ".s05-hero"));
-  expect(Math.abs(lead.x - main.x - (desk ? 40 : 16)), "page side padding").toBeLessThanOrEqual(2);
+  const gutter = desk ? tokens.layout.gutterDesktop : tokens.layout.gutterPhone;
+  expect(Math.abs(lead.x - main.x - gutter), "page side padding").toBeLessThanOrEqual(2);
 
-  if (vw >= 1181) {
+  if (vw >= tokens.layout.desktopMin) {
     const left = await box(page.locator(".s05-cover"));
     const right = await box(page.locator(".s05-needs"));
-    expect(Math.abs(left.width / (left.width + right.width) - 0.62), "62 / 38 split").toBeLessThanOrEqual(0.02);
+    // DESIGN-PROFILE §6: main column beside a 380 px "Needs you" aside, layout.columnGapWide apart.
+    expect(Math.abs(right.width - 380), "aside width").toBeLessThanOrEqual(2);
+    expect(Math.abs(right.x - (left.x + left.width) - tokens.layout.columnGapWide), "column gap").toBeLessThanOrEqual(2);
     expect(Math.abs(right.y - left.y), "columns top aligned").toBeLessThanOrEqual(1);
   }
 
@@ -91,11 +95,31 @@ test("numeric targets of the default state", async ({ page }) => {
     ys.add(Math.round(b.y));
     expect(await oneLine(cell.locator(".s05-metric__value")), "metric value on one line").toBe(true);
   }
-  expect([xs.size, ys.size], "metric grid is 2 x 2").toEqual([2, 2]);
+  const flatRow = vw >= tokens.layout.tabletMin;
+  expect([xs.size, ys.size], flatRow ? "metric row is 4 x 1" : "metric grid is 2 x 2").toEqual(flatRow ? [4, 1] : [2, 2]);
   await expect(page.getByTestId("s05-metric-reserves")).toContainText("$15,230.00");
   await expect(page.getByTestId("s05-metric-runway")).toContainText(/7\.6\smonths/);
   await expect(page.getByTestId("s05-metric-net-sol")).toContainText(/3\.4300\sSOL/);
   await expect(page.getByTestId("s05-metric-threshold")).toContainText("2 of 3");
+
+  const needsHead = page.locator("#s05-needs-title");
+  expect(await needsHead.evaluate((el) => getComputedStyle(el).fontSize), "Needs you heading size").toBe(`${tokens.type.heading.size}px`);
+  await expect(needsHead.locator(".os-sh__cnt")).toHaveText("3");
+
+  const smallControls = await page.evaluate((min) => {
+    const root = document.querySelector("[data-testid=s05]");
+    if (!root) return [];
+    const bad: string[] = [];
+    for (const el of root.querySelectorAll("button, a[href]")) {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      if (r.width === 0 || r.height === 0 || cs.visibility === "hidden" || cs.display === "none") continue;
+      if (el.closest("[aria-hidden='true']")) continue;
+      if (r.height < min - 1) bad.push(`${el.textContent?.trim() ?? el.tagName} (${Math.round(r.width)}x${Math.round(r.height)})`);
+    }
+    return bad;
+  }, tokens.layout.touchTargetIos);
+  expect(smallControls, "interactive controls meet minimum touch height").toEqual([]);
 
   await expect(page.getByTestId("s05-day-change")).toContainText("−1.26%");
   await expect(page.getByTestId("s05-day-change")).toContainText("−$212.40 today");
@@ -165,7 +189,7 @@ test("watch-only: waiting for votes, no you edge, Connect opens the wallet list"
   await expect(page.getByRole("heading", { name: "Waiting for votes" })).toBeVisible();
   await expect(page.getByText("Connect a wallet to vote")).toBeVisible();
   await expect(page.locator("[data-testid^=s05-needs-row-][data-state=you]")).toHaveCount(0);
-  await expect(page.locator(".os-dart--yours")).toHaveCount(0);
+  await expect(page.locator(".os-dart--yours, .os-pip--yours")).toHaveCount(0);
   await page.getByTestId("s05-needs").getByRole("button", { name: "Connect" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
