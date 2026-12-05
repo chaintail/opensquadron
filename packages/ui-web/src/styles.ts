@@ -151,7 +151,7 @@ ${TYPE}
 .os-hold:active:not(:disabled):not([aria-disabled=true]){transform:scale(${v("motion.pressScaleHold")})}
 .os-hold__ticks{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 9px,${line2} 9px 10px);pointer-events:none}
 /* The fill is revealed from the leading edge (clip), not stretched, so its ticks keep the 10 px pitch of the track. */
-.os-hold__fill{position:absolute;inset:0;background:${acc};clip-path:inset(0 calc(100% - var(--os-p) * 100%) 0 0);pointer-events:none}
+.os-hold__fill{position:absolute;inset:0;background:${acc};transform-origin:0 50%;clip-path:inset(0 calc(100% - var(--os-p) * 100%) 0 0);pointer-events:none}
 .os-hold__fill::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 9px,rgb(0 0 0/.2) 9px 10px)}
 .os-hold__label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 16px;
   font-family:var(--type-button-family);font-weight:var(--type-button-weight);font-size:17px;line-height:1;letter-spacing:var(--type-button-tracking);color:${tx1};white-space:nowrap;pointer-events:none}
