@@ -456,10 +456,10 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-gauge__track i.os-gauge__diff.is-up{background:${posF};opacity:.55}
 .os-gauge__col{flex:1;min-width:64px;display:flex;flex-direction:column;padding-top:2px}
 .os-gauge__col .os-gauge__track{flex:none;width:100%}
-.os-gauge__scale{position:relative;height:18px;margin-top:4px}
+.os-gauge__scale{position:relative;height:24px;margin-top:4px}
 .os-gauge__scale i{position:absolute;top:0;width:1px;height:6px;margin-left:-.5px;background:${line3}}
 .os-gauge__scale i.is-major{height:10px;background:${v("color.line.marker")}}
-.os-gauge__scale span{position:absolute;top:9px;transform:translateX(-50%);${typeCss("caption")};font-size:12px;line-height:1;color:${tx2};white-space:nowrap;font-variant-numeric:${v("font.numeric")}}
+.os-gauge__scale span{position:absolute;top:12px;transform:translateX(-50%);${typeCss("caption")};font-size:12px;line-height:1;color:${tx2};white-space:nowrap;font-variant-numeric:${v("font.numeric")}}
 .os-gauge:has(.os-gauge__col){align-items:flex-start}
 .os-gauge__val{${typeCss("caption")};line-height:1;color:${tx2};white-space:nowrap;font-variant-numeric:${v("font.numeric")}}
 

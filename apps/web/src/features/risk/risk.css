@@ -272,12 +272,6 @@
 .s21-exp__gauge {
   margin: var(--spacing-2) 0 var(--spacing-1);
 }
-.s21 .os-gauge__scale {
-  height: calc(var(--spacing-3) + var(--spacing-3));
-}
-.s21 .os-gauge__scale span {
-  top: var(--spacing-3);
-}
 .s21 .os-gauge__scale span:first-of-type {
   transform: none;
 }

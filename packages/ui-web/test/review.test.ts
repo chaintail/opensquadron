@@ -67,6 +67,17 @@ test("H06: a gauge can be graduated, major ticks labelled", () => {
   assert.match(out, /class="is-major"[^>]*><\/i><span[^>]*>0%<\/span>/);
 });
 
+test("H06: a major tick ends above its label, and the label fits inside the scale", () => {
+  const px = (re: RegExp) => Number((re.exec(kitCss) ?? [])[1]);
+  const major = px(/\.os-gauge__scale i\.is-major\{height:(\d+)px/);
+  const top = px(/\.os-gauge__scale span\{position:absolute;top:(\d+)px/);
+  const size = px(/\.os-gauge__scale span\{[^}]*font-size:(\d+)px;line-height:1;/);
+  const height = px(/\.os-gauge__scale\{position:relative;height:(\d+)px/);
+  assert.equal(major, 10, "the tick keeps its length");
+  assert.ok(top > major, `label top ${top} px clears the ${major} px major tick`);
+  assert.ok(top + size <= height, `label bottom ${top + size} px inside the ${height} px scale`);
+});
+
 test("H07: the sparkline is probed by pointer and keys; the static form keeps its end dot", () => {
   const out = html(h(Sparkline, { values: ["1", "2", "3"], label: "Value" }));
   assert.match(out, /tabindex="0"/);
