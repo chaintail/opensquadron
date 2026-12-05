@@ -91,13 +91,19 @@ export function buildCases(): DecodeCase[] {
   return cases;
 }
 
+import { buildVen04Corpus } from './ven04.ts';
+
 export function buildCorpus(): Record<string, string> {
   const cases = buildCases();
   const document: DecodeFile = { format: 'vectors-decode-v1', generatedBy: 'percolator-cli@dc6bdde vendored instruction builders',
     programId: PROGRAM, context: { asset: ASSET, markets: { [BTC]: 'BTC', [ETH]: 'ETH' }, bilateralView: 'longPortfolio' }, cases };
   const bytes = encode(document);
+  const ven04 = buildVen04Corpus();
   const manifest = { format: document.format, network: 'offline', programId: PROGRAM, oracle: provenance(),
-    coverage: { ops: [5, 6, 7, 10, 11, 19, 23], cases: cases.length },
-    files: { 'ix.json': { sha256: sha256(bytes), bytes: Buffer.byteLength(bytes), cases: cases.length } } };
-  return { 'ix.json': bytes, 'manifest.json': encode(manifest) };
+    coverage: { ops: [5, 6, 7, 10, 11, 19, 23], cases: cases.length + ven04.cases },
+    files: {
+      'ix.json': { sha256: sha256(bytes), bytes: Buffer.byteLength(bytes), cases: cases.length },
+      'ven04.json': { sha256: ven04.sha256, bytes: ven04.byteLength, cases: ven04.cases },
+    } };
+  return { 'ix.json': bytes, 'ven04.json': ven04.bytes, 'manifest.json': encode(manifest) };
 }

@@ -5,11 +5,13 @@ import { PublicKey } from '@solana/web3.js';
 import { DecodedActionSchema, IxSchema } from '@opensquadron/contracts';
 import type { Ix } from '@opensquadron/contracts';
 import type { DecodeFile } from './corpus.ts';
+import type { Ven04DecodeFile } from './ven04.ts';
 import { generate, outputDirectory } from './generate.ts';
 import { BTC, DEX, ETH, OWNER, PROGRAM, VAULT, encode, instruction, provenance, sha256 } from './oracle.ts';
 import type { Parameters } from './oracle.ts';
 
 const read = async (): Promise<DecodeFile> => JSON.parse(await readFile(new URL('ix.json', outputDirectory), 'utf8')) as DecodeFile;
+const readVen04 = async (): Promise<Ven04DecodeFile> => JSON.parse(await readFile(new URL('ven04.json', outputDirectory), 'utf8')) as Ven04DecodeFile;
 // Independent wire instrument: no vendored writer or production decoder is used.
 function u64(raw: string): Buffer { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(raw)); return b; }
 function wire(p: Parameters): Buffer {
@@ -40,9 +42,9 @@ function units(raw: string): string {
   return digits.slice(0, -6) + (fraction ? `.${fraction}` : '');
 }
 
-test('Percolator pinned CLI corpus regenerates byte for byte without network access', async () => {
+test('Percolator pinned CLI and ven04 corpora regenerate byte for byte without network access', async () => {
   const result = await generate(true);
-  assert.deepEqual(result, { files: 2, cases: 28, sha: sha256(await readFile(new URL('manifest.json', outputDirectory))) });
+  assert.deepEqual(result, { files: 3, cases: 43, sha: sha256(await readFile(new URL('manifest.json', outputDirectory))) });
 });
 
 test('Percolator manifest pins oracle source, license, canonical outputs and seven operations', async () => {
@@ -57,14 +59,25 @@ test('Percolator manifest pins oracle source, license, canonical outputs and sev
   assert.deepEqual(manifest.coverage.ops, [5, 6, 7, 10, 11, 19, 23]);
   const corpus = await readFile(new URL('ix.json', outputDirectory));
   const document = await read();
+  const ven04Bytes = await readFile(new URL('ven04.json', outputDirectory));
+  const ven04Doc = await readVen04();
   assert.equal(encode(document), corpus.toString());
+  assert.equal(encode(ven04Doc), ven04Bytes.toString());
   assert.equal(document.format, 'vectors-decode-v1');
+  assert.equal(ven04Doc.format, 'vectors-decode-v1');
   assert.equal(manifest.format, document.format);
   assert.equal(document.programId, PROGRAM);
-  assert.equal(manifest.coverage.cases, document.cases.length);
-  assert.deepEqual(manifest.files, { 'ix.json': { sha256: sha256(corpus), bytes: corpus.length, cases: document.cases.length } });
+  assert.equal(ven04Doc.programId, PROGRAM);
+  assert.equal(manifest.coverage.cases, document.cases.length + ven04Doc.cases.length);
+  assert.deepEqual(manifest.files, {
+    'ix.json': { sha256: sha256(corpus), bytes: corpus.length, cases: document.cases.length },
+    'ven04.json': { sha256: sha256(ven04Bytes), bytes: ven04Bytes.length, cases: ven04Doc.cases.length },
+  });
   assert.deepEqual([...new Set(document.cases.map(c => c.parameters.op))].sort((a, b) => a - b), manifest.coverage.ops);
   assert.equal(new Set(document.cases.map(c => c.name)).size, document.cases.length);
+  assert.equal(new Set(ven04Doc.cases.map(c => c.name)).size, ven04Doc.cases.length);
+  assert.equal(ven04Doc.storedMessages.length, 4);
+  assert.equal(ven04Doc.cases.length, 15);
   assert.equal(PublicKey.isOnCurve(new PublicKey(OWNER)), false);
   assert.equal(PublicKey.findProgramAddressSync([Buffer.from('dvlt'), new PublicKey(DEX).toBuffer()], new PublicKey(PROGRAM))[0].toBase58(), VAULT);
 });
