@@ -2207,3 +2207,237 @@ test("FIX-WEBSIGN3 F4: deleted storage key without tombstone keeps lock and re-c
     });
   }
 });
+
+test("FIX-SEND flow: re-sends identical bytes without re-signing, hides resend errors, handles dual-endpoint round 1, and resolves Sending to expired", async () => {
+  const makeStubReader = (ep: string, getStatus: (sig: Sig) => SignatureStatus | null) => ({
+    endpoint: ep,
+    getAccount: async () => null,
+    getAccounts: async () => [],
+    readVerified: async () => ({ accounts: [], read: { match: true, endpoints: [A, B] as [string, string], accounts: [] } }),
+    getProgramAccounts: async () => [],
+    getLatestBlockhash: async () => ({ blockhash: PublicKey.default.toBase58(), lastValidBlockHeight: 500, slot: SLOT }),
+    simulate: async () => ({ err: null, logs: [], unitsConsumed: 50_000, slot: SLOT }),
+    send: async () => { throw new Error("unused"); },
+    getSignatureStatuses: async (sigs: Sig[]) => [getStatus(sigs[0]!)],
+  });
+  const makeDummyRpc = (): SigningRpc => ({
+    endpoint: A,
+    getAccount: async () => null,
+    getAccounts: async () => [],
+    readVerified: async () => ({ accounts: [], read: { match: true, endpoints: [A, B] as [string, string], accounts: [] } }),
+    readClock: async () => ({ clock: { slot: SLOT, epoch: 900, unixTimestamp: Number(NOW_S) }, read: { match: true, endpoints: [A, B] as [string, string], slots: [SLOT, SLOT] } }),
+    getProgramAccounts: async () => [],
+    getLatestBlockhash: async () => ({ blockhash: PublicKey.default.toBase58(), lastValidBlockHeight: 500, slot: SLOT }),
+    simulate: async () => ({ err: null, logs: [], unitsConsumed: 50_000, slot: SLOT }),
+    send: async () => { throw new Error("unused"); },
+    getSignatureStatuses: async () => [null],
+  });
+
+  // Case 1: dropped first send -> resend #2 errors (ignored, not shown) -> resend #3 confirms; wallet signed once.
+  {
+    const env = makeEnv();
+    const sentPrimary: string[] = [];
+    const sentSecondary: string[] = [];
+    let primaryAttempt = 0;
+    let walletCalls = 0;
+    let landed = false;
+
+    const baseEngine = createSignEngine({
+      rpc: makeDummyRpc(),
+      decode: livePayloadDecoder,
+      readers: [
+        makeStubReader(A, (s) => (landed ? { signature: s, slot: SLOT, confirmationStatus: "confirmed", err: null } : null)),
+        makeStubReader(B, (s) => (landed ? { signature: s, slot: SLOT, confirmationStatus: "confirmed", err: null } : null)),
+      ],
+      checkBlockhashExpiry: async () => ({
+        state: "valid",
+        blockHeight: 450,
+        heights: [450, 450],
+        slots: [SLOT, SLOT],
+        endpoints: [A, B],
+      }),
+      send: async (signedB64) => {
+        primaryAttempt += 1;
+        sentPrimary.push(signedB64);
+        if (primaryAttempt === 2) throw new Error("RESEND_TRANSIENT_ERR_HIDDEN");
+        if (primaryAttempt >= 3) landed = true;
+        return "7".repeat(88);
+      },
+      sendSecondary: async (signedB64) => {
+        sentSecondary.push(signedB64);
+        throw new RpcError(-32601, "Method not allowed");
+      },
+      resendIntervalMs: 12,
+      pollIntervalMs: 8,
+      expiryPollIntervalMs: 16,
+      confirmTimeoutMs: 400,
+    });
+
+    const combinedEngine: SignEngine = {
+      read: (m, i) => env.engine.read(m, i),
+      prepare: (a, r, k) => env.engine.prepare(a, r, k),
+      send: (b) => baseEngine.send(b),
+      confirm: (s, l) => baseEngine.confirm(s, l),
+      decideSignature: (s, l, o) => baseEngine.decideSignature!(s, l, o),
+    };
+
+    const phases: Phase[] = [];
+    const ctrl = createSignFlowController({
+      engine: combinedEngine,
+      multisig: env.multisig,
+      index: env.index,
+      action: "approve",
+      signer: env.member.publicKey.toBase58(),
+      signTransaction: realSigner(env.member, () => walletCalls++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: (p) => phases.push(p),
+    });
+
+    await ctrl.start();
+    await ctrl.confirm();
+    assert.equal(walletCalls, 1, "must never re-sign");
+    assert.equal(ctrl.phase().p, "done");
+    assert.ok(sentPrimary.length >= 3, `expected >= 3 primary sends, got ${sentPrimary.length}`);
+    assert.equal(sentSecondary.length, 1, "secondary returning -32601 is only tried once");
+    assert.ok(sentPrimary.every((b) => b === sentPrimary[0]), "every re-send must carry identical signed bytes");
+    assert.equal(
+      phases.some((p) => "message" in p && p.message.includes("RESEND_TRANSIENT_ERR_HIDDEN")),
+      false,
+      "re-send error must not be shown in sheet state",
+    );
+  }
+
+  // Case 2: dropped tx never lands -> after both endpoints pass lastValidBlockHeight, Sending resolves to existing expired state.
+  {
+    const env = makeEnv();
+    const sentBytes: string[] = [];
+    let walletCalls = 0;
+    let polls = 0;
+
+    const baseEngine = createSignEngine({
+      rpc: makeDummyRpc(),
+      decode: livePayloadDecoder,
+      readers: [
+        makeStubReader(A, () => { polls += 1; return null; }),
+        makeStubReader(B, () => { polls += 1; return null; }),
+      ],
+      checkBlockhashExpiry: async (lvbh) => (
+        polls >= 6
+          ? { state: "expired", blockHeight: lvbh + 1, heights: [lvbh + 1, lvbh + 2], slots: [SLOT, SLOT + 1], endpoints: [A, B] }
+          : { state: "valid", blockHeight: lvbh - 5, heights: [lvbh - 5, lvbh - 5], slots: [SLOT, SLOT], endpoints: [A, B] }
+      ),
+      send: async (signedB64) => {
+        sentBytes.push(signedB64);
+        return "8".repeat(88);
+      },
+      resendIntervalMs: 12,
+      pollIntervalMs: 8,
+      expiryPollIntervalMs: 16,
+      confirmTimeoutMs: 500,
+    });
+
+    const combinedEngine: SignEngine = {
+      read: (m, i) => env.engine.read(m, i),
+      prepare: (a, r, k) => env.engine.prepare(a, r, k),
+      send: (b) => baseEngine.send(b),
+      confirm: (s, l) => baseEngine.confirm(s, l),
+      decideSignature: (s, l, o) => baseEngine.decideSignature!(s, l, o),
+    };
+
+    const ctrl = createSignFlowController({
+      engine: combinedEngine,
+      multisig: env.multisig,
+      index: env.index,
+      action: "approve",
+      signer: env.member.publicKey.toBase58(),
+      signTransaction: realSigner(env.member, () => walletCalls++),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+
+    await ctrl.start();
+    await ctrl.confirm();
+    assert.equal(walletCalls, 1);
+    assert.ok(sentBytes.length >= 2, `expected re-sends before expiry, got ${sentBytes.length}`);
+    assert.ok(sentBytes.every((b) => b === sentBytes[0]));
+    const phase = ctrl.phase();
+    assert.equal(phase.p, "failed");
+    if (phase.p === "failed") {
+      assert.equal(phase.word, "Failed");
+      assert.equal(phase.message, TRANSACTION_EXPIRED);
+      assert.ok(phase.signature);
+    }
+    await ctrl.retry();
+    assert.equal(ctrl.phase().p, "ready");
+  }
+
+  // Case 3: round 1 all-fail definite refusal -> Not sent; round 1 primary refusal + secondary accept -> done.
+  {
+    const env = makeEnv();
+    const baseFail = createSignEngine({
+      rpc: makeDummyRpc(),
+      decode: livePayloadDecoder,
+      send: async () => { throw new RpcError(-32002, "Transaction simulation failed: custom error"); },
+      sendSecondary: async () => { throw new RpcError(-32601, "Method not allowed"); },
+    });
+    const engineFail: SignEngine = {
+      read: (m, i) => env.engine.read(m, i),
+      prepare: (a, r, k) => env.engine.prepare(a, r, k),
+      send: (b) => baseFail.send(b),
+      confirm: (s, l) => baseFail.confirm(s, l),
+      decideSignature: (s, l, o) => baseFail.decideSignature!(s, l, o),
+    };
+    const ctrlFail = createSignFlowController({
+      engine: engineFail,
+      multisig: env.multisig,
+      index: env.index,
+      action: "approve",
+      signer: env.member.publicKey.toBase58(),
+      signTransaction: realSigner(env.member),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlFail.start();
+    await ctrlFail.confirm();
+    const pFail = ctrlFail.phase();
+    assert.equal(pFail.p, "failed");
+    if (pFail.p === "failed") assert.equal(pFail.word, "Not sent");
+
+    const baseHalf = createSignEngine({
+      rpc: makeDummyRpc(),
+      decode: livePayloadDecoder,
+      readers: [
+        makeStubReader(A, (s) => ({ signature: s, slot: SLOT, confirmationStatus: "confirmed", err: null })),
+        makeStubReader(B, (s) => ({ signature: s, slot: SLOT, confirmationStatus: "confirmed", err: null })),
+      ],
+      checkBlockhashExpiry: async () => ({ state: "valid", blockHeight: 450, heights: [450, 450], slots: [SLOT, SLOT], endpoints: [A, B] }),
+      send: async () => { throw new RpcError(-32002, "Transaction simulation failed: transient"); },
+      sendSecondary: async () => "9".repeat(88),
+      pollIntervalMs: 8,
+    });
+    const engineHalf: SignEngine = {
+      read: (m, i) => env.engine.read(m, i),
+      prepare: (a, r, k) => env.engine.prepare(a, r, k),
+      send: (b) => baseHalf.send(b),
+      confirm: (s, l) => baseHalf.confirm(s, l),
+      decideSignature: (s, l, o) => baseHalf.decideSignature!(s, l, o),
+    };
+    const ctrlHalf = createSignFlowController({
+      engine: engineHalf,
+      multisig: env.multisig,
+      index: env.index,
+      action: "approve",
+      signer: env.member.publicKey.toBase58(),
+      signTransaction: realSigner(env.member),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      onPhase: () => undefined,
+    });
+    await ctrlHalf.start();
+    await ctrlHalf.confirm();
+    assert.equal(ctrlHalf.phase().p, "done");
+  }
+});

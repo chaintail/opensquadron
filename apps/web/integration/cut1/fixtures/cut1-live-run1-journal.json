@@ -1,0 +1,89 @@
+{
+  "format": "opensquadron-web-int-cut1-v1",
+  "mode": "live",
+  "baseUrl": "https://app.opensquadron.com",
+  "multisig": "87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt",
+  "vault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+  "runsPlanned": 2,
+  "caps": {
+    "maxPositionUsd": "25",
+    "maxLamports": "30000000",
+    "maxUsdcRaw": "15000000",
+    "maxNetUsdcLossRaw": "1000000",
+    "maxPriorityFeeLamports": "20000"
+  },
+  "status": "failed",
+  "createdAt": "2026-12-05T04:26:00.203Z",
+  "updatedAt": "2026-12-05T04:27:23.178Z",
+  "runs": [
+    {
+      "runIndex": 1,
+      "status": "in_progress",
+      "steps": {
+        "run1.open.create": {
+          "step": "run1.open.create",
+          "status": "confirmed",
+          "proposalIndex": "4",
+          "messageHash": "6bce591fd69eab4a4c385f592af10f6f56a852b2beefe345ade997b71dceaa97",
+          "signature": "4B7kTKcqCteG6iVAMnaqPnCSeuHxqS4nQ6is6ZocV1zMqFWsw73CaGD2gUkUrBcwnLrfPnHv9HexdPpYHchNmBCk",
+          "slot": 477641733,
+          "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "decodedSummary": "Open a short SOL position on Jupiter",
+          "startedAt": "2026-12-05T04:26:09.616Z",
+          "updatedAt": "2026-12-05T04:26:16.548Z"
+        },
+        "run1.open.approve1": {
+          "step": "run1.open.approve1",
+          "status": "skipped_bundled",
+          "proposalIndex": "4",
+          "signature": "4B7kTKcqCteG6iVAMnaqPnCSeuHxqS4nQ6is6ZocV1zMqFWsw73CaGD2gUkUrBcwnLrfPnHv9HexdPpYHchNmBCk",
+          "slot": 477641733,
+          "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "detail": "Bundled with vault_transaction_create via alsoApprove",
+          "startedAt": "2026-12-05T04:26:17.461Z",
+          "updatedAt": "2026-12-05T04:26:17.461Z"
+        },
+        "run1.open.approve2": {
+          "step": "run1.open.approve2",
+          "status": "failed",
+          "proposalIndex": "4",
+          "messageHash": "9063805463da0b0f28f39d60732bf947d44f4ae6598bf1771482ee4f81bd5e6a",
+          "signature": "4KLRStXExw461u7AxNVTGkWxSrkGfaVEb8VrMQcSCm3poidz3ACbUGtVt55NcdPkc8N7wCvXmtx9nYrryAVuAm7H",
+          "signer": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH",
+          "decodedSummary": "Open a short SOL position on Jupiter",
+          "startedAt": "2026-12-05T04:26:23.499Z",
+          "updatedAt": "2026-12-05T04:27:23.115Z",
+          "error": "locator.waitFor: Timeout 60000ms exceeded.\nCall log:\n  - waiting for getByTestId('s11-result') to be visible\n"
+        }
+      },
+      "preflight": {
+        "balances": {
+          "vaultLamports": "515779659",
+          "vaultUsdcRaw": "23977226",
+          "member1Lamports": "79959500",
+          "member2Lamports": "39983500",
+          "rentPayerAddress": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "rentPayerLamports": "79959500",
+          "slots": [
+            477641664,
+            477641664,
+            477641664,
+            477641664,
+            477641664
+          ],
+          "observedAt": "2026-12-05T04:26:00.906Z"
+        },
+        "transactionIndex": "3",
+        "openPositions": 0,
+        "endpoints": [
+          "https://app.opensquadron.com/v1/rpc",
+          "https://solana-rpc.publicnode.com/"
+        ],
+        "verifiedAt": "2026-12-05T04:26:02.128Z"
+      },
+      "openProposalIndex": "4",
+      "positionAccount": "CpGsyjyWLLP9FsTrAQz6EzrQi9QueLvAF8czSG2QUojX"
+    }
+  ],
+  "lastError": "locator.waitFor: Timeout 60000ms exceeded.\nCall log:\n  - waiting for getByTestId('s11-result') to be visible\n"
+}

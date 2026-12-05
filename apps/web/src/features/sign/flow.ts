@@ -177,14 +177,19 @@ function plain(e: unknown): string {
 export function isDefinitePreflightRefusal(e: unknown): boolean {
   if (!(e instanceof RpcError)) return false;
   if (e.retryable) return false;
-  if (e.code !== -32002 && e.code !== -32003 && e.code !== -32602) return false;
+  if (e.code !== -32002 && e.code !== -32003 && e.code !== -32602 && e.code !== -32601) return false;
   if (/already\s+been\s+processed/i.test(e.message)) return false;
   return true;
 }
 
-async function decideSignature(engine: SignEngine, signature: Sig, lastValidBlockHeight: number): Promise<SignatureDecision> {
+async function decideSignature(
+  engine: SignEngine,
+  signature: Sig,
+  lastValidBlockHeight: number,
+  options?: { signedB64?: string },
+): Promise<SignatureDecision> {
   if (engine.decideSignature) {
-    return engine.decideSignature(signature, lastValidBlockHeight);
+    return options ? engine.decideSignature(signature, lastValidBlockHeight, options) : engine.decideSignature(signature, lastValidBlockHeight);
   }
   try {
     const status = await engine.confirm(signature, lastValidBlockHeight);
@@ -380,7 +385,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         }
         // Ambiguous send failure (timeout, network error, HTTP 5xx, AlreadyProcessed): never say "Not sent".
       }
-      const decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight);
+      const decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight, { signedB64 });
       if (decision.state === "confirmed") {
         store.clear(entry, "confirmed", now());
         onSettled?.();

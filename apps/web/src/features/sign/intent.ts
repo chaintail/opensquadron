@@ -199,9 +199,10 @@ function canConfirm(rpc: Rpc): rpc is ConfirmingRpc {
 }
 
 /**
- * Waits for a sent transaction. With a client that can confirm, it waits until the blockhash
- * expires and checks history on the same endpoint before calling it expired; otherwise it reads
- * statuses `polls` times. A failed transaction throws. Never rebroadcasts.
+ * Polls for a sent transaction's status without re-signing or altering bytes. With a client that
+ * can confirm, it waits until the blockhash expires and checks history on the same endpoint before
+ * calling it expired; otherwise it reads statuses `polls` times. A failed transaction throws.
+ * Bounded re-sending of identical signed bytes is handled separately by the sign engine.
  */
 export async function confirmSent(rpc: Rpc, signature: Sig, lastValidBlockHeight: number, poll: { ms: number; polls: number }): Promise<SignatureStatus> {
   if (canConfirm(rpc)) {
