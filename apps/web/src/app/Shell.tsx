@@ -16,13 +16,12 @@
  */
 import { Component, createElement, isValidElement, useEffect, useMemo, useRef } from "react";
 import type { ErrorInfo, ReactNode } from "react";
-import { Chevrons, Glyph, IconButton, KitStyles, Mark, MemberVic, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
+import { Chevrons, Glyph, IconButton, KitStyles, Mark, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
 import { usePrices, useProposals, useSquadron } from "../data/api/index.ts";
 import { navigation } from "./discover.ts";
 import { fillPath } from "./match.ts";
 import { Link, navigate, useLocation, useMatch, usePageArrival, useStickyParams } from "./router.tsx";
 import type { Route } from "./registry.ts";
-import type { VicMember } from "@opensquadron/ui-web";
 import { IdentityControl, IdentitySheets } from "./IdentityControl.tsx";
 import { WatchSquadron } from "./WatchSquadron.tsx";
 import { PushedProvider, goBack, useDesktop, usePushArrival, usePushedState } from "./pushed.tsx";
@@ -94,8 +93,6 @@ interface Squad {
   slot: number | null;
   /** Active proposals still waiting for your vote (or every active one when no key is known). */
   needsYou: number;
-  /** The voting members, for the formation at the top of the Squadron screen. */
-  vic: VicMember[];
   /** The last read of the multisig account from both endpoints: done, failed, or not yet. */
   read: "ok" | "failed" | "waiting";
 }
@@ -119,7 +116,6 @@ function useSquad(): Squad | null {
     wait: s ? waitText(s.timeLockSec) : "",
     slot: s?.slot ?? null,
     needsYou,
-    vic: s ? s.members.filter((m) => m.vote).map((m) => ({ key: m.key, label: m.key === me ? "You" : (m.label ?? shortAddress(m.key)), you: m.key === me })) : [],
     read: snap.isError ? "failed" : s ? "ok" : "waiting",
   };
 }

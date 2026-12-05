@@ -211,6 +211,17 @@ test.describe("fixture user flows", () => {
     });
   }
 
+  test("the header member count line shows under the squadron name", async ({ page }, info) => {
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+    await page.goto(`/s/${FIXTURE_MULTISIG}`);
+    const line = page.getByTestId("shell-member-line").filter({ visible: true }).first();
+    await expect(line).toBeVisible();
+    await expect(line).toContainText(/\d+ of \d+/);
+    await expect(line.locator("svg").first()).toBeVisible();
+    if (isPhone(info)) await expect(page.getByTestId("shell-squadron-phone").getByTestId("shell-member-line")).toBeVisible();
+    harness.assertClean();
+  });
+
   test("390 px shell navigation and touch targets on key operational screens", async ({ page }, info) => {
     test.skip(!isPhone(info), "Phone-width layout check");
     const harness = await bootFixturePage(page, { identity: "wallet" });
