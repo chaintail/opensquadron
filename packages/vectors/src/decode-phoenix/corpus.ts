@@ -430,7 +430,7 @@ export function buildCorpus(): Record<string, string> {
     files: {
       'ix.json': { sha256: sha256(ixText), bytes: Buffer.byteLength(ixText), cases: singleCases.length },
       'withdraw-approval.json': { sha256: sha256(seqText), bytes: Buffer.byteLength(seqText), cases: sequenceCases.length },
-      'ven07.json': { sha256: ven07.sha256, bytes: ven07.byteLength, cases: ven07.totalCases },
+      'ven07.json': { sha256: ven07.sha256, bytes: ven07.byteLength, cases: ven07.singleCases },
     },
   };
 

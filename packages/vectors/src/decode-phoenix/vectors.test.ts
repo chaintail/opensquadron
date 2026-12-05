@@ -35,7 +35,7 @@ const optU64 = (raw: string | null): Buffer => (raw === null ? Buffer.from([0]) 
 test('Phoenix corpus regenerates byte for byte offline', async () => {
   assert.deepEqual(await generate(true), {
     files: 4,
-    cases: 64,
+    cases: 56,
     sha: sha256(await readFile(new URL('manifest.json', outputDirectory))),
   });
 });
@@ -67,7 +67,7 @@ test('manifest pins @ellipsis-labs/rise@0.12.1, fixture hash, file hashes and co
   assert.deepEqual(manifest.files['ven07.json'], {
     sha256: sha256(ven07Bytes),
     bytes: ven07Bytes.length,
-    cases: ven07Doc.cases.length + ven07Doc.storedMessages.length,
+    cases: ven07Doc.cases.length,
   });
   assert.equal(manifest.coverage.singleCases, ixDoc.cases.length);
   assert.equal(manifest.coverage.sequenceCases, seqDoc.cases.length);
