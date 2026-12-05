@@ -196,6 +196,15 @@ test('refuses mismatched, missing, misbound and invalid verified creation accoun
   });
 });
 
+test('missing creator account reports insufficient funds separately from missing ProgramConfig', async () => {
+  const f = fixture();
+  const original = await f.rpc.readVerified([SQUADS.programConfig.toBase58(), f.args.creator]);
+  const missingCreatorRpc = { ...f.rpc, readVerified: async () => ({ ...original, accounts: [original.accounts[0]!, null] }) };
+  await assert.rejects(createSquadsCreateBuilders(missingCreatorRpc).createSquadron(f.args), /Insufficient funds: creator account/i);
+  const missingConfigRpc = { ...f.rpc, readVerified: async () => ({ ...original, accounts: [null, original.accounts[1]!] }) };
+  await assert.rejects(createSquadsCreateBuilders(missingConfigRpc).createSquadron(f.args), /ProgramConfig account must exist/i);
+});
+
 test('rejects stale blockhash context and invalid expiry', async t => {
   const f = fixture();
   const block = await f.rpc.getLatestBlockhash({ minContextSlot: 0 });

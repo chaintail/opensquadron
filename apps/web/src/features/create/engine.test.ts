@@ -6,7 +6,7 @@ import "../../data/live/runtime.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createBank } from "./dev/chain.ts";
-import { carriesSquadron, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
+import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import { createArgs, defaultForm, newRow } from "./model.ts";
 
 const YOU = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
@@ -60,7 +60,20 @@ test("a form with a different intent is refused by verifyPrepared", async () => 
 
 test("a creator that cannot pay the fee is a stop", async () => {
   const bank = createBank({ creator: YOU, fee: 9_000_000_000n, confirmDelayMs: 0 });
-  await assert.rejects(prepareCreation(bank.rpc, createArgs(form(), YOU)!), /Insufficient|fee/i);
+  await assert.rejects(prepareCreation(bank.rpc, createArgs(form(), YOU)!), (e: unknown) => e instanceof CreateStop && e.code === "unfunded");
+});
+
+test("an unfunded creator with no on-chain account is classified as unfunded, not a connection error", async () => {
+  const bank = createBank({ creator: null, fee: 0n, confirmDelayMs: 0 });
+  await assert.rejects(
+    prepareCreation(bank.rpc, createArgs(form(), YOU)!),
+    (e: unknown) => e instanceof CreateStop && e.code === "unfunded",
+  );
+});
+
+test("an endpoint mismatch during prepareCreation throws EndpointMismatchError", async () => {
+  const bank = createBank({ creator: YOU, fee: 0n, confirmDelayMs: 0, chain: "split" });
+  await assert.rejects(prepareCreation(bank.rpc, createArgs(form(), YOU)!), (e: unknown) => e instanceof EndpointMismatchError);
 });
 
 test("sixteen members fit one transaction", async () => {

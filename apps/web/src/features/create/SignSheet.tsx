@@ -7,13 +7,15 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import type { Address, CreateSquadronArgs } from "@opensquadron/contracts";
+import type { Address, CreateSquadronArgs, Rpc } from "@opensquadron/contracts";
 import { vaultPda } from "@opensquadron/txcheck";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
 import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import type { DeviceRpc, Fee, Prepared } from "./engine.ts";
 import { HoldCreate } from "./HoldCreate.tsx";
 import { feeText, lockText } from "./model.ts";
+import { CREATE_EXPIRED_MESSAGE, sendAndConfirmCreate, signatureOf } from "./send.ts";
+import type { PendingCreate } from "./send.ts";
 import { ADDED, WORDS } from "./words.ts";
 
 type Phase =
@@ -22,23 +24,85 @@ type Phase =
   | { at: "stopped"; message: string }
   | { at: "wallet"; value: Prepared; fee: Fee }
   | { at: "sending"; value: Prepared; fee: Fee }
-  | { at: "failed"; value: Prepared; fee: Fee; message: string };
+  | { at: "failed"; value: Prepared; fee: Fee; message: string; pending: PendingCreate | null };
 
 export function SignSheet(props: {
   open: boolean;
   onClose: () => void;
   rpc: DeviceRpc;
+  endpoints?: readonly [Rpc, Rpc];
   args: CreateSquadronArgs;
+  pending?: PendingCreate | null;
+  onPendingChange?: (pending: PendingCreate | null) => void;
   onCreated: (multisig: Address) => void;
 }) {
-  const { open, onClose, onCreated } = props;
+  const { open } = props;
+  const callbacks = useRef({
+    onClose: props.onClose,
+    onCreated: props.onCreated,
+    onPendingChange: props.onPendingChange,
+  });
+  callbacks.current = {
+    onClose: props.onClose,
+    onCreated: props.onCreated,
+    onPendingChange: props.onPendingChange,
+  };
   // What was shown when the person chose to create is what is built and checked; the form behind may
   // re-render, but a later render never changes what this step signs.
-  const [frozen] = useState(() => ({ rpc: props.rpc, args: props.args }));
-  const { rpc, args } = frozen;
+  const [frozen] = useState(() => ({ rpc: props.rpc, endpoints: props.endpoints, args: props.args }));
+  const { rpc, endpoints, args } = frozen;
   const wallet = useWallet();
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
+  const initialPending = useRef(props.pending ?? null);
+  const sendAbort = useRef<AbortController | null>(null);
+
+  const settle = useCallback(
+    async (entry: PendingCreate, resumeOnly: boolean) => {
+      const mine = ++run.current;
+      sendAbort.current?.abort();
+      const abort = new AbortController();
+      sendAbort.current = abort;
+      setPhase({ at: "sending", value: entry.value, fee: entry.fee });
+      try {
+        const outcome = await sendAndConfirmCreate({
+          rpc,
+          endpoints,
+          signedB64: entry.signedB64,
+          signature: entry.signature,
+          multisig: entry.value.multisig,
+          lastValidBlockHeight: entry.value.prepared.lastValidBlockHeight,
+          resumeOnly,
+          signal: abort.signal,
+        });
+        if (run.current !== mine) return;
+        if (outcome.kind === "confirmed") {
+          callbacks.current.onPendingChange?.(null);
+          callbacks.current.onClose();
+          callbacks.current.onCreated(entry.value.multisig);
+          return;
+        }
+        if (outcome.kind === "undecided") {
+          callbacks.current.onPendingChange?.(entry);
+          setPhase({ at: "failed", value: entry.value, fee: entry.fee, message: outcome.message, pending: entry });
+          return;
+        }
+        // Proven not landed: preflight refused, on-chain error, or expired on both endpoints -> safe to rebuild.
+        callbacks.current.onPendingChange?.(null);
+        const message =
+          outcome.kind === "expired" ? CREATE_EXPIRED_MESSAGE
+          : outcome.kind === "preflightRefused" && outcome.message !== "" ? outcome.message
+          : ADDED.notSent;
+        setPhase({ at: "failed", value: entry.value, fee: entry.fee, message, pending: null });
+      } catch (error) {
+        if (run.current !== mine) return;
+        callbacks.current.onPendingChange?.(null);
+        const message = error instanceof Error && error.message !== "" ? error.message : ADDED.notSent;
+        setPhase({ at: "failed", value: entry.value, fee: entry.fee, message, pending: null });
+      }
+    },
+    [rpc, endpoints],
+  );
 
   const prepare = useCallback(async () => {
     const mine = ++run.current;
@@ -68,9 +132,19 @@ export function SignSheet(props: {
   }, [rpc, args]);
 
   useEffect(() => {
-    if (open) void prepare();
-    else run.current += 1;
-  }, [open, prepare]);
+    if (open) {
+      const existing = initialPending.current;
+      initialPending.current = null;
+      if (existing) void settle(existing, true);
+      else void prepare();
+    } else {
+      run.current += 1;
+      sendAbort.current?.abort();
+    }
+    return () => {
+      sendAbort.current?.abort();
+    };
+  }, [open, prepare, settle]);
 
   const walletName = wallet.wallet?.adapter.name ?? "";
   const sign = useCallback(
@@ -85,18 +159,19 @@ export function SignSheet(props: {
           throw new Error(WORDS.walletRefused(walletName));
         }
         if (!sameMessage(value, signed)) throw new Error(ADDED.walletChanged);
-        setPhase({ at: "sending", value, fee });
-        const signature = await rpc.send(toBase64(signed));
-        const status = await rpc.confirm(signature, { lastValidBlockHeight: value.prepared.lastValidBlockHeight });
-        if (status.err !== null) throw new Error(ADDED.notSent);
-        onClose();
-        onCreated(value.multisig);
+        const sig = signatureOf(signed);
+        if (sig === null && (endpoints !== undefined || typeof rpc.checkBlockhashExpiry === "function")) {
+          throw new Error(ADDED.walletChanged);
+        }
+        const entry: PendingCreate = { value, fee, signedB64: toBase64(signed), signature: sig ?? "" };
+        callbacks.current.onPendingChange?.(entry);
+        await settle(entry, false);
       } catch (error) {
         const message = error instanceof Error && error.message !== "" ? error.message : ADDED.notSent;
-        setPhase({ at: "failed", value, fee, message });
+        setPhase({ at: "failed", value, fee, message, pending: null });
       }
     },
-    [wallet, rpc, onClose, onCreated, walletName],
+    [wallet, rpc, endpoints, settle, walletName],
   );
 
   const busy = phase.at === "wallet" || phase.at === "sending";
@@ -109,7 +184,7 @@ export function SignSheet(props: {
   const key = wallet.publicKey?.toBase58() ?? args.creator;
 
   return (
-    <Sheet open={open} onClose={onClose} dismissible={!busy} label={WORDS.title} title={WORDS.title} meta={value ? shortKey(value.multisig) : undefined} testId="s04-sign">
+    <Sheet open={open} onClose={props.onClose} dismissible={!busy} label={WORDS.title} title={WORDS.title} meta={value ? shortKey(value.multisig) : undefined} testId="s04-sign">
       {phase.at === "preparing" ? <div className="s04-status" role="status" data-testid="s04-sign-preparing">{ADDED.preparing}</div> : null}
       {phase.at === "stopped" ? <div className="os-block" role="alert" data-testid="s04-sign-stopped">{phase.message}</div> : null}
       {create !== null && fee !== null ? (
@@ -134,7 +209,7 @@ export function SignSheet(props: {
           <div className="os-block s04-failed" role="alert" data-testid="s04-sign-failed">
             <span>{phase.message}</span>
           </div>
-          <button type="button" className="os-btn os-btn--primary os-btn--wide s04-retry" onClick={() => void prepare()} data-testid="s04-sign-retry">{WORDS.tryAgain}</button>
+          <button type="button" className="os-btn os-btn--primary os-btn--wide s04-retry" onClick={() => void (phase.pending ? settle(phase.pending, true) : prepare())} data-testid="s04-sign-retry">{WORDS.tryAgain}</button>
         </>
       ) : null}
       {value ? <p className="s04-keyline os-t-mono-small">{WORDS.signsWith(walletName, shortKey(key))}</p> : null}

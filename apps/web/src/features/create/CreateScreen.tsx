@@ -3,7 +3,7 @@
  * with safe defaults, the creation fee read from chain, and the health of the result before anything
  * is signed. The chain half is engine.ts; the wallet step is SignSheet.tsx.
  */
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, KeyText, KitStyles, NBSP, SectionHead, shortKey, Tag } from "@opensquadron/ui-web";
 import { Link, navigate, useIdentity } from "../../app/index.ts";
@@ -13,6 +13,7 @@ import { useChain } from "./chain.ts";
 import "./create.css";
 import { AddressInput, Field, PermissionChip, RemoveIcon, Segmented, Skel, Stepper, VerdictMark } from "./parts.tsx";
 import { SignSheet } from "./SignSheet.tsx";
+import type { PendingCreate } from "./send.ts";
 import {
   createArgs, defaultForm, everyRoleCovered, feeText, healthOf, lockOf, lockText, MAX_MEMBERS, membersOf, newRow, readRow, rowsInvalid, summaryOf, thresholdOf, voters,
 } from "./model.ts";
@@ -45,9 +46,14 @@ export function CreateScreen() {
   const [form, setForm] = useState<Form>(defaultForm);
   const [signing, setSigning] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingCreate | null>(null);
   const { change } = useBook();
   const chain = useChain(you);
   const rpc = chain.status === "ready" ? chain.rpc : null;
+  const endpoints = chain.status === "ready" ? chain.endpoints : undefined;
+  useEffect(() => {
+    setPending(null);
+  }, [you]);
   const { fee, retry } = useFee(rpc);
   const nameId = useId();
   const secondsId = useId();
@@ -78,6 +84,7 @@ export function CreateScreen() {
     : null;
   const canCreate = stop === null && args !== null && !invalid && covered && lock.ok && total <= MAX_MEMBERS && fee.state !== "loading" && fee.state !== "error";
 
+  const closeSign = useCallback(() => setSigning(false), []);
   const done = useCallback(
     (multisig: string) => {
       change((b) => openSquadron(renameSquadron(addSquadron(b, multisig), multisig, form.name), multisig));
@@ -294,7 +301,7 @@ export function CreateScreen() {
       </div>
 
       {signing && args !== null && rpc !== null ? (
-        <SignSheet open onClose={() => setSigning(false)} rpc={rpc} args={args} onCreated={done} />
+        <SignSheet open onClose={closeSign} rpc={rpc} endpoints={endpoints} args={args} pending={pending} onPendingChange={setPending} onCreated={done} />
       ) : null}
     </div>
   );

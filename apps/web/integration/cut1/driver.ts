@@ -96,6 +96,7 @@ import type {
   RecordedWalletRequest,
   WalletBehavior,
 } from "./wallet-guard.ts";
+import { runCreateDryMode, runCreateLiveMode } from "./create/walk.ts";
 
 export interface SiteDefect {
   readonly screen: string;
@@ -2332,6 +2333,10 @@ export async function runDriver(config: DriverConfig): Promise<DriverReport> {
       report = await runReadMode(browser, config, secrets);
     } else if (config.mode === "dry") {
       report = await runDryMode(browser, config, secrets);
+    } else if (config.mode === "create-dry") {
+      report = await runCreateDryMode(browser, config, secrets);
+    } else if (config.mode === "create-live") {
+      report = await runCreateLiveMode(browser, config, secrets);
     } else {
       report = await runLiveMode(browser, config, secrets);
     }

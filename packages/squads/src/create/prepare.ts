@@ -32,7 +32,8 @@ export async function prepareCreation(rpc: Rpc, input: CreateSquadronArgs, creat
   if (createKey.equals(creator) || !PublicKey.isOnCurve(createKey.toBytes())) throw new Error('A separate create signing key is required');
   const programConfig = squads.getProgramConfigPda({})[0].toBase58();
   const [configInfo, payerInfo] = await verified(rpc, [programConfig, a.creator]);
-  if (!configInfo || !payerInfo) throw new Error('ProgramConfig and creator accounts must exist');
+  if (!configInfo) throw new Error('ProgramConfig account must exist');
+  if (!payerInfo) throw new Error('Insufficient funds: creator account does not exist');
   const configAccount = AccountInfoSchema.parse(configInfo);
   const payerAccount = AccountInfoSchema.parse(payerInfo);
   const config = squads.accounts.ProgramConfig.deserialize(squadsBytes(configAccount, squads.generated.programConfigDiscriminator))[0];
