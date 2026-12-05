@@ -6,6 +6,7 @@
 import "../../../data/live/runtime.ts";
 import { SolanaRpc } from "@opensquadron/solana";
 import { createJupiterReader } from "@opensquadron/venue-jupiter";
+import { createBroadcastPair } from "../../../data/live/broadcast.ts";
 import type { HedgeEngine } from "./types.ts";
 
 export class EndpointPairMissing extends Error {
@@ -21,9 +22,14 @@ export function createLiveEngine(pair: readonly [string, string] | null): HedgeE
     if (!pair) throw new EndpointPairMissing();
     return new SolanaRpc([...pair]);
   };
+  const broadcastPair = () => {
+    if (!pair) throw new EndpointPairMissing();
+    return createBroadcastPair(pair);
+  };
   return {
     quote: (request) => reader.quote({ rpc: rpc(), now: Date.now() }, request),
     rpc,
+    broadcastPair,
     now: () => Date.now(),
     confirmPollMs: 1000,
   };

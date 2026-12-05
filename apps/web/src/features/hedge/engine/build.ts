@@ -19,7 +19,13 @@ import { encodeVaultMessage, sha256Hex, transactionPda, vaultPda, verifyPrepared
 import type { CheckedTx, SignIntent, TxRefusal } from "@opensquadron/txcheck";
 import { createDecoderRegistry, decodeStoredMessage, describe } from "@opensquadron/decode";
 import type { Description } from "@opensquadron/decode";
-import { confirmSent } from "../../sign/intent.ts";
+import {
+  BROADCAST_EXPIRED_MESSAGE,
+  broadcastTransaction,
+  bytesToBase64,
+  extractSignature,
+} from "../../../data/live/broadcast.ts";
+import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../../data/live/broadcast.ts";
 import { buildOpen as jupiterBuildOpen, decode as jupiterDecode, JUPITER_PROGRAM_ID } from "@opensquadron/venue-jupiter";
 
 export const HEDGE_VAULT_INDEX = 0;
@@ -49,12 +55,6 @@ export class PrepareError extends Error {
     this.name = "PrepareError";
     this.failure = failure;
   }
-}
-
-function base64(bytes: Uint8Array): string {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
 }
 
 function fromBase64(text: string): Uint8Array {
@@ -165,17 +165,97 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
   }
 }
 
+/** An already-signed hedge proposal held until confirmed, failed, or proven expired on both endpoints. */
+export interface PendingHedge {
+  readonly prepared: Prepared;
+  readonly signedB64: string;
+  readonly signature: string;
+  readonly lastValidBlockHeight: number;
+}
+
+export type HedgeSubmitErrorKind = "notSent" | "failed" | "expired" | "undecided" | "cancelled";
+
+export class HedgeSubmitError extends Error {
+  readonly kind: HedgeSubmitErrorKind;
+  readonly pending?: PendingHedge;
+  constructor(kind: HedgeSubmitErrorKind, message: string, pending?: PendingHedge) {
+    super(message);
+    this.name = "HedgeSubmitError";
+    this.kind = kind;
+    this.pending = pending;
+  }
+}
+
 export interface SubmitInput {
   rpc: Rpc;
+  /** Optional single-attempt two-endpoint pair for the shared web broadcaster. */
+  broadcast?: BroadcastPairClients;
+  /** Optional broadcaster timing overrides (used by tests). */
+  broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
   prepared: Prepared;
   /** The wallet: signs the exact bytes it is given. */
   signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction>;
   pollMs: number;
   /** Status reads before giving up, for a client that cannot wait for blockhash expiry. */
   maxPolls?: number;
+  /** Cancellation signal when the sheet closes or unmounts. */
+  signal?: AbortSignal;
+  /** Called immediately after the wallet returns verified signed bytes, before broadcast completes. */
+  onSigned?: (pending: PendingHedge) => void;
 }
 
-/** Signs the checked bytes, sends them and waits until the signature is confirmed. */
+export interface WatchInput {
+  rpc: Rpc;
+  broadcast?: BroadcastPairClients;
+  broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
+  pending: PendingHedge;
+  signal?: AbortSignal;
+}
+
+function handleHedgeBroadcast(
+  result: BroadcastResult,
+  prepared: Prepared,
+  signedB64: string,
+  lastValidBlockHeight: number,
+): { signature: string } {
+  switch (result.state) {
+    case "confirmed":
+      return { signature: result.signature };
+    case "notSent":
+      throw new HedgeSubmitError("notSent", result.message);
+    case "failed":
+      throw new HedgeSubmitError("failed", `The transaction failed: ${result.err}`);
+    case "expired":
+      throw new HedgeSubmitError("expired", BROADCAST_EXPIRED_MESSAGE);
+    case "cancelled":
+      throw new HedgeSubmitError("cancelled", "Cancelled");
+    case "undecided":
+      throw new HedgeSubmitError("undecided", result.message, {
+        prepared,
+        signedB64,
+        signature: result.signature,
+        lastValidBlockHeight,
+      });
+  }
+}
+
+/** Keeps watching an already-signed undecided hedge proposal without re-signing. */
+export async function watchHedgeProposal(input: WatchInput): Promise<{ signature: string }> {
+  const { rpc, broadcast, broadcastOptions, pending, signal } = input;
+  const result = await broadcastTransaction({
+    rpc,
+    ...(broadcast ? { endpoints: broadcast.endpoints, checkBlockhashExpiry: broadcast.checkBlockhashExpiry } : {}),
+    ...broadcastOptions,
+    signed: pending.signedB64,
+    signature: pending.signature,
+    lastValidBlockHeight: pending.lastValidBlockHeight,
+    resumeOnly: true,
+    ...(signal ? { signal } : {}),
+  });
+  return handleHedgeBroadcast(result, pending.prepared, pending.signedB64, pending.lastValidBlockHeight);
+}
+
+/** Signs the checked bytes, broadcasts them through the shared web broadcaster and waits until decided. */
 export async function submitHedgeProposal(input: SubmitInput): Promise<{ signature: string }> {
   const bytes = input.prepared.checked.bytes;
   const signed = await input.signTransaction(VersionedTransaction.deserialize(bytes));
@@ -186,8 +266,24 @@ export async function submitHedgeProposal(input: SubmitInput): Promise<{ signatu
   const a = sent.message.serialize();
   const b = checked.message.serialize();
   if (a.length !== b.length || a.some((x, i) => x !== b[i])) throw new Error("The wallet changed the transaction");
-  const signature = await input.rpc.send(base64(out), { skipPreflight: false });
-  // Until confirmed, failed, or the blockhash expired (checked on the endpoint that saw the expiry).
-  await confirmSent(input.rpc, signature, input.prepared.prepared.lastValidBlockHeight, { ms: input.pollMs, polls: input.maxPolls ?? 60 });
-  return { signature };
+  const signedB64 = bytesToBase64(out);
+  const lastValidBlockHeight = input.prepared.prepared.lastValidBlockHeight;
+  const signature = extractSignature(out);
+  if (signature) {
+    input.onSigned?.({ prepared: input.prepared, signedB64, signature, lastValidBlockHeight });
+  }
+  const hasConfirm = typeof (input.rpc as { confirm?: unknown }).confirm === "function";
+  const result = await broadcastTransaction({
+    rpc: input.rpc,
+    ...(input.broadcast ? { endpoints: input.broadcast.endpoints, checkBlockhashExpiry: input.broadcast.checkBlockhashExpiry } : {}),
+    ...(!input.broadcast && !hasConfirm
+      ? { pollIntervalMs: input.pollMs, confirmTimeoutMs: Math.max(input.pollMs * (input.maxPolls ?? 60), 1_000) }
+      : {}),
+    ...input.broadcastOptions,
+    signed: out,
+    ...(signature ? { signature } : {}),
+    lastValidBlockHeight,
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
+  return handleHedgeBroadcast(result, input.prepared, signedB64, lastValidBlockHeight);
 }

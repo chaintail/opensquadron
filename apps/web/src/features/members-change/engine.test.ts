@@ -1,11 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { ConfigAction } from "@opensquadron/contracts";
+import { Keypair } from "@solana/web3.js";
+import type { ConfigAction, Rpc } from "@opensquadron/contracts";
+import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { sha256Hex } from "@opensquadron/txcheck";
+import { extractSignature } from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { encodeConfigActions } from "./borsh.ts";
 import { createDevChain, devChains } from "./dev/chain.ts";
-import { prepareCreate, readState } from "./engine.ts";
+import { broadcastPreparedConfig, prepareCreate, readState, toBase64, toTransaction } from "./engine.ts";
 import type { Device, Known } from "./engine.ts";
 import { withCleanup } from "./model.ts";
 
@@ -117,4 +121,115 @@ test("two readers that list different spending limits are a Stop, and the builde
   const entered: ConfigAction[] = [{ op: "removeMember", oldMember: TREASURER }];
   const state = await readState(device, known);
   await assert.rejects(() => prepareCreate(lying, known, { creator: CONTROLLER, entered, shown: withCleanup(entered, state), alsoApprove: false }), { name: "EndpointMismatchError" });
+});
+
+test("FIX-SEND2: config proposal broadcasts through the shared broadcaster, watches same signature while undecided, and rebuilds on fresh index after expiry", async () => {
+  const signer = Keypair.generate();
+  const data = createFixtureData();
+  data.snapshot = {
+    ...data.snapshot,
+    multisig: `fixture:broadcast:${devChains().size}`,
+    members: data.snapshot.members.map((m, idx) => (idx === 0 ? { ...m, key: signer.publicKey.toBase58() } : m)),
+  };
+  const device = createDevChain({ snapshot: data.snapshot, key: signer.publicKey.toBase58() });
+  const state = await readState(device, known);
+  const entered: ConfigAction[] = [{ op: "changeThreshold", newThreshold: 2 }];
+  const shown = withCleanup(entered, state);
+  const made = await prepareCreate(device, known, { creator: signer.publicKey.toBase58(), entered, shown, alsoApprove: true });
+  assert.ok(made.ok, show(made));
+  assert.equal(made.value.intent.transactionIndex, "1");
+
+  const tx = toTransaction(made.value.prepared);
+  tx.sign([signer]);
+  const signedB64 = toBase64(tx);
+  const sig = extractSignature(signedB64)!;
+
+  let clock = 0;
+  let landed = false;
+  const primarySent: string[] = [];
+  const secondarySent: string[] = [];
+  const epA: Rpc = {
+    ...device.rpc,
+    endpoint: "https://cfg-a.test",
+    send: async (wire) => {
+      primarySent.push(wire);
+      if (primarySent.length >= 4) landed = true;
+      return sig;
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 4_020, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const epB: Rpc = {
+    ...device.rpc,
+    endpoint: "https://cfg-b.test",
+    send: async (wire) => {
+      secondarySent.push(wire);
+      return sig;
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 4_020, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const broadcast: BroadcastPairClients = {
+    endpoints: [epA, epB],
+    checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> => ({
+      state: "valid",
+      blockHeight: 4_000,
+      heights: [4_000, 4_000],
+      slots: [4_100, 4_100],
+      endpoints: [epA.endpoint, epB.endpoint],
+    }),
+  };
+
+  const res = await broadcastPreparedConfig({
+    device: { ...device, broadcast },
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 120_000, now: () => clock, sleep: async (ms) => { clock += ms; } },
+    signedB64,
+    signature: sig,
+    lastValidBlockHeight: made.value.prepared.lastValidBlockHeight,
+  });
+  assert.equal(res.state, "confirmed");
+  assert.equal(primarySent.length, 4);
+  assert.equal(secondarySent.length, 4);
+  assert.ok([...primarySent, ...secondarySent].every((w) => w === signedB64));
+
+  // Undecided -> resumeOnly watches same sig with 0 sends until two-endpoint expiry.
+  let clock2 = 0;
+  let expired = false;
+  const sends2: string[] = [];
+  const broadcast2: BroadcastPairClients = {
+    endpoints: [
+      { ...epA, send: async (w) => { sends2.push(w); return sig; }, getSignatureStatuses: async (s) => s.map(() => null) },
+      { ...epB, send: async (w) => { sends2.push(w); return sig; }, getSignatureStatuses: async (s) => s.map(() => null) },
+    ],
+    checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> =>
+      expired
+        ? { state: "expired", blockHeight: 2_000_000_000, heights: [2_000_000_000, 2_000_000_001], slots: [2_000_000_100, 2_000_000_101], endpoints: [epA.endpoint, epB.endpoint] }
+        : { state: "valid", blockHeight: 4_000, heights: [4_000, 4_000], slots: [4_100, 4_100], endpoints: [epA.endpoint, epB.endpoint] },
+  };
+  const undecided = await broadcastPreparedConfig({
+    device: { ...device, broadcast: broadcast2 },
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
+    signedB64,
+    signature: sig,
+    lastValidBlockHeight: made.value.prepared.lastValidBlockHeight,
+  });
+  assert.equal(undecided.state, "undecided");
+  const sendsBeforeResume = sends2.length;
+  expired = true;
+  const afterExpiry = await broadcastPreparedConfig({
+    device: { ...device, broadcast: broadcast2 },
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
+    signedB64,
+    signature: sig,
+    lastValidBlockHeight: made.value.prepared.lastValidBlockHeight,
+    resumeOnly: true,
+  });
+  assert.equal(afterExpiry.state, "expired");
+  assert.equal(sends2.length, sendsBeforeResume);
+
+  // If proposal #1 landed on chain, a fresh prepareCreate rebuilds on index #2.
+  await broadcastPreparedConfig({ device, signedB64, signature: sig, lastValidBlockHeight: made.value.prepared.lastValidBlockHeight });
+  const rebuilt = await prepareCreate(device, known, { creator: signer.publicKey.toBase58(), entered, shown, alsoApprove: true });
+  assert.ok(rebuilt.ok);
+  assert.equal(rebuilt.value.intent.transactionIndex, "2");
 });

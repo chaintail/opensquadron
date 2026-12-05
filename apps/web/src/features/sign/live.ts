@@ -7,6 +7,7 @@ import { decodeConfigTransaction, decompileStoredMessage } from "@opensquadron/d
 import { SolanaRpc } from "@opensquadron/solana";
 import { buildOuterPrelude as jupiterPrelude, decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { buildOuterPrelude as percolatorPrelude, decode as decodePercolator } from "@opensquadron/venue-percolator";
+import { createBroadcastPair } from "../../data/live/broadcast.ts";
 import { tokenMetadata } from "../../data/live/metadata.ts";
 import { verifiedRpc } from "../../data/live/verified.ts";
 import { decodeWithVenues } from "../../data/live/venueDecode.ts";
@@ -169,25 +170,19 @@ export function createLiveEngine(pair: readonly [string, string], options: LiveE
     new SolanaRpc([pair[1]], transportOpts),
   ] as const;
   const pollTimeoutMs = options.rpcTimeoutMs ?? LIVE_SEND_POLL_RPC_TIMEOUT_MS;
-  // Single-attempt clients for broadcast and confirmation polling: each RPC call uses maxRetries: 0
-  // while the sign engine re-sends identical signed bytes on a bounded interval to primary (and
-  // secondary when it accepts sendTransaction) and checks two-endpoint status/expiry until decided.
-  const statusReaders = [
-    new SolanaRpc([pair[0]], { ...transportOpts, retries: 0, timeoutMs: pollTimeoutMs }),
-    new SolanaRpc([pair[1]], { ...transportOpts, retries: 0, timeoutMs: pollTimeoutMs }),
-  ] as const;
-  const expiryRpc = new SolanaRpc([pair[0], pair[1]], { ...transportOpts, retries: 0, timeoutMs: pollTimeoutMs });
-  const primarySender = new SolanaRpc([pair[0]], { ...transportOpts, retries: 0, timeoutMs: pollTimeoutMs });
-  const secondarySender = new SolanaRpc([pair[1]], { ...transportOpts, retries: 0, timeoutMs: pollTimeoutMs });
+  // Single-attempt clients for the shared broadcaster: re-sends identical signed bytes on a bounded
+  // interval to primary (and secondary when it accepts sendTransaction) and checks two-endpoint
+  // status/expiry until decided.
+  const broadcastPair = createBroadcastPair(pair, {
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    timeoutMs: pollTimeoutMs,
+  });
   return createSignEngine({
     rpc,
     decode: livePayloadDecoder,
     readers,
-    statusReaders,
-    checkBlockhashExpiry: (lastValidBlockHeight) => expiryRpc.checkBlockhashExpiry(lastValidBlockHeight),
+    broadcastPair,
     prelude: livePrelude(rpc),
-    send: (signedB64) => primarySender.send(signedB64, { maxRetries: 0 }),
-    sendSecondary: (signedB64) => secondarySender.send(signedB64, { maxRetries: 0 }),
     confirmTimeoutMs: options.confirmTimeoutMs ?? DEFAULT_CONFIRM_TIMEOUT_MS,
     pollIntervalMs: options.pollIntervalMs ?? LIVE_POLL_INTERVAL_MS,
     expiryPollIntervalMs: options.expiryPollIntervalMs ?? LIVE_EXPIRY_POLL_INTERVAL_MS,

@@ -10,6 +10,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import type { Address, CreateSquadronArgs, Rpc } from "@opensquadron/contracts";
 import { vaultPda } from "@opensquadron/txcheck";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import type { DeviceRpc, Fee, Prepared } from "./engine.ts";
 import { HoldCreate } from "./HoldCreate.tsx";
@@ -31,6 +32,7 @@ export function SignSheet(props: {
   onClose: () => void;
   rpc: DeviceRpc;
   endpoints?: readonly [Rpc, Rpc];
+  broadcast?: BroadcastPairClients;
   args: CreateSquadronArgs;
   pending?: PendingCreate | null;
   onPendingChange?: (pending: PendingCreate | null) => void;
@@ -49,8 +51,8 @@ export function SignSheet(props: {
   };
   // What was shown when the person chose to create is what is built and checked; the form behind may
   // re-render, but a later render never changes what this step signs.
-  const [frozen] = useState(() => ({ rpc: props.rpc, endpoints: props.endpoints, args: props.args }));
-  const { rpc, endpoints, args } = frozen;
+  const [frozen] = useState(() => ({ rpc: props.rpc, endpoints: props.endpoints, broadcast: props.broadcast, args: props.args }));
+  const { rpc, endpoints, broadcast, args } = frozen;
   const wallet = useWallet();
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
@@ -67,7 +69,8 @@ export function SignSheet(props: {
       try {
         const outcome = await sendAndConfirmCreate({
           rpc,
-          endpoints,
+          endpoints: endpoints ?? broadcast?.endpoints,
+          checkBlockhashExpiry: broadcast?.checkBlockhashExpiry,
           signedB64: entry.signedB64,
           signature: entry.signature,
           multisig: entry.value.multisig,
@@ -75,7 +78,7 @@ export function SignSheet(props: {
           resumeOnly,
           signal: abort.signal,
         });
-        if (run.current !== mine) return;
+        if (run.current !== mine || abort.signal.aborted) return;
         if (outcome.kind === "confirmed") {
           callbacks.current.onPendingChange?.(null);
           callbacks.current.onClose();
@@ -95,13 +98,15 @@ export function SignSheet(props: {
           : ADDED.notSent;
         setPhase({ at: "failed", value: entry.value, fee: entry.fee, message, pending: null });
       } catch (error) {
-        if (run.current !== mine) return;
-        callbacks.current.onPendingChange?.(null);
+        if (run.current !== mine || abort.signal.aborted) return;
+        // Keep the pending entry whenever a real signature was already produced so we never re-sign before expiry.
+        const keep = entry.signature !== "" ? entry : null;
+        callbacks.current.onPendingChange?.(keep);
         const message = error instanceof Error && error.message !== "" ? error.message : ADDED.notSent;
-        setPhase({ at: "failed", value: entry.value, fee: entry.fee, message, pending: null });
+        setPhase({ at: "failed", value: entry.value, fee: entry.fee, message, pending: keep });
       }
     },
-    [rpc, endpoints],
+    [rpc, endpoints, broadcast],
   );
 
   const prepare = useCallback(async () => {

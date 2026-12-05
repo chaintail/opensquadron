@@ -16,6 +16,8 @@ import { EndpointMismatchError } from "@opensquadron/decode";
 import { SQUADS_PROGRAM_ID, accountFilters, createSquadsConfigBuilders, spendingLimitView, squadronSnapshot } from "@opensquadron/squads";
 import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
+import { broadcastTransaction } from "../../data/live/broadcast.ts";
+import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../data/live/broadcast.ts";
 import { encodeConfigActions } from "./borsh.ts";
 import { withCleanup } from "./model.ts";
 import { isEndpointDisagreement } from "../sign/engine.ts";
@@ -35,6 +37,8 @@ export type DeviceRpc = Rpc & {
 export interface Device {
   rpc: DeviceRpc;
   readers: readonly [Rpc, Rpc];
+  /** Optional single-attempt endpoint pair for the shared web broadcaster. */
+  broadcast?: BroadcastPairClients;
   multisig: Address;
 }
 
@@ -189,4 +193,36 @@ export function toBase64(tx: VersionedTransaction): string {
   let s = "";
   for (const b of tx.serialize()) s += String.fromCharCode(b);
   return btoa(s);
+}
+
+/** An already-signed config proposal held until confirmed, failed, or proven expired on both endpoints. */
+export interface PendingConfig {
+  readonly value: Prepared;
+  readonly signedB64: string;
+  readonly signature: string;
+}
+
+export interface BroadcastConfigOptions {
+  readonly device: Device;
+  readonly broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
+  readonly signedB64: string;
+  readonly signature?: string;
+  readonly lastValidBlockHeight: number;
+  readonly resumeOnly?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/** Broadcasts (or resumes watching) a signed config proposal through the shared web broadcaster. */
+export function broadcastPreparedConfig(options: BroadcastConfigOptions): Promise<BroadcastResult> {
+  const { device, broadcastOptions, signedB64, signature, lastValidBlockHeight, resumeOnly = false, signal } = options;
+  return broadcastTransaction({
+    rpc: device.rpc,
+    ...(device.broadcast ? { endpoints: device.broadcast.endpoints, checkBlockhashExpiry: device.broadcast.checkBlockhashExpiry } : {}),
+    ...broadcastOptions,
+    signed: signedB64,
+    ...(signature ? { signature } : {}),
+    lastValidBlockHeight,
+    resumeOnly,
+    ...(signal ? { signal } : {}),
+  });
 }

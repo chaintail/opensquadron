@@ -35,7 +35,7 @@ import { ActivitySkeleton, Frame, Group } from "./Skeleton.tsx";
 import { loadReclaimStack } from "./stack.ts";
 import type { ReclaimStack } from "./stack.ts";
 import { useReclaim } from "./useReclaim.ts";
-import type { SignTransaction } from "./useReclaim.ts";
+import type { PendingReclaim, SignTransaction } from "./useReclaim.ts";
 import { W } from "./words.ts";
 import "./activity.css";
 
@@ -186,6 +186,22 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   // ---- rent ----
   const [reclaiming, setReclaiming] = useState<string | null>(null);
   const [reclaimed, setReclaimed] = useState<ReadonlySet<string>>(new Set());
+  const [pendingReclaim, setPendingReclaim] = useState<Record<string, PendingReclaim>>({});
+  const signerKey = identity.mode === "wallet" ? identity.key : null;
+  useEffect(() => {
+    setPendingReclaim({});
+  }, [multisig, signerKey]);
+  const setPendingReclaimFor = useCallback((index: string, next: PendingReclaim | null) => {
+    setPendingReclaim((prev) => {
+      if (next === null) {
+        if (!(index in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[index];
+        return copy;
+      }
+      return { ...prev, [index]: next };
+    });
+  }, []);
   const queries = useQueryClient();
   const rent = useMemo(() => (proposals.data && squadron.data ? reclaimable(proposals.data, squadron.data) : []), [proposals.data, squadron.data]);
 
@@ -367,10 +383,13 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         retryStack={retryStack}
         multisig={multisig}
         proposal={rentTarget}
+        pendingByIndex={pendingReclaim}
+        onPendingChange={setPendingReclaimFor}
         nameOf={nameOf}
         explorer={explorer}
         onClose={() => setReclaiming(null)}
         onSettled={(index) => {
+          setPendingReclaimFor(index, null);
           setReclaimed((s) => new Set(s).add(index));
           void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
         }}
@@ -379,8 +398,9 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   );
 }
 
-function SheetHost({ port, stackError, retryStack, multisig, proposal, nameOf, explorer, onClose, onSettled }: {
+function SheetHost({ port, stackError, retryStack, multisig, proposal, pendingByIndex, onPendingChange, nameOf, explorer, onClose, onSettled }: {
   port: ReclaimPort | null; stackError: string | null; retryStack: () => void; multisig: string; proposal: ProposalView | null;
+  pendingByIndex: Record<string, PendingReclaim>; onPendingChange: (index: string, pending: PendingReclaim | null) => void;
   nameOf: (key: Address) => string; explorer: (kind: "tx" | "address", value: string) => string; onClose: () => void; onSettled: (index: string) => void;
 }) {
   // Keep the last target while the sheet animates out.
@@ -398,6 +418,8 @@ function SheetHost({ port, stackError, retryStack, multisig, proposal, nameOf, e
       retryStack={retryStack}
       multisig={multisig}
       proposal={shown}
+      pending={pendingByIndex[shown.index] ?? null}
+      onPendingChange={(p) => onPendingChange(shown.index, p)}
       open={proposal !== null}
       nameOf={nameOf}
       explorer={explorer}
@@ -407,8 +429,9 @@ function SheetHost({ port, stackError, retryStack, multisig, proposal, nameOf, e
   );
 }
 
-function SheetFlow({ port, stackError, retryStack, multisig, proposal, open, nameOf, explorer, onClose, onSettled }: {
-  port: ReclaimPort | null; stackError: string | null; retryStack: () => void; multisig: string; proposal: ProposalView; open: boolean;
+function SheetFlow({ port, stackError, retryStack, multisig, proposal, pending, onPendingChange, open, nameOf, explorer, onClose, onSettled }: {
+  port: ReclaimPort | null; stackError: string | null; retryStack: () => void; multisig: string; proposal: ProposalView;
+  pending: PendingReclaim | null; onPendingChange: (pending: PendingReclaim | null) => void; open: boolean;
   nameOf: (key: Address) => string; explorer: (kind: "tx" | "address", value: string) => string; onClose: () => void; onSettled: (index: string) => void;
 }) {
   const { identity } = useIdentity();
@@ -421,6 +444,8 @@ function SheetFlow({ port, stackError, retryStack, multisig, proposal, open, nam
     index: proposal.index,
     signer: signer?.key ?? null,
     signTransaction: sign,
+    pending,
+    onPendingChange,
     onSettled: () => onSettled(proposal.index),
   });
   // A stack that could not load (no second endpoint) is shown as the error of the read.

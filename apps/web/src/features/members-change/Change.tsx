@@ -6,7 +6,7 @@
  * Reads through the data hooks for names and proposals, and through the device's two endpoints for
  * the squadron and its spending limits, which is what the proposal is built from (engine.ts).
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { describeConfigActions, configProposalFlags } from "@opensquadron/decode";
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, IconButton, KitStyles, NBSP, shortKey } from "@opensquadron/ui-web";
@@ -18,7 +18,7 @@ import { W } from "../members/words.ts";
 import { BeforeAfter, RemoveChecks, Skel } from "./Checks.tsx";
 import { CreateSheet } from "./CreateSheet.tsx";
 import { useDevice, useDeviceRead } from "./device.ts";
-import type { Known } from "./engine.ts";
+import type { Known, PendingConfig } from "./engine.ts";
 import { AddForm, KindPicker, RemoveForm, RentForm, ThresholdForm, TimeLockForm } from "./Forms.tsx";
 import { approvedStaying, buildActions, emptyDraft, labeller, limitsNaming, makesStale, openCount, withCleanup } from "./model.ts";
 import type { Draft, Kind } from "./model.ts";
@@ -50,6 +50,10 @@ export function Change() {
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   const [signing, setSigning] = useState<null | { approve: boolean }>(null);
+  const [pending, setPending] = useState<PendingConfig | null>(null);
+  useEffect(() => {
+    setPending(null);
+  }, [multisig, key]);
 
   const built = snapshot ? buildActions(draft, snapshot) : ({ ok: false, message: null } as const);
   const entered = built.ok ? built.actions : [];
@@ -175,6 +179,8 @@ export function Change() {
           device={device}
           known={known}
           input={{ creator: key, entered, shown, alsoApprove: signing.approve }}
+          pending={pending}
+          onPendingChange={setPending}
           snapshot={snapshot}
           nameOf={nameOf}
           routeMultisig={multisig}

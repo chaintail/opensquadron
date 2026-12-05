@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Keypair, MessageV0, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import type { Rpc } from "@opensquadron/contracts";
+import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { describe } from "@opensquadron/decode";
 import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
-import { analyse, ImportStop, PACKET_DATA_SIZE } from "./plan.ts";
+import { extractSignature } from "../../data/live/broadcast.ts";
+import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
+import { createBank } from "../send/dev/bank.ts";
+import { toBase64, toTransaction } from "../send/engine.ts";
+import { analyse, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE, planImport, prepareImport } from "./plan.ts";
 import { transferMessage } from "./check/transfer.ts";
 
 const CREATE_KEY = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
@@ -73,4 +79,121 @@ test("an instruction no decoder knows is shown raw and flagged", () => {
 
 test("the packet limit is the Solana one", () => {
   assert.equal(PACKET_DATA_SIZE, 1232);
+});
+
+test("FIX-SEND2: import proposal broadcasts through the shared broadcaster, watches same signature while undecided, and rebuilds on fresh index after expiry", async () => {
+  const signer = Keypair.generate();
+  const bank = createBank({
+    createKey: CREATE_KEY,
+    threshold: 1,
+    timeLock: 0,
+    members: [{ key: signer.publicKey.toBase58(), mask: 7 }],
+    rentCollector: null,
+    vaultLamports: 10_000_000_000n,
+    tokens: [],
+  }, { confirmDelayMs: 0 });
+  const analysis = analyse(transferMessage({ vault: bank.vault, to: TO, lamports: 100_000n }), bank.multisig, 0);
+  const input = { multisig: bank.multisig, vaultIndex: 0, creator: signer.publicKey.toBase58() };
+  const planned = await planImport(bank.rpc, input, analysis);
+  const made = await prepareImport(bank.rpc, input, planned, true);
+  assert.equal(made.ok, true);
+  if (!made.ok) return;
+  assert.equal(made.value.intent.transactionIndex, "1");
+
+  const tx = toTransaction(made.value.prepared);
+  tx.sign([signer]);
+  const signedB64 = toBase64(tx);
+  const sig = extractSignature(signedB64)!;
+
+  let clock = 0;
+  let landed = false;
+  const primarySent: string[] = [];
+  const secondarySent: string[] = [];
+  const epA: Rpc = {
+    ...bank.rpc,
+    endpoint: "https://import-a.test",
+    send: async (wire) => {
+      primarySent.push(wire);
+      if (primarySent.length >= 4) landed = true;
+      return sig;
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 4_020, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const epB: Rpc = {
+    ...bank.rpc,
+    endpoint: "https://import-b.test",
+    send: async (wire) => {
+      secondarySent.push(wire);
+      return sig;
+    },
+    getSignatureStatuses: async (sigs) =>
+      sigs.map((signature) => (landed ? { signature, slot: 4_020, err: null, confirmationStatus: "confirmed" } : null)),
+  };
+  const broadcast: BroadcastPairClients = {
+    endpoints: [epA, epB],
+    checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> => ({
+      state: "valid",
+      blockHeight: 4_000,
+      heights: [4_000, 4_000],
+      slots: [4_100, 4_100],
+      endpoints: [epA.endpoint, epB.endpoint],
+    }),
+  };
+
+  const res = await broadcastPreparedImport({
+    rpc: bank.rpc,
+    broadcast,
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 120_000, now: () => clock, sleep: async (ms) => { clock += ms; } },
+    signedB64,
+    signature: sig,
+    lastValidBlockHeight: made.value.prepared.lastValidBlockHeight,
+  });
+  assert.equal(res.state, "confirmed");
+  assert.equal(primarySent.length, 4);
+  assert.equal(secondarySent.length, 4);
+  assert.ok([...primarySent, ...secondarySent].every((w) => w === signedB64));
+
+  // Undecided -> resumeOnly watches same sig with 0 sends until two-endpoint expiry.
+  let clock2 = 0;
+  let expired = false;
+  const sends2: string[] = [];
+  const broadcast2: BroadcastPairClients = {
+    endpoints: [
+      { ...epA, send: async (w) => { sends2.push(w); return sig; }, getSignatureStatuses: async (s) => s.map(() => null) },
+      { ...epB, send: async (w) => { sends2.push(w); return sig; }, getSignatureStatuses: async (s) => s.map(() => null) },
+    ],
+    checkBlockhashExpiry: async (): Promise<BlockhashExpiryDecision> =>
+      expired
+        ? { state: "expired", blockHeight: 2_000_000_000, heights: [2_000_000_000, 2_000_000_001], slots: [2_000_000_100, 2_000_000_101], endpoints: [epA.endpoint, epB.endpoint] }
+        : { state: "valid", blockHeight: 4_000, heights: [4_000, 4_000], slots: [4_100, 4_100], endpoints: [epA.endpoint, epB.endpoint] },
+  };
+  const undecided = await broadcastPreparedImport({
+    rpc: bank.rpc,
+    broadcast: broadcast2,
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
+    signedB64,
+    signature: sig,
+    lastValidBlockHeight: made.value.prepared.lastValidBlockHeight,
+  });
+  assert.equal(undecided.state, "undecided");
+  const sendsBeforeResume = sends2.length;
+  expired = true;
+  const afterExpiry = await broadcastPreparedImport({
+    rpc: bank.rpc,
+    broadcast: broadcast2,
+    broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
+    signedB64,
+    signature: sig,
+    lastValidBlockHeight: made.value.prepared.lastValidBlockHeight,
+    resumeOnly: true,
+  });
+  assert.equal(afterExpiry.state, "expired");
+  assert.equal(sends2.length, sendsBeforeResume);
+
+  // If proposal #1 landed on chain, a fresh prepareImport rebuilds on index #2.
+  await broadcastPreparedImport({ rpc: bank.rpc, signedB64, signature: sig, lastValidBlockHeight: made.value.prepared.lastValidBlockHeight });
+  const rebuilt = await prepareImport(bank.rpc, input, planned, true);
+  assert.equal(rebuilt.ok, true);
+  if (rebuilt.ok) assert.equal(rebuilt.value.intent.transactionIndex, "2");
 });

@@ -7,8 +7,9 @@
  */
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
-import { isTransactionExpiredError, RpcError } from "@opensquadron/solana";
+import { isTransactionExpiredError } from "@opensquadron/solana";
 import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
+import { isDefinitePreflightRefusal } from "../../data/live/broadcast.ts";
 import { PrepareError } from "./engine.ts";
 import type { SheetAction, SignEngine, SignatureDecision, SigningRead } from "./engine.ts";
 import { checkBeforeWallet, verifySignedTransaction } from "./intent.ts";
@@ -172,15 +173,9 @@ function plain(e: unknown): string {
 /**
  * True only when the RPC returned an explicit non-retryable preflight/validation JSON-RPC error
  * proving the transaction was refused before broadcast (never timeouts, network drops, HTTP 5xx,
- * or "already been processed").
+ * "already been processed", or "blockhash not found").
  */
-export function isDefinitePreflightRefusal(e: unknown): boolean {
-  if (!(e instanceof RpcError)) return false;
-  if (e.retryable) return false;
-  if (e.code !== -32002 && e.code !== -32003 && e.code !== -32602 && e.code !== -32601) return false;
-  if (/already\s+been\s+processed/i.test(e.message)) return false;
-  return true;
-}
+export { isDefinitePreflightRefusal };
 
 async function decideSignature(
   engine: SignEngine,
