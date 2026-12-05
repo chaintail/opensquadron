@@ -1,17 +1,21 @@
 /**
- * Agent and policy HTTP routes (PLAN section 4.3, `packages/contracts/openapi-agentic.yaml`):
+ * Agent, policy and briefing HTTP routes (PLAN section 4.3, `packages/contracts/openapi-agentic.yaml`):
  *
- *   GET   /v1/squadrons/:multisig/policy            (public)
- *   PUT   /v1/squadrons/:multisig/policy            (member session, signed Policy)
- *   POST  /v1/squadrons/:multisig/policy/signatures (member session, additional voter signature over policy hash)
- *   GET   /v1/squadrons/:multisig/agent             (public; includes typed policyApproval threshold status)
- *   POST  /v1/squadrons/:multisig/agent             (member session)
- *   PATCH /v1/squadrons/:multisig/agent             (member session; pause/resume, duties, runNow)
- *   GET   /v1/squadrons/:multisig/agent/runs        (member session; newest first, limit & before)
- *   GET   /v1/squadrons/:multisig/agent/runs/:runId (member session; single AgentRunRecord)
+ *   GET   /v1/squadrons/:multisig/policy                    (public)
+ *   PUT   /v1/squadrons/:multisig/policy                    (member session, signed Policy)
+ *   POST  /v1/squadrons/:multisig/policy/signatures         (member session, additional voter signature over policy hash)
+ *   GET   /v1/squadrons/:multisig/agent                     (public; includes typed policyApproval threshold status)
+ *   POST  /v1/squadrons/:multisig/agent                     (member session)
+ *   PATCH /v1/squadrons/:multisig/agent                     (member session; pause/resume, duties, runNow)
+ *   GET   /v1/squadrons/:multisig/agent/runs                (member session; newest first, limit & before)
+ *   GET   /v1/squadrons/:multisig/agent/runs/:runId         (member session; single AgentRunRecord)
+ *   GET   /v1/squadrons/:multisig/agent/briefings           (member session; newest first, limit & before)
+ *   GET   /v1/squadrons/:multisig/agent/briefings/latest    (member session; latest Briefing)
+ *   GET   /v1/squadrons/:multisig/agent/briefings/:id       (member session; single Briefing by id)
  *
  * All privileged routes use core's SIWS member session (`core.auth.requireMember`) and store-backed
- * rate limits. `runNow` is refused without a signed-in on-chain member of the target squadron.
+ * rate limits. `runNow`, run reads and briefing reads are refused without a signed-in on-chain member
+ * of the target squadron.
  */
 import { Router } from "express";
 import type { Response } from "express";
@@ -31,6 +35,9 @@ import { sessionFrom } from "../../core/auth.ts";
 import { HttpError } from "../../core/errors.ts";
 import {
   AgentStateViewSchema,
+  BRIEFING_ID_PATTERN,
+  BriefingListResponseSchema,
+  BriefingResponseSchema,
   PolicyApprovalResponseSchema,
 } from "../../agent-host/runner/index.ts";
 import type { AgentHost } from "../../agent-host/runner/index.ts";
@@ -43,6 +50,7 @@ export interface AgentRouterOptions {
 }
 
 const RUN_ID_RE = new RegExp(RUN_ID_PATTERN);
+const BRIEFING_ID_RE = new RegExp(BRIEFING_ID_PATTERN);
 
 function parsePositiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number, max: number): number {
   const raw = env[name];
@@ -75,9 +83,28 @@ function singleQuery(value: unknown): string | undefined {
   return value;
 }
 
+function parseLimitQuery(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  if (!/^[1-9][0-9]{0,2}$/.test(raw)) {
+    throw new HttpError(400, "INVALID_LIMIT", "Limit must be an integer from 1 to 100.");
+  }
+  const parsedLimit = Number(raw);
+  if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+    throw new HttpError(400, "INVALID_LIMIT", "Limit must be an integer from 1 to 100.");
+  }
+  return parsedLimit;
+}
+
+function requireHost(host: AgentHost | null): AgentHost {
+  if (!host) {
+    throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent host is not configured.");
+  }
+  return host;
+}
+
 export function createAgentRouter(
   core: CoreServices,
-  host: AgentHost,
+  host: AgentHost | null,
   options: AgentRouterOptions = {},
 ): Router {
   const env = options.env ?? process.env;
@@ -103,7 +130,7 @@ export function createAgentRouter(
 
   router.get("/squadrons/:multisig/policy", (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    const policy = host.getPolicy(multisig);
+    const policy = host ? host.getPolicy(multisig) : null;
     if (!policy) throw new HttpError(404, "POLICY_NOT_FOUND", "No policy has been stored for this squadron.");
     res.json(PolicySchema.parse(policy));
   });
@@ -113,7 +140,7 @@ export function createAgentRouter(
     const principal = sessionFrom(res);
     chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
     try {
-      const stored = await host.putPolicy(multisig, req.body);
+      const stored = await requireHost(host).putPolicy(multisig, req.body);
       res.json(PolicySchema.parse(stored));
     } catch (error) {
       if (error instanceof HttpError && error.code === "POLICY_DAILY_WRITE_LIMIT") {
@@ -129,7 +156,7 @@ export function createAgentRouter(
     const multisig = parseMultisig(req.params.multisig);
     const principal = sessionFrom(res);
     chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
-    const approval = await host.addPolicySignature(multisig, req.body);
+    const approval = await requireHost(host).addPolicySignature(multisig, req.body);
     res.status(201).json(PolicyApprovalResponseSchema.parse(approval));
   });
 
@@ -137,7 +164,7 @@ export function createAgentRouter(
 
   router.get("/squadrons/:multisig/agent", async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    const view = await host.getAgent(multisig);
+    const view = host ? await host.getAgent(multisig) : null;
     if (!view) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent member.");
     res.json(AgentStateViewSchema.parse(view));
   });
@@ -151,7 +178,7 @@ export function createAgentRouter(
     if (!parsed.success) {
       throw new HttpError(400, "INVALID_REQUEST", "Provide a valid agent label and duties.");
     }
-    const created = await host.createAgent(multisig, parsed.data);
+    const created = await requireHost(host).createAgent(multisig, parsed.data);
     res.status(201).json(AgentCreatedSchema.parse(created));
   });
 
@@ -173,7 +200,7 @@ export function createAgentRouter(
       chargeLimit(res, `agent:run-now:${multisig}:${principal.address}`, runNowRateMax);
     }
     try {
-      const view = await host.patchAgent(multisig, parsed.data);
+      const view = await requireHost(host).patchAgent(multisig, parsed.data);
       res.json(AgentStateViewSchema.parse(view));
     } catch (error) {
       if (error instanceof HttpError) throw error;
@@ -185,26 +212,17 @@ export function createAgentRouter(
 
   router.get("/squadrons/:multisig/agent/runs", requireSquadronMember, (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    const limitRaw = singleQuery(req.query.limit);
-    let limit: number | undefined;
-    if (limitRaw !== undefined) {
-      if (!/^[1-9][0-9]{0,2}$/.test(limitRaw)) {
-        throw new HttpError(400, "INVALID_LIMIT", "Limit must be an integer from 1 to 100.");
-      }
-      const parsedLimit = Number(limitRaw);
-      if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
-        throw new HttpError(400, "INVALID_LIMIT", "Limit must be an integer from 1 to 100.");
-      }
-      limit = parsedLimit;
-    }
+    const limit = parseLimitQuery(singleQuery(req.query.limit));
     const before = singleQuery(req.query.before);
     if (before !== undefined && !RUN_ID_RE.test(before)) {
       throw new HttpError(400, "INVALID_BEFORE", "Enter a valid run id for the before cursor.");
     }
-    const runs = host.listRuns(multisig, {
-      ...(limit !== undefined ? { limit } : {}),
-      ...(before !== undefined ? { before } : {}),
-    });
+    const runs = host
+      ? host.listRuns(multisig, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(before !== undefined ? { before } : {}),
+        })
+      : [];
     res.json(AgentRunRecordSchema.array().parse(runs));
   });
 
@@ -214,9 +232,45 @@ export function createAgentRouter(
     if (typeof runId !== "string" || !RUN_ID_RE.test(runId)) {
       throw new HttpError(400, "INVALID_RUN_ID", "Enter a valid run id.");
     }
-    const record = host.getRun(multisig, runId);
+    const record = host ? host.getRun(multisig, runId) : null;
     if (!record) throw new HttpError(404, "RUN_NOT_FOUND", "No agent run with that id exists for this squadron.");
     res.json(AgentRunRecordSchema.parse(record));
+  });
+
+  // ---- Agent briefings (AGT-06) ----
+
+  router.get("/squadrons/:multisig/agent/briefings/latest", requireSquadronMember, async (req, res) => {
+    const multisig = parseMultisig(req.params.multisig);
+    const briefing = host ? await host.latestBriefing(multisig) : null;
+    if (!briefing) throw new HttpError(404, "BRIEFING_NOT_FOUND", "No briefing has been stored for this squadron.");
+    res.json(BriefingResponseSchema.parse(briefing));
+  });
+
+  router.get("/squadrons/:multisig/agent/briefings", requireSquadronMember, async (req, res) => {
+    const multisig = parseMultisig(req.params.multisig);
+    const limit = parseLimitQuery(singleQuery(req.query.limit));
+    const before = singleQuery(req.query.before);
+    if (before !== undefined && !BRIEFING_ID_RE.test(before)) {
+      throw new HttpError(400, "INVALID_BEFORE", "Enter a valid briefing id for the before cursor.");
+    }
+    const briefings = host
+      ? await host.listBriefings(multisig, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(before !== undefined ? { before } : {}),
+        })
+      : [];
+    res.json(BriefingListResponseSchema.parse(briefings));
+  });
+
+  router.get("/squadrons/:multisig/agent/briefings/:briefingId", requireSquadronMember, async (req, res) => {
+    const multisig = parseMultisig(req.params.multisig);
+    const briefingId = req.params.briefingId;
+    if (typeof briefingId !== "string" || !BRIEFING_ID_RE.test(briefingId)) {
+      throw new HttpError(400, "INVALID_BRIEFING_ID", "Enter a valid briefing id.");
+    }
+    const briefing = host ? await host.getBriefing(multisig, briefingId) : null;
+    if (!briefing) throw new HttpError(404, "BRIEFING_NOT_FOUND", "No briefing with that id exists for this squadron.");
+    res.json(BriefingResponseSchema.parse(briefing));
   });
 
   return router;

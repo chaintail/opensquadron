@@ -343,3 +343,17 @@ Fixed in task `FIX-QA03C2`. No earlier section was modified. AG-2 (interim rule)
        - Exempt **sign-in** (`req.method === "POST" && req.path === "/v1/session"`) from the `public` limiter at line 63. Protect it with its dedicated `session` limiter at line 76 keyed by `session:${clientKey(req)}:${address}` when `req.body?.address` is a valid Solana base58 address (falling back to `session:${clientKey(req)}` for malformed bodies) so neither an unauthenticated flood on other routes nor a flood using an attacker's wallet can block an honest member from signing in to pause.
        - Exempt **pure agent pause** (`req.method === "PATCH" && /^\/v1\/squadrons\/[1-9A-HJ-NP-Za-km-z]{32,44}\/agent\/?$/.test(req.path)` when `req.body` is a plain object with exact keys `["paused"]` and `req.body.paused === true`) from the `public` limiter at line 63. The agent router (`apps/server/src/routes/agent/router.ts:137-161`) already enforces `requireMember` (valid SIWS session + on-chain membership) and already exempts pure pause from `agent:write`.
     4. **Regression test**: move `ag12-global-limiter.test.ts` into `apps/server/src/core/` and extend it to assert that after `RATE_LIMIT_MAX` unauthenticated requests from the shared tunnel peer, BOTH `POST /v1/session` (member sign-in) and `PATCH /v1/squadrons/:multisig/agent {"paused":true}` still bypass 429, and that `CF-Connecting-IP` is honored only when the socket peer matches `TRUSTED_PROXY_PEER`.
+
+
+## Fix round 3 (server wiring)
+
+Fixed in task `SRV-WIRE`. No earlier section was modified. AG-12 is closed in `apps/server/src/core/config.ts` and `apps/server/src/core/app.ts` alongside the server-side wiring of the single agent host, auditor duty (AGT-05), briefing duty (AGT-06) and watcher/schedule triggers.
+
+- **AG-12 (Medium — server-wide limiter behind tunnel peer):**
+  - Fix:
+    - Added optional `TRUSTED_PROXY_PEER` in `apps/server/src/core/config.ts` (validated as a single IP literal via `node:net` `isIP`, normalizing IPv4-mapped IPv6 `::ffff:` and rejecting wildcards, CIDRs, hostnames and lists). `app.set("trust proxy", false)` stays unchanged and `X-Forwarded-For` is never honored.
+    - Updated `apps/server/src/core/app.ts` so `clientKey(req)` uses IP-validated `CF-Connecting-IP` only when `TRUSTED_PROXY_PEER` is configured and equals the normalized socket peer, falling back to the socket peer otherwise. Authenticated requests carrying a valid SQLite SIWS session are keyed by `public:session:<address>` instead of the shared anonymous peer bucket.
+    - Moved CORS + `OPTIONS` preflight and `/v1`-scoped `express.json({ limit: "16kb", strict: true })` ahead of the global `public` limiter (preserving raw request streams for `/oauth/*` and `/mcp`'s own JSON parser).
+    - Exempted `POST /v1/session` from `public` under its dedicated per-wallet `session:<clientKey>:<address>` limiter (fallback `session:<clientKey>` for malformed bodies), and exempted pure `PATCH /v1/squadrons/:multisig/agent {"paused":true}` from `public` under per-session-per-squadron `agent:pause:<multisig>:<address>` (or `agent:pause-unauth:<clientKey>:<multisig>` before authentication), so an unauthenticated flood from the shared tunnel peer can never block sign-in or pausing an agent.
+  - Regression tests:
+    - `apps/server/src/core/ag12-global-limiter.test.ts` (`AG-12: an unauthenticated flood from the shared tunnel peer cannot block sign-in or pausing the agent`, `AG-12: CF-Connecting-IP is honored only when socket peer matches TRUSTED_PROXY_PEER and X-Forwarded-For is never honored`).

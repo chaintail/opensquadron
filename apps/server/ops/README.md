@@ -31,7 +31,7 @@ Host facts come from `proof/gates/t0.json` and `docs/decisions/owner.json` (`dom
 | `Caddyfile.snippet` | Caddy v2 reverse-proxy snippet serving `api.opensquadron.com` and `sq-api.claude.do` |
 | `cloudflared-ingress.example.yml` | Tunnel ingress rules for `api.opensquadron.com` and `sq-api.claude.do` |
 | `health.sh` | Checks `127.0.0.1:27461/v1/health` and optional HTTPS hosts (with Cloudflare Access service-token headers); prints one `PASS` or `FAIL` line |
-| `deploy.sh` | Preflight (`--check`) and container deploy (`--apply`, supporting `--access-env PATH` and `--doh URL`); removes a container left under an older project name by fixed name; never edits Caddy, cloudflared, DNS, systemd or firewall |
+| `deploy.sh` | Preflight (`--check`) and container deploy (`--apply`, supporting `--access-env PATH` and `--doh URL`); migrates state from `ops_opensquadron-state` to `opensquadron-server_opensquadron-state` with file-count and byte verification before starting the new container; never deletes the legacy volume or edits Caddy, cloudflared, DNS, systemd or firewall |
 | `ops.test.ts` | Offline verification suite run by `npm -w @opensquadron/server test` |
 
 ## Configuration
@@ -47,7 +47,29 @@ Set at least `SIWS_ORIGIN=https://app.opensquadron.com` and any provider keys ne
 for your deployment (`HELIUS_RPC_URL`, `ORBITFLARE_RPC_URL`, `READ_RPC_SECONDARY`,
 `CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `TELEGRAM_BOT_TOKEN`,
 `FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`, `MCP_ISSUER`,
-`MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`). Never commit populated values.
+`MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`). Optional server-wiring settings are
+`TRUSTED_PROXY_PEER` (single IP literal of the local Cloudflare tunnel or reverse
+proxy peer so rate limiting reads `CF-Connecting-IP` only from that peer),
+`AGENT_BRIEFINGS_DIR` (mode 0700 directory for append-only squadron briefings,
+set to `/var/lib/opensquadron/agent-briefings` in `compose.yml`), and
+`AGENT_BRIEFING_INTERVAL_MS` (scheduled briefing interval in milliseconds,
+default 86400000). Never commit populated values.
+
+## State volume migration
+
+Compose uses the fixed project name `opensquadron-server`, so its named volume is
+`opensquadron-server_opensquadron-state`. Earlier deployments created under the
+directory project name `ops` stored SQLite and sealed agent keys in
+`ops_opensquadron-state`.
+
+Before starting the new container, `deploy.sh --apply` checks both volumes:
+
+- If `ops_opensquadron-state` does not exist, migration is skipped (`STATE-MIGRATION skipped files=0 bytes=0`).
+- If `ops_opensquadron-state` exists and `opensquadron-server_opensquadron-state` does not exist or is empty, `deploy.sh` stops the old `opensquadron-server` container, copies the legacy volume contents into the new volume via a throwaway container preserving owner and modes (`cp -a`), compares exact file count and total bytes on both volumes, and continues only when both match (`STATE-MIGRATION copied files=<n> bytes=<n>`). The legacy volume is never deleted.
+- If the new volume already has data and the running container is not under project `ops`, migration is skipped (`STATE-MIGRATION skipped files=<n> bytes=<n>`).
+- If the running container is still under project `ops` while the new volume is already non-empty, or if the copy or count/byte verification fails, `deploy.sh` refuses to start the new container (`STATE-MIGRATION refused files=<n> bytes=<n>`) and exits non-zero.
+
+`deploy.sh --check` inspects the volumes read-only and reports which `STATE-MIGRATION` case applies without modifying any container or volume.
 
 ## Host rollout (Director steps)
 

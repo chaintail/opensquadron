@@ -22,7 +22,7 @@ import * as multisig from "@sqds/multisig";
 import type {
   AccountInfo, Address, InnerPlan, MarketData, RpcClient, Sig, SignatureStatus, ValuedBalance,
 } from "@opensquadron/contracts";
-import { ApiErrorSchema, SessionResponseSchema } from "@opensquadron/contracts";
+import { ApiErrorSchema, BriefingSchema, SessionResponseSchema } from "@opensquadron/contracts";
 import {
   AgentCreatedSchema, AgentRunRecordSchema, AgentViewSchema, PolicySchema, agentMemo,
 } from "@opensquadron/contracts/agentic";
@@ -280,6 +280,7 @@ async function startFixtureServer(t: TestContext, options: {
   const host = createAgentHost(core, {
     rpc: rpcHarness.rpc,
     keys,
+    briefingsDir: join(root, "briefings"),
     ...(options.maxPolicyWritesPerMemberPerDay !== undefined
       ? { maxPolicyWritesPerMemberPerDay: options.maxPolicyWritesPerMemberPerDay }
       : {}),
@@ -719,4 +720,61 @@ test("AG-10: PUT /policy enforces per-member daily write limit with 429 and Retr
   const stored = await f.call(policyPath, "PUT", stopByMember2, member2Headers);
   assert.equal(stored.status, 200);
   assert.equal(PolicySchema.parse(stored.body).agent.mayPropose, false);
+});
+
+test("briefing read routes enforce member sessions, pagination and validation and serve FileBriefingStore records", async (t) => {
+  const f = await startFixtureServer(t);
+  const memberHeaders = await f.login(f.member);
+  const outsiderHeaders = await f.login(f.outsider);
+  const otherSquadHeaders = await f.login(f.otherSquadMember);
+
+  const briefingsPath = `/v1/squadrons/${f.multisigAddr}/agent/briefings`;
+  const latestPath = `${briefingsPath}/latest`;
+
+  // Unauthenticated and non-member requests are refused identically to run reads.
+  assert.equal((await f.call(latestPath)).status, 401);
+  assert.equal((await f.call(briefingsPath)).status, 401);
+  assert.equal((await f.call(latestPath, "GET", undefined, outsiderHeaders)).status, 403);
+  assert.equal((await f.call(briefingsPath, "GET", undefined, otherSquadHeaders)).status, 403);
+
+  // Empty state: latest -> 404 BRIEFING_NOT_FOUND, list -> [].
+  const emptyLatest = await f.call(latestPath, "GET", undefined, memberHeaders);
+  assert.equal(emptyLatest.status, 404);
+  assert.equal(ApiErrorSchema.parse(emptyLatest.body).error.code, "BRIEFING_NOT_FOUND");
+  const emptyList = await f.call(briefingsPath, "GET", undefined, memberHeaders);
+  assert.equal(emptyList.status, 200);
+  assert.deepEqual(emptyList.body, []);
+
+  // Store two briefings at distinct timestamps via the single host (FileBriefingStore on disk).
+  const b1 = await f.host.runBriefing(f.multisigAddr);
+  assert.ok(b1.briefing !== null);
+  assert.equal(b1.briefing.summary?.writer, "template");
+  f.clock.time += 60_000;
+  const b2 = await f.host.runBriefing(f.multisigAddr);
+  assert.ok(b2.briefing !== null);
+  assert.equal(b2.briefing.previousAt, b1.briefing.at);
+
+  // Latest returns newest briefing.
+  const latestRes = await f.call(latestPath, "GET", undefined, memberHeaders);
+  assert.equal(latestRes.status, 200);
+  assert.equal(BriefingSchema.parse(latestRes.body).id, b2.briefing.id);
+
+  // List returns newest first and paginates with limit & before.
+  const listRes = await f.call(briefingsPath, "GET", undefined, memberHeaders);
+  assert.equal(listRes.status, 200);
+  const listed = BriefingSchema.array().parse(listRes.body);
+  assert.deepEqual(listed.map((b) => b.id), [b2.briefing.id, b1.briefing.id]);
+
+  const page2 = await f.call(`${briefingsPath}?limit=1&before=${b2.briefing.id}`, "GET", undefined, memberHeaders);
+  assert.equal(page2.status, 200);
+  assert.deepEqual(BriefingSchema.array().parse(page2.body).map((b) => b.id), [b1.briefing.id]);
+
+  // Detail by id + validation errors.
+  const byId = await f.call(`${briefingsPath}/${b1.briefing.id}`, "GET", undefined, memberHeaders);
+  assert.equal(byId.status, 200);
+  assert.equal(BriefingSchema.parse(byId.body).id, b1.briefing.id);
+  assert.equal((await f.call(`${briefingsPath}/missing-id`, "GET", undefined, memberHeaders)).status, 404);
+  assert.equal((await f.call(`${briefingsPath}/bad!id`, "GET", undefined, memberHeaders)).status, 400);
+  assert.equal((await f.call(`${briefingsPath}?limit=0`, "GET", undefined, memberHeaders)).status, 400);
+  assert.equal((await f.call(`${briefingsPath}?before=bad!cursor`, "GET", undefined, memberHeaders)).status, 400);
 });

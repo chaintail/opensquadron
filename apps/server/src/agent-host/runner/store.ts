@@ -403,4 +403,16 @@ export class AgentHostStore implements AgentAuditStore {
     `).run(target, label, JSON.stringify(duties), input.updatedAt);
     return { multisig: target, label, duties, updatedAt: input.updatedAt };
   }
+
+  listProfileMultisigs(): Address[] {
+    return this.db.prepare("SELECT multisig FROM agent_profiles ORDER BY multisig ASC")
+      .all()
+      .map((row) => row.multisig as Address);
+  }
+
+  listPolicyMultisigs(): Address[] {
+    return this.db.prepare("SELECT DISTINCT multisig FROM agent_policies ORDER BY multisig ASC")
+      .all()
+      .map((row) => row.multisig as Address);
+  }
 }

@@ -100,6 +100,7 @@ test("server.env.example documents every server variable with an empty value and
     "RATE_LIMIT_WINDOW_MS",
     "RATE_LIMIT_MAX",
     "SESSION_RATE_LIMIT_MAX",
+    "TRUSTED_PROXY_PEER",
     "RPC_URL",
     "READ_RPC_SECONDARY",
     "HELIUS_RPC_URL",
@@ -122,6 +123,8 @@ test("server.env.example documents every server variable with an empty value and
     "MCP_COOKIE_KEYS",
     "MCP_TRUST_PROXY",
     "AGENT_KEYS_DIR",
+    "AGENT_BRIEFINGS_DIR",
+    "AGENT_BRIEFING_INTERVAL_MS",
     "AGENT_KEY_SECRET",
     "OPENSQUADRON_LLM_PROVIDER",
     "OPENSQUADRON_LLM_MODEL",
@@ -662,4 +665,256 @@ test("compose, Caddy snippet, tunnel ingress, Dockerfile and deploy workflow mee
   const allRuns = jobs.flatMap((j) => j.steps.map((s) => s.run ?? "")).join("\n");
   assert.match(allRuns, /npm -w @opensquadron\/server test/);
   assert.match(allRuns, /docker build[\s\S]*apps\/server\/ops\/Dockerfile/);
+});
+
+test("deploy.sh state volume migration covers copied, skipped and refused cases in --check and --apply with stubbed docker", async () => {
+  const dir = makeTempDir("osq-migrate-");
+  const envFile = join(dir, "server.env");
+  const fakeBin = join(dir, "bin");
+  const dockerLog = join(dir, "docker.log");
+  const legacyDir = join(dir, "vol-legacy");
+  const newDir = join(dir, "vol-new");
+  const localSock = join(dir, "local.sock");
+  const remoteSock = join(dir, "remote.sock");
+
+  execFileSync("mkdir", ["-p", fakeBin, join(legacyDir, "agent-keys"), newDir]);
+  writeFileSync(envFile, "SIWS_ORIGIN=https://app.opensquadron.com\n", { mode: 0o600 });
+  chmodSync(envFile, 0o600);
+  writeFileSync(join(legacyDir, "opensquadron.sqlite"), "sqlite-bytes-1234567890", { mode: 0o600 });
+  writeFileSync(join(legacyDir, "agent-keys", "squad.json"), "{\"sealed\":true}", { mode: 0o600 });
+  const expectedFiles = 2;
+  const expectedBytes = Buffer.byteLength("sqlite-bytes-1234567890") + Buffer.byteLength("{\"sealed\":true}");
+
+  // Stubbed docker binary driven by FAKE_* env vars; never touches the host docker daemon.
+  const fakeDocker = join(fakeBin, "docker");
+  writeFileSync(
+    fakeDocker,
+    [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      `printf '%s\\n' "$*" >> ${JSON.stringify(dockerLog)}`,
+      'if [ "$1" = "compose" ] && [ "${2:-}" = "version" ]; then echo "Docker Compose version v2.29.0"; exit 0; fi',
+      'if [ "$1" = "compose" ]; then exit 0; fi',
+      'if [ "$1" = "container" ] && [ "${2:-}" = "inspect" ]; then',
+      '  if [ -z "${FAKE_EXISTING_PROJECT:-}" ]; then exit 1; fi',
+      '  if [ "${3:-}" = "-f" ]; then printf "%s\\n" "$FAKE_EXISTING_PROJECT"; fi',
+      "  exit 0",
+      "fi",
+      'if [ "$1" = "volume" ] && [ "${2:-}" = "inspect" ]; then',
+      '  fmt="${4:-}"; vol="${5:-}"',
+      '  if [ "$vol" = "ops_opensquadron-state" ]; then',
+      '    if [ "${FAKE_LEGACY_EXISTS:-0}" != "1" ]; then echo "Error: No such volume: $vol" >&2; exit 1; fi',
+      '    if [ "$fmt" = "{{.Mountpoint}}" ]; then printf "%s\\n" "${FAKE_LEGACY_MP:-}"; else printf "%s\\n" "$vol"; fi',
+      "    exit 0",
+      "  fi",
+      '  if [ "$vol" = "opensquadron-server_opensquadron-state" ]; then',
+      '    if [ "${FAKE_NEW_EXISTS:-0}" != "1" ]; then echo "Error: No such volume: $vol" >&2; exit 1; fi',
+      '    if [ "$fmt" = "{{.Mountpoint}}" ]; then printf "%s\\n" "${FAKE_NEW_MP:-}"; else printf "%s\\n" "$vol"; fi',
+      "    exit 0",
+      "  fi",
+      '  echo "Error: No such volume: $vol" >&2; exit 1',
+      "fi",
+      'if [ "$1" = "volume" ] && [ "${2:-}" = "create" ]; then exit 0; fi',
+      'if [ "$1" = "volume" ] && [ "${2:-}" = "rm" ]; then echo "FORBIDDEN_DELETE" >&2; exit 99; fi',
+      'if [ "$1" = "system" ] && [ "${2:-}" = "df" ]; then',
+      '  printf "%s\\n" "${FAKE_DF_OUT:-}"',
+      "  exit 0",
+      "fi",
+      'if [ "$1" = "run" ]; then',
+      '  case "$*" in',
+      '    *"cp -a /from/. /to/"*)',
+      '      if [ "${FAKE_COPY_FAIL:-0}" = "1" ]; then exit 1; fi',
+      "      exit 0",
+      "      ;;",
+      '    *"ops_opensquadron-state:/data:ro"*)',
+      '      printf "%s\\n" "${FAKE_SRC_STATS:-0 0}"',
+      "      exit 0",
+      "      ;;",
+      '    *"opensquadron-server_opensquadron-state:/data:ro"*)',
+      '      if [ "${FAKE_DST_STAGE_FILE:-}" != "" ] && [ -f "$FAKE_DST_STAGE_FILE" ]; then',
+      '        printf "%s\\n" "${FAKE_DST_AFTER_STATS:-0 0}"',
+      "      else",
+      '        if [ "${FAKE_DST_STAGE_FILE:-}" != "" ]; then : > "$FAKE_DST_STAGE_FILE"; fi',
+      '        printf "%s\\n" "${FAKE_DST_BEFORE_STATS:-0 0}"',
+      "      fi",
+      "      exit 0",
+      "      ;;",
+      "  esac",
+      "  exit 0",
+      "fi",
+      "exit 0",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  chmodSync(fakeDocker, 0o755);
+
+  const baseEnv = { PATH: `${fakeBin}:${process.env.PATH ?? ""}` };
+
+  const config = loadConfig({ PORT: "27461", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://app.opensquadron.com" });
+  const runtime = await startServer(config, { socketPath: localSock });
+  const { certPath, keyPath } = generateTlsMaterial(dir, "api.opensquadron.com");
+  const remoteServer = createHttpsServer({ cert: readFileSync(certPath), key: readFileSync(keyPath) }, (_req, res) => {
+    res.writeHead(302, { Location: "https://opensquadron.cloudflareaccess.com/cdn-cgi/access/login" });
+    res.end();
+  });
+  await new Promise<void>((resolveListen, rejectListen) => {
+    remoteServer.once("error", rejectListen);
+    remoteServer.listen(remoteSock, () => resolveListen());
+  });
+
+  try {
+    // ---- --check read-only decision cases (never calls docker run) ----
+
+    // Case 1: no legacy volume -> skipped
+    writeFileSync(dockerLog, "");
+    const checkNoLegacy = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_LEGACY_EXISTS: "0",
+      FAKE_NEW_EXISTS: "0",
+    });
+    assert.equal(checkNoLegacy.status, 0, checkNoLegacy.stderr);
+    assert.match(checkNoLegacy.stdout, /^STATE-MIGRATION skipped files=0 bytes=0$/m);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes("run "), "--check must never start any container");
+
+    // Case 2: legacy exists, new absent -> copied (with exact read-only counts)
+    writeFileSync(dockerLog, "");
+    const checkCopyNew = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_LEGACY_MP: legacyDir,
+      FAKE_NEW_EXISTS: "0",
+      FAKE_EXISTING_PROJECT: "ops",
+    });
+    assert.equal(checkCopyNew.status, 0, checkCopyNew.stderr);
+    assert.match(checkCopyNew.stdout, new RegExp(`^STATE-MIGRATION copied files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
+    assert.ok(!readFileSync(dockerLog, "utf8").includes("run "), "--check must never start any container");
+
+    // Case 3: legacy exists, new exists and is empty -> copied
+    const checkCopyEmpty = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_LEGACY_MP: legacyDir,
+      FAKE_NEW_EXISTS: "1",
+      FAKE_NEW_MP: newDir,
+      FAKE_EXISTING_PROJECT: "ops",
+    });
+    assert.equal(checkCopyEmpty.status, 0);
+    assert.match(checkCopyEmpty.stdout, new RegExp(`^STATE-MIGRATION copied files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
+
+    // Case 4: legacy exists, new exists and non-empty, container already under opensquadron-server -> skipped
+    const checkAlready = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_LEGACY_MP: legacyDir,
+      FAKE_NEW_EXISTS: "1",
+      FAKE_NEW_MP: legacyDir,
+      FAKE_EXISTING_PROJECT: "opensquadron-server",
+    });
+    assert.equal(checkAlready.status, 0);
+    assert.match(checkAlready.stdout, new RegExp(`^STATE-MIGRATION skipped files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
+
+    // Case 5: legacy exists, new exists and non-empty, active container STILL under ops -> refused
+    const checkRefused = await runAsync(join(OPS_DIR, "deploy.sh"), ["--check", "--env-file", envFile], {
+      ...baseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_LEGACY_MP: legacyDir,
+      FAKE_NEW_EXISTS: "1",
+      FAKE_NEW_MP: legacyDir,
+      FAKE_EXISTING_PROJECT: "ops",
+    });
+    assert.equal(checkRefused.status, 0);
+    assert.match(checkRefused.stdout, new RegExp(`^STATE-MIGRATION refused files=${expectedFiles} bytes=${expectedBytes}$`, "m"));
+
+    // ---- --apply execution cases ----
+    const applyArgs = ["--apply", "--no-pull", "--env-file", envFile, "--host", "api.opensquadron.com"];
+    const applyBaseEnv = {
+      ...baseEnv,
+      OPENSQUADRON_LOCAL_SOCKET: localSock,
+      OPENSQUADRON_REMOTE_SOCKET: remoteSock,
+      OPENSQUADRON_HEALTH_CACERT: certPath,
+    };
+
+    // Case 6: legacy exists, new absent -> stops old container, copies with --user 0:0 and :ro legacy mount, verifies match, prints copied, never deletes legacy.
+    writeFileSync(dockerLog, "");
+    const applyCopied = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...applyBaseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_NEW_EXISTS: "0",
+      FAKE_EXISTING_PROJECT: "ops",
+      FAKE_SRC_STATS: "3 4096",
+      FAKE_DST_BEFORE_STATS: "3 4096",
+    });
+    assert.equal(applyCopied.status, 0, applyCopied.stdout + applyCopied.stderr);
+    assert.match(applyCopied.stdout, /^STATE-MIGRATION copied files=3 bytes=4096$/m);
+    const copiedLog = readFileSync(dockerLog, "utf8").trim().split("\n");
+    const stopPos = copiedLog.findIndex((l) => l === "stop opensquadron-server");
+    const copyPos = copiedLog.findIndex((l) => l.includes("cp -a /from/. /to/"));
+    const upPos = copiedLog.findIndex((l) => l.includes(" up -d --remove-orphans"));
+    assert.ok(stopPos >= 0 && copyPos > stopPos && upPos > copyPos, `expected stop -> copy -> up order: ${copiedLog.join(" | ")}`);
+    assert.ok(copiedLog[copyPos]!.includes("--user 0:0"), "copy container must run as uid 0 to preserve owner and modes");
+    assert.ok(copiedLog[copyPos]!.includes("ops_opensquadron-state:/from:ro"), "legacy volume must be mounted read-only");
+    assert.ok(!copiedLog.some((l) => l.includes("volume rm")), "legacy volume must never be deleted");
+
+    // Case 7: legacy exists, new exists and is empty -> copies and verifies match.
+    writeFileSync(dockerLog, "");
+    const stageFile = join(dir, "stage-empty");
+    const applyFromEmpty = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...applyBaseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_NEW_EXISTS: "1",
+      FAKE_EXISTING_PROJECT: "ops",
+      FAKE_SRC_STATS: "4 8192",
+      FAKE_DST_STAGE_FILE: stageFile,
+      FAKE_DST_BEFORE_STATS: "0 0",
+      FAKE_DST_AFTER_STATS: "4 8192",
+    });
+    assert.equal(applyFromEmpty.status, 0, applyFromEmpty.stdout + applyFromEmpty.stderr);
+    assert.match(applyFromEmpty.stdout, /^STATE-MIGRATION copied files=4 bytes=8192$/m);
+
+    // Case 8: file/byte verification mismatch -> prints refused, exits non-zero, does NOT start new container.
+    writeFileSync(dockerLog, "");
+    const applyMismatch = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...applyBaseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_NEW_EXISTS: "0",
+      FAKE_EXISTING_PROJECT: "ops",
+      FAKE_SRC_STATS: "3 4096",
+      FAKE_DST_BEFORE_STATS: "2 1024",
+    });
+    assert.notEqual(applyMismatch.status, 0);
+    assert.match(applyMismatch.stdout, /^STATE-MIGRATION refused files=2 bytes=1024$/m);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes(" up -d --remove-orphans"), "must not start new container after mismatch");
+
+    // Case 9: active ops container with already non-empty new volume -> refused, exits non-zero, does NOT stop or start container.
+    writeFileSync(dockerLog, "");
+    const applyConflict = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...applyBaseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_NEW_EXISTS: "1",
+      FAKE_EXISTING_PROJECT: "ops",
+      FAKE_DST_BEFORE_STATS: "2 512",
+    });
+    assert.notEqual(applyConflict.status, 0);
+    assert.match(applyConflict.stdout, /^STATE-MIGRATION refused files=2 bytes=512$/m);
+    const conflictLog = readFileSync(dockerLog, "utf8");
+    assert.ok(!conflictLog.includes("stop opensquadron-server"));
+    assert.ok(!conflictLog.includes(" up -d --remove-orphans"));
+
+    // Case 10: already migrated (new non-empty, container under opensquadron-server) -> skipped, continues to compose up.
+    writeFileSync(dockerLog, "");
+    const applySkipped = await runAsync(join(OPS_DIR, "deploy.sh"), applyArgs, {
+      ...applyBaseEnv,
+      FAKE_LEGACY_EXISTS: "1",
+      FAKE_NEW_EXISTS: "1",
+      FAKE_EXISTING_PROJECT: "opensquadron-server",
+      FAKE_DST_BEFORE_STATS: "3 4096",
+    });
+    assert.equal(applySkipped.status, 0, applySkipped.stdout + applySkipped.stderr);
+    assert.match(applySkipped.stdout, /^STATE-MIGRATION skipped files=3 bytes=4096$/m);
+    assert.ok(!readFileSync(dockerLog, "utf8").includes("cp -a /from/. /to/"));
+  } finally {
+    await new Promise<void>((resolveClose) => remoteServer.close(() => resolveClose()));
+    await runtime.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

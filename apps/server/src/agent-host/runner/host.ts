@@ -2,39 +2,55 @@
  * Server agent host (PLAN section 3.4 `agent-host` and section 3.7):
  *
  * Composes `AgentKeyService`, `AgentHostStore` (append-only SQLite audit log + versioned policies +
- * profiles), `AgentRunner` per squadron, schedule loop, watcher event triggers and signer notifications.
+ * profiles), `AgentRunner`, `ProposalAuditor` (AGT-05), `runBriefingDuty` + `FileBriefingStore`
+ * (AGT-06), schedule loop, watcher event triggers and signer notifications.
  * Construction starts no timers and makes no network calls.
  */
 import { createHash } from "node:crypto";
+import { dirname, join } from "node:path";
 import { z } from "zod";
-import { AddressSchema, SHA256_HEX_PATTERN, SigSchema } from "@opensquadron/contracts";
+import { AddressSchema, BriefingSchema, SHA256_HEX_PATTERN, SigSchema } from "@opensquadron/contracts";
 import type {
-  Address, MarketData, PerpsVenue, PreparedTx, PushType, Rpc, RpcClient, Severity, Sig, SignIntent,
-  SquadsBuilders, SquadronSnapshot, U64, UnixMs, VerifyOptions,
+  Address, Briefing, FindingVerdict, MarketData, PerpsVenue, PreparedTx, ProposalView, PushType,
+  Rpc, RpcClient, Severity, Sig, SignIntent, SquadsBuilders, SquadronSnapshot, U64, UnixMs,
+  ValuedBalance, VerifyOptions,
 } from "@opensquadron/contracts";
 import {
   AgentCreatedSchema, AgentViewSchema,
 } from "@opensquadron/contracts/agentic";
 import type {
-  AgentCreateRequest, AgentCreated, AgentPatch, AgentRunRecord, LlmProviderId, Policy,
+  AgentCreateRequest, AgentCreated, AgentDuty, AgentPatch, AgentRunRecord, LlmProviderId, Policy,
 } from "@opensquadron/contracts/agentic";
+import type { CmcTokenClient, CoinGeckoTokenSource } from "@opensquadron/intel";
+import type { CompositeMarket } from "@opensquadron/market";
 import {
   createRuleProvider,
+  parseAuditProposalKey,
+  parseAuditRunId,
+  validateWebOrigin,
 } from "@opensquadron/agent";
 import type {
-  AgentRunnerNotification, ListRunsOptions, NamedLlmProvider, ProposalChainState,
+  AgentRunnerNotification, AuditMarketSource, AuditNotificationStoreLike, AuditNotifier,
+  AuditReadOnlyRpc, AuditScanResult, BriefingAuditCheck, BriefingStore, ListBriefingsOptions,
+  ListRunsOptions, NamedLlmProvider, ProposalAuditorOptions, ProposalChainState, RenderedBriefing,
   RunnerHooks, RunnerScheduleHandle, SwapPlanner, ToolsConfig, TreasurySource, WatcherTriggerEvent,
 } from "@opensquadron/agent";
 import {
   AgentRunner,
   DEFAULT_SCHEDULE_INTERVAL_MS,
+  FileBriefingStore,
+  MemoryBriefingStore,
+  ProposalAuditor,
   createAgentRunner,
+  createProposalAuditor,
+  createStoreNotificationPublisher,
   isAgentPermissionError,
+  runBriefingDuty,
   verifyOnChainAgentPermissions,
 } from "@opensquadron/agent/server";
 import type { DraftStepSigner, GuardedSignature } from "@opensquadron/agent/server";
 import { checkPolicy, checkPolicyThreshold } from "@opensquadron/policy";
-import { decodeMultisig, squadronSnapshot } from "@opensquadron/squads";
+import { decodeMultisig, loadProposals, squadronSnapshot } from "@opensquadron/squads";
 import { HttpError } from "../../core/errors.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { isAgentKeyError } from "../keys/index.ts";
@@ -47,6 +63,22 @@ import {
 } from "./treasury.ts";
 
 const Sha256HexSchema = z.string().regex(new RegExp(SHA256_HEX_PATTERN));
+
+/** Default interval between scheduled briefings (24 hours, daily morning brief). */
+export const DEFAULT_BRIEFING_INTERVAL_MS = 86_400_000;
+/** Pattern accepted for briefing ids in briefing read routes. */
+export const BRIEFING_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$";
+
+/** Local server route schemas for briefing read routes (AGT-06; contracts package is frozen). */
+export const BriefingResponseSchema = BriefingSchema;
+export type BriefingResponse = Briefing;
+export const BriefingListResponseSchema = BriefingSchema.array();
+export type BriefingListResponse = Briefing[];
+export const BriefingListQuerySchema = z.strictObject({
+  limit: z.int().min(1).max(100).optional(),
+  before: z.string().regex(new RegExp(BRIEFING_ID_PATTERN)).optional(),
+});
+export type BriefingListQuery = z.infer<typeof BriefingListQuerySchema>;
 
 /** Local server route request body for `POST /v1/squadrons/:multisig/policy/signatures` (AG-2). */
 export const PolicySignatureSubmissionSchema = z.strictObject({
@@ -134,6 +166,7 @@ export type AgentNotificationPublisher = (input: {
   index?: U64;
   eventId: string;
   severity?: Severity;
+  body?: string;
 }) => boolean | void | Promise<boolean | void>;
 
 export interface AgentHostPollResult {
@@ -143,14 +176,50 @@ export interface AgentHostPollResult {
   errors: Address[];
 }
 
+export type AuditCoinGeckoSource =
+  | CoinGeckoTokenSource
+  | (() => Promise<CoinGeckoTokenSource | undefined>);
+
 export interface AgentHostOptions {
   rpc: RpcClient;
   /** Optional secondary RPC used to cross-check spending-limit discovery across both endpoints. */
   secondaryRpc?: Rpc;
+  /** Optional read-only RPC used by the proposal auditor (defaults to `rpc`). */
+  auditRpc?: AuditReadOnlyRpc;
   keys: AgentKeyServiceLike | null;
   store?: AgentHostStore;
   source?: TreasurySource;
   coingecko?: MarketData;
+  /** Composite or single market source passed to the proposal auditor and briefing fallback. */
+  market?: AuditMarketSource | CompositeMarket;
+  /** CoinGecko on-chain token source for the proposal auditor (sync adapter or lazy resolver). */
+  auditCoingecko?: AuditCoinGeckoSource;
+  /** Parsed G-M2 gate result passed to the proposal auditor. */
+  coingeckoGate?: unknown;
+  /** CoinMarketCap token client passed to the proposal auditor. */
+  cmc?: CmcTokenClient;
+  /** HTTPS web origin used for `audit.verdict` notification links (defaults to `core.config.siwsOrigin`). */
+  webOrigin?: string;
+  /** Explicit `AuditNotifier` (e.g. `runtime.auditPublisher`). */
+  auditNotify?: AuditNotifier;
+  /** Structural `NotificationStore` adapted via `createStoreNotificationPublisher(store, now)`. */
+  auditNotificationStore?: AuditNotificationStoreLike;
+  /** Optional auditor loader overrides (used by offline tests). */
+  auditLoadProposals?: ProposalAuditorOptions["loadProposals"];
+  auditLoadSquadron?: ProposalAuditorOptions["loadSquadron"];
+  auditTokenCheckOptions?: ProposalAuditorOptions["tokenCheckOptions"];
+  auditSimulate?: ProposalAuditorOptions["simulate"];
+  /** Briefing store (defaults to `FileBriefingStore` alongside SQLite, or `MemoryBriefingStore` for `:memory:`). */
+  briefingStore?: BriefingStore;
+  /** Directory for `FileBriefingStore` when `briefingStore` is not supplied directly. */
+  briefingsDir?: string;
+  /** Minimum interval between scheduled briefings per squadron in milliseconds (default 24 h). */
+  briefingIntervalMs?: number;
+  /** Optional proposal loader for briefing runs (defaults to `loadProposals`). */
+  briefingProposals?: (multisig: Address, snapshot: SquadronSnapshot | null) => Promise<ProposalView[] | null> | ProposalView[] | null;
+  /** Optional discovery callbacks for squadrons subscribed to `audit.verdict` without an agent key. */
+  auditSquadrons?: () => Address[];
+  hasAuditSubscriber?: (multisig: Address) => boolean;
   swap?: SwapPlanner;
   venues?: readonly PerpsVenue[];
   llm?: NamedLlmProvider;
@@ -181,13 +250,66 @@ function keyErrorToHttp(error: unknown): never {
   throw error;
 }
 
+function isCoinGeckoTokenSource(value: unknown): value is CoinGeckoTokenSource {
+  return typeof value === "object"
+    && value !== null
+    && "plan" in value
+    && typeof (value as { plan?: unknown }).plan === "string"
+    && "onchainTokenInfo" in value
+    && typeof (value as { onchainTokenInfo?: unknown }).onchainTokenInfo === "function";
+}
+
+function isCompositeMarket(value: AuditMarketSource | CompositeMarket | undefined): value is CompositeMarket {
+  return typeof value === "object"
+    && value !== null
+    && "attributions" in value
+    && typeof (value as CompositeMarket).attributions === "function";
+}
+
+function resolveBriefingStore(core: CoreServices, options: AgentHostOptions): BriefingStore {
+  if (options.briefingStore) return options.briefingStore;
+  const dir = options.briefingsDir?.trim();
+  if (dir) return new FileBriefingStore(dir);
+  if (core.config.databasePath !== ":memory:") {
+    return new FileBriefingStore(join(dirname(core.config.databasePath), "agent-briefings"));
+  }
+  return new MemoryBriefingStore();
+}
+
+function isValidHttpsOrigin(origin: string): boolean {
+  try {
+    validateWebOrigin(origin);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class AgentHost {
   readonly store: AgentHostStore;
+  readonly briefingStore: BriefingStore;
   readonly #rpc: RpcClient;
   readonly #secondaryRpc: Rpc | undefined;
+  readonly #auditRpc: AuditReadOnlyRpc;
   readonly #keys: AgentKeyServiceLike | null;
   readonly #source: TreasurySource;
   readonly #coingecko: MarketData | undefined;
+  readonly #market: AuditMarketSource | CompositeMarket | undefined;
+  readonly #auditCoingeckoSource: AuditCoinGeckoSource | undefined;
+  #resolvedAuditCoingecko: CoinGeckoTokenSource | undefined;
+  #auditCoingeckoResolved = false;
+  readonly #coingeckoGate: unknown;
+  readonly #cmc: CmcTokenClient | undefined;
+  readonly #webOrigin: string;
+  readonly #auditNotify: AuditNotifier;
+  readonly #auditLoadProposals: ProposalAuditorOptions["loadProposals"] | undefined;
+  readonly #auditLoadSquadron: ProposalAuditorOptions["loadSquadron"] | undefined;
+  readonly #auditTokenCheckOptions: ProposalAuditorOptions["tokenCheckOptions"] | undefined;
+  readonly #auditSimulate: ProposalAuditorOptions["simulate"] | undefined;
+  readonly #briefingIntervalMs: number;
+  readonly #briefingProposals: AgentHostOptions["briefingProposals"] | undefined;
+  readonly #auditSquadrons: (() => Address[]) | undefined;
+  readonly #hasAuditSubscriber: ((multisig: Address) => boolean) | undefined;
   readonly #swap: SwapPlanner | undefined;
   readonly #venues: readonly PerpsVenue[];
   readonly #llm: NamedLlmProvider;
@@ -203,6 +325,10 @@ export class AgentHost {
   readonly #verifyPermissionsOnChain: boolean;
   readonly #hooks: RunnerHooks | undefined;
   readonly #runners = new Map<Address, AgentRunner>();
+  readonly #auditors = new Map<Address, { auditor: ProposalAuditor; agentKey: Address | undefined }>();
+  readonly #briefingQueues = new Map<Address, Promise<unknown>>();
+  readonly #lastBriefingAttempt = new Map<Address, UnixMs>();
+  readonly #inflight = new Set<Promise<unknown>>();
   #schedule: RunnerScheduleHandle | undefined;
 
   constructor(core: CoreServices, options: AgentHostOptions) {
@@ -212,10 +338,29 @@ export class AgentHost {
         ? { maxPolicyWritesPerMemberPerDay: options.maxPolicyWritesPerMemberPerDay }
         : {},
     );
+    this.briefingStore = resolveBriefingStore(core, options);
     this.#rpc = options.rpc;
     this.#secondaryRpc = options.secondaryRpc;
+    this.#auditRpc = options.auditRpc ?? options.rpc;
     this.#keys = options.keys;
     this.#coingecko = options.coingecko;
+    this.#market = options.market;
+    this.#auditCoingeckoSource = options.auditCoingecko
+      ?? (isCoinGeckoTokenSource(options.coingecko) ? options.coingecko : undefined);
+    this.#coingeckoGate = options.coingeckoGate;
+    this.#cmc = options.cmc;
+    this.#webOrigin = options.webOrigin ?? core.config.siwsOrigin;
+    this.#auditLoadProposals = options.auditLoadProposals;
+    this.#auditLoadSquadron = options.auditLoadSquadron;
+    this.#auditTokenCheckOptions = options.auditTokenCheckOptions;
+    this.#auditSimulate = options.auditSimulate;
+    this.#briefingIntervalMs = options.briefingIntervalMs ?? DEFAULT_BRIEFING_INTERVAL_MS;
+    if (!Number.isSafeInteger(this.#briefingIntervalMs) || this.#briefingIntervalMs < 100) {
+      throw new RangeError("briefingIntervalMs must be a safe integer of at least 100 ms");
+    }
+    this.#briefingProposals = options.briefingProposals;
+    this.#auditSquadrons = options.auditSquadrons;
+    this.#hasAuditSubscriber = options.hasAuditSubscriber;
     this.#swap = options.swap;
     this.#venues = options.venues ?? [];
     this.#llm = options.llm ?? createRuleProvider();
@@ -230,11 +375,33 @@ export class AgentHost {
     this.#confirmPollMs = options.confirmPollMs;
     this.#verifyPermissionsOnChain = options.verifyPermissionsOnChain ?? true;
     this.#hooks = options.hooks;
+    if (options.auditNotify) {
+      this.#auditNotify = options.auditNotify;
+    } else if (options.auditNotificationStore) {
+      this.#auditNotify = createStoreNotificationPublisher(options.auditNotificationStore, this.#now);
+    } else if (options.publishNotification) {
+      const pub = options.publishNotification;
+      this.#auditNotify = (delivery) => pub({
+        type: "audit.verdict",
+        multisig: delivery.multisig,
+        index: delivery.index,
+        eventId: delivery.eventId,
+        severity: delivery.severity,
+        body: delivery.payload.body,
+      });
+    } else {
+      this.#auditNotify = () => false;
+    }
     this.#source = options.source ?? createAgentTreasurySource(this.#rpc, {
       agentKeyFor: (multisig) => this.#keys?.get(multisig)?.address,
       ...(this.#venues.length > 0 ? { venues: this.#venues } : {}),
       now: this.#now,
     });
+  }
+
+  /** Whether an `AgentKeyService` is configured for signing proposal-only drafts. */
+  get hasKeys(): boolean {
+    return this.#keys !== null;
   }
 
   // ---- Policy routes ----
@@ -383,7 +550,7 @@ export class AgentHost {
     return this.#buildView(multisig, freshKey);
   }
 
-  // ---- Run reads ----
+  // ---- Run & briefing reads ----
 
   listRuns(multisig: Address, options: ListRunsOptions = {}): AgentRunRecord[] {
     return this.store.listRuns(multisig, options);
@@ -393,7 +560,22 @@ export class AgentHost {
     return this.store.getRun(multisig, runId);
   }
 
-  // ---- Execution, watcher triggers and schedule ----
+  async listBriefings(multisig: Address, options: ListBriefingsOptions = {}): Promise<Briefing[]> {
+    const stored = await this.briefingStore.list(multisig, options);
+    return stored.map((entry) => entry.briefing);
+  }
+
+  async latestBriefing(multisig: Address): Promise<Briefing | null> {
+    const stored = await this.briefingStore.latest(multisig);
+    return stored ? stored.briefing : null;
+  }
+
+  async getBriefing(multisig: Address, id: string): Promise<Briefing | null> {
+    const stored = await this.briefingStore.get(multisig, id);
+    return stored ? stored.briefing : null;
+  }
+
+  // ---- Execution, auditor, briefing, watcher triggers and schedule ----
 
   async runNow(multisig: Address): Promise<AgentRunRecord> {
     if (!this.#keys) {
@@ -422,38 +604,120 @@ export class AgentHost {
   }
 
   /**
-   * Handles a watcher event for a squadron. Skips squadrons without an active, unpaused watch-duty agent
-   * or without a stored policy. Refuses any overprivileged agent key.
+   * Runs one proposal-auditor scan for `multisig` when its duties include `audit` and the squadron
+   * is not paused. Needs no policy and no signing key.
    */
-  async handleWatcherEvent(event: WatcherTriggerEvent): Promise<AgentRunRecord | null> {
-    if (!this.#keys) return null;
-    const key = this.#safeGetKey(event.multisig);
-    if (!key || key.paused) return null;
-    const profile = this.store.getProfile(event.multisig);
-    const duties = profile?.duties ?? DEFAULT_AGENT_DUTIES;
-    if (!duties.includes("watch")) return null;
-    if (!this.store.getPolicy(event.multisig)) return null;
-    return this.#runnerFor(event.multisig, key.address).handleWatcherEvent(event);
+  async auditSquadron(multisig: Address, trigger = "schedule"): Promise<AuditScanResult | null> {
+    const key = this.#safeGetKey(multisig);
+    if (key?.paused) return null;
+    const duties = this.#dutiesFor(multisig, { allowImplicitAudit: true });
+    if (!duties.includes("audit")) return null;
+    const auditor = await this.#auditorFor(multisig);
+    if (!auditor) return null;
+    return auditor.scan(trigger);
   }
 
-  /** Runs one scheduled pass over every unpaused squadron that has an agent key, watch duty and policy. */
+  /**
+   * Runs one briefing pass for `multisig`, serialised per squadron. Model summary stays off
+   * (`useModelSummary: false`), and complete briefings are persisted to `briefingStore`.
+   */
+  runBriefing(multisig: Address): Promise<RenderedBriefing> {
+    const execute = (): Promise<RenderedBriefing> => this.#executeBriefing(multisig);
+    const prev = this.#briefingQueues.get(multisig) ?? Promise.resolve();
+    const next = prev.then(execute, execute);
+    const settled = next.then(() => undefined, () => undefined);
+    this.#briefingQueues.set(multisig, settled);
+    settled.finally(() => {
+      if (this.#briefingQueues.get(multisig) === settled) {
+        this.#briefingQueues.delete(multisig);
+      }
+    });
+    return next;
+  }
+
+  /**
+   * Enqueues a watcher trigger event without blocking the caller (so a slow run never blocks the
+   * watcher loop). Runs remain strictly serialised per squadron and are drained before `close()`.
+   */
+  enqueueWatcherEvent(event: WatcherTriggerEvent): void {
+    const work = Promise.resolve()
+      .then(() => this.handleWatcherEvent(event))
+      .catch(() => undefined)
+      .finally(() => {
+        this.#inflight.delete(work);
+      });
+    this.#inflight.add(work);
+  }
+
+  /**
+   * Handles a watcher event for a squadron:
+   * - Proposal events run the proposal auditor whenever `audit` duty is enabled (needs no policy or key).
+   * - Active, unpaused squadrons with `watch` duty, an agent key and a stored policy run the agent runner.
+   */
+  async handleWatcherEvent(event: WatcherTriggerEvent): Promise<AgentRunRecord | null> {
+    const key = this.#safeGetKey(event.multisig);
+    if (key?.paused) return null;
+    const duties = this.#dutiesFor(event.multisig, { allowImplicitAudit: event.kind === "watcher.proposal" });
+
+    let auditRecord: AgentRunRecord | null = null;
+    if (event.kind === "watcher.proposal" && duties.includes("audit")) {
+      try {
+        const auditor = await this.#auditorFor(event.multisig);
+        const auditRes = auditor ? await auditor.handleWatcherEvent(event) : null;
+        auditRecord = auditRes?.audited.at(-1)?.record ?? null;
+      } catch {
+        // Isolate audit errors so watch-duty triggers still proceed cleanly.
+      }
+    }
+
+    if (this.#keys && key && duties.includes("watch") && this.store.getPolicy(event.multisig)) {
+      const watchRecord = await this.#runnerFor(event.multisig, key.address).handleWatcherEvent(event);
+      return watchRecord ?? auditRecord;
+    }
+
+    return auditRecord;
+  }
+
+  /**
+   * Runs one scheduled pass over every known unpaused squadron:
+   * - `watch` duty runs when an agent key and signed policy are present.
+   * - `audit` duty scans for unaudited open proposals (needs no policy and no signing key).
+   * - `briefing` duty generates and stores a briefing when due according to the schedule interval.
+   */
   async pollAll(): Promise<AgentHostPollResult> {
     const result: AgentHostPollResult = { squadrons: 0, proposed: 0, advised: 0, errors: [] };
-    if (!this.#keys) return result;
-    for (const key of this.#keys.list()) {
-      if (key.paused) continue;
-      const profile = this.store.getProfile(key.multisig);
-      const duties = profile?.duties ?? DEFAULT_AGENT_DUTIES;
-      if (!duties.includes("watch")) continue;
-      if (!this.store.getPolicy(key.multisig)) continue;
-      result.squadrons++;
-      try {
-        const record = await this.#runnerFor(key.multisig, key.address).run("schedule");
-        if (record?.status === "proposed") result.proposed++;
-        else if (record?.status === "advised") result.advised++;
-        else if (record?.status === "error" || record?.status === "refused-by-guard") result.errors.push(key.multisig);
-      } catch {
-        result.errors.push(key.multisig);
+    for (const multisig of this.#knownSquadrons()) {
+      const key = this.#safeGetKey(multisig);
+      if (key?.paused) continue;
+      const duties = this.#dutiesFor(multisig);
+
+      if (this.#keys && key && duties.includes("watch") && this.store.getPolicy(multisig)) {
+        result.squadrons++;
+        try {
+          const record = await this.#runnerFor(multisig, key.address).run("schedule");
+          if (record?.status === "proposed") result.proposed++;
+          else if (record?.status === "advised") result.advised++;
+          else if (record?.status === "error" || record?.status === "refused-by-guard") result.errors.push(multisig);
+        } catch {
+          result.errors.push(multisig);
+        }
+      }
+
+      if (duties.includes("audit")) {
+        try {
+          const auditor = await this.#auditorFor(multisig);
+          if (auditor) await auditor.scan("schedule");
+        } catch {
+          // Audit failures are isolated per squadron and must not halt the schedule loop.
+        }
+      }
+
+      if (duties.includes("briefing")) {
+        try {
+          await this.#maybeRunScheduledBriefing(multisig);
+        } catch {
+          // Briefing failures are isolated per squadron and must not halt the schedule loop.
+        }
       }
     }
     return result;
@@ -525,7 +789,14 @@ export class AgentHost {
   }
 
   async drain(): Promise<void> {
-    await Promise.all([...this.#runners.values()].map((r) => r.drain()));
+    while (this.#inflight.size > 0) {
+      await Promise.all([...this.#inflight]);
+    }
+    await Promise.all([
+      ...[...this.#runners.values()].map((r) => r.drain()),
+      ...[...this.#auditors.values()].map((entry) => entry.auditor.drain()),
+      ...[...this.#briefingQueues.values()].map((q) => q.catch(() => undefined)),
+    ]);
   }
 
   async close(): Promise<void> {
@@ -534,6 +805,170 @@ export class AgentHost {
   }
 
   // ---- Internal helpers ----
+
+  #knownSquadrons(): Address[] {
+    const set = new Set<Address>();
+    if (this.#keys) {
+      for (const key of this.#keys.list()) set.add(key.multisig);
+    }
+    for (const ms of this.store.listProfileMultisigs()) set.add(ms);
+    for (const ms of this.store.listPolicyMultisigs()) set.add(ms);
+    if (this.#auditSquadrons) {
+      for (const ms of this.#auditSquadrons()) set.add(ms);
+    }
+    return [...set].sort();
+  }
+
+  #dutiesFor(multisig: Address, options: { allowImplicitAudit?: boolean } = {}): readonly AgentDuty[] {
+    const profile = this.store.getProfile(multisig);
+    if (profile) return profile.duties;
+    if (this.#safeGetKey(multisig) || this.store.getPolicy(multisig)) return DEFAULT_AGENT_DUTIES;
+    if (this.#hasAuditSubscriber) {
+      return this.#hasAuditSubscriber(multisig) ? ["audit"] : [];
+    }
+    return options.allowImplicitAudit ? ["audit"] : [];
+  }
+
+  async #resolveAuditCoingecko(): Promise<CoinGeckoTokenSource | undefined> {
+    if (this.#auditCoingeckoResolved) return this.#resolvedAuditCoingecko;
+    const src = this.#auditCoingeckoSource;
+    if (!src) {
+      this.#auditCoingeckoResolved = true;
+      return undefined;
+    }
+    if (typeof src === "function") {
+      try {
+        this.#resolvedAuditCoingecko = await src();
+        this.#auditCoingeckoResolved = true;
+      } catch {
+        return undefined;
+      }
+      return this.#resolvedAuditCoingecko;
+    }
+    this.#resolvedAuditCoingecko = src;
+    this.#auditCoingeckoResolved = true;
+    return this.#resolvedAuditCoingecko;
+  }
+
+  async #auditorFor(multisig: Address): Promise<ProposalAuditor | null> {
+    if (!isValidHttpsOrigin(this.#webOrigin)) return null;
+    const agentKey = this.#safeGetKey(multisig)?.address;
+    const existing = this.#auditors.get(multisig);
+    if (existing && existing.agentKey === agentKey) return existing.auditor;
+
+    const cgTokens = await this.#resolveAuditCoingecko();
+    const auditMarket: AuditMarketSource | undefined = this.#market ?? this.#coingecko;
+    const auditor = createProposalAuditor({
+      multisig,
+      rpc: this.#auditRpc,
+      store: this.store,
+      notify: this.#auditNotify,
+      webOrigin: this.#webOrigin,
+      ...(agentKey ? { agentKeys: [agentKey] } : {}),
+      balances: async (snapshot) => {
+        const raw = await this.#source.balances(snapshot);
+        if (!auditMarket) return raw;
+        const held = [...new Set(raw.filter((b) => b.holder === "vault" && b.amount !== "0" && !b.price).map((b) => b.asset.mint))];
+        if (held.length === 0) return raw;
+        try {
+          const prices = await auditMarket.prices(held);
+          return raw.map((b) => {
+            if (b.price || b.holder !== "vault") return b;
+            const reading = prices[b.asset.mint];
+            return reading ? { ...b, price: reading } : b;
+          });
+        } catch {
+          return raw;
+        }
+      },
+      policy: () => this.store.getPolicy(multisig),
+      ...(auditMarket ? { market: auditMarket } : {}),
+      ...(this.#venues.length > 0 ? { venues: this.#venues } : {}),
+      ...(cgTokens ? { coingecko: cgTokens } : {}),
+      ...(this.#coingeckoGate !== undefined ? { coingeckoGate: this.#coingeckoGate } : {}),
+      ...(this.#cmc ? { cmc: this.#cmc } : {}),
+      ...(this.#auditLoadProposals ? { loadProposals: this.#auditLoadProposals } : {}),
+      ...(this.#auditLoadSquadron ? { loadSquadron: this.#auditLoadSquadron } : {}),
+      ...(this.#auditTokenCheckOptions ? { tokenCheckOptions: this.#auditTokenCheckOptions } : {}),
+      ...(this.#auditSimulate !== undefined ? { simulate: this.#auditSimulate } : {}),
+      isPaused: () => this.#safeGetKey(multisig)?.paused ?? false,
+      now: this.#now,
+    });
+    this.#auditors.set(multisig, { auditor, agentKey });
+    return auditor;
+  }
+
+  #briefingMarket(): MarketData | null {
+    if (this.#coingecko) return this.#coingecko;
+    if (isCompositeMarket(this.#market)) {
+      const composite = this.#market;
+      const cgAttr = composite.attributions().find((a) => a.provider === "coingecko");
+      const cmcAttr = composite.attributions().find((a) => a.provider === "cmc");
+      const id = cgAttr ? "coingecko" : cmcAttr ? "cmc" : "keyless";
+      return {
+        id,
+        ...(cgAttr ? { attribution: { text: cgAttr.text, url: cgAttr.url } } : {}),
+        prices: (mints) => composite.prices(mints),
+        pools: (mint) => composite.pools(mint),
+        history: (mint, range) => composite.history(mint, range),
+        tokenInfo: (mint) => composite.tokenInfo(mint),
+      };
+    }
+    return null;
+  }
+
+  #extractAuditChecks(multisig: Address, since: UnixMs | null, at: UnixMs): BriefingAuditCheck[] {
+    const checks: BriefingAuditCheck[] = [];
+    for (const event of this.store.readEvents(multisig)) {
+      if (event.kind !== "run" || event.resolution !== "advised") continue;
+      const txIndex = parseAuditProposalKey(event.breachKey) ?? parseAuditRunId(event.record.runId);
+      if (txIndex === null) continue;
+      if (event.record.at > at) continue;
+      if (since !== null && event.record.at <= since) continue;
+      const rawVerdict = event.record.inputs.find((i) => i.name === "audit.verdict")?.value;
+      const verdict: FindingVerdict | undefined =
+        rawVerdict === "pass" || rawVerdict === "review" || rawVerdict === "stop" ? rawVerdict : undefined;
+      checks.push({
+        runId: event.record.runId,
+        multisig,
+        at: event.record.at,
+        transactionIndex: txIndex,
+        ...(verdict ? { verdict } : {}),
+      });
+    }
+    return checks;
+  }
+
+  async #maybeRunScheduledBriefing(multisig: Address): Promise<RenderedBriefing | null> {
+    const now = this.#now();
+    const latest = await this.briefingStore.latest(multisig);
+    if (latest && now - latest.briefing.at < this.#briefingIntervalMs) return null;
+    const lastAttempt = this.#lastBriefingAttempt.get(multisig);
+    if (lastAttempt !== undefined && now - lastAttempt < this.#briefingIntervalMs) return null;
+    this.#lastBriefingAttempt.set(multisig, now);
+    return this.runBriefing(multisig);
+  }
+
+  async #executeBriefing(multisig: Address): Promise<RenderedBriefing> {
+    return runBriefingDuty({
+      multisig,
+      source: this.#source,
+      market: this.#briefingMarket(),
+      policy: () => this.store.getPolicy(multisig),
+      proposals: async (snapshot) => {
+        if (this.#briefingProposals) return this.#briefingProposals(multisig, snapshot);
+        return loadProposals(this.#rpc, multisig, {
+          limit: 50,
+          ...(snapshot ? { minContextSlot: snapshot.slot } : {}),
+        });
+      },
+      auditStore: this.store,
+      audits: (since, at) => this.#extractAuditChecks(multisig, since, at),
+      briefingStore: this.briefingStore,
+      useModelSummary: false,
+      now: this.#now,
+    });
+  }
 
   async #readVerifiedMultisigSnapshot(multisig: Address, agentKey?: Address): Promise<SquadronSnapshot> {
     let verified: Awaited<ReturnType<RpcClient["readVerified"]>>;

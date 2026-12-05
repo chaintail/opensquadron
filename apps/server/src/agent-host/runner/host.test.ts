@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { Keypair, PublicKey, VersionedTransaction } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
 import type {
   AccountInfo, Address, InnerPlan, MarketData, RpcClient, Sig, SignatureStatus, ValuedBalance,
@@ -22,8 +22,10 @@ import { policySigningMessage, preparePolicy, policyShapeProblems } from "@opens
 import { fromRaw } from "@opensquadron/risk";
 import { accountFilters, loadSquadron } from "@opensquadron/squads";
 import { SQUADS_PROGRAM_ID, parseTransaction, squadsInstructionName } from "@opensquadron/txcheck";
-import { advance, makeSvm, setupMultisig } from "@opensquadron/testkit";
+import { advance, createVaultTransaction, makeSvm, propose, requireSuccess, setupMultisig, systemTransferData } from "@opensquadron/testkit";
 import type { Svm } from "@opensquadron/testkit";
+import { NotificationStore } from "../../notify/index.ts";
+import { localRpc } from "../../watcher/test-rpc.ts";
 import { Auth } from "../../core/auth.ts";
 import { encodeBase58 } from "../../core/base58.ts";
 import { loadConfig } from "../../core/config.ts";
@@ -684,5 +686,69 @@ test("AG-10: members can still replace a policy past 1_000_000 and one member is
     assert.equal(storedNextDay.version, DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY + 2);
   } finally {
     store.close();
+  }
+});
+
+test("AgentHost wires proposal auditor without key or policy and publishes one audit.verdict notification with body", async () => {
+  const { core, close } = makeCore(":memory:");
+  try {
+    const svm = makeSvm();
+    const human = makeWallet();
+    const squad = setupMultisig(svm, { member: human.keypair });
+    const multisigAddr = squad.multisigPda.toBase58();
+    svm.airdrop(squad.vaultPda, 10_000_000_000n);
+    createVaultTransaction(svm, squad, [new TransactionInstruction({
+      programId: SystemProgram.programId,
+      data: systemTransferData(100_000_000n),
+      keys: [
+        { pubkey: squad.vaultPda, isSigner: true, isWritable: true },
+        { pubkey: Keypair.generate().publicKey, isSigner: false, isWritable: true },
+      ],
+    })]);
+    requireSuccess(propose(svm, squad));
+
+    const notifyStore = new NotificationStore(core.store.db);
+    notifyStore.register(human.address, {
+      multisig: multisigAddr,
+      channel: "telegram",
+      target: "424242",
+      events: ["audit.verdict"],
+    });
+    const baseSvmRpc = localRpc(svm);
+    const svmRpc = {
+      ...baseSvmRpc,
+      async getProgramAccounts(programId: Address, filters: readonly ({ memcmp: { offset: number; bytesB58: string } } | { dataSize: number })[]) {
+        const sl = accountFilters("SpendingLimit")[0]!;
+        const first = filters[0];
+        if (first && "memcmp" in first && "memcmp" in sl && first.memcmp.bytesB58 === sl.memcmp.bytesB58) return [];
+        return baseSvmRpc.getProgramAccounts(programId, [...filters]);
+      },
+    };
+
+    // No keys, no policy!
+    const host = createAgentHost(core, {
+      rpc: svmRpc as unknown as RpcClient,
+      keys: null,
+      auditNotificationStore: notifyStore,
+      webOrigin: "https://treasury.example",
+      now: () => NOW,
+    });
+
+    const record = await host.handleWatcherEvent({ kind: "watcher.proposal", multisig: multisigAddr, detail: "proposal:1" });
+    assert.ok(record !== null);
+    assert.equal(record.status, "advised");
+
+    const pending = notifyStore.pending(NOW, 10);
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0]!.payload.type, "audit.verdict");
+    assert.match(pending[0]!.payload.body, /^Review — Proposal #1\nFirst payment to a new recipient\.$/);
+
+    // Schedule scan is deduplicated via the shared append-only store.
+    const scan2 = await host.auditSquadron(multisigAddr, "schedule");
+    assert.equal(scan2?.audited.length, 0);
+    assert.equal(notifyStore.pending(NOW, 10).length, 1);
+    await host.close();
+  } finally {
+    close();
   }
 });
