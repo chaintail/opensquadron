@@ -98,7 +98,7 @@ The trust rule, stated exactly:
 What follows from it:
 
 - **No custody.** OpenSquadron never holds a member key. The web app signs through the wallet the user connects (wallet-standard), and holds no key itself. The one server-held key the design allows belongs to the optional treasury agent. It is an Initiate-only member: the Squads program lets it create a proposal and refuses its vote and its execute.
-- **Two endpoints, byte for byte.** The Multisig, Proposal and VaultTransaction accounts, and every lookup table they name, are read from two independent endpoints. If the bytes differ, the signer sees a Stop that cannot be acknowledged. The endpoint pair is configurable in Settings; a user-set RPC replaces the public one, and the two must be different hosts.
+- **Two endpoints, byte for byte.** The Multisig, Proposal and VaultTransaction accounts, and every lookup table they name, are read from two independent endpoints. If the bytes differ, the signer sees a Stop that cannot be acknowledged. The endpoint pair is configurable in Settings; a user-set RPC replaces the public one, and the two must be on different registrable domains, so two subdomains or two ports of one operator are refused (`checkEndpointPair` in `packages/solana/src/domains.ts`).
 - **Decode before sign.** A Squads approve does not commit to the content of the proposal, so whoever serves the VaultTransaction account decides what the signer sees. That is why the device decodes the account it read itself, and why no server sits in this step.
 - **Servers are read path only.** A server may cache, value and notify. It is never used to decide what a signature authorises.
 

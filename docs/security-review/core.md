@@ -245,4 +245,25 @@ From the first review, confirmed with `sound.review.test.ts` where noted:
 - The re-review did not check browser layout at desktop or 390 px, live RPC behaviour, real wallet or device sessions, or mainnet execution.
 - The fix round recorded 2 failing 390 px layout checks in the proposals browser suite (the app header is taller at 390 px than the title targets of two screens allow), with identical values before its changes. They are outside this review and were not re-run for this report.
 
+## Residual check
+
+An independent check of the seven items the re-review had left unverified (BLOCKER-4, MEDIUM-4, MEDIUM-2, R1, R2, R3, R4) found five closed with named tests and two medium items, MEDIUM-2 and R3, which are one fault. The check read the code and the tests it names; it did not run them.
+
+- **BLOCKER-4: closed.** `apps/web/src/features/sign/SignSheet.tsx` (`RawAction`, the R4 fix, and the action list and warnings), `apps/web/src/features/sign/engine.ts`, `apps/web/src/data/live/provider.ts`. Tests: `the summary counts every action… (BLOCKER-4a)`, `a live config proposal is decoded… (BLOCKER-4b)`, `a config proposal is worded with the spending limits… (BLOCKER-4c)`, and the sign browser test `an unknown instruction hard-blocks approve with every action and warning visible…`.
+- **MEDIUM-4: closed.** `apps/web/src/features/sign/engine.ts`, `apps/web/src/features/sign/live.ts`. Tests: `an approved RemoveMember builds its execute with both endpoints' readers (MEDIUM-4)`, `an execute asks the venue that owns a raw venue action for its prelude (fix review R1)`.
+- **R1: closed.** Same files. Test: `an execute asks the venue that owns a raw venue action for its prelude (fix review R1)`.
+- **R2: closed.** `apps/web/src/data/live/venueDecode.ts`, `apps/web/src/features/sign/model.ts`. Tests: `a venue instruction the venue leaves raw carries UNKNOWN_PROGRAM…`, `a venue instruction the venue words as unknown is flagged UNKNOWN_PROGRAM and hard-blocks… (R2)`.
+- **R4: closed.** The check gives it no row of its own; its fix, `RawAction` in `apps/web/src/features/sign/SignSheet.tsx`, is among the lines it cites for BLOCKER-4.
+- **MEDIUM-2 and R3: open, Medium, one fault.** The check that decides whether Execute is offered (`apps/web/src/features/proposals/executeCheck.ts`, `MAX_RECHECKS` and `recheckIn`; `apps/web/src/features/proposals/hooks.ts`, `useExecuteCheck`; used by `apps/web/src/features/proposals/Dock.tsx`) ran again at most 12 times: 12 × 15 s after an endpoint failure, 12 × 5 s while the chain Clock was still short of the release. An endpoint failure or a lock that lasted longer left nothing to run the check again, so Execute stayed disabled until the page was reloaded.
+
+## Fix
+
+- `recheckIn` in `apps/web/src/features/proposals/executeCheck.ts` keeps the 12 fast rechecks and then returns `SLOW_RECHECK_MS` (60 s) for an unconfirmed check instead of stopping: one check a minute per open proposal, a quarter of the fast failure rate, so a broken endpoint is still not hammered. A confirmed or contradicted check still stands.
+- `watchExecuteCheck` in the same file runs the schedule: one check in flight at a time, none while the page is hidden, one at once when the page is visible or the browser is online again; stopping it clears its timer and listeners, and no answer is shown after it. `useExecuteCheck` in `apps/web/src/features/proposals/hooks.ts` runs it for as long as the dock is mounted; a new endpoint pair is a new check key, so it checks at once. The decision stays fail closed: Execute opens only on a fresh confirmed check, which needs both endpoints to agree.
+- Tests in `apps/web/src/features/proposals/executeCheck.watch.test.ts`, on fake timers with real answers from the local chain: `an endpoint that fails past the fast rechecks and then recovers opens Execute without a reload`, `a lock that outlasts the fast rechecks opens Execute once it lifts, without a reload`, `after the fast rechecks a failing check runs once a minute`, `a wake while a check is in flight starts no second one; it runs once that one answers`, `a hidden page sends no request, and becoming visible or online checks once at once`, `closing the dock leaves no timer or listener and sends nothing after`, `closing the dock with a check in flight shows nothing after and starts nothing`. The existing test `a check that is still locked or failed runs again… (fix review R3)` in `executeCheck.test.ts` now expects the slow rate after the fast rechecks.
+
+This last fix is verified by its regression tests and has not been re-reviewed independently.
+
+The line below counts the findings of this report still open after the residual fix, by severity.
+
 COUNTS block=0 high=0 medium=0 low=0
