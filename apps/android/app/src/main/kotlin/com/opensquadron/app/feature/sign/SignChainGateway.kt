@@ -4,18 +4,24 @@ import com.opensquadron.app.data.api.RepositoryResult
 import com.opensquadron.app.data.live.VerifiedChainReader
 import com.opensquadron.app.data.live.VerifiedConfigTransactionDecoder
 import java.math.BigInteger
+import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -74,6 +80,8 @@ import opensquadron.chaincore.rpc.BlockhashExpiryDecision
 import opensquadron.chaincore.rpc.EndpointHeightReading
 import opensquadron.chaincore.rpc.HttpRpcTransport
 import opensquadron.chaincore.rpc.LookupTables
+import opensquadron.chaincore.rpc.MAX_SLOT_GAP
+import opensquadron.chaincore.rpc.NON_ATOMIC_SLOT_JITTER
 import opensquadron.chaincore.rpc.Pda
 import opensquadron.chaincore.rpc.RpcProtocolException
 import opensquadron.chaincore.rpc.RpcResponseException
@@ -209,6 +217,23 @@ interface SignChainGateway {
             )
             is ConfirmResult.Unknown -> SignatureCheckResult.Unknown(result.message)
             ConfirmResult.TimedOut -> SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        }
+    }
+
+    /**
+     * Point-in-time check of [signature] across both independent RPC endpoints without any
+     * `lastValidBlockHeight` expiry decision. Used to re-check an unreadable or incomplete stored
+     * pending record that lacks a trustworthy `lastValidBlockHeight`: decides only [SignatureCheckResult.Landed]
+     * or [SignatureCheckResult.FailedOnChain] when both endpoints agree at the same slot, never
+     * [SignatureCheckResult.Expired] or [SignatureCheckResult.StaleAsymmetric].
+     */
+    suspend fun checkSignatureStatusWithoutExpiry(signature: Sig): SignatureCheckResult {
+        return when (val checked = checkSignatureStatus(signature, Long.MAX_VALUE)) {
+            is SignatureCheckResult.Landed -> checked
+            is SignatureCheckResult.FailedOnChain -> checked
+            is SignatureCheckResult.Expired,
+            is SignatureCheckResult.StaleAsymmetric,
+            is SignatureCheckResult.Unknown -> SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         }
     }
 
@@ -354,6 +379,7 @@ class LiveSignChainGateway(
 ) : SignChainGateway {
 
     private val previousHeightsBySignature = ConcurrentHashMap<Sig, MutableMap<String, EndpointHeightReading>>()
+    private val blockhashRequestIds = AtomicLong(0L)
 
     private val verifiedRpc = SolanaRpc(
         endpoint = primaryRpcEndpoint,
@@ -371,6 +397,8 @@ class LiveSignChainGateway(
         transport = rpcTransport,
         defaultCommitment = commitment,
     )
+    private val primaryUri = URI(primaryRpcEndpoint)
+    private val secondaryUri = URI(verificationRpcEndpoint)
     private val clock: ChainClockReader = clockReader
         ?: TwoEndpointChainClockReader(primaryRpc, secondaryRpc, commitment, ioDispatcher)
 
@@ -631,6 +659,24 @@ class LiveSignChainGateway(
             SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         }
     }
+
+    override suspend fun checkSignatureStatusWithoutExpiry(signature: Sig): SignatureCheckResult =
+        runInterruptible(ioDispatcher) {
+            try {
+                val (first, second) = fetchBothSignatureStatuses(signature)
+                when (val evaluated = evaluateBothStatuses(signature, first, second)) {
+                    is StatusPairEvaluation.Decided -> evaluated.result
+                    StatusPairEvaluation.BothMissing,
+                    is StatusPairEvaluation.SingleFinalized,
+                    StatusPairEvaluation.Undecided ->
+                        SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+            }
+        }
 
     override suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult {
         val deadlineMs = nowMsProvider() + confirmTimeoutMs
@@ -1073,16 +1119,177 @@ class LiveSignChainGateway(
                 "Could not verify current block height across both endpoints: ${heights.detail}",
             )
         }
-        val raw = verifiedRpc.getLatestBlockhash(commitment = commitment)
+        val primaryBlock = parseBlockhashResponse(primaryRpc.getLatestBlockhash(commitment = commitment))
+        val secondaryBlock = parseBlockhashResponse(secondaryRpc.getLatestBlockhash(commitment = commitment))
+
+        validateBlockhashAgainstHeight("Primary", primaryBlock, agreed.first)
+        validateBlockhashAgainstHeight("Secondary", secondaryBlock, agreed.second)
+
+        if (abs(primaryBlock.slot - secondaryBlock.slot) > MAX_SLOT_GAP) {
+            throw RpcProtocolException(
+                "RPC blockhash context slots differ by more than $MAX_SLOT_GAP: " +
+                    "${primaryBlock.slot} vs ${secondaryBlock.slot}",
+            )
+        }
+        if (abs(primaryBlock.lastValidBlockHeight - secondaryBlock.lastValidBlockHeight) > MAX_SLOT_GAP) {
+            throw RpcProtocolException(
+                "RPC lastValidBlockHeight values differ by more than $MAX_SLOT_GAP: " +
+                    "${primaryBlock.lastValidBlockHeight} vs ${secondaryBlock.lastValidBlockHeight}",
+            )
+        }
+        val (earlier, later) = if (primaryBlock.slot <= secondaryBlock.slot) {
+            primaryBlock to secondaryBlock
+        } else {
+            secondaryBlock to primaryBlock
+        }
+        val deltaSlot = later.slot - earlier.slot
+        val deltaLastValid = later.lastValidBlockHeight - earlier.lastValidBlockHeight
+        if (deltaLastValid < -BLOCKHASH_HEIGHT_JITTER || deltaLastValid > deltaSlot + BLOCKHASH_HEIGHT_JITTER) {
+            throw RpcProtocolException(
+                "RPC lastValidBlockHeight progression ($deltaLastValid) is inconsistent with slot gap ($deltaSlot)",
+            )
+        }
+
+        val minRemainingValid =
+            agreed.maxHeight + PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS - BLOCKHASH_REMAINING_TOLERANCE
+
+        if (primaryBlock.blockhash == secondaryBlock.blockhash) {
+            if (primaryBlock.lastValidBlockHeight != secondaryBlock.lastValidBlockHeight) {
+                throw RpcProtocolException(
+                    "RPC endpoints disagree on lastValidBlockHeight for blockhash ${primaryBlock.blockhash}: " +
+                        "${primaryBlock.lastValidBlockHeight} vs ${secondaryBlock.lastValidBlockHeight}",
+                )
+            }
+            if (primaryBlock.lastValidBlockHeight < minRemainingValid) {
+                throw RpcProtocolException(
+                    "Agreed lastValidBlockHeight ${primaryBlock.lastValidBlockHeight} is outside " +
+                        "protocol validity window for current height ${agreed.maxHeight}",
+                )
+            }
+            return RecentBlockhash(primaryBlock.blockhash, primaryBlock.lastValidBlockHeight)
+        }
+
+        if (primaryBlock.lastValidBlockHeight >= minRemainingValid &&
+            isBlockhashValidOnEndpoint(secondaryUri, primaryBlock.blockhash, agreed.second.slot)
+        ) {
+            val agreedLastValid = maxOf(
+                primaryBlock.lastValidBlockHeight,
+                agreed.maxHeight + PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS,
+            )
+            return RecentBlockhash(primaryBlock.blockhash, agreedLastValid)
+        }
+
+        if (secondaryBlock.lastValidBlockHeight >= minRemainingValid &&
+            isBlockhashValidOnEndpoint(primaryUri, secondaryBlock.blockhash, agreed.first.slot)
+        ) {
+            val agreedLastValid = maxOf(
+                secondaryBlock.lastValidBlockHeight,
+                agreed.maxHeight + PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS,
+            )
+            return RecentBlockhash(secondaryBlock.blockhash, agreedLastValid)
+        }
+
+        throw RpcProtocolException(
+            "RPC endpoints disagree on recent blockhash (${primaryBlock.blockhash} vs ${secondaryBlock.blockhash})",
+        )
+    }
+
+    private fun parseBlockhashResponse(raw: JsonObject): EndpointBlockhash {
         val blockhash = raw.getValue("blockhash").jsonPrimitive.content
         val lastValid = raw.getValue("lastValidBlockHeight").jsonPrimitive.longOrNull
             ?: throw RpcProtocolException("Missing lastValidBlockHeight")
-        if (lastValid <= agreed.maxHeight || lastValid > agreed.minHeight + MAX_BLOCKHASH_HEIGHT_AHEAD) {
+        val slot = raw.getValue("slot").jsonPrimitive.longOrNull
+            ?: throw RpcProtocolException("Missing blockhash context slot")
+        if (lastValid < 0L || slot < 0L) {
+            throw RpcProtocolException("Negative blockhash metadata")
+        }
+        return EndpointBlockhash(blockhash = blockhash, lastValidBlockHeight = lastValid, slot = slot)
+    }
+
+    private fun validateBlockhashAgainstHeight(
+        label: String,
+        block: EndpointBlockhash,
+        heightReading: EndpointHeightReading,
+    ) {
+        val slotLag = (heightReading.slot - block.slot).coerceAtLeast(0L)
+        val slotAdvance = (block.slot - heightReading.slot).coerceAtLeast(0L)
+        if (slotLag > NON_ATOMIC_SLOT_JITTER) {
             throw RpcProtocolException(
-                "lastValidBlockHeight $lastValid is outside verified block height range (${agreed.minHeight}..${agreed.maxHeight})",
+                "$label blockhash context slot ${block.slot} regressed behind verified slot ${heightReading.slot}",
             )
         }
-        return RecentBlockhash(blockhash, lastValid)
+        if (slotAdvance > MAX_SLOT_GAP) {
+            throw RpcProtocolException(
+                "$label blockhash context slot ${block.slot} jumped ahead of verified slot ${heightReading.slot}",
+            )
+        }
+        val minExpected = heightReading.blockHeight - slotLag +
+            PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS - BLOCKHASH_HEIGHT_JITTER
+        val maxExpected = heightReading.blockHeight + slotAdvance +
+            PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS + BLOCKHASH_HEIGHT_JITTER
+        if (block.lastValidBlockHeight < minExpected || block.lastValidBlockHeight > maxExpected) {
+            throw RpcProtocolException(
+                "$label lastValidBlockHeight ${block.lastValidBlockHeight} is outside verified protocol " +
+                    "window (${minExpected}..$maxExpected for height ${heightReading.blockHeight})",
+            )
+        }
+    }
+
+    private fun isBlockhashValidOnEndpoint(
+        uri: URI,
+        blockhash: String,
+        verifiedSlot: Long,
+    ): Boolean {
+        Base58.address(blockhash)
+        val id = blockhashRequestIds.incrementAndGet()
+        val request = buildJsonObject {
+            put("jsonrpc", JsonPrimitive("2.0"))
+            put("id", JsonPrimitive(id))
+            put("method", JsonPrimitive("isBlockhashValid"))
+            put(
+                "params",
+                JsonArray(
+                    listOf(
+                        JsonPrimitive(blockhash),
+                        buildJsonObject { put("commitment", JsonPrimitive(commitment)) },
+                    ),
+                ),
+            )
+        }
+        val rawReply = rpcTransport.post(uri, request.toString())
+        val reply = try {
+            ContractJson.codec.parseToJsonElement(rawReply).jsonObject
+        } catch (_: Exception) {
+            throw RpcProtocolException("Invalid JSON from isBlockhashValid")
+        }
+        if (reply["jsonrpc"] != JsonPrimitive("2.0") || reply["id"] != JsonPrimitive(id)) {
+            throw RpcProtocolException("isBlockhashValid RPC envelope mismatch")
+        }
+        if (reply.containsKey("error") == reply.containsKey("result")) {
+            throw RpcProtocolException("isBlockhashValid must return exactly one result or error")
+        }
+        if (reply.containsKey("error")) {
+            throw RpcProtocolException("isBlockhashValid returned an RPC error")
+        }
+        val result = reply["result"] as? JsonObject
+            ?: throw RpcProtocolException("isBlockhashValid result must be an object")
+        val context = result["context"] as? JsonObject
+            ?: throw RpcProtocolException("isBlockhashValid missing context")
+        val slot = (context["slot"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            ?: throw RpcProtocolException("isBlockhashValid missing context slot")
+        if (slot < 0L || slot > MAX_SAFE_BLOCK_HEIGHT ||
+            slot < verifiedSlot - NON_ATOMIC_SLOT_JITTER ||
+            slot - verifiedSlot > MAX_SLOT_GAP
+        ) {
+            throw RpcProtocolException("isBlockhashValid slot $slot is inconsistent with verified slot $verifiedSlot")
+        }
+        val valuePrim = result["value"] as? JsonPrimitive
+            ?: throw RpcProtocolException("isBlockhashValid value must be a boolean")
+        if (valuePrim.isString) {
+            throw RpcProtocolException("isBlockhashValid value must be a boolean")
+        }
+        return valuePrim.booleanOrNull
+            ?: throw RpcProtocolException("isBlockhashValid value must be a boolean")
     }
 
     private fun previousHeightsFor(signature: Sig): MutableMap<String, EndpointHeightReading> {
@@ -1174,6 +1381,12 @@ class LiveSignChainGateway(
         )
     }
 
+    private data class EndpointBlockhash(
+        val blockhash: String,
+        val lastValidBlockHeight: Long,
+        val slot: Long,
+    )
+
     private data class RecentBlockhash(val blockhash: String, val lastValidBlockHeight: Long)
 
     private sealed interface VerifiedBatchOutcome {
@@ -1193,7 +1406,11 @@ class LiveSignChainGateway(
         const val EXECUTE_COMPUTE_FLOOR: Int = 300_000
         const val MAX_COMPUTE_UNITS: Int = 1_400_000
         const val DEFAULT_EXECUTE_HEAP_BYTES: Int = 262_144
+        const val PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS: Long = 150L
+        const val BLOCKHASH_HEIGHT_JITTER: Long = NON_ATOMIC_SLOT_JITTER
+        const val BLOCKHASH_REMAINING_TOLERANCE: Long = 32L
         const val MAX_BLOCKHASH_HEIGHT_AHEAD: Long = 300L
+        private const val MAX_SAFE_BLOCK_HEIGHT: Long = 9_007_199_254_740_991L
         private const val MAX_TRACKED_SIGNATURES: Int = 64
 
         /** Default chaincore decoder registry covering core, Jupiter Perps, Jupiter Swap and Percolator. */

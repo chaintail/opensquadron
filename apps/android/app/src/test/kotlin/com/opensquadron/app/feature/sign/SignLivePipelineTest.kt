@@ -27,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1085,6 +1086,11 @@ class SignLivePipelineTest {
             assertTrue(outcome.unsettled)
             assertEquals(PendingSendOutcome.Unknown, outcome.pendingOutcome)
             assertEquals(1, wallet1Calls)
+            val persisted = assertNotNull(
+                PendingSubmissionStore.fromKeyValue(sharedKv)
+                    .load(vectorMultisig, vectorIndex, SignFlowAction.Approve, Address(member2Account.address)),
+            )
+            assertEquals(295_000_160L, persisted.lastValidBlockHeight)
             outcome.signature!!
         } finally {
             scope1.cancel()

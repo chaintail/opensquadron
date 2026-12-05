@@ -3,6 +3,7 @@ package com.opensquadron.app.feature.sign
 import android.content.Context
 import android.content.SharedPreferences
 import com.opensquadron.app.feature.links.InMemoryLinkStore
+import com.opensquadron.app.feature.links.LinkKeyValueStore
 import com.opensquadron.app.feature.links.PreferencesLinkStore
 import com.opensquadron.app.wallet.AppIdentity
 import com.opensquadron.app.wallet.Authorization
@@ -306,5 +307,86 @@ class PendingSubmissionStoreTest {
         assertEquals(sig, confirmed.signature)
         assertEquals(0, wallet2Sessions)
         assertNull(PendingSubmissionStore.preferences(context, fileName).load(multisig, index, SignFlowAction.Approve, signerAddress))
+    }
+
+    @Test
+    fun unreadableEntriesFailClosedPreserveVerbatimAndSupportTargetedClearAndInMemoryFallback() {
+        val kv = InMemoryLinkStore()
+        val store = KeyValuePendingSubmissionStore(kv)
+        val otherIndex = U64("9007199254740994")
+
+        // 1. Entry with non-integer lastValidBlockHeight ("123" string) fails closed via findConflict,
+        // recovers signature/signer/action, and is preserved verbatim across unrelated save & clear.
+        val stringHeightRaw =
+            """{"multisig":"${multisig.value}","index":"${index.value}","action":"Approve","signer":"${signer.value}","signature":"${sig1.value}","lastValidBlockHeight":"123","recordedAtMs":1700000000000}"""
+        kv.putString(KeyValuePendingSubmissionStore.STORAGE_KEY, "[$stringHeightRaw]")
+
+        val conflict = assertIs<PendingConflict.Unreadable>(
+            store.findConflict(multisig, index, SignFlowAction.Approve, signer),
+        )
+        assertEquals(sig1, conflict.signature)
+        assertEquals(signer, conflict.pendingSigner)
+        assertEquals(SignFlowAction.Approve, conflict.pendingAction)
+        assertNotNull(conflict.rawEntry)
+        assertNull(store.findConflict(multisig, index, SignFlowAction.Approve, otherSigner))
+        assertNull(store.findConflict(multisig, otherIndex, SignFlowAction.Approve, signer))
+
+        val unrelated = PendingSubmission(
+            multisig = multisig,
+            index = otherIndex,
+            action = SignFlowAction.Approve,
+            signer = signer,
+            signature = sig2,
+            lastValidBlockHeight = 295_000_160L,
+            recordedAtMs = 1_700_000_010_000L,
+        )
+        store.save(unrelated)
+        store.clear(multisig, otherIndex, SignFlowAction.Approve, signer)
+        val afterClear = assertIs<PendingConflict.Unreadable>(
+            store.findConflict(multisig, index, SignFlowAction.Approve, signer),
+        )
+        assertEquals(sig1, afterClear.signature)
+
+        // Clearing ONLY that targeted unreadable entry removes it cleanly.
+        store.clearUnreadableEntry(afterClear.rawEntry!!)
+        assertNull(store.findConflict(multisig, index, SignFlowAction.Approve, signer))
+        assertNull(kv.getString(KeyValuePendingSubmissionStore.STORAGE_KEY))
+
+        // 2. Entry with bad base58 multisig cannot be scoped -> blocks every proposal and action.
+        kv.putString(
+            KeyValuePendingSubmissionStore.STORAGE_KEY,
+            """[{"multisig":"bad","index":"1","action":"Approve","signer":"${signer.value}","signature":"${sig1.value}","lastValidBlockHeight":100,"recordedAtMs":1}]""",
+        )
+        assertIs<PendingConflict.Unreadable>(
+            store.findConflict(otherMultisig, otherIndex, SignFlowAction.Reject, otherSigner),
+        )
+
+        // 3. Whole-blob corrupt JSON blocks everything and refuses verifyWritable()/save() without erasing blob.
+        kv.putString(KeyValuePendingSubmissionStore.STORAGE_KEY, "{not-an-array")
+        val wholeCorrupt = assertIs<PendingConflict.Unreadable>(
+            store.findConflict(multisig, index, SignFlowAction.Approve, signer),
+        )
+        assertTrue(wholeCorrupt.wholeStoreCorrupt)
+        assertFailsWith<PendingSubmissionPersistenceException> { store.verifyWritable() }
+        assertFailsWith<PendingSubmissionPersistenceException> { store.save(unrelated) }
+        assertEquals("{not-an-array", kv.getString(KeyValuePendingSubmissionStore.STORAGE_KEY))
+
+        // 4. Failing LinkKeyValueStore throws on verifyWritable() before any wallet opens; in-memory fallback works.
+        val throwingKv = object : LinkKeyValueStore {
+            override fun getString(key: String): String? = null
+            override fun putString(key: String, value: String) {
+                throw IllegalStateException("disk full")
+            }
+            override fun remove(key: String) {}
+        }
+        val throwingStore = KeyValuePendingSubmissionStore(throwingKv)
+        assertFailsWith<PendingSubmissionPersistenceException> { throwingStore.verifyWritable() }
+        throwingStore.retainInMemoryFallback(unrelated)
+        val fallbackConflict = assertIs<PendingConflict.Valid>(
+            throwingStore.findConflict(multisig, otherIndex, SignFlowAction.Approve, signer),
+        )
+        assertEquals(unrelated, fallbackConflict.submission)
+        throwingStore.clear(multisig, otherIndex, SignFlowAction.Approve, signer)
+        assertNull(throwingStore.findConflict(multisig, otherIndex, SignFlowAction.Approve, signer))
     }
 }

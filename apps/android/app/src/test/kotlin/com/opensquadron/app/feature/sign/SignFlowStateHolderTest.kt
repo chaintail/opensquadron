@@ -1828,6 +1828,146 @@ class SignFlowStateHolderTest {
         assertNotNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Execute, member2))
     }
 
+    @Test
+    fun and12And13UnreadableReCheckSignAndSendFallbackAndOtherMemberAttribution() = runTest {
+        val nowMs = 1_700_000_010_000L
+        val sig1 = Sig(Base58.encode(ByteArray(64) { (it + 91).toByte() }))
+
+        // 1. Unreadable pending Execute by another member (missing lastValidBlockHeight) shows typed
+        // SignBlock.PendingSubmissionUnreadable naming member1; FailedOnChain clears it and unlocks Ready.
+        val kv = InMemoryLinkStore()
+        kv.putString(
+            KeyValuePendingSubmissionStore.STORAGE_KEY,
+            """[{"multisig":"${multisig.value}","index":"${proposalIndex.value}","action":"Execute","signer":"${member1.value}","signature":"${sig1.value}","recordedAtMs":1700000000000}]""",
+        )
+        val pendingStore = PendingSubmissionStore.fromKeyValue(kv)
+        val chain = MutableChainState(
+            status = ProposalStatus.V_approved,
+            statusAtMs = nowMs - 60_000L,
+            approved = mutableListOf(member1, member2),
+            timeLockSec = 0L,
+            chainNowMs = nowMs,
+        )
+        chain.signatureCheckResult = SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        val (holder, wallet, _) = createHarness(
+            chain = chain,
+            capabilities = signOnlyCaps,
+            pendingSubmissionStore = pendingStore,
+            nowMs = { nowMs },
+        )
+        holder.execute(multisig, proposalIndex)
+        advanceUntilIdle()
+        val blocked = assertIs<SignPhase.Blocked>(holder.state.value.phase)
+        val unreadableBlock = assertIs<SignBlock.PendingSubmissionUnreadable>(blocked.block)
+        assertEquals(sig1, unreadableBlock.signature)
+        assertEquals(member1, unreadableBlock.pendingSigner)
+        assertTrue(unreadableBlock.message.contains(SignRules.shortAddress(member1.value)))
+        assertEquals(0, wallet.sessionCount)
+
+        // Both endpoints decide FailedOnChain -> clears unreadable entry and moves member2 to Ready.
+        chain.signatureCheckResult = SignatureCheckResult.FailedOnChain(
+            SignRules.NETWORK_REFUSED_MESSAGE,
+            SignatureStatus(sig1, 318_000_040L, Commitment.V_finalized, "\"InstructionError\""),
+        )
+        holder.retry()
+        advanceUntilIdle()
+        assertIs<SignPhase.Ready>(holder.state.value.phase)
+        assertNull(pendingStore.findConflict(multisig, proposalIndex, SignFlowAction.Execute, member2))
+        assertEquals(0, wallet.sessionCount)
+
+        // 2. Post-sign save failure on SignAndSend (verifyWritable passes before wallet opens, save fails
+        // after wallet broadcasts): retains in-memory fallback, reports unsettled, blocks second session.
+        val postSignFailStore = object : PendingSubmissionStore {
+            private val delegate = PendingSubmissionStore.inMemory()
+            override fun load(multisig: Address, index: U64, action: SignFlowAction, signer: Address) =
+                delegate.load(multisig, index, action, signer)
+            override fun loadForProposal(multisig: Address, index: U64, signer: Address) =
+                delegate.loadForProposal(multisig, index, signer)
+            override fun loadPendingExecutions(multisig: Address, index: U64) =
+                delegate.loadPendingExecutions(multisig, index)
+            override fun verifyWritable() {}
+            override fun save(submission: PendingSubmission) {
+                throw PendingSubmissionPersistenceException("disk full after broadcast")
+            }
+            override fun clear(multisig: Address, index: U64, action: SignFlowAction, signer: Address) =
+                delegate.clear(multisig, index, action, signer)
+            override fun findConflict(multisig: Address, index: U64, action: SignFlowAction, signer: Address) =
+                delegate.findConflict(multisig, index, action, signer)
+            override fun retainInMemoryFallback(submission: PendingSubmission) =
+                delegate.retainInMemoryFallback(submission)
+        }
+        val rejectChain = MutableChainState(chainNowMs = nowMs)
+        rejectChain.signatureCheckResult = SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        val (rejectHolder, rejectWallet, _) = createHarness(
+            chain = rejectChain,
+            capabilities = defaultCaps,
+            pendingSubmissionStore = postSignFailStore,
+            signRoute = SignRoute.SignAndSend,
+            nowMs = { nowMs },
+        )
+        rejectHolder.reject(multisig, proposalIndex)
+        advanceUntilIdle()
+        rejectHolder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        val postFail = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(rejectHolder.state.value.phase).outcome,
+        )
+        assertTrue(postFail.unsettled)
+        assertEquals(PendingSendOutcome.Unknown, postFail.pendingOutcome)
+        assertEquals(member2, postFail.pendingSigner)
+        assertFalse(postFail.isOtherMember(member2))
+        val sentSig = assertNotNull(postFail.signature)
+        assertEquals(1, rejectWallet.sessionCount)
+
+        // Retry reconciles the in-memory fallback without opening a second wallet session.
+        rejectHolder.retry()
+        advanceUntilIdle()
+        val stillUnsettled = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(rejectHolder.state.value.phase).outcome,
+        )
+        assertEquals(sentSig, stillUnsettled.signature)
+        assertEquals(1, rejectWallet.sessionCount)
+
+        // 3. Positive control for AND-13: own pending Execute sets pendingSigner == member2, isOtherMember == false,
+        // and keeps normal "Check proposal" wording (no other-member banner).
+        val ownStore = PendingSubmissionStore.inMemory()
+        ownStore.save(
+            PendingSubmission(
+                multisig = multisig,
+                index = proposalIndex,
+                action = SignFlowAction.Execute,
+                signer = member2,
+                signature = sig1,
+                lastValidBlockHeight = 295_000_160L,
+                recordedAtMs = nowMs - 1_000L,
+            ),
+        )
+        val ownGate = CompletableDeferred<SignatureCheckResult>()
+        val ownChain = MutableChainState(
+            status = ProposalStatus.V_approved,
+            statusAtMs = nowMs - 60_000L,
+            approved = mutableListOf(member1, member2),
+            timeLockSec = 0L,
+            chainNowMs = nowMs,
+        )
+        val (ownHolder, _, _) = createHarness(
+            chain = ownChain,
+            capabilities = signOnlyCaps,
+            pendingSubmissionStore = ownStore,
+            nowMs = { nowMs },
+        )
+        ownChain.signatureCheckResult = SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        ownHolder.execute(multisig, proposalIndex)
+        advanceUntilIdle()
+        val ownUnknown = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(ownHolder.state.value.phase).outcome,
+        )
+        assertEquals(member2, ownUnknown.pendingSigner)
+        assertFalse(ownUnknown.isOtherMember(member2))
+        assertEquals("Check proposal", ownUnknown.headline)
+        ownGate.cancel()
+    }
+
     private fun hexToBytes(hex: String): ByteArray {
         val out = ByteArrayOutputStream(hex.length / 2)
         var i = 0
