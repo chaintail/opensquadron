@@ -9,6 +9,7 @@ import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
 import { isTransactionExpiredError, RpcError } from "@opensquadron/solana";
 import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
+import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
 import { PrepareError } from "./engine.ts";
 import type { SheetAction, SignEngine, SignatureDecision, SigningRead } from "./engine.ts";
 import { checkBeforeWallet, verifySignedTransaction } from "./intent.ts";
@@ -119,7 +120,7 @@ type BasePhase =
   | { p: "wallet"; read: SigningRead }
   | { p: "sending"; read?: SigningRead; signature: Sig; otherSigner?: Address }
   | { p: "unsettled"; read?: SigningRead; signature: Sig; message: string; otherSigner?: Address }
-  | { p: "done"; read?: SigningRead; signature: Sig; at: number; after?: SigningRead }
+  | { p: "done"; read?: SigningRead; signature: Sig; at: number; after?: SigningRead; refreshing?: boolean }
   | { p: "failed"; read?: SigningRead; word: "Not sent" | "Failed"; message: string; signature?: Sig; otherSigner?: Address };
 
 export type Phase = BasePhase & StorageMeta;
@@ -131,6 +132,8 @@ export const OTHER_EXECUTE_FAILED = "Another member's execute was refused by the
 export const OTHER_EXECUTE_EXPIRED = "Another member's execute expired before it landed. You can try again.";
 /** A prepared transaction older than this is built and checked again before the wallet opens. */
 export const FRESH_MS = 20_000;
+/** Bounded delays (ms) when a post-landing read hits a lagging endpoint or pre-landing slot. */
+export const POST_LANDING_DELAYS_MS: readonly number[] = [1_000, 2_000, 3_000, 5_000];
 
 interface Prepared {
   read: SigningRead;
@@ -208,6 +211,10 @@ export interface ControllerOptions extends FlowInput {
   store?: PendingStore;
   now?: () => number;
   onPhase: (phase: Phase) => void;
+  /** Delays (ms) between automatic re-checks when a two-endpoint read hits a lagging endpoint. */
+  behindRecheckDelaysMs?: readonly number[];
+  /** Delays (ms) between automatic post-landing refreshes when an endpoint is behind the confirmed slot. */
+  postLandingDelaysMs?: readonly number[];
 }
 
 export interface SignFlowController {
@@ -223,6 +230,8 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   const { engine, multisig, index, action, signer, signTransaction, onSettled, onPhase } = options;
   const store = options.store ?? defaultPendingStore;
   const now = options.now ?? Date.now;
+  const behindRecheckDelaysMs = options.behindRecheckDelaysMs ?? BEHIND_RECHECK_DELAYS_MS;
+  const postLandingDelaysMs = options.postLandingDelaysMs ?? POST_LANDING_DELAYS_MS;
 
   let current: Phase = { p: "checking" };
   let generation = 0;
@@ -231,6 +240,14 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   let holdingLock = false;
   let memoryOnlyOptIn = false;
   let alive = true;
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearRecheckTimer(): void {
+    if (recheckTimer !== undefined) {
+      clearTimeout(recheckTimer);
+      recheckTimer = undefined;
+    }
+  }
 
   function setPhase(next: BasePhase): void {
     const mode = store.storageMode({ memoryOnlyOptIn });
@@ -285,32 +302,56 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         });
         return;
       case "confirmed": {
-        if (otherSigner) {
-          setPhase({ p: "blocked", read: entry.read, block: { kind: "closed", text: CLOSED.executed } });
-          if (engine) {
-            try {
-              const after = await engine.read(multisig, index);
-              if (alive && gen === generation && after.kind === "read") {
-                setPhase({ p: "blocked", read: after, block: { kind: "closed", text: CLOSED.executed } });
-              }
-            } catch {
-              // Confirmed execution stands.
-            }
-          }
-          return;
-        }
+        const confirmedSlot = outcome.status.slot;
         const at = now();
-        setPhase({ p: "done", read: entry.read, signature: entry.signature, at });
-        if (engine) {
+        const tryRefresh = async (attempt: number): Promise<void> => {
+          if (!engine || !alive || gen !== generation) return;
+          let retry = false;
           try {
             const after = await engine.read(multisig, index);
-            if (alive && gen === generation && after.kind === "read") {
-              setPhase({ p: "done", read: entry.read ?? after, signature: entry.signature, at, after });
+            if (!alive || gen !== generation) return;
+            if (after.kind === "read") {
+              if (confirmedSlot > 0 && after.slot < confirmedSlot) {
+                retry = true;
+              } else {
+                if (otherSigner) {
+                  setPhase({ p: "blocked", read: after, block: { kind: "closed", text: CLOSED.executed } });
+                } else {
+                  setPhase({ p: "done", read: entry.read ?? after, signature: entry.signature, at, after, refreshing: false });
+                }
+                if (attempt > 0) onSettled?.();
+                return;
+              }
             }
-          } catch {
-            // The confirmed result stands; the formation keeps the count it had.
+          } catch (e) {
+            if (!alive || gen !== generation) return;
+            retry = isEndpointBehindError(e);
           }
+          if (!alive || gen !== generation) return;
+          if (retry && attempt < postLandingDelaysMs.length) {
+            if (!otherSigner) {
+              setPhase({ p: "done", read: entry.read, signature: entry.signature, at, refreshing: true });
+            }
+            const delay = postLandingDelaysMs[attempt]!;
+            clearRecheckTimer();
+            recheckTimer = setTimeout(() => {
+              recheckTimer = undefined;
+              void tryRefresh(attempt + 1);
+            }, delay);
+            return;
+          }
+          if (!otherSigner && attempt > 0) {
+            setPhase({ p: "done", read: entry.read, signature: entry.signature, at, refreshing: false });
+          }
+        };
+
+        if (otherSigner) {
+          setPhase({ p: "blocked", read: entry.read, block: { kind: "closed", text: CLOSED.executed } });
+          if (engine) await tryRefresh(0);
+          return;
         }
+        setPhase({ p: "done", read: entry.read, signature: entry.signature, at });
+        if (engine) await tryRefresh(0);
         return;
       }
       case "failed":
@@ -430,7 +471,23 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     await checkPending(entry, gen);
   }
 
-  async function check(gen: number): Promise<Prepared | null> {
+  function scheduleCheckRecheck(gen: number, behindAttempt: number, read?: SigningRead): void {
+    ready = null;
+    setPhase({ p: "checking", read });
+    const delay = behindRecheckDelaysMs[behindAttempt]!;
+    clearRecheckTimer();
+    recheckTimer = setTimeout(() => {
+      recheckTimer = undefined;
+      if (!alive || gen !== generation) return;
+      void check(gen, behindAttempt + 1).then((r) => {
+        if (!r || !alive || gen !== generation) return;
+        ready = r;
+        setPhase({ p: "ready", read: r.read });
+      });
+    }, delay);
+  }
+
+  async function check(gen: number, behindAttempt = 0): Promise<Prepared | null> {
     if (!engine || !signer) return null;
     const live = () => alive && gen === generation;
     let read: SigningRead;
@@ -443,7 +500,12 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
       }
       read = r;
     } catch (e) {
-      if (live()) setPhase({ p: "error", message: plain(e) });
+      if (!live()) return null;
+      if (isEndpointBehindError(e) && behindAttempt < behindRecheckDelaysMs.length) {
+        scheduleCheckRecheck(gen, behindAttempt, "read" in current ? current.read : undefined);
+        return null;
+      }
+      setPhase({ p: "error", message: plain(e) });
       return null;
     }
     const block = blockFor(action, read, signer, now());
@@ -460,6 +522,10 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
       prepared = await engine.prepare(action, read, signer);
     } catch (e) {
       if (!live()) return null;
+      if (isEndpointBehindError(e) && behindAttempt < behindRecheckDelaysMs.length) {
+        scheduleCheckRecheck(gen, behindAttempt, read);
+        return null;
+      }
       if (e instanceof PrepareError) {
         const f = e.failure;
         if (f.kind === "mismatch") setPhase({ p: "blocked", read, block: { kind: "endpoints" } });
@@ -484,6 +550,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   async function start(): Promise<void> {
     if (!engine || !signer) return;
     if (current.p === "sending") return;
+    clearRecheckTimer();
     const lookup = store.lookup(multisig, index, action, signer, now());
     if (lookup.status === "corrupt") {
       generation++;
@@ -522,6 +589,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     if (confirming || !engine || !signer) return;
     const signedB64 = entry.unsentSignedB64;
     if (!signedB64) return;
+    clearRecheckTimer();
     const gen = ++generation;
     confirming = true;
 
@@ -703,7 +771,13 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 }
                 fresh = freshResult;
               } catch (e) {
-                if (alive && gen === generation) setPhase({ p: "error", message: plain(e) });
+                if (alive && gen === generation) {
+                  if (isEndpointBehindError(e) && behindRecheckDelaysMs.length > 0) {
+                    scheduleCheckRecheck(gen, 0, r!.read);
+                  } else {
+                    setPhase({ p: "error", message: plain(e) });
+                  }
+                }
                 return { kind: "none" };
               }
               const freshBlock = blockFor(action, fresh, signer, now());
@@ -879,6 +953,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   function dispose(): void {
     alive = false;
     generation++;
+    clearRecheckTimer();
     if (watched && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
       window.removeEventListener("storage", onStorage);
     }

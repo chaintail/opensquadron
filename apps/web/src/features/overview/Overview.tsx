@@ -5,12 +5,15 @@
  * same components while loading (words hidden), with cached values after a failed read, and
  * with a source chip on every market value.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Exact, Reading, SquadronOverview } from "@opensquadron/contracts";
 import { KitStyles, clock } from "@opensquadron/ui-web";
 import { useHealth, useOverview, usePositions, usePrices, useProposals, useSquadrons } from "../../data/api/index.ts";
+import { useBehindRecheck } from "../../data/live/index.ts";
 import { shortAddress, useIdentity, useParams } from "../../app/index.ts";
-import { STRIPS_PHONE, hero, links, metrics, needs, positionRows, vaultRows } from "./model.ts";
+import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts";
+import { useBook } from "../squadrons/useBook.ts";
+import { STRIPS_PHONE, classifyOverviewReads, hero, links, metrics, needs, positionRows, vaultRows } from "./model.ts";
 import type { HeroModel, MetricsModel, Viewer } from "./model.ts";
 import { ErrorRow, Hero, Metrics, NeedsYou, Positions, VaultSheet, useNow } from "./parts.tsx";
 
@@ -52,8 +55,13 @@ export function Overview() {
   const positions = usePositions({ multisig });
   const prices = usePrices({ mints: ["SOL"] });
   const squadrons = useSquadrons();
+  const { book, change } = useBook();
+  const pendingCreated = pendingSquadronOf(book, multisig) !== null;
 
   const ov: SquadronOverview | undefined = overview.data;
+  useEffect(() => {
+    if (ov && pendingCreated) change((b) => confirmPendingSquadron(b, multisig));
+  }, [ov, pendingCreated, change, multisig]);
   const sol: Reading<Exact> | null = prices.data?.SOL ?? ov?.balances.find((b) => b.asset.mint === "SOL")?.price ?? null;
 
   const heroModel = useMemo(() => (ov ? hero(ov, sol, vault) : null), [ov, sol, vault]);
@@ -65,17 +73,31 @@ export function Overview() {
   );
   const posRows = useMemo(() => (positions.data ? positionRows(positions.data) : null), [positions.data]);
 
-  const failed = [overview, proposals].filter((q) => q.isError);
+  const readState = classifyOverviewReads({
+    overview: { hasData: Boolean(ov), isError: overview.isError, error: overview.error },
+    proposals: { hasData: Boolean(proposals.data), isError: proposals.isError, error: proposals.error },
+    health: { hasData: Boolean(health.data), isError: health.isError, error: health.error },
+    positions: { hasData: Boolean(positions.data), isPending: positions.isPending, isError: positions.isError, error: positions.error },
+    pendingCreated,
+  });
+  useBehindRecheck(readState.autoRecheck, () => {
+    const jobs: Promise<unknown>[] = [];
+    if (readState.overviewBehind) jobs.push(overview.refetch());
+    if (readState.proposalsBehind) jobs.push(proposals.refetch());
+    if (readState.healthBehind) jobs.push(health.refetch());
+    if (readState.positionsBehind) jobs.push(positions.refetch());
+    return Promise.all(jobs);
+  });
   const retry = () => {
     for (const q of [overview, proposals, health, positions, prices]) if (q.isError) void q.refetch();
   };
   const at = ov ? clock(ov.observedAt, Date.now()) : null;
-  const errorRow = failed.length > 0 ? <ErrorRow at={at} onRetry={retry} /> : null;
+  const errorRow = readState.overviewError || readState.proposalsError ? <ErrorRow at={at} onRetry={retry} /> : null;
 
   const name = squadrons.data?.find((s) => s.multisig === multisig)?.name;
   const vaultLabel = vault === null ? "All vaults" : `Vault ${vault}`;
   const loading = !ov;
-  const needsLoading = !needsModel && !proposals.isError && !overview.isError;
+  const needsLoading = !needsModel && readState.needsLoading;
 
   return (
     <div className="s05" data-testid="s05">
@@ -92,7 +114,7 @@ export function Overview() {
       <div className="s05-grid" data-phone-strips={STRIPS_PHONE}>
         <div className="s05-cover">
           <Hero model={heroModel ?? SKELETON_HERO} vaultLabel={vaultLabel} onVault={() => setSheet(true)} skeleton={loading} />
-          {overview.isError ? <div className="s05-cover__error">{errorRow}</div> : null}
+          {readState.overviewError ? <div className="s05-cover__error">{errorRow}</div> : null}
           <Metrics model={metricModel ?? SKELETON_METRICS} skeleton={loading} />
         </div>
 
@@ -101,10 +123,10 @@ export function Overview() {
           proposalsHref={links.proposals(multisig)}
           skeleton={needsLoading}
           onConnect={openIdentity}
-          error={!overview.isError && proposals.isError ? errorRow : undefined}
+          error={!readState.overviewError && readState.proposalsError ? errorRow : undefined}
         />
 
-        <Positions rows={posRows} href={links.positions(multisig)} skeleton={positions.isPending} />
+        <Positions rows={posRows} href={links.positions(multisig)} skeleton={readState.positionsLoading} />
       </div>
 
       {ov ? (

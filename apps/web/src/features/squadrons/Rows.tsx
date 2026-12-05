@@ -1,10 +1,14 @@
 /** One squadron as a row: initials tile, name, threshold and NAV, pending count, health dot. */
+import { useEffect } from "react";
 import { ToneTag, usd } from "@opensquadron/ui-web";
 import type { SquadronListItem } from "@opensquadron/contracts";
 import { Link } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useHealth, useOverview } from "../../data/api/index.ts";
-import { Chevron, HealthDot, MoreButton } from "../connect/bridge/ui.tsx";
+import { isEndpointBehindError, useBehindRecheck } from "../../data/live/index.ts";
+import { Chevron, Dots, HealthDot, MoreButton } from "../connect/bridge/ui.tsx";
+import type { PendingCreated } from "./book.ts";
+import { classifyExtraRow } from "./state.ts";
 
 export function initials(name: string | undefined, multisig: string): string {
   const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
@@ -79,21 +83,53 @@ export function Row({ row, current, archived, onOpen, onMenu }: { row: RowModel;
 }
 
 /** A squadron added by address that the provider's own list does not carry: its facts come from its overview. */
-export function ExtraRow(props: { multisig: string; given: string | undefined; current: boolean; archived?: boolean; onOpen: (multisig: string) => void; onMenu?: (multisig: string) => void }) {
-  const { multisig, given, current } = props;
+export function ExtraRow(props: {
+  multisig: string;
+  given: string | undefined;
+  current: boolean;
+  archived?: boolean;
+  pending?: PendingCreated | null;
+  onConfirmed?: (multisig: string) => void;
+  onOpen: (multisig: string) => void;
+  onMenu?: (multisig: string) => void;
+}) {
+  const { multisig, given, current, pending = null, onConfirmed } = props;
   const overview = useOverview({ multisig });
   const health = useHealth({ multisig });
   const snap = overview.data?.snapshot;
+  const state = classifyExtraRow({ hasSnap: Boolean(snap), isError: overview.isError, error: overview.error, pending });
+  const healthBehind = health.isError && isEndpointBehindError(health.error);
+  useBehindRecheck(state.autoRecheck || healthBehind, () => {
+    const jobs: Promise<unknown>[] = [];
+    if (state.autoRecheck) jobs.push(overview.refetch());
+    if (healthBehind || state.autoRecheck) jobs.push(health.refetch());
+    return Promise.all(jobs);
+  });
+  useEffect(() => {
+    if (snap && pending) onConfirmed?.(multisig);
+  }, [snap, pending, onConfirmed, multisig]);
   if (!snap) {
+    const checking = state.kind === "confirming" || state.kind === "checking";
     return (
-      <li className="ob-item" data-testid={`s03-row-${multisig}`}>
-        <div className="ob-row ob-row--roster">
+      <li
+        className="ob-item"
+        data-testid={`s03-row-${multisig}`}
+        data-state={state.kind === "confirming" ? "confirming" : undefined}
+        data-signature={state.kind === "confirming" ? pending?.signature : undefined}
+      >
+        <div className="ob-row ob-row--roster" aria-busy={checking || undefined}>
           <span className="ob-tile ob-tile--muted os-t-mono-small" aria-hidden="true">{initials(given, multisig)}</span>
           <span className="ob-row__main">
             <span className="os-t-mono ob-row__name">{given ?? shortAddress(multisig)}</span>
-            <span className="ob-row__facts os-t-caption">{overview.isError ? null : <span className="ob-skel ob-skel--w2" />}</span>
+            <span className="ob-row__facts os-t-caption">
+              {state.kind === "confirming" ? (
+                <span>Reading squadron from both RPC endpoints…</span>
+              ) : state.kind === "checking" ? (
+                <span className="ob-skel ob-skel--w2" />
+              ) : null}
+            </span>
           </span>
-          <span className="ob-end"><HealthDot health="idle" /></span>
+          <span className="ob-end">{checking ? <Dots /> : <HealthDot health="idle" />}</span>
         </div>
       </li>
     );

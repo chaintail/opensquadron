@@ -443,7 +443,11 @@ export function SignSheet(props: SignSheetProps) {
     body = (
       <div className="sg-stack">
         <ResultHead tone="pass" word={RESULT_WORD[action]} testId="s11-result">
-          {formation ? (
+          {phase.refreshing && !after ? (
+            <span className="os-t-caption os-faint" role="status" data-testid="s11-refreshing">
+              <Tag id="stale" />
+            </span>
+          ) : formation ? (
             <Formation voters={formation.voters.length} threshold={formation.threshold} approved={formation.approved.length} rejected={formation.rejected.length} freshIndex={action === "approve" ? formation.approved.length - 1 : undefined} testId="s11-formation" />
           ) : summary ? (
             <span className="os-t-caption os-faint">{summary}</span>

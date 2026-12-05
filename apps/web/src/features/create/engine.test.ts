@@ -5,6 +5,7 @@
 import "../../data/live/runtime.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { EndpointBehindError } from "@opensquadron/solana";
 import { createBank } from "./dev/chain.ts";
 import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import { createArgs, defaultForm, newRow } from "./model.ts";
@@ -74,6 +75,28 @@ test("an unfunded creator with no on-chain account is classified as unfunded, no
 test("an endpoint mismatch during prepareCreation throws EndpointMismatchError", async () => {
   const bank = createBank({ creator: YOU, fee: 0n, confirmDelayMs: 0, chain: "split" });
   await assert.rejects(prepareCreation(bank.rpc, createArgs(form(), YOU)!), (e: unknown) => e instanceof EndpointMismatchError);
+});
+
+test("an endpoint behind minContextSlot during prepareCreation propagates EndpointBehindError instead of CreateStop", async () => {
+  const bank = createBank({ creator: YOU, fee: 0n, confirmDelayMs: 0 });
+  const behind = new EndpointBehindError({
+    endpoint: "https://solana-rpc.publicnode.com/",
+    minContextSlot: 500,
+    observedSlot: 496,
+    slotsBehind: 4,
+    attempts: 4,
+    elapsedMs: 7_000,
+  });
+  const laggingRpc = {
+    ...bank.rpc,
+    readVerified: async () => {
+      throw behind;
+    },
+  };
+  await assert.rejects(
+    prepareCreation(laggingRpc, createArgs(form(), YOU)!),
+    (e: unknown) => e instanceof EndpointBehindError && e.slotsBehind === 4,
+  );
 });
 
 test("sixteen members fit one transaction", async () => {

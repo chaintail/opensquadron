@@ -7,20 +7,34 @@
  * `recheckIn`'s schedule.
  */
 import type { Address, SimulationCheck, U64 } from "@opensquadron/contracts";
+import { isEndpointBehindError } from "../../data/live/index.ts";
 import type { SignEngine } from "../sign/engine.ts";
 import { PrepareError } from "../sign/engine.ts";
 
 const ENDPOINTS_DISAGREE = "The two RPC endpoints disagree.";
+export const ENDPOINT_BEHIND = "An RPC endpoint is behind.";
+
+/** True when an execute check is still waiting for a lagging RPC endpoint to catch up. */
+export function isExecuteCheckBehind(check: SimulationCheck | undefined): boolean {
+  return check?.verdict === "unconfirmed" && check.error === ENDPOINT_BEHIND;
+}
 
 /** Runs the execute check for one proposal and executor and says what it found. */
 export async function checkExecute(engine: SignEngine, multisig: Address, index: U64, executor: Address): Promise<SimulationCheck> {
   const base = { scope: "execute" as const, diffs: [] };
-  const read = await engine.read(multisig, index);
+  let read;
+  try {
+    read = await engine.read(multisig, index);
+  } catch (e) {
+    if (isEndpointBehindError(e)) return { ...base, verdict: "unconfirmed", error: ENDPOINT_BEHIND };
+    throw e;
+  }
   if (read.kind === "mismatch") return { ...base, verdict: "unconfirmed", error: ENDPOINTS_DISAGREE };
   try {
     await engine.prepare("execute", read, executor);
     return { ...base, verdict: "confirmed" };
   } catch (e) {
+    if (isEndpointBehindError(e)) return { ...base, verdict: "unconfirmed", error: ENDPOINT_BEHIND };
     if (!(e instanceof PrepareError)) return { ...base, verdict: "unconfirmed", error: e instanceof Error ? e.message : String(e) };
     const f = e.failure;
     if (f.kind === "executeCheck") return { ...base, verdict: "contradicted", error: f.message };
@@ -30,6 +44,8 @@ export async function checkExecute(engine: SignEngine, multisig: Address, index:
   }
 }
 
+/** A lagging endpoint behind minContextSlot: re-check soon while it catches up. */
+export const BEHIND_RECHECK_MS = 3_000;
 /** A chain Clock still short of the release: read again soon, the confirmed Clock trails the local one. */
 export const LOCKED_RECHECK_MS = 5_000;
 /** An endpoint disagreement or a failed read: read again later. */
@@ -52,6 +68,7 @@ export const SLOW_RECHECK_MS = 60_000;
 export function recheckIn(check: SimulationCheck, done: number): number | null {
   if (check.verdict !== "unconfirmed") return null;
   if (done >= MAX_RECHECKS) return SLOW_RECHECK_MS;
+  if (isExecuteCheckBehind(check)) return BEHIND_RECHECK_MS;
   return check.reason === "locked" ? LOCKED_RECHECK_MS : FAILED_RECHECK_MS;
 }
 
@@ -111,7 +128,12 @@ export function watchExecuteCheck(run: () => Promise<SimulationCheck>, show: (ch
     busy = true;
     Promise.resolve()
       .then(run)
-      .catch((e: unknown): SimulationCheck => ({ scope: "execute", verdict: "unconfirmed", error: e instanceof Error ? e.message : String(e), diffs: [] }))
+      .catch((e: unknown): SimulationCheck => ({
+        scope: "execute",
+        verdict: "unconfirmed",
+        error: isEndpointBehindError(e) ? ENDPOINT_BEHIND : (e instanceof Error ? e.message : String(e)),
+        diffs: [],
+      }))
       .then(settle);
   };
   const unlisten = page.listen(next);

@@ -22,6 +22,7 @@ import { describe } from "@opensquadron/decode";
 import { compare, divide, multiply, normalize, sum } from "@opensquadron/risk";
 import { NBSP, PATTERNS, age, decimalParts, percent, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { FormationInput, Pattern, StripState } from "@opensquadron/ui-web";
+import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
 
 /** Display rounding for every figure on this screen. */
 export const ROUND = "halfEven" as const;
@@ -477,4 +478,63 @@ export function vaultRows(overview: SquadronOverview): VaultRow[] {
 /** How long a reading of each source stays fresh before its chip says "old". */
 export function freshMs(source: Reading<unknown>["source"]): number {
   return source === "pyth" ? 60_000 : 120_000;
+}
+
+// ---- read state classification ----
+
+export interface OverviewQuerySnapshot {
+  hasData: boolean;
+  isError: boolean;
+  error: unknown;
+  isPending?: boolean;
+}
+
+export interface OverviewReadState {
+  overviewBehind: boolean;
+  proposalsBehind: boolean;
+  healthBehind: boolean;
+  positionsBehind: boolean;
+  overviewError: boolean;
+  proposalsError: boolean;
+  needsLoading: boolean;
+  positionsLoading: boolean;
+  autoRecheck: boolean;
+}
+
+/**
+ * Separates lagging-endpoint failures (and not-yet-propagated freshly created squadrons) from hard
+ * read failures so S05 stays in its checking skeleton or stale cached view and re-checks automatically.
+ */
+export function classifyOverviewReads(input: {
+  overview: OverviewQuerySnapshot;
+  proposals: OverviewQuerySnapshot;
+  health: OverviewQuerySnapshot;
+  positions: OverviewQuerySnapshot;
+  pendingCreated: boolean;
+}): OverviewReadState {
+  const isWaiting = (q: OverviewQuerySnapshot, allowPendingNotFound: boolean): boolean =>
+    q.isError && (isEndpointBehindError(q.error) || (allowPendingNotFound && input.pendingCreated && !q.hasData && isNotFoundError(q.error)));
+
+  const overviewBehind = isWaiting(input.overview, true);
+  const proposalsBehind = isWaiting(input.proposals, true);
+  const healthBehind = isWaiting(input.health, true);
+  const positionsBehind = isWaiting(input.positions, true);
+
+  const overviewError = input.overview.isError && !overviewBehind;
+  const proposalsError = input.proposals.isError && !proposalsBehind;
+  const needsLoading = (!input.overview.hasData || !input.proposals.hasData) && !overviewError && !proposalsError;
+  const positionsLoading = !input.positions.hasData && (Boolean(input.positions.isPending) || positionsBehind);
+  const autoRecheck = overviewBehind || proposalsBehind || healthBehind || positionsBehind;
+
+  return {
+    overviewBehind,
+    proposalsBehind,
+    healthBehind,
+    positionsBehind,
+    overviewError,
+    proposalsError,
+    needsLoading,
+    positionsLoading,
+    autoRecheck,
+  };
 }

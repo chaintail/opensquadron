@@ -147,8 +147,8 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
     });
     const ordered = options.rpcEndpoints ? orderEndpointsForDiscovery(options.rpcEndpoints) : undefined;
-    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch });
-    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch });
+    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal });
+    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal });
     const rpc = verifiedRpc(discovery, signal, listing);
     // SQ-01 treats its GPA rows as discovery only and verifies the selected page itself.
     const proposalRpc = { ...rpc, getProgramAccounts: (...args: Parameters<LiveRpc["getProgramAccounts"]>) => {

@@ -4,13 +4,24 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { EndpointBehindError } from "@opensquadron/solana";
 import { FIXTURE_OBSERVED_AT } from "../../data/fixture/index.ts";
-import { createSignEngine } from "../sign/engine.ts";
+import { createSignEngine, PrepareError } from "../sign/engine.ts";
+import type { SignEngine } from "../sign/engine.ts";
 import { LocalChain } from "../sign/fixture/chain.ts";
 import type { LocalScenario } from "../sign/fixture/chain.ts";
 import { relocatedData } from "../sign/fixture/world.ts";
-import { checkExecute, FAILED_RECHECK_MS, LOCKED_RECHECK_MS, MAX_RECHECKS, recheckIn, SLOW_RECHECK_MS } from "./executeCheck.ts";
-import { dockState } from "./model.ts";
+import {
+  BEHIND_RECHECK_MS,
+  checkExecute,
+  FAILED_RECHECK_MS,
+  isExecuteCheckBehind,
+  LOCKED_RECHECK_MS,
+  MAX_RECHECKS,
+  recheckIn,
+  SLOW_RECHECK_MS,
+} from "./executeCheck.ts";
+import { classifyProposalDetailReads, classifyProposalListReads, dockState } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
 
@@ -81,4 +92,79 @@ test("a check that is still locked or failed runs again, and Execute opens only 
   const failing = setup({ executeFails: true });
   failing.advance(400_000);
   assert.equal(recheckIn(await checkExecute(failing.engine, failing.multisig, "5", CONTROLLER), 0), null);
+});
+
+test("FIX-SLOT: behind execute check and proposal list/detail reads stay checking/stale with fast recheck instead of failing", async () => {
+  const { data, engine, advance, multisig } = setup();
+  advance(400_000);
+  const five = data.proposals.find((p) => p.index === "5")!;
+  const unchecked = { ...five, executeCheck: undefined, executableAt: FIXTURE_OBSERVED_AT };
+  const viewer = { key: CONTROLLER, canSign: true };
+  const now = FIXTURE_OBSERVED_AT + 1000;
+  const behindErr = new EndpointBehindError({
+    endpoint: "https://solana-rpc.publicnode.com/",
+    minContextSlot: 500,
+    observedSlot: 496,
+    slotsBehind: 4,
+    attempts: 4,
+    elapsedMs: 6_800,
+  });
+
+  // 1. engine.read throws EndpointBehindError -> unconfirmed-behind, dock stays ready(canExecute:false) (NOT execFailed), fast recheck.
+  const behindReadEngine: SignEngine = { ...engine, read: async () => { throw behindErr; } };
+  const check1 = await checkExecute(behindReadEngine, multisig, "5", CONTROLLER);
+  assert.equal(check1.verdict, "unconfirmed");
+  assert.equal(isExecuteCheckBehind(check1), true);
+  assert.equal(recheckIn(check1, 0), BEHIND_RECHECK_MS);
+  assert.deepEqual(dockState({ ...unchecked, executeCheck: check1 }, data.snapshot, viewer, now), {
+    kind: "ready",
+    canExecute: false,
+    canCancel: true,
+  });
+
+  // 2. engine.prepare wraps EndpointBehindError in PrepareError -> also recognized as behind.
+  const behindPrepareEngine: SignEngine = {
+    ...engine,
+    prepare: async () => { throw new PrepareError({ kind: "error", message: behindErr.message }); },
+  };
+  const check2 = await checkExecute(behindPrepareEngine, multisig, "5", CONTROLLER);
+  assert.equal(isExecuteCheckBehind(check2), true);
+
+  // 3. S09 list and S10 detail classify EndpointBehindError as checking/stale with autoRecheck, never failed.
+  assert.deepEqual(
+    classifyProposalListReads({
+      hasSnapshot: false,
+      hasProposals: false,
+      squadError: behindErr,
+      listError: behindErr,
+    }),
+    { loading: true, failed: false, autoRecheck: true, squadBehind: true, listBehind: true },
+  );
+  assert.deepEqual(
+    classifyProposalListReads({
+      hasSnapshot: true,
+      hasProposals: true,
+      squadError: null,
+      listError: behindErr,
+    }),
+    { loading: false, failed: false, autoRecheck: true, squadBehind: false, listBehind: true },
+  );
+  assert.deepEqual(
+    classifyProposalDetailReads({
+      hasSnapshot: false,
+      hasProposal: false,
+      squadError: null,
+      proposalError: behindErr,
+    }),
+    { loading: true, failed: false, autoRecheck: true, squadBehind: false, proposalBehind: true },
+  );
+  assert.deepEqual(
+    classifyProposalDetailReads({
+      hasSnapshot: true,
+      hasProposal: true,
+      squadError: null,
+      proposalError: behindErr,
+    }),
+    { loading: false, failed: false, autoRecheck: true, squadBehind: false, proposalBehind: true },
+  );
 });

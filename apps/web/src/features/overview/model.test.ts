@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { EndpointBehindError } from "@opensquadron/solana";
+import { LiveDataError } from "../../data/live/index.ts";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { allocation, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, checksOf, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
+import { allocation, classifyOverviewReads, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, checksOf, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
 
 const NBSP = " ";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -144,4 +146,59 @@ test("positions: one row per open position, the settlement chip only while it is
 test("strip counts follow the spec", () => {
   assert.equal(STRIPS_DESKTOP, 4);
   assert.equal(STRIPS_PHONE, 3);
+});
+
+test("FIX-SLOT: classifyOverviewReads keeps checking/stale state with autoRecheck on EndpointBehindError, never could-not-read or empty", () => {
+  const behind = new EndpointBehindError({
+    endpoint: "https://solana-rpc.publicnode.com/",
+    minContextSlot: 500,
+    observedSlot: 497,
+    slotsBehind: 3,
+    attempts: 4,
+    elapsedMs: 6_800,
+  });
+
+  const initialBehind = classifyOverviewReads({
+    overview: { hasData: false, isError: true, error: behind },
+    proposals: { hasData: false, isError: true, error: behind },
+    health: { hasData: false, isError: false, error: null },
+    positions: { hasData: false, isPending: false, isError: true, error: behind },
+    pendingCreated: false,
+  });
+  assert.equal(initialBehind.overviewError, false);
+  assert.equal(initialBehind.proposalsError, false);
+  assert.equal(initialBehind.needsLoading, true);
+  assert.equal(initialBehind.positionsLoading, true);
+  assert.equal(initialBehind.autoRecheck, true);
+
+  const staleBehind = classifyOverviewReads({
+    overview: { hasData: true, isError: true, error: behind },
+    proposals: { hasData: true, isError: true, error: behind },
+    health: { hasData: true, isError: false, error: null },
+    positions: { hasData: true, isPending: false, isError: false, error: null },
+    pendingCreated: false,
+  });
+  assert.equal(staleBehind.overviewError, false);
+  assert.equal(staleBehind.proposalsError, false);
+  assert.equal(staleBehind.autoRecheck, true);
+
+  const pendingNew = classifyOverviewReads({
+    overview: { hasData: false, isError: true, error: new Error("Account not found: x") },
+    proposals: { hasData: false, isError: true, error: new Error("Account not found: x") },
+    health: { hasData: false, isError: false, error: null },
+    positions: { hasData: false, isPending: false, isError: false, error: null },
+    pendingCreated: true,
+  });
+  assert.equal(pendingNew.overviewError, false);
+  assert.equal(pendingNew.autoRecheck, true);
+
+  const realMismatch = classifyOverviewReads({
+    overview: { hasData: false, isError: true, error: new LiveDataError("ENDPOINT_MISMATCH", "Stop") },
+    proposals: { hasData: false, isError: false, error: null },
+    health: { hasData: false, isError: false, error: null },
+    positions: { hasData: false, isPending: false, isError: false, error: null },
+    pendingCreated: true,
+  });
+  assert.equal(realMismatch.overviewError, true);
+  assert.equal(realMismatch.autoRecheck, false);
 });

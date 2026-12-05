@@ -6,6 +6,7 @@ import type { Address, DecodedAction, ProposalView, RiskFlag, Sig } from "@opens
 import { describe } from "@opensquadron/decode";
 import { decimalParts, MINUS, NBSP, tokenPlaces } from "@opensquadron/ui-web";
 import { assetLabel } from "../../app/address.ts";
+import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
 import type { HoldVerb } from "@opensquadron/ui-web";
 import type { SheetAction, SigningRead } from "./engine.ts";
 
@@ -296,4 +297,60 @@ export function longHold(action: SheetAction, acknowledged: boolean): boolean {
 /** True when the proposal settles through a keeper after it runs. */
 export function settlesByKeeper(actions: readonly DecodedAction[]): boolean {
   return actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
+}
+
+export type SignPageReadState = {
+  kind: "loading" | "ready" | "stale" | "notFound" | "error";
+  autoRecheck: boolean;
+  proposalBehind: boolean;
+  squadronBehind: boolean;
+};
+
+/**
+ * Turn S11's proposal and squadron read hooks into a screen state. A lagging endpoint keeps the
+ * mounted page (and open sign sheet) visible as stale with automatic re-check, or stays in the
+ * loading skeleton before first load, never unmounting into an error or empty screen.
+ */
+export function classifySignPageReads(input: {
+  hasProposal: boolean;
+  hasSquadron: boolean;
+  proposalError: unknown;
+  squadronError: unknown;
+}): SignPageReadState {
+  const proposalBehind = isEndpointBehindError(input.proposalError);
+  const squadronBehind = isEndpointBehindError(input.squadronError);
+  const proposalHardError = input.proposalError != null && !proposalBehind;
+  const squadronHardError = input.squadronError != null && !squadronBehind;
+
+  if (proposalHardError || squadronHardError) {
+    const err = proposalHardError ? input.proposalError : input.squadronError;
+    return {
+      kind: isNotFoundError(err) ? "notFound" : "error",
+      autoRecheck: false,
+      proposalBehind,
+      squadronBehind,
+    };
+  }
+  if (proposalBehind || squadronBehind) {
+    return {
+      kind: input.hasProposal && input.hasSquadron ? "stale" : "loading",
+      autoRecheck: true,
+      proposalBehind,
+      squadronBehind,
+    };
+  }
+  if (!input.hasProposal || !input.hasSquadron) {
+    return {
+      kind: "loading",
+      autoRecheck: false,
+      proposalBehind: false,
+      squadronBehind: false,
+    };
+  }
+  return {
+    kind: "ready",
+    autoRecheck: false,
+    proposalBehind: false,
+    squadronBehind: false,
+  };
 }

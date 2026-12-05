@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, SignatureStatus, U64 } from "@opensquadron/contracts";
-import { RpcError, TransactionExpiredError } from "@opensquadron/solana";
+import { EndpointBehindError, RpcError, TransactionExpiredError } from "@opensquadron/solana";
 import { multisigPda, proposalPda, transactionPda, vaultPda } from "@opensquadron/squads";
 import { createSignEngine } from "./engine.ts";
 import type { SheetAction, SignEngine, SignatureDecision, SigningRead, SigningRpc } from "./engine.ts";
@@ -24,7 +24,7 @@ import {
   TRANSACTION_EXPIRED,
 } from "./flow.ts";
 import type { Phase, SignTransaction, WebLockManager } from "./flow.ts";
-import { CLOSED } from "./model.ts";
+import { classifySignPageReads, CLOSED } from "./model.ts";
 import { livePayloadDecoder } from "./live.ts";
 import { createHash } from "node:crypto";
 
@@ -2440,4 +2440,175 @@ test("FIX-SEND flow: re-sends identical bytes without re-signing, hides resend e
     await ctrlHalf.confirm();
     assert.equal(ctrlHalf.phase().p, "done");
   }
+});
+
+test("FIX-SLOT: S11 initial check and post-landing approve/execute refresh auto-recheck when second endpoint is behind", async () => {
+  const behindErr = new EndpointBehindError({
+    endpoint: "https://solana-rpc.publicnode.com/",
+    minContextSlot: SLOT + 5,
+    observedSlot: SLOT + 1,
+    slotsBehind: 4,
+    attempts: 4,
+    elapsedMs: 6_800,
+  });
+
+  // 1. Initial check hitting EndpointBehindError stays in checking and auto-rechecks into ready (never error).
+  {
+    const env = makeEnv({ threshold: 2 });
+    let failCount = 0;
+    const seen: Phase["p"][] = [];
+    const flakyEngine: SignEngine = {
+      ...env.engine,
+      read: async (m, i) => {
+        if (failCount++ < 2) throw behindErr;
+        return env.engine.read(m, i);
+      },
+    };
+    const ctrl = createSignFlowController({
+      engine: flakyEngine,
+      multisig: env.multisig,
+      index: env.index,
+      action: "approve",
+      signer: env.member.publicKey.toBase58(),
+      signTransaction: realSigner(env.member),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      behindRecheckDelaysMs: [5, 5, 5],
+      onPhase: (p) => void seen.push(p.p),
+    });
+    await ctrl.start();
+    assert.equal(ctrl.phase().p, "checking");
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(ctrl.phase().p, "ready");
+    assert.ok(!seen.includes("error"), `Expected no error phase while behind, saw ${seen.join(",")}`);
+    ctrl.dispose();
+  }
+
+  // 2. Post-landing approve refresh hitting EndpointBehindError marks refreshing, retries, updates approval count, and re-invokes onSettled.
+  {
+    const env = makeEnv({ threshold: 2, timeLockSec: 60 });
+    const memberKey = env.member.publicKey.toBase58();
+    const otherKey = env.other.publicKey.toBase58();
+    env.setProposalState({ status: "active", approved: [otherKey] });
+    let postLandingCalls = 0;
+    let settled = false;
+    let onSettledCalls = 0;
+    const postEngine: SignEngine = {
+      ...env.engine,
+      read: async (m, i) => {
+        if (settled) {
+          postLandingCalls++;
+          if (postLandingCalls === 1) throw behindErr;
+          env.setProposalState({ status: "approved", approved: [otherKey, memberKey] });
+          const r = await env.engine.read(m, i);
+          return r.kind === "read" ? { ...r, slot: SLOT + 5 } : r;
+        }
+        return env.engine.read(m, i);
+      },
+      send: async () => "4".repeat(88),
+      decideSignature: async (sig) => {
+        settled = true;
+        return { state: "confirmed", status: { signature: sig, slot: SLOT + 5, confirmationStatus: "confirmed", err: null } };
+      },
+    };
+    const ctrl = createSignFlowController({
+      engine: postEngine,
+      multisig: env.multisig,
+      index: env.index,
+      action: "approve",
+      signer: memberKey,
+      signTransaction: realSigner(env.member),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      postLandingDelaysMs: [5, 5],
+      onSettled: () => void (onSettledCalls += 1),
+      onPhase: () => undefined,
+    });
+    await ctrl.start();
+    assert.equal(ctrl.phase().p, "ready");
+    await ctrl.confirm();
+    const immediate = ctrl.phase();
+    assert.equal(immediate.p, "done");
+    if (immediate.p === "done") {
+      assert.equal(immediate.refreshing, true);
+      assert.equal(immediate.after, undefined);
+    }
+    await new Promise((r) => setTimeout(r, 60));
+    const afterRefresh = ctrl.phase();
+    assert.equal(afterRefresh.p, "done");
+    if (afterRefresh.p === "done") {
+      assert.equal(afterRefresh.refreshing, false);
+      assert.equal(afterRefresh.after?.approved.length, 2);
+      assert.equal(afterRefresh.after?.status, "approved");
+    }
+    assert.ok(onSettledCalls >= 2, `Expected onSettled to refresh page again after catch-up, got ${onSettledCalls}`);
+    ctrl.dispose();
+  }
+
+  // 3. Post-landing execute refresh returning a pre-landing slot (< confirmed slot) retries until executed state arrives.
+  {
+    const env = makeEnv({ status: "approved", threshold: 1, timeLockSec: 0 });
+    const memberKey = env.member.publicKey.toBase58();
+    let postLandingCalls = 0;
+    let settled = false;
+    const execEngine: SignEngine = {
+      ...env.engine,
+      read: async (m, i) => {
+        if (settled) {
+          postLandingCalls++;
+          if (postLandingCalls === 1) {
+            // Both endpoints returned a pre-landing slot before execute took effect.
+            const stale = await env.engine.read(m, i);
+            return stale.kind === "read" ? { ...stale, slot: SLOT } : stale;
+          }
+          env.setProposalState({ status: "executed", approved: [memberKey] });
+          const fresh = await env.engine.read(m, i);
+          return fresh.kind === "read" ? { ...fresh, slot: SLOT + 10 } : fresh;
+        }
+        return env.engine.read(m, i);
+      },
+      send: async () => "5".repeat(88),
+      decideSignature: async (sig) => {
+        settled = true;
+        return { state: "confirmed", status: { signature: sig, slot: SLOT + 10, confirmationStatus: "confirmed", err: null } };
+      },
+    };
+    const ctrl = createSignFlowController({
+      engine: execEngine,
+      multisig: env.multisig,
+      index: env.index,
+      action: "execute",
+      signer: memberKey,
+      signTransaction: realSigner(env.member),
+      store: new PendingStore(),
+      now: () => Number(NOW_S) * 1000,
+      postLandingDelaysMs: [5, 5],
+      onPhase: () => undefined,
+    });
+    await ctrl.start();
+    await ctrl.confirm();
+    await new Promise((r) => setTimeout(r, 60));
+    const phase = ctrl.phase();
+    assert.equal(phase.p, "done");
+    if (phase.p === "done") {
+      assert.equal(phase.refreshing, false);
+      assert.equal(phase.after?.status, "executed");
+    }
+    assert.equal(postLandingCalls, 2);
+    ctrl.dispose();
+  }
+
+  // 4. SignPage keeps the sheet mounted (stale + autoRecheck) on post-landing EndpointBehindError instead of unmounting to sign-error.
+  assert.deepEqual(
+    classifySignPageReads({ hasProposal: true, hasSquadron: true, proposalError: behindErr, squadronError: null }),
+    { kind: "stale", autoRecheck: true, proposalBehind: true, squadronBehind: false },
+  );
+  assert.deepEqual(
+    classifySignPageReads({ hasProposal: false, hasSquadron: false, proposalError: behindErr, squadronError: null }),
+    { kind: "loading", autoRecheck: true, proposalBehind: true, squadronBehind: false },
+  );
+  assert.deepEqual(
+    classifySignPageReads({ hasProposal: false, hasSquadron: false, proposalError: new Error("down"), squadronError: null }),
+    { kind: "error", autoRecheck: false, proposalBehind: false, squadronBehind: false },
+  );
 });

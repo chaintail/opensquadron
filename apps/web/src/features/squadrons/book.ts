@@ -7,6 +7,15 @@
  */
 import { isAddress } from "../../app/address.ts";
 
+export interface PendingCreated {
+  signature: string;
+  createdAt: number;
+}
+
+export const PENDING_TTL_MS = 10 * 60_000;
+
+const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+
 export interface Book {
   version: 1;
   /** False until the first list arrives; the first list is taken over whole. */
@@ -16,6 +25,8 @@ export interface Book {
   names: Record<string, string>;
   /** The squadron opened last. */
   current: string | null;
+  /** Newly created squadrons waiting for both RPC endpoints to serve them. */
+  pending?: Record<string, PendingCreated>;
 }
 
 export const BOOK_KEY = "opensquadron.squadrons.v1";
@@ -39,6 +50,16 @@ export function parseBook(raw: string | null): Book {
   if (typeof d.names === "object" && d.names !== null) {
     for (const [k, v] of Object.entries(d.names)) if (isAddress(k) && typeof v === "string" && v.trim() !== "") names[k] = v.trim().slice(0, 40);
   }
+  const pending: Record<string, PendingCreated> = {};
+  if (typeof d.pending === "object" && d.pending !== null) {
+    for (const [k, v] of Object.entries(d.pending)) {
+      if (!isAddress(k) || typeof v !== "object" || v === null) continue;
+      const entry = v as Record<string, unknown>;
+      if (typeof entry.signature === "string" && SIG_PATTERN.test(entry.signature) && typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt) && entry.createdAt >= 0) {
+        pending[k] = { signature: entry.signature, createdAt: entry.createdAt };
+      }
+    }
+  }
   return {
     version: 1,
     seeded: d.seeded === true,
@@ -46,6 +67,7 @@ export function parseBook(raw: string | null): Book {
     archived: list(d.archived),
     names,
     current: typeof d.current === "string" && isAddress(d.current) ? d.current : null,
+    ...(Object.keys(pending).length > 0 ? { pending } : {}),
   };
 }
 
@@ -57,6 +79,38 @@ const without = (list: readonly string[], key: string) => list.filter((k) => k !
 
 export function addSquadron(b: Book, multisig: string): Book {
   return { ...b, seeded: true, added: b.added.includes(multisig) ? b.added : [...b.added, multisig], archived: without(b.archived, multisig) };
+}
+
+/** Records a newly created squadron with its landing signature until both endpoints serve it. */
+export function markPendingSquadron(b: Book, multisig: string, signature: string, now = Date.now()): Book {
+  const base = addSquadron(b, multisig);
+  if (!SIG_PATTERN.test(signature)) return base;
+  return {
+    ...base,
+    pending: {
+      ...(base.pending ?? {}),
+      [multisig]: { signature, createdAt: now },
+    },
+  };
+}
+
+/** Clears the pending-confirmation marker once both endpoints serve the squadron. */
+export function confirmPendingSquadron(b: Book, multisig: string): Book {
+  if (!b.pending || !(multisig in b.pending)) return b;
+  const next = { ...b.pending };
+  delete next[multisig];
+  const rest = { ...b };
+  if (Object.keys(next).length > 0) rest.pending = next;
+  else delete rest.pending;
+  return rest;
+}
+
+/** Returns the pending creation entry while within `PENDING_TTL_MS`, else null. */
+export function pendingSquadronOf(b: Book, multisig: string, now = Date.now()): PendingCreated | null {
+  const entry = b.pending?.[multisig];
+  if (!entry) return null;
+  if (now - entry.createdAt > PENDING_TTL_MS) return null;
+  return entry;
 }
 
 export function archiveSquadron(b: Book, multisig: string): Book {

@@ -11,6 +11,8 @@ import { age, clock, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
 import { parseStoredMessage } from "@opensquadron/decode";
 import { assetLabel } from "../../app/address.ts";
+import { isEndpointBehindError } from "../../data/live/index.ts";
+import { isExecuteCheckBehind } from "./executeCheck.ts";
 import { ORDINALS, VENUE_WORDS, W } from "./words.ts";
 import type { KindWord } from "./words.ts";
 
@@ -401,9 +403,67 @@ export function dockState(p: ProposalView, snapshot: SquadronSnapshot, viewer: V
   const check = p.executeCheck;
   if (check && check.verdict !== "confirmed") {
     if (check.reason === "priceBandPassed" || check.reason === "venueRefusesFill") return me.initiate ? { kind: "repropose" } : { kind: "execFailed", reason: check.error };
-    if (check.reason !== "locked") return { kind: "execFailed", reason: check.error };
+    if (check.reason !== "locked" && !isExecuteCheckBehind(check)) return { kind: "execFailed", reason: check.error };
   }
   return { kind: "ready", canExecute: me.execute && check?.verdict === "confirmed", canCancel: me.vote };
+}
+
+// ---- read state classification ----
+
+export interface ProposalListReadState {
+  loading: boolean;
+  failed: boolean;
+  autoRecheck: boolean;
+  squadBehind: boolean;
+  listBehind: boolean;
+}
+
+/** Keeps S09 in checking skeleton or stale cached strips with auto-recheck when an endpoint is behind. */
+export function classifyProposalListReads(input: {
+  hasSnapshot: boolean;
+  hasProposals: boolean;
+  squadError: unknown;
+  listError: unknown;
+}): ProposalListReadState {
+  const squadBehind = Boolean(input.squadError) && isEndpointBehindError(input.squadError);
+  const listBehind = Boolean(input.listError) && isEndpointBehindError(input.listError);
+  const failed = (Boolean(input.squadError) && !squadBehind) || (Boolean(input.listError) && !listBehind);
+  const loading = !input.hasSnapshot || !input.hasProposals;
+  return {
+    loading,
+    failed,
+    autoRecheck: squadBehind || listBehind,
+    squadBehind,
+    listBehind,
+  };
+}
+
+export interface ProposalDetailReadState {
+  loading: boolean;
+  failed: boolean;
+  autoRecheck: boolean;
+  squadBehind: boolean;
+  proposalBehind: boolean;
+}
+
+/** Keeps S10 in checking skeleton or stale cached detail with auto-recheck when an endpoint is behind. */
+export function classifyProposalDetailReads(input: {
+  hasSnapshot: boolean;
+  hasProposal: boolean;
+  squadError: unknown;
+  proposalError: unknown;
+}): ProposalDetailReadState {
+  const squadBehind = Boolean(input.squadError) && isEndpointBehindError(input.squadError);
+  const proposalBehind = Boolean(input.proposalError) && isEndpointBehindError(input.proposalError);
+  const failed = (Boolean(input.squadError) && !squadBehind) || (Boolean(input.proposalError) && !proposalBehind);
+  const loading = !input.hasSnapshot || !input.hasProposal;
+  return {
+    loading,
+    failed,
+    autoRecheck: squadBehind || proposalBehind,
+    squadBehind,
+    proposalBehind,
+  };
 }
 
 export function proposalsHref(multisig: string, tab?: Tab): string {
