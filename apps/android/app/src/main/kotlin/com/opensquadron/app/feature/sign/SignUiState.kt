@@ -173,6 +173,19 @@ sealed interface SignBlock {
         override val message: String = SignRules.WALLET_CANNOT_SIGN_ONLY_MESSAGE
     }
 
+    /**
+     * A stored pending submission record covering this action (or the pending store itself) could
+     * not be read in full. Non-acknowledgeable: blocks starting a new wallet session until
+     * signature status on both independent RPC endpoints decides any recovered signature.
+     */
+    data class PendingSubmissionUnreadable(
+        val detail: String,
+        val signature: Sig? = null,
+        val pendingSigner: Address? = null,
+    ) : SignBlock {
+        override val message: String = "$detail Check again before signing."
+    }
+
     /** Proposal state or member permissions do not permit this action right now. */
     data class ActionUnavailable(
         val reason: ActionUnavailableReason,
@@ -345,7 +358,12 @@ sealed interface SignResultOutcome {
         val retryable: Boolean = true,
         val unsettled: Boolean = false,
         val pendingOutcome: PendingSendOutcome? = null,
-    ) : SignResultOutcome
+        val pendingSigner: Address? = null,
+    ) : SignResultOutcome {
+        /** True when this outcome describes another member's pending transaction rather than [connectedSigner]'s own attempt. */
+        fun isOtherMember(connectedSigner: Address?): Boolean =
+            pendingSigner != null && connectedSigner != null && pendingSigner != connectedSigner
+    }
 }
 
 /** In-place phases of the S11 sign flow. */
@@ -355,7 +373,15 @@ sealed interface SignPhase {
     data class Ready(val changed: Boolean = false) : SignPhase
     data class Blocked(val block: SignBlock) : SignPhase
     data object Wallet : SignPhase
-    data class Sending(val signature: Sig) : SignPhase
+    data class Sending(
+        val signature: Sig,
+        val pendingSigner: Address? = null,
+        val message: String? = null,
+    ) : SignPhase {
+        /** True when this in-flight transaction belongs to another member rather than [connectedSigner]. */
+        fun isOtherMember(connectedSigner: Address?): Boolean =
+            pendingSigner != null && connectedSigner != null && pendingSigner != connectedSigner
+    }
     data class Result(val outcome: SignResultOutcome) : SignPhase
     data class Error(val message: String) : SignPhase
 }
@@ -404,6 +430,32 @@ object SignRules {
         "Transaction status is unknown. Check again."
     const val TRANSACTION_EXPIRED_MESSAGE: String =
         "The transaction expired before it landed. Try again."
+    const val OTHER_MEMBER_EXECUTION_HEADLINE: String =
+        "Another member is executing"
+    const val OTHER_MEMBER_EXECUTION_EXPIRED_HEADLINE: String =
+        "Another member's execution expired"
+    const val OTHER_MEMBER_EXECUTION_FAILED_HEADLINE: String =
+        "Another member's execution failed"
+
+    fun otherMemberExecutionPendingMessage(member: Address): String =
+        "Another member (${shortAddress(member.value)}) has an execution in flight. Checking status."
+
+    fun otherMemberExecutionUnknownMessage(member: Address): String =
+        "Another member (${shortAddress(member.value)}) submitted an execution whose status is unknown. Check again before executing."
+
+    fun otherMemberExecutionExpiredMessage(member: Address): String =
+        "Another member (${shortAddress(member.value)}) submitted an execution that expired. Try again to execute."
+
+    fun otherMemberExecutionFailedMessage(member: Address): String =
+        "Another member (${shortAddress(member.value)}) submitted an execution that failed on chain. Try again to execute."
+
+    fun unreadablePendingDetail(conflict: PendingConflict.Unreadable, connectedSigner: Address?): String = when {
+        conflict.wholeStoreCorrupt ->
+            "Stored pending submission data on this device could not be read."
+        conflict.pendingSigner != null && connectedSigner != null && conflict.pendingSigner != connectedSigner ->
+            "Another member (${shortAddress(conflict.pendingSigner.value)}) has an execution record that could not be read in full."
+        else -> conflict.reason
+    }
 
     private val SETUP_KINDS = setOf("compute.budget", "token.account.create", "memo", "perp.account")
     private val QUIET_KINDS = setOf("compute.budget", "memo")

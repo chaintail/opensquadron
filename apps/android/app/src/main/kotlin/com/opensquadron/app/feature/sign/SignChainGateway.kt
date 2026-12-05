@@ -20,12 +20,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.put
 import opensquadron.chaincore.accounts.ConfigTransactionAccount
 import opensquadron.chaincore.accounts.MultisigAccount
 import opensquadron.chaincore.accounts.SquadsAccounts
@@ -75,9 +74,14 @@ import opensquadron.chaincore.model.SquadronSnapshotVaultsItem
 import opensquadron.chaincore.model.U64
 import opensquadron.chaincore.model.VenueId
 import opensquadron.chaincore.model.VerifiedRead
+import opensquadron.chaincore.rpc.AgreedHeightsDecision
 import opensquadron.chaincore.rpc.Base58
+import opensquadron.chaincore.rpc.BlockhashExpiryDecision
+import opensquadron.chaincore.rpc.EndpointHeightReading
 import opensquadron.chaincore.rpc.HttpRpcTransport
 import opensquadron.chaincore.rpc.LookupTables
+import opensquadron.chaincore.rpc.MAX_SLOT_GAP
+import opensquadron.chaincore.rpc.NON_ATOMIC_SLOT_JITTER
 import opensquadron.chaincore.rpc.Pda
 import opensquadron.chaincore.rpc.RpcProtocolException
 import opensquadron.chaincore.rpc.RpcResponseException
@@ -125,15 +129,25 @@ sealed interface SendResult {
  *
  * - [Landed]: both endpoints confirm or finalize the signature at the same slot with no error.
  * - [FailedOnChain]: both endpoints confirm or finalize the signature at the same slot with an error.
- * - [Expired]: neither endpoint has a status for the signature and both report block height past
- *   `lastValidBlockHeight` (re-checked after reading block height).
- * - [Unknown]: anything else (still confirming, seen on one endpoint only, endpoints disagree, or
- *   either endpoint failed). Never unlocks a second wallet session.
+ * - [Expired]: neither endpoint has a status for the signature and both report plausible,
+ *   agreeing block heights past `lastValidBlockHeight` (re-checked after reading block height).
+ * - [StaleAsymmetric]: one endpoint returns a finalized historical status while the other returns
+ *   null (archive vs pruned RPC history), AND both endpoints report plausible, agreeing block
+ *   heights past `lastValidBlockHeight` so the signature can never land in the future; callers
+ *   reconcile against a two-endpoint verified proposal read before clearing pending state.
+ * - [Unknown]: anything else (still confirming, seen on one endpoint only before expiry,
+ *   endpoints disagree, implausible block height, or either endpoint failed). Never unlocks a
+ *   second wallet session.
  */
 sealed interface SignatureCheckResult {
     data class Landed(val status: SignatureStatus) : SignatureCheckResult
     data class FailedOnChain(val message: String, val status: SignatureStatus) : SignatureCheckResult
     data class Expired(val primaryBlockHeight: Long, val secondaryBlockHeight: Long) : SignatureCheckResult
+    data class StaleAsymmetric(
+        val observedStatus: SignatureStatus,
+        val primaryBlockHeight: Long,
+        val secondaryBlockHeight: Long,
+    ) : SignatureCheckResult
     data class Unknown(val reason: String) : SignatureCheckResult
 }
 
@@ -203,6 +217,23 @@ interface SignChainGateway {
             )
             is ConfirmResult.Unknown -> SignatureCheckResult.Unknown(result.message)
             ConfirmResult.TimedOut -> SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        }
+    }
+
+    /**
+     * Point-in-time check of [signature] across both independent RPC endpoints without any
+     * `lastValidBlockHeight` expiry decision. Used to re-check an unreadable or incomplete stored
+     * pending record that lacks a trustworthy `lastValidBlockHeight`: decides only [SignatureCheckResult.Landed]
+     * or [SignatureCheckResult.FailedOnChain] when both endpoints agree at the same slot, never
+     * [SignatureCheckResult.Expired] or [SignatureCheckResult.StaleAsymmetric].
+     */
+    suspend fun checkSignatureStatusWithoutExpiry(signature: Sig): SignatureCheckResult {
+        return when (val checked = checkSignatureStatus(signature, Long.MAX_VALUE)) {
+            is SignatureCheckResult.Landed -> checked
+            is SignatureCheckResult.FailedOnChain -> checked
+            is SignatureCheckResult.Expired,
+            is SignatureCheckResult.StaleAsymmetric,
+            is SignatureCheckResult.Unknown -> SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         }
     }
 
@@ -347,7 +378,8 @@ class LiveSignChainGateway(
     private val confirmTimeoutMs: Long = 90_000L,
 ) : SignChainGateway {
 
-    private val blockHeightIds = AtomicLong(0L)
+    private val previousHeightsBySignature = ConcurrentHashMap<Sig, MutableMap<String, EndpointHeightReading>>()
+    private val blockhashRequestIds = AtomicLong(0L)
 
     private val verifiedRpc = SolanaRpc(
         endpoint = primaryRpcEndpoint,
@@ -365,6 +397,8 @@ class LiveSignChainGateway(
         transport = rpcTransport,
         defaultCommitment = commitment,
     )
+    private val primaryUri = URI(primaryRpcEndpoint)
+    private val secondaryUri = URI(verificationRpcEndpoint)
     private val clock: ChainClockReader = clockReader
         ?: TwoEndpointChainClockReader(primaryRpc, secondaryRpc, commitment, ioDispatcher)
 
@@ -571,34 +605,78 @@ class LiveSignChainGateway(
         lastValidBlockHeight: Long,
     ): SignatureCheckResult = runInterruptible(ioDispatcher) {
         try {
-            val initial = evaluateBothStatuses(
-                signature = signature,
-                first = fetchSignatureStatus(primaryRpc, signature),
-                second = fetchSignatureStatus(secondaryRpc, signature),
-            )
-            if (initial != null) return@runInterruptible initial
-
-            // Neither endpoint saw the signature: check block height on BOTH independent endpoints.
-            val primaryHeight = fetchBlockHeight(primaryRpc)
-            val secondaryHeight = fetchBlockHeight(secondaryRpc)
-            if (primaryHeight > lastValidBlockHeight && secondaryHeight > lastValidBlockHeight) {
-                // Re-read signature status on both endpoints after observing block height past expiry
-                // so a transaction that landed right before lastValidBlockHeight is never marked expired.
-                val rechecked = evaluateBothStatuses(
-                    signature = signature,
-                    first = fetchSignatureStatus(primaryRpc, signature),
-                    second = fetchSignatureStatus(secondaryRpc, signature),
-                )
-                return@runInterruptible rechecked
-                    ?: SignatureCheckResult.Expired(primaryHeight, secondaryHeight)
+            val (first, second) = fetchBothSignatureStatuses(signature)
+            when (val initial = evaluateBothStatuses(signature, first, second)) {
+                is StatusPairEvaluation.Decided -> {
+                    previousHeightsBySignature.remove(signature)
+                    return@runInterruptible initial.result
+                }
+                StatusPairEvaluation.Undecided -> {
+                    return@runInterruptible SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+                }
+                StatusPairEvaluation.BothMissing, is StatusPairEvaluation.SingleFinalized -> {
+                    val previous = previousHeightsFor(signature)
+                    val expiry = synchronized(previous) {
+                        verifiedRpc.checkBlockhashExpiry(
+                            lastValidBlockHeight = lastValidBlockHeight,
+                            commitment = commitment,
+                            previous = previous,
+                        )
+                    }
+                    if (expiry !is BlockhashExpiryDecision.Expired) {
+                        return@runInterruptible SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+                    }
+                    // Re-read signature status on both independent endpoints after verifying block height
+                    // past expiry so a transaction that landed right before lastValidBlockHeight is never
+                    // marked expired or prematurely treated as asymmetrically pruned.
+                    val (recheckFirst, recheckSecond) = fetchBothSignatureStatuses(signature)
+                    when (val rechecked = evaluateBothStatuses(signature, recheckFirst, recheckSecond)) {
+                        is StatusPairEvaluation.Decided -> {
+                            previousHeightsBySignature.remove(signature)
+                            rechecked.result
+                        }
+                        StatusPairEvaluation.BothMissing -> {
+                            previousHeightsBySignature.remove(signature)
+                            SignatureCheckResult.Expired(expiry.heights.first, expiry.heights.second)
+                        }
+                        is StatusPairEvaluation.SingleFinalized -> {
+                            previousHeightsBySignature.remove(signature)
+                            SignatureCheckResult.StaleAsymmetric(
+                                observedStatus = rechecked.status,
+                                primaryBlockHeight = expiry.heights.first,
+                                secondaryBlockHeight = expiry.heights.second,
+                            )
+                        }
+                        StatusPairEvaluation.Undecided -> {
+                            SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+                        }
+                    }
+                }
             }
-            SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         }
     }
+
+    override suspend fun checkSignatureStatusWithoutExpiry(signature: Sig): SignatureCheckResult =
+        runInterruptible(ioDispatcher) {
+            try {
+                val (first, second) = fetchBothSignatureStatuses(signature)
+                when (val evaluated = evaluateBothStatuses(signature, first, second)) {
+                    is StatusPairEvaluation.Decided -> evaluated.result
+                    StatusPairEvaluation.BothMissing,
+                    is StatusPairEvaluation.SingleFinalized,
+                    StatusPairEvaluation.Undecided ->
+                        SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+            }
+        }
 
     override suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult {
         val deadlineMs = nowMsProvider() + confirmTimeoutMs
@@ -610,6 +688,8 @@ class LiveSignChainGateway(
                     checked.primaryBlockHeight,
                     checked.secondaryBlockHeight,
                 )
+                is SignatureCheckResult.StaleAsymmetric ->
+                    return ConfirmResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
                 is SignatureCheckResult.Unknown -> {
                     if (nowMsProvider() >= deadlineMs) {
                         return ConfirmResult.TimedOut
@@ -1033,88 +1113,237 @@ class LiveSignChainGateway(
     }
 
     private fun fetchBlockhash(): RecentBlockhash {
-        val raw = verifiedRpc.getLatestBlockhash(commitment = commitment)
+        val agreed = when (val heights = verifiedRpc.readVerifiedHeights(commitment = commitment)) {
+            is AgreedHeightsDecision.Agreed -> heights
+            is AgreedHeightsDecision.Unknown -> throw RpcProtocolException(
+                "Could not verify current block height across both endpoints: ${heights.detail}",
+            )
+        }
+        val primaryBlock = parseBlockhashResponse(primaryRpc.getLatestBlockhash(commitment = commitment))
+        val secondaryBlock = parseBlockhashResponse(secondaryRpc.getLatestBlockhash(commitment = commitment))
+
+        validateBlockhashAgainstHeight("Primary", primaryBlock, agreed.first)
+        validateBlockhashAgainstHeight("Secondary", secondaryBlock, agreed.second)
+
+        if (abs(primaryBlock.slot - secondaryBlock.slot) > MAX_SLOT_GAP) {
+            throw RpcProtocolException(
+                "RPC blockhash context slots differ by more than $MAX_SLOT_GAP: " +
+                    "${primaryBlock.slot} vs ${secondaryBlock.slot}",
+            )
+        }
+        if (abs(primaryBlock.lastValidBlockHeight - secondaryBlock.lastValidBlockHeight) > MAX_SLOT_GAP) {
+            throw RpcProtocolException(
+                "RPC lastValidBlockHeight values differ by more than $MAX_SLOT_GAP: " +
+                    "${primaryBlock.lastValidBlockHeight} vs ${secondaryBlock.lastValidBlockHeight}",
+            )
+        }
+        val (earlier, later) = if (primaryBlock.slot <= secondaryBlock.slot) {
+            primaryBlock to secondaryBlock
+        } else {
+            secondaryBlock to primaryBlock
+        }
+        val deltaSlot = later.slot - earlier.slot
+        val deltaLastValid = later.lastValidBlockHeight - earlier.lastValidBlockHeight
+        if (deltaLastValid < -BLOCKHASH_HEIGHT_JITTER || deltaLastValid > deltaSlot + BLOCKHASH_HEIGHT_JITTER) {
+            throw RpcProtocolException(
+                "RPC lastValidBlockHeight progression ($deltaLastValid) is inconsistent with slot gap ($deltaSlot)",
+            )
+        }
+
+        val minRemainingValid =
+            agreed.maxHeight + PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS - BLOCKHASH_REMAINING_TOLERANCE
+
+        if (primaryBlock.blockhash == secondaryBlock.blockhash) {
+            if (primaryBlock.lastValidBlockHeight != secondaryBlock.lastValidBlockHeight) {
+                throw RpcProtocolException(
+                    "RPC endpoints disagree on lastValidBlockHeight for blockhash ${primaryBlock.blockhash}: " +
+                        "${primaryBlock.lastValidBlockHeight} vs ${secondaryBlock.lastValidBlockHeight}",
+                )
+            }
+            if (primaryBlock.lastValidBlockHeight < minRemainingValid) {
+                throw RpcProtocolException(
+                    "Agreed lastValidBlockHeight ${primaryBlock.lastValidBlockHeight} is outside " +
+                        "protocol validity window for current height ${agreed.maxHeight}",
+                )
+            }
+            return RecentBlockhash(primaryBlock.blockhash, primaryBlock.lastValidBlockHeight)
+        }
+
+        if (primaryBlock.lastValidBlockHeight >= minRemainingValid &&
+            isBlockhashValidOnEndpoint(secondaryUri, primaryBlock.blockhash, agreed.second.slot)
+        ) {
+            val agreedLastValid = maxOf(
+                primaryBlock.lastValidBlockHeight,
+                agreed.maxHeight + PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS,
+            )
+            return RecentBlockhash(primaryBlock.blockhash, agreedLastValid)
+        }
+
+        if (secondaryBlock.lastValidBlockHeight >= minRemainingValid &&
+            isBlockhashValidOnEndpoint(primaryUri, secondaryBlock.blockhash, agreed.first.slot)
+        ) {
+            val agreedLastValid = maxOf(
+                secondaryBlock.lastValidBlockHeight,
+                agreed.maxHeight + PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS,
+            )
+            return RecentBlockhash(secondaryBlock.blockhash, agreedLastValid)
+        }
+
+        throw RpcProtocolException(
+            "RPC endpoints disagree on recent blockhash (${primaryBlock.blockhash} vs ${secondaryBlock.blockhash})",
+        )
+    }
+
+    private fun parseBlockhashResponse(raw: JsonObject): EndpointBlockhash {
         val blockhash = raw.getValue("blockhash").jsonPrimitive.content
         val lastValid = raw.getValue("lastValidBlockHeight").jsonPrimitive.longOrNull
             ?: throw RpcProtocolException("Missing lastValidBlockHeight")
-        return RecentBlockhash(blockhash, lastValid)
+        val slot = raw.getValue("slot").jsonPrimitive.longOrNull
+            ?: throw RpcProtocolException("Missing blockhash context slot")
+        if (lastValid < 0L || slot < 0L) {
+            throw RpcProtocolException("Negative blockhash metadata")
+        }
+        return EndpointBlockhash(blockhash = blockhash, lastValidBlockHeight = lastValid, slot = slot)
     }
 
-    private fun fetchSignatureStatus(rpc: SolanaRpc, signature: Sig): SignatureStatus? {
-        val array = rpc.getSignatureStatuses(listOf(signature.value))
-        val first = array.firstOrNull() ?: return null
-        if (first is JsonNull) return null
-        return ContractJson.decode("SignatureStatus", first.toString())
+    private fun validateBlockhashAgainstHeight(
+        label: String,
+        block: EndpointBlockhash,
+        heightReading: EndpointHeightReading,
+    ) {
+        val slotLag = (heightReading.slot - block.slot).coerceAtLeast(0L)
+        val slotAdvance = (block.slot - heightReading.slot).coerceAtLeast(0L)
+        if (slotLag > NON_ATOMIC_SLOT_JITTER) {
+            throw RpcProtocolException(
+                "$label blockhash context slot ${block.slot} regressed behind verified slot ${heightReading.slot}",
+            )
+        }
+        if (slotAdvance > MAX_SLOT_GAP) {
+            throw RpcProtocolException(
+                "$label blockhash context slot ${block.slot} jumped ahead of verified slot ${heightReading.slot}",
+            )
+        }
+        val minExpected = heightReading.blockHeight - slotLag +
+            PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS - BLOCKHASH_HEIGHT_JITTER
+        val maxExpected = heightReading.blockHeight + slotAdvance +
+            PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS + BLOCKHASH_HEIGHT_JITTER
+        if (block.lastValidBlockHeight < minExpected || block.lastValidBlockHeight > maxExpected) {
+            throw RpcProtocolException(
+                "$label lastValidBlockHeight ${block.lastValidBlockHeight} is outside verified protocol " +
+                    "window (${minExpected}..$maxExpected for height ${heightReading.blockHeight})",
+            )
+        }
+    }
+
+    private fun isBlockhashValidOnEndpoint(
+        uri: URI,
+        blockhash: String,
+        verifiedSlot: Long,
+    ): Boolean {
+        Base58.address(blockhash)
+        val id = blockhashRequestIds.incrementAndGet()
+        val request = buildJsonObject {
+            put("jsonrpc", JsonPrimitive("2.0"))
+            put("id", JsonPrimitive(id))
+            put("method", JsonPrimitive("isBlockhashValid"))
+            put(
+                "params",
+                JsonArray(
+                    listOf(
+                        JsonPrimitive(blockhash),
+                        buildJsonObject { put("commitment", JsonPrimitive(commitment)) },
+                    ),
+                ),
+            )
+        }
+        val rawReply = rpcTransport.post(uri, request.toString())
+        val reply = try {
+            ContractJson.codec.parseToJsonElement(rawReply).jsonObject
+        } catch (_: Exception) {
+            throw RpcProtocolException("Invalid JSON from isBlockhashValid")
+        }
+        if (reply["jsonrpc"] != JsonPrimitive("2.0") || reply["id"] != JsonPrimitive(id)) {
+            throw RpcProtocolException("isBlockhashValid RPC envelope mismatch")
+        }
+        if (reply.containsKey("error") == reply.containsKey("result")) {
+            throw RpcProtocolException("isBlockhashValid must return exactly one result or error")
+        }
+        if (reply.containsKey("error")) {
+            throw RpcProtocolException("isBlockhashValid returned an RPC error")
+        }
+        val result = reply["result"] as? JsonObject
+            ?: throw RpcProtocolException("isBlockhashValid result must be an object")
+        val context = result["context"] as? JsonObject
+            ?: throw RpcProtocolException("isBlockhashValid missing context")
+        val slot = (context["slot"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            ?: throw RpcProtocolException("isBlockhashValid missing context slot")
+        if (slot < 0L || slot > MAX_SAFE_BLOCK_HEIGHT ||
+            slot < verifiedSlot - NON_ATOMIC_SLOT_JITTER ||
+            slot - verifiedSlot > MAX_SLOT_GAP
+        ) {
+            throw RpcProtocolException("isBlockhashValid slot $slot is inconsistent with verified slot $verifiedSlot")
+        }
+        val valuePrim = result["value"] as? JsonPrimitive
+            ?: throw RpcProtocolException("isBlockhashValid value must be a boolean")
+        if (valuePrim.isString) {
+            throw RpcProtocolException("isBlockhashValid value must be a boolean")
+        }
+        return valuePrim.booleanOrNull
+            ?: throw RpcProtocolException("isBlockhashValid value must be a boolean")
+    }
+
+    private fun previousHeightsFor(signature: Sig): MutableMap<String, EndpointHeightReading> {
+        if (previousHeightsBySignature.size > MAX_TRACKED_SIGNATURES && !previousHeightsBySignature.containsKey(signature)) {
+            previousHeightsBySignature.clear()
+        }
+        return previousHeightsBySignature.computeIfAbsent(signature) { linkedMapOf() }
+    }
+
+    private fun fetchBothSignatureStatuses(signature: Sig): Pair<SignatureStatus?, SignatureStatus?> {
+        val (rawFirst, rawSecond) = verifiedRpc.readVerifiedSignatureStatus(signature.value, commitment = commitment)
+        val first = if (rawFirst is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawFirst.toString())
+        val second = if (rawSecond is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawSecond.toString())
+        return first to second
     }
 
     private fun evaluateBothStatuses(
         signature: Sig,
         first: SignatureStatus?,
         second: SignatureStatus?,
-    ): SignatureCheckResult? {
-        if (first == null && second == null) return null
+    ): StatusPairEvaluation {
+        if (first == null && second == null) return StatusPairEvaluation.BothMissing
         if (first == null || second == null) {
-            return SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+            val observed = first ?: second!!
+            return if (observed.signature == signature && observed.confirmationStatus == Commitment.V_finalized) {
+                StatusPairEvaluation.SingleFinalized(observed)
+            } else {
+                StatusPairEvaluation.Undecided
+            }
         }
         if (first.signature != signature || second.signature != signature) {
-            return SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+            return StatusPairEvaluation.Undecided
         }
         val firstFinal = first.confirmationStatus == Commitment.V_confirmed ||
             first.confirmationStatus == Commitment.V_finalized
         val secondFinal = second.confirmationStatus == Commitment.V_confirmed ||
             second.confirmationStatus == Commitment.V_finalized
         if (!firstFinal || !secondFinal || first.slot != second.slot) {
-            return SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+            return StatusPairEvaluation.Undecided
         }
         return when {
-            first.err == null && second.err == null -> SignatureCheckResult.Landed(first)
+            first.err == null && second.err == null ->
+                StatusPairEvaluation.Decided(SignatureCheckResult.Landed(first))
             first.err != null && second.err != null ->
-                SignatureCheckResult.FailedOnChain(SignRules.NETWORK_REFUSED_MESSAGE, first)
-            else -> SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+                StatusPairEvaluation.Decided(SignatureCheckResult.FailedOnChain(SignRules.NETWORK_REFUSED_MESSAGE, first))
+            else -> StatusPairEvaluation.Undecided
         }
     }
 
-    private fun fetchBlockHeight(rpc: SolanaRpc): Long {
-        val id = blockHeightIds.incrementAndGet()
-        val request = buildJsonObject {
-            put("jsonrpc", "2.0")
-            put("id", id)
-            put("method", "getBlockHeight")
-            put(
-                "params",
-                JsonArray(
-                    listOf(
-                        buildJsonObject { put("commitment", commitment) },
-                    ),
-                ),
-            )
-        }
-        val raw = rpcTransport.post(URI(rpc.endpoint), request.toString())
-        val reply = try {
-            ContractJson.codec.parseToJsonElement(raw).jsonObject
-        } catch (_: Exception) {
-            throw RpcProtocolException("Invalid getBlockHeight RPC JSON")
-        }
-        if (reply["jsonrpc"]?.jsonPrimitive?.contentOrNull != "2.0" ||
-            reply["id"]?.jsonPrimitive?.longOrNull != id
-        ) {
-            throw RpcProtocolException("getBlockHeight RPC envelope does not match the request")
-        }
-        if (reply.containsKey("result") == reply.containsKey("error")) {
-            throw RpcProtocolException("getBlockHeight RPC must return exactly one result or error")
-        }
-        if (reply.containsKey("error")) {
-            val code = reply["error"]?.jsonObject?.get("code")?.jsonPrimitive?.longOrNull
-                ?: throw RpcProtocolException("Invalid getBlockHeight RPC error")
-            throw RpcResponseException(code)
-        }
-        val result = reply["result"] as? JsonPrimitive
-            ?: throw RpcProtocolException("Expected nonnegative integer block height")
-        if (result.isString || !Regex("0|[1-9][0-9]*").matches(result.content)) {
-            throw RpcProtocolException("Expected nonnegative integer block height")
-        }
-        return result.content.toLongOrNull()?.takeIf { it <= 9_007_199_254_740_991L }
-            ?: throw RpcProtocolException("Block height exceeds safe integer range")
+    private sealed interface StatusPairEvaluation {
+        data class Decided(val result: SignatureCheckResult) : StatusPairEvaluation
+        data object BothMissing : StatusPairEvaluation
+        data class SingleFinalized(val status: SignatureStatus) : StatusPairEvaluation
+        data object Undecided : StatusPairEvaluation
     }
 
     private fun snapshotFromMultisig(
@@ -1152,6 +1381,12 @@ class LiveSignChainGateway(
         )
     }
 
+    private data class EndpointBlockhash(
+        val blockhash: String,
+        val lastValidBlockHeight: Long,
+        val slot: Long,
+    )
+
     private data class RecentBlockhash(val blockhash: String, val lastValidBlockHeight: Long)
 
     private sealed interface VerifiedBatchOutcome {
@@ -1171,6 +1406,12 @@ class LiveSignChainGateway(
         const val EXECUTE_COMPUTE_FLOOR: Int = 300_000
         const val MAX_COMPUTE_UNITS: Int = 1_400_000
         const val DEFAULT_EXECUTE_HEAP_BYTES: Int = 262_144
+        const val PROTOCOL_BLOCKHASH_VALIDITY_BLOCKS: Long = 150L
+        const val BLOCKHASH_HEIGHT_JITTER: Long = NON_ATOMIC_SLOT_JITTER
+        const val BLOCKHASH_REMAINING_TOLERANCE: Long = 32L
+        const val MAX_BLOCKHASH_HEIGHT_AHEAD: Long = 300L
+        private const val MAX_SAFE_BLOCK_HEIGHT: Long = 9_007_199_254_740_991L
+        private const val MAX_TRACKED_SIGNATURES: Int = 64
 
         /** Default chaincore decoder registry covering core, Jupiter Perps, Jupiter Swap and Percolator. */
         fun defaultSigningDecoderRegistry(): DecoderRegistry =

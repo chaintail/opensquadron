@@ -170,7 +170,11 @@ class WalletSingleEntryTest {
             store = store,
         )
 
-        val outcome = bridge.sign(WalletTestData.preparedTx(rawPreparedTx, signer), WalletTestData.signIntent())
+        val outcome = bridge.sign(
+            WalletTestData.preparedTx(rawPreparedTx, signer),
+            WalletTestData.signIntent(action = opensquadron.chaincore.model.SignAction.V_reject),
+            SignRoute.SignAndSend,
+        )
         assertTrue(outcome is SignOutcome.Sent)
         assertEquals(listOf("verifier.verify", "transport.associate", "channel.signAndSend"), events)
     }

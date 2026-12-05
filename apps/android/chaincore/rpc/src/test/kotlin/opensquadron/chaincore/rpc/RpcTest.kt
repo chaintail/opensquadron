@@ -397,4 +397,178 @@ class RpcTest {
         first = { JsonPrimitive("not-a-valid-sig") }
         assertFailsWith<IllegalArgumentException> { client().sendTransaction("AQID") }
     }
+
+    @Test fun blockhashExpiryUsesEpochInfoRejectsSlotAsHeightAndTracksSlotProgression() {
+        fun epochInfo(blockHeight: Long, slot: Long, epoch: Long = 700L): JsonObject = buildJsonObject {
+            put("absoluteSlot", slot)
+            put("blockHeight", blockHeight)
+            put("epoch", epoch)
+            put("slotIndex", 10_000L)
+            put("slotsInEpoch", 432_000L)
+            put("transactionCount", 9_000_000_000L)
+        }
+
+        val lastValid = 295_000_150L
+        var heightA = 295_000_010L
+        var slotA = 318_000_010L
+        var heightB = 295_000_014L
+        var slotB = 318_000_014L
+
+        // 1. getEpochInfo preferred over getBlockHeight so a publicnode-like endpoint returning slot
+        // on getBlockHeight still agrees cleanly as Valid and later Expired.
+        first = { body ->
+            when (body.field("method").text()) {
+                "getEpochInfo" -> epochInfo(heightA, slotA)
+                "getBlockHeight" -> JsonPrimitive(heightA)
+                else -> error("unexpected ${body.field("method")}")
+            }
+        }
+        second = { body ->
+            when (body.field("method").text()) {
+                "getEpochInfo" -> epochInfo(heightB, slotB)
+                "getBlockHeight" -> JsonPrimitive(slotB) // buggy slot-as-height endpoint
+                else -> error("unexpected ${body.field("method")}")
+            }
+        }
+        val previous = linkedMapOf<String, EndpointHeightReading>()
+        val valid = assertIs<BlockhashExpiryDecision.Valid>(client().checkBlockhashExpiry(lastValid, previous = previous))
+        assertEquals(heightB, valid.blockHeight)
+        assertEquals(primary to secondary, valid.endpoints)
+
+        // Advance past lastValidBlockHeight on both endpoints -> Expired.
+        heightA = lastValid + 5L
+        slotA += 150L
+        heightB = lastValid + 7L
+        slotB += 150L
+        val expired = assertIs<BlockhashExpiryDecision.Expired>(client().checkBlockhashExpiry(lastValid, previous = previous))
+        assertEquals(lastValid + 5L, expired.blockHeight)
+
+        // 2. If getEpochInfo itself returns blockHeight >= slot (one or both endpoints) -> Unknown, never Expired.
+        first = { epochInfo(slotA, slotA) }
+        second = { epochInfo(heightB, slotB) }
+        val oneBroken = assertIs<BlockhashExpiryDecision.Unknown>(client().checkBlockhashExpiry(lastValid))
+        assertEquals(UNKNOWN_EXPIRY_REASON, oneBroken.reason)
+
+        second = { epochInfo(slotB, slotB) }
+        val bothBroken = assertIs<BlockhashExpiryDecision.Unknown>(client().checkBlockhashExpiry(lastValid))
+        assertEquals(UNKNOWN_EXPIRY_REASON, bothBroken.reason)
+
+        // 3. Fallback to getSlot + getBlockHeight ONLY when getEpochInfo returns -32601/-32602,
+        // and still rejects a fallback endpoint returning blockHeight == slot.
+        first = { epochInfo(lastValid + 10L, 318_000_200L) }
+        b.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).obj()
+                val id = body.field("id")
+                val method = body.field("method").text()
+                val payload = when (method) {
+                    "getEpochInfo" -> """{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"Method not found"}}"""
+                    "getSlot" -> """{"jsonrpc":"2.0","id":$id,"result":318000202}"""
+                    "getBlockHeight" -> """{"jsonrpc":"2.0","id":$id,"result":318000202}"""
+                    else -> error("unexpected $method")
+                }
+                return MockResponse().setHeader("Content-Type", "application/json").setBody(payload)
+            }
+        }
+        val fallbackBroken = assertIs<BlockhashExpiryDecision.Unknown>(client().checkBlockhashExpiry(lastValid))
+        assertEquals(UNKNOWN_EXPIRY_REASON, fallbackBroken.reason)
+
+        // Honest fallback with blockHeight < slot agrees -> Expired.
+        b.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).obj()
+                val id = body.field("id")
+                val method = body.field("method").text()
+                val payload = when (method) {
+                    "getEpochInfo" -> """{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"Method not found"}}"""
+                    "getSlot" -> """{"jsonrpc":"2.0","id":$id,"result":318000202}"""
+                    "getBlockHeight" -> """{"jsonrpc":"2.0","id":$id,"result":${lastValid + 12L}}"""
+                    else -> error("unexpected $method")
+                }
+                return MockResponse().setHeader("Content-Type", "application/json").setBody(payload)
+            }
+        }
+        assertIs<BlockhashExpiryDecision.Expired>(client().checkBlockhashExpiry(lastValid))
+
+        // 4. Non--32601/-32602 RPC error on getEpochInfo does NOT fall back -> Unknown.
+        b.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).obj()
+                val id = body.field("id")
+                assertEquals("getEpochInfo", body.field("method").text())
+                return MockResponse().setHeader("Content-Type", "application/json")
+                    .setBody("""{"jsonrpc":"2.0","id":$id,"error":{"code":-32005,"message":"busy"}}""")
+            }
+        }
+        assertIs<BlockhashExpiryDecision.Unknown>(client().checkBlockhashExpiry(lastValid))
+        b.dispatcher = dispatcher(1)
+
+        // 5. Single endpoint, same provider domain, or processed commitment -> Unknown (and readVerifiedSignatureStatus rejects).
+        assertIs<BlockhashExpiryDecision.Unknown>(SolanaRpc(primary, transport = transport).checkBlockhashExpiry(lastValid))
+        assertIs<BlockhashExpiryDecision.Unknown>(
+            SolanaRpc(primary, "https://other.alpha.example/rpc", transport).checkBlockhashExpiry(lastValid),
+        )
+        assertIs<BlockhashExpiryDecision.Unknown>(client().checkBlockhashExpiry(lastValid, commitment = "processed"))
+        assertFailsWith<IllegalArgumentException> {
+            SolanaRpc(primary, "https://other.alpha.example/rpc", transport).readVerifiedSignatureStatus(signature)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            client().readVerifiedSignatureStatus(signature, commitment = "processed")
+        }
+
+        // 6. Pure evaluateBlockhashExpiry progression checks (mirroring packages/solana/src/expiry.ts).
+        val baseA = EndpointHeightReading(primary, 455_000_000L, 477_000_000L, HeightReadingSource.EpochInfo)
+        val baseB = EndpointHeightReading(secondary, 455_000_002L, 477_000_002L, HeightReadingSource.EpochInfo)
+        assertIs<BlockhashExpiryDecision.Unknown>(
+            evaluateBlockhashExpiry(
+                lastValidBlockHeight = 455_000_100L,
+                first = baseA.copy(blockHeight = 455_000_500L, slot = 477_000_005L),
+                second = baseB.copy(blockHeight = 455_000_502L, slot = 477_000_007L),
+                previousFirst = baseA,
+                previousSecond = baseB,
+            ),
+        )
+        assertIs<BlockhashExpiryDecision.Unknown>(
+            evaluateBlockhashExpiry(
+                lastValidBlockHeight = 455_000_100L,
+                first = baseA.copy(blockHeight = 455_000_000L, slot = 477_000_200L),
+                second = baseB.copy(blockHeight = 455_000_002L, slot = 477_000_202L),
+                previousFirst = baseA,
+                previousSecond = baseB,
+            ),
+        )
+        assertIs<BlockhashExpiryDecision.Unknown>(
+            evaluateBlockhashExpiry(
+                lastValidBlockHeight = 455_000_100L,
+                first = baseA.copy(blockHeight = 454_999_990L, slot = 477_000_005L),
+                second = baseB.copy(blockHeight = 454_999_992L, slot = 477_000_007L),
+                previousFirst = baseA,
+                previousSecond = baseB,
+            ),
+        )
+        // Same slot but block heights diverge.
+        assertIs<BlockhashExpiryDecision.Unknown>(
+            evaluateBlockhashExpiry(
+                lastValidBlockHeight = 455_000_100L,
+                first = EndpointHeightReading(primary, 455_000_000L, 477_000_000L, HeightReadingSource.EpochInfo),
+                second = EndpointHeightReading(secondary, 455_000_030L, 477_000_000L, HeightReadingSource.EpochInfo),
+            ),
+        )
+        // Straddling expiry boundary -> Unknown.
+        assertIs<BlockhashExpiryDecision.Unknown>(
+            evaluateBlockhashExpiry(
+                lastValidBlockHeight = 455_000_100L,
+                first = EndpointHeightReading(primary, 455_000_100L, 477_000_100L, HeightReadingSource.EpochInfo),
+                second = EndpointHeightReading(secondary, 455_000_101L, 477_000_101L, HeightReadingSource.EpochInfo),
+            ),
+        )
+        // Gap > 150 -> Unknown.
+        assertIs<BlockhashExpiryDecision.Unknown>(
+            evaluateBlockhashExpiry(
+                lastValidBlockHeight = 455_000_100L,
+                first = EndpointHeightReading(primary, 455_000_110L, 477_000_110L, HeightReadingSource.EpochInfo),
+                second = EndpointHeightReading(secondary, 455_000_300L, 477_000_300L, HeightReadingSource.EpochInfo),
+            ),
+        )
+    }
 }

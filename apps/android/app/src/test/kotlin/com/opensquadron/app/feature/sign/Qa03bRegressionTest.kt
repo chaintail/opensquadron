@@ -76,7 +76,8 @@ class Qa03bRegressionTest {
             AppIdentity("offline test", "https://example.invalid", "icon.png"))
         val prepared = PreparedTx(b64(unsigned.wire), PreparedTxPurpose.V_proposal_vote, multisig,
             index, member, listOf(member), listOf("proposal_approve"), emptyList(), 0L, null, 100L)
-        return bridge to (prepared to SignIntent(SignAction.V_approve, multisig, 0L, index, "0".repeat(64)))
+        val action = if (route == SignRoute.SignAndSend) SignAction.V_reject else SignAction.V_approve
+        return bridge to (prepared to SignIntent(action, multisig, 0L, index, "0".repeat(64)))
     }
 
     @Test fun bogusSignatureIsNotASentReceipt() = runTest {
