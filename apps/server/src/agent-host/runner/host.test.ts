@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { Keypair, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
+import { AddressLookupTableAccount, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
 import type {
   AccountInfo, Address, InnerPlan, MarketData, RpcClient, Sig, SignatureStatus, ValuedBalance,
@@ -21,8 +21,8 @@ import { AgentPermissionError } from "@opensquadron/agent/server";
 import { policySigningMessage, preparePolicy, policyShapeProblems } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
 import { accountFilters, loadSquadron } from "@opensquadron/squads";
-import { SQUADS_PROGRAM_ID, parseTransaction, squadsInstructionName } from "@opensquadron/txcheck";
-import { advance, createVaultTransaction, makeSvm, propose, requireSuccess, setupMultisig, systemTransferData } from "@opensquadron/testkit";
+import { SQUADS_PROGRAM_ID, parseTransaction, proposalPda, squadsInstructionName, transactionPda } from "@opensquadron/txcheck";
+import { advance, approve, createVaultTransaction, makeSvm, propose, requireSuccess, sendV0, setupMultisig, systemTransferData } from "@opensquadron/testkit";
 import type { Svm } from "@opensquadron/testkit";
 import { NotificationStore } from "../../notify/index.ts";
 import { localRpc } from "../../watcher/test-rpc.ts";
@@ -37,6 +37,8 @@ import {
   AgentHostStore,
   DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY,
   createAgentHost,
+  createVerifiedExecuteSignatureLookup,
+  verifyVaultExecuteTransaction,
 } from "./index.ts";
 
 const NOW = 1_765_000_000_000;
@@ -751,4 +753,590 @@ test("AgentHost wires proposal auditor without key or policy and publishes one a
   } finally {
     close();
   }
+});
+
+test("AG-16: one dishonest member on threshold > 1 cannot displace active quorum policy, fire fake breach alerts, or abort co-signing", async () => {
+  const root = tempDir("agt02-host-ag16-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    const svm = makeSvm();
+    const alice = makeWallet();
+    const bob = makeWallet();
+    const mallory = makeWallet();
+    const createKey = Keypair.generate();
+    const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+    const msAddr = msPda.toBase58();
+
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret: ServerSecret.fromBytes(Buffer.alloc(32, 7)) });
+    const issued = keys.create(msAddr);
+    const squad = setupMultisig(svm, {
+      member: alice.keypair,
+      createKey,
+      threshold: 2,
+      timeLock: 0,
+      members: [
+        { key: alice.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: bob.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: mallory.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      ],
+    });
+    svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+    svm.airdrop(squad.vaultPda, 1_000_000_000n);
+    const vault0 = squad.vaultPda.toBase58();
+    const rpcHarness = makeLocalRpc(svm);
+
+    let now = NOW;
+    let usdcRaw = "120000000000"; // 12 months runway (healthy under v1 minRunwayMonths: 6)
+    const alerts: { type: string; multisig: string; body?: string }[] = [];
+    const host = createAgentHost(core, {
+      rpc: rpcHarness.rpc,
+      keys,
+      now: () => now,
+      pendingPolicyTtlMs: 3_600_000,
+      publishNotification: (n) => { alerts.push(n); return true; },
+      source: {
+        snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [issued.key.address] }),
+        balances: async () => [
+          { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: usdcRaw },
+          { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "100000000000" },
+        ],
+        positions: async () => [],
+      },
+      coingecko: makeCoinGecko(() => now),
+      swap: swapPlanner,
+    });
+
+    // 1. Alice + Bob approve Policy v1 (minRunwayMonths: 6, healthy treasury, alert enabled).
+    const v1 = await signPolicy(msAddr, alice, {
+      version: 1,
+      minRunwayMonths: 6,
+      maxSingleAssetPct: 100,
+      agent: { mayPropose: false, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    await host.putPolicy(msAddr, v1, { principal: alice.address });
+    assert.equal(host.getActivePolicy(msAddr), null);
+    assert.equal(host.getPendingPolicy(msAddr)?.hash, v1.hash);
+    const a1 = await host.addPolicySignature(
+      msAddr,
+      { hash: v1.hash, signedBy: bob.address, sig: bob.signMessage(policySigningMessage(msAddr, v1)) },
+      { principal: bob.address },
+    );
+    assert.equal(a1.state, "approved");
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v1.hash);
+    assert.equal(host.getPendingPolicy(msAddr), null);
+
+    // 2. Mallory writes unapproved Policy v2 with minRunwayMonths: 120 and restrictive allowedPrograms (1 sig only).
+    const v2Mallory = await signPolicy(msAddr, mallory, {
+      version: 2,
+      minRunwayMonths: 120,
+      maxSingleAssetPct: 100,
+      allowedPrograms: [Keypair.generate().publicKey.toBase58()],
+      agent: { mayPropose: false, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    await host.putPolicy(msAddr, v2Mallory, { principal: mallory.address });
+
+    // Active policy MUST stay v1; pending holds Mallory's v2.
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v1.hash);
+    assert.equal(host.getPolicy(msAddr)?.hash, v1.hash);
+    assert.equal(host.getPendingPolicy(msAddr)?.hash, v2Mallory.hash);
+
+    // Auditor uses ONLY the active quorum-approved policy (v1), never Mallory's pending v2, and its alert reports both!
+    createVaultTransaction(svm, squad, [new TransactionInstruction({
+      programId: SystemProgram.programId,
+      data: systemTransferData(1_000_000n),
+      keys: [
+        { pubkey: squad.vaultPda, isSigner: true, isWritable: true },
+        { pubkey: alice.keypair.publicKey, isSigner: false, isWritable: true },
+      ],
+    })]);
+    requireSuccess(propose(svm, squad));
+    const baseAuditRpc = localRpc(svm);
+    const hostWithAudit = createAgentHost(core, {
+      rpc: rpcHarness.rpc,
+      auditRpc: {
+        ...baseAuditRpc,
+        async getProgramAccounts(programId: Address, filters: readonly ({ memcmp: { offset: number; bytesB58: string } } | { dataSize: number })[]) {
+          const sl = accountFilters("SpendingLimit")[0]!;
+          const first = filters[0];
+          if (first && "memcmp" in first && "memcmp" in sl && first.memcmp.bytesB58 === sl.memcmp.bytesB58) return [];
+          return baseAuditRpc.getProgramAccounts(programId, [...filters]);
+        },
+      } as unknown as RpcClient,
+      keys,
+      store: host.store,
+      now: () => now,
+      webOrigin: "https://treasury.example",
+      publishNotification: (n) => { alerts.push(n); return true; },
+      source: {
+        snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [issued.key.address] }),
+        balances: async () => [
+          { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: usdcRaw },
+          { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "100000000000" },
+        ],
+        positions: async () => [],
+      },
+      coingecko: makeCoinGecko(() => now),
+    });
+    const auditRes = await hostWithAudit.auditSquadron(msAddr, "schedule");
+    assert.equal(auditRes?.audited.length, 1);
+    assert.equal(auditRes?.audited[0]!.record.policyHash, v1.hash, "auditor must evaluate active policy v1, not pending v2");
+    assert.ok(
+      !auditRes?.audited[0]!.record.evaluations.some((e) => e.rule === "allowedPrograms" && e.state === "breach"),
+      "auditor must not enforce Mallory's unapproved pending allowedPrograms",
+    );
+    const auditAlert = alerts.find((a) => a.type === "audit.verdict");
+    assert.ok(auditAlert, "auditor should emit an audit.verdict notification");
+    assert.match(auditAlert!.body ?? "", /Active policy: v1\./);
+    assert.match(auditAlert!.body ?? "", /Pending policy: v2 \(waiting for 1 more signature\)\./);
+    await hostWithAudit.close();
+
+    // Agent state reports BOTH active version (v1) and pending version (v2, needing 1 signature).
+    const viewWithPending = await host.getAgent(msAddr);
+    assert.equal(viewWithPending?.policyApproval?.state, "approved");
+    if (viewWithPending?.policyApproval?.state === "approved") {
+      assert.equal(viewWithPending.policyApproval.version, 1);
+    }
+    assert.equal(viewWithPending?.pendingPolicyApproval?.state, "waitingForSignatures");
+    assert.equal(viewWithPending?.pendingPolicyApproval?.version, 2);
+    assert.equal(viewWithPending?.pendingPolicyApproval?.remainingSignatures, 1);
+    assert.deepEqual(viewWithPending?.policySummary, {
+      activeVersion: 1,
+      activePolicyHash: v1.hash,
+      pendingVersion: 2,
+      pendingPolicyHash: v2Mallory.hash,
+      pendingRemainingSignatures: 1,
+      pendingValidSignatures: 1,
+      pendingThreshold: 2,
+      pendingMessage: "waiting for 1 more signature",
+    });
+
+    // Running now evaluates ACTIVE v1 (healthy) -> ZERO policy.breach alerts!
+    now += 5_000;
+    const healthyRun = await host.runNow(msAddr);
+    assert.equal(healthyRun.policyHash, v1.hash);
+    assert.equal(alerts.filter((a) => a.type === "policy.breach").length, 0, "unapproved 1-of-2 policy fired policy.breach alerts");
+
+    // When a REAL breach happens under ACTIVE v1, the breach alert reports BOTH active v1 and pending v2!
+    usdcRaw = "30000000000"; // 3 months runway < v1's 6 months
+    now += 5_000;
+    await host.runNow(msAddr);
+    const breachAlerts = alerts.filter((a) => a.type === "policy.breach");
+    assert.equal(breachAlerts.length, 1);
+    assert.match(breachAlerts[0]!.body ?? "", /Active policy: v1\./);
+    assert.match(breachAlerts[0]!.body ?? "", /Pending policy: v2 \(waiting for 1 more signature\)\./);
+    usdcRaw = "120000000000";
+
+    // 3. Alice + Bob immediately defeat Mallory's 1-sig squat by submitting co-signed v2 (2 sigs > 1 sig).
+    const v2Honest = await signPolicy(msAddr, alice, {
+      version: 2,
+      minRunwayMonths: 6,
+      maxSingleAssetPct: 100,
+      agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    const bobSigV2 = bob.signMessage(policySigningMessage(msAddr, v2Honest));
+    await host.putPolicy(
+      msAddr,
+      { ...v2Honest, coSignatures: [{ signedBy: bob.address, sig: bobSigV2 }] },
+      { principal: alice.address },
+    );
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v2Honest.hash);
+    assert.equal(host.getPendingPolicy(msAddr), null);
+
+    // 4. Alice starts pending v3; Mallory CANNOT preempt it with v3 (PENDING_POLICY_LOCKED) or v4 (VERSION_NOT_CONSECUTIVE).
+    const v3Alice = await signPolicy(msAddr, alice, {
+      version: 3,
+      minRunwayMonths: 6,
+      maxSingleAssetPct: 100,
+      agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    await host.putPolicy(msAddr, v3Alice, { principal: alice.address });
+
+    const v3Mallory = await signPolicy(msAddr, mallory, {
+      version: 3,
+      minRunwayMonths: 120,
+      maxSingleAssetPct: 100,
+      agent: { mayPropose: false, maxProposalsPerDay: 0, actions: ["alert"] },
+    });
+    await assert.rejects(
+      host.putPolicy(msAddr, v3Mallory, { principal: mallory.address }),
+      (e: unknown) => e instanceof HttpError && e.status === 409 && e.code === "PENDING_POLICY_LOCKED",
+    );
+
+    const v4Mallory = await signPolicy(msAddr, mallory, { version: 4, minRunwayMonths: 120 });
+    await assert.rejects(
+      host.putPolicy(msAddr, v4Mallory, { principal: mallory.address }),
+      (e: unknown) => e instanceof HttpError && e.status === 409 && e.code === "VERSION_NOT_CONSECUTIVE",
+    );
+
+    // Author Alice MAY revise her own un-cosigned v3 draft before Bob signs.
+    const v3AliceRevised = await signPolicy(msAddr, alice, {
+      version: 3,
+      minRunwayMonths: 8,
+      maxSingleAssetPct: 100,
+      agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+    });
+    await host.putPolicy(msAddr, v3AliceRevised, { principal: alice.address });
+    assert.equal(host.getPendingPolicy(msAddr)?.hash, v3AliceRevised.hash);
+
+    // Bob's co-signature for Alice's v3 succeeds and promotes v3 to Active!
+    const a3 = await host.addPolicySignature(
+      msAddr,
+      { hash: v3AliceRevised.hash, signedBy: bob.address, sig: bob.signMessage(policySigningMessage(msAddr, v3AliceRevised)) },
+      { principal: bob.address },
+    );
+    assert.equal(a3.state, "approved");
+    assert.equal(host.getActivePolicy(msAddr)?.hash, v3AliceRevised.hash);
+    assert.equal(host.getPendingPolicy(msAddr), null);
+
+    // 5. Expiry allows replacing an abandoned pending proposal.
+    const v4Squat = await signPolicy(msAddr, mallory, { version: 4, minRunwayMonths: 120 });
+    await host.putPolicy(msAddr, v4Squat, { principal: mallory.address });
+    now += 3_600_000;
+    assert.equal(host.getPendingPolicy(msAddr), null);
+    const v4Alice = await signPolicy(msAddr, alice, { version: 4, minRunwayMonths: 6 });
+    await host.putPolicy(msAddr, v4Alice, { principal: alice.address });
+    const a4 = await host.addPolicySignature(
+      msAddr,
+      { hash: v4Alice.hash, signedBy: bob.address, sig: bob.signMessage(policySigningMessage(msAddr, v4Alice)) },
+      { principal: bob.address },
+    );
+    assert.equal(a4.state, "approved");
+
+    // 6. Active append-only tables keep all 4 active policies; pending tables are pruned to 0 rows.
+    const activeCount = core.store.db.prepare("SELECT COUNT(*) AS n FROM agent_policies WHERE multisig = ?").get(msAddr)?.n;
+    const activeSigCount = core.store.db.prepare("SELECT COUNT(*) AS n FROM agent_policy_signatures WHERE multisig = ?").get(msAddr)?.n;
+    const pendingCount = core.store.db.prepare("SELECT COUNT(*) AS n FROM agent_pending_policies WHERE multisig = ?").get(msAddr)?.n;
+    const pendingSigCount = core.store.db.prepare("SELECT COUNT(*) AS n FROM agent_pending_policy_signatures WHERE multisig = ?").get(msAddr)?.n;
+    assert.equal(activeCount, 4);
+    assert.equal(activeSigCount, 4);
+    assert.equal(pendingCount, 0);
+    assert.equal(pendingSigCount, 0);
+    await host.close();
+  } finally {
+    close();
+  }
+});
+
+test("AG-11: two-endpoint verified executeSignature unblocks fast approve+execute+close while refusing cancel+close, reject+close, slot mismatch, and single endpoint", async () => {
+  const root = tempDir("agt02-host-ag11-");
+  const primaryUrl = "https://rpc-a.test";
+  const secondaryUrl = "https://rpc-b.test";
+
+  async function runScenario(mode: "execute" | "cancel" | "reject" | "slot-mismatch" | "failed-exec" | "single-endpoint") {
+    const { core, close } = makeCore(":memory:");
+    try {
+      const svm = makeSvm();
+      const human = makeWallet();
+      const createKey = Keypair.generate();
+      const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+      const msAddr = msPda.toBase58();
+      const keys = new AgentKeyService({
+        dir: join(root, `keys-${mode}`),
+        secret: ServerSecret.fromBytes(Buffer.alloc(32, 9)),
+      });
+      const issued = keys.create(msAddr);
+      const squad = setupMultisig(svm, {
+        member: human.keypair,
+        createKey,
+        threshold: 1,
+        timeLock: 0,
+        members: [
+          { key: human.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+          { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+        ],
+      });
+      svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+      svm.airdrop(squad.vaultPda, 1_000_000_000n);
+      const vault0 = squad.vaultPda.toBase58();
+
+      const txLog = new Map<Sig, { slot: number; bytesB64: string; err: unknown; accounts: Set<Address> }>();
+      const statuses = new Map<Sig, SignatureStatus>();
+      const readAccount = (address: Address): AccountInfo | null => {
+        const a = svm.getAccount(new PublicKey(address));
+        return a
+          ? { address, owner: a.owner.toBase58(), lamports: a.lamports.toString(), executable: a.executable, dataB64: a.data.toString("base64"), slot: Number(svm.getClock().slot) }
+          : null;
+      };
+      const recordTx = (tx: VersionedTransaction, slot: number, err: unknown = null) => {
+        const sig = encodeBase58(tx.signatures[0]!);
+        const bytes = tx.serialize();
+        const parsed = parseTransaction(bytes);
+        txLog.set(sig, {
+          slot,
+          bytesB64: Buffer.from(bytes).toString("base64"),
+          err,
+          accounts: new Set(parsed.message.staticKeys),
+        });
+        statuses.set(sig, { signature: sig, slot, confirmationStatus: "confirmed", err: err ? String(err) : null });
+        return sig;
+      };
+      const rpc = {
+        endpoint: primaryUrl,
+        async getAccount(a: Address) { return readAccount(a); },
+        async getAccounts(as: Address[]) { return as.map(readAccount); },
+        async readVerified(addresses: Address[]) {
+          const accounts = addresses.map(readAccount);
+          const receipts = accounts.flatMap((a) =>
+            a
+              ? [{ address: a.address, slot: a.slot, dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex") }]
+              : [],
+          );
+          return { accounts, read: { accounts: receipts, endpoints: [primaryUrl, secondaryUrl] as [string, string], match: true } };
+        },
+        async getProgramAccounts() { return []; },
+        async getLatestBlockhash() { return { blockhash: svm.latestBlockhash(), lastValidBlockHeight: 999_999_999, slot: Number(svm.getClock().slot) }; },
+        async simulate() { return { err: null, logs: [], unitsConsumed: 50_000, slot: Number(svm.getClock().slot) }; },
+        async send(txB64: string): Promise<Sig> {
+          const tx = VersionedTransaction.deserialize(Buffer.from(txB64, "base64"));
+          const res = svm.sendTransaction(tx);
+          const slot = Number(svm.getClock().slot);
+          advance(svm);
+          if ("err" in res) throw new Error(res.toString());
+          return recordTx(tx, slot, null);
+        },
+        async getSignatureStatuses(sigs: Sig[]) { return sigs.map((s) => statuses.get(s) ?? null); },
+      } as unknown as RpcClient;
+      const secondaryRpc = {
+        ...rpc,
+        endpoint: secondaryUrl,
+      } as unknown as RpcClient;
+
+      const fetcher: typeof fetch = async (input, init) => {
+        const url = String(input);
+        const body = JSON.parse(String(init?.body ?? "{}")) as { method: string; params: unknown[] };
+        if (body.method === "getSignaturesForAddress") {
+          const addr = body.params[0] as Address;
+          const items = [...txLog.entries()]
+            .filter(([, entry]) => entry.accounts.has(addr))
+            .reverse()
+            .map(([signature, entry]) => ({
+              signature,
+              slot: entry.slot,
+              err: entry.err,
+              confirmationStatus: "confirmed",
+            }));
+          return Response.json({ jsonrpc: "2.0", id: 1, result: items });
+        }
+        if (body.method === "getTransaction") {
+          const sig = body.params[0] as Sig;
+          const entry = txLog.get(sig);
+          if (!entry) return Response.json({ jsonrpc: "2.0", id: 1, result: null });
+          const slot = mode === "slot-mismatch" && url.startsWith(secondaryUrl) ? entry.slot + 1 : entry.slot;
+          const err = mode === "failed-exec" ? { InstructionError: [0, "Custom"] } : entry.err;
+          return Response.json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { slot, meta: { err }, transaction: [entry.bytesB64, "base64"] },
+          });
+        }
+        throw new Error(`Unexpected RPC method: ${body.method}`);
+      };
+
+      const executeSignature = createVerifiedExecuteSignatureLookup({
+        primaryRpcUrl: primaryUrl,
+        secondaryRpcUrl: mode === "single-endpoint" ? primaryUrl : secondaryUrl,
+        rpc,
+        fetcher,
+      });
+
+      let now = NOW;
+      const host = createAgentHost(core, {
+        rpc,
+        secondaryRpc,
+        executeSignature,
+        keys,
+        now: () => now,
+        source: {
+          snapshot: (m) => loadSquadron(rpc, m, { agentKeys: [issued.key.address] }),
+          balances: async () => [
+            { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: "10000000000" },
+            { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "2000000000000" },
+          ],
+          positions: async () => [],
+        },
+        coingecko: makeCoinGecko(() => now),
+        swap: async (r) => ({
+          vaultIndex: r.env.vaultIndex,
+          instructions: [{
+            programId: SystemProgram.programId.toBase58(),
+            keys: [
+              { pubkey: r.env.vault, isSigner: true, isWritable: true },
+              { pubkey: human.address, isSigner: false, isWritable: true },
+            ],
+            dataB64: systemTransferData(1_000_000n).toString("base64"),
+          }],
+          lookupTables: [],
+          ephemeralSigners: 0,
+          actions: [{
+            kind: "swap",
+            sell: r.sell,
+            buy: r.buy,
+            sellAmount: fromRaw(r.sellAmount, r.sell.decimals),
+            minBuyAmount: fromRaw(r.minBuyAmount, r.buy.decimals),
+            route: "raydium",
+          }],
+        }),
+      });
+
+      const pol = await signPolicy(msAddr, human, {
+        version: 1,
+        monthlySpendUsd: "10000",
+        minRunwayMonths: 6,
+        maxSingleAssetPct: 100,
+        maxExecutionDiscountBps: 500,
+        maxProviderSpreadBps: 500,
+        maxPoolImpactBps: 500,
+        hedgeBandPct: [],
+        maxLeverage: "2",
+        agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+      });
+      await host.putPolicy(msAddr, pol, { principal: human.address });
+
+      // Run 1 proposes Tranche 1 at index 1.
+      const r1 = await host.runNow(msAddr);
+      assert.equal(r1.status, "proposed");
+      assert.equal(r1.proposal?.index, "1");
+
+      // Between Run 1 and Run 2: perform on-chain lifecycle + close!
+      if (mode === "execute" || mode === "slot-mismatch" || mode === "failed-exec" || mode === "single-endpoint") {
+        requireSuccess(approve(svm, squad, 1n, human.keypair));
+        const execTx = await multisig.transactions.vaultTransactionExecute({
+          connection: {
+            getAccountInfo: async (pk: PublicKey) => {
+              const a = svm.getAccount(pk);
+              return a ? { data: Buffer.from(a.data), executable: a.executable, lamports: Number(a.lamports), owner: a.owner } : null;
+            },
+          } as never,
+          blockhash: svm.latestBlockhash(),
+          feePayer: human.keypair.publicKey,
+          multisigPda: squad.multisigPda,
+          transactionIndex: 1n,
+          member: human.keypair.publicKey,
+        });
+        execTx.sign([human.keypair]);
+        const execSlot = Number(svm.getClock().slot);
+        const execRes = svm.sendTransaction(execTx);
+        assert.equal("err" in execRes, false, `execute failed: ${execRes.toString()}`);
+        advance(svm);
+        recordTx(execTx, execSlot, null);
+      } else if (mode === "cancel") {
+        requireSuccess(approve(svm, squad, 1n, human.keypair));
+        const cancelIx = multisig.instructions.proposalCancelV2({
+          multisigPda: squad.multisigPda,
+          transactionIndex: 1n,
+          member: human.keypair.publicKey,
+        });
+        const cancelSlot = Number(svm.getClock().slot);
+        const cancelTx = new VersionedTransaction(
+          new TransactionMessage({
+            payerKey: human.keypair.publicKey,
+            recentBlockhash: svm.latestBlockhash(),
+            instructions: [cancelIx],
+          }).compileToV0Message(),
+        );
+        cancelTx.sign([human.keypair]);
+        const cancelRes = svm.sendTransaction(cancelTx);
+        assert.equal("err" in cancelRes, false, `cancel failed: ${cancelRes.toString()}`);
+        advance(svm);
+        recordTx(cancelTx, cancelSlot, null);
+      } else {
+        const rejectIx = multisig.instructions.proposalReject({
+          multisigPda: squad.multisigPda,
+          transactionIndex: 1n,
+          member: human.keypair.publicKey,
+        });
+        const rejectSlot = Number(svm.getClock().slot);
+        const rejectTx = new VersionedTransaction(
+          new TransactionMessage({
+            payerKey: human.keypair.publicKey,
+            recentBlockhash: svm.latestBlockhash(),
+            instructions: [rejectIx],
+          }).compileToV0Message(),
+        );
+        rejectTx.sign([human.keypair]);
+        const rejectRes = svm.sendTransaction(rejectTx);
+        assert.equal("err" in rejectRes, false, `reject failed: ${rejectRes.toString()}`);
+        advance(svm);
+        recordTx(rejectTx, rejectSlot, null);
+      }
+
+      const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+        multisigPda: squad.multisigPda,
+        transactionIndex: 1n,
+        rentCollector: human.keypair.publicKey,
+      });
+      requireSuccess(sendV0(svm, human.keypair, [human.keypair], [closeIx], `close-${mode}`));
+
+      // Confirm lookup result directly and run Run 2!
+      const foundSig = await executeSignature(msAddr, "1");
+      now += 60_000;
+      const r2 = await host.runNow(msAddr);
+      await host.close();
+      return { foundSig, r2 };
+    } finally {
+      close();
+    }
+  }
+
+  // Case A (approve + execute + close between two runs) -> verified execute signature unblocks Tranche 2!
+  const execCase = await runScenario("execute");
+  assert.ok(execCase.foundSig !== null, "two-endpoint lookup must return verified vault_transaction_execute signature");
+  assert.equal(execCase.r2.status, "proposed", "tranche 2 must be proposed after approve+execute+close between runs");
+  assert.equal(execCase.r2.proposal?.index, "2");
+
+  // Cancel + close, reject + close, slot mismatch, failed execute, and single-endpoint all fail closed (null, advised)!
+  for (const blockedMode of ["cancel", "reject", "slot-mismatch", "failed-exec", "single-endpoint"] as const) {
+    const res = await runScenario(blockedMode);
+    assert.equal(res.foundSig, null, `mode=${blockedMode} must return null executeSignature`);
+    assert.equal(res.r2.status, "advised", `mode=${blockedMode} must keep breach blocked`);
+  }
+
+  // Pure ALT check: verifyVaultExecuteTransaction resolves lookup tables and rejects missing/wrong tables.
+  const msAlt = Keypair.generate().publicKey.toBase58();
+  const payer = Keypair.generate();
+  const tableAddr = Keypair.generate().publicKey.toBase58();
+  const expectedProp = proposalPda(msAlt, 7n);
+  const expectedTx = transactionPda(msAlt, 7n);
+  const v0AltMsg = new TransactionMessage({
+    payerKey: payer.publicKey,
+    recentBlockhash: Keypair.generate().publicKey.toBase58(),
+    instructions: [
+      new TransactionInstruction({
+        programId: new PublicKey(SQUADS_PROGRAM_ID),
+        data: Buffer.from("c208a15799a419ab", "hex"), // vault_transaction_execute
+        keys: [
+          { pubkey: new PublicKey(msAlt), isSigner: false, isWritable: false },
+          { pubkey: new PublicKey(expectedProp), isSigner: false, isWritable: true },
+          { pubkey: new PublicKey(expectedTx), isSigner: false, isWritable: false },
+          { pubkey: payer.publicKey, isSigner: true, isWritable: false },
+        ],
+      }),
+    ],
+  }).compileToV0Message([
+    new AddressLookupTableAccount({
+      key: new PublicKey(tableAddr),
+      state: {
+        deactivationSlot: 0xffffffffffffffffn,
+        lastExtendedSlot: 1,
+        lastExtendedSlotStartIndex: 0,
+        authority: payer.publicKey,
+        addresses: [new PublicKey(expectedTx)],
+      },
+    }),
+  ]);
+  const v0AltTx = new VersionedTransaction(v0AltMsg);
+  v0AltTx.sign([payer]);
+  const parsedAlt = parseTransaction(v0AltTx.serialize());
+  assert.equal(verifyVaultExecuteTransaction(parsedAlt, msAlt, "7", {}), false, "missing ALT must fail closed");
+  assert.equal(
+    verifyVaultExecuteTransaction(parsedAlt, msAlt, "7", { [tableAddr]: [expectedTx] }),
+    true,
+    "verified ALT matching transactionPda must succeed",
+  );
+  assert.equal(
+    verifyVaultExecuteTransaction(parsedAlt, msAlt, "8", { [tableAddr]: [expectedTx] }),
+    false,
+    "wrong transaction index must fail closed",
+  );
 });

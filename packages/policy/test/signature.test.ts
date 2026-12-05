@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_PENDING_POLICY_TTL_MS,
   MAX_POLICY_VERSION,
   assertPolicy,
+  canReplacePendingPolicy,
   checkPolicy,
   checkPolicyThreshold,
   policyHash,
@@ -374,4 +376,85 @@ test("AG-10: MAX_POLICY_VERSION is MAX_SAFE_INTEGER - 1 so version 1_000_001 is 
   // Number.MAX_SAFE_INTEGER itself remains refused by shape (AG-7).
   const maxSafe = await signedPolicy(voter, body({ version: Number.MAX_SAFE_INTEGER }));
   assert.ok(policyShapeProblems(maxSafe).some((line) => line.startsWith("version:")));
+});
+
+test("AG-16: canReplacePendingPolicy stops another member from aborting co-signing while allowing author revision, expiry, or higher signature count", () => {
+  const alice = newKey().address;
+  const mallory = newKey().address;
+  const now = 1_765_000_000_000;
+  const existing = {
+    version: 2,
+    hash: "a".repeat(64),
+    signedBy: alice,
+    validSignatures: 1,
+    storedAt: now,
+    expiresAt: now + DEFAULT_PENDING_POLICY_TTL_MS,
+  };
+
+  // Another member with 1 signature cannot replace an unexpired pending policy.
+  const locked = canReplacePendingPolicy({
+    existing,
+    incoming: { version: 2, hash: "b".repeat(64), signedBy: mallory, validSignatures: 1 },
+    now: now + 1_000,
+  });
+  assert.equal(locked.allowed, false);
+  assert.ok(!locked.allowed && locked.code === "PENDING_POLICY_LOCKED");
+
+  // Duplicate hash with same signature count is refused.
+  const dup = canReplacePendingPolicy({
+    existing,
+    incoming: { version: 2, hash: existing.hash, signedBy: alice, validSignatures: 1 },
+    now: now + 1_000,
+  });
+  assert.equal(dup.allowed, false);
+  assert.ok(!dup.allowed && dup.code === "PENDING_POLICY_DUPLICATE");
+
+  // Author may revise their own un-cosigned draft (validSignatures === 1).
+  assert.deepEqual(
+    canReplacePendingPolicy({
+      existing,
+      incoming: { version: 2, hash: "c".repeat(64), signedBy: alice, validSignatures: 1 },
+      now: now + 1_000,
+    }),
+    { allowed: true, reason: "author-revision" },
+  );
+
+  // Once another voter co-signs (validSignatures === 2), even the author cannot wipe it with 1 signature.
+  const cosignedLocked = canReplacePendingPolicy({
+    existing: { ...existing, validSignatures: 2 },
+    incoming: { version: 2, hash: "d".repeat(64), signedBy: alice, validSignatures: 1 },
+    now: now + 1_000,
+  });
+  assert.equal(cosignedLocked.allowed, false);
+  assert.ok(!cosignedLocked.allowed && cosignedLocked.code === "PENDING_POLICY_LOCKED");
+
+  // Strictly more valid voting signatures replaces a lower-support pending policy (defeats squatting).
+  assert.deepEqual(
+    canReplacePendingPolicy({
+      existing,
+      incoming: { version: 2, hash: "e".repeat(64), signedBy: mallory, validSignatures: 2 },
+      now: now + 1_000,
+    }),
+    { allowed: true, reason: "more-signatures" },
+  );
+
+  // Expired pending policy can be replaced by any voting member.
+  assert.deepEqual(
+    canReplacePendingPolicy({
+      existing,
+      incoming: { version: 2, hash: "f".repeat(64), signedBy: mallory, validSignatures: 1 },
+      now: existing.expiresAt,
+    }),
+    { allowed: true, reason: "expired" },
+  );
+
+  // Removed/non-voting author (0 remaining valid signatures) cannot block replacement.
+  assert.deepEqual(
+    canReplacePendingPolicy({
+      existing: { ...existing, validSignatures: 0 },
+      incoming: { version: 2, hash: "1".repeat(64), signedBy: mallory, validSignatures: 1 },
+      now: now + 1_000,
+    }),
+    { allowed: true, reason: "invalid-existing" },
+  );
 });

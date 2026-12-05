@@ -31,6 +31,7 @@ import {
   createAgentHost,
   createConfiguredPerpsVenues,
   createConfiguredSwapPlanner,
+  createVerifiedExecuteSignatureLookup,
 } from "../agent-host/runner/index.ts";
 import type {
   AgentHost,
@@ -188,11 +189,19 @@ export function createServerAgentHost(
   const maxPolicyWritesPerMemberPerDay = options.maxPolicyWritesPerMemberPerDay ?? parseDailyPolicyWriteMax(env);
   const briefingIntervalMs = options.briefingIntervalMs ?? parseBriefingIntervalMs(env);
   const briefingsDir = options.briefingsDir ?? (env.AGENT_BRIEFINGS_DIR?.trim() || undefined);
+  const executeSignature = options.executeSignature ?? createVerifiedExecuteSignatureLookup({
+    primaryRpcUrl: core.config.rpcUrl,
+    secondaryRpcUrl: secondaryUrl,
+    rpc,
+    fetcher,
+    timeoutMs,
+  });
 
   return createAgentHost(core, {
     ...options,
     rpc,
     ...(secondaryRpc ? { secondaryRpc } : {}),
+    executeSignature,
     keys,
     maxPolicyWritesPerMemberPerDay,
     ...(coingecko ? { coingecko } : {}),

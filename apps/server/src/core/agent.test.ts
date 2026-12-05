@@ -18,13 +18,17 @@ import type { SwapPlanRequest } from "@opensquadron/agent";
 import { policySigningMessage, preparePolicy } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
 import { accountFilters, loadProposals, loadSquadron } from "@opensquadron/squads";
-import { advance, createVaultTransaction, makeSvm, propose, requireSuccess, setupMultisig, systemTransferData } from "@opensquadron/testkit";
+import { advance, approve, createVaultTransaction, makeSvm, propose, requireSuccess, sendV0, setupMultisig, systemTransferData } from "@opensquadron/testkit";
 import type { Svm } from "@opensquadron/testkit";
+import { parseTransaction } from "@opensquadron/txcheck";
 import { AgentKeyService } from "../agent-host/keys/index.ts";
 import { AgentHost } from "../agent-host/runner/index.ts";
 import { localRpc } from "../watcher/test-rpc.ts";
+import { createServerAgentHost } from "./agent.ts";
+import { Auth } from "./auth.ts";
 import { encodeBase58 } from "./base58.ts";
 import { loadConfig, startServer } from "./index.ts";
+import { Store } from "./store.ts";
 
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
 const ORIGIN = "https://treasury.example";
@@ -530,4 +534,198 @@ test("full fixture server wires one host, auditor verdict notification with body
 
   await runtime.close();
   assert.equal(runtime.server.listening, false);
+});
+
+test("AG-11: createServerAgentHost wires two-endpoint executeSignature by default so approve+execute+close between runs unblocks tranche 2", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "os-agent-ag11-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const svm = makeSvm();
+  const human = makeWallet();
+  const createKey = Keypair.generate();
+  const [msPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+  const msAddr = msPda.toBase58();
+  const env = {
+    AGENT_KEY_SECRET: randomBytes(32).toString("hex"),
+    AGENT_KEYS_DIR: join(dir, "keys"),
+    READ_RPC_SECONDARY: "https://rpc-secondary.test",
+  };
+  const issued = AgentKeyService.fromEnv(env).create(msAddr);
+  const squad = setupMultisig(svm, {
+    member: human.keypair,
+    createKey,
+    threshold: 1,
+    timeLock: 0,
+    members: [
+      { key: human.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  svm.airdrop(new PublicKey(issued.key.address), 1_000_000_000n);
+  svm.airdrop(squad.vaultPda, 1_000_000_000n);
+
+  const primaryUrl = "https://rpc-primary.test";
+  const secondaryUrl = env.READ_RPC_SECONDARY;
+  const txLog = new Map<Sig, { slot: number; bytesB64: string; accounts: Set<Address> }>();
+  const statuses = new Map<Sig, SignatureStatus>();
+  const readAccount = (address: Address): AccountInfo | null => {
+    const a = svm.getAccount(new PublicKey(address));
+    return a
+      ? { address, owner: a.owner.toBase58(), lamports: a.lamports.toString(), executable: a.executable, dataB64: a.data.toString("base64"), slot: Number(svm.getClock().slot) }
+      : null;
+  };
+  const recordTx = (tx: VersionedTransaction, slot: number) => {
+    const sig = encodeBase58(tx.signatures[0]!);
+    const bytes = tx.serialize();
+    const parsed = parseTransaction(bytes);
+    txLog.set(sig, { slot, bytesB64: Buffer.from(bytes).toString("base64"), accounts: new Set(parsed.message.staticKeys) });
+    statuses.set(sig, { signature: sig, slot, confirmationStatus: "confirmed", err: null });
+    return sig;
+  };
+  const rpc = {
+    endpoint: primaryUrl,
+    async getAccount(a: Address) { return readAccount(a); },
+    async getAccounts(as: Address[]) { return as.map(readAccount); },
+    async readVerified(addresses: Address[]) {
+      const accounts = addresses.map(readAccount);
+      const receipts = accounts.flatMap((a) =>
+        a
+          ? [{ address: a.address, slot: a.slot, dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex") }]
+          : [],
+      );
+      return { accounts, read: { accounts: receipts, endpoints: [primaryUrl, secondaryUrl] as [string, string], match: true } };
+    },
+    async getProgramAccounts() { return []; },
+    async getLatestBlockhash() { return { blockhash: svm.latestBlockhash(), lastValidBlockHeight: 999_999_999, slot: Number(svm.getClock().slot) }; },
+    async simulate() { return { err: null, logs: [], unitsConsumed: 50_000, slot: Number(svm.getClock().slot) }; },
+    async send(txB64: string): Promise<Sig> {
+      const tx = VersionedTransaction.deserialize(Buffer.from(txB64, "base64"));
+      const res = svm.sendTransaction(tx);
+      const slot = Number(svm.getClock().slot);
+      advance(svm);
+      if ("err" in res) throw new Error(res.toString());
+      return recordTx(tx, slot);
+    },
+    async getSignatureStatuses(sigs: Sig[]) { return sigs.map((s) => statuses.get(s) ?? null); },
+  } as unknown as RpcClient;
+
+  const seenEndpoints = new Set<string>();
+  const fetcher: typeof fetch = async (input, init) => {
+    seenEndpoints.add(String(input));
+    const body = JSON.parse(String(init?.body ?? "{}")) as { method: string; params: unknown[] };
+    if (body.method === "getSignaturesForAddress") {
+      const addr = body.params[0] as Address;
+      const items = [...txLog.entries()]
+        .filter(([, entry]) => entry.accounts.has(addr))
+        .reverse()
+        .map(([signature, entry]) => ({ signature, slot: entry.slot, err: null, confirmationStatus: "confirmed" }));
+      return Response.json({ jsonrpc: "2.0", id: 1, result: items });
+    }
+    if (body.method === "getTransaction") {
+      const sig = body.params[0] as Sig;
+      const entry = txLog.get(sig);
+      return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: entry ? { slot: entry.slot, meta: { err: null }, transaction: [entry.bytesB64, "base64"] } : null,
+      });
+    }
+    throw new Error(`Unexpected RPC call ${body.method}`);
+  };
+
+  let now = NOW;
+  const cfg = baseConfig({ RPC_URL: primaryUrl, READ_RPC_SECONDARY: secondaryUrl });
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const core = { config: cfg, store, auth: new Auth(cfg, store, async () => null, () => now), env };
+  // Notice: executeSignature is NOT passed — createServerAgentHost wires it automatically!
+  const host = createServerAgentHost(core, {
+    env,
+    rpc,
+    secondaryRpc: { ...rpc, endpoint: secondaryUrl } as unknown as RpcClient,
+    fetcher,
+    now: () => now,
+    source: {
+      snapshot: (m) => loadSquadron(rpc, m, { agentKeys: [issued.key.address] }),
+      balances: async () => [
+        { holder: "vault", vaultIndex: 0, owner: squad.vaultPda.toBase58(), asset: { mint: USDC_MINT, symbol: "USDC", decimals: 6 }, amount: "10000000000" },
+        { holder: "vault", vaultIndex: 0, owner: squad.vaultPda.toBase58(), asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "2000000000000" },
+      ],
+      positions: async () => [],
+    },
+    coingecko: makeCoinGecko(() => now),
+    swap: async (r) => ({
+      vaultIndex: r.env.vaultIndex,
+      instructions: [{
+        programId: SystemProgram.programId.toBase58(),
+        keys: [
+          { pubkey: r.env.vault, isSigner: true, isWritable: true },
+          { pubkey: human.address, isSigner: false, isWritable: true },
+        ],
+        dataB64: systemTransferData(1_000_000n).toString("base64"),
+      }],
+      lookupTables: [],
+      ephemeralSigners: 0,
+      actions: [{
+        kind: "swap",
+        sell: r.sell,
+        buy: r.buy,
+        sellAmount: fromRaw(r.sellAmount, r.sell.decimals),
+        minBuyAmount: fromRaw(r.minBuyAmount, r.buy.decimals),
+        route: "raydium",
+      }],
+    }),
+  });
+  t.after(() => host.close());
+
+  const pol = await signPolicy(msAddr, human, {
+    version: 1,
+    monthlySpendUsd: "10000",
+    minRunwayMonths: 6,
+    maxSingleAssetPct: 100,
+    maxExecutionDiscountBps: 500,
+    maxProviderSpreadBps: 500,
+    maxPoolImpactBps: 500,
+    hedgeBandPct: [],
+    maxLeverage: "2",
+    agent: { mayPropose: true, maxProposalsPerDay: 5, actions: ["swap", "alert"] },
+  });
+  await host.putPolicy(msAddr, pol, { principal: human.address });
+
+  const r1 = await host.runNow(msAddr);
+  assert.equal(r1.status, "proposed");
+  assert.equal(r1.proposal?.index, "1");
+
+  // Approve, execute, and close proposal #1 between Run 1 and Run 2.
+  requireSuccess(approve(svm, squad, 1n, human.keypair));
+  const execTx = await multisig.transactions.vaultTransactionExecute({
+    connection: {
+      getAccountInfo: async (pk: PublicKey) => {
+        const a = svm.getAccount(pk);
+        return a ? { data: Buffer.from(a.data), executable: a.executable, lamports: Number(a.lamports), owner: a.owner } : null;
+      },
+    } as never,
+    blockhash: svm.latestBlockhash(),
+    feePayer: human.keypair.publicKey,
+    multisigPda: squad.multisigPda,
+    transactionIndex: 1n,
+    member: human.keypair.publicKey,
+  });
+  execTx.sign([human.keypair]);
+  const execSlot = Number(svm.getClock().slot);
+  assert.equal("err" in svm.sendTransaction(execTx), false);
+  advance(svm);
+  recordTx(execTx, execSlot);
+
+  const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+    multisigPda: squad.multisigPda,
+    transactionIndex: 1n,
+    rentCollector: human.keypair.publicKey,
+  });
+  requireSuccess(sendV0(svm, human.keypair, [human.keypair], [closeIx], "close-exec-wired"));
+
+  now += 60_000;
+  const r2 = await host.runNow(msAddr);
+  assert.equal(r2.status, "proposed");
+  assert.equal(r2.proposal?.index, "2");
+  assert.ok(seenEndpoints.has(primaryUrl) && seenEndpoints.has(secondaryUrl), "lookup must verify across both RPC endpoints");
 });

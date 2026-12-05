@@ -5,10 +5,31 @@ export {
   AgentHostStore,
   DEFAULT_AGENT_DUTIES,
   DEFAULT_AGENT_LABEL,
+  DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_MEMBER_PER_DAY,
+  DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_SESSION_PER_DAY,
+  DEFAULT_MAX_POLICY_SIGNATURE_WRITES_PER_SQUADRON_PER_DAY,
   DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY,
+  DEFAULT_MAX_POLICY_WRITES_PER_SESSION_PER_DAY,
+  DEFAULT_MAX_POLICY_WRITES_PER_SQUADRON_PER_DAY,
   MAX_POLICY_WRITES_PER_MEMBER_PER_DAY_CEILING,
+  MAX_POLICY_WRITES_PER_SESSION_PER_DAY_CEILING,
+  MAX_POLICY_WRITES_PER_SQUADRON_PER_DAY_CEILING,
 } from "./store.ts";
-export type { AgentHostStoreOptions, AgentProfile, StoredPolicySignature } from "./store.ts";
+export type {
+  AgentHostStoreOptions,
+  AgentProfile,
+  PendingPolicyWriteStoreOptions,
+  PolicySignatureWriteStoreOptions,
+  PolicyWriteStoreOptions,
+  StoredPendingPolicy,
+  StoredPolicySignature,
+} from "./store.ts";
+export {
+  DEFAULT_EXECUTE_SIGNATURE_SCAN_LIMIT,
+  createVerifiedExecuteSignatureLookup,
+  verifyVaultExecuteTransaction,
+} from "./execute-signature.ts";
+export type { VerifiedExecuteSignatureLookupOptions } from "./execute-signature.ts";
 export {
   createAgentTreasurySource,
   createConfiguredPerpsVenues,
@@ -18,15 +39,21 @@ export type { ChainTreasurySourceOptions } from "./treasury.ts";
 export {
   AgentHost,
   AgentPolicyApprovalSchema,
+  AgentPolicySummarySchema,
   AgentStateViewSchema,
   BRIEFING_ID_PATTERN,
   BriefingListQuerySchema,
   BriefingListResponseSchema,
   BriefingResponseSchema,
   DEFAULT_BRIEFING_INTERVAL_MS,
+  PendingPolicyApprovalSchema,
+  PendingPolicyStateResponseSchema,
+  PendingPolicyUnverifiedSchema,
   PolicyApprovalReadySchema,
   PolicyApprovalResponseSchema,
   PolicyApprovalWaitingSchema,
+  PolicyCoSignatureSchema,
+  PolicyCoSignaturesSchema,
   PolicySignatureSubmissionSchema,
   createAgentHost,
 } from "./host.ts";
@@ -36,11 +63,14 @@ export type {
   AgentKeyServiceLike,
   AgentNotificationPublisher,
   AgentPolicyApproval,
+  AgentPolicySummary,
   AgentStateView,
   AuditCoinGeckoSource,
   BriefingListQuery,
   BriefingListResponse,
   BriefingResponse,
+  PendingPolicyApproval,
+  PendingPolicyStateResponse,
   PolicyApprovalResponse,
   PolicySignatureSubmission,
 } from "./host.ts";

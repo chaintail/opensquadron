@@ -100,6 +100,83 @@ const HEX64 = /^[0-9a-f]{64}$/;
  */
 export const MAX_POLICY_VERSION = Number.MAX_SAFE_INTEGER - 1;
 
+/** Default lifetime (24 hours) for an unapproved pending policy proposal collecting co-signatures (AG-16). */
+export const DEFAULT_PENDING_POLICY_TTL_MS = 86_400_000;
+
+export interface PendingPolicySummary {
+  version: number;
+  hash: string;
+  signedBy: Address;
+  validSignatures: number;
+  storedAt: number;
+  expiresAt: number;
+}
+
+export interface PendingPolicyReplacementInput {
+  existing: PendingPolicySummary;
+  incoming: {
+    version: number;
+    hash: string;
+    signedBy: Address;
+    validSignatures: number;
+  };
+  now: number;
+}
+
+export type PendingPolicyReplacementReason =
+  | "stale-version"
+  | "expired"
+  | "invalid-existing"
+  | "more-signatures"
+  | "author-revision";
+
+export type PendingPolicyReplacementResult =
+  | { allowed: true; reason: PendingPolicyReplacementReason }
+  | { allowed: false; code: "PENDING_POLICY_DUPLICATE" | "PENDING_POLICY_LOCKED"; detail: string };
+
+/**
+ * Pure replacement rule for the single pending policy slot on a `threshold > 1` squadron (AG-16).
+ *
+ * A new pending proposal replaces an existing pending proposal only when:
+ * - the existing pending row is for a stale version, has expired, or has zero remaining valid voting
+ *   signers (e.g. its author lost Vote permission or was removed on chain); OR
+ * - the incoming proposal carries strictly more distinct valid voting human signatures than the
+ *   existing pending proposal (preventing single-member squatting); OR
+ * - the incoming proposal is authored by the same member while no other voter has co-signed yet
+ *   (`existing.validSignatures === 1`), letting an author revise their own draft without aborting
+ *   another voter's co-signature.
+ */
+export function canReplacePendingPolicy(input: PendingPolicyReplacementInput): PendingPolicyReplacementResult {
+  const { existing, incoming, now } = input;
+  if (existing.version !== incoming.version) {
+    return { allowed: true, reason: "stale-version" };
+  }
+  if (now >= existing.expiresAt) {
+    return { allowed: true, reason: "expired" };
+  }
+  if (existing.validSignatures <= 0) {
+    return { allowed: true, reason: "invalid-existing" };
+  }
+  if (incoming.validSignatures > existing.validSignatures) {
+    return { allowed: true, reason: "more-signatures" };
+  }
+  if (incoming.hash === existing.hash) {
+    return {
+      allowed: false,
+      code: "PENDING_POLICY_DUPLICATE",
+      detail: "This policy version is already pending signatures.",
+    };
+  }
+  if (incoming.signedBy === existing.signedBy && existing.validSignatures === 1) {
+    return { allowed: true, reason: "author-revision" };
+  }
+  return {
+    allowed: false,
+    code: "PENDING_POLICY_LOCKED",
+    detail: "A pending policy proposal is still collecting signatures; wait for it to expire or submit a proposal with more voting signatures.",
+  };
+}
+
 function isInt(v: unknown, min: number, max: number): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
 }

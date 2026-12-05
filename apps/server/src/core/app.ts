@@ -1,7 +1,6 @@
 import { fileURLToPath } from "node:url";
 import express from "express";
 import type { Request, RequestHandler } from "express";
-import { AddressSchema } from "@opensquadron/contracts";
 import type { Address, HealthResponse } from "@opensquadron/contracts";
 import { normalizeIpLiteral } from "./config.ts";
 import type { ServerConfig } from "./config.ts";
@@ -56,7 +55,8 @@ function isSignInRequest(req: Request): boolean {
 
 function purePauseMultisig(req: Request): Address | null {
   if (req.method !== "PATCH") return null;
-  const match = AGENT_ROUTE_RE.exec(req.path);
+  const path = `${req.baseUrl}${req.path}`;
+  const match = AGENT_ROUTE_RE.exec(path);
   if (!match) return null;
   if (!isPlainObject(req.body)) return null;
   const keys = Object.keys(req.body);
@@ -79,7 +79,13 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
   try {
     const membership = new MembershipReader(config, options.fetcher, now);
     const readMember = options.readMember ?? membership.readMember;
-    const auth = new Auth(config, store, readMember, now);
+    const auth = new Auth(config, store, readMember, now, {
+      onMembershipDenied(req, address) {
+        if (purePauseMultisig(req) !== null) {
+          store.rateLimit(`pause:denied:${address}`, config.sessionRateLimitMax, config.rateLimitWindowMs, now());
+        }
+      },
+    });
     const agentEnv = options.agent?.env ?? process.env;
     const core: CoreServices = { config, store, auth, env: agentEnv };
     notifications = configureNotifications(core, options.notifications, options.fetcher, now);
@@ -189,7 +195,8 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
 
     const publicLimiter: RequestHandler = (req, res, next) => {
       try {
-        // Sign-in is protected by its own per-wallet/client session limiter below.
+        // Sign-in is verified and rate-limited in POST /v1/session (post-verify per-wallet for valid proofs,
+        // per-client for invalid/replayed proofs) so forged proofs never lock out a member's public key.
         if (isSignInRequest(req)) {
           next();
           return;
@@ -197,14 +204,16 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
         const time = now();
         const sessionAddress = verifiedSessionAddress(req, time);
 
-        // Pure agent pause stays reachable under a shared-address flood, bounded per session and squadron.
+        // Pure agent pause stays reachable under a shared-address flood ONLY when Authorization carries a
+        // valid non-expired session; non-member 403s charge a per-session failure bucket to block RPC floods.
         const pauseMultisig = purePauseMultisig(req);
-        if (pauseMultisig !== null) {
-          const pauseLimit = Math.max(config.sessionRateLimitMax, 30);
-          const pauseKey = sessionAddress !== null
-            ? `agent:pause:${pauseMultisig}:${sessionAddress}`
-            : `agent:pause-unauth:${clientKey(req)}:${pauseMultisig}`;
-          enforceLimit(res, pauseKey, sessionAddress !== null ? pauseLimit : config.sessionRateLimitMax, time);
+        if (pauseMultisig !== null && sessionAddress !== null) {
+          maybePrune(time);
+          const deniedStatus = store.rateLimitStatus(`pause:denied:${sessionAddress}`, config.sessionRateLimitMax, time);
+          if (!deniedStatus.allowed) {
+            res.setHeader("Retry-After", String(Math.max(1, Math.ceil((deniedStatus.resetAt - time) / 1000))));
+            throw new HttpError(429, "RATE_LIMITED", "Too many requests. Try again shortly.");
+          }
           next();
           return;
         }
@@ -217,33 +226,32 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
       } catch (error) { next(error); }
     };
 
-    const sessionLimiter: RequestHandler = (req, res, next) => {
-      try {
-        const time = now();
-        const rawAddress = isPlainObject(req.body) && typeof req.body.address === "string"
-          ? req.body.address
-          : undefined;
-        const parsedAddress = rawAddress !== undefined ? AddressSchema.safeParse(rawAddress) : null;
-        const key = parsedAddress?.success
-          ? `session:${clientKey(req)}:${parsedAddress.data}`
-          : `session:${clientKey(req)}`;
-        enforceLimit(res, key, config.sessionRateLimitMax, time);
-        next();
-      } catch (error) { next(error); }
-    };
-
     app.use(publicLimiter);
     // Mount MCP OAuth and Streamable HTTP routers at '/' (outside /v1, keeping raw body streams).
     // Wrapping as 3-arg handlers ensures upstream errors (such as core's 429 rate-limit ApiError)
     // skip the sub-routers' own error handlers and flow to core's ApiError handler.
     app.use("/", (req, res, next) => mcp.auth.router(req, res, next));
     app.use("/", (req, res, next) => mcp.endpoint(req, res, next));
-    app.post("/v1/session", sessionLimiter);
     app.get("/v1/health", async (_req, res) => {
       const health = options.health ? await options.health() : membership.health();
       res.json({ ...health, providers: [...health.providers, watcher.health()] } satisfies HealthResponse);
     });
-    app.post("/v1/session", (req, res) => { res.json(auth.exchange(req.body)); });
+    app.post("/v1/session", (req, res) => {
+      const time = now();
+      let verified;
+      try {
+        verified = auth.verifyProof(req.body);
+      } catch (error) {
+        enforceLimit(res, `session:invalid:${clientKey(req)}`, config.sessionRateLimitMax, time);
+        throw error;
+      }
+      if (store.hasNonce(verified.address, verified.nonce)) {
+        enforceLimit(res, `session:invalid:${clientKey(req)}`, config.sessionRateLimitMax, time);
+        throw new HttpError(401, "SIGN_IN_REPLAYED", "This sign-in proof has already been used.");
+      }
+      enforceLimit(res, `session:ok:${verified.address}`, config.sessionRateLimitMax, time);
+      res.json(auth.issueVerifiedSession(verified));
+    });
     const mountedRoutes = await mountRoutes(app, options.routesDirectory ?? fileURLToPath(new URL("../routes/", import.meta.url)), core);
     if (watcherRuntime) app.use("/v1", watcherRuntime.router);
     app.use(notFound);

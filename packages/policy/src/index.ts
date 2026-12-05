@@ -5,10 +5,12 @@
  * adds no runtime dependency on another workspace package. Other packages import it by name, never by deep path.
  */
 export {
+  DEFAULT_PENDING_POLICY_TTL_MS,
   MAX_POLICY_VERSION,
   POLICY_REFUSAL_STATUS,
   PolicyRefusedError,
   assertPolicy,
+  canReplacePendingPolicy,
   checkPolicy,
   checkPolicyThreshold,
   policyBody,
@@ -19,6 +21,10 @@ export {
   verifyMessageSignature,
 } from "./signature.ts";
 export type {
+  PendingPolicyReplacementInput,
+  PendingPolicyReplacementReason,
+  PendingPolicyReplacementResult,
+  PendingPolicySummary,
   PolicyCheck,
   PolicyCheckContext,
   PolicyRefusalCode,

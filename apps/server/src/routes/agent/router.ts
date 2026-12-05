@@ -1,7 +1,8 @@
 /**
  * Agent, policy and briefing HTTP routes (PLAN section 4.3, `packages/contracts/openapi-agentic.yaml`):
  *
- *   GET   /v1/squadrons/:multisig/policy                    (public)
+ *   GET   /v1/squadrons/:multisig/policy                    (public; active policy, or initial pending before quorum)
+ *   GET   /v1/squadrons/:multisig/policy/pending            (public; pending policy collecting signatures)
  *   PUT   /v1/squadrons/:multisig/policy                    (member session, signed Policy)
  *   POST  /v1/squadrons/:multisig/policy/signatures         (member session, additional voter signature over policy hash)
  *   GET   /v1/squadrons/:multisig/agent                     (public; includes typed policyApproval threshold status)
@@ -38,6 +39,7 @@ import {
   BRIEFING_ID_PATTERN,
   BriefingListResponseSchema,
   BriefingResponseSchema,
+  PendingPolicyStateResponseSchema,
   PolicyApprovalResponseSchema,
 } from "../../agent-host/runner/index.ts";
 import type { AgentHost } from "../../agent-host/runner/index.ts";
@@ -135,12 +137,19 @@ export function createAgentRouter(
     res.json(PolicySchema.parse(policy));
   });
 
+  router.get("/squadrons/:multisig/policy/pending", async (req, res) => {
+    const multisig = parseMultisig(req.params.multisig);
+    const pending = host ? await host.getPendingPolicyState(multisig) : null;
+    if (!pending) throw new HttpError(404, "PENDING_POLICY_NOT_FOUND", "No pending policy is waiting for signatures.");
+    res.json(PendingPolicyStateResponseSchema.parse(pending));
+  });
+
   router.put("/squadrons/:multisig/policy", requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
     const principal = sessionFrom(res);
     chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
     try {
-      const stored = await requireHost(host).putPolicy(multisig, req.body);
+      const stored = await requireHost(host).putPolicy(multisig, req.body, { principal: principal.address });
       res.json(PolicySchema.parse(stored));
     } catch (error) {
       if (error instanceof HttpError && error.code === "POLICY_DAILY_WRITE_LIMIT") {
@@ -156,8 +165,17 @@ export function createAgentRouter(
     const multisig = parseMultisig(req.params.multisig);
     const principal = sessionFrom(res);
     chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
-    const approval = await requireHost(host).addPolicySignature(multisig, req.body);
-    res.status(201).json(PolicyApprovalResponseSchema.parse(approval));
+    try {
+      const approval = await requireHost(host).addPolicySignature(multisig, req.body, { principal: principal.address });
+      res.status(201).json(PolicyApprovalResponseSchema.parse(approval));
+    } catch (error) {
+      if (error instanceof HttpError && error.code === "POLICY_SIGNATURE_DAILY_LIMIT") {
+        const time = now();
+        const nextDayMs = (Math.floor(time / 86_400_000) + 1) * 86_400_000;
+        res.setHeader("Retry-After", String(Math.max(1, Math.ceil((nextDayMs - time) / 1000))));
+      }
+      throw error;
+    }
   });
 
   // ---- Agent member & run-now ----

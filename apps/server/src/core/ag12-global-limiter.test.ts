@@ -41,6 +41,7 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
   const multisig = "11111111111111111111111111111112";
+  const victim2 = "SysvarC1ock11111111111111111111111111111111";
   const member = makeWallet();
   const attacker = makeWallet();
   const agentEnv = {
@@ -49,6 +50,7 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
   };
   AgentKeyService.fromEnv(agentEnv).create(multisig);
 
+  let readMemberCalls = 0;
   const runtime = await createApp(
     loadConfig({
       PORT: "38099",
@@ -59,8 +61,10 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
     }),
     {
       now: () => INSTANT,
-      readMember: async (ms, key) =>
-        ms === multisig && key === member.address ? { key, initiate: true, vote: true, execute: true } : null,
+      readMember: async (ms, key) => {
+        readMemberCalls++;
+        return ms === multisig && key === member.address ? { key, initiate: true, vote: true, execute: true } : null;
+      },
       agent: { env: agentEnv },
     },
   );
@@ -70,15 +74,31 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
   t.after(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-  const pauseWith = (bearer: string) => fetch(`${base}/v1/squadrons/${multisig}/agent`, {
+  const pauseWith = (bearer: string, targetMultisig = multisig) => fetch(`${base}/v1/squadrons/${targetMultisig}/agent`, {
     method: "PATCH",
     headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
     body: '{"paused":true}',
   });
 
-  // Baseline: unauthenticated/invalid-bearer pause reaches the session check (401, not 429).
-  const before = await pauseWith("member-session");
-  assert.notEqual(before.status, 429, "baseline: the pause request reaches the session check");
+  // Member signs in once before the flood to verify an existing session stays reachable AND to give
+  // the attacker an already-used proof to replay during the flood.
+  const preFloodProof = member.proof();
+  const preFloodLogin = await fetch(`${base}/v1/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(preFloodProof),
+  });
+  assert.equal(preFloodLogin.status, 200);
+  const existingMemberSession = SessionResponseSchema.parse(await preFloodLogin.json());
+
+  // Attacker signs in with their own unrelated wallet before flooding.
+  const attackerLogin = await fetch(`${base}/v1/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(attacker.proof()),
+  });
+  assert.equal(attackerLogin.status, 200);
+  const attackerSession = SessionResponseSchema.parse(await attackerLogin.json());
 
   // Attacker: no session, any path, same peer as everyone behind cloudflared.
   for (let i = 0; i < 120; i++) {
@@ -90,24 +110,29 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
   assert.equal(flooded.status, 429);
   assert.equal(ApiErrorSchema.parse(await flooded.json()).error.code, "RATE_LIMITED");
 
-  // Non-pause PATCH without session is still blocked by the exhausted public bucket.
+  // Unauthenticated / invalid-bearer requests (including fake-bearer pause) do NOT bypass the flooded public bucket.
+  const unauthPause = await pauseWith("invalid-token");
+  assert.equal(unauthPause.status, 429, "unauthenticated pause must not bypass public limiter (AG-12 pass 3)");
   const nonPause = await fetch(`${base}/v1/squadrons/${multisig}/agent`, {
     method: "PATCH",
-    headers: { "content-type": "application/json", authorization: "Bearer member-session" },
+    headers: { "content-type": "application/json", authorization: "Bearer invalid-token" },
     body: '{"paused":false}',
   });
   assert.equal(nonPause.status, 429);
 
-  // Pure pause still bypasses the exhausted public bucket (reaches auth check -> 401, not 429).
-  const after = await pauseWith("member-session");
-  assert.notEqual(after.status, 429, "the member's pause was rate limited by an unauthenticated client's requests");
-
-  // Attacker also floods POST /v1/session using their own wallet and malformed bodies.
-  for (let i = 0; i < 4; i++) {
+  // Pass 3 finding #1: Attacker floods POST /v1/session AND /v1/session/ with FORGED proofs naming
+  // `member.address` (plus replays of `preFloodProof`) from the shared peer — must NOT lock out member!
+  for (let i = 0; i < 6; i++) {
+    const forged = { ...member.proof(), signature: encodeBase58(Buffer.alloc(64, i + 1)) };
     await (await fetch(`${base}/v1/session`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(attacker.proof()),
+      body: JSON.stringify(forged),
+    })).arrayBuffer();
+    await (await fetch(`${base}/v1/session/`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(preFloodProof),
     })).arrayBuffer();
     await (await fetch(`${base}/v1/session`, {
       method: "POST",
@@ -116,30 +141,40 @@ test("AG-12: an unauthenticated flood from the shared tunnel peer cannot block s
     })).arrayBuffer();
   }
 
-  // Honest member can STILL sign in via POST /v1/session while the shared peer is over its public limit!
-  const loginRes = await fetch(`${base}/v1/session`, {
+  // Honest member can STILL sign in via POST /v1/session (and /v1/session/) with a valid fresh proof!
+  const loginRes = await fetch(`${base}/v1/session/`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(member.proof()),
   });
-  assert.equal(loginRes.status, 200, "honest member sign-in must stay reachable under shared-peer flood");
+  assert.equal(loginRes.status, 200, "forged/replayed proofs naming member.address must never lock out member's valid SIWS proof");
   const session = SessionResponseSchema.parse(await loginRes.json());
 
-  // Even if the attacker also exhausts unauthenticated pause attempts for this squadron...
-  for (let i = 0; i < 5; i++) {
-    await (await pauseWith("invalid-token")).arrayBuffer();
-  }
+  // Pass 3 finding #2: Unrelated valid session spamming pure pause against victim squadrons gets
+  // rate-limited after SESSION_RATE_LIMIT_MAX (3) 403s and makes ZERO further outbound RPC calls!
+  readMemberCalls = 0;
+  assert.equal((await pauseWith(attackerSession.token, multisig)).status, 403);
+  assert.equal((await pauseWith(attackerSession.token, victim2)).status, 403);
+  assert.equal((await pauseWith(attackerSession.token, multisig)).status, 403);
+  assert.equal(readMemberCalls, 3);
 
-  // ...the signed-in honest member can pause the agent (200) AND read /v1/health under their own session bucket!
+  const blockedSpam = await pauseWith(attackerSession.token, victim2);
+  assert.equal(blockedSpam.status, 429, "unrelated session spamming pure pause 403s must be rate limited");
+  assert.ok(Number(blockedSpam.headers.get("retry-after")) >= 1);
+  assert.equal(readMemberCalls, 3, "rate-limited non-member pause spam must not trigger outbound readMember RPC calls");
+
+  // Honest member pauses the agent (200) even under shared-peer flood AND even if their own public:session bucket is exhausted!
+  for (let i = 0; i < 120; i++) {
+    await (await fetch(`${base}/v1/health`, { headers: { authorization: `Bearer ${existingMemberSession.token}` } })).arrayBuffer();
+  }
+  assert.equal(
+    (await fetch(`${base}/v1/health`, { headers: { authorization: `Bearer ${existingMemberSession.token}` } })).status,
+    429,
+  );
   const memberPause = await pauseWith(session.token);
-  assert.equal(memberPause.status, 200, "signed-in member must be able to pause the agent under flood");
+  assert.equal(memberPause.status, 200, "signed-in member must always be able to pause the agent");
   const pausedBody = await memberPause.json() as { state: string };
   assert.equal(pausedBody.state, "paused");
-
-  const memberHealth = await fetch(`${base}/v1/health`, {
-    headers: { authorization: `Bearer ${session.token}` },
-  });
-  assert.equal(memberHealth.status, 200, "signed-in member uses per-session bucket instead of flooded anonymous bucket");
 
   // Browser CORS preflight also remains reachable under flood.
   const preflight = await fetch(`${base}/v1/squadrons/${multisig}/agent`, {

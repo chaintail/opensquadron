@@ -158,7 +158,7 @@ test("entrypoint.sh strips blank server.env entries so loadConfig defaults apply
     const script = [
       "import { loadConfig } from './apps/server/src/core/index.ts';",
       "const cfg = loadConfig(process.env);",
-      "console.log(JSON.stringify({ host: cfg.host, port: cfg.port, origin: cfg.siwsOrigin, rpc: cfg.rpcUrl, gate: process.env.CMC_GATE_FILE, umask: process.umask() }));",
+      "console.log(JSON.stringify({ host: cfg.host, port: cfg.port, origin: cfg.siwsOrigin, rpc: cfg.rpcUrl, gate: process.env.CMC_GATE_FILE, umask: process.umask(), hasTrustedPeer: 'TRUSTED_PROXY_PEER' in process.env, hasBriefingsDir: 'AGENT_BRIEFINGS_DIR' in process.env, hasBriefingInterval: 'AGENT_BRIEFING_INTERVAL_MS' in process.env }));",
     ].join(" ");
     const run = spawnSync(join(OPS_DIR, "entrypoint.sh"), [process.execPath, "--input-type=module", "-e", script], {
       cwd: REPO_ROOT,
@@ -173,6 +173,9 @@ test("entrypoint.sh strips blank server.env entries so loadConfig defaults apply
       rpc: string;
       gate: string;
       umask: number;
+      hasTrustedPeer: boolean;
+      hasBriefingsDir: boolean;
+      hasBriefingInterval: boolean;
     };
     assert.equal(out.host, "127.0.0.1");
     assert.equal(out.port, 27461);
@@ -180,6 +183,29 @@ test("entrypoint.sh strips blank server.env entries so loadConfig defaults apply
     assert.equal(out.rpc, "https://api.mainnet-beta.solana.com");
     assert.equal(out.gate, `$(touch ${markerFile})`);
     assert.equal(out.umask, 0o077);
+    assert.equal(out.hasTrustedPeer, false, "blank TRUSTED_PROXY_PEER must be unset by entrypoint.sh");
+    assert.equal(out.hasBriefingsDir, false, "blank AGENT_BRIEFINGS_DIR must be unset by entrypoint.sh");
+    assert.equal(out.hasBriefingInterval, false, "blank AGENT_BRIEFING_INTERVAL_MS must be unset by entrypoint.sh");
+
+    // Non-blank values for those three variables must be preserved intact.
+    const populatedEnv = {
+      ...env,
+      TRUSTED_PROXY_PEER: "172.18.0.1",
+      AGENT_BRIEFINGS_DIR: "/var/lib/opensquadron/agent-briefings",
+      AGENT_BRIEFING_INTERVAL_MS: "3600000",
+    };
+    const keepScript = "console.log(JSON.stringify({ peer: process.env.TRUSTED_PROXY_PEER, dir: process.env.AGENT_BRIEFINGS_DIR, interval: process.env.AGENT_BRIEFING_INTERVAL_MS }));";
+    const keepRun = spawnSync(join(OPS_DIR, "entrypoint.sh"), [process.execPath, "--input-type=module", "-e", keepScript], {
+      cwd: REPO_ROOT,
+      env: populatedEnv,
+      encoding: "utf8",
+    });
+    assert.equal(keepRun.status, 0, `entrypoint failed with populated vars: ${keepRun.stderr}`);
+    assert.deepEqual(JSON.parse(keepRun.stdout.trim()), {
+      peer: "172.18.0.1",
+      dir: "/var/lib/opensquadron/agent-briefings",
+      interval: "3600000",
+    });
   } finally {
     rmSync(sentinelDir, { recursive: true, force: true });
   }
