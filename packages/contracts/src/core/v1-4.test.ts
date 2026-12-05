@@ -137,16 +137,19 @@ test("v1.4: verified history and transaction shapes validate and remain additive
   assert.equal(txs[1]!.read.match, false);
   assert.equal(txs[1]!.transaction, null);
 
-  // Rpc keeps history methods optional; RpcClient requires them via RpcHelpers.
+  // Additive: history methods are optional on both Rpc and RpcClient, so v1.3 implementers stay assignable.
   const minimalRpc: Pick<Rpc, "endpoint" | "getSignaturesForAddressVerified" | "getTransactionVerified"> = {
     endpoint: "https://rpc.example/",
   };
   assert.equal(minimalRpc.getSignaturesForAddressVerified, undefined);
-  type ClientHasHistory = RpcClient["getSignaturesForAddressVerified"] extends (...args: never[]) => Promise<VerifiedSignatureHistory> ? true : false;
-  type ClientHasTx = RpcClient["getTransactionVerified"] extends (...args: never[]) => Promise<VerifiedTransactionRead> ? true : false;
-  const _checkHistory: ClientHasHistory = true;
-  const _checkTx: ClientHasTx = true;
-  assert.equal(_checkHistory && _checkTx, true);
+  type V13Client = Omit<RpcClient, "getSignaturesForAddressVerified" | "getTransactionVerified">;
+  type V13StillAssignable = V13Client extends RpcClient ? true : false;
+  type ClientHistoryOptional = undefined extends RpcClient["getSignaturesForAddressVerified"] ? true : false;
+  type ClientTxOptional = undefined extends RpcClient["getTransactionVerified"] ? true : false;
+  type ClientHistoryShape = NonNullable<RpcClient["getSignaturesForAddressVerified"]> extends (...args: never[]) => Promise<VerifiedSignatureHistory> ? true : false;
+  type ClientTxShape = NonNullable<RpcClient["getTransactionVerified"]> extends (...args: never[]) => Promise<VerifiedTransactionRead> ? true : false;
+  const _checks: [V13StillAssignable, ClientHistoryOptional, ClientTxOptional, ClientHistoryShape, ClientTxShape] = [true, true, true, true, true];
+  assert.deepEqual(_checks, [true, true, true, true, true]);
 });
 
 test("v1.4: priority fee options, WriteBuilderOptions, ConfirmationClassification, and TransactionExpiredError", () => {

@@ -299,3 +299,14 @@ test("verifiedRpc forwards verified history methods and suppresses payloads on e
   assert.equal(mismatchedTx.read.match, false);
   assert.equal(mismatchedTx.transaction, null);
 });
+
+test("verifiedRpc does not expose history methods the underlying Rpc lacks (fails closed, no single-endpoint fallback)", async () => {
+  const source = testSource();
+  delete source.rpc.getSignaturesForAddressVerified;
+  delete source.rpc.getTransactionVerified;
+  const rpc = verifiedRpc(source.rpc, context().signal);
+  assert.equal(rpc.getSignaturesForAddressVerified, undefined);
+  assert.equal(rpc.getTransactionVerified, undefined);
+  assert.equal("getSignaturesForAddressVerified" in rpc, false);
+  assert.equal("getTransactionVerified" in rpc, false);
+});

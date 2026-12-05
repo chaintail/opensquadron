@@ -313,14 +313,14 @@ export interface RpcHelpers {
   sendAndConfirm(txB64: string, o: SendOptions & ConfirmOptions & { lastValidBlockHeight: number }): Promise<SignatureStatus>;
   /** The Clock from both endpoints; a gap past the clock rule gives `clock: null` (CR-RPC-5). */
   readClock(o?: ReadOptions): Promise<ClockRead>;
-  /** v1.4. Confirmed or finalized signature history for an address, verified across two independent endpoints. */
-  getSignaturesForAddressVerified(address: Address, o?: SignatureHistoryOptions): Promise<VerifiedSignatureHistory>;
-  /** v1.4. One confirmed or finalized transaction, verified across two independent endpoints. */
-  getTransactionVerified(signature: Sig, o?: TransactionReadOptions): Promise<VerifiedTransactionRead>;
+  /** v1.4, optional. Confirmed or finalized signature history for an address, verified across two independent endpoints. */
+  getSignaturesForAddressVerified?(address: Address, o?: SignatureHistoryOptions): Promise<VerifiedSignatureHistory>;
+  /** v1.4, optional. One confirmed or finalized transaction, verified across two independent endpoints. */
+  getTransactionVerified?(signature: Sig, o?: TransactionReadOptions): Promise<VerifiedTransactionRead>;
 }
 
 /** An RPC client with the helpers. */
-export interface RpcClient extends Omit<Rpc, "getSignaturesForAddressVerified" | "getTransactionVerified">, RpcHelpers {}
+export interface RpcClient extends Rpc, RpcHelpers {}
 
 export const ReadingU64Schema = readingOf(U64Schema);
 export const TokenBalanceSchema = z.object({

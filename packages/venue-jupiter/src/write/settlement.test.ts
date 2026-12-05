@@ -8,7 +8,7 @@ import { PublicKey } from '@solana/web3.js';
 import type { AccountInfo, Address, Ctx, DecodedAction, Rpc, RpcTransaction, Sig, VaultTxRef } from '@opensquadron/contracts';
 import { SettlementSchema, SettlementV14Schema } from '@opensquadron/contracts';
 import { SolanaRpc } from '@opensquadron/solana';
-import { captureSettlementBaseline, settlement } from './index.ts';
+import { captureSettlementBaseline, readKeeperHistory, settlement } from './index.ts';
 import { CUSTODIES, POOL, PROGRAM, USDC, USDC_CUSTODY, counter, requestAddress } from './wire.ts';
 import { accountCoder, context, NOW } from './test-support.ts';
 
@@ -661,4 +661,53 @@ test('CR-2: inconclusive state returns non-terminal notObserved (never failed); 
   });
   const splitRes = await settlement(splitCtx, ref, execStep.signature);
   assert.deepEqual(splitRes, { state: 'filled', fillSig: fillOnlySig });
+});
+
+test('CR-2: an Rpc without the optional v1.4 history methods fails closed to notObserved, never a single-endpoint history read', async () => {
+  const execStep = ven02.steps['open-execute']!;
+  const keeper = ven02.cycles.open.keeperTransactions[0]!;
+  const ref: VaultTxRef = {
+    multisig: ven02.multisig,
+    transactionIndex: ven02.cycles.open.index,
+    actions: ven02.cycles.open.plan.actions,
+  };
+  const postPos = await encodedPosition(ven02.vault, ven02.position, '11000000', '9989855', keeper.blockTime, keeper.slot);
+  // Same filled-open state as the history-backed vector, but the injected Rpc has no history methods (v1.3 implementer).
+  const ctx = makeTwoEndpointCtx({
+    slot: keeper.slot + 5,
+    nowMs: (keeper.blockTime + 5) * 1000,
+    executeSig: execStep.signature,
+    executeSlot: execStep.slot,
+    accounts: new Map([[ven02.position, postPos]]),
+  });
+  assert.equal(ctx.rpc.getSignaturesForAddressVerified, undefined);
+  assert.equal(ctx.rpc.getTransactionVerified, undefined);
+
+  const savedFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched += 1; throw new Error('absent history methods must not fall back to a direct RPC read'); };
+  try {
+    assert.deepEqual(
+      await readKeeperHistory(ctx.rpc, ven02.cycles.open.requestPda, ven02.position, true, execStep.signature, execStep.slot),
+      { status: 'unavailable' },
+    );
+    // Only one of the two methods present is still treated as absent.
+    const half: Rpc = { ...ctx.rpc, getSignaturesForAddressVerified: async () => { throw new Error('must not be called without getTransactionVerified'); } };
+    assert.deepEqual(
+      await readKeeperHistory(half, ven02.cycles.open.requestPda, ven02.position, true, execStep.signature, execStep.slot),
+      { status: 'unavailable' },
+    );
+
+    const res = await settlement(ctx, ref, execStep.signature);
+    assert.deepEqual(res, {
+      state: 'notObserved',
+      request: ven02.cycles.open.requestPda,
+      retryable: true,
+      reason: 'Settlement not yet observed on chain',
+    });
+    assert.equal(SettlementV14Schema.safeParse(res).success, true);
+    assert.equal(fetched, 0);
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
 });
