@@ -37,13 +37,14 @@ const css = String.raw`
 .wy-row dd{margin:0;display:flex;align-items:baseline;justify-content:flex-end;gap:var(--spacing-2);text-align:right;white-space:nowrap;color:var(--color-text-primary)}
 .wy-row dd small{color:var(--color-text-muted)}
 .wy-chips{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;gap:var(--spacing-2)}
-.wy-reason{border-inline-start:var(--stroke-indicator) solid var(--color-machine-base);padding-inline-start:var(--spacing-3);display:flex;flex-direction:column;gap:var(--spacing-1)}
+.wy-reason{position:relative;padding-inline-start:var(--spacing-3);display:flex;flex-direction:column;gap:var(--spacing-1)}
+.wy-reason::before{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:var(--stroke-indicator);border-radius:var(--radius-tag);background-color:var(--color-surface-field);background-image:repeating-linear-gradient(135deg,var(--color-machine-hatch) 0 1px,transparent 1px 5px);box-shadow:inset 0 0 0 var(--stroke-hairline) var(--color-line-emphasis)}
 .wy-reason-head{display:flex;align-items:center;justify-content:space-between;gap:var(--spacing-3)}
 .wy-more{margin-block:calc((var(--layout-touch-target) - 1lh) / -2)}
 .wy-reason .os-t-placard{color:var(--color-machine-text)}
 .wy-reason p{margin:0;color:var(--color-machine-text);overflow-wrap:anywhere}
 .wy-reason p.is-clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.wy-link{display:inline-flex;align-items:center;gap:var(--spacing-1);min-height:var(--layout-touch-target);padding:0 var(--spacing-1);border:0;background:none;font:inherit;color:var(--color-text-primary);text-decoration:underline;text-underline-offset:var(--spacing-1);cursor:pointer}
+.wy-link{display:inline-flex;align-items:center;gap:var(--spacing-1);min-height:var(--layout-touch-target);padding:0 var(--spacing-1);border:0;background:none;font:inherit;color:var(--color-you-text);text-decoration:none;cursor:pointer}
 .wy-link:focus-visible{outline:var(--stroke-focus) solid var(--color-focus);outline-offset:var(--stroke-focus-offset)}
 .wy-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--spacing-4);margin:calc(var(--spacing-2) * -1) 0 calc(var(--spacing-3) * -1)}
 .wy-foot a{color:var(--color-text-secondary)}
@@ -52,10 +53,10 @@ const css = String.raw`
 .wy-note .os-glyph{color:var(--color-verdict-review)}
 .wy-skel{color:transparent}
 .wy-skel *{color:transparent!important}
-.wy-skel .wy-rule>span,.wy-skel dt,.wy-skel dd,.wy-skel .os-t-placard,.wy-skel .wy-reason p,.wy-skel .wy-link{border-radius:var(--radius-sm);background:var(--color-surface-inset)}
+.wy-skel .wy-rule>span,.wy-skel dt,.wy-skel dd,.wy-skel .os-t-placard,.wy-skel .wy-reason p,.wy-skel .wy-link{border-radius:var(--radius-tag);background:var(--color-surface-inset)}
 .wy-skel .wy-rule>span:first-child,.wy-skel .wy-reason p{background:var(--color-surface-inset)}
-.wy-skel .os-src,.wy-skel .os-tag{border-color:transparent;background:var(--color-surface-inset)}
-.wy-skel .wy-reason{border-inline-start-color:var(--color-line-strong)}
+.wy-skel .os-src,.wy-skel .os-tag{border-color:transparent;background:var(--color-surface-inset);box-shadow:none;outline:0}
+.wy-skel .wy-reason::before{background:var(--color-surface-inset);box-shadow:none}
 .wy-skel .wy-row dt,.wy-skel .wy-row dd{align-self:center}
 .wy-skel .wy-foot{justify-content:flex-start}
 @media (prefers-reduced-motion:no-preference){.wy-reason p{transition:none}}
@@ -63,15 +64,6 @@ const css = String.raw`
 
 function WhyStyles(): ReactElement {
   return h("style", { href: "opensquadron-panel-why", precedence: "default" }, css);
-}
-
-/** The arrow-out glyph of the README set, until the kit carries it. */
-function OutGlyph(): ReactElement {
-  return h(
-    "svg",
-    { className: "os-glyph", viewBox: "0 0 24 24", "aria-hidden": true, focusable: "false" },
-    h("path", { d: "M7 17 17 7M9 7h8v8", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }),
-  );
 }
 
 function Head({ at, stale, now }: { at?: number; stale?: boolean; now: number }): ReactElement {
@@ -82,7 +74,7 @@ function Head({ at, stale, now }: { at?: number; stale?: boolean; now: number })
       "span",
       { className: "wy-head" },
       stale ? h(Tag, { id: "stale", testId: "s10-why-stale" }) : null,
-      at !== undefined ? h("time", { className: "os-t-monoSmall", dateTime: new Date(at).toISOString() }, clock(at, now)) : null,
+      at !== undefined ? h("time", { className: "os-t-mono-small", dateTime: new Date(at).toISOString() }, clock(at, now)) : null,
       h(Glyph, { name: "dartOpen" }),
       h("span", { className: "os-sr" }, WORDS.agent),
     ),
@@ -187,7 +179,7 @@ function Body({ run, model, now }: { run: AgentRunRecord; model: WhyModel; now: 
                   "a",
                   { className: "wy-link os-t-caption", href: WORDS.attributionUrl, target: "_blank", rel: "noopener noreferrer", "data-testid": "s10-why-attribution" },
                   WORDS.attribution,
-                  h(OutGlyph),
+                  h(Glyph, { name: "external" }),
                   h("span", { className: "os-sr" }, WORDS.opensNewTab),
                 )
               : h("span"),

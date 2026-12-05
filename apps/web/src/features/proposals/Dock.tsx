@@ -6,7 +6,7 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
-import { Button, CountdownChip, Glyph, KeyText, NothingToSign, SettlementChip, Tag, shortKey } from "@opensquadron/ui-web";
+import { Button, CountdownChip, Glyph, KeyLine, KeyText, NothingToSign, SettlementChip, Tag } from "@opensquadron/ui-web";
 import { navigate } from "../../app/index.ts";
 import { useSettlement } from "../../data/api/index.ts";
 import { useExecuteCheck, useTabbarLift } from "./hooks.ts";
@@ -40,7 +40,11 @@ export function Dock({ p, snapshot, viewer, walletName, now }: { p: ProposalView
   const checking = first.kind === "ready" && !p.executeCheck && !check && viewer.canSign;
   if (state.kind === "none") return null;
   const go = (action: SignAction) => navigate(signHref(p.multisig, p.index, action));
-  const keyLine = walletName && viewer.key ? <p className="pd-key os-t-mono-small">{W.signsWith(walletName, shortKey(viewer.key))}</p> : null;
+  const keyLine = walletName && viewer.key ? (
+    <div className="pd-key">
+      <KeyLine wallet={walletName} keyText={viewer.key} />
+    </div>
+  ) : null;
   const style = { "--pd-dock-lift": `${lift}px` } as CSSProperties;
 
   let body;
@@ -66,6 +70,23 @@ export function Dock({ p, snapshot, viewer, walletName, now }: { p: ProposalView
               <Button tone="primary" glyph="dart" testId="s10-approve" onClick={() => go("approve")}>{W.approve}</Button>
             )}
           </div>
+        </>
+      );
+      break;
+    case "unknown":
+      signs = state.canReject || state.canCancel;
+      body = (
+        <>
+          <div className="os-block os-block--wrap pd-unknown" role="status" data-testid="s10-unknown">
+            <Glyph name="x" />
+            <span>{W.unknownInstruction}</span>
+          </div>
+          {state.canReject || state.canCancel ? (
+            <div className="os-row pd-dock__actions">
+              {state.canReject ? <Button tone="secondary" wide testId="s10-reject" onClick={() => go("reject")}>{W.reject}</Button> : null}
+              {state.canCancel ? <Button tone="secondary" wide testId="s10-cancel" onClick={() => go("cancel")}>{W.cancel}</Button> : null}
+            </div>
+          ) : null}
         </>
       );
       break;

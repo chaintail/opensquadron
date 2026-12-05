@@ -87,17 +87,32 @@ test.describe("Why panel", () => {
   test("the reason is the agent's, in the machine colour, and the numbers stay ink", async ({ page }) => {
     await open(page, "default", AGENT_PROPOSAL);
     const colour = (id: string) => page.getByTestId(id).evaluate((el) => getComputedStyle(el).color);
-    const machine = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-machine-text").trim());
-    const probe = await page.evaluate((v) => {
-      const d = document.createElement("i");
-      d.style.color = v;
-      document.body.append(d);
-      const c = getComputedStyle(d).color;
-      d.remove();
-      return c;
-    }, machine);
-    expect(await colour("s10-why-reason")).toBe(probe);
-    expect(await colour("s10-why-rule")).not.toBe(probe);
+    const probe = (token: string) =>
+      page.evaluate((name) => {
+        const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const d = document.createElement("i");
+        d.style.color = value;
+        document.body.append(d);
+        const c = getComputedStyle(d).color;
+        d.remove();
+        return c;
+      }, token);
+    // Onyx sets color.machine.text equal to color.text.primary; verify both match their own tokens
+    // and that only the reason follows --color-machine-text while the rule stays on text.primary.
+    expect(await colour("s10-why-reason")).toBe(await probe("--color-machine-text"));
+    expect(await colour("s10-why-rule")).toBe(await probe("--color-text-primary"));
+    const distinct = await page.evaluate(() => {
+      const root = document.documentElement;
+      const prev = root.style.getPropertyValue("--color-machine-text");
+      root.style.setProperty("--color-machine-text", "rgb(1, 2, 3)");
+      const reason = getComputedStyle(document.querySelector('[data-testid="s10-why-reason"]')!).color;
+      const rule = getComputedStyle(document.querySelector('[data-testid="s10-why-rule"]')!).color;
+      if (prev) root.style.setProperty("--color-machine-text", prev);
+      else root.style.removeProperty("--color-machine-text");
+      return { reason, rule };
+    });
+    expect(distinct.reason).toBe("rgb(1, 2, 3)");
+    expect(distinct.rule).not.toBe("rgb(1, 2, 3)");
   });
 
   test("a swap run adds the pool impact with its limit", async ({ page }) => {

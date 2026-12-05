@@ -94,6 +94,7 @@ export const W = {
   approveAndExecute: "Approve and execute",
   proposeAgain: "Propose again",
   youApproved: (more: number) => `You approved. Waiting on ${more} more.`,
+  unknownInstruction: "Unknown instruction. Cannot approve or execute.",
   rejectedNothingMoved: "Rejected. Nothing moved.",
   connectToVote: "Connect a wallet to vote",
   connect: "Connect",

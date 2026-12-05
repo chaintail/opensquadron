@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createFixtureData, FIXTURE_OBSERVED_AT } from "../../data/fixture/index.ts";
 import { encodeVaultMessage } from "@opensquadron/txcheck";
 import { context, LIVE_INDEX, LIVE_MULTISIG, testSource } from "../../data/live/testsupport/source.ts";
-import { dockState, inTab, isFlagged, kindWord, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
+import { dockState, hasUnknownInstruction, inTab, isFlagged, kindWord, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
 import type { Tab, Viewer } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -53,7 +53,20 @@ test("flags, strip edges and simulation verdicts", () => {
 
 test("dock follows status, vote and time lock", () => {
   const { snap, at } = setup();
-  assert.deepEqual(dockState(at("7"), snap, me, NOW), { kind: "vote", flagged: true, approveExecute: false });
+  assert.equal(hasUnknownInstruction(at("7")), true);
+  assert.deepEqual(dockState(at("7"), snap, me, NOW), { kind: "unknown", canReject: true, canCancel: false });
+  // A flagged proposal without unknown instructions keeps the acknowledge-and-approve vote dock.
+  const knownFlagged = structuredClone(at("7"));
+  knownFlagged.actions = knownFlagged.actions.filter((a) => a.kind !== "unknown");
+  knownFlagged.flags = knownFlagged.flags.filter((f) => f.code !== "UNKNOWN_PROGRAM");
+  assert.equal(hasUnknownInstruction(knownFlagged), false);
+  assert.deepEqual(dockState(knownFlagged, snap, me, NOW), { kind: "vote", flagged: true, approveExecute: false });
+  // An approved proposal carrying an unknown instruction blocks execute and offers only cancel.
+  const approvedUnknown = structuredClone(at("5"));
+  approvedUnknown.executableAt = NOW - 1000;
+  approvedUnknown.executeCheck = { scope: "execute", verdict: "confirmed", unitsConsumed: 1000, diffs: [] };
+  approvedUnknown.flags = [...approvedUnknown.flags, { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory", evidence: {} }];
+  assert.deepEqual(dockState(approvedUnknown, snap, me, NOW), { kind: "unknown", canReject: false, canCancel: true });
   assert.deepEqual(dockState(at("6"), snap, me, NOW), { kind: "vote", flagged: false, approveExecute: false });
   assert.deepEqual(dockState(at("6"), snap, { key: TREASURER, canSign: true }, NOW), { kind: "waiting", more: 1 });
   assert.equal(dockState(at("5"), snap, me, NOW).kind, "locked");
