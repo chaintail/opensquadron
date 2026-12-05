@@ -314,11 +314,26 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
   settlement: ReturnType<typeof useSettlement>["data"]; onClose: () => void;
 }) {
   const { identity } = useIdentity();
-  const { signTransaction } = useWallet();
+  const { signTransaction, wallet } = useWallet();
   const { settings } = useSettings();
   const queries = useQueryClient();
   const signer = identity.mode === "wallet" ? { key: identity.key, wallet: identity.walletName } : null;
-  const sign = useMemo<SignTransaction | undefined>(() => (signTransaction ? (tx) => signTransaction(tx) : undefined), [signTransaction]);
+  const adapter = wallet?.adapter;
+  const hasSignOnly = Boolean(
+    signTransaction && (!adapter || ("signTransaction" in adapter && typeof adapter.signTransaction === "function")),
+  );
+  const sign = useMemo<SignTransaction | undefined>(
+    () =>
+      hasSignOnly && signTransaction
+        ? (tx) => {
+            if (adapter && !("signTransaction" in adapter && typeof adapter.signTransaction === "function")) {
+              return Promise.reject(new Error("This wallet cannot sign without sending."));
+            }
+            return signTransaction(tx);
+          }
+        : undefined,
+    [hasSignOnly, signTransaction, adapter],
+  );
   const { phase, confirm, retry } = useSignFlow({
     engine: open ? stack.engine : null,
     multisig,

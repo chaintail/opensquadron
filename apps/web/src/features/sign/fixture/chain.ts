@@ -35,6 +35,8 @@ export interface LocalScenario {
   stale?: boolean;
   /** What the proposal decodes to changes: a new danger flag on every read from now on. */
   changed?: boolean;
+  /** Optional Ed25519 member key replacing the recorded Controller in the local world. */
+  signer?: Address;
 }
 
 const MEMO_PROGRAM: Address = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";

@@ -52,6 +52,8 @@ export function actionFromSlug(slug: string | undefined): SheetAction | null {
 export type Block =
   | { kind: "endpoints" }
   | { kind: "executeCheck" }
+  | { kind: "unknown"; title: string; detail: string }
+  | { kind: "unsupportedWallet"; title: string; detail: string }
   | { kind: "refused"; message: string }
   | { kind: "locked"; releaseAt: number }
   | { kind: "closed"; text: string };
@@ -69,7 +71,34 @@ export const CLOSED = {
   stale: "Stale. A settings change replaced this proposal. Nothing to sign.",
   needsLock0: "Approve and execute needs a time lock of 0. Nothing to sign.",
   notLast: "Approve and execute needs your approval to be the last one. Nothing to sign.",
+  unknownTitle: "Unknown instruction. Cannot approve or execute.",
+  unknownDetail: "This device cannot decode every instruction in this proposal. You can still reject or cancel it.",
+  unsupportedWalletTitle: "Wallet cannot sign without sending.",
+  unsupportedWalletDetail: "This wallet only supports sign-and-send and cannot be used to approve or execute.",
+  unsupportedWalletActionDetail: "This wallet cannot sign transactions without sending them.",
 } as const;
+
+/** True when the verified read contains any undecoded instruction or an unknown-program flag. */
+export function hasUnknownInstruction(read: Pick<SigningRead, "actions" | "flags">): boolean {
+  return read.actions.some((a) => a.kind === "unknown") || read.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
+}
+
+/** True for actions that can authorize or trigger vault or settings execution. */
+export function isApprovalOrExecute(action: SheetAction): boolean {
+  return action === "approve" || action === "approveAndExecute" || action === "execute";
+}
+
+export function unknownInstructionBlock(): Extract<Block, { kind: "unknown" }> {
+  return { kind: "unknown", title: CLOSED.unknownTitle, detail: CLOSED.unknownDetail };
+}
+
+export function unsupportedWalletBlock(action: SheetAction): Extract<Block, { kind: "unsupportedWallet" }> {
+  return {
+    kind: "unsupportedWallet",
+    title: CLOSED.unsupportedWalletTitle,
+    detail: isApprovalOrExecute(action) ? CLOSED.unsupportedWalletDetail : CLOSED.unsupportedWalletActionDetail,
+  };
+}
 
 function waiting(read: SigningRead): string {
   const more = Math.max(0, read.threshold - read.approved.length);
@@ -89,6 +118,7 @@ export function blockFor(action: SheetAction, read: SigningRead, key: Address, n
       if (read.stale) return { kind: "closed", text: CLOSED.stale };
       if (read.status !== "active") return { kind: "closed", text: read.status === "approved" && read.approved.includes(key) ? waiting(read) : CLOSED.notOpen };
       if (action === "approve" && read.approved.includes(key)) return { kind: "closed", text: waiting(read) };
+      if (action === "approve" && hasUnknownInstruction(read)) return unknownInstructionBlock();
       if (action === "reject" && read.rejected.includes(key)) return { kind: "closed", text: CLOSED.rejectedAlready };
       return null;
     }
@@ -102,16 +132,18 @@ export function blockFor(action: SheetAction, read: SigningRead, key: Address, n
       if (!executor) return { kind: "closed", text: CLOSED.notExecutor };
       if (read.status !== "approved") return { kind: "closed", text: CLOSED.notApproved };
       if (read.txKind === "config" && read.stale) return { kind: "closed", text: CLOSED.stale };
+      if (hasUnknownInstruction(read)) return unknownInstructionBlock();
       const releaseAt = read.statusAt + read.timeLockSec * 1000;
       if (chainTime(read, now) < releaseAt) return { kind: "locked", releaseAt: localTime(read, releaseAt) };
       return null;
     }
     case "approveAndExecute": {
       if (!voter || !executor) return { kind: "closed", text: voter ? CLOSED.notExecutor : CLOSED.notVoter };
-      if (read.timeLockSec !== 0) return { kind: "closed", text: CLOSED.needsLock0 };
       if (read.stale) return { kind: "closed", text: CLOSED.stale };
       if (read.status !== "active") return { kind: "closed", text: CLOSED.notOpen };
       if (read.approved.includes(key)) return { kind: "closed", text: waiting(read) };
+      if (hasUnknownInstruction(read)) return unknownInstructionBlock();
+      if (read.timeLockSec !== 0) return { kind: "closed", text: CLOSED.needsLock0 };
       if (read.approved.length + 1 < read.threshold) return { kind: "closed", text: CLOSED.notLast };
       return null;
     }
@@ -201,10 +233,15 @@ export function sameShown(a: SigningRead, b: SigningRead): boolean {
     JSON.stringify(a.actions) === JSON.stringify(b.actions) && JSON.stringify(a.flags) === JSON.stringify(b.flags);
 }
 
-/** The proposal needs "I read the warning above" before an approval or an execute. */
-export function needsAck(action: SheetAction, read: Pick<SigningRead, "flags" | "txKind">, projection?: Pick<ProposalView, "simulation" | "flags">): boolean {
+/** The proposal needs "I read the warning above" before an approval or an execute. Unknown instructions are blocked, never acknowledged. */
+export function needsAck(
+  action: SheetAction,
+  read: Pick<SigningRead, "flags" | "txKind"> & Partial<Pick<SigningRead, "actions">>,
+  projection?: Pick<ProposalView, "simulation" | "flags">,
+): boolean {
   if (action === "reject" || action === "cancel") return false;
-  const flags: RiskFlag[] = [...read.flags, ...(projection?.flags ?? [])];
+  if (hasUnknownInstruction({ actions: read.actions ?? [], flags: read.flags })) return false;
+  const flags: RiskFlag[] = [...read.flags, ...(projection?.flags ?? [])].filter((f) => f.code !== "UNKNOWN_PROGRAM");
   if (flags.some((f) => f.severity === "danger" || f.code === "AGENT_CONFIG_PROPOSAL")) return true;
   if (projection?.simulation?.verdict === "contradicted") return true;
   return read.txKind === "config";
