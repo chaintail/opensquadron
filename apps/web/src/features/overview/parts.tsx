@@ -7,21 +7,26 @@ import type { MouseEvent, ReactNode, RefObject } from "react";
 import type { Exact, Reading, UnixMs } from "@opensquadron/contracts";
 import {
   AllocationBar,
+  Arrows,
   Button,
   CheckChip,
   CountdownChip,
+  EmptyState,
   FlightStrip,
   Formation,
   Glyph,
   LiveValue,
   MoneyDisplay,
+  NBSP,
   SectionHead,
   SettlementChip,
   Sheet,
   SourceChip,
+  Tag,
   compareExact,
   usd,
 } from "@opensquadron/ui-web";
+import type { TagId } from "@opensquadron/ui-web";
 import { Link, navigate } from "../../app/index.ts";
 import { ROUND, freshMs } from "./model.ts";
 import type { HeroModel, Metric, MetricsModel, NeedsModel, PositionRow, StripModel, VaultRow } from "./model.ts";
@@ -72,7 +77,7 @@ export function RouterArea({ children, className }: { children: ReactNode; class
 
 export function TextLink({ to, children, testId }: { to: string; children: ReactNode; testId?: string }) {
   return (
-    <Link to={to} className="s05-link" data-testid={testId}>
+    <Link to={to} className="os-link s05-link" data-testid={testId}>
       {children}
       <Glyph name="right" />
     </Link>
@@ -83,22 +88,41 @@ export function TextLink({ to, children, testId }: { to: string; children: React
 
 /**
  * Shrinks a one-line figure until it fits its box: the NAV at 320 px, a long metric value. The box
- * keeps its height, so a fit never moves what sits below it.
+ * keeps its height, so a fit never moves what sits below it. Re-queries the target on every pass so
+ * a remounted child (such as `Tint`) is always refitted.
  */
 export function useFit(target: RefObject<HTMLElement | null>, selector: string, key: string) {
   useLayoutEffect(() => {
     const box = target.current;
-    const el = box?.querySelector<HTMLElement>(selector);
-    if (!box || !el) return;
+    if (!box) return;
     const fit = () => {
+      const el = box.querySelector<HTMLElement>(selector);
+      if (!el) return;
       el.style.removeProperty("font-size");
       const cs = getComputedStyle(box);
       const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       if (avail <= 0) return;
-      // Glyph advances do not scale exactly with the size, so step down until the line fits.
-      for (let i = 0; i < 6 && el.scrollWidth > avail; i++) {
+      const fits = () => {
+        if (el.scrollWidth > avail) return false;
+        const br = box.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        const zoom = box.clientWidth > 0 ? br.width / box.clientWidth : 1;
+        return er.width <= avail * zoom + 0.25;
+      };
+      // Glyph advances do not scale linearly with size, so step down until the line fits.
+      for (let i = 0; i < 8 && !fits(); i++) {
         const size = parseFloat(getComputedStyle(el).fontSize);
-        el.style.fontSize = `${Math.floor((size * avail * 99) / el.scrollWidth) / 100}px`;
+        const br = box.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        const zoom = box.clientWidth > 0 ? br.width / box.clientWidth : 1;
+        const measured = Math.max(el.scrollWidth, zoom > 0 ? er.width / zoom : 0);
+        const scaled = Math.floor((size * avail * 98) / measured) / 100;
+        const next = scaled < size ? scaled : size - 0.5;
+        if (next < 10) {
+          el.style.fontSize = "10px";
+          break;
+        }
+        el.style.fontSize = `${next}px`;
       }
     };
     fit();
@@ -111,6 +135,9 @@ export function useFit(target: RefObject<HTMLElement | null>, selector: string, 
     // A web font that lands after the first fit changes every width.
     void document.fonts?.ready.then(later);
     document.fonts?.addEventListener("loadingdone", later);
+    // Refit whenever a descendant remounts (e.g. a live-value tint restarting its animation).
+    const mo = new MutationObserver(fit);
+    mo.observe(box, { childList: true, subtree: true });
     // Only a change of width can change the fit; a height change is the fit's own doing.
     const ro = new ResizeObserver(() => {
       if (box.clientWidth === width) return;
@@ -121,23 +148,42 @@ export function useFit(target: RefObject<HTMLElement | null>, selector: string, 
     return () => {
       cancelAnimationFrame(frame);
       document.fonts?.removeEventListener("loadingdone", later);
+      mo.disconnect();
       ro.disconnect();
     };
   }, [target, selector, key]);
 }
 
 /** A changed figure takes the up or down colour with a wash that fades; nothing on first render. */
-function Tint({ value, children }: { value: Exact; children: ReactNode }) {
-  const prev = useRef(value);
+function Tint({ value, skeleton, children }: { value: Exact; skeleton?: boolean; children: ReactNode }) {
+  const prev = useRef<Exact | null>(skeleton ? null : value);
   const [tint, setTint] = useState<{ dir: "up" | "down"; n: number } | null>(null);
   useEffect(() => {
-    const c = compareExact(value, prev.current);
+    if (skeleton) {
+      prev.current = null;
+      return;
+    }
+    const last = prev.current;
     prev.current = value;
+    if (last === null) return;
+    const c = compareExact(value, last);
     if (c !== 0) setTint((t) => ({ dir: c > 0 ? "up" : "down", n: (t?.n ?? 0) + 1 }));
-  }, [value]);
+  }, [value, skeleton]);
   return (
     <span key={tint?.n ?? 0} className={tint ? `s05-tint os-live os-live--${tint.dir}` : "s05-tint"}>
       {children}
+    </span>
+  );
+}
+
+/** Splits "SOL $138.20" into secondary symbol and ink price, matching Onyx's hero line. */
+function SolPrice({ text }: { text: string }) {
+  const i = text.indexOf(" ");
+  if (i === -1) return <span className="s05-day__sol s05-sk">{text}</span>;
+  return (
+    <span className="s05-day__sol s05-sk">
+      {text.slice(0, i + 1)}
+      <b>{text.slice(i + 1)}</b>
     </span>
   );
 }
@@ -159,34 +205,30 @@ export function Hero({
   useFit(nav, ".os-display", model.navUsd);
   return (
     <section className={skeleton ? "s05-hero is-skel" : "s05-hero"} aria-label="Net asset value" aria-busy={skeleton || undefined}>
-      <span className="s05-reg s05-reg--tl" aria-hidden="true" />
-      <span className="s05-reg s05-reg--tr" aria-hidden="true" />
-      <span className="s05-reg s05-reg--bl" aria-hidden="true" />
-      <span className="s05-reg s05-reg--br" aria-hidden="true" />
       <div className="s05-hero__head">
         <span className="os-t-placard s05-sk">Net asset value</span>
-        <button type="button" className="s05-select" onClick={onVault} disabled={skeleton} data-testid="s05-vault-select" aria-haspopup="dialog">
+        <button type="button" className="os-link s05-select" onClick={onVault} disabled={skeleton} data-testid="s05-vault-select" aria-haspopup="dialog">
           <span className="s05-sk">{vaultLabel}</span>
-          <Glyph name="right" className="s05-chev" />
+          <Glyph name="caret" />
         </button>
       </div>
       <div className="s05-nav" ref={nav}>
-        <Tint value={model.navUsd}>
+        <Tint value={model.navUsd} skeleton={skeleton}>
           <MoneyDisplay value={model.navUsd} rounding={ROUND} testId="s05-nav" />
         </Tint>
       </div>
       <div className="s05-day" data-testid="s05-day-change">
         {model.day ? (
           <span className="s05-day__line">
-            <b className={`s05-day__pct s05-sk ${model.day.dir > 0 ? "os-money--up" : model.day.dir < 0 ? "os-money--down" : ""}`}>
+            <span className={`os-chg s05-sk ${model.day.dir > 0 ? "os-chg--up" : model.day.dir < 0 ? "os-chg--down" : ""}`}>
               <Glyph name={model.day.dir >= 0 ? "up" : "down"} />
-              {model.day.pct}
-            </b>
+              <span>{model.day.pct}</span>
+            </span>
             <span className="s05-day__usd s05-sk">{model.day.usd}</span>
           </span>
         ) : null}
         <span className="s05-day__line">
-          {model.solPrice ? <span className="s05-day__usd s05-sk">{model.solPrice}</span> : null}
+          {model.solPrice ? <SolPrice text={model.solPrice} /> : null}
           {model.priceReading ? <AgeChip reading={model.priceReading} testId="s05-source" /> : skeleton ? <span className="os-src">Pyth 0 s</span> : null}
         </span>
       </div>
@@ -204,18 +246,33 @@ export function Hero({
 
 // ---- metrics ----
 
-function MetricCell({ id, label, metric }: { id: string; label: string; metric: Metric }) {
+function MetricValue({ metric, skeleton }: { metric: Metric; skeleton?: boolean }) {
+  const i = metric.value.indexOf(NBSP);
+  const num = i === -1 ? metric.value : metric.value.slice(0, i);
+  const unit = i === -1 ? null : metric.value.slice(i + 1);
+  const main = !skeleton && metric.exact !== undefined ? <LiveValue value={metric.exact}>{num}</LiveValue> : num;
+  return (
+    <>
+      {main}
+      {unit ? <small className="s05-metric__unit">{`${NBSP}${unit}`}</small> : null}
+    </>
+  );
+}
+
+function MetricCell({ id, label, metric, skeleton }: { id: string; label: string; metric: Metric; skeleton?: boolean }) {
   const cell = useRef<HTMLDivElement>(null);
   useFit(cell, ".s05-metric__value", metric.value);
   return (
     <div className="s05-metric" data-testid={`s05-metric-${id}`} ref={cell}>
-      <span className="os-t-placard s05-sk">{label}</span>
+      <span className="s05-metric__label s05-sk">{label}</span>
       {metric.href ? (
         <Link to={metric.href} className="s05-metric__value s05-metric__value--act s05-sk">
-          {metric.value}
+          <span>{metric.value}</span>
         </Link>
       ) : (
-        <b className="s05-metric__value s05-sk">{metric.exact !== undefined ? <LiveValue value={metric.exact}>{metric.value}</LiveValue> : metric.value}</b>
+        <b className="s05-metric__value s05-sk">
+          <MetricValue metric={metric} skeleton={skeleton} />
+        </b>
       )}
       <small className="s05-metric__cap s05-sk">{metric.caption}</small>
     </div>
@@ -225,15 +282,24 @@ function MetricCell({ id, label, metric }: { id: string; label: string; metric: 
 export function Metrics({ model, skeleton }: { model: MetricsModel; skeleton?: boolean }) {
   return (
     <div className={skeleton ? "s05-metrics is-skel" : "s05-metrics"} aria-busy={skeleton || undefined}>
-      <MetricCell id="reserves" label="Liquid reserves" metric={model.reserves} />
-      <MetricCell id="runway" label="Runway" metric={model.runway} />
-      <MetricCell id="net-sol" label="Net SOL exposure" metric={model.netSol} />
-      <MetricCell id="threshold" label="Threshold" metric={model.threshold} />
+      <MetricCell id="reserves" label="Liquid reserves" metric={model.reserves} skeleton={skeleton} />
+      <MetricCell id="runway" label="Runway" metric={model.runway} skeleton={skeleton} />
+      <MetricCell id="net-sol" label="Net SOL exposure" metric={model.netSol} skeleton={skeleton} />
+      <MetricCell id="threshold" label="Threshold" metric={model.threshold} skeleton={skeleton} />
     </div>
   );
 }
 
 // ---- needs you ----
+
+const CHECK_TAG_ID: Partial<Record<string, TagId>> = {
+  "Simulated as vault": "simulatedAsVault",
+  "Not simulated": "notSimulated",
+  Contradicted: "contradicted",
+  "Request simulated": "requestSimulated",
+  "Fill by keeper": "fillByKeeper",
+  Stale: "stale",
+};
 
 function Strip({ s, testId }: { s: StripModel; testId: string }) {
   const end =
@@ -254,11 +320,16 @@ function Strip({ s, testId }: { s: StripModel; testId: string }) {
       age={s.age}
       title={s.title}
       amount={s.amount}
-      checks={s.checks.map((c) => (
-        <CheckChip key={c.text} tone={c.tone}>
-          {c.text}
-        </CheckChip>
-      ))}
+      checks={s.checks.map((c) => {
+        const tagId = CHECK_TAG_ID[c.text];
+        return tagId ? (
+          <Tag key={c.text} id={tagId} />
+        ) : (
+          <CheckChip key={c.text} tone={c.tone}>
+            {c.text}
+          </CheckChip>
+        );
+      })}
       end={end}
       href={s.href}
       testId={testId}
@@ -300,12 +371,19 @@ export function NeedsYou({
   const strips = model?.strips ?? [];
   const action = count > 0 && !skeleton ? <TextLink to={proposalsHref}>{`${count} in proposals`}</TextLink> : undefined;
   return (
-    <section className="s05-needs" data-testid="s05-needs" aria-busy={skeleton || undefined} aria-labelledby="s05-needs-title">
-      <SectionHead title={watch ? "Waiting for votes" : "Needs you"} action={action} id="s05-needs-title" />
+    <aside className="s05-needs" data-testid="s05-needs" aria-busy={skeleton || undefined} aria-labelledby="s05-needs-title">
+      <SectionHead
+        variant="list"
+        title={watch ? "Waiting for votes" : "Needs you"}
+        count={!skeleton && strips.length > 0 ? strips.length : undefined}
+        countTone={!watch ? "you" : undefined}
+        action={action}
+        id="s05-needs-title"
+      />
       {watch ? (
         <div className="s05-connect">
           <span>Connect a wallet to vote</span>
-          <button type="button" className="s05-link s05-link--button" onClick={onConnect}>
+          <button type="button" className="os-link s05-link" onClick={onConnect}>
             Connect
             <Glyph name="right" />
           </button>
@@ -313,17 +391,22 @@ export function NeedsYou({
       ) : null}
       {error}
       {skeleton ? (
-        <div className="os-strips is-skel" aria-hidden="true">
+        <div className="os-strips os-skeleton is-skel" aria-hidden="true">
           <Strip s={STAND_IN} testId="s05-needs-skeleton-0" />
           <Strip s={STAND_IN} testId="s05-needs-skeleton-1" />
         </div>
       ) : strips.length === 0 && !error ? (
-        <div className="s05-empty" data-testid="s05-empty">
-          <b>Nothing needs you</b>
-          <span>New proposals and health flags show here.</span>
-          <TextLink to={proposalsHref} testId="s05-all-proposals">
-            All proposals
-          </TextLink>
+        <div className="os-card" data-testid="s05-empty">
+          <EmptyState
+            title="Nothing needs you"
+            action={
+              <TextLink to={proposalsHref} testId="s05-all-proposals">
+                All proposals
+              </TextLink>
+            }
+          >
+            New proposals and health flags show here.
+          </EmptyState>
         </div>
       ) : (
         <RouterArea className="os-strips s05-strips">
@@ -339,35 +422,48 @@ export function NeedsYou({
           </TextLink>
         </div>
       ) : null}
-    </section>
+    </aside>
   );
 }
 
 // ---- positions (desktop) ----
 
-export function Positions({ rows, href, skeleton, error }: { rows: PositionRow[] | null; href: string; skeleton?: boolean; error?: ReactNode }) {
+export function Positions({
+  rows,
+  voters = 2,
+  href,
+  skeleton,
+  error,
+}: {
+  rows: PositionRow[] | null;
+  voters?: number;
+  href: string;
+  skeleton?: boolean;
+  error?: ReactNode;
+}) {
   return (
     <section className="s05-positions" data-testid="s05-positions" aria-busy={skeleton || undefined}>
-      <SectionHead title="Positions" action={<TextLink to={href}>Positions</TextLink>} />
+      <SectionHead variant="list" title="Positions" action={<TextLink to={href}>Positions</TextLink>} />
       {error ??
         (skeleton || rows === null ? (
-          <div className="s05-card s05-rows is-skel" aria-hidden="true">
+          <div className="os-card s05-rows is-skel" aria-hidden="true">
             <div className="s05-pos">
-              <span className="os-t-placard s05-sk">Jupiter Perps</span>
+              <span className="s05-pos__venue s05-sk">Jupiter Perps</span>
               <span className="s05-pos__size s05-sk">Short 0.00 SOL</span>
               <span className="s05-pos__usd s05-sk">$0.00</span>
             </div>
           </div>
         ) : rows.length === 0 ? (
-          <div className="s05-card s05-empty s05-empty--card">
-            <b>No open positions</b>
-            <span>Hedges you open from the planner show here.</span>
+          <div className="os-card">
+            <EmptyState art={<Arrows n={voters} size={56} />} title="No open positions">
+              Hedges you open from the planner show here.
+            </EmptyState>
           </div>
         ) : (
-          <div className="s05-card s05-rows">
+          <div className="os-card s05-rows">
             {rows.map((r) => (
               <div className="s05-pos" key={r.key}>
-                <span className="os-t-placard">{r.venue}</span>
+                <span className="s05-pos__venue">{r.venue}</span>
                 <span className="s05-pos__size">{r.size}</span>
                 <span className="s05-pos__usd">{r.notional}</span>
                 <span className="s05-pos__chip">{r.settlement ? <SettlementChip settlement={r.settlement} /> : null}</span>
@@ -383,13 +479,13 @@ export function Positions({ rows, href, skeleton, error }: { rows: PositionRow[]
 
 export function ErrorRow({ at, onRetry, testId = "s05-error" }: { at: string | null; onRetry: () => void; testId?: string }) {
   return (
-    <div className="s05-error" role="alert" data-testid={testId}>
-      <Glyph name="bang" className="s05-error__icon" />
+    <div className="s05-error os-banner os-banner--stop" role="alert" data-testid={testId}>
+      <Glyph name="bang" />
       <div className="s05-error__text">
-        <b>Could not read the squadron from either endpoint.</b>
-        {at ? <span>{`Showing values from ${at}.`}</span> : null}
+        <p className="os-banner__title">Could not read the squadron from either endpoint.</p>
+        {at ? <p className="os-banner__text">{`Showing values from ${at}.`}</p> : null}
       </div>
-      <Button small onClick={onRetry}>
+      <Button small tone="line" onClick={onRetry}>
         Try again
       </Button>
     </div>
