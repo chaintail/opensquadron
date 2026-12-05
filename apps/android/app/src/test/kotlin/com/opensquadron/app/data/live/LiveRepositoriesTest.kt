@@ -50,9 +50,13 @@ import opensquadron.chaincore.model.AssetMint
 import opensquadron.chaincore.model.ContractJson
 import opensquadron.chaincore.model.DecodedActionComputeBudget
 import opensquadron.chaincore.model.DecodedActionMemo
+import opensquadron.chaincore.model.DecodedActionPerpCollateral
+import opensquadron.chaincore.model.DecodedActionPerpCollateralDirection
 import opensquadron.chaincore.model.DecodedActionPerpOpen
 import opensquadron.chaincore.model.DecodedActionSwap
 import opensquadron.chaincore.model.DecodedActionTokenAccountCreate
+import opensquadron.chaincore.model.DecodedActionTokenAuthority
+import opensquadron.chaincore.model.DecodedActionTokenAuthorityOp
 import opensquadron.chaincore.model.DecodedActionTransfer
 import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.Exact
@@ -631,6 +635,78 @@ class LiveRepositoriesTest {
         assertEquals(Side.V_short, percOpen.side)
         assertEquals(Exact("0.0001"), percOpen.sizeBase)
         assertEquals(Exact("49670.418"), percOpen.limitPrice)
+
+        // 3. Phoenix market order, collapsed deposit pair and collapsed withdrawal triple through default app reader.
+        val phoenixOpenIx = decodeVectorIx("packages/vectors/out/decode-phoenix/ix.json", "sol_short_open_x1b")
+        val phoenixOpenVaultTx = encodeVaultTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember1.value,
+            index = vectorIndex.value,
+            vaultIndex = 0,
+            message = storedMessageFor(listOf(phoenixOpenIx)),
+        )
+        val phoenixOpenAccounts = mapOf(
+            vectorMultisig.value to rpcAccount(vectorBytes("multisig_rent_some"), SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda.value to rpcAccount(vectorBytes("proposal_active"), SquadsAccounts.PROGRAM_ID),
+            vectorTxPda.value to rpcAccount(phoenixOpenVaultTx, SquadsAccounts.PROGRAM_ID),
+        )
+        configureChainState(primary = phoenixOpenAccounts, secondary = phoenixOpenAccounts)
+        val phoenixOpenView = live.proposals.get(vectorMultisig, vectorIndex).requireSuccess()
+        assertTrue(phoenixOpenView.flags.isEmpty())
+        val phxOpen = assertIs<DecodedActionPerpOpen>(phoenixOpenView.actions.single())
+        assertEquals(VenueId.V_phoenix, phxOpen.venue)
+        assertEquals("SOL", phxOpen.market)
+        assertEquals(Side.V_short, phxOpen.side)
+        assertEquals(Exact("0.01"), phxOpen.sizeBase)
+        assertEquals(Exact("59.72"), phxOpen.limitPrice)
+
+        val phoenixWithdrawIxs = decodeVectorSequence(
+            "packages/vectors/out/decode-phoenix/withdraw-approval.json",
+            "withdraw_with_pinned_ember_approval",
+        )
+        val phoenixWithdrawVaultTx = encodeVaultTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember1.value,
+            index = vectorIndex.value,
+            vaultIndex = 0,
+            message = storedMessageFor(phoenixWithdrawIxs),
+        )
+        val phoenixWithdrawAccounts = mapOf(
+            vectorMultisig.value to rpcAccount(vectorBytes("multisig_rent_some"), SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda.value to rpcAccount(vectorBytes("proposal_active"), SquadsAccounts.PROGRAM_ID),
+            vectorTxPda.value to rpcAccount(phoenixWithdrawVaultTx, SquadsAccounts.PROGRAM_ID),
+        )
+        configureChainState(primary = phoenixWithdrawAccounts, secondary = phoenixWithdrawAccounts)
+        val phoenixWithdrawView = live.proposals.get(vectorMultisig, vectorIndex).requireSuccess()
+        assertTrue(phoenixWithdrawView.flags.isEmpty(), "Pinned Phoenix withdrawal must not raise TOKEN_DELEGATE_OR_CLOSE")
+        val phxWithdraw = assertIs<DecodedActionPerpCollateral>(phoenixWithdrawView.actions.single())
+        assertEquals(VenueId.V_phoenix, phxWithdraw.venue)
+        assertEquals(DecodedActionPerpCollateralDirection.V_withdraw, phxWithdraw.direction)
+        assertEquals(Exact("5.001468"), phxWithdraw.amount)
+
+        // 4. Phoenix withdrawal with a non-Ember delegate still raises TOKEN_DELEGATE_OR_CLOSE through the app reader.
+        val badPhoenixWithdrawIxs = decodeVectorSequence(
+            "packages/vectors/out/decode-phoenix/withdraw-approval.json",
+            "withdraw_with_other_delegate_raises_flag",
+        )
+        val badPhoenixWithdrawVaultTx = encodeVaultTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember1.value,
+            index = vectorIndex.value,
+            vaultIndex = 0,
+            message = storedMessageFor(badPhoenixWithdrawIxs),
+        )
+        val badPhoenixAccounts = mapOf(
+            vectorMultisig.value to rpcAccount(vectorBytes("multisig_rent_some"), SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda.value to rpcAccount(vectorBytes("proposal_active"), SquadsAccounts.PROGRAM_ID),
+            vectorTxPda.value to rpcAccount(badPhoenixWithdrawVaultTx, SquadsAccounts.PROGRAM_ID),
+        )
+        configureChainState(primary = badPhoenixAccounts, secondary = badPhoenixAccounts)
+        val badPhoenixView = live.proposals.get(vectorMultisig, vectorIndex).requireSuccess()
+        assertEquals(listOf(RiskCode.V_TOKEN_DELEGATE_OR_CLOSE), badPhoenixView.flags.map { it.code })
+        assertEquals(3, badPhoenixView.actions.size)
+        val badApprove = assertIs<DecodedActionTokenAuthority>(badPhoenixView.actions[0])
+        assertEquals(DecodedActionTokenAuthorityOp.V_approve, badApprove.op)
     }
 
     @Test
@@ -955,6 +1031,14 @@ class LiveRepositoriesTest {
             .map { it.jsonObject }
             .single { it.getValue("name").jsonPrimitive.content == name }
         return ContractJson.codec.decodeFromJsonElement(Ix.serializer(), case.getValue("input"))
+    }
+
+    private fun decodeVectorSequence(relativePath: String, name: String): List<Ix> {
+        val doc = Json.parseToJsonElement(readUtf8(repoRoot.resolve(relativePath))).jsonObject
+        val case = doc.getValue("cases").jsonArray
+            .map { it.jsonObject }
+            .single { it.getValue("name").jsonPrimitive.content == name }
+        return case.getValue("inputs").jsonArray.map { ContractJson.codec.decodeFromJsonElement(Ix.serializer(), it) }
     }
 
     private fun associatedTokenAddress(owner: String, mint: String, tokenProgram: String): String =

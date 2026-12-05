@@ -18,6 +18,9 @@ import opensquadron.chaincore.decode.core.Description
 import opensquadron.chaincore.decode.core.StoredMessages
 import opensquadron.chaincore.decode.core.WordingRenderer
 import opensquadron.chaincore.decode.core.createDecoderRegistry
+import opensquadron.chaincore.decode.phoenix.PhoenixDecoder
+import opensquadron.chaincore.decode.phoenix.decodeAllWithPhoenix
+import opensquadron.chaincore.decode.phoenix.registerPhoenix
 import opensquadron.chaincore.model.AssetRef
 import opensquadron.chaincore.model.ContractJson
 import opensquadron.chaincore.model.Ix
@@ -38,7 +41,7 @@ import kotlin.test.assertTrue
  * line for the Android gate log, and asserts zero differences against tools/proof/diff/corpus/ts-hashes.json.
  */
 class DifferentialDecodeTest {
-    private val registry = createDecoderRegistry()
+    private val registry = createDecoderRegistry().registerPhoenix()
     private val renderer = WordingRenderer()
     private val loader = VectorLoader()
     private val root: Path = VectorLoader.repositoryRoot()
@@ -143,6 +146,7 @@ class DifferentialDecodeTest {
         val allRecords = mutableListOf<JsonObject>()
         val coreRecords = mutableListOf<JsonObject>()
         val jupiterRecords = mutableListOf<JsonObject>()
+        val phoenixRecords = mutableListOf<JsonObject>()
         val squadsRecords = mutableListOf<JsonObject>()
         val generatedRecords = mutableListOf<JsonObject>()
 
@@ -169,6 +173,29 @@ class DifferentialDecodeTest {
             val decoded = registry.decode(ix, DecodeContext())
             val record = buildRecord("decode-jupiter/ix.json/$name", "decodeJupiter", null, decoded.actions, decoded.flags)
             jupiterRecords.add(record)
+            allRecords.add(record)
+        }
+
+        // 2b. Committed VEN-07 decode-phoenix single (40) and sequence (6) vectors (46 cases)
+        for (item in loader.cases("decode-phoenix/ix.json")) {
+            val c = item.jsonObject
+            val name = c.getValue("name").jsonPrimitive.content
+            val ix = ContractJson.codec.decodeFromJsonElement(Ix.serializer(), c.getValue("input"))
+            val decoded = PhoenixDecoder.decodeInstruction(ix)
+            val record = buildRecord("decode-phoenix/ix.json/$name", "decodePhoenix", null, decoded.actions, decoded.flags)
+            phoenixRecords.add(record)
+            allRecords.add(record)
+        }
+        val phoenixSeqPath = root.resolve("packages/vectors/out/decode-phoenix/withdraw-approval.json")
+        val phoenixSeqDoc = ContractJson.codec.parseToJsonElement(Files.readString(phoenixSeqPath)).jsonObject
+        for (item in phoenixSeqDoc.getValue("cases").jsonArray) {
+            val c = item.jsonObject
+            val name = c.getValue("name").jsonPrimitive.content
+            val ixs = c.getValue("inputs").jsonArray.map { ContractJson.codec.decodeFromJsonElement(Ix.serializer(), it) }
+            val decoded = registry.decodeAllWithPhoenix(ixs, DecodeContext())
+            assertEquals(PhoenixDecoder.decodeInstructions(ixs), decoded, "Phoenix standalone vs registry parity: $name")
+            val record = buildRecord("decode-phoenix/withdraw-approval.json/$name", "decodePhoenix", null, decoded.actions, decoded.flags)
+            phoenixRecords.add(record)
             allRecords.add(record)
         }
 
@@ -253,6 +280,7 @@ class DifferentialDecodeTest {
 
         val (coreSha, coreById) = summarize(coreRecords)
         val (jupiterSha, jupiterById) = summarize(jupiterRecords)
+        val (phoenixSha, phoenixById) = summarize(phoenixRecords)
         val (squadsSha, squadsById) = summarize(squadsRecords)
         val (generatedSha, generatedById) = summarize(generatedRecords)
         val overallSha = sha256Hex(canonicalJson(JsonArray(allRecords)))
@@ -278,6 +306,7 @@ class DifferentialDecodeTest {
             put("sections", buildJsonObject {
                 put("decodeCore", sectionJson(coreRecords.size, coreSha, coreById))
                 put("decodeJupiter", sectionJson(jupiterRecords.size, jupiterSha, jupiterById))
+                put("decodePhoenix", sectionJson(phoenixRecords.size, phoenixSha, phoenixById))
                 put("squadsMessages", sectionJson(squadsRecords.size, squadsSha, squadsById))
                 put("generatedMessages", sectionJson(generatedRecords.size, generatedSha, generatedById))
             })
@@ -294,6 +323,7 @@ class DifferentialDecodeTest {
         val actualBySection = mapOf(
             "decodeCore" to coreById,
             "decodeJupiter" to jupiterById,
+            "decodePhoenix" to phoenixById,
             "squadsMessages" to squadsById,
             "generatedMessages" to generatedById,
         )
@@ -310,7 +340,7 @@ class DifferentialDecodeTest {
 
         println(
             "QA02-KOTLIN-DIFF cases=${allRecords.size} overallSha256=$overallSha " +
-                "decodeCore=$coreSha decodeJupiter=$jupiterSha squadsMessages=$squadsSha " +
+                "decodeCore=$coreSha decodeJupiter=$jupiterSha decodePhoenix=$phoenixSha squadsMessages=$squadsSha " +
                 "generatedMessages=$generatedSha mismatches=${mismatches.size}",
         )
 

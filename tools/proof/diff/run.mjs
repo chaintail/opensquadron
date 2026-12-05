@@ -92,6 +92,7 @@ if (kotlinHashesPath) {
       parsed.overallSha256 === tsRun.manifest.overallSha256 &&
       parsed.decodeCore === tsRun.manifest.sections.decodeCore.sha256 &&
       parsed.decodeJupiter === tsRun.manifest.sections.decodeJupiter.sha256 &&
+      parsed.decodePhoenix === tsRun.manifest.sections.decodePhoenix.sha256 &&
       parsed.squadsMessages === tsRun.manifest.sections.squadsMessages.sha256 &&
       parsed.generatedMessages === tsRun.manifest.sections.generatedMessages.sha256;
     kotlinComparison = { mode: 'gate-log-hash', equal, parsed };
@@ -107,12 +108,12 @@ if (writeReport) {
 
   const report = {
     format: 'opensquadron-diff-report-v1',
-    task: 'FIX-DIV',
+    task: 'VENUES-WIRE',
     status: fullKotlinVerified ? 'PASS' : 'BLOCKED',
     baseHead: head,
     nodeVersion: process.version,
     summary: fullKotlinVerified
-      ? `Zero differences between TypeScript and Kotlin across all 107 decode vectors, 10 Squads stored-message cases and ${tsRun.manifest.sections.generatedMessages.count} generated messages (${tsRun.manifest.totalCases} total cases, including DIV-01..DIV-07 closure cases).`
+      ? `Zero differences between TypeScript and Kotlin across all 153 decode vectors (95 core, 12 Jupiter, 40 Phoenix single, 6 Phoenix sequences), 10 Squads stored-message cases and ${tsRun.manifest.sections.generatedMessages.count} generated messages (${tsRun.manifest.totalCases} total cases, including DIV-01..DIV-07 closure cases).`
       : `TypeScript decoded and pinned all ${tsRun.manifest.totalCases} cases; run the Android gate and supply --kotlin-log and --gate-line to verify Kotlin parity.`,
     typescript: {
       status: 'PASS',
@@ -121,6 +122,7 @@ if (writeReport) {
       sections: {
         decodeCore: { count: tsRun.manifest.sections.decodeCore.count, sha256: tsRun.manifest.sections.decodeCore.sha256 },
         decodeJupiter: { count: tsRun.manifest.sections.decodeJupiter.count, sha256: tsRun.manifest.sections.decodeJupiter.sha256 },
+        decodePhoenix: { count: tsRun.manifest.sections.decodePhoenix.count, sha256: tsRun.manifest.sections.decodePhoenix.sha256 },
         squadsMessages: { count: tsRun.manifest.sections.squadsMessages.count, sha256: tsRun.manifest.sections.squadsMessages.sha256 },
         generatedMessages: { count: tsRun.manifest.sections.generatedMessages.count, sha256: tsRun.manifest.sections.generatedMessages.sha256 },
       },
@@ -137,6 +139,13 @@ if (writeReport) {
           verified: gatePass,
           suite: 'opensquadron.chaincore.decode.core.DecoderVectorsTest',
           note: 'Both TS and Kotlin assert exact JSON equality of DecodedAction[] against the same 107 committed vector expected values.',
+        },
+        decodePhoenixVectors: {
+          cases: 46,
+          differences: gatePass ? 0 : null,
+          verified: gatePass,
+          suite: 'opensquadron.chaincore.decode.phoenix.PhoenixDecoderTest',
+          note: 'Both TS and Kotlin assert exact JSON equality of DecodedAction[] and RiskFlag[] against all 40 single and 6 sequence decode-phoenix vectors.',
         },
         squadsMessagesDecompile: {
           cases: 10,
@@ -233,7 +242,7 @@ if (writeReport) {
 const summary = [
   kotlinComparison ? (kotlinComparison.equal ? 'PASS' : 'FAIL') : 'TS-PASS',
   `cases=${tsRun.manifest.totalCases}`,
-  `vectors=${tsRun.vectorExpectationChecks.decodeCoreMatched + tsRun.vectorExpectationChecks.decodeJupiterMatched}`,
+  `vectors=${tsRun.vectorExpectationChecks.decodeCoreMatched + tsRun.vectorExpectationChecks.decodeJupiterMatched + tsRun.vectorExpectationChecks.decodePhoenixSingleMatched + tsRun.vectorExpectationChecks.decodePhoenixSequenceMatched}`,
   `squadsMsgs=${tsRun.vectorExpectationChecks.squadsMessagesMatched}`,
   `generated=${tsRun.manifest.sections.generatedMessages.count}`,
   `tsSha256=${tsRun.manifest.overallSha256}`,

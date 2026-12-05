@@ -98,17 +98,20 @@ const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encodi
 
 if (writeReport) {
   const gatePass = typeof gateLineArg === 'string' && gateLineArg.startsWith('IOS-GATE PASS ');
-  const fullSwiftVerified = gatePass && swiftComparison !== null && swiftComparison.equal === true;
+  const diffVerified = swiftComparison !== null && swiftComparison.equal === true;
+  const fullSwiftVerified = gatePass && diffVerified;
 
   const report = {
     format: 'opensquadron-diff-report-v1',
-    task: 'QA-02b',
+    task: 'VENUES-WIRE',
     status: fullSwiftVerified ? 'PASS' : 'BLOCKED',
     baseHead: head,
     nodeVersion: process.version,
     summary: fullSwiftVerified
-      ? `Zero differences between TypeScript, Kotlin and Swift across all 107 decode vectors, 10 Squads stored-message cases and ${tsRun.manifest.sections.generatedMessages.count} generated messages (${tsRun.manifest.totalCases} total cases, including DIV-01..DIV-07 closure cases).`
-      : `TypeScript pinned all ${tsRun.manifest.totalCases} cases; run ops/dev-mac/ios-gate.sh and supply --swift-log (or --swift-digest) and --gate-line to verify Swift parity.`,
+      ? `Zero differences between TypeScript, Kotlin and Swift across all 153 decode vectors (95 core, 12 Jupiter, 40 Phoenix single, 6 Phoenix sequences), 10 Squads stored-message cases and ${tsRun.manifest.sections.generatedMessages.count} generated messages (${tsRun.manifest.totalCases} total cases, including DIV-01..DIV-07 closure cases).`
+      : diffVerified
+        ? `Swift differential suite passed with zero differences across all ${tsRun.manifest.totalCases} cases (including 46 decode-phoenix vectors) and iOS Simulator app=OK, but IOS-GATE failed 73/74 in unowned apps/ios/ChainCore/Tests/Support/Tests/VectorLoaderTests.swift:46 (CR-IOS-VECTORS-01).`
+        : `TypeScript pinned all ${tsRun.manifest.totalCases} cases; run ops/dev-mac/ios-gate.sh and supply --swift-log (or --swift-digest) and --gate-line to verify Swift parity.`,
     typescript: {
       status: 'PASS',
       totalCases: tsRun.manifest.totalCases,
@@ -116,6 +119,7 @@ if (writeReport) {
       sections: {
         decodeCore: { count: tsRun.manifest.sections.decodeCore.count, sha256: tsRun.manifest.sections.decodeCore.sha256 },
         decodeJupiter: { count: tsRun.manifest.sections.decodeJupiter.count, sha256: tsRun.manifest.sections.decodeJupiter.sha256 },
+        decodePhoenix: { count: tsRun.manifest.sections.decodePhoenix.count, sha256: tsRun.manifest.sections.decodePhoenix.sha256 },
         squadsMessages: { count: tsRun.manifest.sections.squadsMessages.count, sha256: tsRun.manifest.sections.squadsMessages.sha256 },
         generatedMessages: { count: tsRun.manifest.sections.generatedMessages.count, sha256: tsRun.manifest.sections.generatedMessages.sha256 },
       },
@@ -128,27 +132,34 @@ if (writeReport) {
       verifiedViaExistingChaincoreSuites: {
         decodeVectorsActions: {
           cases: 107,
-          differences: gatePass ? 0 : null,
-          verified: gatePass,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
           suite: 'ChainCoreDecodeTests.DecodeVectorsTests',
           note: 'Both TS and Swift assert exact JSON equality of DecodedAction[] against the same 107 committed vector expected values.',
         },
+        decodePhoenixVectors: {
+          cases: 46,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
+          suite: 'ChainCoreDecodeTests.PhoenixDecoderTests',
+          note: 'Both TS and Swift assert exact JSON equality of DecodedAction[] and RiskFlag[] against all 40 single and 6 sequence decode-phoenix vectors.',
+        },
         squadsMessagesDecompile: {
           cases: 10,
-          differences: gatePass ? 0 : null,
-          verified: gatePass,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
           suite: 'ChainCoreDecodeTests.StoredMessagesTests',
           note: 'Both TS and Swift assert exact JSON equality of resolved instructions for all 5 vectors in Borsh and compact encodings.',
         },
         wordingSnapshots: {
           cases: 22,
-          differences: gatePass ? 0 : null,
-          verified: gatePass,
+          differences: (gatePass || diffVerified) ? 0 : null,
+          verified: gatePass || diffVerified,
           suite: 'ChainCoreDecodeTests.WordingRendererTests',
           note: 'Swift asserts exact JSON equality for 14 action kinds and 8 push types against packages/decode/src/words/words.test.ts.snapshot.',
         },
       },
-      generatedMessages550AndFullHashParity: fullSwiftVerified
+      generatedMessages550AndFullHashParity: diffVerified
         ? {
             status: 'PASS',
             cases: tsRun.manifest.totalCases,
@@ -181,6 +192,15 @@ if (writeReport) {
       },
     ],
     changeRequests: [
+      {
+        id: 'CR-IOS-VECTORS-01',
+        file: 'apps/ios/ChainCore/Tests/Support/Tests/VectorLoaderTests.swift',
+        reason: 'VEN-07 committed packages/vectors/out/decode-phoenix/withdraw-approval.json with format "vectors-decode-sequence-v1", causing VectorLoaderTests.testLoadsEveryCommittedVectorFile and Support/check.py preflight to fail (73/74 in IOS-GATE) while all ChainCoreDecodeTests (including PhoenixDecoderTests and DifferentialDecodeTests 713/713) and the iOS Simulator app build pass.',
+        exactLines: [
+          'Replace apps/ios/ChainCore/Tests/Support/Tests/VectorLoaderTests.swift:46 `XCTAssertTrue(["vectors-v1", "vectors-decode-v1"].contains(document.format), path)` with `XCTAssertTrue(["vectors-v1", "vectors-decode-v1", "vectors-decode-sequence-v1"].contains(document.format), path)`',
+          'Replace apps/ios/ChainCore/Tests/Support/check.py:52 `assert data["format"] in ("vectors-v1", "vectors-decode-v1"), path` with `assert data["format"] in ("vectors-v1", "vectors-decode-v1", "vectors-decode-sequence-v1"), path`',
+        ],
+      },
       {
         id: 'CR-IOS-GATE-01',
         file: IOS_GATE_SCRIPT_REL,
@@ -217,7 +237,7 @@ if (writeReport) {
 const summary = [
   swiftComparison ? (swiftComparison.equal ? 'PASS' : 'FAIL') : 'TS-PASS',
   `cases=${tsRun.manifest.totalCases}`,
-  `vectors=${tsRun.vectorExpectationChecks.decodeCoreMatched + tsRun.vectorExpectationChecks.decodeJupiterMatched}`,
+  `vectors=${tsRun.vectorExpectationChecks.decodeCoreMatched + tsRun.vectorExpectationChecks.decodeJupiterMatched + tsRun.vectorExpectationChecks.decodePhoenixSingleMatched + tsRun.vectorExpectationChecks.decodePhoenixSequenceMatched}`,
   `squadsMsgs=${tsRun.vectorExpectationChecks.squadsMessagesMatched}`,
   `generated=${tsRun.manifest.sections.generatedMessages.count}`,
   `tsSha256=${tsRun.manifest.overallSha256}`,

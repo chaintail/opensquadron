@@ -12,6 +12,8 @@ public enum DecodePrograms {
     public static let vote = "Vote111111111111111111111111111111111111111"
     public static let jupiterPerps = "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu"
     public static let percolator = "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB"
+    public static let phoenixEternal = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
+    public static let phoenixEmber = "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy"
     public static let memos: [String] = [
         "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
         "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
@@ -154,7 +156,18 @@ public final class DecoderRegistry: @unchecked Sendable {
     }
 
     /// Decodes a list of instructions, preserving action and risk-flag ordering.
+    /// When both Phoenix Eternal and Ember are registered, applies Phoenix withdrawal-triple and
+    /// deposit-pair collapsing while delegating all other instructions to this registry.
     public func decodeAll(_ instructions: [Ix], context: DecodeContext = DecodeContext()) throws -> DecodeResult {
+        let hasPhoenix: Bool = {
+            lock.lock()
+            defer { lock.unlock() }
+            return decoders[DecodePrograms.phoenixEternal] != nil
+                && decoders[DecodePrograms.phoenixEmber] != nil
+        }()
+        if hasPhoenix {
+            return try PhoenixDecoder.decodeAll(instructions, registry: self, context: context)
+        }
         var actions: [DecodedAction] = []
         var flags: [RiskFlag] = []
         actions.reserveCapacity(instructions.count)
@@ -201,8 +214,8 @@ public extension Ix {
     }
 }
 
-/// Creates a fresh caller-owned registry with all built-in core, authority-warning, Jupiter Perps
-/// and Percolator instruction decoders registered.
+/// Creates a fresh caller-owned registry with all built-in core, authority-warning, Jupiter Perps,
+/// Percolator and Phoenix instruction decoders registered.
 public func createDecoderRegistry(core: EmbeddedCore? = nil) -> DecoderRegistry {
     let registry = DecoderRegistry()
     do {
@@ -210,6 +223,7 @@ public func createDecoderRegistry(core: EmbeddedCore? = nil) -> DecoderRegistry 
             .register(DecodePrograms.percolator) { ix, context in
                 try PercolatorDecoder.decode(ix, context: context, core: core)
             }
+            .registerPhoenix(core: core)
             .register(DecodePrograms.system) { ix, context in
                 try BuiltinDecoders.decodeSystem(ix, context: context)
             }
