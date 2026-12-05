@@ -562,6 +562,53 @@ public final class SolanaRpcClient: Sendable {
         )
     }
 
+    /// Reads `getSignatureStatuses` for one signature from both independent RPC endpoints, capturing
+    /// each endpoint's non-cancellation outcome independently so callers can observe a single-side
+    /// confirmation or failure even if the other endpoint has a transient transport error.
+    public func readSignatureStatusPerEndpoint(
+        _ signature: String
+    ) async throws -> (
+        primary: Result<RpcSignatureStatus?, Error>,
+        secondary: Result<RpcSignatureStatus?, Error>,
+        endpoints: [String]
+    ) {
+        do {
+            try Base58.decodeSignature(signature)
+        } catch {
+            throw RpcError.invalidArgument("Invalid Solana signature: \(signature)")
+        }
+        guard let secondaryURL, let verificationEndpoint else {
+            throw RpcError.missingVerificationEndpoint
+        }
+        let primaryDomain = try Self.providerDomain(primaryURL)
+        let secondaryDomain = try Self.providerDomain(secondaryURL)
+        guard primaryDomain != secondaryDomain else {
+            throw RpcError.sameProviderDomain(primaryDomain)
+        }
+
+        let primaryResult: Result<RpcSignatureStatus?, Error>
+        do {
+            primaryResult = .success(try await fetchSignatureStatuses(url: primaryURL, signatures: [signature]).first ?? nil)
+        } catch let cancelled as CancellationError {
+            throw cancelled
+        } catch {
+            primaryResult = .failure(error)
+        }
+
+        try Task.checkCancellation()
+
+        let secondaryResult: Result<RpcSignatureStatus?, Error>
+        do {
+            secondaryResult = .success(try await fetchSignatureStatuses(url: secondaryURL, signatures: [signature]).first ?? nil)
+        } catch let cancelled as CancellationError {
+            throw cancelled
+        } catch {
+            secondaryResult = .failure(error)
+        }
+
+        return (primaryResult, secondaryResult, [endpoint, verificationEndpoint])
+    }
+
     public func simulate(
         txB64: String,
         options: SimulateOptions
@@ -650,6 +697,29 @@ public final class SolanaRpcClient: Sendable {
         txB64: String,
         options: SendOptions = SendOptions()
     ) async throws -> String {
+        try await send(url: primaryURL, txB64: txB64, options: options)
+    }
+
+    /// Sends signed transaction bytes to the configured secondary (verification) endpoint, or
+    /// returns `nil` when no verification endpoint is configured.
+    public func sendToSecondary(
+        txB64: String,
+        options: SendOptions = SendOptions()
+    ) async throws -> String? {
+        guard let secondaryURL else { return nil }
+        let primaryDomain = try Self.providerDomain(primaryURL)
+        let secondaryDomain = try Self.providerDomain(secondaryURL)
+        guard primaryDomain != secondaryDomain else {
+            throw RpcError.sameProviderDomain(primaryDomain)
+        }
+        return try await send(url: secondaryURL, txB64: txB64, options: options)
+    }
+
+    private func send(
+        url: URL,
+        txB64: String,
+        options: SendOptions
+    ) async throws -> String {
         try validateTransactionB64(txB64)
         var config: [String: JSONValue] = [
             "encoding": .string("base64"),
@@ -671,7 +741,7 @@ public final class SolanaRpcClient: Sendable {
             config["minContextSlot"] = .uint64(minSlot)
         }
 
-        let result = try await call(url: primaryURL, method: "sendTransaction", params: [.string(txB64), .object(config)])
+        let result = try await call(url: url, method: "sendTransaction", params: [.string(txB64), .object(config)])
         guard let signature = result.stringValue else {
             throw RpcError.protocolViolation("Expected signature string from sendTransaction")
         }

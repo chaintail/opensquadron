@@ -247,41 +247,19 @@ public final class VerifiedDualEndpointReader: Sendable {
         return (listedBy, present, verified.read)
     }
 
-    /// Largest context-slot gap accepted when comparing the live Clock sysvar between two endpoints
-    /// (matches `packages/solana/src/clock.ts`).
-    public static let maxClockSlotGap: UInt64 = 150
-    /// Largest Clock `unix_timestamp` gap in seconds accepted between two endpoints.
-    public static let maxClockSecondsGap: Int64 = 150
-
-    /// Reads the Clock sysvar from BOTH independent endpoints under the Clock agreement rule
-    /// (`packages/solana/src/clock.ts`): both must return the 40-byte Clock owned by the Sysvar
-    /// program, with slot gap <= 150 and timestamp gap <= 150s; returns the earlier timestamp in ms.
+    /// Reads the Clock sysvar from BOTH independent endpoints through `SolanaRpcClient.readClock`
+    /// (`ClockAgreement` in ChainCore) and returns the earlier timestamp in milliseconds.
     public func readVerifiedClock(commitment: Commitment? = nil) async throws -> Int64 {
         let eff = commitment ?? self.commitment
-        let clockAddr = ApproverFlow.clockSysvarAddress
-        let primaryClock = try await dualRpc.getAccounts([clockAddr], commitment: eff).first ?? nil
-        let secondaryClock = try await secondaryOnlyRpc.getAccounts([clockAddr], commitment: eff).first ?? nil
-
-        guard let a = Self.parseClockAccount(primaryClock),
-              let b = Self.parseClockAccount(secondaryClock)
-        else {
+        let clockRead = try await dualRpc.readClock(commitment: eff)
+        guard clockRead.read.match, let agreed = clockRead.clock else {
             throw VerificationMismatchError(read: RpcVerifiedRead(
                 accounts: [],
-                endpoints: [primaryEndpoint, secondaryEndpoint],
+                endpoints: clockRead.read.endpoints,
                 match: false
             ))
         }
-        let slotGap = a.slot >= b.slot ? a.slot - b.slot : b.slot - a.slot
-        let tsGap = a.unixTimestamp >= b.unixTimestamp ? a.unixTimestamp - b.unixTimestamp : b.unixTimestamp - a.unixTimestamp
-        guard slotGap <= Self.maxClockSlotGap, tsGap <= Self.maxClockSecondsGap else {
-            throw VerificationMismatchError(read: RpcVerifiedRead(
-                accounts: [],
-                endpoints: [primaryEndpoint, secondaryEndpoint],
-                match: false
-            ))
-        }
-        let earlierSec = min(a.unixTimestamp, b.unixTimestamp)
-        return earlierSec * 1000
+        return agreed.unixTimestamp * 1000
     }
 
     /// Loads the Home screen and Proposals read-only chain state for `multisig` directly from the
@@ -633,37 +611,5 @@ public final class VerifiedDualEndpointReader: Sendable {
         case .executed(let ts): return (.executed, Int64(ts) ?? 0)
         case .cancelled(let ts): return (.cancelled, Int64(ts) ?? 0)
         }
-    }
-
-    private static func parseClockAccount(_ account: RpcAccountInfo?) -> (slot: UInt64, unixTimestamp: Int64)? {
-        guard let account,
-              account.address == ApproverFlow.clockSysvarAddress,
-              account.owner == ApproverFlow.sysvarProgramId,
-              !account.executable,
-              let raw = try? account.decodedData(),
-              raw.count == 40
-        else {
-            return nil
-        }
-        let bytes = [UInt8](raw)
-        let slot = readU64LE(bytes, offset: 0)
-        let ts = readI64LE(bytes, offset: 32)
-        return (slot, ts)
-    }
-
-    private static func readU64LE(_ bytes: [UInt8], offset: Int) -> UInt64 {
-        var bits: UInt64 = 0
-        for i in 0..<8 {
-            bits |= UInt64(bytes[offset + i]) << UInt64(i * 8)
-        }
-        return bits
-    }
-
-    private static func readI64LE(_ bytes: [UInt8], offset: Int) -> Int64 {
-        var bits: UInt64 = 0
-        for i in 0..<8 {
-            bits |= UInt64(bytes[offset + i]) << UInt64(i * 8)
-        }
-        return Int64(bitPattern: bits)
     }
 }

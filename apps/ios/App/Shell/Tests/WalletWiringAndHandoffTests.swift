@@ -790,7 +790,11 @@ final class WalletWiringAndHandoffTests: XCTestCase {
             } else {
                 XCTFail("Expected .done after valid signed redirect, got \(signController.phase)")
             }
-            XCTAssertEqual(chain.sentCount, 1, "App itself must broadcast the verified signed transaction")
+            XCTAssertEqual(
+                chain.sentCount,
+                2,
+                "App itself must broadcast the verified signed transaction to primary and secondary endpoints with no re-send after first-poll confirmation"
+            )
         }
 
         // 3a. Tampered ciphertext answer -> rejected before broadcast (0 sent).
