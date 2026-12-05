@@ -11,7 +11,7 @@ import type { Address, Exact, U64 } from "@opensquadron/contracts";
 import { compare, normalize } from "@opensquadron/risk";
 import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
 
-export type DriverMode = "read" | "dry" | "live";
+export type DriverMode = "read" | "dry" | "live" | "create-dry" | "create-live";
 
 export const USDC_MINT: Address = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const DEFAULT_BASE_URL = "https://app.opensquadron.com";
@@ -127,6 +127,9 @@ export interface DriverConfig {
   readonly keyFiles: LiveKeyFiles | null;
   readonly keeperTimeoutMs: number;
   readonly stepTimeoutMs: number;
+  readonly createMember: Address | null;
+  readonly createCreator: Address | null;
+  readonly createName: string;
 }
 
 export class ConfigError extends Error {
@@ -306,6 +309,9 @@ export function parseArgs(
   let maxPriorityFeeRaw: string | null = null;
   let keeperTimeoutRaw = "180000";
   let stepTimeoutRaw = "45000";
+  let createMemberRaw: string | null = null;
+  let createCreatorRaw: string | null = null;
+  let createName = "";
 
   const takeValue = (flag: string, idx: number): [string, number] => {
     const next = argv[idx + 1];
@@ -351,15 +357,31 @@ export function parseArgs(
       [keeperTimeoutRaw, i] = takeValue(arg, i);
     } else if (arg === "--step-timeout-ms") {
       [stepTimeoutRaw, i] = takeValue(arg, i);
+    } else if (arg === "--create-member") {
+      [createMemberRaw, i] = takeValue(arg, i);
+    } else if (arg === "--create-creator") {
+      [createCreatorRaw, i] = takeValue(arg, i);
+    } else if (arg === "--create-name") {
+      [createName, i] = takeValue(arg, i);
     } else {
       throw new ConfigError("UNKNOWN_ARG", `Unknown argument: ${arg}`);
     }
   }
 
-  if (modeRaw !== "read" && modeRaw !== "dry" && modeRaw !== "live") {
-    throw new ConfigError("INVALID_MODE", `Required --mode must be read, dry, or live (got ${String(modeRaw)})`);
+  if (
+    modeRaw !== "read" &&
+    modeRaw !== "dry" &&
+    modeRaw !== "live" &&
+    modeRaw !== "create-dry" &&
+    modeRaw !== "create-live"
+  ) {
+    throw new ConfigError(
+      "INVALID_MODE",
+      `Required --mode must be read, dry, live, create-dry, or create-live (got ${String(modeRaw)})`,
+    );
   }
   const mode: DriverMode = modeRaw;
+  const isCreateMode = mode === "create-dry" || mode === "create-live";
   const baseUrl = validateHttpsOrLocalUrl(baseUrlRaw, "base-url");
   const baseOrigin = new URL(baseUrl).origin;
   const multisig = validateAddress(multisigRaw, "multisig");
@@ -374,8 +396,13 @@ export function parseArgs(
   }
 
   const runs = runsRaw === null ? (mode === "live" ? 2 : 1) : Number(runsRaw);
-  if (!Number.isInteger(runs) || runs < 1 || runs > 5) {
-    throw new ConfigError("INVALID_RUNS", `--runs must be an integer between 1 and 5 (got ${String(runsRaw)})`);
+  if (!Number.isInteger(runs) || runs < 1 || runs > 5 || (isCreateMode && runs !== 1)) {
+    throw new ConfigError(
+      "INVALID_RUNS",
+      isCreateMode
+        ? `--runs must be 1 for --mode ${mode} (one create per journal; got ${String(runsRaw)})`
+        : `--runs must be an integer between 1 and 5 (got ${String(runsRaw)})`,
+    );
   }
 
   const ratioPct = Number(ratioRaw);
@@ -413,13 +440,43 @@ export function parseArgs(
     }
   }
 
+  if (mode === "create-live") {
+    if (!understandRealFunds) {
+      throw new ConfigError(
+        "LIVE_CONFIRM_REQUIRED",
+        "Refusing --mode create-live without --i-understand-real-funds",
+      );
+    }
+    if (!maxLamportsRaw) {
+      throw new ConfigError(
+        "LIVE_CAPS_REQUIRED",
+        "Refusing --mode create-live without explicit --max-lamports cap",
+      );
+    }
+    if (!journalPath || journalPath.trim() === "") {
+      throw new ConfigError(
+        "LIVE_JOURNAL_REQUIRED",
+        "Refusing --mode create-live without --journal <path>",
+      );
+    }
+    if (!createMemberRaw) {
+      throw new ConfigError(
+        "CREATE_MEMBER_REQUIRED",
+        "Refusing --mode create-live without --create-member <address>",
+      );
+    }
+  }
+
+  const maxLamportsDefault = isCreateMode ? "10000000" : DEFAULT_CAPS.maxLamports;
+  const maxLamportsCeiling = isCreateMode ? "20000000" : HARD_CAP_CEILINGS.maxLamports;
+
   const caps: SpendCaps = {
     maxPositionUsd: maxPositionUsdRaw
       ? parseExactPositive(maxPositionUsdRaw, "--max-position-usd")
       : DEFAULT_CAPS.maxPositionUsd,
     maxLamports: maxLamportsRaw
       ? parseU64Positive(maxLamportsRaw, "--max-lamports")
-      : DEFAULT_CAPS.maxLamports,
+      : maxLamportsDefault,
     maxUsdcRaw: maxUsdcRaw
       ? parseU64Positive(maxUsdcRaw, "--max-usdc")
       : DEFAULT_CAPS.maxUsdcRaw,
@@ -437,10 +494,10 @@ export function parseArgs(
       `--max-position-usd ${caps.maxPositionUsd} exceeds hard ceiling ${HARD_CAP_CEILINGS.maxPositionUsd}`,
     );
   }
-  if (BigInt(caps.maxLamports) > BigInt(HARD_CAP_CEILINGS.maxLamports)) {
+  if (BigInt(caps.maxLamports) > BigInt(maxLamportsCeiling)) {
     throw new ConfigError(
       "CAP_EXCEEDS_CEILING",
-      `--max-lamports ${caps.maxLamports} exceeds hard ceiling ${HARD_CAP_CEILINGS.maxLamports}`,
+      `--max-lamports ${caps.maxLamports} exceeds hard ceiling ${maxLamportsCeiling}`,
     );
   }
   if (BigInt(caps.maxUsdcRaw) > BigInt(HARD_CAP_CEILINGS.maxUsdcRaw)) {
@@ -469,6 +526,12 @@ export function parseArgs(
     throw new ConfigError("DUPLICATE_MEMBERS", "Member 1 and Member 2 public keys must be distinct");
   }
 
+  const createMember = createMemberRaw ? validateAddress(createMemberRaw, "create-member") : null;
+  const createCreator = createCreatorRaw ? validateAddress(createCreatorRaw, "create-creator") : null;
+  if (createCreator && createMember && createCreator === createMember) {
+    throw new ConfigError("DUPLICATE_MEMBERS", "--create-creator and --create-member must be distinct");
+  }
+
   let keyFiles: LiveKeyFiles | null = null;
   if (mode === "live") {
     const member1KeyFile = env.OSQ_MEMBER1_KEY_FILE?.trim() ?? "";
@@ -481,6 +544,15 @@ export function parseArgs(
       );
     }
     keyFiles = { member1KeyFile, member2KeyFile, rentPayerKeyFile };
+  } else if (mode === "create-live") {
+    const member1KeyFile = env.OSQ_MEMBER1_KEY_FILE?.trim() ?? "";
+    if (!member1KeyFile) {
+      throw new ConfigError(
+        "LIVE_KEY_FILES_REQUIRED",
+        "Refusing --mode create-live without OSQ_MEMBER1_KEY_FILE",
+      );
+    }
+    keyFiles = { member1KeyFile, member2KeyFile: "", rentPayerKeyFile: member1KeyFile };
   }
 
   return {
@@ -502,5 +574,8 @@ export function parseArgs(
     keyFiles,
     keeperTimeoutMs,
     stepTimeoutMs,
+    createMember,
+    createCreator,
+    createName: createName.trim(),
   };
 }
