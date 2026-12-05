@@ -446,3 +446,72 @@ Verification after fix: `ANDROID-GATE PASS chaincore=622/622 app=OK apptests=99/
   - **Tests:** `Qa03bPass3RegressionTest.and11WalletBridgeEnforcesSignOnlyDefaultAndClampsApproveExecuteAndApproveAndExecute` (failed before fix), `WalletBridgeTest.signDefaultsToSignOnlyAndClampsApproveExecuteAndApproveAndExecute`.
 
 - **Out of scope / left open:** AND-04 (Percolator bilateral counterparty / squadron-key ambiguity and cross-platform vector alignment, ruling b; `apps/android/chaincore/decode/**` untouched) and web AND-01 (ruling c) remain handled separately.
+
+## Final pass (round 3)
+
+Scope: `git diff 17209ed e6504c1` (17 files) against AND-07 to AND-11 and the Fix round 3 claims; AND-04 not re-reviewed. Read-only review from source; Gradle was not run. The fix round's gate line (`ANDROID-GATE PASS chaincore=622/622 app=OK apptests=99/99`) is reported, not reproduced. Test counts agree with it: app `@Test` 92 -> 99 (+5 `Qa03bPass3RegressionTest`, +1 `SignFlowStateHolderTest`, +1 `WalletBridgeTest`), chaincore +1 (`RpcTest`). Paths are under `apps/android/app/src/main/kotlin/com/opensquadron/app/` unless they start with `chaincore/` (`apps/android/chaincore/rpc/src/main/kotlin/opensquadron/chaincore/rpc/`).
+
+| Finding | Verdict | What is left |
+|---|---|---|
+| AND-04 | Out of scope (open) | Unchanged; Low as it stands. |
+| AND-07 | Partially fixed | Expiry now needs plausible, agreeing heights from both endpoints, and statuses are read from both. Residual (Low): `fetchBlockhash` accepts a single-endpoint `lastValidBlockHeight` anywhere in `(maxHeight, minHeight + 300]` (`feature/sign/SignChainGateway.kt:1080`). A primary that deflates it to `maxHeight + 1` passes, and the pending record then expires about 149 blocks before the blockhash really does. |
+| AND-08 | Fixed | Store reads and writes are keyed by `(multisig, index, action, signer)`. Disconnected sessions fall through to `NotConnected`. Another member's landed execution is no longer reported as Confirmed. Nothing secret is persisted (`PendingSubmissionStore.kt:288-304`). Presentation gap tracked as AND-13. |
+| AND-09 | Fixed | `StaleAsymmetric` is returned only for one finalized status plus one null, after verified two-endpoint expiry and a status re-check (`SignChainGateway.kt:589-625`, `:1102-1116`). It is cleared only after a matched two-endpoint proposal read (`SignUseCases.kt:744-795`, `:974`). |
+| AND-10 | Fixed as claimed | `live` now requires the store (`SignFlowStateHolder.kt:991`). `commit()` is checked (`PendingSubmissionStore.kt:276-280`) and a failed save aborts before send (`SignUseCases.kt:498-510`). Notes, not counted: `create` (`SignFlowStateHolder.kt:940`), the constructor (`:50`) and `SubmitSignedActionUseCase` (`SignUseCases.kt:290`, default `null`) still default to non-durable storage, and no production caller wires the holder yet. Real `SharedPreferencesImpl` updates its in-memory map before a failed disk write, so after "Not sent" a retry sees the unsent record as pending until it expires. That fails closed; the test double in `Qa03bPass3RegressionTest.kt:588-597` does not model it. |
+| AND-11 | Fixed | Default is `SignOnly`, and approve/execute/approveAndExecute are clamped to it before route selection (`wallet/WalletBridge.kt:83`, `:131`, `:197-200`). The only production caller is `SignUseCases.kt:431`. |
+
+### AND-07 trace (inputs tried)
+
+- *A returns slot as height, B correct:* through `getEpochInfo`, `blockHeight >= absoluteSlot` is rejected (`chaincore/Expiry.kt:138-140`) -> Unknown. Through the fallback (`chaincore/SolanaRpc.kt:284-327`, only on `-32601`/`-32602`), the slot is read before `getBlockHeight`, so a slot-valued height is `>=` the slot and is rejected. If A instead returns a slot-scale height just below its slot, the 23M-block height gap is rejected (`Expiry.kt:222-224`) -> Unknown.
+- *Both return slot as height:* both are rejected at `Expiry.kt:138` -> Unknown, never Expired (`Qa03bPass3RegressionTest.kt:202-203`). One contrived case remains, the same as in the TS reference: both endpoints lack `getEpochInfo`, return the slot for `getBlockHeight`, and serve it from a node lagging the `getSlot` node. That passes the per-endpoint check.
+- *One endpoint errors:* `readEndpointHeight` returns `null` (`SolanaRpc.kt:298-307`) -> Unknown (`Expiry.kt:189-194`). A status read error throws, and `SignChainGateway.kt:630-631` turns it into Unknown.
+- *One endpoint far behind:* a slot gap above 150 gives Unknown (`Expiry.kt:219-221`). Expiry is never declared and preparation fails at `SignChainGateway.kt:1070-1075`, which fails closed.
+- *`lastValidBlockHeight` missing in the pending record:* the record is silently dropped on decode (`PendingSubmissionStore.kt:323`) and erased by the next write. That fails open: AND-12. A value above 2^53-1 trips `require` (`SolanaRpc.kt:381`) -> Unknown for good, which fails closed.
+- *`processed` on one, absent on the other:* `Undecided` (`SignChainGateway.kt:1108-1114`) -> Unknown without consulting heights.
+
+Behavioural differences from `task/FIX-RPC2:packages/solana/src/expiry.ts` and its caller `client.ts`:
+1. `evaluateAgreedHeights` also requires distinct provider domains (`Expiry.kt:196-208`). TS only compares endpoint strings (`expiry.ts:137`) and checks domains in `client.ts`. Same net effect.
+2. Kotlin refuses any commitment except `confirmed` and `finalized` (`SolanaRpc.kt:349`, `:395`). TS accepts `processed` with a jitter of 4 (`expiry.ts:99`, `:157`).
+3. TS moves on to further endpoints when one of the first two fails (`client.ts:556-570`). Kotlin has exactly two endpoints and returns Unknown.
+4. TS `readEndpointHeight` swallows every error (`client.ts:527`). Kotlin catches only the `IOException` family; other errors reach `SignChainGateway.kt:630` -> Unknown. Same outcome.
+5. Previous readings: TS keeps them per `confirm()` call. Kotlin keeps them per signature across calls, capped at 64, and clears the whole map when the cap is exceeded (`SignChainGateway.kt:1088-1092`), which resets the slot-progression checks.
+6. Status: TS polls one endpoint (`client.ts:602`) and after expiry accepts any single endpoint's error or confirmed status (`:615`). Kotlin needs both endpoints at the same slot for Landed or FailedOnChain. A single finalized status only yields `StaleAsymmetric` after verified expiry. Kotlin is stricter.
+7. TS never declares expiry once a signature was seen (`landed`, `client.ts:598`, `:607`). Kotlin keeps no such memory: a signature seen as `processed` earlier and null on both endpoints after verified expiry becomes Expired. That is less conservative but sound, because it cannot land past expiry.
+8. An invalid `lastValidBlockHeight` makes TS throw before polling. Kotlin's `require` is caught -> Unknown.
+9. The cross-check of `getLatestBlockhash.lastValidBlockHeight` against verified heights (`SignChainGateway.kt:1069-1086`) exists only on Android.
+
+### Regression check
+
+- *Weakened checks:* none. `rereadProposalBestEffort` now also requires `read.match` (`SignUseCases.kt:974`).
+- *Error paths reaching the wallet or the send:* none. A failed save returns before send (`SignUseCases.kt:498-510`), a failed blockhash fetch returns `Failure` before the wallet (`SignChainGateway.kt:541-547`), and another member's settled execution re-prepares from chain state (`SignFlowStateHolder.kt:742-749`).
+- *Cancellation between verify and send:* there is still no suspension point between `verifySignedBytesBeforeSend` (`SignUseCases.kt:468`) and `onProgress(Sending)` (`:511`). `CancellationException` is rethrown around save and send (`:500`, `:515`).
+- *Tests:* none deleted without replacement. `keyValuePendingSubmissionStoreWorksWithInMemoryAndPreferencesLinkStore` was replaced by a test of the new rejection. Direct `SignAndSend` cases moved to `V_reject` with an explicit route. Assertion counts did not drop in any file.
+- *UI state:* `StaleAsymmetric` maps onto existing outcomes. Another member's in-flight execution cannot be told apart in `SignUiState`: AND-13.
+- *New tests, read against `17209ed`:* `and07...` (old `getBlockHeight` path returns Expired at `:203`), `and08...` (member B is blocked at `:318`), `and09...` (`unsettled` stays true at `:453`), `and10...` (`isOptional` is true at `:467`) and `and11...` (default `SignAndSend` returns `Sent` at `:578`) each fail for the right reason. `SignFlowStateHolderTest.and08And09...`: step 1 would also pass on `17209ed`, and step 2 fails for the right reason (Confirmed attributed to the connected member). `PendingSubmissionStoreTest.keyValue...AndChecksCommit` and `WalletBridgeTest.signDefaultsToSignOnly...` fail for the right reason. `RpcTest.blockhashExpiry...` tests the new chaincore API and has no `17209ed` counterpart.
+
+### New findings
+
+| Id | Severity | File and line | Defect |
+|---|---|---|---|
+| AND-12 | Low | `feature/sign/PendingSubmissionStore.kt:306-326`, `:151-159`, `:237-258`; `feature/sign/SignUseCases.kt:455-461` | When the pending record cannot be read or written, the action is unlocked instead of blocked. |
+| AND-13 | Low | `feature/sign/SignFlowStateHolder.kt:384-399`, `:742-773`; `feature/sign/SignUseCases.kt:353-361`; `feature/sign/SignUiState.kt:340-358` | Another member's pending execution is shown as the connected member's own sending or failed attempt. |
+
+**AND-12.** Inputs:
+1. A stored entry lacks `lastValidBlockHeight`, or has a non-integer value or a bad base58 field. `decodeOne` returns `null` (`:323`, `:340`), so `findConflicting` sees nothing and the wallet can be asked to sign the same action again while the first transaction can still land. The next `save` or `clear` of any other entry rewrites the array without the dropped entry. A whole-blob parse failure drops every entry (`:308-310`). This predates this round.
+2. On the `SignAndSend` fallback (Reject or Cancel), a failed `save` is swallowed (`SignUseCases.kt:455-461`). After process death no record remains, and a second session can start while the wallet-broadcast transaction can still land.
+
+The on-chain program rejects a duplicate vote, so the cost is a second wallet prompt, not a double effect.
+
+Smallest fix: make decoding fail closed. Keep undecodable entries verbatim when rewriting, and have `findConflicting` return a blocking Unknown for any proposal whose `multisig` and `index` parse, or for every action when they do not. On the `SignAndSend` path, keep the record in an in-memory fallback and report it as unsettled when the save fails.
+
+**AND-13.** Input: member A has an in-flight `Execute` whose status is Unknown. Member B connects and opens Execute. The state becomes `SignPhase.Sending(sigA)` with `signer = B` and `action = Execute` (`SignFlowStateHolder.kt:389-399`), then `Result(Failed(signature = sigA, unsettled = true))` (`:750-773`). In the submit path, A's "Expired" or "Failed" headline is returned as B's outcome (`SignUseCases.kt:353-361`). `SignUiState` has no field for the pending transaction's signer.
+
+This does not open a second wallet session. It tells B that B's own transaction is sending or unknown when B signed nothing.
+
+Smallest fix: add `pendingSigner: Address?` (or an "another member's execution is pending" block) to `SignPhase.Sending` and `SignResultOutcome.Failed`, and set it whenever `pending.signer != signer`.
+
+**AND-07 residual.** Input: the honest height is 295_000_010 on both endpoints. The primary returns a fresh blockhash with `lastValidBlockHeight = 295_000_011`. It passes `SignChainGateway.kt:1080` and is persisted, and `checkSignatureStatus` declares Expired at 295_000_012 while the transaction is valid until about 295_000_160.
+
+Smallest fix: persist a conservative expiry, `max(lastValid, agreed.maxHeight + 150 + 32)`, in `PendingSubmission.lastValidBlockHeight` (`SignUseCases.kt:452`, `:495`), or reject `lastValid < agreed.maxHeight + 150 - 32` in `fetchBlockhash`.
+
+COUNTS4 block=0 high=0 medium=0 low=4
