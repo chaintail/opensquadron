@@ -5,7 +5,10 @@ import {
 import type { MessageV0 } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
 import { U64Schema } from '@opensquadron/contracts';
-import type { AccountInfo, Address, Ix, PreparedTx, PreparedTxPurpose, Reading, ReadOptions, Rpc, U64 } from '@opensquadron/contracts';
+import type {
+  AccountInfo, Address, Ix, PreparedTx, PreparedTxPurpose, PriorityFeeOptions, Rpc, RpcHelpers,
+  WriteBuilderOptions,
+} from '@opensquadron/contracts';
 import {
   DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
   DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
@@ -13,20 +16,11 @@ import {
   normalizePriorityFeeOptions,
   signingLookupTable,
 } from '@opensquadron/solana';
-import type { ClockRead, PriorityFeeOptions } from '@opensquadron/solana';
 import { DEFAULT_MAX_PRIORITY_FEE_LAMPORTS } from '@opensquadron/txcheck';
 import { Buffer } from './bytes.ts';
 
 export { DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS, DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS };
-export type { PriorityFeeOptions };
-
-/** Named priority-fee options applied across Squads write builders. */
-export interface WriteBuilderOptions {
-  /** Priority fee floor and ceiling in micro-lamports per CU. Defaults to 10,000 and 50,000. */
-  priorityFee?: PriorityFeeOptions;
-  /** Maximum total priority fee in lamports; must not exceed txcheck's DEFAULT_MAX_PRIORITY_FEE_LAMPORTS. */
-  maxPriorityFeeLamports?: bigint;
-}
+export type { PriorityFeeOptions, WriteBuilderOptions };
 
 export const PACKET_BYTES = 1232;
 export const MAX_COMPUTE = 1_400_000;
@@ -92,16 +86,14 @@ export async function lookupTables(rpc: Rpc, addresses: Address[]): Promise<Addr
   return accounts.map((account, i) => signingLookupTable(account, addresses[i]!));
 }
 
-type ClockReader = { readClock(o?: ReadOptions): Promise<ClockRead> };
-
 /**
  * Chain time for a time-lock decision, from both signing endpoints. A client with `readClock` applies the
  * Clock rule of `@opensquadron/solana` (earlier of two clocks that agree within bounds); any other `Rpc` falls
  * back to the byte-for-byte verified read, which is stricter and never weaker.
  */
 export async function chainTime(rpc: Rpc): Promise<bigint> {
-  if ('readClock' in rpc && typeof (rpc as Rpc & ClockReader).readClock === 'function') {
-    const { clock, read } = await (rpc as Rpc & ClockReader).readClock();
+  if ('readClock' in rpc && typeof (rpc as Rpc & Pick<RpcHelpers, 'readClock'>).readClock === 'function') {
+    const { clock, read } = await (rpc as Rpc & Pick<RpcHelpers, 'readClock'>).readClock();
     const [first, second] = read.endpoints;
     if (!read.match || !clock || read.endpoints.length !== 2 || !first || !second || first === second) {
       throw new SigningReadError('Signing read mismatch: two independent endpoints must agree on the clock');
@@ -145,8 +137,7 @@ export async function prepare(rpc: Rpc, metadata: Metadata, instructions: Transa
   else if ('getPriorityFee' in rpc) {
     if (typeof rpc.getPriorityFee !== 'function') throw new Error('Invalid priority fee helper');
     const writable = [...new Set([metadata.feePayer, ...instructions.flatMap(ix => ix.keys.filter(k => k.isWritable).map(k => k.pubkey.toBase58()))])];
-    type PriorityFeeRpc = Rpc & { getPriorityFee(writableAccounts?: Address[], percentile?: number, o?: PriorityFeeOptions): Promise<Reading<U64>> };
-    const reading = await (rpc as PriorityFeeRpc).getPriorityFee(writable.slice(0, 128), 75, feeBounds);
+    const reading = await (rpc as Rpc & Pick<RpcHelpers, 'getPriorityFee'>).getPriorityFee(writable.slice(0, 128), 75, feeBounds);
     suggested = clampPriorityFee(BigInt(U64Schema.parse(reading.value)), feeBounds);
   }
   const price = (units: number) => {

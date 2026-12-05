@@ -1,9 +1,11 @@
 package com.opensquadron.app.feature.sign
 
+import com.opensquadron.app.feature.links.InMemoryLinkStore
 import com.opensquadron.app.wallet.AppIdentity
 import com.opensquadron.app.wallet.Authorization
 import com.opensquadron.app.wallet.MemoryAuthorizationStore
 import com.opensquadron.app.wallet.Release
+import com.opensquadron.app.wallet.TransactionWire
 import com.opensquadron.app.wallet.TxVersion
 import com.opensquadron.app.wallet.VerifierVerdict
 import com.opensquadron.app.wallet.WalletAccount
@@ -11,6 +13,7 @@ import com.opensquadron.app.wallet.WalletCapabilities
 import com.opensquadron.app.wallet.WalletChannel
 import com.opensquadron.app.wallet.WalletGrant
 import com.opensquadron.app.wallet.WalletTarget
+import com.opensquadron.app.wallet.WalletTestData
 import com.opensquadron.app.wallet.WalletTransport
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
@@ -18,6 +21,7 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Path
+import java.security.MessageDigest
 import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,13 +50,20 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import opensquadron.chaincore.accounts.SquadsAccounts
+import opensquadron.chaincore.accounts.StoredInstruction
+import opensquadron.chaincore.accounts.StoredMessage
 import opensquadron.chaincore.decode.core.JupiterRequests
 import opensquadron.chaincore.decode.core.Programs
+import opensquadron.chaincore.decode.percolator.PercolatorDecoder
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.AssetMint
 import opensquadron.chaincore.model.AssetRef
+import opensquadron.chaincore.model.DecodedActionConfig
+import opensquadron.chaincore.model.DecodedActionPerpAccount
+import opensquadron.chaincore.model.DecodedActionPerpAccountOp
 import opensquadron.chaincore.model.DecodedActionPerpOpen
 import opensquadron.chaincore.model.DecodedActionPerpOpenCollateral
+import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.Exact
 import opensquadron.chaincore.model.PreparedTx
 import opensquadron.chaincore.model.PreparedTxPurpose
@@ -60,6 +71,7 @@ import opensquadron.chaincore.model.ProposalStatus
 import opensquadron.chaincore.model.ProposalView
 import opensquadron.chaincore.model.ProposalViewKind
 import opensquadron.chaincore.model.ProposalViewPdas
+import opensquadron.chaincore.model.RiskCode
 import opensquadron.chaincore.model.SettleMode
 import opensquadron.chaincore.model.SettlementFailed
 import opensquadron.chaincore.model.SettlementFilled
@@ -75,8 +87,10 @@ import opensquadron.chaincore.model.VerifiedRead
 import opensquadron.chaincore.model.VerifiedReadAccountsItem
 import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.rpc.HttpRpcTransport
+import opensquadron.chaincore.rpc.Pda
 import opensquadron.chaincore.rpc.RpcTransport
 import opensquadron.chaincore.rpc.SolanaRpc
+import opensquadron.chaincore.tx.create.MessageCodec
 import opensquadron.chaincore.tx.vote.VoteBuilder
 import opensquadron.chaincore.tx.wire.AccountMeta
 import opensquadron.chaincore.tx.wire.ComputeBudget
@@ -119,12 +133,14 @@ class SignLivePipelineTest {
     private val vectorIndex = U64("9007199254740993")
     private val vectorMember1 = Address("4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB")
     private val vectorMember2 = Address("HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz")
+    private val liveMember2Pair = WalletTestData.keyPair(302)
+    private val liveMember2 = Address(liveMember2Pair.address)
     private val vectorProposalPda = SquadsPda.proposal(vectorMultisig.value, vectorIndex.value).pubkey
     private val vectorTxPda = SquadsPda.transaction(vectorMultisig.value, vectorIndex.value).pubkey
     private val blockhash = Base58.encode(ByteArray(32) { (it + 5).toByte() })
 
     private val member2Account: WalletAccount by lazy {
-        WalletAccount(Base58.address(vectorMember2.value), "Seed Vault")
+        liveMember2Pair.account("Seed Vault")
     }
 
     private var primaryHandler: (JsonObject) -> JsonObject = { rpcResult(it, contextual(JsonNull)) }
@@ -160,10 +176,12 @@ class SignLivePipelineTest {
 
     @Test
     fun liveTwoEndpointApproveThenExecuteAfterTimeLockOverMockRpc(): Unit = runBlocking {
-        val multisigBytes = vectorBytes("multisig_rent_some")
-        val proposalActiveBytes = vectorBytes("proposal_active")
-        val proposalApprovedBytes = vectorBytes("proposal_approved")
-        val proposalExecutedBytes = vectorBytes("proposal_executed")
+        val oldMember2Bytes = Base58.address(vectorMember2.value)
+        val newMember2Bytes = liveMember2Pair.publicKey
+        val multisigBytes = replaceKeyBytes(vectorBytes("multisig_rent_some"), oldMember2Bytes, newMember2Bytes)
+        val proposalActiveBytes = replaceKeyBytes(vectorBytes("proposal_active"), oldMember2Bytes, newMember2Bytes)
+        val proposalApprovedBytes = replaceKeyBytes(vectorBytes("proposal_approved"), oldMember2Bytes, newMember2Bytes)
+        val proposalExecutedBytes = replaceKeyBytes(vectorBytes("proposal_executed"), oldMember2Bytes, newMember2Bytes)
         val vaultTxBytes = vectorBytes("vault_transaction_transfer_no_lookup")
 
         var currentProposalBytes = proposalActiveBytes
@@ -192,7 +210,6 @@ class SignLivePipelineTest {
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            var sigSeed = 1
             val sessions = mutableListOf<Int>()
             val transport = object : WalletTransport {
                 override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
@@ -205,20 +222,21 @@ class SignLivePipelineTest {
                             maxTransactionsPerRequest = 1,
                             versions = setOf(TxVersion.Legacy, TxVersion.V0),
                             signAndSend = true,
-                            signTransactions = false,
+                            signTransactions = true,
                         )
 
-                        override suspend fun signAndSend(release: Release): ByteArray {
+                        override suspend fun signAndSend(release: Release): ByteArray =
+                            error("approve and execute must use signTransactions, never signAndSend")
+
+                        override suspend fun signTransactions(release: Release): ByteArray {
                             sent++
                             currentProposalBytes = if (currentProposalBytes.contentEquals(proposalActiveBytes)) {
                                 proposalApprovedBytes
                             } else {
                                 proposalExecutedBytes
                             }
-                            return ByteArray(64) { ((it + sigSeed++ * 13) % 251 + 1).toByte() }
+                            return liveMember2Pair.signTransaction(release.transaction(), slot = 0)
                         }
-
-                        override suspend fun signTransactions(release: Release): ByteArray = error("unused")
                     }
                     return try {
                         channel.block()
@@ -605,6 +623,458 @@ class SignLivePipelineTest {
         )
     }
 
+    @Test
+    fun liveSignOnlyVerifiesSignatureBeforeSendAndBlocksBogusWalletResponse(): Unit = runBlocking {
+        val oldMember2Bytes = Base58.address(vectorMember2.value)
+        val newMember2Bytes = liveMember2Pair.publicKey
+        val multisigBytes = replaceKeyBytes(vectorBytes("multisig_rent_some"), oldMember2Bytes, newMember2Bytes)
+        val proposalActiveBytes = replaceKeyBytes(vectorBytes("proposal_active"), oldMember2Bytes, newMember2Bytes)
+        val proposalApprovedBytes = replaceKeyBytes(vectorBytes("proposal_approved"), oldMember2Bytes, newMember2Bytes)
+        val vaultTxBytes = vectorBytes("vault_transaction_transfer_no_lookup")
+
+        var currentProposalBytes = proposalActiveBytes
+        val sentTxs = mutableListOf<String>()
+        fun accounts() = mapOf(
+            vectorMultisig.value to rpcAccount(multisigBytes, SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda to rpcAccount(currentProposalBytes, SquadsAccounts.PROGRAM_ID),
+            vectorTxPda to rpcAccount(vaultTxBytes, SquadsAccounts.PROGRAM_ID),
+            TwoEndpointChainClockReader.CLOCK_SYSVAR to rpcAccount(
+                clockBytes(318_000_010L, 700L, 1_700_000_100L),
+                TwoEndpointChainClockReader.SYSVAR_OWNER,
+            ),
+        )
+        primaryHandler = { req -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList(), sentTransactions = sentTxs) }
+        secondaryHandler = { req -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList()) }
+
+        var returnBogus = true
+        val signOnlyCaps = WalletCapabilities(1, setOf(TxVersion.Legacy, TxVersion.V0), true, true)
+        val transport = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                val channel = object : WalletChannel {
+                    override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?) =
+                        WalletGrant("tok-sign-only", listOf(member2Account), null)
+                    override suspend fun capabilities() = signOnlyCaps
+                    override suspend fun signAndSend(release: Release): ByteArray = error("expected SignOnly route")
+                    override suspend fun signTransactions(release: Release): ByteArray =
+                        if (returnBogus) {
+                            release.transaction().also { for (i in 1..64) it[i] = 1 }
+                        } else {
+                            currentProposalBytes = proposalApprovedBytes
+                            liveMember2Pair.signTransaction(release.transaction(), slot = 0)
+                        }
+                }
+                return channel.block()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = SignFlowStateHolder.live(
+                scope = scope,
+                primaryRpcEndpoint = primaryUrl,
+                verificationRpcEndpoint = secondaryUrl,
+                walletTransport = transport,
+                authorizationStore = MemoryAuthorizationStore(
+                    Authorization(null, member2Account, "tok-sign-only", null, signOnlyCaps),
+                ),
+                rpcTransport = rpcTransport,
+                confirmPollIntervalMs = 20L,
+            )
+
+            // 1. Bogus signature -> rejected before sendTransaction is ever called.
+            holder.approve(vectorMultisig, vectorIndex)
+            withTimeout(5_000L) { holder.state.first { it.phase is SignPhase.Ready } }
+            holder.onHoldProgress(1.0f)
+            val failed = withTimeout(5_000L) { holder.state.first { it.phase is SignPhase.Result } }
+            val outcome = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(failed.phase).outcome)
+            assertEquals("Not sent", outcome.headline)
+            assertTrue(sentTxs.isEmpty())
+
+            // 2. Valid signature -> verified locally, broadcast via sendTransaction, confirmed.
+            returnBogus = false
+            holder.retry()
+            withTimeout(5_000L) { holder.state.first { it.phase is SignPhase.Ready } }
+            holder.onHoldProgress(1.0f)
+            val done = withTimeout(5_000L) { holder.state.first { it.phase is SignPhase.Result } }
+            assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(done.phase).outcome)
+            assertEquals(1, sentTxs.size)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun liveConfigProposalVerifiesSpendingLimitsAcrossEndpointsAndBlocksWhenBaselineUnverified(): Unit = runBlocking {
+        val multisigBytes = vectorBytes("multisig_rent_some")
+        val proposalActiveBytes = vectorBytes("proposal_active")
+        val limitCreateKey = Base58.encode(ByteArray(32) { 41 })
+        val limitPda = Pda.findProgramAddress(
+            listOf(
+                "multisig".toByteArray(Charsets.UTF_8),
+                Base58.address(vectorMultisig.value),
+                "spending_limit".toByteArray(Charsets.UTF_8),
+                Base58.address(limitCreateKey),
+            ),
+            SquadsAccounts.PROGRAM_ID,
+        ).first
+        val limitBytes = encodeSpendingLimit(
+            multisig = vectorMultisig.value,
+            createKey = limitCreateKey,
+            vaultIndex = 0,
+            mint = PercolatorDecoder.USDC_MINT,
+            amount = 5_000_000L,
+            period = 1, // per day
+            members = listOf(vectorMember1.value),
+        )
+        val configTxBytes = encodeConfigTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember2.value,
+            index = BigInteger(vectorIndex.value),
+            actions = listOf(
+                byteArrayOf(5) + Base58.address(limitPda), // RemoveSpendingLimit(L)
+                byteArrayOf(1) + Base58.address(vectorMember1.value), // RemoveMember(K)
+            ),
+        )
+        // Also test RemoveMember(K) BEFORE RemoveSpendingLimit(L) so K's retained limit is active at removal time.
+        val configRemoveMemberFirstBytes = encodeConfigTransaction(
+            multisig = vectorMultisig.value,
+            creator = vectorMember2.value,
+            index = BigInteger(vectorIndex.value),
+            actions = listOf(
+                byteArrayOf(1) + Base58.address(vectorMember1.value), // RemoveMember(K)
+                byteArrayOf(5) + Base58.address(limitPda), // RemoveSpendingLimit(L)
+            ),
+        )
+        val usdcMintBytes = ByteArray(82).also { it[44] = 6; it[45] = 1 }
+        val limitAccount = rpcAccount(limitBytes, SquadsAccounts.PROGRAM_ID)
+        val baseAccounts = mapOf(
+            vectorMultisig.value to rpcAccount(multisigBytes, SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda to rpcAccount(proposalActiveBytes, SquadsAccounts.PROGRAM_ID),
+            vectorTxPda to rpcAccount(configRemoveMemberFirstBytes, SquadsAccounts.PROGRAM_ID),
+            limitPda to limitAccount,
+            PercolatorDecoder.USDC_MINT to rpcAccount(usdcMintBytes, Programs.TOKEN),
+            TwoEndpointChainClockReader.CLOCK_SYSVAR to rpcAccount(
+                clockBytes(318_000_010L, 700L, 1_700_000_100L),
+                TwoEndpointChainClockReader.SYSVAR_OWNER,
+            ),
+        )
+        val gpaRows = listOf(limitPda to limitAccount)
+
+        // 1. Both endpoints agree on live spending limit L -> accurate retained-rights & removal decode.
+        primaryHandler = { req -> handleRpc(req, baseAccounts, JsonNull, 130_000L, emptyList(), spendingLimitGpa = gpaRows) }
+        secondaryHandler = { req -> handleRpc(req, baseAccounts, JsonNull, 130_000L, emptyList(), spendingLimitGpa = gpaRows) }
+        val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, rpcTransport)
+        val verified = assertIs<SignReadResult.Success>(gateway.readVerifiedProposal(vectorMultisig, vectorIndex)).snapshot
+        val removeMemberAction = assertIs<DecodedActionConfig>(verified.proposal.actions[0])
+        val removeLimitAction = assertIs<DecodedActionConfig>(verified.proposal.actions[1])
+        assertTrue(removeMemberAction.after.contains("1 spending limit still names this key"))
+        assertTrue(removeLimitAction.before.contains("5 USDC per day"))
+        assertFalse(removeLimitAction.after.contains("No change:"))
+        assertTrue(removeLimitAction.after.contains("$limitPda removed"))
+        assertTrue(verified.proposal.flags.none { it.code == RiskCode.V_UNKNOWN_PROGRAM })
+
+        // 2. Secondary omits L from getProgramAccounts -> EndpointMismatch hard stop.
+        secondaryHandler = { req -> handleRpc(req, baseAccounts, JsonNull, 130_000L, emptyList(), spendingLimitGpa = emptyList()) }
+        assertIs<SignReadResult.EndpointMismatch>(gateway.readVerifiedProposal(vectorMultisig, vectorIndex))
+
+        // 3. Secondary disables getProgramAccounts -> unknown effect (never "No change:") + hard block on Approve.
+        val removeLimitOnlyAccounts = baseAccounts + (vectorTxPda to rpcAccount(configTxBytes, SquadsAccounts.PROGRAM_ID))
+        primaryHandler = { req -> handleRpc(req, removeLimitOnlyAccounts, JsonNull, 130_000L, emptyList(), spendingLimitGpa = gpaRows) }
+        secondaryHandler = { req -> handleRpc(req, removeLimitOnlyAccounts, JsonNull, 130_000L, emptyList(), failGpa = true) }
+        val unverified = assertIs<SignReadResult.Success>(gateway.readVerifiedProposal(vectorMultisig, vectorIndex)).snapshot
+        val unverifiedRemoveLimit = assertIs<DecodedActionConfig>(unverified.proposal.actions[0])
+        assertFalse(unverifiedRemoveLimit.after.contains("No change:"))
+        assertFalse(unverifiedRemoveLimit.after.contains("the action fails"))
+        assertTrue(unverifiedRemoveLimit.after.contains("Unknown effect"))
+        assertTrue(unverified.proposal.flags.any { it.code == RiskCode.V_UNKNOWN_PROGRAM })
+        assertIs<SignBlock.IncompleteDecode>(SignRules.blockFor(SignFlowAction.Approve, unverified, vectorMember2, 1_700_000_100_000L))
+    }
+
+    @Test
+    fun livePercolatorBilateralAndCloseRespectVaultPerspectivePortfolioOwnershipAndRentRecipient(): Unit = runBlocking {
+        val multisigBytes = vectorBytes("multisig_rent_some")
+        val proposalActiveBytes = vectorBytes("proposal_active")
+        val vault0 = SquadsPda.vault(vectorMultisig.value, 0).pubkey
+        val ephemeral = SquadsPda.ephemeral(vectorTxPda, 0).pubkey
+        val longPortfolio = Base58.encode(ByteArray(32) { 10 })
+        val shortPortfolio = Base58.encode(ByteArray(32) { 11 })
+        val btcMarket = "4EWHoCLweWAbb1DZ2sUfLRLnL9xvNJEwhnekaV7qthAp"
+        val thirdPartyRecipient = Base58.encode(ByteArray(32) { 21 })
+
+        // AND-04: bilateral op-11 trade where ephemeral owns longPortfolio and vault0 owns shortPortfolio.
+        val bilateralData = (byteArrayOf(11, 0) + leU64(1_000_000L) + leU64(50_000_000_000L)).map { it.toInt() and 0xff }
+        val bilateralMsg = StoredMessage(
+            numSigners = 2,
+            numWritableSigners = 0,
+            numWritableNonSigners = 4,
+            accountKeys = listOf(ephemeral, vault0, PercolatorDecoder.DEX, btcMarket, longPortfolio, shortPortfolio, PercolatorDecoder.PROGRAM),
+            instructions = listOf(
+                StoredInstruction(programIdIndex = 6, accountIndexes = listOf(2, 3, 4, 0, 5, 1), data = bilateralData),
+            ),
+            addressTableLookups = emptyList(),
+        )
+        val bilateralTxBytes = encodeVaultTransaction(vectorMultisig.value, vectorMember1.value, BigInteger(vectorIndex.value), 0, bilateralMsg)
+        val baseAccounts = mapOf(
+            vectorMultisig.value to rpcAccount(multisigBytes, SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda to rpcAccount(proposalActiveBytes, SquadsAccounts.PROGRAM_ID),
+            vectorTxPda to rpcAccount(bilateralTxBytes, SquadsAccounts.PROGRAM_ID),
+            longPortfolio to rpcAccount(encodePercolatorPortfolio(ephemeral), PercolatorDecoder.PROGRAM),
+            shortPortfolio to rpcAccount(encodePercolatorPortfolio(vault0), PercolatorDecoder.PROGRAM),
+            TwoEndpointChainClockReader.CLOCK_SYSVAR to rpcAccount(
+                clockBytes(318_000_010L, 700L, 1_700_000_100L),
+                TwoEndpointChainClockReader.SYSVAR_OWNER,
+            ),
+        )
+        primaryHandler = { req -> handleRpc(req, baseAccounts, JsonNull, 130_000L, emptyList()) }
+        secondaryHandler = { req -> handleRpc(req, baseAccounts, JsonNull, 130_000L, emptyList()) }
+        val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, rpcTransport)
+
+        val shortSnap = assertIs<SignReadResult.Success>(gateway.readVerifiedProposal(vectorMultisig, vectorIndex)).snapshot
+        val shortOpen = assertIs<DecodedActionPerpOpen>(shortSnap.proposal.actions.single())
+        assertEquals(Side.V_short, shortOpen.side)
+        assertEquals(Address(shortPortfolio), shortOpen.account)
+        assertTrue(shortSnap.proposal.flags.isEmpty())
+
+        // Mismatched on-chain portfolio ownership fails closed to unknown and hard-blocks Approve.
+        val wrongOwnerAccounts = baseAccounts + (shortPortfolio to rpcAccount(encodePercolatorPortfolio(ephemeral), PercolatorDecoder.PROGRAM))
+        primaryHandler = { req -> handleRpc(req, wrongOwnerAccounts, JsonNull, 130_000L, emptyList()) }
+        secondaryHandler = { req -> handleRpc(req, wrongOwnerAccounts, JsonNull, 130_000L, emptyList()) }
+        val mismatchedSnap = assertIs<SignReadResult.Success>(gateway.readVerifiedProposal(vectorMultisig, vectorIndex)).snapshot
+        assertIs<DecodedActionUnknown>(mismatchedSnap.proposal.actions.single())
+        assertIs<SignBlock.IncompleteDecode>(SignRules.blockFor(SignFlowAction.Approve, mismatchedSnap, vectorMember2, 1_700_000_100_000L))
+
+        // AND-05: CloseAccount to third-party rent recipient fails closed to unknown (preserving R) and hard-blocks Approve.
+        val closeThirdPartyMsg = StoredMessage(
+            numSigners = 1,
+            numWritableSigners = 0,
+            numWritableNonSigners = 2,
+            accountKeys = listOf(vault0, shortPortfolio, thirdPartyRecipient, PercolatorDecoder.PROGRAM),
+            instructions = listOf(
+                StoredInstruction(programIdIndex = 3, accountIndexes = listOf(1, 0, 2), data = listOf(19)),
+            ),
+            addressTableLookups = emptyList(),
+        )
+        val closeThirdPartyTx = encodeVaultTransaction(vectorMultisig.value, vectorMember1.value, BigInteger(vectorIndex.value), 0, closeThirdPartyMsg)
+        val closeThirdAccounts = baseAccounts + (vectorTxPda to rpcAccount(closeThirdPartyTx, SquadsAccounts.PROGRAM_ID))
+        primaryHandler = { req -> handleRpc(req, closeThirdAccounts, JsonNull, 130_000L, emptyList()) }
+        secondaryHandler = { req -> handleRpc(req, closeThirdAccounts, JsonNull, 130_000L, emptyList()) }
+        val closeThirdSnap = assertIs<SignReadResult.Success>(gateway.readVerifiedProposal(vectorMultisig, vectorIndex)).snapshot
+        val unknownClose = assertIs<DecodedActionUnknown>(closeThirdSnap.proposal.actions.single())
+        assertEquals(Address(thirdPartyRecipient), unknownClose.accounts[2].pubkey)
+        assertIs<SignBlock.IncompleteDecode>(SignRules.blockFor(SignFlowAction.Approve, closeThirdSnap, vectorMember2, 1_700_000_100_000L))
+
+        // CloseAccount returning rent to expected vault0 with verified portfolio decodes cleanly
+        // (compiled StoredMessage merges vault0's signer + writable flags into one static key).
+        val closeVaultMsg = StoredMessage(
+            numSigners = 1,
+            numWritableSigners = 1,
+            numWritableNonSigners = 1,
+            accountKeys = listOf(vault0, shortPortfolio, PercolatorDecoder.PROGRAM),
+            instructions = listOf(
+                StoredInstruction(programIdIndex = 2, accountIndexes = listOf(1, 0, 0), data = listOf(19)),
+            ),
+            addressTableLookups = emptyList(),
+        )
+        val closeVaultTx = encodeVaultTransaction(vectorMultisig.value, vectorMember1.value, BigInteger(vectorIndex.value), 0, closeVaultMsg)
+        val closeVaultAccounts = baseAccounts + (vectorTxPda to rpcAccount(closeVaultTx, SquadsAccounts.PROGRAM_ID))
+        primaryHandler = { req -> handleRpc(req, closeVaultAccounts, JsonNull, 130_000L, emptyList()) }
+        secondaryHandler = { req -> handleRpc(req, closeVaultAccounts, JsonNull, 130_000L, emptyList()) }
+        val closeVaultSnap = assertIs<SignReadResult.Success>(gateway.readVerifiedProposal(vectorMultisig, vectorIndex)).snapshot
+        val okClose = assertIs<DecodedActionPerpAccount>(closeVaultSnap.proposal.actions.single())
+        assertEquals(DecodedActionPerpAccountOp.V_close, okClose.op)
+        assertEquals(Address(shortPortfolio), okClose.account)
+        assertEquals(null, SignRules.blockFor(SignFlowAction.Approve, closeVaultSnap, vectorMember2, 1_700_000_100_000L))
+    }
+
+    @Test
+    fun liveDualEndpointSignatureStatusBlockHeightExpiryAndProcessRestart(): Unit = runBlocking {
+        val oldMember2Bytes = Base58.address(vectorMember2.value)
+        val newMember2Bytes = liveMember2Pair.publicKey
+        val multisigBytes = replaceKeyBytes(vectorBytes("multisig_rent_some"), oldMember2Bytes, newMember2Bytes)
+        val proposalActiveBytes = replaceKeyBytes(vectorBytes("proposal_active"), oldMember2Bytes, newMember2Bytes)
+        val proposalApprovedBytes = replaceKeyBytes(vectorBytes("proposal_approved"), oldMember2Bytes, newMember2Bytes)
+        val vaultTxBytes = vectorBytes("vault_transaction_transfer_no_lookup")
+
+        var currentProposalBytes = proposalActiveBytes
+        var failSendTransaction = true
+        var primarySigStatus: () -> JsonElement = { JsonNull }
+        var secondarySigStatus: () -> JsonElement = { JsonNull }
+        var primaryBlockHeight = 399_999_990L
+        var secondaryBlockHeight = 399_999_990L
+
+        fun confirmedStatus(err: JsonElement = JsonNull, slot: Long = 318_000_020L): JsonObject = buildJsonObject {
+            put("slot", slot)
+            put("confirmations", 10L)
+            put("err", err)
+            put("confirmationStatus", "confirmed")
+        }
+
+        fun accounts() = mapOf(
+            vectorMultisig.value to rpcAccount(multisigBytes, SquadsAccounts.PROGRAM_ID),
+            vectorProposalPda to rpcAccount(currentProposalBytes, SquadsAccounts.PROGRAM_ID),
+            vectorTxPda to rpcAccount(vaultTxBytes, SquadsAccounts.PROGRAM_ID),
+            TwoEndpointChainClockReader.CLOCK_SYSVAR to rpcAccount(
+                clockBytes(318_000_010L, 700L, 1_700_000_100L),
+                TwoEndpointChainClockReader.SYSVAR_OWNER,
+            ),
+        )
+
+        primaryHandler = { req ->
+            when (req.getValue("method").jsonPrimitive.content) {
+                "sendTransaction" -> if (failSendTransaction) {
+                    buildJsonObject {
+                        put("jsonrpc", "2.0")
+                        put("id", req.getValue("id"))
+                        put("error", buildJsonObject {
+                            put("code", -32005)
+                            put("message", "Node overloaded")
+                        })
+                    }
+                } else {
+                    handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
+                }
+                "getSignatureStatuses" -> rpcResult(req, contextual(JsonArray(listOf(primarySigStatus()))))
+                "getBlockHeight" -> rpcResult(req, JsonPrimitive(primaryBlockHeight))
+                else -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
+            }
+        }
+        secondaryHandler = { req ->
+            when (req.getValue("method").jsonPrimitive.content) {
+                "getSignatureStatuses" -> rpcResult(req, contextual(JsonArray(listOf(secondarySigStatus()))))
+                "getBlockHeight" -> rpcResult(req, JsonPrimitive(secondaryBlockHeight))
+                else -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
+            }
+        }
+
+        val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, rpcTransport, confirmPollIntervalMs = 10L)
+        val probeSig = Sig(Base58.encode(ByteArray(64) { (it + 7).toByte() }))
+        val lastValid = 400_000_000L
+
+        // 1. Primary says confirmed, secondary says null -> Unknown (requires BOTH endpoints).
+        primarySigStatus = { confirmedStatus() }
+        secondarySigStatus = { JsonNull }
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 2. Endpoints disagree on error -> Unknown.
+        secondarySigStatus = { confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\"")) }
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 3. Both endpoints confirm on-chain error at same slot -> FailedOnChain.
+        primarySigStatus = { confirmedStatus(err = Json.parseToJsonElement("\"AccountNotFound\"")) }
+        assertIs<SignatureCheckResult.FailedOnChain>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 4. Both null; only primary past lastValidBlockHeight -> Unknown (requires BOTH endpoints past expiry).
+        primarySigStatus = { JsonNull }
+        secondarySigStatus = { JsonNull }
+        primaryBlockHeight = lastValid + 5L
+        secondaryBlockHeight = lastValid
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 5. Both null and BOTH past lastValidBlockHeight -> Expired.
+        secondaryBlockHeight = lastValid + 2L
+        assertIs<SignatureCheckResult.Expired>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 6. Race guard: null before getBlockHeight, then confirmed on both during post-height recheck -> Landed.
+        var primaryChecks = 0
+        var secondaryChecks = 0
+        primarySigStatus = { if (primaryChecks++ == 0) JsonNull else confirmedStatus() }
+        secondarySigStatus = { if (secondaryChecks++ == 0) JsonNull else confirmedStatus() }
+        assertIs<SignatureCheckResult.Landed>(gateway.checkSignatureStatus(probeSig, lastValid))
+
+        // 7. End-to-end SignFlowStateHolder.live: ambiguous send failure persists state across process restart
+        // and blocks a second wallet session until both MockWebServers agree on signature status.
+        primarySigStatus = { confirmedStatus() }
+        secondarySigStatus = { JsonNull }
+        primaryBlockHeight = lastValid - 10L
+        secondaryBlockHeight = lastValid - 10L
+        val sharedKv = InMemoryLinkStore()
+        val signOnlyCaps = WalletCapabilities(1, setOf(TxVersion.Legacy, TxVersion.V0), true, true)
+        var wallet1Calls = 0
+        val transport1 = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                wallet1Calls++
+                val channel = object : WalletChannel {
+                    override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?) =
+                        WalletGrant("tok-1", listOf(member2Account), null)
+                    override suspend fun capabilities() = signOnlyCaps
+                    override suspend fun signAndSend(release: Release): ByteArray = error("must not call signAndSend")
+                    override suspend fun signTransactions(release: Release): ByteArray =
+                        liveMember2Pair.signTransaction(release.transaction(), slot = 0)
+                }
+                return channel.block()
+            }
+        }
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val firstSig = try {
+            val holder1 = SignFlowStateHolder.live(
+                scope = scope1,
+                primaryRpcEndpoint = primaryUrl,
+                verificationRpcEndpoint = secondaryUrl,
+                walletTransport = transport1,
+                authorizationStore = MemoryAuthorizationStore(
+                    Authorization(null, member2Account, "tok-1", null, signOnlyCaps),
+                ),
+                rpcTransport = rpcTransport,
+                confirmPollIntervalMs = 20L,
+                pendingSubmissionStore = PendingSubmissionStore.fromKeyValue(sharedKv),
+            )
+            holder1.approve(vectorMultisig, vectorIndex)
+            withTimeout(5_000L) { holder1.state.first { it.phase is SignPhase.Ready } }
+            holder1.onHoldProgress(1.0f)
+            val failed = withTimeout(5_000L) { holder1.state.first { it.phase is SignPhase.Result } }
+            val outcome = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(failed.phase).outcome)
+            assertTrue(outcome.unsettled)
+            assertEquals(PendingSendOutcome.Unknown, outcome.pendingOutcome)
+            assertEquals(1, wallet1Calls)
+            outcome.signature!!
+        } finally {
+            scope1.cancel()
+        }
+
+        // Fresh process with same persistent store: secondary still null -> stays Unknown, zero wallet calls.
+        var wallet2Calls = 0
+        val transport2 = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                wallet2Calls++
+                error("must not open second wallet session while pending signature is undecided")
+            }
+        }
+        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder2 = SignFlowStateHolder.live(
+                scope = scope2,
+                primaryRpcEndpoint = primaryUrl,
+                verificationRpcEndpoint = secondaryUrl,
+                walletTransport = transport2,
+                authorizationStore = MemoryAuthorizationStore(
+                    Authorization(null, member2Account, "tok-1", null, signOnlyCaps),
+                ),
+                rpcTransport = rpcTransport,
+                confirmPollIntervalMs = 20L,
+                pendingSubmissionStore = PendingSubmissionStore.fromKeyValue(sharedKv),
+            )
+            holder2.approve(vectorMultisig, vectorIndex)
+            val stillUnknown = withTimeout(5_000L) { holder2.state.first { it.phase is SignPhase.Result } }
+            val unknownOut = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(stillUnknown.phase).outcome)
+            assertTrue(unknownOut.unsettled)
+            assertEquals(firstSig, unknownOut.signature)
+            assertEquals(0, wallet2Calls)
+
+            // Secondary catches up and agrees on confirmed -> reconciles to Confirmed with zero wallet calls.
+            currentProposalBytes = proposalApprovedBytes
+            secondarySigStatus = { confirmedStatus() }
+            holder2.retry()
+            val confirmed = withTimeout(5_000L) {
+                holder2.state.first { (it.phase as? SignPhase.Result)?.outcome is SignResultOutcome.Confirmed }
+            }
+            val confirmedOut = assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(confirmed.phase).outcome)
+            assertEquals(firstSig, confirmedOut.signature)
+            assertEquals("Approved", confirmedOut.resultWord)
+            assertEquals(0, wallet2Calls)
+        } finally {
+            scope2.cancel()
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -615,6 +1085,9 @@ class SignLivePipelineTest {
         simErr: JsonElement,
         simUnits: Long,
         simLogs: List<String>,
+        spendingLimitGpa: List<Pair<String, JsonObject>> = emptyList(),
+        failGpa: Boolean = false,
+        sentTransactions: MutableList<String>? = null,
     ): JsonObject {
         val method = req.getValue("method").jsonPrimitive.content
         val params = req.getValue("params").jsonArray
@@ -627,6 +1100,35 @@ class SignLivePipelineTest {
             "getAccountInfo" -> {
                 val key = params[0].jsonPrimitive.content
                 rpcResult(req, contextual(accounts[key] ?: JsonNull))
+            }
+            "getProgramAccounts" -> {
+                if (failGpa) {
+                    buildJsonObject {
+                        put("jsonrpc", "2.0")
+                        put("id", req.getValue("id"))
+                        put("error", buildJsonObject {
+                            put("code", -32601)
+                            put("message", "Method disabled")
+                        })
+                    }
+                } else {
+                    val entries = JsonArray(
+                        spendingLimitGpa.map { (pubkey, account) ->
+                            buildJsonObject {
+                                put("pubkey", pubkey)
+                                put("account", account)
+                            }
+                        },
+                    )
+                    rpcResult(req, contextual(entries))
+                }
+            }
+            "sendTransaction" -> {
+                val txB64 = params[0].jsonPrimitive.content
+                sentTransactions?.add(txB64)
+                val parsed = TransactionWire.parse(Base64.getDecoder().decode(txB64))
+                    ?: error("Invalid signed tx sent to RPC")
+                rpcResult(req, JsonPrimitive(Base58.encode(parsed.signatures[0])))
             }
             "getLatestBlockhash" -> {
                 val value = buildJsonObject {
@@ -809,6 +1311,98 @@ class SignLivePipelineTest {
             i += 2
         }
         return out.toByteArray()
+    }
+
+    private fun replaceKeyBytes(source: ByteArray, oldKey: ByteArray, newKey: ByteArray): ByteArray {
+        val out = source.copyOf()
+        var i = 0
+        while (i + oldKey.size <= out.size) {
+            if ((0 until oldKey.size).all { out[i + it] == oldKey[it] }) {
+                newKey.copyInto(out, i)
+                i += oldKey.size
+            } else {
+                i++
+            }
+        }
+        return out
+    }
+
+    private fun accountDiscriminator(name: String): ByteArray =
+        MessageDigest.getInstance("SHA-256").digest("account:$name".toByteArray(Charsets.UTF_8)).copyOf(8)
+
+    private fun encodeSpendingLimit(
+        multisig: String,
+        createKey: String,
+        vaultIndex: Int,
+        mint: String,
+        amount: Long,
+        period: Int,
+        members: List<String>,
+        destinations: List<String> = emptyList(),
+    ): ByteArray = ByteArrayOutputStream().apply {
+        write(accountDiscriminator("SpendingLimit"))
+        write(Base58.address(multisig))
+        write(Base58.address(createKey))
+        write(vaultIndex)
+        write(Base58.address(mint))
+        write(leU64(amount))
+        write(period)
+        write(leU64(amount))
+        write(leI64(1_700_000_000L))
+        write(255)
+        write(leU32(members.size))
+        members.forEach { write(Base58.address(it)) }
+        write(leU32(destinations.size))
+        destinations.forEach { write(Base58.address(it)) }
+    }.toByteArray()
+
+    private fun encodeConfigTransaction(
+        multisig: String,
+        creator: String,
+        index: BigInteger,
+        actions: List<ByteArray>,
+    ): ByteArray = ByteArrayOutputStream().apply {
+        write(accountDiscriminator("ConfigTransaction"))
+        write(Base58.address(multisig))
+        write(Base58.address(creator))
+        write(leU64(index))
+        write(255)
+        write(leU32(actions.size))
+        actions.forEach { write(it) }
+    }.toByteArray()
+
+    private fun encodeVaultTransaction(
+        multisig: String,
+        creator: String,
+        index: BigInteger,
+        vaultIndex: Int,
+        message: StoredMessage,
+    ): ByteArray = ByteArrayOutputStream().apply {
+        write(accountDiscriminator("VaultTransaction"))
+        write(Base58.address(multisig))
+        write(Base58.address(creator))
+        write(leU64(index))
+        write(255)
+        write(vaultIndex)
+        write(255)
+        write(leU32(0))
+        write(MessageCodec.storedBorsh(message))
+    }.toByteArray()
+
+    private fun encodePercolatorPortfolio(owner: String): ByteArray = ByteArray(PercolatorDecoder.PORTFOLIO_DATA_SIZE).also { buf ->
+        ByteBuffer.wrap(buf, 0, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(PercolatorDecoder.PORTFOLIO_MAGIC.toInt())
+        Base58.address(PercolatorDecoder.DEX).copyInto(buf, 24)
+        Base58.address(owner).copyInto(buf, 56)
+    }
+
+    private fun leU64(value: BigInteger): ByteArray {
+        val raw = value.toByteArray()
+        val out = ByteArray(8)
+        for (i in 0 until 8) {
+            val idx = raw.size - 1 - i
+            out[i] = if (idx >= 0) raw[idx] else 0
+        }
+        return out
     }
 
     private fun leU32(v: Int): ByteArray = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array()

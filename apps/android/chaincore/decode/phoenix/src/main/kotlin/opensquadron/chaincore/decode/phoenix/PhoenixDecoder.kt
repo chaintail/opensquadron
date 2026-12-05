@@ -127,6 +127,8 @@ object PhoenixDecoder : InstructionDecoder {
     private data class ParsedSplApprove(
         val tokenAccount: Address,
         val delegate: Address,
+        val delegateIsSigner: Boolean,
+        val delegateIsWritable: Boolean,
         val owner: Address,
         val amount: BigInteger,
         val mint: Address? = null,
@@ -444,7 +446,7 @@ object PhoenixDecoder : InstructionDecoder {
     /** Verifies the contiguous GTI + ATB writable arena slice with no duplicate or substituted accounts. */
     private fun validArenas(ix: Ix, start: Int, end: Int): Boolean {
         if (end - start < 2) return false
-        if (!ix.matches(start, signer = false, writable = true, expected = GTI_HEADER)) return false
+        if (!ix.isFixedAccount(start, writable = true, expected = GTI_HEADER)) return false
         var atbStart = -1
         for (i in (start + 1) until end) {
             if (ix.keys[i].pubkey.value == ATB_HEADER) {
@@ -477,15 +479,17 @@ object PhoenixDecoder : InstructionDecoder {
         if (tag == 4) {
             if (data.size != 9 || ix.keys.size != 3) return null
             if (
-                !ix.matches(0, signer = false, writable = true) ||
-                !ix.matches(1, signer = false, writable = false) ||
-                !ix.matches(2, signer = true, writable = false)
+                !ix.isFixedAccount(0, writable = true) ||
+                !ix.hasPrivileges(1, requireSigner = false, requireWritable = false) ||
+                !ix.hasPrivileges(2, requireSigner = true, requireWritable = false)
             ) {
                 return null
             }
             return ParsedSplApprove(
                 tokenAccount = ix.keys[0].pubkey,
                 delegate = ix.keys[1].pubkey,
+                delegateIsSigner = ix.keys[1].isSigner,
+                delegateIsWritable = ix.keys[1].isWritable,
                 owner = ix.keys[2].pubkey,
                 amount = u64Le(data, 1),
             )
@@ -493,10 +497,10 @@ object PhoenixDecoder : InstructionDecoder {
         if (tag == 13) {
             if (data.size != 10 || ix.keys.size != 4) return null
             if (
-                !ix.matches(0, signer = false, writable = true) ||
-                !ix.matches(1, signer = false, writable = false) ||
-                !ix.matches(2, signer = false, writable = false) ||
-                !ix.matches(3, signer = true, writable = false)
+                !ix.isFixedAccount(0, writable = true) ||
+                !ix.isFixedNonSigner(1, requireWritable = false) ||
+                !ix.hasPrivileges(2, requireSigner = false, requireWritable = false) ||
+                !ix.hasPrivileges(3, requireSigner = true, requireWritable = false)
             ) {
                 return null
             }
@@ -504,6 +508,8 @@ object PhoenixDecoder : InstructionDecoder {
                 tokenAccount = ix.keys[0].pubkey,
                 mint = ix.keys[1].pubkey,
                 delegate = ix.keys[2].pubkey,
+                delegateIsSigner = ix.keys[2].isSigner,
+                delegateIsWritable = ix.keys[2].isWritable,
                 owner = ix.keys[3].pubkey,
                 amount = u64Le(data, 1),
                 decimals = data[9].toInt() and 0xff,
@@ -513,7 +519,7 @@ object PhoenixDecoder : InstructionDecoder {
     }
 
     private fun isPinnedEmberWithdrawApproval(parsed: ParsedSplApprove): Boolean {
-        if (parsed.delegate.value != EMBER_STATE) return false
+        if (parsed.delegate.value != EMBER_STATE || parsed.delegateIsSigner || parsed.delegateIsWritable) return false
         if (parsed.amount <= BigInteger.ZERO) return false
         if (parsed.mint != null && (parsed.mint.value != CANONICAL_MINT || parsed.decimals != 6)) return false
         return parsed.tokenAccount.value == associatedTokenAddress(parsed.owner.value, CANONICAL_MINT)
@@ -540,14 +546,14 @@ object PhoenixDecoder : InstructionDecoder {
         val usdcAta = associatedTokenAddress(owner, USDC_MINT)
         val phoenixAta = associatedTokenAddress(owner, CANONICAL_MINT)
         if (
-            !ix.matches(0, signer = true, writable = false) ||
-            !ix.matches(1, signer = false, writable = false, expected = EMBER_STATE) ||
-            !ix.matches(2, signer = false, writable = false, expected = USDC_MINT) ||
-            !ix.matches(3, signer = false, writable = true, expected = CANONICAL_MINT) ||
-            !ix.matches(4, signer = false, writable = true, expected = usdcAta) ||
-            !ix.matches(5, signer = false, writable = true, expected = phoenixAta) ||
-            !ix.matches(6, signer = false, writable = true, expected = EMBER_VAULT) ||
-            !ix.matches(7, signer = false, writable = false, expected = Programs.TOKEN)
+            !ix.hasPrivileges(0, requireSigner = true, requireWritable = false) ||
+            !ix.isFixedAccount(1, writable = false, expected = EMBER_STATE) ||
+            !ix.isFixedAccount(2, writable = false, expected = USDC_MINT) ||
+            !ix.isFixedAccount(3, writable = true, expected = CANONICAL_MINT) ||
+            !ix.isFixedAccount(4, writable = true, expected = usdcAta) ||
+            !ix.isFixedAccount(5, writable = true, expected = phoenixAta) ||
+            !ix.isFixedAccount(6, writable = true, expected = EMBER_VAULT) ||
+            !ix.isFixedAccount(7, writable = false, expected = Programs.TOKEN)
         ) {
             return null
         }
@@ -570,10 +576,10 @@ object PhoenixDecoder : InstructionDecoder {
         if (amount <= BigInteger.ZERO) return null
 
         if (
-            !ix.matches(0, signer = false, writable = false, expected = ETERNAL_PROGRAM) ||
-            !ix.matches(1, signer = false, writable = false, expected = LOG_AUTHORITY) ||
-            !ix.matches(2, signer = false, writable = true, expected = GLOBAL_CONFIG) ||
-            !ix.matches(3, signer = true, writable = false)
+            !ix.isFixedAccount(0, writable = false, expected = ETERNAL_PROGRAM) ||
+            !ix.isFixedAccount(1, writable = false, expected = LOG_AUTHORITY) ||
+            !ix.isFixedAccount(2, writable = true, expected = GLOBAL_CONFIG) ||
+            !ix.hasPrivileges(3, requireSigner = true, requireWritable = false)
         ) {
             return null
         }
@@ -583,10 +589,10 @@ object PhoenixDecoder : InstructionDecoder {
         if (isDeposit) {
             if (ix.keys.size < 10) return null
             if (
-                !ix.matches(4, signer = false, writable = true, expected = phoenixAta) ||
-                !ix.matches(5, signer = false, writable = true) ||
-                !ix.matches(6, signer = false, writable = true, expected = GLOBAL_VAULT) ||
-                !ix.matches(7, signer = false, writable = false, expected = Programs.TOKEN) ||
+                !ix.isFixedAccount(4, writable = true, expected = phoenixAta) ||
+                !ix.isFixedAccount(5, writable = true) ||
+                !ix.isFixedAccount(6, writable = true, expected = GLOBAL_VAULT) ||
+                !ix.isFixedAccount(7, writable = false, expected = Programs.TOKEN) ||
                 !validArenas(ix, 8, ix.keys.size)
             ) {
                 return null
@@ -601,13 +607,13 @@ object PhoenixDecoder : InstructionDecoder {
 
         if (ix.keys.size < 12) return null
         if (
-            !ix.matches(4, signer = false, writable = true) ||
-            !ix.matches(5, signer = false, writable = true, expected = PERP_ASSET_MAP) ||
-            !ix.matches(6, signer = false, writable = true, expected = GLOBAL_VAULT) ||
-            !ix.matches(7, signer = false, writable = true, expected = phoenixAta) ||
-            !ix.matches(8, signer = false, writable = false, expected = Programs.TOKEN) ||
+            !ix.isFixedAccount(4, writable = true) ||
+            !ix.isFixedAccount(5, writable = true, expected = PERP_ASSET_MAP) ||
+            !ix.isFixedAccount(6, writable = true, expected = GLOBAL_VAULT) ||
+            !ix.isFixedAccount(7, writable = true, expected = phoenixAta) ||
+            !ix.isFixedAccount(8, writable = false, expected = Programs.TOKEN) ||
             !validArenas(ix, 9, ix.keys.size - 1) ||
-            !ix.matches(ix.keys.size - 1, signer = false, writable = true, expected = WITHDRAW_QUEUE)
+            !ix.isFixedAccount(ix.keys.size - 1, writable = true, expected = WITHDRAW_QUEUE)
         ) {
             return null
         }
@@ -626,13 +632,18 @@ object PhoenixDecoder : InstructionDecoder {
         val mint = ix.keys[3].pubkey.value
         if (mint !in allowedMints) return null
         val expectedAta = associatedTokenAddress(owner, mint)
+        val mintOk = if (mint == CANONICAL_MINT) {
+            ix.isFixedNonSigner(3, requireWritable = false, expected = mint)
+        } else {
+            ix.isFixedAccount(3, writable = false, expected = mint)
+        }
         if (
-            !ix.matches(0, signer = true, writable = true) ||
-            !ix.matches(1, signer = false, writable = true, expected = expectedAta) ||
-            !ix.matches(2, signer = false, writable = false) ||
-            !ix.matches(3, signer = false, writable = false) ||
-            !ix.matches(4, signer = false, writable = false, expected = Programs.SYSTEM) ||
-            !ix.matches(5, signer = false, writable = false, expected = Programs.TOKEN)
+            !ix.hasPrivileges(0, requireSigner = true, requireWritable = true) ||
+            !ix.isFixedAccount(1, writable = true, expected = expectedAta) ||
+            !ix.hasPrivileges(2, requireSigner = false, requireWritable = false) ||
+            !mintOk ||
+            !ix.isFixedAccount(4, writable = false, expected = Programs.SYSTEM) ||
+            !ix.isFixedAccount(5, writable = false, expected = Programs.TOKEN)
         ) {
             return null
         }
@@ -697,15 +708,15 @@ object PhoenixDecoder : InstructionDecoder {
         val orderbook = ix.keys[ix.keys.size - 2].pubkey.value
         val pin = marketPinsByAddress[orderbook] ?: return null
         if (
-            !ix.matches(0, signer = false, writable = false, expected = ETERNAL_PROGRAM) ||
-            !ix.matches(1, signer = false, writable = false, expected = LOG_AUTHORITY) ||
-            !ix.matches(2, signer = false, writable = true, expected = GLOBAL_CONFIG) ||
-            !ix.matches(3, signer = true, writable = false) ||
-            !ix.matches(4, signer = false, writable = true) ||
-            !ix.matches(5, signer = false, writable = true, expected = PERP_ASSET_MAP) ||
+            !ix.isFixedAccount(0, writable = false, expected = ETERNAL_PROGRAM) ||
+            !ix.isFixedAccount(1, writable = false, expected = LOG_AUTHORITY) ||
+            !ix.isFixedAccount(2, writable = true, expected = GLOBAL_CONFIG) ||
+            !ix.hasPrivileges(3, requireSigner = true, requireWritable = false) ||
+            !ix.isFixedAccount(4, writable = true) ||
+            !ix.isFixedAccount(5, writable = true, expected = PERP_ASSET_MAP) ||
             !validArenas(ix, 6, ix.keys.size - 2) ||
-            !ix.matches(ix.keys.size - 2, signer = false, writable = true, expected = pin.market) ||
-            !ix.matches(ix.keys.size - 1, signer = false, writable = true, expected = pin.spline)
+            !ix.isFixedAccount(ix.keys.size - 2, writable = true, expected = pin.market) ||
+            !ix.isFixedAccount(ix.keys.size - 1, writable = true, expected = pin.spline)
         ) {
             return null
         }
@@ -781,10 +792,32 @@ object PhoenixDecoder : InstructionDecoder {
 
     private fun action(value: DecodedAction): DecodeResult = DecodeResult(listOf(value))
 
-    private fun Ix.matches(index: Int, signer: Boolean, writable: Boolean, expected: String? = null): Boolean {
+    /** Minimum required privileges so compiled Squads/Solana messages decode without rejecting promoted bits. */
+    private fun Ix.hasPrivileges(
+        index: Int,
+        requireSigner: Boolean,
+        requireWritable: Boolean,
+        expected: String? = null,
+    ): Boolean {
         val meta = keys.getOrNull(index) ?: return false
-        return meta.isSigner == signer &&
+        return (!requireSigner || meta.isSigner) &&
+            (!requireWritable || meta.isWritable) &&
+            (expected == null || meta.pubkey.value == expected)
+    }
+
+    /** Fixed program/state/mint/PDA accounts keep exact non-signer and writability flags. */
+    private fun Ix.isFixedAccount(index: Int, writable: Boolean, expected: String? = null): Boolean {
+        val meta = keys.getOrNull(index) ?: return false
+        return !meta.isSigner &&
             meta.isWritable == writable &&
+            (expected == null || meta.pubkey.value == expected)
+    }
+
+    /** Fixed non-signer account whose writability may be promoted by another instruction in a compiled message. */
+    private fun Ix.isFixedNonSigner(index: Int, requireWritable: Boolean, expected: String? = null): Boolean {
+        val meta = keys.getOrNull(index) ?: return false
+        return !meta.isSigner &&
+            (!requireWritable || meta.isWritable) &&
             (expected == null || meta.pubkey.value == expected)
     }
 

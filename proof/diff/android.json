@@ -1,14 +1,14 @@
 {
   "format": "opensquadron-diff-report-v1",
-  "task": "VENUES-WIRE",
+  "task": "DEC-MIRROR",
   "status": "PASS",
-  "baseHead": "e47af4dad82a926a3ff70f6953c0d954405b0a6a",
+  "baseHead": "39440b6f115a69d8ec6ce57a1704bb010d255ac5",
   "nodeVersion": "v24.13.1",
-  "summary": "Zero differences between TypeScript and Kotlin across all 153 decode vectors (95 core, 12 Jupiter, 40 Phoenix single, 6 Phoenix sequences), 10 Squads stored-message cases and 550 generated messages (713 total cases, including DIV-01..DIV-07 closure cases).",
+  "summary": "Zero differences between TypeScript and Kotlin across all 223 decode vectors/messages (95 core, 12 Jupiter, 33 Percolator CLI + 15 VEN-04 single + 4 VEN-04 compiled messages, 40 Phoenix single + 6 sequences + 10 VEN-07 single + 8 VEN-07 compiled messages), 10 Squads stored-message cases and 550 generated messages (783 total cases).",
   "typescript": {
     "status": "PASS",
-    "totalCases": 713,
-    "overallSha256": "ca755dafb2c21851666e5ee1da414eaf7830f3ab8b5ec123c7d57b29ded1eca8",
+    "totalCases": 783,
+    "overallSha256": "260782204a8612e1d8960a8f5e7ae70865bd8aa91a2809347a0069f16577e222",
     "sections": {
       "decodeCore": {
         "count": 95,
@@ -18,9 +18,13 @@
         "count": 12,
         "sha256": "bcadb288d52aed258e2e0d93c8fb736e27bd44602e044e84807bda1d4d57c5c2"
       },
+      "decodePercolator": {
+        "count": 52,
+        "sha256": "4161e1026293ed52a014ee50c68dae14fd68a27405148f18508e3e060de58113"
+      },
       "decodePhoenix": {
-        "count": 46,
-        "sha256": "558327b475bec756aa0665cd01033fa1cb7fa20c514bf77c0967d6f74b0b2d12"
+        "count": 64,
+        "sha256": "263a9ec6b7bcac19abe65853f91fb0f645be6716e0ccc0644971670618e274c3"
       },
       "squadsMessages": {
         "count": 10,
@@ -34,39 +38,45 @@
     "vectorExpectationChecks": {
       "decodeCoreMatched": 95,
       "decodeJupiterMatched": 12,
+      "decodePercolatorMatched": 33,
+      "decodePercolatorVen04Matched": 15,
+      "decodePercolatorMessagesMatched": 4,
       "decodePhoenixSingleMatched": 40,
       "decodePhoenixSequenceMatched": 6,
+      "decodePhoenixVen07Matched": 10,
+      "decodePhoenixVen07MessagesMatched": 8,
       "squadsMessagesMatched": 10
     },
     "stats": {
-      "totalInstructions": 941,
-      "totalActions": 938,
-      "totalFlags": 410,
+      "totalInstructions": 1026,
+      "totalActions": 1016,
+      "totalFlags": 432,
       "actionKindCounts": {
-        "account.create": 27,
+        "account.create": 28,
         "compute.budget": 84,
         "memo": 89,
-        "perp.close": 51,
-        "perp.collateral": 28,
-        "perp.open": 51,
+        "perp.account": 8,
+        "perp.close": 58,
+        "perp.collateral": 55,
+        "perp.open": 61,
         "system.takeover": 52,
-        "token.account.create": 75,
-        "token.authority": 112,
+        "token.account.create": 78,
+        "token.authority": 115,
         "transfer": 131,
-        "unknown": 238
+        "unknown": 257
       },
       "flagCodeCounts": {
         "AUTHORITY_CHANGE": 50,
         "NONCE_USE": 6,
-        "TOKEN_DELEGATE_OR_CLOSE": 76,
-        "UNKNOWN_PROGRAM": 238,
+        "TOKEN_DELEGATE_OR_CLOSE": 79,
+        "UNKNOWN_PROGRAM": 257,
         "VAULT_TAKEOVER": 40
       },
-      "unknownActions": 238
+      "unknownActions": 257
     }
   },
   "kotlin": {
-    "androidGateLine": "ANDROID-GATE PASS chaincore=715/715 app=OK apptests=68/68 duration=213 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-b14b-20261204-194658.log",
+    "androidGateLine": "ANDROID-GATE PASS chaincore=761/761 app=OK apptests=92/92 duration=244 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-b15-20261204-210424.log",
     "androidGatePassed": true,
     "verifiedViaExistingChaincoreSuites": {
       "decodeVectorsActions": {
@@ -76,12 +86,19 @@
         "suite": "opensquadron.chaincore.decode.core.DecoderVectorsTest",
         "note": "Both TS and Kotlin assert exact JSON equality of DecodedAction[] against the same 107 committed vector expected values."
       },
+      "decodePercolatorVectors": {
+        "cases": 52,
+        "differences": 0,
+        "verified": true,
+        "suite": "opensquadron.chaincore.decode.percolator.PercolatorDecoderTest",
+        "note": "Both TS and Kotlin assert exact JSON equality of DecodedAction[] and RiskFlag[] against all 33 ix.json, 15 ven04.json single and 4 ven04.json compiled stored-message vectors under ruling (b)."
+      },
       "decodePhoenixVectors": {
-        "cases": 46,
+        "cases": 64,
         "differences": 0,
         "verified": true,
         "suite": "opensquadron.chaincore.decode.phoenix.PhoenixDecoderTest",
-        "note": "Both TS and Kotlin assert exact JSON equality of DecodedAction[] and RiskFlag[] against all 40 single and 6 sequence decode-phoenix vectors."
+        "note": "Both TS and Kotlin assert exact JSON equality of DecodedAction[] and RiskFlag[] against all 40 single, 6 sequence, 10 ven07.json single and 8 ven07.json compiled stored-message vectors."
       },
       "squadsMessagesDecompile": {
         "cases": 10,
@@ -100,17 +117,18 @@
     },
     "generatedMessages500AndFullHashParity": {
       "status": "PASS",
-      "cases": 713,
+      "cases": 783,
       "differences": 0,
       "comparison": {
         "mode": "gate-log-hash",
         "equal": true,
         "parsed": {
-          "cases": 713,
-          "overallSha256": "ca755dafb2c21851666e5ee1da414eaf7830f3ab8b5ec123c7d57b29ded1eca8",
+          "cases": 783,
+          "overallSha256": "260782204a8612e1d8960a8f5e7ae70865bd8aa91a2809347a0069f16577e222",
           "decodeCore": "787f1bf8c15c85a524d2e4729f879097313a7f0c064f2404ad3f78dad4f87213",
           "decodeJupiter": "bcadb288d52aed258e2e0d93c8fb736e27bd44602e044e84807bda1d4d57c5c2",
-          "decodePhoenix": "558327b475bec756aa0665cd01033fa1cb7fa20c514bf77c0967d6f74b0b2d12",
+          "decodePercolator": "4161e1026293ed52a014ee50c68dae14fd68a27405148f18508e3e060de58113",
+          "decodePhoenix": "263a9ec6b7bcac19abe65853f91fb0f645be6716e0ccc0644971670618e274c3",
           "squadsMessages": "52ffe9fb90d468c7f332c4bf44d0bf74a7c51f7095bf098a5d33b1cf00ba20a4",
           "generatedMessages": "816701126e4818bbf81002c29d0bfa03dbb9e10b5a3ab8e437ac27b7d2345d9a",
           "mismatches": 0
@@ -175,14 +193,18 @@
     "packages/vectors/out/decode-core/token.json": "59ab2255b357b2216ac8680da3cc8eff6fd0b88e2b15604eee958515f5117a25",
     "packages/vectors/out/decode-jupiter/ix.json": "86a23bfc96481216a05b7429617fa11c4f98412aed3156f420beff940753abc8",
     "packages/vectors/out/decode-jupiter/manifest.json": "31a35923c0f2ee673169af3b36332260a2b105d4739207aaa0cbf19cd1f2ff7e",
+    "packages/vectors/out/decode-percolator/ix.json": "e4e05c9aa42123c626405af17cfc67d0b6353a54ecf96b6aa5c7848a740473df",
+    "packages/vectors/out/decode-percolator/manifest.json": "20f8802c967061baf0b5d7d242fa1e9f7bda326656db4f465a2e649a46d1fdcf",
+    "packages/vectors/out/decode-percolator/ven04.json": "c7d87d0c7d7d1e8e33d065ece66898744f7871fedc069ad95d3cbf27a399b9ff",
     "packages/vectors/out/decode-phoenix/ix.json": "3d3f63f4ef7bda60dceef66399b1b3897e8c7849103e17637f5e4ff97f0d965b",
     "packages/vectors/out/decode-phoenix/manifest.json": "b3d4730e5fe0c7334e1085372f28836091b556937c458803ecec0ab2f7afbcc3",
+    "packages/vectors/out/decode-phoenix/ven07.json": "3f923dd22b40299242dc1c991da055a01d9e5b63f4f9f9e680f990b66fab5ed9",
     "packages/vectors/out/decode-phoenix/withdraw-approval.json": "9836459edf1a9233d514de3ad64652865134e10188905fbc6b592598928c56f9",
     "packages/vectors/out/squads/manifest.json": "fa11c4e32da1f70b1a71385392196ebff05eaa9e501bb8b2f753c92bc4598492",
     "packages/vectors/out/squads/message.json": "f38c657a50e347d69b9c5daf8ba4db6268051622699045c3638ce35cde39f8b7",
     "tools/proof/diff/corpus/generated-500.json": "88e32935489b54c73bfa3f04ae28919fa608a390c16ac3435ce1d24f0ebaf8d9",
-    "tools/proof/diff/corpus/ts-hashes.json": "6f37d1cb59add359639a092cbcbedebc3b15786f9c0050b2ea6e18d7164f1a99",
-    "tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt": "f822fd517c8a0f2127308a2781e0f24e63ec8fbea12229f7bfc6366cb0f635d9",
+    "tools/proof/diff/corpus/ts-hashes.json": "52eec02c21672a1b62475c11eb66704487fcc074cb8a95da4c074178abab4110",
+    "tools/proof/diff/kotlin/src/test/kotlin/opensquadron/proof/diff/DifferentialDecodeTest.kt": "26bfa85a2fd530f8f15886e2cef193d158a88095a43d6a906fb60e179f2a76e2",
     "ops/run-box/android-gate.sh": "823554181710ee8bcbf7ad3b62315ceb6d05a5055f9c9b304afc7a1d35cdab9c",
     "apps/android/chaincore/build.gradle.kts": "882085dbf84279a31e9864d6d16d310ae96d0adce2a23afb9115cb6db73671ae"
   }

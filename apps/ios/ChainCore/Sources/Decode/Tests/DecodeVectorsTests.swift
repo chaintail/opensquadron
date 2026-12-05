@@ -172,7 +172,30 @@ final class DecodeVectorsTests: XCTestCase {
         )
     }
 
-    func testAll28DecodePercolatorVectorsAndBilateralProjection() throws {
+    private func percolatorContext(from value: JSONValue?) -> DecodeContext {
+        guard let ctx = value?.objectValue else {
+            return DecodeContext()
+        }
+        let vault = ctx["vault"]?.stringValue
+        var owners: [String: String] = [:]
+        if let ownerDict = ctx["portfolioOwners"]?.objectValue {
+            for (k, v) in ownerDict {
+                if let owner = v.stringValue {
+                    owners[k] = owner
+                }
+            }
+        }
+        let squadronKeys = Set((ctx["squadronKeys"]?.arrayValue ?? []).compactMap(\.stringValue))
+        let requireVerified = ctx["requireVerifiedOwners"]?.boolValue ?? false
+        return DecodeContext(
+            vault: vault,
+            percolatorPortfolioOwners: owners,
+            requireVerifiedPortfolioOwners: requireVerified,
+            squadronKeys: squadronKeys
+        )
+    }
+
+    func testAll33DecodePercolatorVectorsVen04AndRulingB() throws {
         let loader = try makeLoader()
         try verifyManifest(family: "decode-percolator", loader: loader)
 
@@ -180,39 +203,135 @@ final class DecodeVectorsTests: XCTestCase {
         guard case .some(.array(let cases)) = doc["cases"] else {
             return XCTFail("Missing cases in decode-percolator/ix.json")
         }
-        XCTAssertEqual(cases.count, 28)
+        XCTAssertEqual(cases.count, 33)
 
-        var bilateralOpenIx: Ix?
+        var bilateralOpenCase: JSONValue?
         var matcherOpenShortIx: Ix?
+        var closeToOwnerCase: JSONValue?
         for item in cases {
             guard let name = item["name"]?.stringValue,
-                  let expected = item["expected"]
+                  let expected = item["expected"],
+                  let expectedFlags = item["expectedFlags"]
             else {
                 return XCTFail("Malformed Percolator vector case")
             }
             let ix = try decodeIx(from: item)
-            if name == "bilateral_open" { bilateralOpenIx = ix }
+            let ctx = percolatorContext(from: item["context"])
+            if name == "bilateral_open" { bilateralOpenCase = item }
             if name == "matcher_open_short" { matcherOpenShortIx = ix }
+            if name == "close_to_owner" { closeToOwnerCase = item }
 
-            let result = try registry.decode(ix)
+            let result = try registry.decode(ix, context: ctx)
             let encodedActions = try ContractJson.encodeToValue(result.actions)
+            let encodedFlags = try ContractJson.encodeToValue(result.flags)
             XCTAssertEqual(encodedActions, .array([expected]), "decode-percolator/ix.json/\(name)")
+            XCTAssertEqual(encodedFlags, expectedFlags, "decode-percolator/ix.json/\(name) flags")
             try ContractJson.validate(shape: "DecodedAction[]", value: encodedActions)
             for flag in result.flags {
                 try ContractJson.validate(shape: "RiskFlag", value: try ContractJson.encodeToValue(flag))
             }
             if expected["kind"]?.stringValue == "unknown" {
                 XCTAssertTrue(result.flags.contains(where: { $0.code == .UNKNOWN_PROGRAM }), name)
+                if item["parameters"]?["op"]?.numberLexeme == "10" {
+                    XCTAssertNotNil(PercolatorDecoder.decodeRefreshLeg(ix), name)
+                }
             } else {
                 XCTAssertTrue(result.flags.isEmpty, name)
                 XCTAssertFalse(try wording.describe(result.actions[0]).title.isEmpty, name)
             }
         }
 
-        // Bilateral counterparty projection: vault on short side renders its own short side & account.
-        let bilateral = try XCTUnwrap(bilateralOpenIx)
+        // All 15 VEN-04 compiled instructions and all 4 VEN-04 compiled Squads messages.
+        let ven04 = try parseJSON(try loader.data("decode-percolator/ven04.json"))
+        let ven04Cases = try XCTUnwrap(ven04["cases"]?.arrayValue)
+        XCTAssertEqual(ven04Cases.count, 15)
+        for item in ven04Cases {
+            let name = try XCTUnwrap(item["name"]?.stringValue)
+            let ix = try decodeIx(from: item)
+            let ctx = percolatorContext(from: item["context"])
+            let result = try registry.decode(ix, context: ctx)
+            XCTAssertEqual(try ContractJson.encodeToValue(result.actions), .array([try XCTUnwrap(item["expected"])]), "ven04/\(name)")
+            XCTAssertEqual(try ContractJson.encodeToValue(result.flags), try XCTUnwrap(item["expectedFlags"]), "ven04/\(name) flags")
+            if let expRefresh = item["expectedRefresh"]?.objectValue {
+                let refresh = try XCTUnwrap(PercolatorDecoder.decodeRefreshLeg(ix), "ven04/\(name) refresh")
+                XCTAssertEqual(refresh.mode, expRefresh["mode"]?.stringValue, name)
+                XCTAssertEqual(refresh.market, expRefresh["market"]?.stringValue, name)
+                XCTAssertEqual(refresh.account, expRefresh["account"]?.stringValue, name)
+                XCTAssertEqual(refresh.owner, expRefresh["owner"]?.stringValue, name)
+            }
+        }
+        let ven04Messages = try XCTUnwrap(ven04["storedMessages"]?.arrayValue)
+        XCTAssertEqual(ven04Messages.count, 4)
+        for msg in ven04Messages {
+            let name = try XCTUnwrap(msg["name"]?.stringValue)
+            let compactHex = try XCTUnwrap(msg["compactHex"]?.stringValue)
+            let data = try ByteCodec.hexDecode(compactHex)
+            let encoding: StoredMessageEncoding = (msg["encoding"]?.stringValue == "compact") ? .compact : .borsh
+            let ctx = percolatorContext(from: msg["context"])
+            let result = try StoredMessages.decode(data, encoding: encoding, context: ctx, registry: registry)
+            XCTAssertEqual(try ContractJson.encodeToValue(result.actions), try XCTUnwrap(msg["expectedActions"]), "ven04-msg/\(name)")
+            XCTAssertEqual(try ContractJson.encodeToValue(result.flags), try XCTUnwrap(msg["expectedFlags"]), "ven04-msg/\(name) flags")
+        }
+
+        // Ruling (b): context-free bilateral trade refuses with bilateralNoVault; explicit vault + owners emits counterparty.
+        let bilateralItem = try XCTUnwrap(bilateralOpenCase)
+        let bilateral = try decodeIx(from: bilateralItem)
         let longPortfolio = bilateral.keys[2].pubkey.value
+        let longOwner = bilateral.keys[3].pubkey.value
         let shortPortfolio = bilateral.keys[4].pubkey.value
+        let shortOwner = bilateral.keys[5].pubkey.value
+
+        let noVaultRes = try registry.decode(bilateral)
+        XCTAssertEqual(noVaultRes.actions.first?.kind, "unknown")
+        XCTAssertEqual(noVaultRes.flags.first?.evidence["reason"], "bilateralNoVault")
+
+        let shortCtx = DecodeContext(
+            vault: shortOwner,
+            percolatorPortfolioOwners: [longPortfolio: longOwner, shortPortfolio: shortOwner],
+            requireVerifiedPortfolioOwners: true,
+            squadronKeys: [shortOwner]
+        )
+        let shortVaultRes = try registry.decode(bilateral, context: shortCtx)
+        guard case .perpOpen(let openVaultShort) = shortVaultRes.actions.first else {
+            return XCTFail("Expected perp.open from vault-bound short view")
+        }
+        XCTAssertEqual(openVaultShort.side, .short)
+        XCTAssertEqual(openVaultShort.account.value, shortPortfolio)
+        XCTAssertEqual(openVaultShort.counterparty, DecodedActionPerpOpenCounterparty(account: try Address(longPortfolio), side: .long))
+
+        // Counterparty in squadronKeys refuses with bilateralSquadronCounterparty.
+        let squadronCpCtx = DecodeContext(
+            vault: shortOwner,
+            percolatorPortfolioOwners: [longPortfolio: longOwner, shortPortfolio: shortOwner],
+            requireVerifiedPortfolioOwners: true,
+            squadronKeys: [shortOwner, longOwner]
+        )
+        XCTAssertEqual(try registry.decode(bilateral, context: squadronCpCtx).flags.first?.evidence["reason"], "bilateralSquadronCounterparty")
+
+        // Unverified or mismatched owner refuses with bilateralOwnerUnverified.
+        let unverifiedCtx = DecodeContext(vault: shortOwner, requireVerifiedPortfolioOwners: true)
+        XCTAssertEqual(try registry.decode(bilateral, context: unverifiedCtx).flags.first?.evidence["reason"], "bilateralOwnerUnverified")
+        let mismatchedCtx = DecodeContext(
+            vault: shortOwner,
+            percolatorPortfolioOwners: [longPortfolio: longOwner, shortPortfolio: longOwner],
+            requireVerifiedPortfolioOwners: false
+        )
+        XCTAssertEqual(try registry.decode(bilateral, context: mismatchedCtx).flags.first?.evidence["reason"], "bilateralOwnerUnverified")
+
+        // Vault on both legs refuses with bilateralVaultOwnsBothLegs; neither leg with bilateralVaultOwnsNeitherLeg.
+        var bothKeys = bilateral.keys
+        bothKeys[3] = IxKey(pubkey: bilateral.keys[5].pubkey, isSigner: true, isWritable: false)
+        let bothIx = Ix(programId: bilateral.programId, keys: bothKeys, dataB64: bilateral.dataB64)
+        XCTAssertEqual(try registry.decode(bothIx, context: DecodeContext(vault: shortOwner)).flags.first?.evidence["reason"], "bilateralVaultOwnsBothLegs")
+        XCTAssertEqual(try registry.decode(bilateral, context: DecodeContext(vault: PercolatorDecoder.lp)).flags.first?.evidence["reason"], "bilateralVaultOwnsNeitherLeg")
+
+        // Aliased portfolios refuse with bilateralAliasedPortfolio.
+        var aliasedKeys = bilateral.keys
+        aliasedKeys[4] = IxKey(pubkey: bilateral.keys[2].pubkey, isSigner: false, isWritable: true)
+        let aliasedIx = Ix(programId: bilateral.programId, keys: aliasedKeys, dataB64: bilateral.dataB64)
+        XCTAssertEqual(try registry.decode(aliasedIx, context: shortCtx).flags.first?.evidence["reason"], "bilateralAliasedPortfolio")
+
+        // Bilateral counterparty projection: vault on short side renders its own short side, account & counterparty.
         let shortViewRegistry = try DecoderRegistry().register(
             PercolatorDecoder.programId,
             try PercolatorDecoder.bilateral(counterpartyPortfolio: longPortfolio)
@@ -223,8 +342,39 @@ final class DecodeVectorsTests: XCTestCase {
         }
         XCTAssertEqual(open.side, .short)
         XCTAssertEqual(open.account.value, shortPortfolio)
+        XCTAssertEqual(open.counterparty, DecodedActionPerpOpenCounterparty(account: try Address(longPortfolio), side: .long))
 
-        // Matcher tamper checks: out-of-range mode (2, 4, 255), invalid legCount (0, 2), invalid takerIsLong (2, 255), trailing byte.
+        // Close account: rent to vault emits rentRecipient; wrong vault or unverified owner fails closed.
+        let closeItem = try XCTUnwrap(closeToOwnerCase)
+        let closeIx = try decodeIx(from: closeItem)
+        let closeCtx = percolatorContext(from: closeItem["context"])
+        let closeRes = try registry.decode(closeIx, context: closeCtx)
+        guard case .perpAccount(let closeAcct) = closeRes.actions.first else {
+            return XCTFail("Expected perp.account close")
+        }
+        XCTAssertEqual(closeAcct.op, .close)
+        XCTAssertEqual(closeAcct.rentRecipient, closeIx.keys[1].pubkey)
+        XCTAssertEqual(
+            try registry.decode(closeIx, context: DecodeContext(vault: PercolatorDecoder.lp)).flags.first?.evidence["reason"],
+            "closeRentRecipientNotVault"
+        )
+        XCTAssertEqual(
+            try registry.decode(closeIx, context: DecodeContext(vault: closeIx.keys[1].pubkey.value, requireVerifiedPortfolioOwners: true)).flags.first?.evidence["reason"],
+            "closeOwnerUnverified"
+        )
+
+        // parsePortfolioOwner validates program, executability, size, magic and DEX.
+        var pflData = Data(count: PercolatorDecoder.portfolioDataSize)
+        let magic = PercolatorDecoder.portfolioMagic.littleEndian
+        withUnsafeBytes(of: magic) { pflData.replaceSubrange(0..<4, with: $0) }
+        pflData.replaceSubrange(24..<56, with: try DecodeBytes.decodePublicKey(PercolatorDecoder.dex))
+        pflData.replaceSubrange(56..<88, with: try DecodeBytes.decodePublicKey(shortOwner))
+        XCTAssertEqual(PercolatorDecoder.parsePortfolioOwner(programOwner: PercolatorDecoder.programId, executable: false, data: pflData), shortOwner)
+        XCTAssertNil(PercolatorDecoder.parsePortfolioOwner(programOwner: PercolatorDecoder.programId, executable: true, data: pflData))
+        XCTAssertNil(PercolatorDecoder.parsePortfolioOwner(programOwner: DecodePrograms.system, executable: false, data: pflData))
+        XCTAssertNil(PercolatorDecoder.parsePortfolioOwner(programOwner: PercolatorDecoder.programId, executable: false, data: pflData.prefix(100)))
+
+        // Matcher tamper checks: out-of-range mode (2, 4, 255), invalid legCount (0, 2), invalid takerIsLong (2, 255), trailing byte, promoted extra writable vs signer.
         let matcher = try XCTUnwrap(matcherOpenShortIx)
         let matcherBytes = try DecodeBytes.decodeCanonicalBase64(matcher.dataB64)
         for (offset, value) in [(1, UInt8(0)), (1, 2), (2, 2), (2, 4), (2, 255), (3, 2), (3, 255)] {
@@ -241,6 +391,14 @@ final class DecodeVectorsTests: XCTestCase {
             dataB64: Data(matcherBytes + [0]).base64EncodedString()
         )
         XCTAssertEqual(try registry.decode(trailingMatcher).actions.first?.kind, "unknown")
+        if matcher.keys.count > 7 {
+            var promotedExtraKeys = matcher.keys
+            promotedExtraKeys[7] = IxKey(pubkey: matcher.keys[7].pubkey, isSigner: false, isWritable: true)
+            XCTAssertEqual(try registry.decode(Ix(programId: matcher.programId, keys: promotedExtraKeys, dataB64: matcher.dataB64)).actions.first?.kind, "perp.open")
+            var signerExtraKeys = matcher.keys
+            signerExtraKeys[7] = IxKey(pubkey: matcher.keys[7].pubkey, isSigner: true, isWritable: false)
+            XCTAssertEqual(try registry.decode(Ix(programId: matcher.programId, keys: signerExtraKeys, dataB64: matcher.dataB64)).actions.first?.kind, "unknown")
+        }
     }
 
     // MARK: - Known Traps from Android & Security Reviews

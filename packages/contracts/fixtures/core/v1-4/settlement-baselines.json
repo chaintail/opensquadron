@@ -1,0 +1,31 @@
+[
+  {
+    "slot": 477537180,
+    "position": "6oEqnnthMEMJVC4zDNCpY11nqL4EApQNFX7bmb5zksiA",
+    "custody": "BBnBB8JwpsfcLhELW15dthNkbKAkBaRyFjajmBZ1B64E",
+    "collateralCustody": "EkHj7nN4LoqUmJvS7PuC5VUtx2etDk3d3mBHEbhDXYHG",
+    "positionState": null,
+    "custodyState": {
+      "address": "BBnBB8JwpsfcLhELW15dthNkbKAkBaRyFjajmBZ1B64E",
+      "mint": "So11111111111111111111111111111111111111112",
+      "decimals": 9,
+      "slot": 477537180
+    },
+    "observedAtSec": "1764806400"
+  },
+  {
+    "slot": 477537200,
+    "position": "6oEqnnthMEMJVC4zDNCpY11nqL4EApQNFX7bmb5zksiA",
+    "custody": "BBnBB8JwpsfcLhELW15dthNkbKAkBaRyFjajmBZ1B64E",
+    "collateralCustody": "EkHj7nN4LoqUmJvS7PuC5VUtx2etDk3d3mBHEbhDXYHG",
+    "positionState": {
+      "owner": "BMa1ypqxoGa6p71c5aeTuwwUTbEoX23MpQzBwYPFZq1M",
+      "custody": "BBnBB8JwpsfcLhELW15dthNkbKAkBaRyFjajmBZ1B64E",
+      "collateralCustody": "EkHj7nN4LoqUmJvS7PuC5VUtx2etDk3d3mBHEbhDXYHG",
+      "side": "short",
+      "sizeUsdRaw": "11000000",
+      "collateralUsdRaw": "9989855",
+      "updatedAt": "1764806405"
+    }
+  }
+]

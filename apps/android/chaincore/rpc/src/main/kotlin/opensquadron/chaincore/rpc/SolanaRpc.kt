@@ -126,36 +126,106 @@ class SolanaRpc(
         minContextSlot: Long? = null,
     ): JsonArray {
         Base58.address(programId)
-        val rpcFilters = JsonArray(filters.map { filter ->
-            val row = filter.obj()
-            when (row.keys) {
-                setOf("dataSize") -> buildJsonObject { put("dataSize", row.field("dataSize").natural()) }
-                setOf("memcmp") -> {
-                    val memcmp = row.field("memcmp").obj()
-                    if (memcmp.keys != setOf("offset", "bytesB58")) throw RpcProtocolException("Invalid memcmp filter")
-                    val bytes = memcmp.field("bytesB58").text()
-                    require(Base58.decode(bytes).size in 1..128) { "Invalid memcmp size" }
-                    buildJsonObject { put("memcmp", buildJsonObject {
-                        put("offset", memcmp.field("offset").natural())
-                        put("bytes", bytes)
-                    }) }
-                }
-                else -> throw RpcProtocolException("Invalid program account filter")
-            }
-        })
+        val rpcFilters = buildProgramFilters(filters)
         val config = JsonObject(options(commitment, minContextSlot, true) + mapOf(
             "withContext" to JsonPrimitive(true), "filters" to rpcFilters,
         ))
-        val (slot, value) = context(call(primary, "getProgramAccounts", JsonArray(listOf(JsonPrimitive(programId), config))), minContextSlot)
-        val seen = mutableSetOf<String>()
-        return JsonArray(value.array().map { entry ->
+        val (_, rows) = programSnapshot(primary, programId, config, minContextSlot)
+        return JsonArray(rows.values.toList())
+    }
+
+    /**
+     * Signing-path program-account enumeration. Both independent endpoints must return the exact
+     * same accounts (owner, lamports, executable, canonical base64 data) within 150 slots.
+     * Any disagreement throws [VerificationMismatchException].
+     */
+    fun readVerifiedProgramAccounts(
+        programId: String,
+        filters: JsonArray = JsonArray(emptyList()),
+        commitment: String = defaultCommitment,
+        minContextSlot: Long? = null,
+    ): JsonObject {
+        Base58.address(programId)
+        val other = secondary ?: throw IllegalStateException("Two independent RPC endpoints are required")
+        require(providerDomain(primary) != providerDomain(other)) { "Verification requires independent RPC domains" }
+        require(commitment in setOf("confirmed", "finalized")) { "Signing requires confirmed or finalized commitment" }
+        val rpcFilters = buildProgramFilters(filters)
+        val config = JsonObject(options(commitment, minContextSlot, true) + mapOf(
+            "withContext" to JsonPrimitive(true), "filters" to rpcFilters,
+        ))
+        val (firstSlot, firstMap) = programSnapshot(primary, programId, config, minContextSlot)
+        val (secondSlot, secondMap) = programSnapshot(other, programId, config, minContextSlot)
+        val allKeys = (firstMap.keys + secondMap.keys).sorted()
+        val match = allKeys.all { key -> sameAccount(firstMap[key] ?: JsonNull, secondMap[key] ?: JsonNull) }
+        val read = buildJsonObject {
+            put("endpoints", strings(listOf(endpoint, verificationEndpoint!!)))
+            put("match", match)
+            put("accounts", JsonArray(allKeys.map { key ->
+                val row = firstMap[key]
+                buildJsonObject {
+                    put("address", key)
+                    put("dataHash", sha256(if (row == null) byteArrayOf() else
+                        decodeBase64(row.field("dataB64").text())))
+                    put("slot", firstSlot)
+                }
+            }))
+        }
+        if (!match) throw VerificationMismatchException(read)
+        if (kotlin.math.abs(firstSlot - secondSlot) > 150) throw RpcProtocolException("Verification slot gap exceeds 150")
+        return buildJsonObject {
+            put("accounts", JsonArray(allKeys.map { firstMap.getValue(it) }))
+            put("read", read)
+        }
+    }
+
+    /** Sends a locally signed and verified transaction through the primary RPC without RPC retries. */
+    fun sendTransaction(txB64: String, commitment: String = defaultCommitment): String {
+        transaction(txB64)
+        val config = buildJsonObject {
+            put("encoding", "base64")
+            put("preflightCommitment", commitment(commitment))
+            put("maxRetries", 0)
+        }
+        val sig = call(primary, "sendTransaction", JsonArray(listOf(JsonPrimitive(txB64), config))).text()
+        Base58.signature(sig)
+        return sig
+    }
+
+    private fun buildProgramFilters(filters: JsonArray): JsonArray = JsonArray(filters.map { filter ->
+        val row = filter.obj()
+        when (row.keys) {
+            setOf("dataSize") -> buildJsonObject { put("dataSize", row.field("dataSize").natural()) }
+            setOf("memcmp") -> {
+                val memcmp = row.field("memcmp").obj()
+                if (memcmp.keys != setOf("offset", "bytesB58")) throw RpcProtocolException("Invalid memcmp filter")
+                val bytes = memcmp.field("bytesB58").text()
+                require(Base58.decode(bytes).size in 1..128) { "Invalid memcmp size" }
+                buildJsonObject { put("memcmp", buildJsonObject {
+                    put("offset", memcmp.field("offset").natural())
+                    put("bytes", bytes)
+                }) }
+            }
+            else -> throw RpcProtocolException("Invalid program account filter")
+        }
+    })
+
+    private fun programSnapshot(
+        uri: URI,
+        programId: String,
+        config: JsonObject,
+        minContextSlot: Long?,
+    ): Pair<Long, LinkedHashMap<String, JsonObject>> {
+        val (slot, value) = context(call(uri, "getProgramAccounts", JsonArray(listOf(JsonPrimitive(programId), config))), minContextSlot)
+        val out = linkedMapOf<String, JsonObject>()
+        for (entry in value.array()) {
             val row = entry.obj()
             val key = row.field("pubkey").address()
-            if (!seen.add(key)) throw RpcProtocolException("Duplicate program account")
+            if (key in out) throw RpcProtocolException("Duplicate program account")
             val info = account(row.field("account"), key, slot).obj()
             if (info.field("owner").text() != programId) throw RpcProtocolException("Program account has wrong owner")
-            info
-        })
+            out[key] = info
+        }
+        return slot to out
     }
 
     fun getLatestBlockhash(commitment: String = defaultCommitment, minContextSlot: Long? = null): JsonObject {

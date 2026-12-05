@@ -20,6 +20,7 @@ import opensquadron.chaincore.accounts.MultisigAccount
 import opensquadron.chaincore.accounts.ProposalAccount
 import opensquadron.chaincore.accounts.SpendingLimitAccount
 import opensquadron.chaincore.accounts.SquadsAccounts
+import opensquadron.chaincore.accounts.StoredConfigAction
 import opensquadron.chaincore.accounts.StoredProposalStatus
 import opensquadron.chaincore.accounts.VaultTransactionAccount
 import opensquadron.chaincore.decode.core.DecodeContext
@@ -29,6 +30,7 @@ import opensquadron.chaincore.decode.core.Programs
 import opensquadron.chaincore.decode.core.StoredMessages
 import opensquadron.chaincore.decode.core.createDecoderRegistry
 import opensquadron.chaincore.decode.extra.JupiterSwap
+import opensquadron.chaincore.decode.extra.SpendingLimitBaseline
 import opensquadron.chaincore.decode.extra.registerExtraDecoders
 import opensquadron.chaincore.decode.percolator.PercolatorDecoder
 import opensquadron.chaincore.decode.percolator.registerPercolator
@@ -84,6 +86,17 @@ internal fun createAppDecoderRegistry(): DecoderRegistry =
 /** Optional hook for Squads config-transaction action decoding (supplied by chaincore extra decoders). */
 fun interface ConfigTransactionDecoder {
     fun decode(transaction: ConfigTransactionAccount, multisig: MultisigAccount): DecodeResult
+}
+
+/** Verified config-transaction decoder receiving two-endpoint verified spending limits and mint metadata. */
+internal fun interface VerifiedConfigTransactionDecoder {
+    fun decode(
+        transaction: ConfigTransactionAccount,
+        multisig: MultisigAccount,
+        spendingLimits: List<SpendingLimitView>,
+        baseline: SpendingLimitBaseline,
+        assets: Map<String, AssetRef>,
+    ): DecodeResult
 }
 
 internal object SquadsLivePda {
@@ -148,6 +161,7 @@ internal class VerifiedChainReader(
     private val commitment: String = "confirmed",
     private val decoderRegistry: DecoderRegistry = createAppDecoderRegistry(),
     private val configDecoder: ConfigTransactionDecoder? = null,
+    private val verifiedConfigDecoder: VerifiedConfigTransactionDecoder? = null,
     private val maxProposals: Int = 50,
     private val maxScan: Int = 1000,
     private val maxVerifiedAccountsPerBatch: Int = 100,
@@ -169,27 +183,12 @@ internal class VerifiedChainReader(
         val info = batch.accounts.single() ?: return@executeChain RepositoryResult.NotFound("squadron")
         val account = decodeValidatedMultisig(info, multisig)
 
-        val discovered = rpc.getProgramAccounts(
-            programId = SquadsAccounts.PROGRAM_ID,
-            filters = AccountFilters.spendingLimits(multisig.value),
-            commitment = commitment,
+        val limitViews = readVerifiedSpendingLimits(
+            multisig = multisig,
             minContextSlot = info.slot,
+            expectedEndpoints = batch.read.endpoints,
+            receiptOut = null,
         )
-        val limitAddresses = discovered.map { element ->
-            val obj = element.jsonObject
-            obj.getValue("address").jsonPrimitive.content
-        }
-        if (limitAddresses.distinct().size != limitAddresses.size) {
-            throw ChainDataException("INVALID_ACCOUNT", "Duplicate spending limit accounts returned.")
-        }
-        val limitViews = if (limitAddresses.isEmpty()) {
-            emptyList()
-        } else {
-            val verifiedLimits = readVerifiedChunks(limitAddresses, minContextSlot = info.slot)
-            verifiedLimits.accounts.mapNotNull { limitInfo ->
-                if (limitInfo == null) null else decodeValidatedSpendingLimit(limitInfo, multisig)
-            }.sortedBy { it.address.value }
-        }
         RepositoryResult.Success(buildSnapshot(info, account, limitViews, vaultIndexes, agentKeys, memberLabels))
     }
 
@@ -393,9 +392,11 @@ internal class VerifiedChainReader(
                     expectedEndpoints = baseRead.endpoints,
                     receiptOut = extraReceipts,
                 )
+                val vault = SquadsLivePda.vault(multisig.value, storedTx.vaultIndex)
                 val instructions = StoredMessages.decompile(storedTx.message, lookupTables)
-                val decodeContext = resolveVerifiedTokenMetadata(
+                val decodeContext = resolveVerifiedDecodeContext(
                     instructions = instructions,
+                    vault = vault,
                     minContextSlot = minSlot,
                     expectedEndpoints = baseRead.endpoints,
                     receiptOut = extraReceipts,
@@ -415,24 +416,55 @@ internal class VerifiedChainReader(
                 vaultIndex = null
                 memo = null
                 val creatorMember = multisigAccount.members.find { it.key == storedTx.creator }
-                if (creatorMember != null && isInitiateOnly(creatorMember.permissions.mask)) {
-                    flags.add(
-                        RiskFlag(
-                            code = RiskCode.V_AGENT_CONFIG_PROPOSAL,
-                            severity = Severity.V_danger,
-                            enforcement = RiskFlagEnforcement.V_advisory,
-                            evidence = mapOf(
-                                "creator" to storedTx.creator,
-                                "permissions" to "Initiate only",
-                            ),
+                val agentCreatorFlag = if (creatorMember != null && isInitiateOnly(creatorMember.permissions.mask)) {
+                    RiskFlag(
+                        code = RiskCode.V_AGENT_CONFIG_PROPOSAL,
+                        severity = Severity.V_danger,
+                        enforcement = RiskFlagEnforcement.V_advisory,
+                        evidence = mapOf(
+                            "creator" to storedTx.creator,
+                            "permissions" to "Initiate only",
                         ),
                     )
+                } else {
+                    null
                 }
-                if (configDecoder != null) {
+                if (verifiedConfigDecoder != null) {
+                    val minSlot = maxOf(multisigInfo.slot, proposalInfo.slot, txInfo.slot)
+                    val (spendingLimits, baseline) = loadConfigSpendingLimits(
+                        multisig = multisig,
+                        minContextSlot = minSlot,
+                        expectedEndpoints = baseRead.endpoints,
+                        receiptOut = extraReceipts,
+                    )
+                    val assets = resolveVerifiedConfigMints(
+                        spendingLimits = spendingLimits,
+                        configActions = storedTx.actions,
+                        minContextSlot = minSlot,
+                        expectedEndpoints = baseRead.endpoints,
+                        receiptOut = extraReceipts,
+                    )
+                    val decoded = verifiedConfigDecoder.decode(
+                        transaction = storedTx,
+                        multisig = multisigAccount,
+                        spendingLimits = spendingLimits,
+                        baseline = baseline,
+                        assets = assets,
+                    )
+                    actions = decoded.actions
+                    flags.addAll(decoded.flags)
+                    if (agentCreatorFlag != null && flags.none { it.code == RiskCode.V_AGENT_CONFIG_PROPOSAL }) {
+                        flags.add(agentCreatorFlag)
+                    }
+                } else if (configDecoder != null) {
                     val decoded = configDecoder.decode(storedTx, multisigAccount)
                     actions = decoded.actions
                     flags.addAll(decoded.flags)
+                    if (agentCreatorFlag != null && flags.none { it.code == RiskCode.V_AGENT_CONFIG_PROPOSAL }) {
+                        flags.add(agentCreatorFlag)
+                    }
                 } else {
+                    if (agentCreatorFlag != null) flags.add(agentCreatorFlag)
                     actions = emptyList()
                     flags.add(
                         RiskFlag(
@@ -537,6 +569,211 @@ internal class VerifiedChainReader(
             val table = ContractJson.decode<LookupTable>("LookupTable", decodedJson.toString())
             AddressLookupTable(table.address.value, table.addresses.map { it.value })
         }
+    }
+
+    private fun resolveVerifiedDecodeContext(
+        instructions: List<Ix>,
+        vault: String,
+        minContextSlot: Long,
+        expectedEndpoints: List<String>,
+        receiptOut: MutableList<VerifiedReadAccountsItem>,
+    ): DecodeContext {
+        val tokenContext = resolveVerifiedTokenMetadata(
+            instructions = instructions,
+            minContextSlot = minContextSlot,
+            expectedEndpoints = expectedEndpoints,
+            receiptOut = receiptOut,
+        )
+        val portfolioOwners = resolveVerifiedPercolatorPortfolios(
+            instructions = instructions,
+            minContextSlot = minContextSlot,
+            expectedEndpoints = expectedEndpoints,
+            receiptOut = receiptOut,
+        )
+        return tokenContext.copy(
+            vault = vault,
+            percolatorPortfolioOwners = portfolioOwners,
+            requireVerifiedPortfolioOwners = true,
+        )
+    }
+
+    private fun resolveVerifiedPercolatorPortfolios(
+        instructions: List<Ix>,
+        minContextSlot: Long,
+        expectedEndpoints: List<String>,
+        receiptOut: MutableList<VerifiedReadAccountsItem>,
+    ): Map<String, String> {
+        val inTxInitializedOwners = linkedMapOf<String, String>()
+        val portfoliosToVerify = linkedSetOf<String>()
+        for (ix in instructions) {
+            if (ix.programId.value != PercolatorDecoder.PROGRAM) continue
+            val bytes = try {
+                decodeBase64Exact(ix.dataB64)
+            } catch (_: Exception) {
+                continue
+            }
+            if (bytes.isEmpty()) continue
+            val op = bytes[0].toInt() and 0xff
+            when (op) {
+                5 -> {
+                    if (bytes.size == 1 && ix.keys.size == 3 &&
+                        ix.keys[0].pubkey.value == PercolatorDecoder.DEX &&
+                        !ix.keys[0].isSigner && ix.keys[0].isWritable &&
+                        !ix.keys[1].isSigner && ix.keys[1].isWritable &&
+                        ix.keys[2].isSigner && !ix.keys[2].isWritable &&
+                        ix.keys[1].pubkey.value !in portfoliosToVerify
+                    ) {
+                        inTxInitializedOwners.putIfAbsent(ix.keys[1].pubkey.value, ix.keys[2].pubkey.value)
+                    }
+                }
+                11 -> {
+                    if (ix.keys.size == 6) {
+                        portfoliosToVerify.add(ix.keys[2].pubkey.value)
+                        portfoliosToVerify.add(ix.keys[4].pubkey.value)
+                    }
+                }
+                19 -> {
+                    if (ix.keys.size == 3) {
+                        portfoliosToVerify.add(ix.keys[0].pubkey.value)
+                    }
+                }
+            }
+        }
+        if (portfoliosToVerify.isEmpty()) return emptyMap()
+
+        val addresses = portfoliosToVerify.toList()
+        val verified = readVerifiedChunks(
+            addresses = addresses,
+            minContextSlot = minContextSlot,
+            expectedEndpoints = expectedEndpoints,
+        )
+        receiptOut.addAll(verified.read.accounts)
+
+        val owners = linkedMapOf<String, String>()
+        for (i in addresses.indices) {
+            val address = addresses[i]
+            val info = verified.accounts[i]
+            if (info != null) {
+                val owner = PercolatorDecoder.parsePortfolioOwner(
+                    programOwner = info.owner.value,
+                    executable = info.executable,
+                    data = decodeBase64Exact(info.dataB64),
+                )
+                if (owner != null) {
+                    owners[address] = owner
+                }
+            } else {
+                inTxInitializedOwners[address]?.let { owners[address] = it }
+            }
+        }
+        return owners
+    }
+
+    private fun readVerifiedSpendingLimits(
+        multisig: Address,
+        minContextSlot: Long,
+        expectedEndpoints: List<String>,
+        receiptOut: MutableList<VerifiedReadAccountsItem>?,
+    ): List<SpendingLimitView> {
+        val raw = try {
+            rpc.readVerifiedProgramAccounts(
+                programId = SquadsAccounts.PROGRAM_ID,
+                filters = AccountFilters.spendingLimits(multisig.value),
+                commitment = commitment,
+                minContextSlot = minContextSlot,
+            )
+        } catch (mismatch: VerificationMismatchException) {
+            throw EndpointMismatchStop(decodeMismatchRead(mismatch.read))
+        }
+        val result = ContractJson.decode<ReadVerifiedResult>("ReadVerifiedResult", raw.toString())
+        if (!result.read.match || result.read.endpoints != expectedEndpoints) {
+            throw EndpointMismatchStop(result.read.copy(match = false))
+        }
+        val limitAddresses = result.accounts.map { account ->
+            val info = account
+                ?: throw ChainDataException("INVALID_ACCOUNT", "Null account in verified spending limit enumeration.")
+            info.address.value
+        }
+        if (limitAddresses.distinct().size != limitAddresses.size) {
+            throw ChainDataException("INVALID_ACCOUNT", "Duplicate spending limit accounts returned.")
+        }
+        if (limitAddresses.isEmpty()) return emptyList()
+        val verifiedLimits = readVerifiedChunks(
+            addresses = limitAddresses,
+            minContextSlot = minContextSlot,
+            expectedEndpoints = expectedEndpoints,
+        )
+        receiptOut?.addAll(verifiedLimits.read.accounts)
+        return verifiedLimits.accounts.mapIndexed { i, limitInfo ->
+            val info = limitInfo
+                ?: throw ChainDataException("INVALID_ACCOUNT", "Spending limit ${limitAddresses[i]} disappeared during verification.")
+            decodeValidatedSpendingLimit(info, multisig)
+        }.sortedBy { it.address.value }
+    }
+
+    private fun loadConfigSpendingLimits(
+        multisig: Address,
+        minContextSlot: Long,
+        expectedEndpoints: List<String>,
+        receiptOut: MutableList<VerifiedReadAccountsItem>,
+    ): Pair<List<SpendingLimitView>, SpendingLimitBaseline> = try {
+        val limits = readVerifiedSpendingLimits(
+            multisig = multisig,
+            minContextSlot = minContextSlot,
+            expectedEndpoints = expectedEndpoints,
+            receiptOut = receiptOut,
+        )
+        limits to SpendingLimitBaseline.Verified
+    } catch (mismatch: EndpointMismatchStop) {
+        throw mismatch
+    } catch (mismatch: VerificationMismatchException) {
+        throw EndpointMismatchStop(decodeMismatchRead(mismatch.read))
+    } catch (_: RpcResponseException) {
+        emptyList<SpendingLimitView>() to SpendingLimitBaseline.Unknown
+    } catch (_: RpcTransportException) {
+        emptyList<SpendingLimitView>() to SpendingLimitBaseline.Unknown
+    } catch (_: RpcProtocolException) {
+        emptyList<SpendingLimitView>() to SpendingLimitBaseline.Unknown
+    }
+
+    private fun resolveVerifiedConfigMints(
+        spendingLimits: List<SpendingLimitView>,
+        configActions: List<StoredConfigAction>,
+        minContextSlot: Long,
+        expectedEndpoints: List<String>,
+        receiptOut: MutableList<VerifiedReadAccountsItem>,
+    ): Map<String, AssetRef> {
+        val tokenProgramSet = setOf(Programs.TOKEN, Programs.TOKEN_2022)
+        val mintAddresses = buildSet {
+            for (limit in spendingLimits) {
+                if (limit.mint.value != "SOL" && limit.mint.value != Programs.SYSTEM) {
+                    add(limit.mint.value)
+                }
+            }
+            for (action in configActions) {
+                if (action is StoredConfigAction.AddSpendingLimit && action.mint != Programs.SYSTEM) {
+                    add(action.mint)
+                }
+            }
+        }.toList()
+        if (mintAddresses.isEmpty()) return emptyMap()
+        val verified = readVerifiedChunks(
+            addresses = mintAddresses,
+            minContextSlot = minContextSlot,
+            expectedEndpoints = expectedEndpoints,
+        )
+        receiptOut.addAll(verified.read.accounts)
+        val assets = linkedMapOf<String, AssetRef>()
+        for (info in verified.accounts) {
+            if (info == null || info.owner.value !in tokenProgramSet) continue
+            val data = decodeBase64Exact(info.dataB64)
+            if (data.size >= 82 && (data[45].toInt() and 0xff) == 1) {
+                val decimals = (data[44].toInt() and 0xff).toLong()
+                val symbol = if (info.address.value == PercolatorDecoder.USDC_MINT) "USDC" else null
+                assets[info.address.value] = AssetRef(mint = AssetMint(info.address.value), symbol = symbol, decimals = decimals)
+            }
+        }
+        return assets
     }
 
     private fun resolveVerifiedTokenMetadata(
@@ -833,6 +1070,8 @@ internal class VerifiedChainReader(
         block()
     } catch (stop: EndpointMismatchStop) {
         RepositoryResult.EndpointMismatch(stop.read)
+    } catch (mismatch: VerificationMismatchException) {
+        RepositoryResult.EndpointMismatch(decodeMismatchRead(mismatch.read))
     } catch (e: ChainDataException) {
         RepositoryResult.Failure(e.code, e.message ?: e.code)
     } catch (e: AccountDecodeException) {

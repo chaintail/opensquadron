@@ -35,7 +35,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class MwaWalletTransportTest {
 
-    private val signer = WalletTestData.account(12)
+    private val signerPair = WalletTestData.keyPair(12)
+    private val signer = signerPair.account("Signer 12")
 
     private class FakeAdapterOperations(
         var onAuthorizeV2: (Uri, Uri, String, String, String?) -> MobileWalletAdapterClient.AuthorizationResult = { _, _, _, _, _ ->
@@ -194,7 +195,8 @@ class MwaWalletTransportTest {
         val seenTokens = mutableListOf<String?>()
         val seenChains = mutableListOf<String>()
         var signedPayloadCount = 0
-        val expectedSig = WalletTestData.signature(77)
+        val tx = WalletTestData.buildWireTx(signer.publicKey, TxVersion.V0)
+        val expectedSig = signerPair.signTxMessage(tx)
 
         val operations = FakeAdapterOperations(
             onAuthorizeV2 = { uri, icon, name, chain, authToken ->
@@ -232,7 +234,6 @@ class MwaWalletTransportTest {
         transport.attach { intent, _ -> launchedIntent = intent }
 
         val store = MemoryAuthorizationStore()
-        val tx = WalletTestData.buildWireTx(signer.publicKey, TxVersion.V0)
         val bridge = WalletBridge(
             transport = transport,
             verifier = { _, _, _ -> VerifierVerdict.Pass(tx) },
@@ -268,8 +269,8 @@ class MwaWalletTransportTest {
         var legacyAuthorizeCalls = 0
         var legacyReauthorizeCalls = 0
         val tx = WalletTestData.buildWireTx(signer.publicKey, TxVersion.Legacy)
-        val ourSig = WalletTestData.signature(15)
-        val signedTx = WalletTestData.buildWireTx(signer.publicKey, TxVersion.Legacy, signatures = listOf(ourSig))
+        val ourSig = signerPair.signTxMessage(tx)
+        val signedTx = signerPair.signTransaction(tx, slot = 0)
 
         val operations = FakeAdapterOperations(
             onAuthorizeLegacy = { _, _, _, cluster ->
@@ -313,6 +314,38 @@ class MwaWalletTransportTest {
         assertEquals(1, legacyReauthorizeCalls)
         assertEquals(Base58.encode(ourSig), signed.signature)
         assertContentEquals(signedTx, signed.transaction())
+    }
+
+    @Test
+    fun mwaRejectsMissingOrExtraSignaturesAndPayloads() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val tx = WalletTestData.buildWireTx(signer.publicKey, TxVersion.Legacy)
+        val validSig = signerPair.signTxMessage(tx)
+        val signedTx = signerPair.signTransaction(tx, slot = 0)
+        val store = MemoryAuthorizationStore(
+            Authorization(
+                walletPackage = null,
+                account = signer,
+                authToken = "tok",
+                walletUriBase = null,
+                capabilities = WalletCapabilities(1, setOf(TxVersion.Legacy, TxVersion.V0), true, true),
+            ),
+        )
+
+        val extraSigOps = FakeAdapterOperations(
+            onAuthorizeV2 = { _, _, _, _, _ -> authResult("tok", arrayOf(authorizedAccount(signer.publicKey, null)), null) },
+            onSignAndSend = { MobileWalletAdapterClient.SignAndSendTransactionsResult(arrayOf(validSig, validSig)) },
+            onSignTransactions = { MobileWalletAdapterClient.SignPayloadsResult(arrayOf(signedTx, signedTx)) },
+        )
+        val transport = MwaWalletTransport(
+            ioDispatcher = dispatcher,
+            handleFactory = { _, _ -> FakeHandle(SessionProperties.ProtocolVersion.V1, extraSigOps) },
+        )
+        transport.attach { _, _ -> }
+        val bridge = WalletBridge(transport, { _, _, _ -> VerifierVerdict.Pass(tx) }, store)
+
+        assertIs<SignOutcome.Unsettled>(bridge.sign(WalletTestData.preparedTx(tx, signer), WalletTestData.signIntent(), SignRoute.SignAndSend))
+        assertIs<SignOutcome.Unsettled>(bridge.sign(WalletTestData.preparedTx(tx, signer), WalletTestData.signIntent(), SignRoute.SignOnly))
     }
 
     @Test

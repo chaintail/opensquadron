@@ -47,6 +47,7 @@ class SignFlowStateHolder(
     private val prepareUseCase: PrepareSignUseCase,
     private val submitUseCase: SubmitSignedActionUseCase,
     private val trackSettlementUseCase: TrackSettlementUseCase,
+    private val pendingSubmissionStore: PendingSubmissionStore = PendingSubmissionStore.inMemory(),
     private val wordingRenderer: WordingRenderer = WordingRenderer(),
     private val walletLabelProvider: (Authorization) -> String = ::defaultWalletLabel,
     private val nowMsProvider: () -> Long = System::currentTimeMillis,
@@ -108,6 +109,10 @@ class SignFlowStateHolder(
         val action = current.action ?: return
         val index = current.proposalIndex ?: return
         if (current.sessionActive || current.phase !is SignPhase.Ready || !current.acknowledgement.required) {
+            return
+        }
+        val context = readyContext ?: return
+        if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(context.snapshot)) {
             return
         }
         val nextAck = current.acknowledgement.copy(acknowledged = checked)
@@ -287,6 +292,7 @@ class SignFlowStateHolder(
         val index = current.proposalIndex ?: return
         val action = current.action ?: return
         if (current.phase is SignPhase.Wallet) {
+            if (pendingSubmissionStore.findConflicting(multisig, index, action) != null) return
             submitJob?.cancel()
             submitJob = null
         }
@@ -345,7 +351,9 @@ class SignFlowStateHolder(
         if (current.acknowledgement.required && !current.acknowledgement.acknowledged) return false
         val action = current.action ?: return false
         if (action.executesProposal && !current.executeCheckPassed) return false
-        return readyContext != null
+        val context = readyContext ?: return false
+        if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(context.snapshot)) return false
+        return true
     }
 
     private fun startPreparation(
@@ -368,6 +376,30 @@ class SignFlowStateHolder(
             previous.proposal
         } else {
             null
+        }
+
+        val pending = pendingSubmissionStore.findConflicting(multisig, index, action)
+        if (pending != null) {
+            _state.value = SignUiState(
+                multisig = multisig,
+                proposalIndex = index,
+                action = pending.action,
+                phase = SignPhase.Sending(pending.signature),
+                proposal = keptProposal,
+                signer = signerInfo,
+                acknowledgement = AcknowledgementState(),
+                hold = HoldState.locked(action = pending.action, index = index),
+                executeCheckPassed = false,
+                dismissible = false,
+                sessionActive = true,
+                walletSessionsCompleted = previous.walletSessionsCompleted,
+            )
+            prepareJob = scope.launch {
+                val reconciled = submitUseCase.reconcilePending(pending)
+                if (gen != generation) return@launch
+                applyReconcileOutcome(pending, reconciled)
+            }
+            return
         }
 
         _state.value = SignUiState(
@@ -408,6 +440,19 @@ class SignFlowStateHolder(
         when (outcome) {
             is PrepareSignOutcome.Ready -> {
                 val context = outcome.context
+                if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(context.snapshot)) {
+                    applyPrepareOutcome(
+                        action = action,
+                        index = index,
+                        outcome = PrepareSignOutcome.Blocked(
+                            snapshot = context.snapshot,
+                            block = SignRules.incompleteDecodeBlock(context.snapshot),
+                            executeCheck = context.executeCheck,
+                        ),
+                        changed = false,
+                    )
+                    return
+                }
                 readyContext = context
                 val summary = SignRules.toSummary(
                     snapshot = context.snapshot,
@@ -617,6 +662,7 @@ class SignFlowStateHolder(
             }
 
             is SubmitSignOutcome.Blocked -> {
+                val completedBefore = current.walletSessionsCompleted
                 applyPrepareOutcome(
                     action = action,
                     index = index,
@@ -627,6 +673,9 @@ class SignFlowStateHolder(
                     ),
                     changed = false,
                 )
+                if (outcome.walletSessionOccurred) {
+                    _state.value = _state.value.copy(walletSessionsCompleted = completedBefore + 1)
+                }
             }
 
             is SubmitSignOutcome.Failed -> {
@@ -639,6 +688,7 @@ class SignFlowStateHolder(
                             signature = outcome.signature,
                             retryable = outcome.retryable,
                             unsettled = outcome.unsettled,
+                            pendingOutcome = outcome.pendingOutcome,
                         ),
                     ),
                     signer = currentSignerInfo(),
@@ -657,6 +707,108 @@ class SignFlowStateHolder(
                 readyContext = null
                 _state.value = current.copy(
                     phase = SignPhase.Error(outcome.message),
+                    signer = currentSignerInfo(),
+                    hold = HoldState.locked(action = action, index = index),
+                    dismissible = true,
+                    sessionActive = false,
+                )
+            }
+        }
+    }
+
+    private fun applyReconcileOutcome(
+        pending: PendingSubmission,
+        outcome: ReconcilePendingOutcome,
+    ) {
+        val current = _state.value
+        val projection = activeProjection
+        val action = pending.action
+        val index = pending.index
+        readyContext = null
+        when (outcome) {
+            is ReconcilePendingOutcome.Confirmed -> {
+                val afterSummary = outcome.proposalAfter?.let {
+                    SignRules.toSummary(it, executeCheck = null, projection = projection, renderer = wordingRenderer)
+                }
+                val unlockAtLocal = outcome.proposalAfter?.let { after ->
+                    if (action == SignFlowAction.Approve &&
+                        after.proposal.status == ProposalStatus.V_approved &&
+                        after.timeLockSec > 0L
+                    ) {
+                        after.localTimeFor(after.proposal.statusAt + after.timeLockSec * 1000L)
+                    } else {
+                        null
+                    }
+                }
+                approvedUnlockAtLocalMs = unlockAtLocal
+                val unlockRemaining = unlockAtLocal?.let { (it - outcome.confirmedAtMs).coerceAtLeast(0L) }
+
+                val isKeeperExecute = outcome.proposalAfter != null &&
+                    action.executesProposal &&
+                    SignRules.settlesByKeeper(outcome.proposalAfter.proposal.actions)
+                val initial = outcome.initialSettlement
+                val needsPolling = isKeeperExecute && (initial == null || !TrackSettlementUseCase.isTerminal(initial))
+                val settlementUi = if (isKeeperExecute) {
+                    SignRules.buildSettlementUi(
+                        executeSignature = outcome.signature,
+                        executedAtMs = outcome.confirmedAtMs,
+                        settlement = initial,
+                        nowMs = outcome.confirmedAtMs,
+                        polling = needsPolling,
+                    )
+                } else {
+                    null
+                }
+
+                _state.value = current.copy(
+                    phase = SignPhase.Result(
+                        SignResultOutcome.Confirmed(
+                            action = action,
+                            resultWord = action.resultWord,
+                            signature = outcome.signature,
+                            confirmedAtMs = outcome.confirmedAtMs,
+                            proposalAfter = afterSummary,
+                            unlockRemainingMs = unlockRemaining,
+                            settlement = settlementUi,
+                        ),
+                    ),
+                    proposal = afterSummary ?: current.proposal,
+                    signer = currentSignerInfo(),
+                    hold = HoldState.locked(action = action, index = index),
+                    dismissible = true,
+                    sessionActive = false,
+                )
+
+                if (isKeeperExecute && outcome.proposalAfter != null) {
+                    val tracking = ActiveSettlementTracking(
+                        snapshot = outcome.proposalAfter,
+                        executeSignature = outcome.signature,
+                        executeSlot = outcome.confirmedSlot,
+                        baseline = null,
+                    )
+                    activeSettlementTracking = tracking
+                    if (needsPolling) {
+                        startSettlementPolling(tracking, initial)
+                    }
+                }
+            }
+
+            is ReconcilePendingOutcome.Failed -> {
+                val afterSummary = outcome.proposalAfter?.let {
+                    SignRules.toSummary(it, executeCheck = null, projection = projection, renderer = wordingRenderer)
+                }
+                _state.value = current.copy(
+                    phase = SignPhase.Result(
+                        SignResultOutcome.Failed(
+                            headline = outcome.headline,
+                            message = outcome.message,
+                            signature = outcome.signature,
+                            retryable = outcome.retryable,
+                            unsettled = outcome.unsettled,
+                            pendingOutcome = outcome.pendingOutcome,
+                        ),
+                    ),
+                    proposal = afterSummary ?: current.proposal,
                     signer = currentSignerInfo(),
                     hold = HoldState.locked(action = action, index = index),
                     dismissible = true,
@@ -736,8 +888,9 @@ class SignFlowStateHolder(
             gateway: SignChainGateway,
             verifier: TransactionVerifier,
             evidenceStore: VerifiedEvidenceStore? = null,
+            pendingSubmissionStore: PendingSubmissionStore = PendingSubmissionStore.inMemory(),
             settlementTracker: SettlementTracker = SettlementTracker.None,
-            signRoute: SignRoute = SignRoute.SignAndSend,
+            signRoute: SignRoute? = null,
             wordingRenderer: WordingRenderer = WordingRenderer(),
             walletLabelProvider: (Authorization) -> String = ::defaultWalletLabel,
             nowMsProvider: () -> Long = System::currentTimeMillis,
@@ -756,6 +909,7 @@ class SignFlowStateHolder(
                 prepareUseCase = prepare,
                 settlementTracker = settlementTracker,
                 evidenceStore = evidenceStore,
+                pendingSubmissionStore = pendingSubmissionStore,
                 signRoute = signRoute,
                 nowMsProvider = nowMsProvider,
             )
@@ -771,6 +925,7 @@ class SignFlowStateHolder(
                 prepareUseCase = prepare,
                 submitUseCase = submit,
                 trackSettlementUseCase = track,
+                pendingSubmissionStore = pendingSubmissionStore,
                 wordingRenderer = wordingRenderer,
                 walletLabelProvider = walletLabelProvider,
                 nowMsProvider = nowMsProvider,
@@ -791,10 +946,12 @@ class SignFlowStateHolder(
             clockReader: ChainClockReader? = null,
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
             nowMsProvider: () -> Long = System::currentTimeMillis,
+            signRoute: SignRoute? = null,
             confirmPollIntervalMs: Long = 500L,
             confirmTimeoutMs: Long = 90_000L,
             settlementPollIntervalMs: Long = 2_000L,
             settlementMaxPolls: Int = 60,
+            pendingSubmissionStore: PendingSubmissionStore = PendingSubmissionStore.inMemory(),
         ): SignFlowStateHolder {
             val evidenceStore = VerifiedEvidenceStore()
             val verifier = SignTransactionVerifier(evidenceStore)
@@ -833,7 +990,9 @@ class SignFlowStateHolder(
                 gateway = gateway,
                 verifier = verifier,
                 evidenceStore = evidenceStore,
+                pendingSubmissionStore = pendingSubmissionStore,
                 settlementTracker = settlementTracker,
+                signRoute = signRoute,
                 nowMsProvider = nowMsProvider,
                 settlementPollIntervalMs = settlementPollIntervalMs,
                 settlementMaxPolls = settlementMaxPolls,

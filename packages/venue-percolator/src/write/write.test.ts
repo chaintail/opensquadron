@@ -11,7 +11,8 @@ import percolatorVectors from '@opensquadron/vectors/out/decode-percolator/ix.js
 import percolatorVen04 from '@opensquadron/vectors/out/decode-percolator/ven04.json' with { type: 'json' };
 import { createPercolatorReader } from '../read/index.ts';
 import { buildClose, buildExit, buildOpen, buildOuterPrelude, buildSettleCrank, createPercolatorWrite } from './builders.ts';
-import { bilateralDecoder, decode, decodeRefreshLeg, explainError } from './decode.ts';
+import { bilateralDecoder, decode, decodePercolatorInstruction, decodeRefreshLeg, explainError, parsePercolatorPortfolioOwner } from './decode.ts';
+import type { PercolatorDecodeContext } from './decode.ts';
 import { ownedPortfolios, PercolatorWriteError, portfolio } from './state.ts';
 import { CORE, DEX, LP, MARKETS, atoms, bilateralTrade, createAccount, decimal, init, collateral, refresh } from './wire.ts';
 import { environment, instructions, position, quote, rig, toSdk } from './test-support.ts';
@@ -164,7 +165,8 @@ test('exit refuses unsettled flat state and closes zero capital without a withdr
   await assert.rejects(buildExit(r.c, e.vault, environment(r.squad)), (err: unknown) => err instanceof PercolatorWriteError && err.reason === 'unsettledCapital');
   a.data.fill(0, 144, 248); a.data.writeUInt32LE(0, 4); r.svm.setAccount(key, a);
   const exit = await buildExit(r.c, e.vault, environment(r.squad));
-  assert.equal(exit.instructions.length, 1); assert.equal(exit.actions[0]!.kind, 'perp.account');
+  assert.equal(exit.instructions.length, 1);
+  assert.deepEqual(exit.actions[0], { kind: 'perp.account', venue: 'percolator', op: 'close', account, rentRecipient: e.vault });
   await runVaultTx(r.svm, r.squad, instructions(exit)); assert.equal(r.svm.getAccount(key), null);
 });
 
@@ -342,18 +344,61 @@ test('buildOuterPrelude prepends losing-leg RefreshLeg crank on perp.close when 
   assert.ok(refreshedPortfolios.includes(externalLoser.addr), 'external solvent losing leg cranked when unsettled profit exceeds realizedPool');
 });
 
-test('venue-percolator decode, bilateralDecoder and decodeRefreshLeg match all 28 CLI and 15 ven04 vectors', () => {
+interface PercolatorVectorContext {
+  vault?: string;
+  portfolioOwners?: Record<string, string | undefined>;
+  squadronKeys?: string[];
+  requireVerifiedOwners?: boolean;
+}
+
+const toPercolatorContext = (ctx?: PercolatorVectorContext): PercolatorDecodeContext => {
+  if (!ctx) return {};
+  const owners = ctx.portfolioOwners
+    ? new Map(Object.entries(ctx.portfolioOwners).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : undefined;
+  return {
+    ...(ctx.vault !== undefined ? { vault: ctx.vault } : {}),
+    ...(owners !== undefined ? { percolatorPortfolioOwners: owners } : {}),
+    ...(ctx.squadronKeys !== undefined ? { squadronKeys: new Set(ctx.squadronKeys) } : {}),
+    ...(ctx.requireVerifiedOwners !== undefined ? { requireVerifiedPortfolioOwners: ctx.requireVerifiedOwners } : {}),
+  };
+};
+
+test('venue-percolator decodePercolatorInstruction, bilateralDecoder and decodeRefreshLeg match all 33 CLI and 15 ven04 vectors', () => {
+  assert.equal(percolatorVectors.cases.length, 33);
   for (const c of percolatorVectors.cases) {
     const ix = IxSchema.parse(c.input);
-    assert.deepEqual(decode(ix), c.expected, c.name);
+    const res = decodePercolatorInstruction(ix, toPercolatorContext(c.context));
+    assert.deepEqual(res.actions, [c.expected], c.name);
+    assert.deepEqual(res.flags, c.expectedFlags as unknown, c.name);
     if (c.parameters.op === 10) assert.ok(decodeRefreshLeg(ix), c.name);
   }
   for (const c of percolatorVen04.cases) {
     const ix = IxSchema.parse(c.input);
-    assert.deepEqual(decode(ix), c.expected, c.name);
+    const res = decodePercolatorInstruction(ix, toPercolatorContext(c.context));
+    assert.deepEqual(res.actions, [c.expected], c.name);
+    assert.deepEqual(res.flags, c.expectedFlags as unknown, c.name);
     if (c.expectedRefresh) assert.deepEqual(decodeRefreshLeg(ix), c.expectedRefresh, c.name);
   }
   const cp = percolatorVen04.context.counterpartyPortfolio;
-  const openIx = IxSchema.parse(percolatorVen04.cases.find(c => c.name === 'ven04_vt_open_bilateral_short')!.input);
-  assert.deepEqual(bilateralDecoder(cp)(openIx), percolatorVen04.cases.find(c => c.name === 'ven04_vt_open_bilateral_short')!.expected);
+  const openCase = percolatorVen04.cases.find(c => c.name === 'ven04_vt_open_bilateral_short')!;
+  const openIx = IxSchema.parse(openCase.input);
+  // Context-free decode() fails closed on bilateral op-11 (no default side, no heuristic).
+  assert.equal(decode(openIx)?.kind, 'unknown');
+  assert.equal(decodePercolatorInstruction(openIx, {}).flags[0]?.evidence.reason, 'bilateralNoVault');
+  // Context-free decode() refuses close to a third-party rent recipient.
+  const closeOther = IxSchema.parse(percolatorVectors.cases.find(c => c.name === 'close_to_other_recipient')!.input);
+  assert.equal(decode(closeOther)?.kind, 'unknown');
+  // Bound counterparty decoder resolves the vault side and includes counterparty.
+  assert.deepEqual(bilateralDecoder(cp)(openIx), openCase.expected);
+  assert.deepEqual(bilateralDecoder(cp, toPercolatorContext(openCase.context))(openIx), openCase.expected);
+
+  // parsePercolatorPortfolioOwner validates program/magic/dex/owner.
+  const owner = Keypair.generate().publicKey;
+  const buf = new Uint8Array(976);
+  new DataView(buf.buffer).setUint32(0, 0x4f4c4650, true);
+  buf.set(new PublicKey(DEX).toBytes(), 24);
+  buf.set(owner.toBytes(), 56);
+  assert.equal(parsePercolatorPortfolioOwner(CORE, false, buf), owner.toBase58());
+  assert.equal(parsePercolatorPortfolioOwner(CORE, true, buf), null);
 });

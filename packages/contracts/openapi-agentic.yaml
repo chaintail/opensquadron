@@ -1065,6 +1065,17 @@ components:
               $ref: "#/components/schemas/SettleMode"
             account:
               $ref: "#/components/schemas/Address"
+            counterparty:
+              type: object
+              properties:
+                account:
+                  $ref: "#/components/schemas/Address"
+                side:
+                  $ref: "#/components/schemas/Side"
+              required:
+                - account
+                - side
+              additionalProperties: false
           required:
             - kind
             - venue
@@ -1113,6 +1124,8 @@ components:
                 - create
                 - close
             account:
+              $ref: "#/components/schemas/Address"
+            rentRecipient:
               $ref: "#/components/schemas/Address"
           required:
             - kind
