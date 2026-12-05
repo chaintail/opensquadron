@@ -41,7 +41,9 @@ class ConfigDecoderTest {
     private val newKey = Address("BZ2azrCVtHjfMVCPi7DefsMTS9xcHzVrZwnPZFogCjBj")
     private val wording = WordingRenderer()
 
-    private fun describeOne(action: ConfigAction, context: ConfigContext = ConfigContext(assets)): DecodedActionConfig {
+    private val verifiedContext = ConfigContext(assets, SpendingLimitBaseline.Verified)
+
+    private fun describeOne(action: ConfigAction, context: ConfigContext = verifiedContext): DecodedActionConfig {
         val decoded = describeConfigActions(listOf(action), snapshot, context).single()
         ContractJson.validate("DecodedAction", ContractJson.encodeToElement<DecodedAction>(decoded))
         return decoded
@@ -85,11 +87,19 @@ class ConfigDecoderTest {
         assertTrue(describeOne(ConfigActionRemoveMember(oldMember = newKey)).after.contains("not a member"))
 
         val highThreshold = snapshot.copy(threshold = 3L)
-        val tooFew = describeConfigActions(listOf(ConfigActionRemoveMember(oldMember = director)), highThreshold).single()
+        val tooFew = describeConfigActions(
+            listOf(ConfigActionRemoveMember(oldMember = director)),
+            highThreshold,
+            verifiedContext,
+        ).single()
         assertTrue(tooFew.after.contains("3 approvals are needed but only 2 voters would remain, so the action fails"))
 
         val twoLimits = snapshot.copy(spendingLimits = listOf(limit, limit.copy(address = newKey)))
-        val pluralNaming = describeConfigActions(listOf(ConfigActionRemoveMember(oldMember = treasurer)), twoLimits).single()
+        val pluralNaming = describeConfigActions(
+            listOf(ConfigActionRemoveMember(oldMember = treasurer)),
+            twoLimits,
+            verifiedContext,
+        ).single()
         assertEquals("3 members; 2 spending limits still name this key", pluralNaming.after)
     }
 
@@ -160,7 +170,7 @@ class ConfigDecoderTest {
                 members = emptyList(),
                 destinations = listOf(newKey),
             ),
-            ConfigContext(),
+            ConfigContext(spendingLimitBaseline = SpendingLimitBaseline.Verified),
         )
         assertTrue(sol.after.contains("new: 2.5 SOL once from vault 0 for no members () to 1 destination (${newKey.value})"))
 
@@ -174,7 +184,7 @@ class ConfigDecoderTest {
                 members = emptyList(),
                 destinations = emptyList(),
             ),
-            ConfigContext(),
+            ConfigContext(spendingLimitBaseline = SpendingLimitBaseline.Verified),
         )
         assertTrue(raw.after.contains("7 raw units of $usdc per day"))
     }
@@ -200,7 +210,7 @@ class ConfigDecoderTest {
                 ConfigActionRemoveMember(oldMember = newKey),
             ),
             snapshot,
-            ConfigContext(assets),
+            verifiedContext,
         )
         assertEquals("2 approvals of 4 voters", decoded[1].before)
         assertEquals("5 members; ${newKey.value} has Initiate and Vote", decoded[2].before)
@@ -301,7 +311,7 @@ class ConfigDecoderTest {
                         limit.copy(address = Address("6o236GfdaRQC5U4nTv4zYaVhFZyjyiAGoM4fSNTDQyq6")),
                     ),
                 )
-                val decoded = decodeConfigTransaction(accountInfo, vectorSnapshot, ConfigContext(assets))
+                val decoded = decodeConfigTransaction(accountInfo, vectorSnapshot, verifiedContext)
                 assertEquals(creator, decoded.creator)
                 assertEquals(U64(index), decoded.index)
                 assertEquals(1, decoded.actions.size)
@@ -349,7 +359,7 @@ class ConfigDecoderTest {
             dataB64 = Base64.getEncoder().encodeToString(data),
             slot = 1L,
         )
-        val decoded = decodeConfigTransaction(info, snapshot, ConfigContext(assets))
+        val decoded = decodeConfigTransaction(info, snapshot, verifiedContext)
         assertEquals(
             listOf(
                 ConfigOp.V_addMember,
@@ -394,6 +404,68 @@ class ConfigDecoderTest {
                 )
             )
         }
+    }
+
+    @Test
+    fun `unverified spending-limit baseline shows unknown effect and raises incomplete flag`() {
+        val partial = snapshot.copy(spendingLimits = emptyList())
+
+        val removeLimit = decodeConfigProposal(
+            ConfigProposalInput(
+                creator = treasurer,
+                actions = listOf(ConfigActionRemoveSpendingLimit(spendingLimit = limit.address)),
+                snapshot = partial,
+            ),
+        )
+        val removeLimitAction = assertIs<DecodedActionConfig>(removeLimit.actions.single())
+        assertFalse(removeLimitAction.before.contains("0 spending limits"))
+        assertFalse(removeLimitAction.after.contains("No change:"))
+        assertFalse(removeLimitAction.after.contains("the action fails"))
+        assertTrue(removeLimitAction.after.contains("Unknown effect"))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), removeLimit.flags.map { it.code })
+        assertEquals("unverifiedSpendingLimitBaseline", removeLimit.flags.single().evidence["reason"])
+
+        val removeMember = decodeConfigProposal(
+            ConfigProposalInput(
+                creator = treasurer,
+                actions = listOf(ConfigActionRemoveMember(oldMember = controller)),
+                snapshot = partial,
+            ),
+        )
+        val removeMemberAction = assertIs<DecodedActionConfig>(removeMember.actions.single())
+        assertTrue(removeMemberAction.after.contains("retained spending rights are unknown"))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), removeMember.flags.map { it.code })
+
+        val addLimit = decodeConfigProposal(
+            ConfigProposalInput(
+                creator = treasurer,
+                actions = listOf(
+                    ConfigActionAddSpendingLimit(
+                        createKey = newKey,
+                        vaultIndex = 0L,
+                        mint = AssetMint("SOL"),
+                        amount = U64("1000000000"),
+                        period = SpendingLimitPeriod.V_day,
+                        members = listOf(controller),
+                        destinations = emptyList(),
+                    ),
+                ),
+                snapshot = partial,
+            ),
+        )
+        val addLimitAction = assertIs<DecodedActionConfig>(addLimit.actions.single())
+        assertFalse(addLimitAction.before.contains("0 spending limits"))
+        assertEquals(listOf(RiskCode.V_UNKNOWN_PROGRAM), addLimit.flags.map { it.code })
+
+        // Non-spending-limit actions do not depend on the spending-limit baseline.
+        val changeThreshold = decodeConfigProposal(
+            ConfigProposalInput(
+                creator = treasurer,
+                actions = listOf(ConfigActionChangeThreshold(newThreshold = 3L)),
+                snapshot = partial,
+            ),
+        )
+        assertTrue(changeThreshold.flags.isEmpty())
     }
 
     private fun buildConfigTransactionBytes(

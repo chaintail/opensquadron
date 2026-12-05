@@ -1,9 +1,12 @@
 package com.opensquadron.app.feature.sign
 
+import com.opensquadron.app.feature.links.InMemoryLinkStore
 import com.opensquadron.app.wallet.AppIdentity
 import com.opensquadron.app.wallet.Authorization
 import com.opensquadron.app.wallet.MemoryAuthorizationStore
 import com.opensquadron.app.wallet.Release
+import com.opensquadron.app.wallet.SignRoute
+import com.opensquadron.app.wallet.TransactionWire
 import com.opensquadron.app.wallet.TxVersion
 import com.opensquadron.app.wallet.WalletAccount
 import com.opensquadron.app.wallet.WalletBridge
@@ -12,6 +15,7 @@ import com.opensquadron.app.wallet.WalletChannel
 import com.opensquadron.app.wallet.WalletFailure
 import com.opensquadron.app.wallet.WalletGrant
 import com.opensquadron.app.wallet.WalletTarget
+import com.opensquadron.app.wallet.WalletTestData
 import com.opensquadron.app.wallet.WalletTransport
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
@@ -46,7 +50,9 @@ import opensquadron.chaincore.model.DecodedAction
 import opensquadron.chaincore.model.DecodedActionPerpOpen
 import opensquadron.chaincore.model.DecodedActionPerpOpenCollateral
 import opensquadron.chaincore.model.DecodedActionTransfer
+import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.Exact
+import opensquadron.chaincore.model.IxKey
 import opensquadron.chaincore.model.PreparedTx
 import opensquadron.chaincore.model.PreparedTxPurpose
 import opensquadron.chaincore.model.ProposalStatus
@@ -101,12 +107,13 @@ class SignFlowStateHolderTest {
     private val vault0 = Address("2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE")
     private val recipient = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A")
     private val member1 = Address("4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB")
-    private val member2 = Address("HagoJu8inM3Wyxfti6bHDyNqVMo28L2Y3JWHgGTmJdJz")
+    private val member2Pair = WalletTestData.keyPair(202)
+    private val member2 = Address(member2Pair.address)
     private val observer = Address(Base58.encode(ByteArray(32) { 77 }))
     private val recentBlockhash = Base58.encode(ByteArray(32) { (it + 11).toByte() })
 
     private val member2Account: WalletAccount by lazy {
-        WalletAccount(Base58.address(member2.value), "Seed Vault Key")
+        member2Pair.account("Seed Vault Key")
     }
 
     private val defaultCaps = WalletCapabilities(
@@ -116,14 +123,19 @@ class SignFlowStateHolderTest {
         signTransactions = false,
     )
 
+    private val signOnlyCaps = defaultCaps.copy(signTransactions = true)
+
     private class FakeMwaWallet(
         private val account: WalletAccount,
-        private val capabilities: WalletCapabilities,
+        var capabilities: WalletCapabilities,
         var onSignAndSend: suspend (Release) -> ByteArray,
+        var onSignTransactions: suspend (Release) -> ByteArray = { error("unexpected signTransactions") },
     ) : WalletTransport {
         var sessionCount = 0
         val payloadsPerSession = mutableListOf<Int>()
         val signedTransactions = mutableListOf<ByteArray>()
+        val signAndSendCalls = mutableListOf<ByteArray>()
+        val signTransactionCalls = mutableListOf<ByteArray>()
 
         override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
             sessionCount++
@@ -138,11 +150,17 @@ class SignFlowStateHolderTest {
                     payloadsInThisSession++
                     val bytes = release.transaction()
                     signedTransactions += bytes
+                    signAndSendCalls += bytes
                     return onSignAndSend(release)
                 }
 
-                override suspend fun signTransactions(release: Release): ByteArray =
-                    error("Android sign flow uses signAndSendTransactions by default")
+                override suspend fun signTransactions(release: Release): ByteArray {
+                    payloadsInThisSession++
+                    val bytes = release.transaction()
+                    signedTransactions += bytes
+                    signTransactionCalls += bytes
+                    return onSignTransactions(release)
+                }
             }
             return try {
                 channel.block()
@@ -182,8 +200,13 @@ class SignFlowStateHolderTest {
             diffs = emptyList(),
         ),
         var confirmResult: ConfirmResult? = null,
+        var sendResult: SendResult? = null,
+        var onSendSignedTransaction: (suspend (ByteArray) -> SendResult?)? = null,
+        var signatureCheckResult: SignatureCheckResult? = null,
     ) {
+        var sendCalls = 0
         var confirmCalls = 0
+        var signatureCheckCalls = 0
         var prepareCalls = 0
         var readCalls = 0
 
@@ -375,6 +398,22 @@ class SignFlowStateHolderTest {
             }
         }
 
+        override suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult {
+            chain.sendCalls++
+            val parsed = TransactionWire.parse(signedTransaction)
+                ?: return SendResult.Failure("Unparseable signed transaction.")
+            chain.onSendSignedTransaction?.invoke(signedTransaction)?.let { return it }
+            return chain.sendResult ?: SendResult.Sent(Sig(Base58.encode(parsed.signatures[0])))
+        }
+
+        override suspend fun checkSignatureStatus(
+            signature: Sig,
+            lastValidBlockHeight: Long,
+        ): SignatureCheckResult {
+            chain.signatureCheckCalls++
+            return chain.signatureCheckResult ?: super.checkSignatureStatus(signature, lastValidBlockHeight)
+        }
+
         override suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long): ConfirmResult {
             chain.confirmCalls++
             return chain.confirmResult ?: ConfirmResult.Confirmed(
@@ -388,27 +427,35 @@ class SignFlowStateHolderTest {
         }
     }
 
-    private fun connectedStore(account: WalletAccount = member2Account): MemoryAuthorizationStore =
+    private fun connectedStore(
+        account: WalletAccount = member2Account,
+        capabilities: WalletCapabilities = signOnlyCaps,
+    ): MemoryAuthorizationStore =
         MemoryAuthorizationStore(
             Authorization(
                 walletPackage = "com.solanamobile.seedvault.wallet",
                 account = account,
                 authToken = "tok-initial",
                 walletUriBase = "https://seedvault.example/mwa",
-                capabilities = defaultCaps,
+                capabilities = capabilities,
             ),
         )
 
     private fun TestScope.createHarness(
         chain: MutableChainState = MutableChainState(),
-        store: MemoryAuthorizationStore = connectedStore(),
+        capabilities: WalletCapabilities = signOnlyCaps,
+        savedCapabilities: WalletCapabilities = capabilities,
+        store: MemoryAuthorizationStore = connectedStore(capabilities = savedCapabilities),
+        pendingSubmissionStore: PendingSubmissionStore = PendingSubmissionStore.inMemory(),
         nowMs: () -> Long,
         settlementTracker: SettlementTracker = SettlementTracker.None,
-        onSignAndSend: suspend (Release) -> ByteArray = { fakeSignature(1) },
+        signRoute: SignRoute? = null,
+        onSignAndSend: suspend (Release) -> ByteArray = { release -> member2Pair.signTxMessage(release.transaction()) },
+        onSignTransactions: suspend (Release) -> ByteArray = { release -> member2Pair.signTransaction(release.transaction()) },
     ): Triple<SignFlowStateHolder, FakeMwaWallet, FakeSignGateway> {
         val evidenceStore = VerifiedEvidenceStore()
         val verifier = SignTransactionVerifier(evidenceStore)
-        val wallet = FakeMwaWallet(member2Account, defaultCaps, onSignAndSend)
+        val wallet = FakeMwaWallet(member2Account, capabilities, onSignAndSend, onSignTransactions)
         val bridge = WalletBridge(transport = wallet, verifier = verifier, store = store)
         val gateway = FakeSignGateway(chain, nowMs)
         val holder = SignFlowStateHolder.create(
@@ -417,7 +464,9 @@ class SignFlowStateHolderTest {
             gateway = gateway,
             verifier = verifier,
             evidenceStore = evidenceStore,
+            pendingSubmissionStore = pendingSubmissionStore,
             settlementTracker = settlementTracker,
+            signRoute = signRoute,
             nowMsProvider = nowMs,
             settlementPollIntervalMs = 1_000L,
             settlementMaxPolls = 10,
@@ -439,13 +488,12 @@ class SignFlowStateHolderTest {
             approved = mutableListOf(member1),
             chainNowMs = nowMs,
         )
-        var sigCounter = 1
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
-            onSignAndSend = {
-                val sig = fakeSignature(sigCounter++)
-                // Apply on-chain transition when the fake wallet submits the signed tx.
+            onSignTransactions = { release ->
+                val signed = member2Pair.signTransaction(release.transaction())
+                // Apply on-chain transition when the app submits the locally verified signed tx.
                 if (chain.status == ProposalStatus.V_active) {
                     chain.approved.add(member2)
                     chain.status = ProposalStatus.V_approved
@@ -454,7 +502,7 @@ class SignFlowStateHolderTest {
                     chain.status = ProposalStatus.V_executed
                     chain.statusAtMs = chain.chainNowMs
                 }
-                sig
+                signed
             },
         )
 
@@ -561,11 +609,11 @@ class SignFlowStateHolderTest {
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
-            onSignAndSend = {
+            onSignTransactions = { release ->
                 if (shouldDecline) throw WalletFailure.Declined()
                 chain.approved.add(member2)
                 chain.status = ProposalStatus.V_approved
-                fakeSignature(9)
+                member2Pair.signTransaction(release.transaction())
             },
         )
 
@@ -655,11 +703,11 @@ class SignFlowStateHolderTest {
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
-            onSignAndSend = {
+            onSignTransactions = { release ->
                 walletGate.await()
                 chain.approved.add(member2)
                 chain.status = ProposalStatus.V_approved
-                fakeSignature(3)
+                member2Pair.signTransaction(release.transaction())
             },
         )
 
@@ -741,9 +789,9 @@ class SignFlowStateHolderTest {
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
-            onSignAndSend = {
+            onSignTransactions = { release ->
                 chain.status = ProposalStatus.V_executed
-                fakeSignature(4)
+                member2Pair.signTransaction(release.transaction())
             },
         )
 
@@ -853,9 +901,9 @@ class SignFlowStateHolderTest {
             chain = chain,
             nowMs = { nowMs },
             settlementTracker = tracker,
-            onSignAndSend = {
+            onSignTransactions = { release ->
                 chain.status = ProposalStatus.V_executed
-                fakeSignature(5)
+                member2Pair.signTransaction(release.transaction())
             },
         )
 
@@ -952,10 +1000,10 @@ class SignFlowStateHolderTest {
     fun rejectCancelAndAcknowledgementGateRules() = runTest {
         val nowMs = 1_700_000_010_000L
         val dangerFlag = RiskFlag(
-            code = RiskCode.V_UNKNOWN_PROGRAM,
+            code = RiskCode.V_TOKEN_DELEGATE_OR_CLOSE,
             severity = Severity.V_danger,
             enforcement = RiskFlagEnforcement.V_advisory,
-            evidence = mapOf("programId" to Programs.SYSTEM),
+            evidence = mapOf("programId" to Programs.TOKEN),
         )
         val chain = MutableChainState(
             status = ProposalStatus.V_active,
@@ -966,7 +1014,6 @@ class SignFlowStateHolderTest {
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
-            onSignAndSend = { fakeSignature(7) },
         )
 
         // Approve on flagged proposal requires acknowledgement and long hold.
@@ -1042,7 +1089,6 @@ class SignFlowStateHolderTest {
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
-            onSignAndSend = { fakeSignature(8) },
         )
 
         holder.approve(multisig, proposalIndex)
@@ -1054,7 +1100,7 @@ class SignFlowStateHolderTest {
         chain.chainNowMs = nowMs
         chain.flags = listOf(
             RiskFlag(
-                code = RiskCode.V_UNKNOWN_PROGRAM,
+                code = RiskCode.V_TOKEN_DELEGATE_OR_CLOSE,
                 severity = Severity.V_danger,
                 enforcement = RiskFlagEnforcement.V_advisory,
                 evidence = mapOf("reason" to "changed"),
@@ -1104,10 +1150,11 @@ class SignFlowStateHolderTest {
         chain.voters = listOf(member1, member2)
         val (unsettledHolder, _, _) = createHarness(
             chain = chain,
+            capabilities = defaultCaps,
             nowMs = { nowMs },
             onSignAndSend = { throw WalletFailure.NotSubmitted("RPC dropped submission") },
         )
-        unsettledHolder.approve(multisig, proposalIndex)
+        unsettledHolder.reject(multisig, proposalIndex)
         advanceUntilIdle()
         unsettledHolder.onHoldProgress(1.0f)
         advanceUntilIdle()
@@ -1120,7 +1167,554 @@ class SignFlowStateHolderTest {
         assertIs<SignPhase.Idle>(unsettledHolder.state.value.phase)
     }
 
-    private fun fakeSignature(seed: Int): ByteArray = ByteArray(64) { ((it + seed * 7) % 251 + 1).toByte() }
+    @Test
+    fun unknownInstructionHardBlocksApproveExecuteAndApproveAndExecuteButAllowsDefensiveVotes() = runTest {
+        val nowMs = 1_700_000_100_000L
+        val unknownAction = DecodedActionUnknown(
+            programId = Address(Programs.SYSTEM),
+            accounts = listOf(
+                IxKey(Address(Base58.encode(ByteArray(32) { 76 })), isSigner = false, isWritable = true),
+                IxKey(vault0, isSigner = true, isWritable = false),
+            ),
+            dataHex = "07000000" + "4d".repeat(32),
+        )
+        val unknownFlag = RiskFlag(
+            code = RiskCode.V_UNKNOWN_PROGRAM,
+            severity = Severity.V_danger,
+            enforcement = RiskFlagEnforcement.V_advisory,
+            evidence = mapOf("programId" to Programs.SYSTEM, "reason" to "unsupportedOrMalformedInstruction"),
+        )
+        val chain = MutableChainState(
+            status = ProposalStatus.V_active,
+            statusAtMs = 1_700_000_000_000L,
+            timeLockSec = 0L,
+            threshold = 2L,
+            approved = mutableListOf(member1),
+            actions = listOf(unknownAction),
+            flags = listOf(unknownFlag),
+            chainNowMs = nowMs,
+        )
+        val (holder, wallet, gateway) = createHarness(chain = chain, nowMs = { nowMs })
+
+        // Approve is hard-blocked, raw action stays visible for inspection, acknowledgement cannot unlock.
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        val approveBlocked = holder.state.value
+        assertIs<SignBlock.IncompleteDecode>(assertIs<SignPhase.Blocked>(approveBlocked.phase).block)
+        assertIs<DecodedActionUnknown>(approveBlocked.proposal?.actions?.single()?.action)
+        assertFalse(approveBlocked.acknowledgement.required)
+        assertFalse(approveBlocked.hold.enabled)
+        holder.acknowledge(true)
+        holder.onHoldStarted()
+        holder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertEquals(0, wallet.sessionCount)
+
+        // ApproveAndExecute is also hard-blocked even with time lock 0 and final approval.
+        holder.approveAndExecute(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertIs<SignBlock.IncompleteDecode>(assertIs<SignPhase.Blocked>(holder.state.value.phase).block)
+        assertEquals(0, wallet.sessionCount)
+
+        // Execute is hard-blocked even when approved with elapsed time lock and confirmed execute simulation.
+        chain.status = ProposalStatus.V_approved
+        holder.execute(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertIs<SignBlock.IncompleteDecode>(assertIs<SignPhase.Blocked>(holder.state.value.phase).block)
+        assertEquals(0, wallet.sessionCount)
+
+        // Defense-in-depth: SubmitSignedActionUseCase refuses a manually assembled unknown context without opening wallet.
+        val evidenceStore = VerifiedEvidenceStore()
+        val verifier = SignTransactionVerifier(evidenceStore)
+        val bridge = WalletBridge(wallet, verifier, connectedStore())
+        val prepare = PrepareSignUseCase(gateway, verifier, evidenceStore, { nowMs })
+        val submit = SubmitSignedActionUseCase(bridge, gateway, prepare, nowMsProvider = { nowMs })
+        val snapshot = chain.snapshot(nowMs)
+        val manualPrepared = assertIs<BuildTransactionResult.Prepared>(
+            gateway.prepareTransaction(SignFlowAction.Execute, snapshot, member2),
+        )
+        val manualContext = PreparedSignContext(
+            action = SignFlowAction.Execute,
+            snapshot = snapshot,
+            preparedTx = manualPrepared.preparedTx,
+            intent = SignIntentFactory.intentFor(SignFlowAction.Execute, snapshot),
+            executeCheck = manualPrepared.executeCheck,
+            preparedAtLocalMs = nowMs,
+        )
+        val submitBlocked = assertIs<SubmitSignOutcome.Blocked>(submit.execute(manualContext, member2) {})
+        assertIs<SignBlock.IncompleteDecode>(submitBlocked.block)
+        assertEquals(0, wallet.sessionCount)
+
+        // Defensive votes (Cancel on approved, Reject on active) remain available.
+        holder.cancel(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertIs<SignPhase.Ready>(holder.state.value.phase)
+        holder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertEquals("Cancelled", assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome).resultWord)
+
+        chain.status = ProposalStatus.V_active
+        holder.reject(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertIs<SignPhase.Ready>(holder.state.value.phase)
+        holder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertEquals("Rejected", assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome).resultWord)
+        assertEquals(2, wallet.sessionCount)
+    }
+
+    @Test
+    fun signAndSendUnrelatedSignatureNeverConfirmsAndSignOnlyVerifiesBeforeSend() = runTest {
+        val nowMs = 1_700_000_010_000L
+        val unrelatedSig = member2Pair.sign("different confirmed tx message".toByteArray())
+        val chain1 = MutableChainState(chainNowMs = nowMs)
+        val badSendStore = connectedStore(capabilities = defaultCaps)
+        val (badSendHolder, _, _) = createHarness(
+            chain = chain1,
+            capabilities = defaultCaps,
+            store = badSendStore,
+            nowMs = { nowMs },
+            onSignAndSend = { unrelatedSig },
+        )
+        badSendHolder.reject(multisig, proposalIndex)
+        advanceUntilIdle()
+        badSendHolder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        val failed = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(badSendHolder.state.value.phase).outcome)
+        assertEquals("Check proposal", failed.headline)
+        assertTrue(failed.unsettled)
+        assertFalse(failed.retryable)
+        assertNull(badSendStore.load())
+        assertNull(badSendHolder.state.value.signer)
+        assertEquals(0, chain1.confirmCalls)
+
+        // SignOnly with valid Ed25519 signature sends through gateway and confirms.
+        val chain2 = MutableChainState(chainNowMs = nowMs)
+        val (goodSignOnly, _, _) = createHarness(
+            chain = chain2,
+            capabilities = signOnlyCaps,
+            signRoute = SignRoute.SignOnly,
+            nowMs = { nowMs },
+        )
+        goodSignOnly.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        goodSignOnly.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(goodSignOnly.state.value.phase).outcome)
+        assertEquals(1, chain2.sendCalls)
+        assertEquals(1, chain2.confirmCalls)
+
+        // SignOnly with bogus or wrong-key signature ends with nothing sent.
+        val wrongKey = WalletTestData.keyPair(299)
+        for (tamper in listOf<(ByteArray) -> ByteArray>(
+            { bytes -> bytes.copyOf().also { for (i in 1..64) it[i] = 1 } },
+            { bytes -> wrongKey.signTransaction(bytes, slot = 0) },
+            { bytes -> member2Pair.signTransaction(bytes, slot = 0).also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 1).toByte() } },
+        )) {
+            val chainBad = MutableChainState(chainNowMs = nowMs)
+            val (badSignOnly, _, _) = createHarness(
+                chain = chainBad,
+                capabilities = signOnlyCaps,
+                signRoute = SignRoute.SignOnly,
+                nowMs = { nowMs },
+                onSignTransactions = { release -> tamper(release.transaction()) },
+            )
+            badSignOnly.approve(multisig, proposalIndex)
+            advanceUntilIdle()
+            badSignOnly.onHoldProgress(1.0f)
+            advanceUntilIdle()
+            val out = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(badSignOnly.state.value.phase).outcome)
+            assertEquals("Not sent", out.headline)
+            assertEquals(0, chainBad.sendCalls)
+            assertEquals(0, chainBad.confirmCalls)
+        }
+    }
+
+    /**
+     * Ruling a / AND-02 residual. Approve, Execute and ApproveAndExecute never fall back to
+     * SignAndSend when the live wallet session lacks solana:signTransactions.
+     */
+    @Test
+    fun approveNeverFallsBackToWalletBroadcastWhenSignOnlyIsMissing() = runTest {
+        val chain = MutableChainState() // active, member1 approved, threshold 2, plain transfer
+        val nowMs = chain.chainNowMs
+        val (holder, wallet, _) = createHarness(
+            chain = chain,
+            capabilities = defaultCaps, // signTransactions = false
+            nowMs = { nowMs },
+            signRoute = null, // the production (live) default
+        )
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertIs<SignPhase.Ready>(holder.state.value.phase)
+        holder.onHoldStarted()
+        holder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertEquals(0, wallet.signedTransactions.size)
+    }
+
+    /**
+     * AND-06. Once the wallet returns a verified signature on SignOnly, broadcasting runs in
+     * SignPhase.Sending and an ambiguous send failure stays unsettled with the signature carried.
+     */
+    @Test
+    fun appBroadcastWindowIsSendingAndAmbiguousFailureIsUnsettled() = runTest {
+        val chain = MutableChainState()
+        chain.sendResult = SendResult.Failure("timeout after the request was written")
+        val nowMs = chain.chainNowMs
+        val (holder, wallet, _) = createHarness(
+            chain = chain,
+            capabilities = defaultCaps.copy(signTransactions = true),
+            nowMs = { nowMs },
+            signRoute = null,
+        )
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        holder.onHoldStarted()
+        holder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertEquals(1, wallet.signedTransactions.size)
+        assertEquals(1, chain.sendCalls)
+        val failed = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
+        assertTrue(failed.unsettled)
+        assertNotNull(failed.signature)
+    }
+
+    @Test
+    fun and02RefusesApproveExecuteAndApproveAndExecuteFromLiveCapabilitiesAndAllowsDefensiveSignAndSend() = runTest {
+        val nowMs = 1_700_000_100_000L
+
+        // 1. Saved wallet settings say signTransactions=true, but LIVE wallet session reports false.
+        // Approve, Execute and ApproveAndExecute are all refused with SignBlock.WalletCannotSignOnly
+        // BEFORE anything is handed to the wallet (signedTransactions.size == 0).
+        for (action in listOf(SignFlowAction.Approve, SignFlowAction.Execute, SignFlowAction.ApproveAndExecute)) {
+            val chain = MutableChainState(
+                status = if (action == SignFlowAction.Execute) ProposalStatus.V_approved else ProposalStatus.V_active,
+                statusAtMs = 1_700_000_000_000L,
+                timeLockSec = 0L,
+                threshold = 2L,
+                approved = if (action == SignFlowAction.Execute) mutableListOf(member1, member2) else mutableListOf(member1),
+                chainNowMs = nowMs,
+            )
+            val (holder, wallet, _) = createHarness(
+                chain = chain,
+                capabilities = defaultCaps, // live = false
+                savedCapabilities = signOnlyCaps, // saved = true (must be ignored!)
+                nowMs = { nowMs },
+                signRoute = SignRoute.SignAndSend, // even an explicit SignAndSend cannot bypass ruling a
+            )
+            holder.selectAction(multisig, proposalIndex, action)
+            advanceUntilIdle()
+            assertIs<SignPhase.Ready>(holder.state.value.phase)
+            holder.onHoldStarted()
+            holder.onHoldProgress(1.0f)
+            advanceUntilIdle()
+
+            assertEquals(1, wallet.sessionCount, "Live capabilities must be queried in session for $action")
+            assertEquals(0, wallet.signedTransactions.size, "Nothing may be handed to wallet for $action")
+            assertEquals(0, chain.sendCalls)
+            val blocked = assertIs<SignBlock.WalletCannotSignOnly>(
+                assertIs<SignPhase.Blocked>(holder.state.value.phase).block,
+            )
+            assertEquals(SignRules.WALLET_CANNOT_SIGN_ONLY_MESSAGE, blocked.message)
+            assertFalse(blocked.message.contains("->") || blocked.message.contains("→"))
+            assertFalse(blocked.message.contains("·") || blocked.message.contains("•"))
+            assertFalse(holder.state.value.hold.enabled)
+            holder.acknowledge(true)
+            holder.onHoldProgress(1.0f)
+            advanceUntilIdle()
+            assertEquals(0, wallet.signedTransactions.size)
+        }
+
+        // 2. Saved wallet settings say signTransactions=false, but LIVE wallet session reports true.
+        // Approve, Execute and ApproveAndExecute all succeed via signTransactions (never signAndSend).
+        for (action in listOf(SignFlowAction.Approve, SignFlowAction.Execute, SignFlowAction.ApproveAndExecute)) {
+            val chain = MutableChainState(
+                status = if (action == SignFlowAction.Execute) ProposalStatus.V_approved else ProposalStatus.V_active,
+                statusAtMs = 1_700_000_000_000L,
+                timeLockSec = 0L,
+                threshold = 2L,
+                approved = if (action == SignFlowAction.Execute) mutableListOf(member1, member2) else mutableListOf(member1),
+                chainNowMs = nowMs,
+            )
+            val (holder, wallet, _) = createHarness(
+                chain = chain,
+                capabilities = signOnlyCaps, // live = true
+                savedCapabilities = defaultCaps, // saved = false (must be ignored!)
+                nowMs = { nowMs },
+                signRoute = null,
+            )
+            holder.selectAction(multisig, proposalIndex, action)
+            advanceUntilIdle()
+            holder.onHoldProgress(1.0f)
+            advanceUntilIdle()
+            assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
+            assertEquals(1, wallet.signTransactionCalls.size)
+            assertEquals(0, wallet.signAndSendCalls.size)
+            assertEquals(1, chain.sendCalls)
+        }
+
+        // 3. Reject and Cancel keep live-negotiated SignAndSend fallback when live session omits signTransactions.
+        val rejectChain = MutableChainState(status = ProposalStatus.V_active, chainNowMs = nowMs)
+        val (rejectHolder, rejectWallet, _) = createHarness(
+            chain = rejectChain,
+            capabilities = defaultCaps, // live = false
+            savedCapabilities = signOnlyCaps, // saved = true
+            nowMs = { nowMs },
+            signRoute = null,
+        )
+        rejectHolder.reject(multisig, proposalIndex)
+        advanceUntilIdle()
+        rejectHolder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(rejectHolder.state.value.phase).outcome)
+        assertEquals(1, rejectWallet.signAndSendCalls.size)
+        assertEquals(0, rejectWallet.signTransactionCalls.size)
+
+        val cancelChain = MutableChainState(status = ProposalStatus.V_approved, chainNowMs = nowMs)
+        val (cancelHolder, cancelWallet, _) = createHarness(
+            chain = cancelChain,
+            capabilities = defaultCaps, // live = false
+            savedCapabilities = signOnlyCaps, // saved = true
+            nowMs = { nowMs },
+            signRoute = null,
+        )
+        cancelHolder.cancel(multisig, proposalIndex)
+        advanceUntilIdle()
+        cancelHolder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(cancelHolder.state.value.phase).outcome)
+        assertEquals(1, cancelWallet.signAndSendCalls.size)
+        assertEquals(0, cancelWallet.signTransactionCalls.size)
+    }
+
+    @Test
+    fun and06BackAndTimeoutDuringBroadcastNeverBecomeNotSentAndBlockSecondWalletSession() = runTest {
+        val nowMs = 1_700_000_010_000L
+        val sendGate = CompletableDeferred<SendResult>()
+        val chain = MutableChainState(chainNowMs = nowMs)
+        chain.onSendSignedTransaction = { sendGate.await() }
+        val pendingStore = PendingSubmissionStore.inMemory()
+        val (holder, wallet, _) = createHarness(
+            chain = chain,
+            capabilities = signOnlyCaps,
+            pendingSubmissionStore = pendingStore,
+            nowMs = { nowMs },
+            signRoute = null,
+        )
+
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        holder.onHoldProgress(1.0f)
+        runCurrent()
+
+        // While sendSignedTransaction is still in flight, phase is already Sending(sig) and persisted.
+        val sending = assertIs<SignPhase.Sending>(holder.state.value.phase)
+        assertTrue(holder.state.value.sessionActive)
+        assertFalse(holder.state.value.dismissible)
+        val expectedSig = sending.signature
+        assertEquals(expectedSig, pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve)?.signature)
+        assertEquals(1, wallet.sessionCount)
+
+        // Pressing Back (retry), dismiss, re-selecting action or holding during broadcast are ALL ignored.
+        holder.retry()
+        holder.dismiss()
+        holder.approve(multisig, proposalIndex)
+        holder.onHoldStarted()
+        holder.onHoldProgress(1.0f)
+        runCurrent()
+        assertEquals(sending, holder.state.value.phase)
+        assertEquals(1, wallet.sessionCount)
+
+        // Broadcast times out -> NEVER "Not sent"; unsettled Unknown with the signature carried.
+        sendGate.complete(SendResult.Failure("socket read timed out"))
+        advanceUntilIdle()
+        val unsettled = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(holder.state.value.phase).outcome,
+        )
+        assertEquals("Check proposal", unsettled.headline)
+        assertTrue(unsettled.unsettled)
+        assertEquals(expectedSig, unsettled.signature)
+        assertEquals(PendingSendOutcome.Unknown, unsettled.pendingOutcome)
+        assertNotNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+
+        // Asking again while status is still Unknown checks both endpoints and NEVER starts a second wallet session.
+        chain.signatureCheckResult = SignatureCheckResult.Unknown("Not yet confirmed on both endpoints")
+        holder.retry()
+        advanceUntilIdle()
+        val stillUnknown = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(holder.state.value.phase).outcome,
+        )
+        assertTrue(stillUnknown.unsettled)
+        assertEquals(expectedSig, stillUnknown.signature)
+        assertEquals(PendingSendOutcome.Unknown, stillUnknown.pendingOutcome)
+        assertEquals(1, wallet.sessionCount)
+        assertEquals(1, chain.signatureCheckCalls)
+
+        // Dismissing and reopening Approve (or ApproveAndExecute) STILL blocks any second wallet session.
+        holder.dismiss()
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertTrue(
+            assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome).unsettled,
+        )
+        assertEquals(1, wallet.sessionCount)
+
+        // Once both endpoints report Landed, asking again clears pending and transitions to Confirmed without a wallet session.
+        chain.approved.add(member2)
+        chain.status = ProposalStatus.V_approved
+        chain.signatureCheckResult = SignatureCheckResult.Landed(
+            SignatureStatus(
+                signature = expectedSig,
+                slot = 318_000_055L,
+                confirmationStatus = Commitment.V_confirmed,
+                err = null,
+            ),
+        )
+        holder.retry()
+        advanceUntilIdle()
+        val confirmed = assertIs<SignResultOutcome.Confirmed>(
+            assertIs<SignPhase.Result>(holder.state.value.phase).outcome,
+        )
+        assertEquals("Approved", confirmed.resultWord)
+        assertEquals(expectedSig, confirmed.signature)
+        assertEquals(1, wallet.sessionCount)
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+    }
+
+    @Test
+    fun and06ExpiredByBlockHeightAndOnChainFailureDecidePendingAndUnlockRetry() = runTest {
+        val nowMs = 1_700_000_010_000L
+        val chain = MutableChainState(chainNowMs = nowMs)
+        chain.confirmResult = ConfirmResult.TimedOut
+        val pendingStore = PendingSubmissionStore.inMemory()
+        val (holder, wallet, _) = createHarness(
+            chain = chain,
+            capabilities = signOnlyCaps,
+            pendingSubmissionStore = pendingStore,
+            nowMs = { nowMs },
+            signRoute = null,
+        )
+
+        // 1. Confirmation timeout leaves pending persisted and unsettled (not "Not sent").
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        holder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        val timedOut = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(holder.state.value.phase).outcome,
+        )
+        assertEquals("Check proposal", timedOut.headline)
+        assertTrue(timedOut.unsettled)
+        assertEquals(PendingSendOutcome.Unknown, timedOut.pendingOutcome)
+        val firstSig = assertNotNull(timedOut.signature)
+        assertEquals(1, wallet.sessionCount)
+
+        // 2. Both endpoints report Expired past lastValidBlockHeight -> pending cleared, new wallet session unlocked.
+        chain.signatureCheckResult = SignatureCheckResult.Expired(400_000_001L, 400_000_002L)
+        holder.retry()
+        advanceUntilIdle()
+        val expired = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(holder.state.value.phase).outcome,
+        )
+        assertEquals("Expired", expired.headline)
+        assertFalse(expired.unsettled)
+        assertTrue(expired.retryable)
+        assertEquals(firstSig, expired.signature)
+        assertEquals(PendingSendOutcome.Expired, expired.pendingOutcome)
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+        assertEquals(1, wallet.sessionCount)
+
+        // Now retry prepares Ready and allows a second wallet session that fails on chain.
+        chain.signatureCheckResult = null
+        chain.confirmResult = ConfirmResult.Failed(
+            SignRules.NETWORK_REFUSED_MESSAGE,
+            SignatureStatus(
+                signature = firstSig,
+                slot = 318_000_090L,
+                confirmationStatus = Commitment.V_confirmed,
+                err = "{\"InstructionError\":[0,{\"Custom\":6001}]}",
+            ),
+        )
+        holder.retry()
+        advanceUntilIdle()
+        assertIs<SignPhase.Ready>(holder.state.value.phase)
+        holder.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        val onChainFail = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(holder.state.value.phase).outcome,
+        )
+        assertEquals("Failed", onChainFail.headline)
+        assertFalse(onChainFail.unsettled)
+        assertEquals(PendingSendOutcome.FailedOnChain, onChainFail.pendingOutcome)
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+        assertEquals(2, wallet.sessionCount)
+    }
+
+    @Test
+    fun and06PendingSendingStateSurvivesProcessDeathAndBlocksSecondWalletSession() = runTest {
+        val nowMs = 1_700_000_010_000L
+        val sharedKv = InMemoryLinkStore()
+        val chain = MutableChainState(chainNowMs = nowMs)
+        chain.sendResult = SendResult.Failure("connection reset after write")
+
+        // Process 1: wallet signs Approve, broadcast fails ambiguously -> persisted in sharedKv.
+        val (holder1, wallet1, _) = createHarness(
+            chain = chain,
+            capabilities = signOnlyCaps,
+            pendingSubmissionStore = PendingSubmissionStore.fromKeyValue(sharedKv),
+            nowMs = { nowMs },
+            signRoute = null,
+        )
+        holder1.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        holder1.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        val sig1 = assertNotNull(
+            assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder1.state.value.phase).outcome).signature,
+        )
+        assertEquals(1, wallet1.sessionCount)
+
+        // Process death: discard holder1 completely; construct fresh holder2 over the same persistent store.
+        chain.signatureCheckResult = SignatureCheckResult.Unknown("still propagating")
+        val (holder2, wallet2, _) = createHarness(
+            chain = chain,
+            capabilities = signOnlyCaps,
+            pendingSubmissionStore = PendingSubmissionStore.fromKeyValue(sharedKv),
+            nowMs = { nowMs },
+            signRoute = null,
+        )
+        holder2.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        val restoredUnknown = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(holder2.state.value.phase).outcome,
+        )
+        assertTrue(restoredUnknown.unsettled)
+        assertEquals(sig1, restoredUnknown.signature)
+        assertEquals(PendingSendOutcome.Unknown, restoredUnknown.pendingOutcome)
+        assertEquals(0, wallet2.sessionCount)
+
+        // Once both endpoints decide Landed after restart, holder2 confirms sig1 with zero new wallet sessions.
+        chain.approved.add(member2)
+        chain.status = ProposalStatus.V_approved
+        chain.signatureCheckResult = SignatureCheckResult.Landed(
+            SignatureStatus(
+                signature = sig1,
+                slot = 318_000_077L,
+                confirmationStatus = Commitment.V_finalized,
+                err = null,
+            ),
+        )
+        holder2.retry()
+        advanceUntilIdle()
+        val restoredConfirmed = assertIs<SignResultOutcome.Confirmed>(
+            assertIs<SignPhase.Result>(holder2.state.value.phase).outcome,
+        )
+        assertEquals("Approved", restoredConfirmed.resultWord)
+        assertEquals(sig1, restoredConfirmed.signature)
+        assertEquals(0, wallet2.sessionCount)
+        assertNull(PendingSubmissionStore.fromKeyValue(sharedKv).load(multisig, proposalIndex, SignFlowAction.Approve))
+    }
 
     private fun hexToBytes(hex: String): ByteArray {
         val out = ByteArrayOutputStream(hex.length / 2)

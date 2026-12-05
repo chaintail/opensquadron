@@ -1,0 +1,276 @@
+package com.opensquadron.app.feature.sign
+
+import android.content.Context
+import com.opensquadron.app.feature.links.InMemoryLinkStore
+import com.opensquadron.app.feature.links.PreferencesLinkStore
+import com.opensquadron.app.wallet.AppIdentity
+import com.opensquadron.app.wallet.Authorization
+import com.opensquadron.app.wallet.MemoryAuthorizationStore
+import com.opensquadron.app.wallet.Release
+import com.opensquadron.app.wallet.TxVersion
+import com.opensquadron.app.wallet.WalletBridge
+import com.opensquadron.app.wallet.WalletCapabilities
+import com.opensquadron.app.wallet.WalletChannel
+import com.opensquadron.app.wallet.WalletGrant
+import com.opensquadron.app.wallet.WalletTarget
+import com.opensquadron.app.wallet.WalletTestData
+import com.opensquadron.app.wallet.WalletTransport
+import java.util.Base64
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import opensquadron.chaincore.model.Address
+import opensquadron.chaincore.model.Commitment
+import opensquadron.chaincore.model.PreparedTx
+import opensquadron.chaincore.model.PreparedTxPurpose
+import opensquadron.chaincore.model.ProposalStatus
+import opensquadron.chaincore.model.ProposalView
+import opensquadron.chaincore.model.ProposalViewKind
+import opensquadron.chaincore.model.ProposalViewPdas
+import opensquadron.chaincore.model.Sig
+import opensquadron.chaincore.model.SignatureStatus
+import opensquadron.chaincore.model.U64
+import opensquadron.chaincore.model.VerifiedRead
+import opensquadron.chaincore.rpc.Base58
+import opensquadron.chaincore.tx.vote.VoteBuilder
+import opensquadron.chaincore.tx.wire.SquadsPda
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PendingSubmissionStoreTest {
+
+    private val multisig = Address("AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4")
+    private val index = U64("9007199254740993")
+    private val signer = Address("4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB")
+    private val sig1 = Sig(Base58.encode(ByteArray(64) { (it + 1).toByte() }))
+    private val sig2 = Sig(Base58.encode(ByteArray(64) { (it + 65).toByte() }))
+
+    @Test
+    fun preferencesPendingSubmissionStoreSurvivesProcessRestartClearsAndDropsCorruptData() {
+        val context = RuntimeEnvironment.getApplication()
+        val firstInstance = PreferencesPendingSubmissionStore(context)
+        assertNull(firstInstance.load(multisig, index, SignFlowAction.Approve))
+
+        val saved = PendingSubmission(
+            multisig = multisig,
+            index = index,
+            action = SignFlowAction.Approve,
+            signer = signer,
+            signature = sig1,
+            lastValidBlockHeight = 400_000_000L,
+            recordedAtMs = 1_700_000_010_000L,
+        )
+        firstInstance.save(saved)
+
+        // New instance over the same SharedPreferences simulates a fresh process after process death.
+        val restartedInstance = PreferencesPendingSubmissionStore(context)
+        assertEquals(saved, restartedInstance.load(multisig, index, SignFlowAction.Approve))
+        assertEquals(saved, restartedInstance.findConflicting(multisig, index, SignFlowAction.ApproveAndExecute))
+        assertNull(restartedInstance.findConflicting(multisig, index, SignFlowAction.Reject))
+
+        // Overwrite same (multisig, index, action) replaces cleanly; different action coexists.
+        val executePending = saved.copy(action = SignFlowAction.Execute, signature = sig2)
+        restartedInstance.save(executePending)
+        assertEquals(2, PreferencesPendingSubmissionStore(context).loadForProposal(multisig, index).size)
+
+        // Clearing one leaves the other intact across restart.
+        restartedInstance.clear(multisig, index, SignFlowAction.Approve)
+        val afterClear = PreferencesPendingSubmissionStore(context)
+        assertNull(afterClear.load(multisig, index, SignFlowAction.Approve))
+        assertEquals(executePending, afterClear.load(multisig, index, SignFlowAction.Execute))
+        afterClear.clear(multisig, index, SignFlowAction.Execute)
+        assertNull(PreferencesPendingSubmissionStore(context).load(multisig, index, SignFlowAction.Execute))
+
+        // Corrupt JSON or invalid fields fail closed without throwing.
+        val prefs = context.getSharedPreferences(PreferencesPendingSubmissionStore.DEFAULT_FILE, Context.MODE_PRIVATE)
+        prefs.edit().putString(KeyValuePendingSubmissionStore.STORAGE_KEY, "{corrupt json").commit()
+        assertEquals(emptyList(), PreferencesPendingSubmissionStore(context).loadForProposal(multisig, index))
+
+        prefs.edit().putString(
+            KeyValuePendingSubmissionStore.STORAGE_KEY,
+            """[{"multisig":"bad","index":"1","action":"Approve","signer":"bad","signature":"bad","lastValidBlockHeight":1,"recordedAtMs":1}]""",
+        ).commit()
+        assertEquals(emptyList(), PreferencesPendingSubmissionStore(context).loadForProposal(multisig, index))
+    }
+
+    @Test
+    fun keyValuePendingSubmissionStoreWorksWithInMemoryAndPreferencesLinkStore() {
+        val memoryKv = InMemoryLinkStore()
+        val entry = PendingSubmission(
+            multisig = multisig,
+            index = index,
+            action = SignFlowAction.Execute,
+            signer = signer,
+            signature = sig1,
+            lastValidBlockHeight = 400_000_123L,
+            recordedAtMs = 1_700_000_020_000L,
+        )
+        KeyValuePendingSubmissionStore(memoryKv).save(entry)
+        assertEquals(entry, KeyValuePendingSubmissionStore(memoryKv).load(multisig, index, SignFlowAction.Execute))
+
+        val context = RuntimeEnvironment.getApplication()
+        val prefsKv = PreferencesLinkStore(context, fileName = "opensquadron.sign.kv.test")
+        KeyValuePendingSubmissionStore(prefsKv).save(entry)
+        val restartedKv = PreferencesLinkStore(context, fileName = "opensquadron.sign.kv.test")
+        assertEquals(entry, KeyValuePendingSubmissionStore(restartedKv).load(multisig, index, SignFlowAction.Execute))
+        KeyValuePendingSubmissionStore(restartedKv).clear(multisig, index, SignFlowAction.Execute)
+        assertNull(KeyValuePendingSubmissionStore(restartedKv).load(multisig, index, SignFlowAction.Execute))
+    }
+
+    @Test
+    fun signFlowHolderSurvivesProcessDeathViaPreferencesPendingSubmissionStore() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val fileName = "opensquadron.sign.holder.restart.test"
+        val signerPair = WalletTestData.keyPair(250)
+        val signerAddress = Address(signerPair.address)
+        val account = signerPair.account("Seeker Key")
+        val caps = WalletCapabilities(1, setOf(TxVersion.Legacy, TxVersion.V0), true, true)
+        val blockhash = Base58.encode(ByteArray(32) { (it + 19).toByte() })
+
+        val proposalPda = Address(SquadsPda.proposal(multisig.value, index.value).pubkey)
+        val txPda = Address(SquadsPda.transaction(multisig.value, index.value).pubkey)
+        val snapshot = VerifiedProposalSnapshot(
+            proposal = ProposalView(
+                multisig = multisig,
+                index = index,
+                kind = ProposalViewKind.V_vault,
+                status = ProposalStatus.V_active,
+                stale = false,
+                statusAt = 1_700_000_000_000L,
+                threshold = 1L,
+                rejectCutoff = 1L,
+                approved = emptyList(),
+                rejected = emptyList(),
+                cancelled = emptyList(),
+                creator = signerAddress,
+                vaultIndex = 0L,
+                actions = emptyList(),
+                flags = emptyList(),
+                read = VerifiedRead(emptyList(), listOf("https://rpc.alpha.example", "https://rpc.beta.test"), true),
+                pdas = ProposalViewPdas(txPda, proposalPda),
+            ),
+            voters = listOf(signerAddress),
+            executors = listOf(signerAddress),
+            timeLockSec = 0L,
+            slot = 100L,
+            payload = byteArrayOf(1),
+            transactionAccountBytes = byteArrayOf(1),
+            chainNowMs = 1_700_000_010_000L,
+            readAtLocalMs = 1_700_000_010_000L,
+        )
+        val unsigned = VoteBuilder.transaction(multisig.value, index.value, signerAddress.value, "approve", blockhash)
+        val prepared = PreparedTx(
+            txB64 = Base64.getEncoder().encodeToString(unsigned.wire),
+            purpose = PreparedTxPurpose.V_proposal_vote,
+            multisig = multisig,
+            transactionIndex = index,
+            feePayer = signerAddress,
+            requiredSigners = listOf(signerAddress),
+            squadsInstructions = listOf("proposal_approve"),
+            preludePrograms = emptyList(),
+            computeUnitLimit = 50_000L,
+            heapBytes = null,
+            lastValidBlockHeight = 400_000_000L,
+        )
+
+        var checkResult: SignatureCheckResult = SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        val gateway = object : SignChainGateway {
+            override suspend fun readVerifiedProposal(multisig: Address, index: U64) = SignReadResult.Success(snapshot)
+            override suspend fun prepareTransaction(action: SignFlowAction, snapshot: VerifiedProposalSnapshot, member: Address) =
+                BuildTransactionResult.Prepared(prepared)
+            override suspend fun sendSignedTransaction(signedTransaction: ByteArray) =
+                SendResult.Failure("timeout after write")
+            override suspend fun checkSignatureStatus(signature: Sig, lastValidBlockHeight: Long) = checkResult
+            override suspend fun confirmSignature(signature: Sig, lastValidBlockHeight: Long) = ConfirmResult.TimedOut
+        }
+
+        // Process 1: signs, broadcast times out, writes pending record to SharedPreferences with commit().
+        var wallet1Sessions = 0
+        val transport1 = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                wallet1Sessions++
+                val channel = object : WalletChannel {
+                    override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?) =
+                        WalletGrant("tok", listOf(account), null)
+                    override suspend fun capabilities() = caps
+                    override suspend fun signAndSend(release: Release): ByteArray = error("unused")
+                    override suspend fun signTransactions(release: Release): ByteArray =
+                        signerPair.signTransaction(release.transaction(), slot = 0)
+                }
+                return channel.block()
+            }
+        }
+        val bridge1 = WalletBridge(
+            transport = transport1,
+            verifier = { _, _, _ -> com.opensquadron.app.wallet.VerifierVerdict.Pass(unsigned.wire) },
+            store = MemoryAuthorizationStore(Authorization(null, account, "tok", null, caps)),
+        )
+        val holder1 = SignFlowStateHolder.create(
+            scope = this,
+            walletBridge = bridge1,
+            gateway = gateway,
+            verifier = { _, _, _ -> com.opensquadron.app.wallet.VerifierVerdict.Pass(unsigned.wire) },
+            pendingSubmissionStore = PendingSubmissionStore.preferences(context, fileName),
+            nowMsProvider = { 1_700_000_010_000L },
+        )
+        holder1.approve(multisig, index)
+        advanceUntilIdle()
+        holder1.onHoldProgress(1.0f)
+        advanceUntilIdle()
+        val firstFailed = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder1.state.value.phase).outcome)
+        assertTrue(firstFailed.unsettled)
+        val sig = assertNotNull(firstFailed.signature)
+        assertEquals(1, wallet1Sessions)
+
+        // Process 2: brand-new holder + brand-new PreferencesPendingSubmissionStore over Android SharedPreferences.
+        var wallet2Sessions = 0
+        val transport2 = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                wallet2Sessions++
+                error("must not open wallet while persisted pending send is undecided")
+            }
+        }
+        val bridge2 = WalletBridge(
+            transport = transport2,
+            verifier = { _, _, _ -> com.opensquadron.app.wallet.VerifierVerdict.Pass(unsigned.wire) },
+            store = MemoryAuthorizationStore(Authorization(null, account, "tok", null, caps)),
+        )
+        val holder2 = SignFlowStateHolder.create(
+            scope = this,
+            walletBridge = bridge2,
+            gateway = gateway,
+            verifier = { _, _, _ -> com.opensquadron.app.wallet.VerifierVerdict.Pass(unsigned.wire) },
+            pendingSubmissionStore = PendingSubmissionStore.preferences(context, fileName),
+            nowMsProvider = { 1_700_000_020_000L },
+        )
+        holder2.approve(multisig, index)
+        advanceUntilIdle()
+        val secondFailed = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder2.state.value.phase).outcome)
+        assertTrue(secondFailed.unsettled)
+        assertEquals(sig, secondFailed.signature)
+        assertEquals(PendingSendOutcome.Unknown, secondFailed.pendingOutcome)
+        assertEquals(0, wallet2Sessions)
+
+        // Both endpoints decide Landed -> clears SharedPreferences and confirms with zero wallet calls.
+        checkResult = SignatureCheckResult.Landed(
+            SignatureStatus(sig, 105L, Commitment.V_confirmed, null),
+        )
+        holder2.retry()
+        advanceUntilIdle()
+        val confirmed = assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder2.state.value.phase).outcome)
+        assertEquals(sig, confirmed.signature)
+        assertEquals(0, wallet2Sessions)
+        assertNull(PendingSubmissionStore.preferences(context, fileName).load(multisig, index, SignFlowAction.Approve))
+    }
+}
