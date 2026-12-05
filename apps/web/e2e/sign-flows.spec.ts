@@ -1,13 +1,15 @@
 /**
- * Consolidated S11 signing flows on the development fixture chain with an injected wallet at
- * desktop (1280x800) and phone (390x844) widths:
+ * Consolidated S11 signing flows on the development fixture chain with a real Ed25519 injected
+ * wallet at desktop (1280x800) and phone (390x844) widths:
  * - Approve -> countdown -> execute simulation gate -> Execute -> keeper settlement (filled, refunded, failed)
- * - Danger-flag acknowledgement gate
+ * - Unknown-instruction hard refusal (no acknowledgement path) with reject still open (AND-01)
+ * - Known danger-flag acknowledgement gate
  * - Two-endpoint mismatch fail-closed (initial and mid-hold re-check)
  * - Failed execute simulation blocks execute
  * - Reject, wallet refusal, and retry recovery
  * - Watch-only mode blocks voting
  */
+import { Keypair } from "@solana/web3.js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
@@ -15,12 +17,37 @@ import {
   assertNoHorizontalOverflow,
   bootFixturePage,
   holdToConfirm,
-  setWalletReject,
-  steerLocalChain,
-  walletSignedCount,
 } from "./support/page.ts";
+import type { LocalSignScenario } from "./support/page.ts";
+import { attachEd25519Wallet } from "./support/wallet.ts";
 
-async function approveThenExecute(page: Page): Promise<void> {
+interface SignFlowScenario extends LocalSignScenario {
+  changed?: boolean;
+  signer?: string;
+}
+
+async function bootSignPage(page: Page, scenario: SignFlowScenario = {}) {
+  const kp = Keypair.generate();
+  const harness = await bootFixturePage(page, { identity: "none", clock: true });
+  await page.addInitScript(
+    (s) => {
+      (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = s;
+    },
+    { ...scenario, signer: kp.publicKey.toBase58() },
+  );
+  const wallet = await attachEd25519Wallet(page, kp, { name: "Squadron Wallet" });
+  return { harness, wallet, signer: kp.publicKey.toBase58() };
+}
+
+async function steerSignChain(page: Page, scenario: SignFlowScenario): Promise<void> {
+  await page.evaluate((s) => {
+    const g = globalThis as { __opensquadronLocalChain?: SignFlowScenario };
+    const prev = g.__opensquadronLocalChain;
+    g.__opensquadronLocalChain = prev?.signer ? { signer: prev.signer, ...s } : s;
+  }, scenario);
+}
+
+async function approveThenExecute(page: Page, signedCount: () => number): Promise<void> {
   await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
   await expect(page.getByTestId("sign-strip")).toBeVisible({ timeout: 30_000 });
   // Time lock is 600 s, so Approve and execute is not offered.
@@ -46,13 +73,13 @@ async function approveThenExecute(page: Page): Promise<void> {
   await expect(page.getByTestId("s11-result")).toContainText("Executed", { timeout: 15_000 });
   await expect(page.getByTestId("s11-step-request")).toHaveAttribute("data-state", "done");
   await expect(page.getByTestId("s11-step-keeper")).toHaveAttribute("data-state", "now", { timeout: 10_000 });
-  expect(await walletSignedCount(page)).toBe(2);
+  expect(signedCount()).toBe(2);
 }
 
 test.describe("S11 signing flows with injected wallet", () => {
   test("approve, countdown, execute, and keeper fill", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: { settlement: "filled" } });
-    await approveThenExecute(page);
+    const { harness, wallet } = await bootSignPage(page, { settlement: "filled" });
+    await approveThenExecute(page, () => wallet.signedSignatures.length);
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
     await expect(page.getByTestId("s11-step-fill")).toContainText("Filled");
@@ -61,8 +88,8 @@ test.describe("S11 signing flows with injected wallet", () => {
   });
 
   test("execute and keeper refund", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: { settlement: "refunded" } });
-    await approveThenExecute(page);
+    const { harness, wallet } = await bootSignPage(page, { settlement: "refunded" });
+    await approveThenExecute(page, () => wallet.signedSignatures.length);
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toContainText("Refund pending", { timeout: 15_000 });
     await page.clock.fastForward("00:08");
@@ -71,8 +98,8 @@ test.describe("S11 signing flows with injected wallet", () => {
   });
 
   test("execute and keeper failure", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: { settlement: "failed" } });
-    await approveThenExecute(page);
+    const { harness, wallet } = await bootSignPage(page, { settlement: "failed" });
+    await approveThenExecute(page, () => wallet.signedSignatures.length);
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "stop", { timeout: 15_000 });
     await expect(page.getByTestId("s11-step-fill")).toContainText("Failed");
@@ -80,29 +107,29 @@ test.describe("S11 signing flows with injected wallet", () => {
   });
 
   test("endpoint reads that disagree keep hold locked and sign nothing", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: { mismatch: true } });
+    const { harness, wallet } = await bootSignPage(page, { mismatch: true });
     await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree", { timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toHaveCount(0);
-    expect(await walletSignedCount(page)).toBe(0);
+    expect(wallet.signedSignatures).toHaveLength(0);
     harness.assertClean();
   });
 
   test("mid-hold endpoint disagreement past re-check age blocks wallet", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: {} });
+    const { harness, wallet } = await bootSignPage(page, {});
     await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 30_000 });
-    await steerLocalChain(page, { mismatch: true });
+    await steerSignChain(page, { mismatch: true });
     await page.clock.fastForward("00:25");
     await holdToConfirm(page);
     await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree", { timeout: 15_000 });
     await expect(page.getByTestId("s11-wallet")).toHaveCount(0);
-    expect(await walletSignedCount(page)).toBe(0);
+    expect(wallet.signedSignatures).toHaveLength(0);
     harness.assertClean();
   });
 
   test("failed execute simulation keeps execute blocked", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: { executeFails: true } });
+    const { harness } = await bootSignPage(page, { executeFails: true });
     await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
     await page.getByTestId("sign-approve").click({ timeout: 30_000 });
     await holdToConfirm(page);
@@ -116,24 +143,39 @@ test.describe("S11 signing flows with injected wallet", () => {
   });
 
   test("reject with wallet closed recovers on retry", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: {} });
+    const { harness, wallet } = await bootSignPage(page, {});
     await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
     await page.getByTestId("sign-reject").click({ timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
-    await setWalletReject(page, true);
+    wallet.setReject(true);
     await holdToConfirm(page);
     await expect(page.getByTestId("s11-result")).toContainText("Not sent", { timeout: 15_000 });
     await expect(page.getByTestId("s11-error-line")).toHaveText("The wallet closed before signing.");
-    await setWalletReject(page, false);
+    wallet.setReject(false);
     await page.getByTestId("s11-retry").click();
     await holdToConfirm(page);
     await expect(page.getByTestId("s11-result")).toContainText("Rejected", { timeout: 15_000 });
     harness.assertClean();
   });
 
-  test("danger flag holds approve behind explicit acknowledgement", async ({ page }) => {
-    const harness = await bootFixturePage(page, { clock: true, scenario: {} });
+  test("unknown instruction hard-blocks approve with no acknowledgement path while reject stays open", async ({ page }) => {
+    const { harness, wallet } = await bootSignPage(page, {});
     await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7/sign/approve`);
+    await expect(page.getByTestId("s11-blocked")).toContainText("Unknown instruction. Cannot approve or execute.", { timeout: 30_000 });
+    await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+    await expect(page.getByTestId("s11-ack")).toHaveCount(0);
+    await expect(page.getByTestId("s11-raw")).toBeVisible();
+    expect(wallet.signedSignatures).toHaveLength(0);
+
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7/sign/reject`);
+    await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
+    await expect(page.getByTestId("s11-hold")).toBeEnabled();
+    harness.assertClean();
+  });
+
+  test("known danger flag holds approve behind explicit acknowledgement", async ({ page }) => {
+    const { harness } = await bootSignPage(page, { changed: true });
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toBeDisabled();
     await page.getByTestId("s11-ack").check();

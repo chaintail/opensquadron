@@ -25,19 +25,31 @@ function scenario(): LocalScenario {
   return g.__opensquadronLocalChain ?? {};
 }
 
+const RECORDED_CONTROLLER: Address = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
+
 /** The offline data set with the squadron at its derived address. */
-export function relocatedData(): FixtureData {
+export function relocatedData(signer?: Address): FixtureData {
   const data = createFixtureData();
   const from = data.snapshot.multisig;
   const to = multisigPda(data.snapshot.createKey);
   const vaults = new Map(data.snapshot.vaults.map((v) => [v.address, vaultPda(to, v.index)]));
   const swap = (a: Address): Address => (a === from ? to : (vaults.get(a) ?? a));
-  data.snapshot = { ...data.snapshot, multisig: to, vaults: data.snapshot.vaults.map((v) => ({ ...v, address: swap(v.address) })) };
+  const swapKey = (k: Address): Address => (signer && k === RECORDED_CONTROLLER ? signer : k);
+  data.snapshot = {
+    ...data.snapshot,
+    multisig: to,
+    members: data.snapshot.members.map((m) => ({ ...m, key: swapKey(m.key) })),
+    vaults: data.snapshot.vaults.map((v) => ({ ...v, address: swap(v.address) })),
+  };
   data.overview = { ...data.overview, snapshot: data.snapshot, balances: data.overview.balances.map((b) => ({ ...b, owner: swap(b.owner) })) };
   data.positions = data.positions.map((p) => ({ ...p, owner: swap(p.owner) }));
   data.proposals = data.proposals.map((p): ProposalView => ({
     ...p,
     multisig: to,
+    creator: swapKey(p.creator),
+    approved: p.approved.map(swapKey),
+    rejected: p.rejected.map(swapKey),
+    cancelled: p.cancelled.map(swapKey),
     pdas: { transaction: transactionPda(to, BigInt(p.index)), proposal: proposalPda(to, BigInt(p.index)) },
   }));
   return data;
@@ -72,7 +84,7 @@ let world: LocalWorld | undefined;
 export function localWorld(): LocalWorld {
   if (world) return world;
   const recorded = createFixtureData().snapshot.multisig;
-  const data = relocatedData();
+  const data = relocatedData(scenario().signer);
   // The chain's clock runs on this device's clock, so countdowns on the page and the time lock the
   // chain enforces agree. Recorded times stay as recorded.
   const chain = new LocalChain({ snapshot: data.snapshot, proposals: data.proposals, startAt: Date.now(), scenario });

@@ -28,6 +28,60 @@ const VENUES: readonly SigningVenue[] = [
 const VENUE_DECODERS = VENUES.map((v) => v.decode);
 
 /**
+ * Rewrites spending-limit-dependent config actions when the squadron's spending-limit baseline
+ * could not be enumerated from both endpoints: shows "Effect unknown" (never an invented empty
+ * baseline or "No change") and emits UNKNOWN_PROGRAM so approve and execute are hard-blocked.
+ */
+function withUnverifiedSpendingLimits(r: ReturnType<typeof decodeConfigTransaction>): { actions: DecodedAction[]; flags: RiskFlag[] } {
+  let dependsOnLimits = false;
+  const actions: DecodedAction[] = r.actions.map((action, i) => {
+    const configAction = r.configActions[i];
+    if (!configAction || action.kind !== "config") return action;
+    switch (configAction.op) {
+      case "removeSpendingLimit":
+        dependsOnLimits = true;
+        return {
+          kind: "config",
+          op: "removeSpendingLimit",
+          before: "Spending limits unknown",
+          after: `Effect unknown: spending limits could not be read from both endpoints (${configAction.spendingLimit})`,
+        };
+      case "removeMember":
+        dependsOnLimits = true;
+        if (action.after.startsWith("No change:")) return action;
+        return {
+          ...action,
+          after: `${action.after}; effect unknown for spending limits (retained spending rights could not be checked)`,
+        };
+      case "addSpendingLimit": {
+        dependsOnLimits = true;
+        const detail = action.after.replace(/^\d+\s+spending limits?;\s*/i, "");
+        return {
+          kind: "config",
+          op: "addSpendingLimit",
+          before: "Spending limits unknown",
+          after: detail
+            ? `Effect unknown: existing spending limits could not be read (${detail})`
+            : "Effect unknown: existing spending limits could not be read",
+        };
+      }
+      default:
+        return action;
+    }
+  });
+  const flags: RiskFlag[] = [...r.flags];
+  if (dependsOnLimits) {
+    flags.push({
+      code: "UNKNOWN_PROGRAM",
+      severity: "danger",
+      enforcement: "advisory",
+      evidence: { reason: "Spending limits could not be read from both endpoints" },
+    });
+  }
+  return { actions, flags };
+}
+
+/**
  * Decodes exactly the payload the intent hashes: the stored vault message, through its tables.
  * Token amounts are worded from mint decimals and token-account mints read from both endpoints,
  * so an unchecked token transfer decodes and a checked one is held to its mint's decimals.
@@ -36,7 +90,8 @@ export const livePayloadDecoder: PayloadDecoder = async (tx, tables, context) =>
   if (tx.kind === "config") {
     // The same account bytes the payload hash covers, decoded by the config decoder.
     const r = decodeConfigTransaction(context.transaction, context.snapshot);
-    return { actions: r.actions, flags: r.flags };
+    if (context.spendingLimitsVerified === true) return { actions: r.actions, flags: r.flags };
+    return withUnverifiedSpendingLimits(r);
   }
   const instructions = decompileStoredMessage(tx.payload, { encoding: "compact", lookupTables: tables });
   const reads = verifiedRpc(context.rpc, new AbortController().signal);
@@ -91,13 +146,15 @@ export function livePrelude(rpc: Rpc, venues: readonly SigningVenue[] = VENUES):
 
 export function createLiveEngine(pair: readonly [string, string]): SignEngine {
   const rpc = new SolanaRpc([pair[0], pair[1]]);
-  // One reader per endpoint of the pair, for spending-limit discovery on config proposals.
+  // One reader per endpoint of the pair, for spending-limit discovery and two-endpoint signature status.
   const readers = [new SolanaRpc([pair[0]]), new SolanaRpc([pair[1]])] as const;
+  // Broadcast without transport retry loops so timeouts go straight to two-endpoint status checks.
+  const sender = new SolanaRpc([pair[0], pair[1]], { retries: 0 });
   return createSignEngine({
     rpc,
     decode: livePayloadDecoder,
     readers,
     prelude: livePrelude(rpc),
-    confirm: (signature, lastValidBlockHeight) => rpc.confirm(signature, { lastValidBlockHeight }),
+    send: (signedB64) => sender.send(signedB64, { maxRetries: 0 }),
   });
 }
