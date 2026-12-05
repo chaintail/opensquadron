@@ -12,7 +12,7 @@ import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.
 import { Dock } from "./Dock.tsx";
 import { useNow } from "./hooks.ts";
 import {
-  amountLine, approvalRows, changeRows, createdAt, evidenceLabel, formationInput, initials, kindWord, memberOf, needsYou,
+  actionLines, amountLine, approvalRows, changeRows, createdAt, evidenceLabel, formationInput, initials, kindWord, memberOf, needsYou,
   perpActions, proposalsHref, rawInstructions, simView, statusView, timeLockLine,
 } from "./model.ts";
 import type { RawInstruction, RawKey, Tab, Viewer } from "./model.ts";
@@ -148,11 +148,10 @@ function Changes({ p, snapshot, mark }: { p: ProposalView; snapshot: SquadronSna
   );
 }
 
-function ActionLines({ a }: { a: DecodedAction }) {
-  const d = describe(a);
+function ActionLines({ p, a }: { p: ProposalView; a: DecodedAction }) {
   return (
     <ul className="pd-ix__lines os-t-body">
-      {d.lines.map((l, i) => (
+      {actionLines(p, a).map((l, i) => (
         <li key={i}>{l}</li>
       ))}
     </ul>
@@ -224,7 +223,7 @@ function Instructions({ p }: { p: ProposalView }) {
                     <b className="os-t-label">{keepNames(describe(a).title)}</b>
                   </span>
                 </div>
-                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: { pubkey: a.programId, isSigner: false, isWritable: false }, keys: a.accounts, dataHex: a.dataHex }} /> : null) : <ActionLines a={a} />}
+                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: { pubkey: a.programId, isSigner: false, isWritable: false }, keys: a.accounts, dataHex: a.dataHex }} /> : null) : <ActionLines p={p} a={a} />}
               </div>
             ))}
       </div>

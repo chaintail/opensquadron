@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData, FIXTURE_OBSERVED_AT } from "../../data/fixture/index.ts";
+import { describe } from "@opensquadron/decode";
 import { encodeVaultMessage } from "@opensquadron/txcheck";
 import { context, LIVE_INDEX, LIVE_MULTISIG, testSource } from "../../data/live/testsupport/source.ts";
-import { dockState, hasUnknownInstruction, inTab, isFlagged, kindWord, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
+import { actionLines, dockState, hasUnknownInstruction, inTab, isFlagged, kindWord, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
 import type { Tab, Viewer } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -112,4 +113,20 @@ test("Raw shows the stored message the read path carries, lookup-table accounts 
     dataHex: "020000000100000000000000",
   }]);
   assert.equal(rawInstructions("AAAA"), null);
+});
+
+test("the instruction list on a proposal the unknown-instruction block stops says what the block says", () => {
+  const { snap, at } = setup();
+  const p = at("7");
+  assert.equal(dockState(p, snap, me, NOW).kind, "unknown");
+  const unknown = p.actions.find((a) => a.kind === "unknown");
+  assert.ok(unknown, "proposal 7 holds an unknown instruction");
+  const shown = actionLines(p, unknown);
+  assert.ok(!shown.includes("Do not approve unless you know what it does."));
+  assert.ok(shown.includes("Cannot approve or execute."));
+  assert.equal(shown.length, describe(unknown).lines.length);
+  // Every other line is the wording table's, in order.
+  assert.deepEqual(shown.filter((l) => l !== "Cannot approve or execute."), describe(unknown).lines.filter((l) => !/\bapprove\b/i.test(l)));
+  // Decoded actions keep their wording as is.
+  for (const q of [at("5"), at("6")]) for (const a of q.actions) assert.deepEqual(actionLines(q, a), describe(a).lines);
 });

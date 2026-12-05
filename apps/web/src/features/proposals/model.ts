@@ -9,7 +9,7 @@ import type { DecodedAction, Exact, Member, ProposalView, RiskFlag, SquadronSnap
 import { compare, divide, fromRaw, multiply, subtract } from "@opensquadron/risk";
 import { age, clock, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
-import { parseStoredMessage } from "@opensquadron/decode";
+import { describe, parseStoredMessage } from "@opensquadron/decode";
 import { assetLabel } from "../../app/address.ts";
 import { ORDINALS, VENUE_WORDS, W } from "./words.ts";
 import type { KindWord } from "./words.ts";
@@ -56,6 +56,17 @@ export function unlocked(p: ProposalView, now: UnixMs): boolean {
 /** True when the proposal holds any undecoded instruction or an unknown-program flag. */
 export function hasUnknownInstruction(p: ProposalView): boolean {
   return p.actions.some((a) => a.kind === "unknown") || p.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
+}
+
+/**
+ * The lines the instruction list shows for one action. On a proposal the unknown-instruction block
+ * stops, the unknown action's advice about approving becomes the block's own word, so the list and
+ * the dock agree; every other line stays as the wording table has it.
+ */
+export function actionLines(p: ProposalView, a: DecodedAction): readonly string[] {
+  const lines = describe(a).lines;
+  if (a.kind !== "unknown" || !hasUnknownInstruction(p)) return lines;
+  return lines.map((l) => (/\bapprove\b/i.test(l) ? W.unknownBlockedLine : l));
 }
 
 /** A stop flag, a contradicted simulation, a governance change or an agent's settings proposal. */

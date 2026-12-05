@@ -199,6 +199,9 @@ test.describe("S10 proposal detail", () => {
     await expect(page.getByTestId("s10-sim-tag")).toHaveAttribute("data-verdict", "stop");
     await expect(page.getByTestId("s10-dock")).toHaveAttribute("data-dock", "unknown");
     await expect(page.getByTestId("s10-unknown")).toContainText("Unknown instruction. Cannot approve or execute.");
+    // The instruction list agrees with the block.
+    await expect(page.getByTestId("s10-actions")).toContainText("Cannot approve or execute.");
+    await expect(page.getByTestId("s10-actions")).not.toContainText("Do not approve unless you know what it does.");
     await expect(page.getByTestId("s10-reject")).toBeVisible();
     await expect(page.getByTestId("s10-approve")).toHaveCount(0);
     await expect(page.getByTestId("s10-ack")).toHaveCount(0);

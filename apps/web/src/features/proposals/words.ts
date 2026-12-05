@@ -95,6 +95,8 @@ export const W = {
   proposeAgain: "Propose again",
   youApproved: (more: number) => `You approved. Waiting on ${more} more.`,
   unknownInstruction: "Unknown instruction. Cannot approve or execute.",
+  /** The unknown action's advice line on a proposal the unknown-instruction block stops. */
+  unknownBlockedLine: "Cannot approve or execute.",
   rejectedNothingMoved: "Rejected. Nothing moved.",
   connectToVote: "Connect a wallet to vote",
   connect: "Connect",
