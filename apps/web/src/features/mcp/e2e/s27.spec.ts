@@ -7,6 +7,7 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { connectWallet, go, lines, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
 import type { FixtureCase } from "../fixtureClient.ts";
 
@@ -68,19 +69,20 @@ test.describe("S27 AI apps", () => {
     // The address card carries one line of address on desktop and at most 2 on a phone.
     const addressLines = await lines(page, '[data-testid="s27-address"]');
     expect(addressLines).toBeLessThanOrEqual(phone(info) ? 2 : 1);
-    // The copy button is 38 px high with a 44 px hit area at the least.
+    // The copy button uses layout.controlHeightSmall (48 px in Onyx).
     const copy = (await page.getByTestId("s27-copy").boundingBox())!;
-    expect(Math.round(copy.height)).toBe(38);
-    // Columns: 58 / 42 on desktop with a 24 px gap; one column at 390.
+    expect(Math.round(copy.height)).toBe(tokens.layout.controlHeightSmall);
+    // Columns: 58 / 42 on desktop with a layout.columnGap (24 px) gap; one column inside layout.gutterPhone (20 px) at 390.
     const main = (await page.locator(".s27-main").boundingBox())!;
     const side = (await page.locator(".s27-side").boundingBox())!;
     if (phone(info)) {
-      expect(Math.round(main.width)).toBe(390 - 32);
-      expect(Math.round(side.width)).toBe(390 - 32);
+      const expectedWidth = tokens.layout.phoneWidth - 2 * tokens.layout.gutterPhone;
+      expect(Math.round(main.width)).toBe(expectedWidth);
+      expect(Math.round(side.width)).toBe(expectedWidth);
     } else {
       const total = main.width + side.width + (side.x - (main.x + main.width));
       expect(Math.abs(main.width / total - 0.58)).toBeLessThanOrEqual(0.02);
-      expect(Math.round(side.x - (main.x + main.width))).toBe(24);
+      expect(Math.round(side.x - (main.x + main.width))).toBe(tokens.layout.columnGap);
     }
     // Mode segments: 2.
     await expect(page.getByTestId("s27-mode").getByRole("radio")).toHaveCount(2);
