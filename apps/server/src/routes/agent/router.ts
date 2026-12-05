@@ -3,7 +3,8 @@
  *
  *   GET   /v1/squadrons/:multisig/policy            (public)
  *   PUT   /v1/squadrons/:multisig/policy            (member session, signed Policy)
- *   GET   /v1/squadrons/:multisig/agent             (public)
+ *   POST  /v1/squadrons/:multisig/policy/signatures (member session, additional voter signature over policy hash)
+ *   GET   /v1/squadrons/:multisig/agent             (public; includes typed policyApproval threshold status)
  *   POST  /v1/squadrons/:multisig/agent             (member session)
  *   PATCH /v1/squadrons/:multisig/agent             (member session; pause/resume, duties, runNow)
  *   GET   /v1/squadrons/:multisig/agent/runs        (member session; newest first, limit & before)
@@ -13,7 +14,7 @@
  * rate limits. `runNow` is refused without a signed-in on-chain member of the target squadron.
  */
 import { Router } from "express";
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import { PublicKey } from "@solana/web3.js";
 import { AddressSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
@@ -22,13 +23,16 @@ import {
   AgentCreatedSchema,
   AgentPatchSchema,
   AgentRunRecordSchema,
-  AgentViewSchema,
   PolicySchema,
   RUN_ID_PATTERN,
 } from "@opensquadron/contracts/agentic";
 import type { CoreServices } from "../../core/app.ts";
 import { sessionFrom } from "../../core/auth.ts";
 import { HttpError } from "../../core/errors.ts";
+import {
+  AgentStateViewSchema,
+  PolicyApprovalResponseSchema,
+} from "../../agent-host/runner/index.ts";
 import type { AgentHost } from "../../agent-host/runner/index.ts";
 
 export interface AgentRouterOptions {
@@ -91,7 +95,6 @@ export function createAgentRouter(
     }
   };
 
-  const peerOf = (req: Request): string => req.socket.remoteAddress ?? "local";
   const requireSquadronMember = core.auth.requireMember((req) => req.params.multisig);
 
   const router = Router();
@@ -107,9 +110,27 @@ export function createAgentRouter(
 
   router.put("/squadrons/:multisig/policy", requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    chargeLimit(res, `agent:write:${peerOf(req)}`, writeRateMax);
-    const stored = await host.putPolicy(multisig, req.body);
-    res.json(PolicySchema.parse(stored));
+    const principal = sessionFrom(res);
+    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
+    try {
+      const stored = await host.putPolicy(multisig, req.body);
+      res.json(PolicySchema.parse(stored));
+    } catch (error) {
+      if (error instanceof HttpError && error.code === "POLICY_DAILY_WRITE_LIMIT") {
+        const time = now();
+        const nextDayMs = (Math.floor(time / 86_400_000) + 1) * 86_400_000;
+        res.setHeader("Retry-After", String(Math.max(1, Math.ceil((nextDayMs - time) / 1000))));
+      }
+      throw error;
+    }
+  });
+
+  router.post("/squadrons/:multisig/policy/signatures", requireSquadronMember, async (req, res) => {
+    const multisig = parseMultisig(req.params.multisig);
+    const principal = sessionFrom(res);
+    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
+    const approval = await host.addPolicySignature(multisig, req.body);
+    res.status(201).json(PolicyApprovalResponseSchema.parse(approval));
   });
 
   // ---- Agent member & run-now ----
@@ -118,12 +139,13 @@ export function createAgentRouter(
     const multisig = parseMultisig(req.params.multisig);
     const view = await host.getAgent(multisig);
     if (!view) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent member.");
-    res.json(AgentViewSchema.parse(view));
+    res.json(AgentStateViewSchema.parse(view));
   });
 
   router.post("/squadrons/:multisig/agent", requireSquadronMember, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    chargeLimit(res, `agent:write:${peerOf(req)}`, writeRateMax);
+    const principal = sessionFrom(res);
+    chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
     const rawBody = req.body === undefined || req.body === null ? {} : req.body;
     const parsed = AgentCreateRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
@@ -142,14 +164,17 @@ export function createAgentRouter(
     if (parsed.data.paused === true && parsed.data.runNow === true) {
       throw new HttpError(400, "INVALID_REQUEST", "Cannot pause and run the agent in the same request.");
     }
-    chargeLimit(res, `agent:write:${peerOf(req)}`, writeRateMax);
+    const principal = sessionFrom(res);
+    const isPauseOnly = parsed.data.paused === true && parsed.data.duties === undefined && parsed.data.runNow === undefined;
+    if (!isPauseOnly) {
+      chargeLimit(res, `agent:write:${multisig}:${principal.address}`, writeRateMax);
+    }
     if (parsed.data.runNow === true) {
-      const principal = sessionFrom(res);
       chargeLimit(res, `agent:run-now:${multisig}:${principal.address}`, runNowRateMax);
     }
     try {
       const view = await host.patchAgent(multisig, parsed.data);
-      res.json(AgentViewSchema.parse(view));
+      res.json(AgentStateViewSchema.parse(view));
     } catch (error) {
       if (error instanceof HttpError) throw error;
       throw new HttpError(503, "AGENT_RUN_FAILED", "The agent action could not be completed. Try again shortly.");

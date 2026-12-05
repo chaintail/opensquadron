@@ -29,7 +29,7 @@ import {
 import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import { USDC_MINT, WRAPPED_SOL_MINT } from "@opensquadron/agent";
 import type { SwapPlanRequest } from "@opensquadron/agent";
-import { preparePolicy } from "@opensquadron/policy";
+import { policySigningMessage, preparePolicy } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
 import { accountFilters, loadSquadron } from "@opensquadron/squads";
 import { advance, makeSvm, setupMultisig } from "@opensquadron/testkit";
@@ -43,7 +43,12 @@ import { errorHandler, notFound } from "../../core/errors.ts";
 import { Store } from "../../core/store.ts";
 import { AgentKeyService, ServerSecret } from "../../agent-host/keys/index.ts";
 import { createAgentHost } from "../../agent-host/runner/index.ts";
-import { createAgentRouter, createRouter } from "./index.ts";
+import {
+  AgentStateViewSchema,
+  PolicyApprovalResponseSchema,
+  createAgentRouter,
+  createRouter,
+} from "./index.ts";
 
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
 const SWAP_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
@@ -218,12 +223,16 @@ async function startFixtureServer(t: TestContext, options: {
   writeRateMax?: number;
   runNowRateMax?: number;
   noKeys?: boolean;
+  threshold?: number;
+  maxPolicyWritesPerMemberPerDay?: number;
 } = {}) {
   const root = tempDir("agt02-srv-");
   const clock = { time: NOW };
   const svm = makeSvm();
   const rpcHarness = makeLocalRpc(svm);
   const member = makeWallet();
+  const member2 = makeWallet();
+  const initiateOnlyBot = makeWallet();
   const outsider = makeWallet();
   const otherSquadMember = makeWallet();
 
@@ -239,10 +248,16 @@ async function startFixtureServer(t: TestContext, options: {
   const squad = setupMultisig(svm, {
     member: member.keypair,
     createKey,
-    threshold: 1,
+    threshold: options.threshold ?? 1,
     timeLock: 60,
     members: [
       { key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      ...(options.threshold && options.threshold > 1
+        ? [
+            { key: member2.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+            { key: initiateOnlyBot.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+          ]
+        : []),
       ...(preIssued
         ? [{ key: new PublicKey(preIssued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) }]
         : []),
@@ -255,6 +270,8 @@ async function startFixtureServer(t: TestContext, options: {
   const store = new Store(":memory:");
   const auth = new Auth(config, store, async (ms, key) => {
     if (ms === multisigAddr && key === member.address) return { key, initiate: true, vote: true, execute: true };
+    if (ms === multisigAddr && key === member2.address) return { key, initiate: true, vote: true, execute: true };
+    if (ms === multisigAddr && key === initiateOnlyBot.address) return { key, initiate: true, vote: false, execute: false };
     if (ms === otherSquadron && key === otherSquadMember.address) return { key, initiate: true, vote: true, execute: true };
     return null;
   }, () => clock.time);
@@ -263,6 +280,9 @@ async function startFixtureServer(t: TestContext, options: {
   const host = createAgentHost(core, {
     rpc: rpcHarness.rpc,
     keys,
+    ...(options.maxPolicyWritesPerMemberPerDay !== undefined
+      ? { maxPolicyWritesPerMemberPerDay: options.maxPolicyWritesPerMemberPerDay }
+      : {}),
     source: {
       snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: preIssued ? [preIssued.key.address] : [] }),
       balances: async () => thinBalances(squad.vaultPda.toBase58()),
@@ -322,7 +342,7 @@ async function startFixtureServer(t: TestContext, options: {
     return { authorization: `Bearer ${session.token}` };
   }
 
-  return { call, login, clock, multisigAddr, otherSquadron, member, outsider, otherSquadMember, preIssued, rpcHarness, host, svm, squad };
+  return { call, login, clock, multisigAddr, otherSquadron, member, member2, initiateOnlyBot, outsider, otherSquadMember, preIssued, rpcHarness, host, svm, squad };
 }
 
 test("agent routes enforce member sessions on run-now, runs list and run detail, and execute three deduped runs", async (t) => {
@@ -490,4 +510,213 @@ test("core folder discovery mounts apps/server/src/routes/agent automatically un
   const runtime = await createApp(config);
   t.after(() => runtime.close());
   assert.ok(runtime.mountedRoutes.includes("agent"), `expected 'agent' in ${JSON.stringify(runtime.mountedRoutes)}`);
+});
+
+test("AG-4: a member of another squadron cannot exhaust the write bucket or block pausing an agent", async (t) => {
+  const root = tempDir("agt02-ag4-");
+  const store = new Store(join(root, "s.sqlite"));
+  t.after(() => store.close());
+
+  const X = "11111111111111111111111111111112";
+  const Y = "SysvarC1ock11111111111111111111111111111111";
+  const AGENT = "SysvarRent111111111111111111111111111111111";
+
+  const core = {
+    config: { rateLimitWindowMs: 60_000 },
+    store,
+    auth: {
+      requireMember: () => (rq: express.Request, res: express.Response, next: express.NextFunction) => {
+        res.locals.session = { address: rq.get("authorization") };
+        next();
+      },
+    },
+  };
+  const paused: string[] = [];
+  const host = {
+    async patchAgent(m: string, patch: { paused?: boolean }) {
+      if (patch.paused) paused.push(m);
+      return {
+        multisig: m,
+        key: AGENT,
+        label: "Treasury agent",
+        state: patch.paused ? "paused" : "active",
+        duties: ["watch"],
+        mode: "rule",
+        provider: "none",
+        proposalsCreated: 0,
+        rentLamports: "0",
+        createdAt: 1,
+      };
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use("/v1", createAgentRouter(core as never, host as never, { writeRateMax: 3, runNowRateMax: 3 }));
+  app.use(errorHandler);
+  const server = createServer(app);
+  const socketPath = join(root, "ag4.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+  });
+
+  const patch = (m: string, who: string, body: unknown) => new Promise<number>((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = request(
+      { socketPath, method: "PATCH", path: `/v1/squadrons/${m}/agent`, headers: { "content-type": "application/json", authorization: who } },
+      (res) => { res.resume(); resolve(res.statusCode!); },
+    );
+    req.on("error", reject);
+    req.end(data);
+  });
+
+  // Attacker exhausts squadron X's write bucket (all requests share the same local socket peer).
+  for (let i = 0; i < 3; i++) assert.equal(await patch(X, "attacker", { duties: ["watch"] }), 200);
+  assert.equal(await patch(X, "attacker", { duties: ["watch"] }), 429);
+
+  // Victim in squadron Y can both pause and update duties without interference from X.
+  assert.equal(await patch(Y, "victim", { paused: true }), 200);
+  assert.deepEqual(paused, [Y]);
+  for (let i = 0; i < 3; i++) assert.equal(await patch(Y, "victim", { duties: ["watch"] }), 200);
+  assert.equal(await patch(Y, "victim", { duties: ["watch"] }), 429);
+
+  // Even after exhausting their own write bucket on squadron Y, a pure pause still succeeds.
+  assert.equal(await patch(Y, "victim", { paused: true }), 200);
+  assert.deepEqual(paused, [Y, Y]);
+});
+
+test("AG-2: threshold > 1 reports waitingForSignatures on GET /agent and blocks proposing until second voter signs via POST /policy/signatures", async (t) => {
+  const f = await startFixtureServer(t, { threshold: 2 });
+  const member1Headers = await f.login(f.member);
+  const member2Headers = await f.login(f.member2);
+  const botHeaders = await f.login(f.initiateOnlyBot);
+  const outsiderHeaders = await f.login(f.outsider);
+
+  const policyPath = `/v1/squadrons/${f.multisigAddr}/policy`;
+  const sigsPath = `/v1/squadrons/${f.multisigAddr}/policy/signatures`;
+  const agentPath = `/v1/squadrons/${f.multisigAddr}/agent`;
+  const runsPath = `/v1/squadrons/${f.multisigAddr}/agent/runs`;
+
+  // Before any policy is stored, GET /agent reports policyApproval.state = noPolicy.
+  const beforePolicy = AgentStateViewSchema.parse((await f.call(agentPath)).body);
+  assert.deepEqual(beforePolicy.policyApproval, { state: "noPolicy" });
+
+  // Member 1 stores policy v1 (threshold = 2, only 1 signature so far).
+  const pol = await signPolicy(f.multisigAddr, f.member, { version: 1 });
+  assert.equal((await f.call(policyPath, "PUT", pol, member1Headers)).status, 200);
+
+  // GET /agent reports typed waitingForSignatures state with "waiting for 1 more signature".
+  const waitingView = AgentStateViewSchema.parse((await f.call(agentPath)).body);
+  assert.equal(waitingView.policyApproval?.state, "waitingForSignatures");
+  if (waitingView.policyApproval?.state === "waitingForSignatures") {
+    assert.equal(waitingView.policyApproval.threshold, 2);
+    assert.equal(waitingView.policyApproval.validSignatures, 1);
+    assert.equal(waitingView.policyApproval.remainingSignatures, 1);
+    assert.deepEqual(waitingView.policyApproval.signers, [f.member.address]);
+    assert.equal(waitingView.policyApproval.message, "waiting for 1 more signature");
+  }
+
+  // Triggering runNow produces an advice record explaining why it did not propose and sends 0 proposals.
+  const waitingRunRes = await f.call(agentPath, "PATCH", { runNow: true }, member1Headers);
+  assert.equal(waitingRunRes.status, 200);
+  const waitingAfterRun = AgentStateViewSchema.parse(waitingRunRes.body);
+  assert.equal(waitingAfterRun.proposalsCreated, 0);
+  assert.equal(f.rpcHarness.sent.length, 0);
+  assert.ok(waitingAfterRun.lastRunId);
+  const runDetail = AgentRunRecordSchema.parse((await f.call(`${runsPath}/${waitingAfterRun.lastRunId}`, "GET", undefined, member1Headers)).body);
+  assert.equal(runDetail.status, "advised");
+  assert.ok(runDetail.options.length > 0);
+  assert.match(runDetail.error ?? "", /waiting for 1 more signature/i);
+
+  // POST /policy/signatures enforces sign-in, membership, matching hash, voting human member, valid sig and non-duplicate.
+  const msg = policySigningMessage(f.multisigAddr, pol);
+  const validSecondBody = { hash: pol.hash, signedBy: f.member2.address, sig: f.member2.signMessage(msg) };
+  assert.equal((await f.call(sigsPath, "POST", validSecondBody)).status, 401);
+  assert.equal((await f.call(sigsPath, "POST", validSecondBody, outsiderHeaders)).status, 403);
+  assert.equal((await f.call(sigsPath, "POST", { ...validSecondBody, hash: "0".repeat(64) }, member2Headers)).status, 409);
+  assert.equal((await f.call(sigsPath, "POST", { hash: pol.hash, signedBy: f.member.address, sig: pol.sig }, member1Headers)).status, 409);
+
+  // Initiate-only member (no Vote) cannot co-sign (403 SIGNER_CANNOT_VOTE).
+  const botCoSig = await f.call(
+    sigsPath,
+    "POST",
+    { hash: pol.hash, signedBy: f.initiateOnlyBot.address, sig: f.initiateOnlyBot.signMessage(msg) },
+    botHeaders,
+  );
+  assert.equal(botCoSig.status, 403);
+  assert.equal(ApiErrorSchema.parse(botCoSig.body).error.code, "SIGNER_CANNOT_VOTE");
+
+  // Bad signature for member2 is refused (403 BAD_SIGNATURE).
+  const badCoSig = await f.call(
+    sigsPath,
+    "POST",
+    { hash: pol.hash, signedBy: f.member2.address, sig: encodeBase58(Buffer.alloc(64, 2)) },
+    member2Headers,
+  );
+  assert.equal(badCoSig.status, 403);
+  assert.equal(ApiErrorSchema.parse(badCoSig.body).error.code, "BAD_SIGNATURE");
+
+  // Agent key signature is refused (403 SIGNER_IS_AGENT).
+  const agentCoSig = await f.call(
+    sigsPath,
+    "POST",
+    { hash: pol.hash, signedBy: f.preIssued!.key.address, sig: encodeBase58(Buffer.alloc(64, 3)) },
+    member1Headers,
+  );
+  assert.equal(agentCoSig.status, 403);
+  assert.equal(ApiErrorSchema.parse(agentCoSig.body).error.code, "SIGNER_IS_AGENT");
+
+  // Valid second voting member signature -> 201 and threshold met!
+  const accepted = await f.call(sigsPath, "POST", validSecondBody, member2Headers);
+  assert.equal(accepted.status, 201);
+  const approval = PolicyApprovalResponseSchema.parse(accepted.body);
+  assert.equal(approval.state, "approved");
+  assert.equal(approval.validSignatures, 2);
+  assert.equal(approval.remainingSignatures, 0);
+  assert.deepEqual(approval.signers, [f.member.address, f.member2.address]);
+
+  // Submitting the same member2 signature again is refused with 409 SIGNATURE_ALREADY_STORED.
+  assert.equal((await f.call(sigsPath, "POST", validSecondBody, member2Headers)).status, 409);
+
+  // GET /agent now reports approved, and runNow creates proposal #1!
+  const approvedView = AgentStateViewSchema.parse((await f.call(agentPath)).body);
+  assert.equal(approvedView.policyApproval?.state, "approved");
+
+  f.clock.time += 10_000;
+  const proposedRes = await f.call(agentPath, "PATCH", { runNow: true }, member2Headers);
+  assert.equal(proposedRes.status, 200);
+  assert.equal(AgentStateViewSchema.parse(proposedRes.body).proposalsCreated, 1);
+  assert.equal(f.rpcHarness.sent.length, 1);
+});
+
+test("AG-10: PUT /policy enforces per-member daily write limit with 429 and Retry-After without blocking other members", async (t) => {
+  const f = await startFixtureServer(t, { threshold: 2, maxPolicyWritesPerMemberPerDay: 3, writeRateMax: 50 });
+  const member1Headers = await f.login(f.member);
+  const member2Headers = await f.login(f.member2);
+  const policyPath = `/v1/squadrons/${f.multisigAddr}/policy`;
+
+  for (let v = 1; v <= 3; v++) {
+    const p = await signPolicy(f.multisigAddr, f.member, { version: v });
+    assert.equal((await f.call(policyPath, "PUT", p, member1Headers)).status, 200);
+  }
+
+  // 4th policy write by member 1 on the same UTC day returns 429 POLICY_DAILY_WRITE_LIMIT with Retry-After.
+  const v4ByMember1 = await signPolicy(f.multisigAddr, f.member, { version: 4 });
+  const limited = await f.call(policyPath, "PUT", v4ByMember1, member1Headers);
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers["retry-after"]) >= 1);
+  assert.equal(ApiErrorSchema.parse(limited.body).error.code, "POLICY_DAILY_WRITE_LIMIT");
+
+  // Member 2 can still store a stopping policy (version 4) on the same UTC day!
+  const stopByMember2 = await signPolicy(f.multisigAddr, f.member2, {
+    version: 4,
+    agent: { mayPropose: false, maxProposalsPerDay: 0, actions: ["alert"] },
+  });
+  const stored = await f.call(policyPath, "PUT", stopByMember2, member2Headers);
+  assert.equal(stored.status, 200);
+  assert.equal(PolicySchema.parse(stored.body).agent.mayPropose, false);
 });

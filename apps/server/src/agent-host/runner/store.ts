@@ -7,7 +7,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { PublicKey } from "@solana/web3.js";
-import { AddressSchema } from "@opensquadron/contracts";
+import { AddressSchema, SHA256_HEX_PATTERN, SigSchema } from "@opensquadron/contracts";
 import type { Address, UnixMs } from "@opensquadron/contracts";
 import {
   AgentDutySchema, AgentRunRecordSchema, PolicySchema, RUN_ID_PATTERN,
@@ -19,9 +19,28 @@ import {
 import type {
   AgentAuditStore, AgentRunStats, AuditEvent, ListRunsOptions, ProposalAttempt, StoredRunEvent,
 } from "@opensquadron/agent/server";
+import { MAX_POLICY_VERSION } from "@opensquadron/policy";
+import type { PolicySignature } from "@opensquadron/policy";
 
 export const DEFAULT_AGENT_LABEL = "Treasury agent";
 export const DEFAULT_AGENT_DUTIES: readonly AgentDuty[] = ["watch", "audit", "briefing"];
+/** Default maximum policy writes one member may store for a squadron per UTC day (AG-10). */
+export const DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY = 20;
+/** Hard upper bound on configurable per-member daily policy writes (AG-10). */
+export const MAX_POLICY_WRITES_PER_MEMBER_PER_DAY_CEILING = 100;
+const UTC_DAY_MS = 86_400_000;
+const SHA256_HEX_RE = new RegExp(SHA256_HEX_PATTERN);
+
+export interface AgentHostStoreOptions {
+  maxPolicyWritesPerMemberPerDay?: number;
+}
+
+export interface StoredPolicySignature extends PolicySignature {
+  multisig: Address;
+  policyHash: string;
+  version: number;
+  storedAt: UnixMs;
+}
 
 export interface AgentProfile {
   multisig: Address;
@@ -48,8 +67,16 @@ function uniqueDuties(duties: readonly AgentDuty[]): AgentDuty[] {
 
 export class AgentHostStore implements AgentAuditStore {
   readonly db: DatabaseSync;
+  readonly #maxPolicyWritesPerMemberPerDay: number;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, options: AgentHostStoreOptions = {}) {
+    const maxPerDay = options.maxPolicyWritesPerMemberPerDay ?? DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY;
+    if (!Number.isInteger(maxPerDay) || maxPerDay < 1 || maxPerDay > MAX_POLICY_WRITES_PER_MEMBER_PER_DAY_CEILING) {
+      throw new RangeError(
+        `maxPolicyWritesPerMemberPerDay must be an integer between 1 and ${MAX_POLICY_WRITES_PER_MEMBER_PER_DAY_CEILING}`,
+      );
+    }
+    this.#maxPolicyWritesPerMemberPerDay = maxPerDay;
     this.db = db;
     db.exec(`
       CREATE TABLE IF NOT EXISTS agent_audit_events (
@@ -84,6 +111,7 @@ export class AgentHostStore implements AgentAuditStore {
         stored_at INTEGER NOT NULL,
         PRIMARY KEY(multisig, version)
       ) STRICT;
+      CREATE INDEX IF NOT EXISTS agent_policies_multisig_stored_at ON agent_policies(multisig, stored_at);
       CREATE TRIGGER IF NOT EXISTS agent_policies_no_update
       BEFORE UPDATE ON agent_policies
       BEGIN
@@ -95,6 +123,27 @@ export class AgentHostStore implements AgentAuditStore {
         SELECT RAISE(ABORT, 'agent_policies is append-only');
       END;
 
+      CREATE TABLE IF NOT EXISTS agent_policy_signatures (
+        multisig TEXT NOT NULL,
+        policy_hash TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        signed_by TEXT NOT NULL,
+        sig TEXT NOT NULL,
+        stored_at INTEGER NOT NULL,
+        PRIMARY KEY(multisig, policy_hash, signed_by)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS agent_policy_sigs_multisig_hash ON agent_policy_signatures(multisig, policy_hash);
+      CREATE TRIGGER IF NOT EXISTS agent_policy_signatures_no_update
+      BEFORE UPDATE ON agent_policy_signatures
+      BEGIN
+        SELECT RAISE(ABORT, 'agent_policy_signatures is append-only');
+      END;
+      CREATE TRIGGER IF NOT EXISTS agent_policy_signatures_no_delete
+      BEFORE DELETE ON agent_policy_signatures
+      BEGIN
+        SELECT RAISE(ABORT, 'agent_policy_signatures is append-only');
+      END;
+
       CREATE TABLE IF NOT EXISTS agent_profiles (
         multisig TEXT PRIMARY KEY,
         label TEXT NOT NULL,
@@ -102,6 +151,10 @@ export class AgentHostStore implements AgentAuditStore {
         updated_at INTEGER NOT NULL
       ) STRICT;
     `);
+  }
+
+  get maxPolicyWritesPerMemberPerDay(): number {
+    return this.#maxPolicyWritesPerMemberPerDay;
   }
 
   // ---- AgentAuditStore (append-only) ----
@@ -210,6 +263,9 @@ export class AgentHostStore implements AgentAuditStore {
   putPolicy(multisig: Address, policy: Policy, storedAt: UnixMs): Policy {
     const target = assertMultisig(multisig);
     const parsed = PolicySchema.parse(policy);
+    if (parsed.version > MAX_POLICY_VERSION) {
+      throw new Error(`VERSION_OUT_OF_RANGE:${parsed.version}`);
+    }
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const current = this.db.prepare(
@@ -218,11 +274,99 @@ export class AgentHostStore implements AgentAuditStore {
       if (current && parsed.version <= (current.version as number)) {
         throw new Error(`VERSION_NOT_RISING:${current.version as number}`);
       }
+      const expected = current ? (current.version as number) + 1 : 1;
+      if (parsed.version !== expected) {
+        throw new Error(`VERSION_NOT_CONSECUTIVE:${expected}`);
+      }
+      const dayStart = Math.floor(storedAt / UTC_DAY_MS) * UTC_DAY_MS;
+      const dayEnd = dayStart + UTC_DAY_MS;
+      const writesRow = this.db.prepare(
+        "SELECT COUNT(*) AS n FROM agent_policies WHERE multisig = ? AND stored_at >= ? AND stored_at < ? AND json_extract(policy_json, '$.signedBy') = ?",
+      ).get(target, dayStart, dayEnd, parsed.signedBy);
+      if (Number(writesRow?.n ?? 0) >= this.#maxPolicyWritesPerMemberPerDay) {
+        throw new Error(`POLICY_DAILY_WRITE_LIMIT:${this.#maxPolicyWritesPerMemberPerDay}:${dayEnd}`);
+      }
       this.db.prepare(
         "INSERT INTO agent_policies(multisig, version, hash, policy_json, stored_at) VALUES (?, ?, ?, ?, ?)",
       ).run(target, parsed.version, parsed.hash, JSON.stringify(parsed), storedAt);
       this.db.exec("COMMIT");
       return parsed;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  countPolicyWritesToday(multisig: Address, signedBy: Address, nowMs: UnixMs): number {
+    const target = assertMultisig(multisig);
+    const signer = assertMultisig(signedBy);
+    const dayStart = Math.floor(nowMs / UTC_DAY_MS) * UTC_DAY_MS;
+    const dayEnd = dayStart + UTC_DAY_MS;
+    const row = this.db.prepare(
+      "SELECT COUNT(*) AS n FROM agent_policies WHERE multisig = ? AND stored_at >= ? AND stored_at < ? AND json_extract(policy_json, '$.signedBy') = ?",
+    ).get(target, dayStart, dayEnd, signer);
+    return Number(row?.n ?? 0);
+  }
+
+  // ---- Append-only policy co-signatures (AG-2) ----
+
+  listPolicySignatures(multisig: Address, policyHash: string): StoredPolicySignature[] {
+    const target = assertMultisig(multisig);
+    if (!SHA256_HEX_RE.test(policyHash)) throw new Error("Invalid policy hash");
+    const rows = this.db.prepare(
+      "SELECT multisig, policy_hash, version, signed_by, sig, stored_at FROM agent_policy_signatures WHERE multisig = ? AND policy_hash = ? ORDER BY stored_at ASC, signed_by ASC",
+    ).all(target, policyHash);
+    return rows.map((row) => ({
+      multisig: row.multisig as Address,
+      policyHash: row.policy_hash as string,
+      version: row.version as number,
+      signedBy: row.signed_by as Address,
+      sig: row.sig as string,
+      storedAt: row.stored_at as UnixMs,
+    }));
+  }
+
+  addPolicySignature(
+    multisig: Address,
+    policyHash: string,
+    version: number,
+    signature: PolicySignature,
+    storedAt: UnixMs,
+  ): StoredPolicySignature {
+    const target = assertMultisig(multisig);
+    if (!SHA256_HEX_RE.test(policyHash)) throw new Error("Invalid policy hash");
+    if (!Number.isSafeInteger(version) || version < 1 || version > MAX_POLICY_VERSION) {
+      throw new Error(`VERSION_OUT_OF_RANGE:${version}`);
+    }
+    const signedBy = assertMultisig(signature.signedBy);
+    const sig = SigSchema.parse(signature.sig);
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const current = this.db.prepare(
+        "SELECT version, hash, policy_json FROM agent_policies WHERE multisig = ? ORDER BY version DESC LIMIT 1",
+      ).get(target);
+      if (!current) {
+        throw new Error("POLICY_NOT_FOUND");
+      }
+      if ((current.hash as string) !== policyHash || (current.version as number) !== version) {
+        throw new Error("POLICY_HASH_MISMATCH");
+      }
+      const storedPolicy = PolicySchema.parse(JSON.parse(current.policy_json as string));
+      if (storedPolicy.signedBy === signedBy) {
+        throw new Error("SIGNATURE_ALREADY_STORED");
+      }
+      const existing = this.db.prepare(
+        "SELECT 1 FROM agent_policy_signatures WHERE multisig = ? AND policy_hash = ? AND signed_by = ?",
+      ).get(target, policyHash, signedBy);
+      if (existing) {
+        throw new Error("SIGNATURE_ALREADY_STORED");
+      }
+      this.db.prepare(
+        "INSERT INTO agent_policy_signatures(multisig, policy_hash, version, signed_by, sig, stored_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(target, policyHash, version, signedBy, sig, storedAt);
+      this.db.exec("COMMIT");
+      return { multisig: target, policyHash, version, signedBy, sig, storedAt };
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;

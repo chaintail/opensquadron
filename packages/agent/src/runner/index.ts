@@ -13,6 +13,7 @@ export {
   countProposalsOnUtcDay,
   isAgentPermissionError,
   paginateRuns,
+  trackedProposalIndexes,
   utcDayOf,
   withAgentMemberKind,
 } from "./rules.ts";
@@ -29,8 +30,10 @@ export type {
   BreachBlock,
   BreachBlockReason,
   ListRunsOptions,
+  ObservedProposalState,
   ProposalAttempt,
   ProposalChainState,
+  RefusedOptionSummary,
   RunnerHooks,
   RunnerScheduleHandle,
   RunnerStartOptions,

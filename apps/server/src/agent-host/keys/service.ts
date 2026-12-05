@@ -6,8 +6,9 @@
  * guard reads the bytes, and only then is the key decrypted, used once and dropped. The pause flag is
  * read again from disk immediately before the signature, so a pause from any process takes effect.
  */
-import { readFileSync } from "node:fs";
-import type { Address, ConfigAction, PreparedTx, SignIntent, UnixMs } from "@opensquadron/contracts";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import type { Address, ConfigAction, PreparedTx, SignIntent, UnixMs, VerifyOptions } from "@opensquadron/contracts";
 import { signProposalOnly } from "@opensquadron/agent/server";
 import { TX_REFUSAL_MESSAGES, TxRefusedError } from "@opensquadron/txcheck";
 import type { AgentSigner, GuardedSignature } from "@opensquadron/agent/server";
@@ -20,6 +21,46 @@ import type { AgentKeyOrigin, StoredAgentKey } from "./store.ts";
 /** Environment variable naming the key directory; relative paths resolve from the working directory. */
 export const AGENT_KEYS_DIR_ENV = "AGENT_KEYS_DIR";
 export const DEFAULT_AGENT_KEYS_DIR = "state/agent-keys";
+
+function isGitMarker(dotGit: string): boolean {
+  if (!existsSync(dotGit)) return false;
+  try {
+    const stat = lstatSync(dotGit);
+    if (stat.isDirectory()) return existsSync(resolve(dotGit, "HEAD"));
+    if (stat.isFile()) return readFileSync(dotGit, "utf8").trimStart().startsWith("gitdir:");
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** True when `dir` or any ancestor directory is a git repository checkout or worktree. */
+export function isInsideGitRepo(dir: string): boolean {
+  let current = resolve(dir);
+  for (;;) {
+    if (isGitMarker(resolve(current, ".git"))) return true;
+    const parent = dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+/**
+ * Resolves the agent key directory from `explicitDir` or `AGENT_KEYS_DIR`. When neither is configured,
+ * refuses to use the default directory if it would land inside a git repository tree.
+ */
+export function resolveAgentKeysDir(
+  env: NodeJS.ProcessEnv = process.env,
+  options: { explicitDir?: string; cwd?: string } = {},
+): string {
+  const configured = options.explicitDir?.trim() || env[AGENT_KEYS_DIR_ENV]?.trim();
+  if (configured) return configured;
+  const resolvedDefault = resolve(options.cwd ?? process.cwd(), DEFAULT_AGENT_KEYS_DIR);
+  if (isInsideGitRepo(resolvedDefault)) {
+    throw new AgentKeyError("storeInRepo");
+  }
+  return resolvedDefault;
+}
 
 /** What the service tells callers about a key. It never carries key material. */
 export interface AgentKeyInfo {
@@ -66,9 +107,11 @@ export class AgentKeyService {
     this.#now = options.now ?? Date.now;
   }
 
-  /** From `AGENT_KEY_SECRET` and `AGENT_KEYS_DIR` (default `state/agent-keys`). */
-  static fromEnv(env: NodeJS.ProcessEnv = process.env): AgentKeyService {
-    return new AgentKeyService({ dir: env[AGENT_KEYS_DIR_ENV] || DEFAULT_AGENT_KEYS_DIR, secret: ServerSecret.fromEnv(env) });
+  /** From `AGENT_KEY_SECRET` and `AGENT_KEYS_DIR` (refuses default `state/agent-keys` inside a git checkout). */
+  static fromEnv(env: NodeJS.ProcessEnv = process.env, options: { cwd?: string } = {}): AgentKeyService {
+    const secret = ServerSecret.fromEnv(env);
+    const dir = resolveAgentKeysDir(env, options);
+    return new AgentKeyService({ dir, secret });
   }
 
   /** Generates and seals a new key for `multisig`; `exists` if it already has one. */
@@ -136,7 +179,12 @@ export class AgentKeyService {
    * proposal-only guard refuses, before the key is decrypted. Returns the signed bytes; sending them is
    * the caller's step.
    */
-  async signProposal(multisig: Address, prepared: PreparedTx, intent: SignIntent): Promise<GuardedSignature> {
+  async signProposal(
+    multisig: Address,
+    prepared: PreparedTx,
+    intent: SignIntent,
+    options: VerifyOptions = {},
+  ): Promise<GuardedSignature> {
     const r = this.#required(multisig);
     if (r.paused) throw new AgentKeyError("paused");
     const signer: AgentSigner = {
@@ -146,7 +194,7 @@ export class AgentKeyService {
     if (intent.multisig !== multisig) {
       throw new TxRefusedError({ code: "wrongMultisig", message: TX_REFUSAL_MESSAGES.wrongMultisig, detail: `intent for ${intent.multisig}, key of ${multisig}` });
     }
-    return signProposalOnly(prepared, signer, intent);
+    return signProposalOnly(prepared, signer, intent, options);
   }
 
   #signNow(multisig: Address, address: Address, message: Uint8Array): Uint8Array {

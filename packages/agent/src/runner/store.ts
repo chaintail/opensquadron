@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { PublicKey } from "@solana/web3.js";
 import { z } from "zod";
-import { AddressSchema, SHA256_HEX_PATTERN, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
+import { AddressSchema, SHA256_HEX_PATTERN, SigSchema, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, OPTION_ID_PATTERN, RUN_ID_PATTERN } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord } from "@opensquadron/contracts/agentic";
@@ -45,11 +45,25 @@ export const ProposalAttemptSchema = z.strictObject({
   at: UnixMsSchema,
 });
 
+export const RefusedOptionSummarySchema = z.strictObject({
+  id: OptionId,
+  reason: z.string().min(1).max(1000),
+});
+
+export const ObservedProposalStateSchema = z.strictObject({
+  index: U64Schema,
+  status: z.enum(["draft", "active", "approved", "rejected", "executed", "cancelled"]),
+  stale: z.boolean(),
+  executeSig: SigSchema.optional(),
+});
+
 export const StoredRunEventSchema = z.strictObject({
   kind: z.literal("run"),
   record: AgentRunRecordSchema,
   breachKey: z.string().min(1).max(128).optional(),
   resolution: z.enum(RUN_RESOLUTIONS),
+  refusedOptions: z.array(RefusedOptionSummarySchema).optional(),
+  observedProposals: z.array(ObservedProposalStateSchema).optional(),
 });
 
 export const AuditEventSchema = z.discriminatedUnion("kind", [ProposalAttemptSchema, StoredRunEventSchema]);

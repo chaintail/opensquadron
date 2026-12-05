@@ -1,0 +1,345 @@
+# QA-03c: security review of the agent surface
+
+Branch `task/QA-03c` at `8096b63` (main plus the unmerged AGT-02 runner). No source file was changed. Every proof test is in `/tmp/claude-1000/opensquadron-review/qa03c/` and runs offline from the worktree root with `node --test <file>`. Each one fails on this branch and passes once the defect is fixed.
+
+| Id | Severity | File and line | Defect |
+|----|----------|---------------|--------|
+| AG-1 | High | `packages/agent/src/runner/runner.ts:333` | The agent's options are never checked against the signed policy's `allowedPrograms` or `maxExecutionDiscountBps`, so the agent proposes plans the policy forbids. |
+| AG-2 | Medium | `packages/policy/src/signature.ts:215-217` | Any member that is not this server's own agent key can sign the policy, including one that holds Initiate only (no Vote). |
+| AG-3 | Medium | `packages/agent/src/runner/rules.ts:256-262` | If the agent's proposal is missing from the on-chain list, the code treats it as closed and unblocks its breach. A rejected proposal whose accounts anyone has closed therefore gets proposed again. |
+| AG-4 | Medium | `apps/server/src/routes/agent/router.ts:94` | The rate limit for agent writes is keyed only by socket peer, and behind the tunnel every client has the same peer. So a member of any squadron can stop every other squadron's members from pausing their agent. |
+| AG-5 | Low | `apps/server/src/agent-host/keys/service.ts:139` | `signProposal` ignores the `VerifyOptions` the host passes. A fee ceiling set by the caller is not applied, and every step that needs lookup tables or a buffer is refused. |
+| AG-6 | Low | `packages/agent/src/runner/runner.ts:86` | The two-endpoint permission check passes no spending limits, so the spending-limit refusal depends on a single endpoint's `getProgramAccounts`. |
+| AG-7 | Low | `packages/policy/src/signature.ts:125` | A single signed policy with version 2^53-1 locks the squadron's policy for good. No later version can be stored, and the table refuses update and delete. |
+| AG-8 | Low | `apps/server/src/agent-host/keys/service.ts:22` | The default key directory `state/agent-keys` is relative to the working directory and is not git-ignored. When the server runs from a checkout, sealed agent keys land as untracked files in the repository. |
+
+## AG-1 (High): the agent proposes outside its signed policy (allowed programs, execution discount)
+
+Concrete case. Proof: `f-policy-scope.test.ts`, which fails twice:
+- The members sign a policy with `allowedPrograms: [<one program>]`, and that program is neither the swap program nor the perps program. `runTools` still returns `swap.runway.sol`, `swap.runway.<thin>`, `swap.singleasset.sol` and `hedge.sol.jupiter.open`. Each of them calls a program outside the list.
+- The members sign `maxExecutionDiscountBps: 10`. The runner still offers `swap.runway.sol`, whose liquidity-adjusted proceeds are 36 bps below the CoinGecko mark. On top of that comes the 50 bps slippage floor (`rebalance.ts:121`).
+
+Code path:
+1. The runner calls `sizeOptions` with `extras: { agentProposalsToday }` only (`runner.ts:333`).
+2. `PolicyInputs.programs` ("programs that a planned or pending transaction calls") and `executionDiscountBps` are never supplied. `evaluate.ts:99` and `evaluate.ts:142` return no evaluation when an input is missing, so neither rule is ever evaluated.
+3. Nothing between `chooseOption` (`runner.ts:385`) and `draftProposal` (`runner.ts:398`) checks the chosen option's `plan` against the policy.
+
+The swap floor comes from operator config (`swapSlippageBps`, `options.ts:38`), not from the signed policy. A model, or text injected through market data or token names, can choose any eligible option, so it can choose one of these.
+
+Why the rule is broken: the agent must act only inside the policy the human members signed. Here it creates proposals whose programs and price tolerance the signed policy forbids. The guard cannot catch this, because it checks the transaction's shape, not the policy.
+
+Smallest fix: in `sizeOptions`, evaluate each option before offering it and drop any option that breaches the policy. Set `programs` to the distinct `plan.instructions[].programId`. Set `executionDiscountBps` to the discount of the option's floor (`minBuyAmount` at the quote mark) against the mark value sold, or of the perp limit price against the mark.
+
+## AG-2 (Medium): an Initiate-only member signs the agent's policy
+
+Concrete case. Proof: `f-policy-signer.test.ts`.
+- Squadron members: a voter, a proposer bot (Initiate only, not this server's key) and this server's agent key.
+- The bot signs version 2 with `maxProposalsPerDay: 100`, `maxPoolImpactBps: 10000` and `maxExecutionDiscountBps: 10000`.
+- `checkPolicy` returns `ok: true`.
+
+Code path:
+1. `checkPolicy` requires only that `signedBy` is a member (`signature.ts:215`) whose `kind` is `"human"` (`signature.ts:217`).
+2. `kind` comes from the local key list, not from the chain. `squadronSnapshot` marks only the `agentKeys` passed to it (`packages/squads/src/read/accounts.ts`), and `withAgentMemberKind` marks only this server's key (`rules.ts:68`).
+3. Any other key without Vote (a second agent server, a proposer bot, a member whose Vote was removed) passes as human. The PUT route accepts the policy from any member's session (`router.ts:108`), and the runner re-checks it the same way (`runner.ts:287`).
+
+Why the rule is broken: the policy must be signed by the human members, meaning the people who approve. A key that cannot vote now sets the agent's limits.
+
+Smallest fix: in `checkPolicy`, refuse a signer whose on-chain `vote` is false, with code `SIGNER_IS_AGENT` or a new `SIGNER_CANNOT_VOTE`.
+
+## AG-3 (Medium): a closed rejected proposal unblocks its breach (second proposal for one breach)
+
+Concrete case. Proof: `f-dedupe-closed.test.ts`.
+1. Run 1 proposes for breach `runway` at index 5, and the members reject it. While the accounts exist, `computeBlockedBreaches` returns `rejected-episode` (first test passes).
+2. Anyone then calls Squads v4 `vault_transaction_accounts_close` for index 5. The IDL (`node_modules/@sqds/multisig/idl/squads_multisig_program.json`, `vaultTransactionAccountsClose`) lists no signer, and the call is allowed for a Rejected proposal when the squadron has a rent collector. The rehearsal and demo squadrons have one (vault 0).
+3. Now `loadProposals` no longer returns index 5. At `rules.ts:256-262`, `chain === undefined` with a non-zero index falls through to `continue`, and `runway` is unblocked (second test fails).
+4. The next scheduled run or `runNow` proposes the sale the members just rejected, and repeats this up to the daily cap.
+
+The same branch unblocks an open proposal whenever discovery omits it. Discovery is a single-endpoint `getProgramAccounts` (`packages/squads/src/read/load.ts`), and only accounts that are present get a two-endpoint check.
+
+Why the rule is broken: the agent may not propose twice for one breach, and the rejected-episode rule (`rules.ts:161-162`, `rules.ts:269-272`) is meant to suppress exactly this.
+
+Smallest fix: when `chain === undefined` for a `proposed` entry, keep the block unless the run log shows the proposal reached `executed` or `stale` in an earlier run. For `rejected` and `cancelled`, apply the same `rejected-episode` test as for an account that still exists (same policy hash, rule not passed since).
+
+## AG-4 (Medium): one member blocks pausing for every squadron
+
+Concrete case. Proof: `f-pause-ratelimit.test.ts`, with `writeRateMax: 3`.
+1. A member of squadron X (the attacker's own 1-of-1) sends three `PATCH /v1/squadrons/X/agent {"duties":["watch"]}`.
+2. A member of squadron Y then sends `PATCH /v1/squadrons/Y/agent {"paused":true}` and gets 429. Y's agent keeps running.
+
+Code path:
+- `peerOf` is `req.socket.remoteAddress` (`router.ts:94`). The bucket key is `agent:write:<peer>` (`router.ts:110,126,145`) and contains neither the squadron nor the principal.
+- `trust proxy` is false (`core/app.ts:43`), and the deployment publishes on `127.0.0.1:27461` behind the Cloudflare tunnel (`apps/server/ops/compose.yml:2,17`). So every request reaches the app from the same peer.
+- With the default 30 per window, one signed-in member of any squadron spends the whole server's budget for policy writes, agent creation and pause.
+
+Why the rule is broken: pausing is the members' immediate brake on a server-held key, and anyone with a squadron of their own can disable it.
+
+Smallest fix: key the write bucket by `${multisig}:${principal.address}`, as run-now already is. Never charge a request whose body is `{"paused":true}`.
+
+## AG-5 (Low): the key service drops the guard's evidence and limits
+
+Concrete case. Proof: `f-options-dropped.test.ts`.
+1. A proposal transaction carries `SetComputeUnitPrice(1_000_000)`, a priority fee of 403000 lamports.
+2. `checkProposalOnly(..., { maxPriorityFeeLamports: 1n })` refuses it with `priorityFeeTooHigh`.
+3. `AgentKeyService.signProposal(multisig, prepared, intent, { maxPriorityFeeLamports: 1n })`, called exactly as `host.ts:413` calls it, signs it.
+
+Code path: `signProposal` is declared with three parameters (`service.ts:139`) and calls `signProposalOnly(prepared, signer, intent)` with no options (`service.ts:149`). TypeScript accepts the extra argument at the call site because `AgentKeyServiceLike` declares it optional.
+
+Effects:
+- Any `maxPriorityFeeLamports` the host sets is ignored. The agent pays up to the 5_000_000-lamport default per transaction.
+- Every plan with lookup tables is refused (`guard.ts:48`). This includes most Jupiter routes, because `draft.ts:104` puts the tables only in options.
+- Every buffer step is refused (`verify.ts:512` needs `vaultMessage`, and `verify.ts:439` needs `transactionBuffer`).
+
+The failure is closed (nothing extra is signed), but the evidence the guard was designed to read never reaches it.
+
+Smallest fix: `signProposal(multisig, prepared, intent, options: VerifyOptions = {})`, then pass `options` to `signProposalOnly`.
+
+## AG-6 (Low): the spending-limit refusal does not come from the two-endpoint read
+
+Concrete case. The agent key is named on a `SpendingLimit` account, and the primary endpoint's `getProgramAccounts` response omits that account. The runner starts and keeps running.
+
+Code path:
+1. `verifyOnChainAgentPermissions` builds its snapshot with `squadronSnapshot(info, [], [], [agentKey])` (`runner.ts:86`). `rules.ts:50-55` (`AGENT_SPENDING_LIMIT`) therefore never fires on the verified read.
+2. The only spending-limit check left is the second `assertInitiateOnlyMember` (`runner.ts:276`, `runner.ts:192`). It runs on `loadSquadron`, which reads the limits with one `rpc.getProgramAccounts` (`packages/squads/src/read/load.ts:16`).
+
+A key on a spending limit can move funds with `spending_limit_use` by itself. The guard still refuses that instruction, so the remaining exposure is the server key itself.
+
+Smallest fix: read the spending limits in `verifyOnChainAgentPermissions` from both endpoints (discover them, then `readVerified` the addresses) and pass them to `squadronSnapshot`.
+
+## AG-7 (Low): one signature freezes the policy permanently
+
+Concrete case. Proof: `f-policy-version-lock.test.ts`.
+1. A member signs and stores a policy with `version: 9007199254740991` and `agent.mayPropose: true`. The shape check allows it (`signature.ts:125`).
+2. The members' later stopping policy, version 2, is refused with `VERSION_NOT_RISING` (`store.ts:218`). No version can ever be stored again, and the triggers `agent_policies_no_update` and `agent_policies_no_delete` forbid repair.
+3. With AG-2, a member without Vote can do this.
+4. Pause can be undone by any single member (`router.ts:136`). The only lasting stop left is removing the agent member on chain.
+
+Smallest fix: require `version === previous.version + 1` (or cap the step), both in `checkPolicy` and in `putPolicy`.
+
+## AG-8 (Low): sealed keys can enter the repository
+
+Concrete case:
+1. Run `AGENT_KEY_SECRET=<32 bytes> npm -w apps/server start` from a checkout and `POST /v1/squadrons/<m>/agent`.
+2. The key is written to `apps/server/state/agent-keys/<m>.json` (`service.ts:22`, `fromEnv` at `service.ts:71`).
+3. `git check-ignore apps/server/state/agent-keys/x.json state/agent-keys/x.json` exits 1, because `.gitignore` has no `state/` entry, so `git add -A` commits the sealed key.
+
+The file needs `AGENT_KEY_SECRET` to open. Production sets `AGENT_KEYS_DIR=/var/lib/opensquadron/agent-keys` (`ops/compose.yml:25`, `ops/entrypoint.sh:35`), so only local runs are exposed.
+
+Smallest fix: add `state/` (and `**/state/agent-keys/`) to `.gitignore`.
+
+## Checked and found sound
+
+- Guard (`packages/agent/src/guard/sign.ts`, `packages/txcheck/src/guard.ts`, `verify.ts`):
+  - Every instruction is classified from the bytes before any declaration is read.
+  - Only ComputeBudget and the five Squads create/buffer instructions pass. A system transfer, a memo program instruction, a vote, an execute or a config instruction next to an allowed one is refused (`guard.ts:71-81`). Any other program is refused at `verify.ts:332`.
+  - The fee payer must be the agent (`verify.ts:307`). Creator and rent payer must be the agent (`verify.ts:398`, via `member`). Exactly one signature slot is allowed, and it must be empty (`sign.ts:91-93`).
+  - The multisig, index, vault and payload hash come from the agent's own intent. `service.ts:146` refuses an intent for another squadron.
+  - The inner message's signers must be the vault or ephemeral PDAs. The fully resolved inner message may not name the Squads program. Lookup tables must be the ones the agent read from two endpoints (`draft.ts:65-79`), or the transaction is refused.
+  - The priority fee is bounded. The signature is verified against the agent address before it is placed. Existing tests pass: 30 of 30 in guard, runner and keys.
+- Key service:
+  - Sealing: AES-256-GCM, HKDF-SHA256 with a 32-byte random salt per record, a 12-byte random IV, and AAD bound to the squadron and address. A swapped or edited record fails as `keyUnreadable`.
+  - The secret is at least 32 bytes and held as a `KeyObject`. `toJSON` and the inspect hook are redacted on the secret, the keypair and the service.
+  - Seeds are wiped after use. Files are 0600 in a 0700 directory, opened with `O_NOFOLLOW`, checked with `fstat`, and inserted with link-if-absent so an existing key is never overwritten.
+  - The pause flag is re-read from disk immediately before signing. No route or record returns key material. `import-key` prints only the address and fixed error codes.
+- Runner:
+  - The Initiate-only check reads two distinct endpoints at the start of every run, and again before a collision retry. `mask === 1` is required, and Vote or Execute is refused.
+  - An attempt is appended before signing. A crash after it leaves the breach blocked and counted against the cap until chain shows `executed` or `stale`. A send-uncertain result is counted and blocked.
+  - The daily cap is counted over the UTC day from the append-only log, including unresolved attempts. Runs are serialised per runner, so schedule, run-now and watcher cannot race.
+  - The model can only return an offered option id (`acceptChoice`). Its reason is plain text of at most 1000 characters, stored in the record and not sent in the push.
+- Audit store: the triggers refuse `UPDATE` and `DELETE` on `agent_audit_events` and `agent_policies`, and the store has no API that rewrites them. Run reads are scoped by squadron and require a member session for that squadron (`requireMember` on `req.params.multisig`).
+- Policy: the hash covers the body, and the signed message names the squadron and version. At run time the policy is re-verified against the current members, so a policy signed by a removed member makes the run error instead of propose. A missing policy means no run.
+- Routes: every mutating route and both run reads require a session plus on-chain membership of the squadron in the path. `runNow` refuses a paused agent and a missing policy. Errors are mapped to fixed messages.
+- MCP confirm flow (`mcp-host/auth/confirm.ts`, `auth/index.ts:274-288`):
+  - Codes are random and stored as digests. Each code is bound to the principal, mode, squadron and canonical request, expires within 5 minutes, and is consumed by an atomic `DELETE ... RETURNING` before submission.
+  - `write` scope and current membership are checked before consumption, and an active Initiate-only agent after it.
+
+## Not reviewed
+
+- The MCP `submitProposal` service: this branch has no production implementation, and neither the MCP endpoint nor any `submitProposal` is mounted. How a confirmed ChatGPT draft would reach the agent key, and whether it would be bound by the signed policy and the daily cap, could not be traced.
+- The schedule and watcher triggers in production: `AgentHost.start` and `handleWatcherEvent` have no caller under `apps/server/src`, so only `runNow` is live, and restart behaviour of a running schedule was reviewed only in the runner.
+- The swap planner (`packages/swap`) and venue adapters: whether `plan.actions` truly decodes `plan.instructions`. `swapOption` trusts the planner's `actions`.
+- Rendering of the model's `reason` and of run records in the web, Android, iOS and MCP card clients (HTML escaping).
+- `core/auth.ts` SIWS session issuance and `core/membership.ts` beyond their use by these routes. `verifyPrepared` was covered only for the agent purposes. `packages/solana` dual-endpoint internals.
+
+COUNTS block=0 high=1 medium=3 low=4
+
+## Fix round 1
+
+Fixed in task `FIX-QA03C`. No reviewer text above was modified. Every proof test was adapted into the owning workspace's offline regression suite alongside new tests for AG-6 and AG-8.
+
+- **AG-1 (High — policy scope on options):**
+  - Fix: Added `evaluateOptionPolicy` in `packages/agent/src/tools/options.ts` and `adversePriceDiscountBps` in `packages/agent/src/tools/hedge.ts`. Every swap and hedge option is checked against `allowedPrograms`, `maxExecutionDiscountBps`, `maxPoolImpactBps`, `maxProviderSpreadBps`, `maxLeverage`, and `agent.actions` through `@opensquadron/policy`'s `evaluate()`; swap sales and hedge opens whose execution discount or pool impact breaches the signed policy are refused before invoking the swap planner or venue builder. `AgentRunner` re-checks the chosen option before calling `draftProposal`, records refused options and reasons in `StoredRunEvent.refusedOptions`, and surfaces refused option reasons and breach evaluations in `AgentRunRecord.error` and `AgentRunRecord.evaluations` when all options are refused.
+  - Difference from proposed fix: Extended beyond `sizeOptions` to also pre-check before swap/venue builders and re-check in `AgentRunner` before `draftProposal`. Because frozen `packages/contracts/src/agentic/run.ts` has no dedicated `refusedOptions` field on `AgentRunRecord`, refused options are persisted on `StoredRunEvent.refusedOptions` and summarised in `AgentRunRecord.error` + `evaluations`; an additive contract change request is filed for `AgentRunRecord.refusedOptions`.
+  - Regression tests: `packages/agent/src/tools/tools.test.ts` (`AG-1: no option calls a program outside the signed allowedPrograms`, `AG-1: no option discounts execution below mark by more than maxExecutionDiscountBps`) and `packages/agent/src/runner/runner.test.ts` (`AG-1: runner refuses options outside signed policy before building anything and records refused reasons`).
+- **AG-2 (Medium — voting-member signer and two-endpoint check):**
+  - Fix: `checkPolicy` in `packages/policy/src/signature.ts` now refuses any signer whose on-chain `vote` is false with `SIGNER_CANNOT_VOTE` (403) in addition to `SIGNER_IS_AGENT`, and supports `coSignatures` + `requireThreshold: true` (`THRESHOLD_NOT_MET`, 403) counting only distinct valid voting human members. `AgentHost.putPolicy` now reads the multisig via two-endpoint `rpc.readVerified` (with receipt verification), and `AgentRunner` passes the two-endpoint `verifiedSnapshot` to `checkPolicy`.
+  - Difference from proposed fix: Enforcing `threshold > 1` by default on `Policy` cannot ship until frozen `packages/contracts/src/agentic/policy.ts` adds multi-signature fields (`Policy` currently holds only singular `signedBy` and `sig`, and unowned `apps/web/src/features/policy/model.test.ts` expects single-signature acceptance on a 2-of-3 snapshot). The threshold counter is implemented and tested behind `coSignatures`/`requireThreshold` in `@opensquadron/policy`, and a contract change request is filed to add `coSignatures` to `Policy`.
+  - Regression tests: `packages/policy/test/signature.test.ts` (`AG-2: an Initiate-only member without Vote permission cannot sign the policy`, `AG-2: threshold policy check counts only distinct valid voting human members`), `apps/server/src/agent-host/runner/host.test.ts` (`AG-2: host putPolicy verifies signer Vote permission from two RPC endpoints and refuses Initiate-only or mismatch`), and `packages/agent/src/runner/runner.test.ts` (`AG-2: runner refuses a policy signed by an Initiate-only member (not this server's agent key) via two-endpoint check`).
+- **AG-3 (Medium — closed rejected proposal deduplication):**
+  - Fix: `computeBlockedBreaches` in `packages/agent/src/runner/rules.ts` no longer unblocks a `proposed` entry missing from `onChainProposals`. It unblocks only when proven `executed` or `stale` (via on-chain state, two-endpoint `staleTransactionIndex`, or `StoredRunEvent.observedProposals` from an earlier run). `AgentRunner` persists observed terminal proposal states in `StoredRunEvent.observedProposals` and directly verifies any tracked proposal omitted from discovery via two-endpoint `readVerified([proposalPda])`: live omitted proposals remain `open-proposal` blocked, while confirmed-closed accounts (`closedIndexes`) apply the `rejected-episode` rule (blocked under the same policy hash until the rule passes or the policy changes).
+  - Difference from proposed fix: Added direct two-endpoint PDA verification for tracked proposals missing from discovery so a rejected-and-immediately-closed proposal stays blocked for the episode without permanently bricking the breach key after a policy change or healed rule, while discovery-omitted open proposals are still found and kept blocked.
+  - Regression tests: `packages/agent/src/runner/runner.test.ts` (`AG-3: rejected proposal keeps its breach blocked after its accounts are closed or omitted from chain list`, `AG-3: LiteSVM end-to-end — closing a rejected proposal's accounts via vault_transaction_accounts_close does not re-propose`).
+- **AG-4 (Medium — write rate-limit isolation and unthrottled pause):**
+  - Fix: `apps/server/src/routes/agent/router.ts` now keys `PUT /policy`, `POST /agent`, and `PATCH /agent` write limits by `agent:write:${multisig}:${principal.address}` (from the authenticated session) instead of `req.socket.remoteAddress`, and never charges the write bucket for a pure pause request (`{"paused":true}`).
+  - Difference from proposed fix: None.
+  - Regression test: `apps/server/src/routes/agent/agent.test.ts` (`AG-4: a member of another squadron cannot exhaust the write bucket or block pausing an agent`).
+- **AG-5 (Low — forward `VerifyOptions` in `AgentKeyService.signProposal`):**
+  - Fix: `AgentKeyService.signProposal` in `apps/server/src/agent-host/keys/service.ts` now accepts `options: VerifyOptions = {}` and forwards it to `signProposalOnly`.
+  - Difference from proposed fix: None.
+  - Regression test: `apps/server/src/agent-host/keys/keys.test.ts` (`AG-5: signProposal forwards VerifyOptions (fee ceiling, lookup tables, buffer evidence) to the proposal-only guard`).
+- **AG-6 (Low — two-endpoint spending-limit check):**
+  - Fix: `verifyOnChainAgentPermissions` in `packages/agent/src/runner/runner.ts` discovers `SpendingLimit` accounts (from both primary `rpc` and optional `secondaryRpc`, wired in `apps/server/src/routes/agent/index.ts` and `AgentHost`), reads `[multisig, ...limitAddresses]` via `rpc.readVerified` with receipt validation, decodes each limit with `spendingLimitView`, and passes them to `squadronSnapshot` before `assertInitiateOnlyMember`.
+  - Difference from proposed fix: Added optional `secondaryRpc` discovery union in addition to `readVerified` on discovered addresses so omission of a spending limit by the primary endpoint's `getProgramAccounts` is also caught without modifying frozen `packages/contracts` or unowned `packages/solana`.
+  - Regression test: `packages/agent/src/runner/runner.test.ts` (`AG-6: two-endpoint permission check verifies spending limits and catches primary GPA omission via secondaryRpc`).
+- **AG-7 (Low — policy version bound and consecutive steps):**
+  - Fix: Exported `MAX_POLICY_VERSION = 1_000_000` from `@opensquadron/policy` and enforced it in `policyShapeProblems` and `AgentHostStore.putPolicy`. Both `checkPolicy` (when `previous` is provided: `null` requires version `1`, `{ version }` requires `version + 1`) and `AgentHostStore.putPolicy` require consecutive version increments (`VERSION_NOT_CONSECUTIVE`, 409). `AgentHost.putPolicy` passes `previous: previous ?? null` and maps the version errors.
+  - Difference from proposed fix: Kept `previous === undefined` (read/run verification of an already-stored policy) allowing any version `1..MAX_POLICY_VERSION` so reads and runner checks of stored v2+ policies keep working, while write paths pass `previous: previous ?? null` and enforce consecutive increments starting at 1. Contract change request filed to cap `PolicySchema.version` at `MAX_POLICY_VERSION` in frozen `packages/contracts/src/agentic/policy.ts`.
+  - Regression tests: `packages/policy/test/signature.test.ts` (`AG-7: policy version is bounded and must advance consecutively on writes`) and `apps/server/src/agent-host/runner/host.test.ts` (`AG-7: members can still replace a policy after an attempt to store MAX_SAFE_INTEGER or skip versions`).
+- **AG-8 (Low — git-ignore and in-repo refusal for default agent key dir):**
+  - Fix: Added `state/` to `.gitignore` and added `isInsideGitRepo` + `resolveAgentKeysDir` in `apps/server/src/agent-host/keys/service.ts` (used by `AgentKeyService.fromEnv` and `import-key.ts`), refusing with `AgentKeyError("storeInRepo")` when the default key directory would land inside a git checkout or worktree unless `AGENT_KEYS_DIR` (or `--dir`) is explicitly configured.
+  - Difference from proposed fix: Added the runtime `storeInRepo` guard on top of the `.gitignore` entry as requested, checking `.git/HEAD` or a `gitdir:` file so stray empty `.git` directories outside real repositories do not cause false positives.
+  - Regression test: `apps/server/src/agent-host/keys/keys.test.ts` (`AG-8: default key directory is git-ignored and fromEnv refuses writing inside a git repository unless configured`).
+
+## Second pass
+
+Reviewed at `3ebba61` against `37caced`. No source file was changed. Regression suites run offline with `node --test`: `packages/policy` 78/78, `packages/agent` 81/81, `apps/server` 175/175. Every `AG-*` regression test passes, and no existing test was loosened or deleted (the only removed lines in test files are import lines). The six original proof tests, re-pointed at this worktree, are in `/tmp/claude-1000/opensquadron-review/qa03c-pass2/orig/`, and 7 of their 8 cases pass. The failing case is `f-policy-version-lock`: its precondition (`policyShapeProblems` accepts 2^53-1) is now refused, which is the intended fix. New proofs are in `/tmp/claude-1000/opensquadron-review/qa03c-pass2/`. Each one fails on `3ebba61`.
+
+| Finding | Verdict | What is left |
+|---------|---------|--------------|
+| AG-1 | Fixed correctly | Nothing. Options are filtered in `sizeOptions` and in the swap and hedge builders, and re-checked at `runner.ts:554` before `draftProposal`. A refusal ends in `recordAdvised`, never in signing. The original proof passes. |
+| AG-2 | Fixed partly | A signer without on-chain Vote is refused (two-endpoint snapshot, both in `putPolicy` and in the runner). The squadron threshold is not enforced: `requireThreshold`/`coSignatures` has no caller in `apps/server` or `packages/agent`, so one voting member still sets the agent's limits. See the interim rule below. |
+| AG-3 | Fixed for the reported case | A closed rejected proposal above the stale index stays blocked. Next to the fix, `stale` is treated as terminal (AG-9), and an executed-and-closed proposal is treated as rejected (AG-11). |
+| AG-4 | Fixed partly | The route bucket is now `${multisig}:${principal}`, a pure pause is not charged, and the key comes from the session, so it cannot be forged. But the app-wide `public` limiter in front of every route is still keyed by the shared tunnel peer, so anyone, without a session, can still make pause answer 429 (AG-12). |
+| AG-5 | Fixed correctly | Nothing. `VerifyOptions` reaches `signProposalOnly`. It carries only evidence and a fee ceiling, no switch that relaxes the guard. |
+| AG-6 | Fixed correctly | Nothing for the stated case. `secondaryRpc` is wired in production (`routes/agent/index.ts`). If the secondary endpoint's `getProgramAccounts` errors, the run refuses to start (fails closed). |
+| AG-7 | Fixed, with a new defect | The 2^53-1 lock is gone. The new cap of 1_000_000 with +1 steps lets one member reach the freeze again by repeated writes (AG-10). |
+| AG-8 | Fixed correctly | Nothing. The container is unaffected: `AGENT_KEYS_DIR` is set in `ops/Dockerfile:35`, `ops/compose.yml:25`, and defaulted in `ops/entrypoint.sh:35` when empty. A configured dir is returned before the repository check. No tracked path matches the new `state/` ignore rule. |
+
+### AG-9 (Medium): a stale proposal unblocks its breach, though an approved stale vault proposal can still execute and a rejected one stays rejected
+
+Files: `packages/agent/src/runner/rules.ts:316` (from before the fix), `rules.ts:287` and `rules.ts:303` (added by the fix), and `packages/agent/src/runner/runner.ts:413` (the cross-check skips indexes at or below the stale index).
+
+Proof: `ag9-stale-unblocks.test.ts`, 3 of 3 cases fail.
+
+Case:
+1. The agent proposes a sale at index 5. The members approve it, and a time lock is pending.
+2. The members execute any config transaction at index 6: add a member, change the threshold, or rotate the agent. `staleTransactionIndex` becomes 6.
+3. `proposalStatus` sets `stale: true` for index 5. `rules.ts:316` continues, and the breach is unblocked.
+4. The next run proposes a second sale for the same breach while index 5 is still executable. The repository says so itself at `packages/squads/src/close/builders.ts:42`: "An approved vault transaction survives membership changes and may still execute, even if stale."
+
+The same `stale` test comes before the `rejected` test. So after any config change, a rejected proposal stops suppressing its episode, whether its account is still on chain (`rules.ts:316`) or closed (`runner.ts:413` skips the PDA read, then `rules.ts:303` matches `provenStale`). That is the AG-3 case again after a config change.
+
+Smallest fix: treat `stale` as terminal only for `draft` and `active`. Keep `approved`+stale blocked as `open-proposal`, and send `rejected`/`cancelled`+stale to the `rejected-episode` test. In `runner.ts:413`, drop the `> staleTransactionIndex` filter so closed stale indexes still reach the PDA read. At `rules.ts:287` and `rules.ts:303`, use `provenStale` only when the last known status was `draft` or `active`.
+
+### AG-10 (Low): the AG-7 freeze is reachable again through the 1_000_000 cap
+
+Files: `packages/policy/src/signature.ts:97`, `apps/server/src/agent-host/runner/store.ts` (`putPolicy`, `VERSION_OUT_OF_RANGE`).
+
+Proof: `ag10-version-cap.test.ts`. The test drives the real `AgentHostStore` to version 1_000_000 in about 38 s. After that, the members' stopping policy at 1_000_001 is refused by shape, and `agent_policies` refuses update and delete.
+
+Case: one voting member scripts 999_999 signed `PUT /policy` calls. The bucket is 30 per minute per member with the default `AGENT_WRITE_RATE_MAX`, so this takes about 23 days, and `AGENT_WRITE_RATE_MAX` (up to 10_000) shortens it. The member's last policy (for example `mayPropose: true`, 100 per day, a discount limit of 10000 bps) then stays in force permanently. Under AG-2 a single member is enough.
+
+Smallest fix: keep the +1 rule and raise the cap back to `Number.MAX_SAFE_INTEGER - 1`. With consecutive steps that cap cannot be reached. Alternatively, keep the cap and let a policy at the cap be replaced by version 1 of a new series, recorded in its own append-only row.
+
+### AG-11 (Low): an executed proposal closed before the next run blocks the next tranche as a "rejected episode"
+
+Files: `packages/agent/src/runner/runner.ts:424` (`closedIndexes.add`), `runner.ts:444` (only terminal states are recorded), `packages/agent/src/runner/rules.ts:306`.
+
+Proof: `ag11-executed-closed.test.ts`.
+
+Case:
+1. Tranche 1 of 3 at index 5 is approved, and a run sees it as `approved`. Nothing is recorded.
+2. It executes, and its accounts are closed before the next run: by the members' reclaim flow, or by anyone (`builders.ts:40` allows closing Executed).
+3. The PDA read returns null, and index 5 goes into `closedIndexes`. `rules.ts:306` blocks `runway` as `rejected-episode`. The rule cannot pass while the sale is unfinished, so tranches 2 and 3 never come until the members re-sign the policy.
+
+This fails closed: nothing extra is proposed.
+
+Smallest fix: record `approved` in `observedProposals` too. Approved vault proposals cannot be closed (`builders.ts:41-42`), so "closed, and last observed `approved`" means executed: unblock it. Keep `rejected-episode` for closed indexes last seen `draft` or `active`.
+
+### AG-12 (Medium): any client, without a session, can still block pausing the agent (and the whole API) through the shared-peer `public` limiter
+
+File: `apps/server/src/core/app.ts:55` and `app.ts:63`. This code predates the fix, but it is the remaining half of AG-4.
+
+Proof: `ag12-global-limiter.test.ts`. It builds the real `createApp`/`loadConfig` with the default `RATE_LIMIT_MAX` of 120. The baseline pause request is not 429. After 120 unauthenticated `GET /v1/no-such-route`, `PATCH /v1/squadrons/<m>/agent {"paused":true}` answers 429.
+
+Case: `app.use(limit("public", ...))` runs before every route, with key `public:${req.socket.remoteAddress}`. With `trust proxy` false and the tunnel in front of `127.0.0.1:27461`, every user shares that key. Two requests per second from one anonymous client keep pause, policy writes and every other route at 429. The AG-4 regression test mounts the router on a bare `express()`, so it never meets this limiter.
+
+Smallest fix:
+- Mount the members' pause route ahead of the `public` limiter. The route already limits per member after authentication.
+- Key the `public` bucket by `CF-Connecting-IP`, but only when the socket peer is the tunnel's fixed address. Otherwise keep the peer.
+
+### AG-2 interim rule (no contract change)
+
+What one dishonest voting member can do in a squadron with threshold 2:
+- Alone, sign and store the next policy version with `mayPropose: true`, `maxProposalsPerDay: 100`, `maxExecutionDiscountBps` and `maxPoolImpactBps` at 10000, no `allowedPrograms`, hedging allowed, `maxLeverage` raised, and rule limits set so that they breach.
+- The agent then proposes, within that policy, sales and perp opens whose floor can be close to zero. The proposals are labelled as inside the signed policy, and each one needs only one more approval, because the dishonest member's own approval already counts.
+- The member can also spam up to 100 proposals per day, overwrite the honest members' corrections (a write war of +1 versions), or walk the version to the cap (AG-10).
+
+What limits the damage:
+- The agent key is Initiate only, and the guard lets it create a vault transaction and its proposal and nothing else.
+- Nothing executes without a second human approval on that member's own device, and the device decodes the proposal itself.
+- Any member can pause the agent (apart from AG-12), and removing the agent member on chain stops it permanently.
+
+Recommended interim rule: when the verified `snapshot.threshold > 1`, the runner treats `agent.mayPropose` as false (advise and alert only) unless the stored policy version has at least `threshold` distinct voting-member signatures over the same `(multisig, version, hash)` message.
+- Collect them without touching `Policy`: a later `PUT /policy` of the identical body (same version and hash) signed by another member is stored as a row in a server-side append-only `agent_policy_signatures` table, instead of being refused as `VERSION_NOT_RISING`.
+- The runner passes those rows to `checkPolicy` as `coSignatures` with `requireThreshold: true`. That code already exists and is tested.
+- Until that table exists, the simplest safe form is: refuse to propose for any squadron whose threshold is above 1.
+
+COUNTS2 block=0 high=0 medium=3 low=2
+
+## Fix round 2
+
+Fixed in task `FIX-QA03C2`. No earlier section was modified. AG-2 (interim rule), AG-9, AG-10 and AG-11 are fixed at their cause with offline regression tests in the owning packages; AG-12 (`apps/server/src/core/**`) is handed over below.
+
+- **AG-2 (Medium — interim threshold rule, no contract change):**
+  - Fix:
+    - Added `checkPolicyThreshold` in `packages/policy/src/signature.ts` (exported from `@opensquadron/policy`), calling `checkPolicy(..., { coSignatures, requireThreshold: true })` and counting only distinct current on-chain voting human members (the agent key, Initiate-only members, removed members, duplicates and invalid signatures never count). Returns a typed discriminated result (`approved` | `waitingForSignatures` | `invalid`) with `threshold`, `validSignatures`, `remainingSignatures`, `signers` and human-readable `message` (`"waiting for 1 more signature"` / `"waiting for N more signatures"`).
+    - Added an append-only SQLite table `agent_policy_signatures` keyed by `(multisig, policy_hash, signed_by)` with `BEFORE UPDATE` and `BEFORE DELETE` abort triggers in `apps/server/src/agent-host/runner/store.ts` (`listPolicySignatures`, `addPolicySignature`).
+    - Added `POST /v1/squadrons/:multisig/policy/signatures` in `apps/server/src/routes/agent/router.ts` (`AgentHost.addPolicySignature` in `apps/server/src/agent-host/runner/host.ts`), using the same SIWS sign-in and on-chain member middleware (`requireSquadronMember`) and per-member write bucket (`agent:write:${multisig}:${principal.address}`) as `PUT /policy`. Verifies the submitted `{ hash, signedBy, sig }` against the current stored policy hash and a two-endpoint verified multisig snapshot (`readVerified`) before appending. Local route types/schemas (`PolicySignatureSubmission`, `PolicyApprovalResponse`, `AgentPolicyApproval`, `AgentStateView`) are exported from `apps/server/src/routes/agent/index.ts` and `apps/server/src/agent-host/runner/index.ts` without touching frozen `packages/contracts`.
+    - Wired `checkPolicyThreshold` into both `AgentRunner` (`packages/agent/src/runner/runner.ts`, reading co-signatures via `policySignatures`) and `AgentHost.#buildView` (`GET` and `PATCH /v1/squadrons/:multisig/agent`, using a two-endpoint verified snapshot so `policyApproval` reports typed `waitingForSignatures` with `remainingSignatures` and `"waiting for N more signature(s)"`, degrading to `unverified` if endpoints disagree). When `threshold > 1` and threshold is not met, the runner still produces its advice record (`status: "advised"` with sized options and evaluations), records the waiting reason in `AgentRunRecord.error`, and proposes nothing.
+  - Contract change request: additive fields on frozen `packages/contracts/src/agentic/agent.ts` (`AgentView.policyApproval?: AgentPolicyApproval`) and `packages/contracts/src/agentic/policy.ts` / `openapi-agentic.yaml` (`POST /v1/squadrons/{multisig}/policy/signatures`).
+  - Regression tests:
+    - `packages/policy/test/signature.test.ts` (`AG-2: checkPolicyThreshold reports waitingForSignatures and ignores agent, non-voter, removed and duplicate signatures`).
+    - `packages/agent/src/runner/runner.test.ts` (`AG-2: threshold > 1 runner produces advice record and proposes nothing until threshold distinct voting human members sign`).
+    - `apps/server/src/agent-host/runner/host.test.ts` (`AgentHost with real AgentKeyService + SQLite + testkit creates one proposal across three runs and restarts`, verifying `waitingForSignatures`, zero proposals before co-signing, append-only triggers on `agent_policy_signatures`, and proposal creation once threshold is met).
+    - `apps/server/src/routes/agent/agent.test.ts` (`AG-2: threshold > 1 reports waitingForSignatures on GET /agent and blocks proposing until second voter signs via POST /policy/signatures`).
+
+- **AG-9 (Medium — stale proposals and multi-proposal breach blocking):**
+  - Fix:
+    - Updated `packages/agent/src/runner/rules.ts` (`foldEvents`, `trackedProposalIndexes`, `computeBlockedBreaches`) to retain and evaluate every non-aborted proposal/attempt per breach key (not just the latest), so a breach stays blocked while ANY proposal for that breach key is still approvable (`draft`/`active` and not stale) or executable (`approved`, even after a config change makes it stale).
+    - Restricted `stale` as terminal exclusively to `draft` and `active` proposals (`chainIsDeadStale` when on chain, or `observedIsDeadStale` when previously observed on chain as `draft`/`active` while `stale: true`). Removed blind `provenStale` unblocking for missing proposals (`rules.ts` former lines 287 and 303) and for `approved`/`rejected`/`cancelled` proposals (`rules.ts` former line 316): `approved`+stale remains blocked as `open-proposal`, and `rejected`/`cancelled`+stale goes to the `rejected-episode` suppression rule.
+    - Updated `packages/agent/src/runner/runner.ts` (former line 413) to drop the `BigInt(idx) > BigInt(effectiveSnapshot.staleTransactionIndex)` filter before the two-endpoint PDA cross-check, so tracked proposals at or below `staleTransactionIndex` still reach `readVerified` and record stale `draft`/`active` or terminal observations in `observedProposals`.
+  - Regression tests:
+    - `packages/agent/src/runner/runner.test.ts` (`AG-9: stale does not unblock an approved vault proposal, a rejected proposal, or a closed stale-index proposal`, incorporating all three cases from `ag9-stale-unblocks.test.ts` plus multi-proposal blocking, and `AG-9: LiteSVM end-to-end — config change making an approved or closed rejected proposal stale keeps the breach blocked`).
+
+- **AG-11 (Low — executed proposal closed before the next run):**
+  - Fix:
+    - Updated `packages/agent/src/runner/runner.ts` to record `approved` (as well as `executed`, `rejected`, `cancelled` and dead-stale `draft`/`active`) in `StoredRunEvent.observedProposals`, and added optional `executeSignature` verification via `rpc.getSignatureStatuses` (and `secondaryRpc.getSignatureStatuses` when configured), accepting execution only when `err === null` and `confirmationStatus` is `"confirmed"` or `"finalized"` and persisting `{ index, status: "executed", stale, executeSig }` in the append-only audit store (`ObservedProposalState.executeSig`).
+    - Updated `computeBlockedBreaches` in `packages/agent/src/runner/rules.ts` to accept `executedIndexes` and treat a confirmed-closed proposal (`closedIndexes`) as executed only when the append-only store observed `executed` or `approved` prior to closure (Squads v4 forbids closing an `Approved` vault transaction and forbids transitioning `Approved` to `Rejected`) or when `executedIndexes` proves a confirmed execute transaction signature. Absence of the account alone never unblocks; omitted (unconfirmed-closed) accounts last observed `approved` still fail closed as `open-proposal`.
+  - Regression tests:
+    - `packages/agent/src/runner/runner.test.ts` (`AG-11: executed proposal closed before next run unblocks from store observation or confirmed execute signature, never from absence alone`, adapted from `ag11-executed-closed.test.ts`, and `AG-11: LiteSVM end-to-end — tranche 1 executed and closed between runs unblocks tranche 2 via approved observation or confirmed execute signature`).
+
+- **AG-10 (Low — unreachable version cap and per-member daily policy write bound):**
+  - Fix & numbers chosen:
+    - Raised `MAX_POLICY_VERSION` in `packages/policy/src/signature.ts` from `1_000_000` to `Number.MAX_SAFE_INTEGER - 1` (`9_007_199_254_740_990`, `2^53 - 2`). `Number.MAX_SAFE_INTEGER` (`2^53 - 1`) remains refused by `policyShapeProblems` and `AgentHostStore.putPolicy` (preserving AG-7), while consecutive `+1` increments remain mandatory.
+    - Added a durable, atomic per-member UTC-day write bound inside `AgentHostStore.putPolicy` (`apps/server/src/agent-host/runner/store.ts`), keyed by `(multisig, policy.signedBy)` over the append-only `agent_policies` table:
+      - Default: `DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY = 20` writes per member per UTC day.
+      - Hard configurable ceiling (`AGENT_POLICY_WRITES_PER_DAY_MAX`): `MAX_POLICY_WRITES_PER_MEMBER_PER_DAY_CEILING = 100` writes per member per UTC day.
+      - Refusals map to HTTP `429 POLICY_DAILY_WRITE_LIMIT` with `Retry-After` set to seconds until the next UTC day (`apps/server/src/routes/agent/router.ts`).
+    - Reasoning: 20 policy writes per member per UTC day gives ample headroom for normal treasury policy edits and incident stops while stopping automated version-write floods and SQLite growth. Because the quota is scoped per `(multisig, signedBy)`, one member exhausting their own daily quota never prevents another voting member from storing a stopping policy on the same UTC day. Under consecutive `+1` steps, reaching `MAX_POLICY_VERSION` (`9_007_199_254_740_990`) takes ~1.23 trillion years for one member at 20 writes/UTC day, ~246.6 billion years at the 100/UTC day ceiling, and ~12.3 billion years even if 20 distinct members each wrote 100 policies every UTC day — making the cap unreachable in practice.
+  - Contract change request: note updated cap `Number.MAX_SAFE_INTEGER - 1` if `PolicySchema.version` in frozen `packages/contracts/src/agentic/policy.ts` is later tightened.
+  - Regression tests:
+    - `packages/policy/test/signature.test.ts` (`AG-10: MAX_POLICY_VERSION is MAX_SAFE_INTEGER - 1 so version 1_000_001 is accepted while MAX_SAFE_INTEGER stays refused`).
+    - `apps/server/src/agent-host/runner/host.test.ts` (`AG-10: members can still replace a policy past 1_000_000 and one member is bounded per UTC day without blocking other members`, adapted from `ag10-version-cap.test.ts`).
+    - `apps/server/src/routes/agent/agent.test.ts` (`AG-10: PUT /policy enforces per-member daily write limit with 429 and Retry-After without blocking other members`).
+
+- **AG-12 (Medium — hand-over to the `apps/server/src/core/**` owner; not edited here):**
+  - Target files and lines:
+    - `apps/server/src/core/config.ts` lines 25-50 and 67-80: add optional `TRUSTED_PROXY_PEER` (single IP literal matching the Cloudflare tunnel / local reverse proxy socket peer; reject wildcards and never honor `X-Forwarded-For`).
+    - `apps/server/src/core/app.ts` lines 43, 51-63, 64-77 and 82-83.
+  - Exact change required:
+    1. **Rate-limit key (`apps/server/src/core/app.ts:51-55`)**: keep `app.set("trust proxy", false)` at line 43. Replace `req.socket.remoteAddress ?? "local"` at line 55 with a `clientKey(req)` helper: normalize `peer = req.socket.remoteAddress ?? "local"` (stripping `::ffff:` for IPv4-mapped IPv6); ONLY when `config.trustedProxyPeer` is set and equals `peer`, extract and IP-validate `req.get("cf-connecting-ip")` (using `net.isIP`) as the bucket key; otherwise keep `peer`. Key `public` as `public:${clientKey(req)}`.
+    2. **Middleware order (`apps/server/src/core/app.ts:63-77`)**: move CORS + `OPTIONS` preflight (lines 64-75) and `express.json({ limit: "16kb", strict: true })` (line 77) ahead of `limit("public", ...)` (line 63) so browser preflights succeed and the pure-pause body check can inspect `req.body` before `public` runs.
+    3. **Keep sign-in and agent pause reachable when the shared address is over its `public` limit (`apps/server/src/core/app.ts:63, 76, 82-83`)**:
+       - Exempt **sign-in** (`req.method === "POST" && req.path === "/v1/session"`) from the `public` limiter at line 63. Protect it with its dedicated `session` limiter at line 76 keyed by `session:${clientKey(req)}:${address}` when `req.body?.address` is a valid Solana base58 address (falling back to `session:${clientKey(req)}` for malformed bodies) so neither an unauthenticated flood on other routes nor a flood using an attacker's wallet can block an honest member from signing in to pause.
+       - Exempt **pure agent pause** (`req.method === "PATCH" && /^\/v1\/squadrons\/[1-9A-HJ-NP-Za-km-z]{32,44}\/agent\/?$/.test(req.path)` when `req.body` is a plain object with exact keys `["paused"]` and `req.body.paused === true`) from the `public` limiter at line 63. The agent router (`apps/server/src/routes/agent/router.ts:137-161`) already enforces `requireMember` (valid SIWS session + on-chain membership) and already exempts pure pause from `agent:write`.
+    4. **Regression test**: move `ag12-global-limiter.test.ts` into `apps/server/src/core/` and extend it to assert that after `RATE_LIMIT_MAX` unauthenticated requests from the shared tunnel peer, BOTH `POST /v1/session` (member sign-in) and `PATCH /v1/squadrons/:multisig/agent {"paused":true}` still bypass 429, and that `CF-Connecting-IP` is honored only when the socket peer matches `TRUSTED_PROXY_PEER`.

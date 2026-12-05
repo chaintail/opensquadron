@@ -18,7 +18,7 @@ import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import { USDC_MINT, WRAPPED_SOL_MINT } from "@opensquadron/agent";
 import type { SwapPlanRequest, TreasurySource } from "@opensquadron/agent";
 import { AgentPermissionError } from "@opensquadron/agent/server";
-import { preparePolicy } from "@opensquadron/policy";
+import { policySigningMessage, preparePolicy, policyShapeProblems } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
 import { accountFilters, loadSquadron } from "@opensquadron/squads";
 import { SQUADS_PROGRAM_ID, parseTransaction, squadsInstructionName } from "@opensquadron/txcheck";
@@ -31,7 +31,11 @@ import { HttpError } from "../../core/errors.ts";
 import { Store } from "../../core/store.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { AgentKeyService, ServerSecret } from "../keys/index.ts";
-import { AgentHostStore, createAgentHost } from "./index.ts";
+import {
+  AgentHostStore,
+  DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY,
+  createAgentHost,
+} from "./index.ts";
 
 const NOW = 1_765_000_000_000;
 const SWAP_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
@@ -326,11 +330,43 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
   });
   const pol = await signPolicy(multisigAddr, human1);
   await hostActive.putPolicy(multisigAddr, pol);
+  const viewWaiting = await hostActive.getAgent(multisigAddr);
+  assert.equal(viewWaiting?.state, "active");
+  assert.equal(viewWaiting?.rentLamports, "1000000000");
+  assert.equal(viewWaiting?.policyApproval?.state, "waitingForSignatures");
+  if (viewWaiting?.policyApproval?.state === "waitingForSignatures") {
+    assert.equal(viewWaiting.policyApproval.remainingSignatures, 1);
+    assert.equal(viewWaiting.policyApproval.message, "waiting for 1 more signature");
+  }
+
+  // Before the second voting member signs, threshold 2 is not met: pollAll advises only and proposes nothing.
+  const waitingPoll = await hostActive.pollAll();
+  assert.deepEqual(waitingPoll, { squadrons: 1, proposed: 0, advised: 1, errors: [] });
+  assert.equal(rpcHarness.sent.length, 0);
+
+  // Second voting member signs the exact same policy hash; append-only table records it and threshold is met.
+  const approval = await hostActive.addPolicySignature(multisigAddr, {
+    hash: pol.hash,
+    signedBy: human2.address,
+    sig: human2.signMessage(policySigningMessage(multisigAddr, pol)),
+  });
+  assert.equal(approval.state, "approved");
+  assert.equal(approval.validSignatures, 2);
+  assert.equal(approval.remainingSignatures, 0);
+  assert.throws(
+    () => core1.store.db.prepare("UPDATE agent_policy_signatures SET sig = 'tampered' WHERE multisig = ?").run(multisigAddr),
+    /append-only/,
+  );
+  assert.throws(
+    () => core1.store.db.prepare("DELETE FROM agent_policy_signatures WHERE multisig = ?").run(multisigAddr),
+    /append-only/,
+  );
   const viewBefore = await hostActive.getAgent(multisigAddr);
   assert.equal(viewBefore?.state, "active");
-  assert.equal(viewBefore?.rentLamports, "1000000000");
+  assert.equal(viewBefore?.policyApproval?.state, "approved");
 
   // Run 1 via pollAll (schedule) -> creates proposal #1.
+  now += 10_000;
   const p1 = await hostActive.pollAll();
   assert.deepEqual(p1, { squadrons: 1, proposed: 1, advised: 0, errors: [] });
   assert.equal(rpcHarness.sent.length, 1);
@@ -364,7 +400,10 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
     assert.equal(rpcHarness.sent.length, 1);
 
     const runs = host2.listRuns(multisigAddr);
-    assert.equal(runs.length, 3);
+    assert.equal(runs.length, 4);
+    const waitingRun = runs[3]!;
+    assert.equal(waitingRun.status, "advised");
+    assert.match(waitingRun.error ?? "", /waiting for 1 more signature/i);
     const firstRun = runs[2]!;
     AgentRunRecordSchema.parse(firstRun);
     assert.equal(firstRun.status, "proposed");
@@ -492,5 +531,158 @@ test("AgentHost refuses to start or run when on-chain key holds Vote or Execute 
     assert.equal(rpcHarness.sent.length, 1);
   } finally {
     closeC2();
+  }
+});
+
+test("AG-2: host putPolicy verifies signer Vote permission from two RPC endpoints and refuses Initiate-only or mismatch", async () => {
+  const root = tempDir("agt02-host-ag2-");
+  const { core, close } = makeCore(":memory:");
+  try {
+    const secret = ServerSecret.fromText(randomBytes(32).toString("base64"));
+    const keys = new AgentKeyService({ dir: join(root, "keys"), secret });
+    const createKey = Keypair.generate();
+    const [multisigPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
+    const multisigAddr = multisigPda.toBase58();
+    const issued = keys.create(multisigAddr);
+    const voter = makeWallet();
+    const proposerBot = makeWallet(); // Initiate-only member, NOT this server's agent key
+    const svm = makeSvm();
+    setupMultisig(svm, {
+      member: voter.keypair,
+      createKey,
+      members: [
+        { key: voter.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+        { key: proposerBot.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+        { key: new PublicKey(issued.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      ],
+    });
+    const base = makeLocalRpc(svm);
+    let mismatch = false;
+    const rpc = {
+      ...base.rpc,
+      async readVerified(addresses: Address[]) {
+        const res = await base.rpc.readVerified(addresses);
+        return mismatch ? { ...res, read: { ...res.read, match: false } } : res;
+      },
+    } as unknown as RpcClient;
+    const host = createAgentHost(core, { rpc, keys, now: () => NOW });
+
+    // Policy signed by an Initiate-only member (not this server's key) is refused with 403 SIGNER_CANNOT_VOTE.
+    const botPolicy = await signPolicy(multisigAddr, proposerBot, {
+      version: 1,
+      maxPoolImpactBps: 10000,
+      maxExecutionDiscountBps: 10000,
+      agent: { mayPropose: true, maxProposalsPerDay: 100, actions: ["swap", "hedge", "alert"] },
+    });
+    await assert.rejects(
+      host.putPolicy(multisigAddr, botPolicy),
+      (e: unknown) => e instanceof HttpError && e.status === 403 && e.code === "SIGNER_CANNOT_VOTE",
+    );
+
+    // Endpoint mismatch on readVerified refuses storing even a voter-signed policy.
+    const voterPolicy = await signPolicy(multisigAddr, voter, { version: 1 });
+    mismatch = true;
+    await assert.rejects(
+      host.putPolicy(multisigAddr, voterPolicy),
+      (e: unknown) => e instanceof HttpError && e.status === 503 && e.code === "ENDPOINT_MISMATCH",
+    );
+
+    // When both endpoints agree, the voting member's policy is stored.
+    mismatch = false;
+    const stored = await host.putPolicy(multisigAddr, voterPolicy);
+    assert.equal(stored.version, 1);
+  } finally {
+    close();
+  }
+});
+
+test("AG-7: members can still replace a policy after an attempt to store MAX_SAFE_INTEGER or skip versions", async () => {
+  const store = new Store(":memory:");
+  try {
+    const audit = new AgentHostStore(store.db);
+    const ms = Keypair.generate().publicKey.toBase58();
+    const signer = makeWallet();
+
+    // Exact f-policy-version-lock scenario: MAX_SAFE_INTEGER is refused by shape check and by store.putPolicy.
+    const top = await signPolicy(ms, signer, {
+      version: Number.MAX_SAFE_INTEGER,
+      agent: { mayPropose: true, maxProposalsPerDay: 100, actions: ["swap", "hedge", "alert"] },
+    });
+    assert.ok(policyShapeProblems(top).length > 0, "MAX_SAFE_INTEGER version must fail shape check");
+    assert.throws(() => audit.putPolicy(ms, top, 1), /VERSION_OUT_OF_RANGE/);
+
+    // First stored policy must start at version 1; skipping versions is refused so v2 stopping policy succeeds.
+    const v1 = await signPolicy(ms, signer, { version: 1 });
+    audit.putPolicy(ms, v1, 1);
+    const jump = await signPolicy(ms, signer, { version: 999_999 });
+    assert.throws(() => audit.putPolicy(ms, jump, 2), /VERSION_NOT_CONSECUTIVE/);
+
+    const stopPolicy = await signPolicy(ms, signer, {
+      version: 2,
+      agent: { mayPropose: false, maxProposalsPerDay: 0, actions: ["alert"] },
+    });
+    const stored = audit.putPolicy(ms, stopPolicy, 3);
+    assert.equal(stored.version, 2);
+    assert.equal(stored.agent.mayPropose, false);
+  } finally {
+    store.close();
+  }
+});
+
+test("AG-10: members can still replace a policy past 1_000_000 and one member is bounded per UTC day without blocking other members", async () => {
+  const store = new Store(":memory:");
+  try {
+    const audit = new AgentHostStore(store.db);
+    const ms = Keypair.generate().publicKey.toBase58();
+    const memberA = makeWallet();
+    const memberB = makeWallet();
+
+    // Part A (adapted from ag10-version-cap.test.ts): version 1_000_000 does NOT freeze the policy.
+    const atOldCap = await signPolicy(ms, memberA, {
+      version: 1_000_000,
+      agent: { mayPropose: true, maxProposalsPerDay: 100, actions: ["swap", "hedge", "alert"] },
+    });
+    store.db.prepare(
+      "INSERT INTO agent_policies(multisig, version, hash, policy_json, stored_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(ms, 1_000_000, atOldCap.hash, JSON.stringify(atOldCap), NOW - 86_400_000);
+    assert.equal(audit.getPolicy(ms)?.version, 1_000_000);
+
+    const stopAfterOldCap = await signPolicy(ms, memberB, {
+      version: 1_000_001,
+      agent: { mayPropose: false, maxProposalsPerDay: 0, actions: ["alert"] },
+    });
+    assert.deepEqual(policyShapeProblems(stopAfterOldCap), [], "version 1_000_001 must not be refused by shape");
+    const saved = audit.putPolicy(ms, stopAfterOldCap, NOW - 86_400_000 + 1000);
+    assert.equal(saved.version, 1_000_001);
+    assert.equal(saved.agent.mayPropose, false);
+
+    // Part B: one member is bounded to DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY (20) writes per UTC day.
+    const ms2 = Keypair.generate().publicKey.toBase58();
+    assert.equal(audit.maxPolicyWritesPerMemberPerDay, DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY);
+    for (let v = 1; v <= DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY; v++) {
+      const p = await signPolicy(ms2, memberA, { version: v });
+      audit.putPolicy(ms2, p, NOW + v * 1_000);
+    }
+    const overLimit = await signPolicy(ms2, memberA, { version: DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY + 1 });
+    assert.throws(
+      () => audit.putPolicy(ms2, overLimit, NOW + 60_000),
+      /POLICY_DAILY_WRITE_LIMIT/,
+    );
+
+    // Part C: another member of the same squadron can still store a stopping policy on the same UTC day!
+    const stopByMemberB = await signPolicy(ms2, memberB, {
+      version: DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY + 1,
+      agent: { mayPropose: false, maxProposalsPerDay: 0, actions: ["alert"] },
+    });
+    const storedStop = audit.putPolicy(ms2, stopByMemberB, NOW + 61_000);
+    assert.equal(storedStop.version, DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY + 1);
+    assert.equal(storedStop.agent.mayPropose, false);
+
+    // Part D: on the next UTC day, memberA's daily write budget resets cleanly.
+    const nextDay = await signPolicy(ms2, memberA, { version: DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY + 2 });
+    const storedNextDay = audit.putPolicy(ms2, nextDay, NOW + 86_400_000);
+    assert.equal(storedNextDay.version, DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY + 2);
+  } finally {
+    store.close();
   }
 });

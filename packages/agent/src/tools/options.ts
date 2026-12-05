@@ -4,16 +4,21 @@
  * choice. With no CoinGecko reading the result is `advised` with no option: the agent never sizes a trade
  * on another provider's figures.
  */
-import type { Address, AssetRef, MarketData } from "@opensquadron/contracts";
-import type { AgentRunOption, Policy } from "@opensquadron/contracts/agentic";
-import { breaches } from "@opensquadron/policy";
-import { compare, normalize } from "@opensquadron/risk";
+import type { Address, AssetRef, Exact, MarketData, SquadronSnapshot } from "@opensquadron/contracts";
+import type { AgentRunOption, Policy, PolicyEvaluation } from "@opensquadron/contracts/agentic";
+import { breaches, evaluate } from "@opensquadron/policy";
+import type { PolicyInputs } from "@opensquadron/policy";
+import { add, compare, divide, multiply, normalize, subtract, sum } from "@opensquadron/risk";
 import { assessTreasury } from "./assess.ts";
 import { buildEnv, nextTransactionIndex } from "./env.ts";
+import { WORK_PLACES, min } from "./exact.ts";
 import { sizeHedges } from "./hedge.ts";
 import { DEFAULT_MAX_AGE_MS, USDC_MINT, namedInputs, readCoinGecko, readTreasury } from "./read.ts";
 import { sizeConcentrationSale, sizeRunwaySales, units } from "./rebalance.ts";
-import type { HedgeVenues, MarketRead, PolicyExtras, SaleSize, SwapPlanner, ToolsConfig, ToolsResult, TreasuryRead, TreasurySource } from "./types.ts";
+import type {
+  HedgeVenues, MarketRead, PolicyExtras, RefusedOption, SaleSize, SwapPlanner, ToolsConfig, ToolsResult,
+  TreasuryRead, TreasurySource,
+} from "./types.ts";
 import { assetLabel, optionId, summaryLine, usd } from "./words.ts";
 
 export const USDC: AssetRef = { mint: USDC_MINT, symbol: "USDC", decimals: 6 };
@@ -42,20 +47,142 @@ function resolved(config: ToolsConfig = {}) {
   };
 }
 
+export interface OptionPolicyContext {
+  snapshot: SquadronSnapshot;
+  risk: PolicyInputs["risk"];
+  stableAssets?: readonly string[];
+  executionDiscountBps?: Exact;
+  poolImpact?: { asset: string; bps: Exact };
+  postLeverage?: Exact;
+  providerSpreadBps?: Exact;
+}
+
+export type OptionPolicyCheck =
+  | { ok: true; evaluations: PolicyEvaluation[] }
+  | { ok: false; reason: string; evaluations: PolicyEvaluation[] };
+
+/** Discount of a swap's floor proceeds (`minBuyUnits * quotePriceUsd`) against mark value sold, in bps rounded up. */
+export function swapExecutionDiscountBps(markSoldUsd: Exact, minBuyUnits: Exact, quotePriceUsd: Exact): Exact {
+  if (compare(markSoldUsd, "0") <= 0) return "10000";
+  const floorUsd = multiply(minBuyUnits, quotePriceUsd);
+  if (compare(floorUsd, markSoldUsd) >= 0) return "0";
+  return divide(multiply(subtract(markSoldUsd, floorUsd), "10000"), markSoldUsd, { places: 4, rounding: "ceil" });
+}
+
+function optionActionKind(optionIdText: string): "swap" | "hedge" | null {
+  if (optionIdText.startsWith("swap.")) return "swap";
+  if (optionIdText.startsWith("hedge.")) return "hedge";
+  return null;
+}
+
+/**
+ * Evaluates a candidate option against every option-scoped limit carried by the signed `policy`
+ * (`allowedPrograms`, `maxExecutionDiscountBps`, `maxPoolImpactBps`, `maxProviderSpreadBps`, `maxLeverage`,
+ * and `agent.actions`). Returns a refusal with the breached evaluations before any proposal is drafted.
+ */
+export function evaluateOptionPolicy(
+  policy: Policy,
+  option: AgentRunOption,
+  ctx: OptionPolicyContext,
+): OptionPolicyCheck {
+  const actionKind = optionActionKind(option.id);
+  if (actionKind !== null && !policy.agent.actions.includes(actionKind)) {
+    return {
+      ok: false,
+      reason: `policy agent.actions does not allow ${actionKind}`,
+      evaluations: [],
+    };
+  }
+  if (option.plan.instructions.length === 0) {
+    return {
+      ok: false,
+      reason: "option plan contains no instructions",
+      evaluations: [],
+    };
+  }
+  const programs = [...new Set(option.plan.instructions.map((ix) => ix.programId))];
+  let executionDiscountBps = ctx.executionDiscountBps ?? option.effect.executionDiscountBps;
+  if (executionDiscountBps === undefined && option.effect.trancheUsd !== undefined && option.effect.proceedsUsd !== undefined) {
+    executionDiscountBps = swapExecutionDiscountBps(option.effect.trancheUsd, option.effect.proceedsUsd, "1");
+  }
+  if (executionDiscountBps === undefined && actionKind !== null && policy.maxExecutionDiscountBps < 10000) {
+    return {
+      ok: false,
+      reason: "executionDiscountBps could not be verified against policy maxExecutionDiscountBps",
+      evaluations: [],
+    };
+  }
+  const poolImpact = ctx.poolImpact
+    ?? (option.effect.poolImpactBps !== undefined
+      ? { asset: option.id.split(".").at(-1) ?? option.id, bps: option.effect.poolImpactBps }
+      : undefined);
+  const postLeverage = ctx.postLeverage ?? option.effect.leverage;
+  const riskForEval = postLeverage !== undefined ? { ...ctx.risk, leverage: postLeverage } : ctx.risk;
+  const allEvals = evaluate(policy, {
+    snapshot: ctx.snapshot,
+    risk: riskForEval,
+    ...(ctx.stableAssets ? { stableAssets: ctx.stableAssets } : {}),
+    programs,
+    ...(executionDiscountBps !== undefined ? { executionDiscountBps } : {}),
+    ...(poolImpact ? { poolImpactBps: [poolImpact] } : {}),
+    ...(ctx.providerSpreadBps !== undefined ? { providerSpreadBps: ctx.providerSpreadBps } : {}),
+  });
+
+  const relevant = allEvals.filter((e) => {
+    if (e.rule === "allowedPrograms" || e.rule === "executionDiscount" || e.rule === "providerSpread") return true;
+    if (e.rule === "poolImpact" || e.rule.startsWith("poolImpact:")) return true;
+    if (e.rule === "leverage" && postLeverage !== undefined) return true;
+    return false;
+  });
+
+  const breached = relevant.filter((e) => {
+    if (e.state !== "breach") return false;
+    if (e.rule === "leverage" && postLeverage !== undefined) {
+      // Allow an option that strictly lowers leverage when the treasury is already above maxLeverage.
+      if (compare(ctx.risk.leverage, policy.maxLeverage) > 0 && compare(postLeverage, ctx.risk.leverage) < 0) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  if (breached.length > 0) {
+    const allowedSet = policy.allowedPrograms ? new Set(policy.allowedPrograms) : null;
+    const parts = breached.map((b) => {
+      if (b.rule === "allowedPrograms" && allowedSet) {
+        const outside = programs.filter((p) => !allowedSet.has(p));
+        return `allowedPrograms (${outside.join(", ")} outside signed allow list)`;
+      }
+      return `${b.rule} (${b.current} exceeds limit ${b.limit})`;
+    });
+    return { ok: false, reason: parts.join("; "), evaluations: breached };
+  }
+  return { ok: true, evaluations: relevant };
+}
+
 /** Builds the swap plan for a sized sale and checks the plan sells exactly that and buys at least the floor. */
-async function swapOption(input: SizeOptionsInput, sale: SaleSize, quote: AssetRef, slippageBps: number): Promise<AgentRunOption | string> {
+async function swapOption(
+  input: SizeOptionsInput,
+  sale: SaleSize,
+  quote: AssetRef,
+  slippageBps: number,
+  quotePriceUsd: Exact,
+): Promise<AgentRunOption | string> {
   const planner = input.swap!;
   const env = buildEnv(input.treasury.snapshot, sale.vaultIndex);
   const plan = await planner({ env, sell: sale.sell, buy: quote, sellAmount: sale.sellAmount, minBuyAmount: sale.minBuyAmount, maxSlippageBps: slippageBps });
   const sellUnits = units(sale.sellAmount, sale.sell.decimals);
   const minBuyUnits = units(sale.minBuyAmount, quote.decimals);
   if (plan.vaultIndex !== sale.vaultIndex) return `the swap route is for vault ${plan.vaultIndex}, not vault ${sale.vaultIndex}`;
+  if (plan.instructions.length === 0) return "the swap route built an empty plan";
   const swaps = plan.actions.filter((a) => a.kind === "swap");
   const action = swaps[0];
   if (swaps.length !== 1 || action === undefined || action.kind !== "swap") return "the swap route does not decode to exactly one swap";
   if (action.sell.mint !== sale.sell.mint || action.buy.mint !== quote.mint) return "the swap route trades other assets than the sized sale";
   if (compare(action.sellAmount, sellUnits) !== 0) return `the swap route sells ${action.sellAmount}, the sized sale is ${sellUnits}`;
   if (compare(action.minBuyAmount, minBuyUnits) < 0) return `the swap route accepts ${action.minBuyAmount} ${assetLabel(quote)}, below the floor of ${minBuyUnits}`;
+  const effectiveMinBuy = min(minBuyUnits, action.minBuyAmount);
+  const executionDiscountBps = swapExecutionDiscountBps(sale.trancheUsd, effectiveMinBuy, quotePriceUsd);
   const name = assetLabel(sale.sell);
   const what = sale.rule === "runway" ? "raise runway" : `bring ${name} under its single-asset cap`;
   const ruleFigure = sale.effect[sale.rule];
@@ -70,7 +197,7 @@ async function swapOption(input: SizeOptionsInput, sale: SaleSize, quote: AssetR
       `Sell ${sellUnits} ${name} (${usd(sale.trancheUsd)} USD, ${sale.poolImpactBps} bps pool impact) for at least ${minBuyUnits} ${assetLabel(quote)} to ${what}: ${after}.${split}${held}`,
     ),
     plan,
-    effect: { ...sale.effect, sellAmount: sellUnits, minBuyAmount: minBuyUnits },
+    effect: { ...sale.effect, sellAmount: sellUnits, minBuyAmount: minBuyUnits, executionDiscountBps: normalize(executionDiscountBps) },
   };
 }
 
@@ -84,8 +211,8 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
   const now = input.now ?? Date.now();
   const transactionIndex = nextTransactionIndex(input.treasury.snapshot);
   const inputs = namedInputs(input.treasury, input.market, now, config.maxAgeMs);
-  const advised = (reasons: string[], evaluations: ToolsResult["evaluations"] = []): ToolsResult =>
-    ({ status: "advised", reasons, inputs, evaluations, options: [], transactionIndex });
+  const advised = (reasons: string[], evaluations: ToolsResult["evaluations"] = [], refused: RefusedOption[] = []): ToolsResult =>
+    ({ status: "advised", reasons, ...(refused.length > 0 ? { refused } : {}), inputs, evaluations, options: [], transactionIndex });
   if (input.market.provider !== "coingecko") {
     return advised(input.market.gaps.length > 0 ? input.market.gaps : ["No CoinGecko reading."]);
   }
@@ -97,18 +224,76 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
   const open = breaches(assessment.evaluations);
   if (open.length === 0) return advised(["Every rule passes."], assessment.evaluations);
 
+  const spreadBreach = open.find((e) => e.rule === "providerSpread");
+  if (spreadBreach) {
+    return advised(
+      [`providerSpread (${spreadBreach.current} bps exceeds policy maxProviderSpreadBps ${spreadBreach.limit}); advising only.`],
+      assessment.evaluations,
+    );
+  }
+
   const actions = new Set(input.policy.agent.actions);
   const options: AgentRunOption[] = [];
+  const refused: RefusedOption[] = [];
   const reasons: string[] = [];
+  const grossBefore = sum(assessment.risk.exposure.map((e) => e.grossUsd));
   const saleCtx = {
     policy: input.policy, assessment, market: input.market, quote: config.quote,
     slippageBps: config.swapSlippageBps, now, maxAgeMs: config.maxAgeMs,
   };
+  const recordRefused = (entry: RefusedOption) => {
+    if (!refused.some((r) => r.id === entry.id)) refused.push(entry);
+    reasons.push(`${entry.id}: refused by policy (${entry.reason})`);
+  };
   const offerSale = async (sale: SaleSize) => {
+    const id = optionId("swap", sale.rule === "runway" ? "runway" : "singleasset", sale.asset);
+    const quotePrice = input.market.prices[config.quote.mint];
+    if (!quotePrice) {
+      reasons.push(`${sale.rule}: missing CoinGecko price for ${assetLabel(config.quote)}.`);
+      return;
+    }
+    const minBuyUnits = units(sale.minBuyAmount, config.quote.decimals);
+    const preDiscountBps = swapExecutionDiscountBps(sale.trancheUsd, minBuyUnits, quotePrice.value);
+    const preBreaches = evaluate(input.policy, {
+      snapshot: input.treasury.snapshot,
+      risk: assessment.risk,
+      stableAssets: assessment.stableAssets,
+      executionDiscountBps: preDiscountBps,
+      poolImpactBps: [{ asset: sale.asset, bps: sale.poolImpactBps }],
+    }).filter((e) => e.state === "breach" && (e.rule === "executionDiscount" || e.rule === "poolImpact" || e.rule.startsWith("poolImpact:")));
+    if (preBreaches.length > 0) {
+      recordRefused({
+        id,
+        reason: preBreaches.map((b) => `${b.rule} (${b.current} exceeds limit ${b.limit})`).join("; "),
+        evaluations: preBreaches,
+      });
+      return;
+    }
     try {
-      const option = await swapOption(input, sale, config.quote, config.swapSlippageBps);
-      if (typeof option === "string") reasons.push(`${sale.rule}: ${option}`);
-      else if (!options.some((o) => o.id === option.id)) options.push(option);
+      const option = await swapOption(input, sale, config.quote, config.swapSlippageBps, quotePrice.value);
+      if (typeof option === "string") {
+        reasons.push(`${sale.rule}: ${option}`);
+        return;
+      }
+      const navAfter = add(subtract(assessment.navUsd, sale.trancheUsd), sale.proceedsUsd);
+      const grossAfter = add(subtract(grossBefore, sale.trancheUsd), sale.proceedsUsd);
+      const postLeverage = compare(navAfter, "0") > 0
+        ? divide(grossAfter, navAfter, { places: WORK_PLACES, rounding: "ceil" })
+        : assessment.risk.leverage;
+      const check = evaluateOptionPolicy(input.policy, option, {
+        snapshot: input.treasury.snapshot,
+        risk: assessment.risk,
+        stableAssets: assessment.stableAssets,
+        executionDiscountBps: option.effect.executionDiscountBps,
+        poolImpact: { asset: sale.asset, bps: sale.poolImpactBps },
+        postLeverage,
+        providerSpreadBps: input.extras?.providerSpreadBps,
+      });
+      if (!check.ok) {
+        recordRefused({ id: option.id, reason: check.reason, evaluations: check.evaluations });
+        return;
+      }
+      if (!options.some((o) => o.id === option.id)) options.push(option);
     } catch (error) {
       reasons.push(`${sale.rule}: the swap route failed: ${errorText(error)}`);
     }
@@ -154,13 +339,40 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
         leverage: config.hedgeLeverage, slippageBps: config.hedgeSlippageBps,
       }, subject);
       reasons.push(...r.reasons);
-      for (const o of r.options) if (!options.some((x) => x.id === o.id)) options.push(o);
+      for (const entry of r.refused) {
+        if (!refused.some((x) => x.id === entry.id)) refused.push(entry);
+      }
+      for (const o of r.options) {
+        const check = evaluateOptionPolicy(input.policy, o, {
+          snapshot: input.treasury.snapshot,
+          risk: assessment.risk,
+          stableAssets: assessment.stableAssets,
+          executionDiscountBps: o.effect.executionDiscountBps,
+          postLeverage: o.effect.leverage,
+          providerSpreadBps: input.extras?.providerSpreadBps,
+        });
+        if (!check.ok) {
+          recordRefused({ id: o.id, reason: check.reason, evaluations: check.evaluations });
+        } else if (!options.some((x) => x.id === o.id)) {
+          options.push(o);
+        }
+      }
     } else {
       reasons.push(`${e.rule}: the agent has no sizer for this rule and advises the signers.`);
     }
   }
-  if (options.length === 0) return advised(reasons, assessment.evaluations);
-  return { status: "options", reasons, inputs, evaluations: assessment.evaluations, options, transactionIndex };
+  if (options.length === 0) return { ...advised(reasons, assessment.evaluations, refused), risk: assessment.risk, stableAssets: assessment.stableAssets };
+  return {
+    status: "options",
+    reasons,
+    ...(refused.length > 0 ? { refused } : {}),
+    inputs,
+    evaluations: assessment.evaluations,
+    options,
+    transactionIndex,
+    risk: assessment.risk,
+    stableAssets: assessment.stableAssets,
+  };
 }
 
 export interface RunToolsInput extends Omit<SizeOptionsInput, "treasury" | "market"> {

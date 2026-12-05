@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { MarketData, ValuedBalance } from "@opensquadron/contracts";
 import { AgentRunOptionSchema } from "@opensquadron/contracts/agentic";
 import type { Policy } from "@opensquadron/contracts/agentic";
-import { add, calculatePoolImpactBps, compare, multiply, subtract } from "@opensquadron/risk";
+import { add, calculatePoolImpactBps, compare, divide, multiply, subtract } from "@opensquadron/risk";
 import { USDC_MINT, WRAPPED_SOL_MINT, concentrationSaleUsd, proceedsSaleUsd, runTools } from "./index.ts";
 import type { SwapPlanner, ToolsResult } from "./index.ts";
 import { sqrtCeil } from "./exact.ts";
@@ -197,4 +197,76 @@ test("the verified asset table matches the keyless readers of the market package
   const { VERIFIED_ASSETS } = await import("./assess.ts");
   for (const [mint, symbol] of Object.entries(VERIFIED_ASSETS)) assert.equal(keylessAsset(mint)?.symbol, symbol, mint);
   for (const symbol of ["SOL", "USDC", "BTC", "ETH"]) assert.equal(VERIFIED_ASSETS[keylessAsset(symbol)!.mint], symbol);
+});
+
+test("AG-1: no option calls a program outside the signed allowedPrograms", async () => {
+  const allowed = [F.address(99)]; // neither SWAP_PROGRAM nor PERP_PROGRAM
+  const r = await runTools({
+    source: F.source(BREACH),
+    multisig: F.MULTISIG,
+    coingecko: F.coingecko(),
+    policy: F.policy({ allowedPrograms: allowed }),
+    swap: F.swapRoute().planner,
+    hedge: { venues: [F.perpsVenue()], ctx: { rpc: null as never, now: F.NOW } },
+    now: F.NOW,
+  });
+  const outside = r.options.flatMap((o) => o.plan.instructions.map((ix) => ix.programId)).filter((p) => !allowed.includes(p));
+  assert.deepEqual([...new Set(outside)], [], `options ${r.options.map((o) => o.id).join(", ")} call programs outside the policy`);
+  assert.equal(r.status, "advised");
+  assert.deepEqual(r.options, []);
+  assert.ok((r.refused?.length ?? 0) >= 4);
+  assert.ok(r.refused!.every((x) => x.reason.includes("allowedPrograms")));
+
+  // Allowing only SWAP_PROGRAM admits swap options while still dropping the hedge option.
+  const swapOnly = await runTools({
+    source: F.source(BREACH),
+    multisig: F.MULTISIG,
+    coingecko: F.coingecko(),
+    policy: F.policy({ allowedPrograms: [F.SWAP_PROGRAM] }),
+    swap: F.swapRoute().planner,
+    hedge: { venues: [F.perpsVenue()], ctx: { rpc: null as never, now: F.NOW } },
+    now: F.NOW,
+  });
+  assert.equal(swapOnly.status, "options");
+  assert.ok(swapOnly.options.every((o) => o.id.startsWith("swap.")));
+  assert.ok(swapOnly.refused?.some((x) => x.id === "hedge.sol.jupiter.open" && x.reason.includes("allowedPrograms")));
+});
+
+test("AG-1: no option discounts execution below mark by more than maxExecutionDiscountBps", async () => {
+  const swap = F.swapRoute();
+  const venue = F.perpsVenue();
+  const r = await runTools({
+    source: F.source(BREACH),
+    multisig: F.MULTISIG,
+    coingecko: F.coingecko(),
+    policy: F.policy({ maxExecutionDiscountBps: 10 }),
+    swap: swap.planner,
+    hedge: { venues: [venue], ctx: { rpc: null as never, now: F.NOW } },
+    now: F.NOW,
+  });
+  for (const o of r.options.filter((x) => x.id.startsWith("swap."))) {
+    const bps = multiply(divide(subtract(o.effect.trancheUsd!, o.effect.proceedsUsd!), o.effect.trancheUsd!, { places: 4, rounding: "ceil" }), "10000");
+    assert.ok(compare(bps, "10") <= 0, `${o.id}: liquidity-adjusted discount ${bps} bps against a signed cap of 10 bps`);
+  }
+  assert.equal(r.status, "advised");
+  assert.deepEqual(r.options, []);
+  assert.equal(swap.requests.length, 0, "swap planner must not be invoked when sized sale exceeds maxExecutionDiscountBps");
+  assert.equal(venue.opened.length, 0, "venue buildOpen must not be invoked when quote discount exceeds maxExecutionDiscountBps");
+  assert.ok(r.refused?.some((x) => x.id === "swap.runway.sol" && x.reason.includes("executionDiscount")));
+  assert.ok(r.refused?.some((x) => x.id === "hedge.sol.jupiter.open" && x.reason.includes("executionDiscount")));
+
+  // Breached providerSpreadBps also refuses trade options.
+  const spreadBlocked = await runTools({
+    source: F.source(BREACH),
+    multisig: F.MULTISIG,
+    coingecko: F.coingecko(),
+    policy: F.policy({ maxProviderSpreadBps: 50 }),
+    swap: F.swapRoute().planner,
+    hedge: { venues: [F.perpsVenue()], ctx: { rpc: null as never, now: F.NOW } },
+    extras: { providerSpreadBps: "120" },
+    now: F.NOW,
+  });
+  assert.equal(spreadBlocked.status, "advised");
+  assert.deepEqual(spreadBlocked.options, []);
+  assert.ok(spreadBlocked.reasons.some((line) => line.includes("providerSpread")));
 });
