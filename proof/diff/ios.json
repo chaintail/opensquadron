@@ -1,10 +1,10 @@
 {
   "format": "opensquadron-diff-report-v1",
   "task": "VENUES-WIRE",
-  "status": "BLOCKED",
-  "baseHead": "67e43e070582c8d48f8bccfa38cf11099c5f6c67",
+  "status": "PASS",
+  "baseHead": "5b8dc42446bee5b773e2e507a700c55aae392407",
   "nodeVersion": "v24.13.1",
-  "summary": "Swift differential suite passed with zero differences across all 713 cases (including 46 decode-phoenix vectors) and iOS Simulator app=OK, but IOS-GATE failed 73/74 in unowned apps/ios/ChainCore/Tests/Support/Tests/VectorLoaderTests.swift:46 (CR-IOS-VECTORS-01).",
+  "summary": "Zero differences between TypeScript, Kotlin and Swift across all 153 decode vectors (95 core, 12 Jupiter, 40 Phoenix single, 6 Phoenix sequences), 10 Squads stored-message cases and 550 generated messages (713 total cases, including DIV-01..DIV-07 closure cases).",
   "typescript": {
     "status": "PASS",
     "totalCases": 713,
@@ -66,8 +66,8 @@
     }
   },
   "swift": {
-    "iosGateLine": "IOS-GATE FAIL chaincore=73/74 app=OK duration=32 log=/Volumes/Work/opensquadron-ci/vwire/gate.log",
-    "iosGatePassed": false,
+    "iosGateLine": "IOS-GATE PASS chaincore=74/74 app=OK duration=38 log=/Volumes/Work/opensquadron-ci/vwire/gate.log",
+    "iosGatePassed": true,
     "verifiedViaExistingChaincoreSuites": {
       "decodeVectorsActions": {
         "cases": 107,
