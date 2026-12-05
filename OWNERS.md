@@ -156,7 +156,7 @@ A-06: apps/android/chaincore/verify/**
 A-07: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/connect/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/settings/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/squadrons/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/notifications/**
 A-08: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/home/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/assets/**
 A-09: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/proposals/** apps/android/app/src/main/kotlin/com/opensquadron/app/panel/venue/**
-A-10: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign/** apps/android/app/src/test/kotlin/com/opensquadron/app/feature/sign/**
+A-10: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign/**
 A-11: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/positions/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/risk/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/members/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/health/**
 A-12: apps/android/app/src/main/kotlin/com/opensquadron/app/push/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/links/** apps/android/app/src/push-off/** apps/android/app/src/push-firebase/**
 A-13: .github/workflows/android-release.yml apps/android/release/**
