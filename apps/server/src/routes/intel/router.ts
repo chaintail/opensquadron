@@ -4,7 +4,7 @@ import { AddressSchema, FindingSchema, SquadronSnapshotSchema } from "@opensquad
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { HttpError } from "../../core/errors.ts";
 import { proposalFindings } from "./compute.ts";
-import type { IntelMarket } from "./compute.ts";
+import type { IntelMarket, IntelTokenClients } from "./compute.ts";
 import { UnsupportedProposal } from "./source.ts";
 import type { IntelSource } from "./source.ts";
 
@@ -14,6 +14,7 @@ export const MAX_AGE_MS = 120_000;
 export interface IntelRouterDeps {
   source: IntelSource;
   market: IntelMarket;
+  tokens?: IntelTokenClients;
   now?: () => number;
   maxAgeMs?: number;
 }
@@ -65,6 +66,7 @@ export function createIntelRouter(deps: IntelRouterDeps): Router {
       ]);
       const findings = await proposalFindings({
         snapshot, proposal, balances, market: deps.market, now: at, maxAgeMs, scope,
+        ...(deps.tokens ? { tokens: deps.tokens } : {}),
         ...(toleranceBps === undefined ? {} : { toleranceBps }),
         history: { value: history.proposals, source: "chain", observedAt: at, slot: snapshot.slot, stale: history.unreadable > 0 },
       });

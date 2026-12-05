@@ -18,10 +18,11 @@ CACERT="${OPENSQUADRON_HEALTH_CACERT:-}"
 DOH_URL="${OPENSQUADRON_DOH_URL:-}"
 TIMEOUT="${OPENSQUADRON_HEALTH_TIMEOUT:-10}"
 SKIP_LOCAL=0
+ALLOW_ACCESS_REDIRECT=0
 REMOTE_TARGETS=()
 
 usage() {
-  printf 'FAIL usage=health.sh_[--skip-local]_[--timeout_SEC]_[--doh_URL]_[https-host_...]\n'
+  printf 'FAIL usage=health.sh_[--skip-local]_[--allow-access-redirect]_[--timeout_SEC]_[--doh_URL]_[https-host_...]\n'
   exit 2
 }
 
@@ -59,6 +60,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --skip-local)
       SKIP_LOCAL=1
+      shift
+      ;;
+    --allow-access-redirect)
+      ALLOW_ACCESS_REDIRECT=1
       shift
       ;;
     -h|--help)
@@ -196,6 +201,18 @@ except Exception:
   fi
 }
 
+is_access_login_redirect() {
+  local target="$1"
+  case "$target" in
+    https://*.cloudflareaccess.com/cdn-cgi/access/login*|https://*/cdn-cgi/access/login*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 PROBE_DETAIL=""
 PROBE_VERSION=""
 
@@ -207,7 +224,7 @@ probe_endpoint() {
     --max-time "$TIMEOUT"
     --connect-timeout "$TIMEOUT"
     -H "Accept: application/json"
-    -w $'\n%{http_code}'
+    -w $'\n%{redirect_url}\n%{http_code}'
   )
 
   if [ "$kind" = "local" ]; then
@@ -245,12 +262,24 @@ probe_endpoint() {
   fi
 
   local code="${response##*$'\n'}"
-  local body=""
+  local without_code=""
   if [ "$response" != "$code" ]; then
-    body="${response%$'\n'*}"
+    without_code="${response%$'\n'*}"
+  fi
+  local redirect_url="${without_code##*$'\n'}"
+  local body=""
+  if [ "$without_code" != "$redirect_url" ]; then
+    body="${without_code%$'\n'*}"
   fi
 
   if [ "$code" != "200" ]; then
+    if [ "$kind" = "remote" ] && [ "$ALLOW_ACCESS_REDIRECT" -eq 1 ] && [ "$HAS_ACCESS_HEADERS" -eq 0 ] \
+      && { [ "$code" = "302" ] || [ "$code" = "301" ] || [ "$code" = "303" ] || [ "$code" = "307" ] || [ "$code" = "308" ]; } \
+      && is_access_login_redirect "$redirect_url"; then
+      PROBE_DETAIL="protected_not_checked"
+      PROBE_VERSION=""
+      return 0
+    fi
     if [ "$code" = "302" ] || [ "$code" = "403" ]; then
       PROBE_DETAIL="${code}_access_or_auth"
     else
@@ -292,7 +321,9 @@ for target in "${REMOTE_TARGETS[@]}"; do
   fi
   if probe_endpoint "remote" "$normalized"; then
     SUMMARY+=("${normalized}=${PROBE_DETAIL}")
-    LAST_VERSION="$PROBE_VERSION"
+    if [ -n "$PROBE_VERSION" ]; then
+      LAST_VERSION="$PROBE_VERSION"
+    fi
   else
     OVERALL="FAIL"
     SUMMARY+=("${normalized}=${PROBE_DETAIL}")

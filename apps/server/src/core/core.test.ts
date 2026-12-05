@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile, mkdir, stat } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
@@ -8,6 +8,13 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { PublicKey } from "@solana/web3.js";
 import { ApiErrorSchema, HealthResponseSchema, SessionResponseSchema } from "@opensquadron/contracts";
+import {
+  OAuthAuthorizationServerMetadataSchema,
+  OAuthClientRegistrationSchema,
+  OAuthProtectedResourceMetadataSchema,
+  OAuthTokenResponseSchema,
+  TOOL_NAMES,
+} from "@opensquadron/contracts/agentic";
 import { Auth } from "./auth.ts";
 import { createApp } from "./app.ts";
 import type { AppOptions } from "./app.ts";
@@ -300,4 +307,193 @@ test("privileged routes require a session and current membership for the selecte
   const response = await f.call(path, "POST", {}, headers);
   assert.equal(response.status, 503); assert.ok(!JSON.stringify(response.body).includes("provider-credential"));
   assert.equal((await f.call("/v1/squadrons/invalid/private", "POST", {}, headers)).status, 400);
+});
+
+test("mounted MCP OAuth and Streamable HTTP routers answer at '/', refuse unauthenticated calls, enforce rate limits and authorize OAuth callers", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "srv01-mcp-"));
+  const issuer = "http://localhost";
+  const callback = "https://client.example/callback";
+  const multisig = vector.input.address;
+  const runtime = await createApp(
+    config({ SIWS_ORIGIN: "https://app.opensquadron.com", MCP_ISSUER: issuer, RATE_LIMIT_MAX: "40", RATE_LIMIT_WINDOW_MS: "60000" }),
+    {
+      routesDirectory: join(dir, "empty-routes"),
+      readMember: async (ms, key) => (ms === multisig && key === address ? { key, initiate: true, vote: true, execute: true } : null),
+      mcp: {
+        cookieKeys: [randomBytes(32).toString("hex")],
+        services: {
+          list_squadrons: async (_input, context) => ({
+            structuredContent: {
+              squadrons: [{ multisig, threshold: 2, memberCount: 3, pendingCount: 0, health: "ok" as const }],
+            },
+          }),
+        },
+      },
+    },
+  );
+  const server = createServer(runtime.app);
+  const socketPath = join(dir, "http.sock");
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    await runtime.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const cookies = new Map<string, string>();
+  async function rawCall(
+    path: string,
+    method = "GET",
+    body?: string | URLSearchParams | Record<string, unknown>,
+    headers: Record<string, string> = {},
+  ) {
+    const isForm = body instanceof URLSearchParams;
+    const bytes = body === undefined ? undefined : isForm ? body.toString() : typeof body === "string" ? body : JSON.stringify(body);
+    return await new Promise<{ status: number; headers: import("node:http").IncomingHttpHeaders; text: string; json: Record<string, any> }>((resolve, reject) => {
+      const req = request({
+        socketPath,
+        path,
+        method,
+        headers: {
+          host: "localhost",
+          ...(cookies.size ? { cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
+          ...(bytes === undefined ? {} : { "content-type": isForm ? "application/x-www-form-urlencoded" : "application/json" }),
+          ...headers,
+        },
+      }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => {
+          for (const cookie of res.headers["set-cookie"] ?? []) {
+            const pair = cookie.split(";", 1)[0]!;
+            const pos = pair.indexOf("=");
+            cookies.set(pair.slice(0, pos), pair.slice(pos + 1));
+          }
+          const text = Buffer.concat(chunks).toString();
+          resolve({
+            status: res.statusCode!,
+            headers: res.headers,
+            text,
+            json: res.headers["content-type"]?.includes("application/json") && text ? JSON.parse(text) : {},
+          });
+        });
+      });
+      req.on("error", reject);
+      req.end(bytes);
+    });
+  }
+
+  // 1. OAuth discovery metadata answers at the README paths.
+  const prm = await rawCall("/.well-known/oauth-protected-resource");
+  assert.equal(prm.status, 200);
+  const parsedPrm = OAuthProtectedResourceMetadataSchema.parse(prm.json);
+  assert.equal(parsedPrm.resource, `${issuer}/mcp`);
+  assert.deepEqual(parsedPrm.authorization_servers, [issuer]);
+
+  const asMeta = await rawCall("/.well-known/oauth-authorization-server");
+  assert.equal(asMeta.status, 200);
+  const parsedAs = OAuthAuthorizationServerMetadataSchema.parse(asMeta.json);
+  assert.equal(parsedAs.issuer, issuer);
+
+  // 2. GET /mcp returns 405 and unauthenticated POST /mcp tool calls are refused with 401 + WWW-Authenticate.
+  const getMcp = await rawCall("/mcp", "GET");
+  assert.equal(getMcp.status, 405);
+  assert.equal(getMcp.headers.allow, "POST");
+
+  const mcpHeaders = { accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" };
+  const toolCall = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_squadrons", arguments: {} } };
+  const unauth = await rawCall("/mcp", "POST", toolCall, mcpHeaders);
+  assert.equal(unauth.status, 401);
+  assert.equal(unauth.headers["www-authenticate"], `Bearer resource_metadata="${issuer}/.well-known/oauth-protected-resource"`);
+  assert.equal(unauth.json.error, "invalid_token");
+
+  const badBearer = await rawCall("/mcp", "POST", toolCall, { ...mcpHeaders, authorization: `Bearer ${"a".repeat(40)}` });
+  assert.equal(badBearer.status, 401);
+
+  // 3. Full OAuth 2.1 flow (including form-encoded /oauth/token) yields a bearer token that answers tools/list and tools/call.
+  const reg = await rawCall("/oauth/register", "POST", { redirect_uris: [callback], client_name: "Connector test" }, { origin: issuer });
+  assert.equal(reg.status, 201, reg.text);
+  const client = OAuthClientRegistrationSchema.parse(reg.json);
+  const verifier = randomBytes(32).toString("base64url");
+  const authParams = new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: callback,
+    response_type: "code",
+    scope: "read",
+    resource: `${issuer}/mcp`,
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    state: "st-1",
+  });
+  const authorize = await rawCall(`/oauth/authorize?${authParams}`);
+  assert.equal(authorize.status, 303, authorize.text);
+  const interactionPath = authorize.headers.location!;
+  const page = await rawCall(interactionPath);
+  assert.equal(page.status, 200);
+  const csrf = /data-csrf="([A-Za-z0-9_-]+)"/.exec(page.text)![1]!;
+  const challenge = await rawCall(`${interactionPath}/challenge`, "POST", { csrf, address, multisig }, { origin: issuer });
+  assert.equal(challenge.status, 200, challenge.text);
+  const message = challenge.json.message as string;
+  const sig = encodeBase58(sign(null, Buffer.from(message), wallet.privateKey));
+  const completed = await rawCall(`${interactionPath}/complete`, "POST", { csrf, proof: { address, message, signature: sig } }, { origin: issuer });
+  assert.equal(completed.status, 200, completed.text);
+  const resumed = await rawCall(completed.json.redirect as string);
+  assert.equal(resumed.status, 303);
+  const code = new URL(resumed.headers.location!, issuer).searchParams.get("code")!;
+  const tokenRes = await rawCall("/oauth/token", "POST", new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    client_id: client.client_id,
+    redirect_uri: callback,
+    code_verifier: verifier,
+    resource: `${issuer}/mcp`,
+  }));
+  assert.equal(tokenRes.status, 200, tokenRes.text);
+  const token = OAuthTokenResponseSchema.parse(tokenRes.json);
+
+  const authHeaders = { ...mcpHeaders, authorization: `Bearer ${token.access_token}` };
+  const listed = await rawCall("/mcp", "POST", { jsonrpc: "2.0", id: 2, method: "tools/list" }, authHeaders);
+  assert.equal(listed.status, 200, listed.text);
+  assert.deepEqual(listed.json.result.tools.map((tool: { name: string }) => tool.name), TOOL_NAMES);
+
+  const called = await rawCall("/mcp", "POST", toolCall, authHeaders);
+  assert.equal(called.status, 200, called.text);
+  assert.notEqual(called.json.result.isError, true);
+  assert.equal(called.json.result.structuredContent.squadrons[0].multisig, multisig);
+
+  // Malformed JSON sent to authenticated /mcp returns JSON-RPC -32700 (not core's ApiError).
+  const badJson = await rawCall("/mcp", "POST", "{", authHeaders);
+  assert.equal(badJson.status, 400);
+  assert.equal(badJson.json.error.code, -32700);
+});
+
+test("core rate limiter gates mounted MCP and OAuth routes with ApiError 429 and ignores X-Forwarded-For", async (t) => {
+  const f = await fixture(t, { routesDirectory: join(tmpdir(), "nonexistent-routes-dir-fix-srv") }, { RATE_LIMIT_MAX: "2", RATE_LIMIT_WINDOW_MS: "60000" });
+  assert.equal((await f.call("/.well-known/oauth-protected-resource")).status, 200);
+  const unauth = await f.call("/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "tools/list" }, {
+    accept: "application/json, text/event-stream",
+    "x-forwarded-for": "1.2.3.4",
+  });
+  assert.equal(unauth.status, 401);
+  const limited = await f.call("/mcp", "POST", { jsonrpc: "2.0", id: 2, method: "tools/list" }, {
+    accept: "application/json, text/event-stream",
+    "x-forwarded-for": "5.6.7.8",
+  });
+  assert.equal(limited.status, 429);
+  assert.equal(ApiErrorSchema.parse(limited.body).error.code, "RATE_LIMITED");
+});
+
+test("mcp-host live-check uses domain.mcp from docs/decisions/owner.json and contains no pages.dev host", async () => {
+  const owner = JSON.parse(await readFile(new URL("../../../../docs/decisions/owner.json", import.meta.url), "utf8")) as {
+    decisions: { key: string; answer?: { mcp?: string; host?: string } }[];
+  };
+  const domain = owner.decisions.find((d) => d.key === "domain")?.answer;
+  assert.equal(domain?.mcp, "mcp.opensquadron.com");
+  const liveCheck = await readFile(new URL("../mcp-host/endpoint/live-check.ts", import.meta.url), "utf8");
+  assert.ok(!liveCheck.includes("pages.dev"), "live-check.ts must not reference pages.dev");
+  assert.ok(liveCheck.includes("docs/decisions/owner.json"), "live-check.ts must read domain.mcp from owner.json");
+  assert.ok(liveCheck.includes(domain!.mcp!), "live-check.ts must name domain.mcp");
 });

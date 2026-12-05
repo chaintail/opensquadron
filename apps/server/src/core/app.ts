@@ -11,6 +11,8 @@ import { mountRoutes } from "./routes.ts";
 import { Store } from "./store.ts";
 import { configureNotifications } from "./notifications.ts";
 import type { NotificationOptions } from "./notifications.ts";
+import { configureMcp } from "./mcp.ts";
+import type { McpHostOptions } from "./mcp.ts";
 
 export interface CoreServices {
   config: ServerConfig;
@@ -25,6 +27,7 @@ export interface AppOptions {
   readMember?: MemberReader;
   health?: () => HealthResponse | Promise<HealthResponse>;
   notifications?: NotificationOptions;
+  mcp?: McpHostOptions;
 }
 
 export async function createApp(config: ServerConfig, options: AppOptions = {}) {
@@ -33,9 +36,11 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
   let notifications: ReturnType<typeof configureNotifications> | undefined;
   try {
     const membership = new MembershipReader(config, options.fetcher, now);
-    const auth = new Auth(config, store, options.readMember ?? membership.readMember, now);
+    const readMember = options.readMember ?? membership.readMember;
+    const auth = new Auth(config, store, readMember, now);
     const core: CoreServices = { config, store, auth };
     notifications = configureNotifications(core, options.notifications, options.fetcher, now);
+    const mcp = configureMcp(core, readMember, options.mcp, options.fetcher, now);
     const watcher = notifications;
     const app = express();
     app.disable("x-powered-by");
@@ -73,6 +78,12 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
       }
       next();
     });
+    // Mount MCP OAuth and Streamable HTTP routers at '/' before core's 16kb JSON body parser
+    // (preserving form-encoded OAuth token/revocation streams and MCP's 64kb auth-first JSON parser).
+    // Wrapping as 3-arg handlers ensures upstream errors (such as core's 429 rate-limit ApiError)
+    // skip the sub-routers' own error handlers and flow to core's ApiError handler.
+    app.use("/", (req, res, next) => mcp.auth.router(req, res, next));
+    app.use("/", (req, res, next) => mcp.endpoint(req, res, next));
     app.post("/v1/session", limit("session", config.sessionRateLimitMax));
     app.use(express.json({ limit: "16kb", strict: true }));
     app.get("/v1/health", async (_req, res) => {
@@ -85,7 +96,7 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
     app.use(notFound);
     app.use(errorHandler);
     let closing: Promise<void> | undefined;
-    return { app, core, mountedRoutes, notifications: watcher, start: () => watcher.start(),
+    return { app, core, mountedRoutes, notifications: watcher, mcp, start: () => watcher.start(),
       close(): Promise<void> {
         return closing ??= (async () => { try { await watcher.close(); } finally { store.close(); } })();
       } };

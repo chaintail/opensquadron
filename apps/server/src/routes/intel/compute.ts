@@ -1,6 +1,9 @@
-import type { Address, DecodedAction, Exact, Finding, PoolLiquidity, ProposalView, Reading, SimulationCheck, SquadronSnapshot, UnixMs, ValuedBalance, VerifiedRead } from "@opensquadron/contracts";
-import { checkMarket, checkProposal } from "@opensquadron/intel";
-import type { PriceReading } from "@opensquadron/intel";
+import type {
+  Address, DecodedAction, Exact, Finding, PoolLiquidity, ProposalView, ReadOptions,
+  Reading, Rpc, SimulationCheck, SquadronSnapshot, UnixMs, ValuedBalance, VerifiedRead,
+} from "@opensquadron/contracts";
+import { checkMarket, checkProposal, extractTokenMints, inspectProposalTokens, parseCoinGeckoTokenGate } from "@opensquadron/intel";
+import type { CmcTokenClient, CoinGeckoTokenSource, PriceReading } from "@opensquadron/intel";
 import { keylessAsset, WRAPPED_SOL_MINT } from "@opensquadron/market";
 import { calculateNav, compare, divide, multiply, sum, valueBalance } from "@opensquadron/risk";
 
@@ -8,6 +11,22 @@ import { calculateNav, compare, divide, multiply, sum, valueBalance } from "@ope
 export interface IntelMarket {
   prices(mints: (Address | "SOL")[]): Promise<Record<string, PriceReading>>;
   pools(mint: Address): Promise<PoolLiquidity[]>;
+}
+
+/** Chain and provider clients used for token security and holder-concentration inspection. */
+export interface IntelTokenClients {
+  /** Product RPC client supporting two-endpoint byte-compared `readVerified`. */
+  rpc: Pick<Rpc, "readVerified">;
+  /** CoinGecko paid-tier adapter (`onchainTokenInfo`, `pools`, `poolDetail`), or a lazy resolver when plan is auto-detected. */
+  coingecko?: CoinGeckoTokenSource | (() => Promise<CoinGeckoTokenSource | undefined>);
+  /** Parsed `proof/gates/m2.json`. Required to enable any CoinGecko token endpoint. */
+  coingeckoGate?: unknown;
+  /** Gate-driven CoinMarketCap token client (`createCmcTokenClient`). */
+  cmc?: CmcTokenClient;
+  /** Optional read options forwarded to `rpc.readVerified`. */
+  readOptions?: ReadOptions;
+  /** When true, also inspect CoinGecko pool detail if G-M2 proved it. */
+  includePoolDetail?: boolean;
 }
 
 export interface IntelInputs {
@@ -18,6 +37,8 @@ export interface IntelInputs {
   /** Valued vault balances, when they could be read completely. */
   balances?: readonly ValuedBalance[];
   market: IntelMarket;
+  /** Two-endpoint RPC and gated market clients for `inspectProposalTokens`. */
+  tokens?: IntelTokenClients;
   now: UnixMs;
   maxAgeMs: number;
   scope: SimulationCheck["scope"];
@@ -74,7 +95,35 @@ async function attempt<T>(load: () => Promise<T>): Promise<T | undefined> {
   try { return await load(); } catch { return undefined; }
 }
 
-/** Every finding for one proposal: the transaction checks, then the market checks for its swaps and perp orders. */
+const unavailableRpc: Pick<Rpc, "readVerified"> = {
+  async readVerified() {
+    throw new Error("RPC client unavailable");
+  },
+};
+
+function unavailableCoinGecko(gate: unknown): CoinGeckoTokenSource {
+  let plan: "pro" | "demo" = "pro";
+  try {
+    plan = parseCoinGeckoTokenGate(gate, "pro").keyAccepted ? "pro" : "demo";
+  } catch {
+    plan = "pro";
+  }
+  const fail = async (): Promise<never> => { throw new Error("CoinGecko unavailable"); };
+  return { plan, onchainTokenInfo: fail, pools: fail, poolDetail: fail };
+}
+
+async function resolveCoinGecko(tokens: IntelTokenClients | undefined): Promise<CoinGeckoTokenSource | undefined> {
+  if (!tokens?.coingecko) return undefined;
+  if (typeof tokens.coingecko !== "function") return tokens.coingecko;
+  try {
+    return await tokens.coingecko();
+  } catch {
+    // A configured CoinGecko client whose plan check failed must surface as unavailable (Review), never Pass.
+    return unavailableCoinGecko(tokens.coingeckoGate);
+  }
+}
+
+/** Every finding for one proposal: transaction checks, market checks for swaps/perps, and token security checks. */
 export async function proposalFindings(input: IntelInputs): Promise<Finding[]> {
   const { proposal, snapshot, now } = input;
   const read = publicRead(proposal.read);
@@ -91,23 +140,42 @@ export async function proposalFindings(input: IntelInputs): Promise<Finding[]> {
 
   const swaps = proposal.actions.filter((a): a is Extract<DecodedAction, { kind: "swap" }> => a.kind === "swap");
   const perps = proposal.actions.filter((a): a is Extract<DecodedAction, { kind: "perp.open" | "perp.close" }> => a.kind === "perp.open" || a.kind === "perp.close");
-  if (swaps.length === 0 && perps.length === 0) return findings;
 
-  const wanted = new Set<Address | "SOL">();
-  for (const s of swaps) { wanted.add(s.sell.mint); wanted.add(s.buy.mint); }
-  const references = new Map<string, Address | "SOL">();
-  for (const p of perps) {
-    const key = perpReferenceKey(p.market);
-    if (key) { references.set(p.market, key); wanted.add(key); }
+  let marketFindings: Finding[] = [];
+  if (swaps.length > 0 || perps.length > 0) {
+    const wanted = new Set<Address | "SOL">();
+    for (const s of swaps) { wanted.add(s.sell.mint); wanted.add(s.buy.mint); }
+    const references = new Map<string, Address | "SOL">();
+    for (const p of perps) {
+      const key = perpReferenceKey(p.market);
+      if (key) { references.set(p.market, key); wanted.add(key); }
+    }
+    const prices = (await attempt(() => input.market.prices([...wanted]))) ?? {};
+    const perpReferences: Record<string, PriceReading> = {};
+    for (const [market, key] of references) { const r = prices[key]; if (r) perpReferences[market] = r; }
+    const pools: PoolLiquidity[] = [];
+    const sold = [...new Set(swaps.map((s) => (s.sell.mint === "SOL" ? WRAPPED_SOL_MINT : s.sell.mint)))];
+    for (const mint of sold) pools.push(...((await attempt(() => input.market.pools(mint))) ?? []));
+    marketFindings = checkMarket({
+      actions: proposal.actions, prices, perpReferences, pools,
+      now, maxAgeMs: input.maxAgeMs, ...(input.toleranceBps === undefined ? {} : { toleranceBps: input.toleranceBps }),
+    });
   }
-  const prices = (await attempt(() => input.market.prices([...wanted]))) ?? {};
-  const perpReferences: Record<string, PriceReading> = {};
-  for (const [market, key] of references) { const r = prices[key]; if (r) perpReferences[market] = r; }
-  const pools: PoolLiquidity[] = [];
-  const sold = [...new Set(swaps.map((s) => (s.sell.mint === "SOL" ? WRAPPED_SOL_MINT : s.sell.mint)))];
-  for (const mint of sold) pools.push(...((await attempt(() => input.market.pools(mint))) ?? []));
-  return [...findings, ...checkMarket({
-    actions: proposal.actions, prices, perpReferences, pools,
-    now, maxAgeMs: input.maxAgeMs, ...(input.toleranceBps === undefined ? {} : { toleranceBps: input.toleranceBps }),
-  })];
+
+  let tokenFindings: Finding[] = [];
+  if (extractTokenMints(proposal.actions).length > 0) {
+    const coingecko = await resolveCoinGecko(input.tokens);
+    tokenFindings = await inspectProposalTokens(proposal.actions, {
+      rpc: input.tokens?.rpc ?? unavailableRpc,
+      readOptions: { minContextSlot: snapshot.slot, ...input.tokens?.readOptions },
+      ...(coingecko ? { coingecko } : {}),
+      ...(input.tokens?.coingeckoGate === undefined ? {} : { coingeckoGate: input.tokens.coingeckoGate }),
+      ...(input.tokens?.cmc ? { cmc: input.tokens.cmc } : {}),
+      ...(input.tokens?.includePoolDetail === undefined ? {} : { includePoolDetail: input.tokens.includePoolDetail }),
+      now: () => now,
+      maxAgeMs: input.maxAgeMs,
+    });
+  }
+
+  return [...findings, ...marketFindings, ...tokenFindings];
 }

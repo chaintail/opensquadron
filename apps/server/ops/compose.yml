@@ -4,6 +4,8 @@
 # host file outside the repository (/home/claude/.config/opensquadron/server.env,
 # mode 0600).
 
+name: opensquadron-server
+
 services:
   server:
     build:

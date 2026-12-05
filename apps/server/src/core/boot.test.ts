@@ -42,6 +42,18 @@ test("the entry file boots, mounts its routes, serves and stops on SIGTERM", { t
     const calls = await fetch(`http://127.0.0.1:${port}/v1/market/calls`);
     assert.equal(calls.status, 200);
     assert.deepEqual(await calls.json(), []);
+    // Mounted MCP OAuth metadata answers and unauthenticated MCP tool calls are refused.
+    const prm = await fetch(`http://127.0.0.1:${port}/.well-known/oauth-protected-resource`);
+    assert.equal(prm.status, 200);
+    const prmBody = await prm.json() as { resource: string };
+    assert.equal(prmBody.resource, `http://127.0.0.1:${port}/mcp`);
+    const unauthMcp = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_squadrons", arguments: {} } }),
+    });
+    assert.equal(unauthMcp.status, 401);
+    assert.match(unauthMcp.headers.get("www-authenticate") ?? "", /resource_metadata=/);
   } finally {
     if (child.exitCode === null) child.kill("SIGTERM");
   }
