@@ -3,6 +3,7 @@ import { createApp } from "./app.ts";
 import type { AppOptions } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import type { ServerConfig } from "./config.ts";
+import { startFailureLine } from "./start-failure.ts";
 
 export { createApp } from "./app.ts";
 export type { AppOptions, CoreServices } from "./app.ts";
@@ -52,9 +53,10 @@ if (import.meta.main) {
     const shutdown = () => { void runtime.close().catch(() => { process.exitCode = 1; }); };
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);
-  }, () => {
-    // Configuration and provider errors can include credentials. Do not print their values or stack.
-    console.error("OpenSquadron server failed to start. Check configuration, database permissions and port allocation.");
+  }, (error: unknown) => {
+    // Configuration and provider errors can include credentials. Do not print their message or stack:
+    // only the class name and a short identifier code (see start-failure.ts).
+    console.error(startFailureLine(error));
     process.exitCode = 1;
   });
 }

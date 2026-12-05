@@ -38,7 +38,14 @@ export HOST PORT DATABASE_PATH AGENT_KEYS_DIR
 
 if [ "$DATABASE_PATH" != ":memory:" ]; then
   db_dir=$(dirname "$DATABASE_PATH")
-  mkdir -p "$db_dir"
+  mkdir -p "$db_dir" 2>/dev/null || true
+  # SQLite creates journal files next to the database, so the directory itself must be writable.
+  # Fail here with one plain line instead of a restart loop on "attempt to write a readonly database".
+  if [ ! -d "$db_dir" ] || [ ! -w "$db_dir" ] || [ ! -x "$db_dir" ]; then
+    printf 'opensquadron-server: database directory %s is not writable by the current user (uid %s); give it to that user with mode 0700\n' \
+      "$db_dir" "$(id -u)" >&2
+    exit 1
+  fi
 fi
 
 if [ "$#" -eq 0 ]; then
