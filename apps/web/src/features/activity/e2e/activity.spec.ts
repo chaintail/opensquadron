@@ -367,12 +367,19 @@ test.describe("rent reclaim", () => {
 
 test.describe("states", () => {
   test("loading: the real layout with stand-ins, then the rows without a jump", async ({ page }, info) => {
-    await boot(page, { steer: { delayMs: 4000 } });
+    // Every read sleeps a minute on the page clock, so the stand-in stays until it has been measured,
+    // however busy the machine; then the reads are released by moving the clock.
+    await boot(page, { steer: { delayMs: 60_000 } });
     await open(page);
     await expect(page.getByTestId("s15-loading")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("s15")).toHaveAttribute("aria-busy", "true");
-    const loadingRow = await page.locator("#root .s15-row").first().boundingBox();
+    const standIn = page.getByTestId("s15-loading").locator(".s15-row").first();
+    await expect(standIn).toBeVisible();
+    const loadingRow = await standIn.boundingBox();
+    expect(loadingRow, "the stand-in row has a box").not.toBeNull();
     await shot(page, info, "loading");
+    await page.evaluate(() => void ((globalThis as { __opensquadronActivity?: { delayMs?: number } }).__opensquadronActivity!.delayMs = 0));
+    await page.clock.fastForward(60_000);
     await ready(page);
     const realRow = await page.getByTestId("s15-row-4").boundingBox();
     // Same top edge: the stand-in is the real layout.
