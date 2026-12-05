@@ -140,7 +140,7 @@ WEB-25: apps/web/src/features/mcp/**
 WEB-26: apps/web/integration/cut2/**
 WEB-27: apps/web/integration/cut3/**
 A-00: apps/android/chaincore/build.gradle.kts apps/android/chaincore/settings.gradle.kts apps/android/chaincore/testsupport/** .github/workflows/chaincore.yml ops/run-box/** apps/android/app/src/test/** apps/android/app/src/testDebug/** apps/android/app/src/debug/assets/** .github/workflows/runner-smoke.yml
-A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/com/opensquadron/app/shell/** apps/android/app/src/debug/kotlin/com/opensquadron/app/fixture/** .github/workflows/android-debug.yml apps/android/README.md
+A-01: apps/android/settings.gradle.kts apps/android/build.gradle.kts apps/android/gradle/** apps/android/app/build.gradle.kts apps/android/app/src/main/AndroidManifest.xml apps/android/app/src/main/kotlin/com/opensquadron/app/shell/** apps/android/app/src/debug/kotlin/com/opensquadron/app/fixture/** .github/workflows/android-debug.yml apps/android/README.md apps/android/app/src/main/res/drawable/ic_brand_mark.xml
 A-21: apps/android/app/src/main/kotlin/com/opensquadron/app/ui/kit/**
 A-22: apps/android/app/src/main/kotlin/com/opensquadron/app/wallet/** apps/android/app/src/main/kotlin/com/opensquadron/app/auth/**
 A-23a: apps/android/app/src/main/kotlin/com/opensquadron/app/data/api/** apps/android/app/src/main/kotlin/com/opensquadron/app/data/fixture/** apps/android/app/src/debug/kotlin/com/opensquadron/app/data/fixture/**
@@ -174,8 +174,8 @@ I-10: apps/ios/ChainCore/Sources/Model/**
 I-02: apps/ios/ChainCore/Sources/Rpc/** apps/ios/ChainCore/Sources/Accounts/** apps/ios/ChainCore/Sources/Tx/** apps/ios/ChainCore/Sources/Core/**
 I-03: apps/ios/ChainCore/Sources/Decode/**
 I-04: apps/ios/App/Wallet/**
-I-05: apps/ios/App/Features/Connect/** apps/ios/App/Features/Squadrons/** apps/ios/App/Features/Home/** apps/ios/App/Features/Assets/**
-I-06: apps/ios/App/Features/Proposals/** apps/ios/App/Features/Sign/**
+I-05: apps/ios/App/Features/Connect/** apps/ios/App/Features/Squadrons/** apps/ios/App/Features/Home/** apps/ios/App/Features/Assets/** apps/ios/App/Features/Settings/**
+I-06: apps/ios/App/Features/Proposals/** apps/ios/App/Features/Sign/** apps/ios/App/Features/ProposalDetail/**
 I-07: apps/ios/ci/release/**
 I-08: apps/ios/App/Push/**
 I-09: apps/ios/integration/**
