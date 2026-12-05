@@ -1,0 +1,200 @@
+{
+  "format": "opensquadron-cut1-proof-v1",
+  "toolVersion": "1.0.0",
+  "collectedAt": "2026-12-05T07:00:44.658Z",
+  "squadron": {
+    "multisig": "87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt",
+    "vault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+    "vaultIndex": 0,
+    "vaultUsdcAta": "Dpe2QQEV44eQ8Z5j92Dxmz1Y4jR52Wsy6pi4uVo8HN3n",
+    "threshold": 2,
+    "timeLockSec": 60
+  },
+  "journals": [
+    {
+      "path": "/home/claude/.world/team/director/docs/hackathons/2026-12-opensquadron/build/reviews/cut1-live-run1-final/journal.json",
+      "sha256": "6fa864c6e3df76cb70ec62787310b8e13c26093541b6d7728b61d3f0eb32d6b0",
+      "format": "opensquadron-web-int-cut1-v1",
+      "runIndex": 2,
+      "venue": "jupiter"
+    }
+  ],
+  "ledger": {
+    "basis": "docs/video/demo-ledger.md",
+    "tolerance": {
+      "maxSolLossLamports": "15000000",
+      "maxUsdcLossRaw": "1000000"
+    },
+    "before": {
+      "vaultLamports": "515779659",
+      "vaultUsdcRaw": "23937558",
+      "member1Lamports": "65428260",
+      "member2Lamports": "39972500",
+      "rentPayerAddress": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+      "rentPayerLamports": "65428260",
+      "slots": [
+        477683994,
+        477683994,
+        477683994,
+        477683994,
+        477683994
+      ],
+      "observedAt": "2026-12-05T06:56:57.628Z"
+    },
+    "after": {
+      "vaultLamports": "515779659",
+      "vaultUsdcRaw": "23942336",
+      "member1Lamports": "52563100",
+      "member2Lamports": "39961500",
+      "rentPayerAddress": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+      "rentPayerLamports": "52563100",
+      "slots": [
+        477684857,
+        477684857,
+        477684857,
+        477684857,
+        477684857
+      ],
+      "observedAt": "2026-12-05T07:00:00.808Z"
+    },
+    "delta": {
+      "vaultLamports": "0",
+      "vaultUsdcRaw": "4778"
+    }
+  },
+  "venues": [
+    {
+      "venue": "jupiter",
+      "settle": "keeper",
+      "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+      "market": "SOL",
+      "side": "short",
+      "positionAccount": "CpGsyjyWLLP9FsTrAQz6EzrQi9QueLvAF8czSG2QUojX",
+      "openProposalIndex": "6",
+      "closeProposalIndex": "7",
+      "create": {
+        "signature": "5ZdE7UmfqD5FCEQHYijv7YY77h9qmeXEoh6KdLN3Mz7con5CrWjjGRtFJnkYG1U9WhbexE1p8MB2DAhKLkzwhhkr",
+        "slot": 477684051,
+        "role": "open.create",
+        "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "expectedError": null,
+        "proposalIndex": "6",
+        "label": "Open create",
+        "bundledApprove": true
+      },
+      "approvals": [
+        {
+          "signature": "s1iZ5r3uPQRG7Cz1FyAxQrJQPnoA7op4hBML5tYihb1XrWccCgwEUPC46xYmDDcjrhFF9TbRHnvAf5G6CGJ7d73",
+          "slot": 477684091,
+          "role": "open.approve",
+          "signer": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH",
+          "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "expectedError": null,
+          "proposalIndex": "6",
+          "label": "Open approve 2"
+        }
+      ],
+      "execute": {
+        "signature": "5mLPE48siSQ8tFrYEGX8dMHMqcqjYVPKXfmLzzBEwnooZo1bmPKSs2KNRzKozUmkMKNeMFyAEvRud1EmAcEMYnre",
+        "slot": 477684417,
+        "role": "open.execute",
+        "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "expectedError": null,
+        "proposalIndex": "6",
+        "label": "Open execute"
+      },
+      "keeperFill": {
+        "signature": "4UZgvnrhc6e5MafBTaWhY24Tz6Bc74WGUphbG2oiA45amqNzz3kP8BCTiGR9Fd7sTSZZd4DdRWPy79mL1Aft7fjA",
+        "slot": 477684421,
+        "role": "open.keeperFill",
+        "signer": "DFZcDnmEYNUK1khquZzx5dQYiEyjJ3N5STqaDVLZ88ZU",
+        "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+        "expectedError": null,
+        "proposalIndex": "6",
+        "label": "Open keeper fill"
+      },
+      "close": {
+        "create": {
+          "signature": "2pQokABnYiHWiNepV41AHFXyDmrkQyx6TX52NYFp7tRXDEKcaGf94YgjFAuqbzzgnXqpVPBHDRbo5NtQkqgyBMUh",
+          "slot": 477684476,
+          "role": "close.create",
+          "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "expectedError": null,
+          "proposalIndex": "7",
+          "label": "Close create",
+          "bundledApprove": true
+        },
+        "approvals": [
+          {
+            "signature": "mtNgekZhEDkqvRPRHK7pkAwdQeSfcD7HzAYYsw8z5kfbXrmcQo6dP9qkFDdnsL54mBiZmf4eyKePYK9StkgVMdY",
+            "slot": 477684513,
+            "role": "close.approve",
+            "signer": "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH",
+            "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "expectedError": null,
+            "proposalIndex": "7",
+            "label": "Close approve 2"
+          }
+        ],
+        "execute": {
+          "signature": "39RpyB7Bz1rduvGiAwC1nCvaQBZYc4avEWX68oSt65UvbK3WMBckyHm1txTnxpeCHM28Cp8388FJcEV76CMYM8Kn",
+          "slot": 477684829,
+          "role": "close.execute",
+          "signer": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+          "expectedError": null,
+          "proposalIndex": "7",
+          "label": "Close execute"
+        },
+        "keeperFill": {
+          "signature": "26jYhfvSGzYDMQXzfRhnXNHfzg4vjjix7mgsoySpe2QaR8erJvGQVTj5xXPNHMidE8ywD9j6r9aRCh9fyTHpcHbj",
+          "slot": 477684834,
+          "role": "close.keeperFill",
+          "signer": "DFZcDnmEYNUK1khquZzx5dQYiEyjJ3N5STqaDVLZ88ZU",
+          "programId": "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
+          "expectedError": null,
+          "proposalIndex": "7",
+          "label": "Close keeper fill"
+        }
+      },
+      "ledger": {
+        "before": {
+          "vaultLamports": "515779659",
+          "vaultUsdcRaw": "23937558",
+          "member1Lamports": "65428260",
+          "member2Lamports": "39972500",
+          "rentPayerAddress": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "rentPayerLamports": "65428260",
+          "slots": [
+            477683994,
+            477683994,
+            477683994,
+            477683994,
+            477683994
+          ],
+          "observedAt": "2026-12-05T06:56:57.628Z"
+        },
+        "after": {
+          "vaultLamports": "515779659",
+          "vaultUsdcRaw": "23942336",
+          "member1Lamports": "52563100",
+          "member2Lamports": "39961500",
+          "rentPayerAddress": "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1",
+          "rentPayerLamports": "52563100",
+          "slots": [
+            477684857,
+            477684857,
+            477684857,
+            477684857,
+            477684857
+          ],
+          "observedAt": "2026-12-05T07:00:00.808Z"
+        }
+      }
+    }
+  ],
+  "contentSha256": "798778ffc29bf8c49964e8e829b97561ec07f95aac2c9d34144786e69a43d43a"
+}
