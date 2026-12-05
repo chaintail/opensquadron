@@ -227,6 +227,14 @@ public final class IdentityStore: ObservableObject {
         connectingWallet = nil
     }
 
+    @discardableResult
+    public func handleWalletRedirect(_ url: URL) -> WalletRedirectDisposition {
+        if let manager = connector as? DeeplinkWalletManager {
+            return manager.handleRedirect(url)
+        }
+        return DeeplinkWalletManager.shared.handleRedirect(url)
+    }
+
     public static func isValidSolanaAddress(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }

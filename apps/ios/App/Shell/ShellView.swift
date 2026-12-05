@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// Outcome of routing an incoming URL at the app shell boundary.
+public enum ShellIncomingURLResult: Equatable, Sendable {
+    case wallet(WalletRedirectDisposition)
+    case navigation(handled: Bool)
+}
+
 /// The app frame: stock `TabView` (each tab a `NavigationStack`), standard navigation bar titles
 /// and toolbars, pushed screens, system sheets and links. Every screen comes from the generated
 /// registry; the shell names none of them. With no tab screen in the build it shows `StartSurface`.
@@ -7,10 +13,37 @@ struct ShellView: View {
     let layout: ShellLayout
     @StateObject private var nav: ShellNavigator
     @StateObject private var badges = ShellBadges()
+    private let walletRedirectHandler: (URL) -> WalletRedirectDisposition
 
-    init(layout: ShellLayout, navigator: ShellNavigator? = nil) {
+    init(
+        layout: ShellLayout,
+        navigator: ShellNavigator? = nil,
+        walletRedirectHandler: @escaping (URL) -> WalletRedirectDisposition = {
+            DeeplinkWalletManager.shared.handleRedirect($0)
+        }
+    ) {
         self.layout = layout
         _nav = StateObject(wrappedValue: navigator ?? ShellNavigator(layout: layout))
+        self.walletRedirectHandler = walletRedirectHandler
+    }
+
+    /// Routes an incoming URL for both warm resumes and cold starts.
+    /// Wallet callbacks (`opensquadron://wallet/...`) go exclusively to `walletRedirectHandler`
+    /// (`DeeplinkWalletManager.shared.handleRedirect` in production) and never alter navigation
+    /// when unmatched or malformed; all other links keep their existing `ShellNavigator` handling.
+    @MainActor
+    @discardableResult
+    static func routeIncomingURL(
+        _ url: URL,
+        navigator: ShellNavigator,
+        walletRedirectHandler: (URL) -> WalletRedirectDisposition = {
+            DeeplinkWalletManager.shared.handleRedirect($0)
+        }
+    ) -> ShellIncomingURLResult {
+        if WalletDeeplinkProtocol.isWalletRedirectURL(url) {
+            return .wallet(walletRedirectHandler(url))
+        }
+        return .navigation(handled: navigator.openLink(url))
     }
 
     var body: some View {
@@ -20,11 +53,16 @@ struct ShellView: View {
         }
         .environmentObject(badges)
         .environmentObject(nav)
-        .onOpenURL { url in _ = nav.openLink(url) }
+        .onOpenURL { url in
+            _ = Self.routeIncomingURL(url, navigator: nav, walletRedirectHandler: walletRedirectHandler)
+        }
         .kitSheet(item: $nav.sheet) { route in
             ShellScreen(route: route, layout: layout, nav: nav, inSheet: true)
                 .environmentObject(badges)
                 .environmentObject(nav)
+                .onOpenURL { url in
+                    _ = Self.routeIncomingURL(url, navigator: nav, walletRedirectHandler: walletRedirectHandler)
+                }
         }
     }
 

@@ -1,4 +1,5 @@
 import ChainCore
+import Combine
 import CryptoKit
 import Foundation
 import SwiftUI
@@ -30,7 +31,7 @@ public final class ProposalsStore: ObservableObject {
         #if DEBUG
         return ProposalsStore.debugDefault()
         #else
-        return ProposalsStore(loadState: .loading)
+        return ProposalsStore.live()
         #endif
     }()
 
@@ -51,7 +52,122 @@ public final class ProposalsStore: ObservableObject {
     public let nowOverrideMs: Int64?
     public var wallet: (any SignWallet)?
     public var signBackend: (any SignChainBackend)?
+    public private(set) var signCompositionError: String?
     public let reloadHandler: (() async -> Void)?
+
+    private var liveReloadHandler: (() async -> Void)?
+    private var cancellables: Set<AnyCancellable> = []
+
+    /// Release composition wired to the real deeplink wallet (`DeeplinkWalletManager.shared`),
+    /// real two-endpoint `ChainCoreSignBackend`, live identity state, and two-endpoint verified
+    /// chain reads. Never falls back silently to a stub wallet or fixture backend: if the real
+    /// composition cannot be built, the store surfaces the existing error state.
+    public static func live(
+        identity: IdentityStore = .shared,
+        settings: SettingsStore = .shared,
+        squadrons: SquadronsStore = .shared,
+        wallet: any SignWallet = DeeplinkWalletManager.shared,
+        rpcTransport: (any RpcTransport)? = nil,
+        nowOverrideMs: Int64? = nil
+    ) -> ProposalsStore {
+        let store = ProposalsStore(
+            loadState: .loading,
+            viewer: Self.viewer(for: identity.mode),
+            nowOverrideMs: nowOverrideMs,
+            wallet: wallet,
+            signBackend: nil
+        )
+        store.attachLiveBindings(
+            identity: identity,
+            settings: settings,
+            squadrons: squadrons,
+            rpcTransport: rpcTransport
+        )
+        return store
+    }
+
+    public static func viewer(for mode: IdentityMode) -> ProposalViewer {
+        switch mode {
+        case .wallet(let app, let key):
+            return ProposalViewer(key: key, canSign: true, walletName: app.displayName)
+        case .watch(let key):
+            return ProposalViewer(key: key, canSign: false, walletName: nil)
+        case .none:
+            return ProposalViewer(key: nil, canSign: false, walletName: nil)
+        }
+    }
+
+    private func attachLiveBindings(
+        identity: IdentityStore,
+        settings: SettingsStore,
+        squadrons: SquadronsStore,
+        rpcTransport: (any RpcTransport)?
+    ) {
+        rebuildLiveSignBackend(settings: settings.settings, transport: rpcTransport)
+
+        settings.$settings
+            .dropFirst()
+            .sink { [weak self] next in
+                self?.rebuildLiveSignBackend(settings: next, transport: rpcTransport)
+            }
+            .store(in: &cancellables)
+
+        identity.$mode
+            .dropFirst()
+            .sink { [weak self] next in
+                self?.viewer = Self.viewer(for: next)
+            }
+            .store(in: &cancellables)
+
+        liveReloadHandler = { [weak self, weak settings, weak squadrons] in
+            guard let self, let settings else { return }
+            self.rebuildLiveSignBackend(settings: settings.settings, transport: rpcTransport)
+            if let err = self.signCompositionError {
+                self.loadState = .error(err)
+                return
+            }
+            guard let multisig = squadrons?.currentMultisig, !multisig.isEmpty else {
+                self.snapshot = nil
+                self.proposals = []
+                self.loadState = .loaded
+                return
+            }
+            self.loadState = self.proposals.isEmpty ? .loading : self.loadState
+            do {
+                let reader = try LiveChainComposition.makeReader(
+                    settings: settings.settings,
+                    transport: rpcTransport,
+                    nowProvider: { [nowOverrideMs = self.nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) }
+                )
+                let loaded = try await reader.loadSquadronHomeAndProposals(multisig: multisig)
+                self.snapshot = loaded.snapshot
+                self.proposals = loaded.proposals
+                self.loadState = .loaded
+            } catch let mismatch as VerificationMismatchError {
+                _ = mismatch
+                self.loadState = .error(ProposalWords.mismatchTitle)
+            } catch {
+                self.loadState = .error(error.localizedDescription.isEmpty ? ProposalWords.readError : error.localizedDescription)
+            }
+        }
+    }
+
+    private func rebuildLiveSignBackend(settings: AppSettings, transport: (any RpcTransport)?) {
+        do {
+            let backend = try LiveChainComposition.makeSignBackend(
+                settings: settings,
+                transport: transport
+            )
+            self.signBackend = backend
+            self.signCompositionError = nil
+        } catch {
+            self.signBackend = nil
+            self.signCompositionError = error.localizedDescription
+            if proposals.isEmpty {
+                self.loadState = .error(error.localizedDescription)
+            }
+        }
+    }
 
     public init(
         snapshot: SquadronSnapshot? = nil,
@@ -122,11 +238,15 @@ public final class ProposalsStore: ObservableObject {
             await reloadHandler()
             return
         }
+        if let liveReloadHandler {
+            await liveReloadHandler()
+            return
+        }
         #if DEBUG
         loadBundledDebugData()
         #else
         if proposals.isEmpty {
-            loadState = .error(ProposalWords.readError)
+            loadState = .error(signCompositionError ?? ProposalWords.readError)
         }
         #endif
     }
@@ -167,21 +287,38 @@ public final class ProposalsStore: ObservableObject {
         proposals[idx] = updated
     }
 
-    public func makeSignController(for request: ActiveSignRequest) -> SignSessionController {
-        let backend: any SignChainBackend = signBackend ?? ProposalUnconfiguredBackend()
+    public func makeSignController(
+        multisig: String,
+        index: String,
+        action: SignSheetAction,
+        projection: ProposalView? = nil,
+        pendingSubmissionStore: any PendingSubmissionStoring = FilePendingSubmissionStore.shared
+    ) -> SignSessionController {
+        let backend: any SignChainBackend = signBackend
+            ?? ProposalUnconfiguredBackend(message: signCompositionError)
         return SignSessionController(
-            multisig: request.proposal.multisig.value,
-            index: request.proposal.index.value,
-            action: request.action,
-            projection: request.proposal,
+            multisig: multisig,
+            index: index,
+            action: action,
+            projection: projection,
             wallet: wallet,
             backend: backend,
+            pendingSubmissionStore: pendingSubmissionStore,
             nowProvider: { [nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) },
             onCompleted: { [weak self] after, _ in
                 Task { @MainActor in
                     self?.applyCompletedRead(after)
                 }
             }
+        )
+    }
+
+    public func makeSignController(for request: ActiveSignRequest) -> SignSessionController {
+        makeSignController(
+            multisig: request.proposal.multisig.value,
+            index: request.proposal.index.value,
+            action: request.action,
+            projection: request.proposal
         )
     }
 
@@ -513,8 +650,14 @@ private final class DebugFixtureSignBackend: SignChainBackend, @unchecked Sendab
 #endif
 
 private struct ProposalUnconfiguredBackend: SignChainBackend {
+    let message: String
+
+    init(message: String? = nil) {
+        self.message = message ?? LiveCompositionError.missingSecondaryEndpoint.localizedDescription
+    }
+
     func readProposal(multisig: String, index: String) async throws -> SignReadOutcome {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
+        throw SignPrepareError.failed(message)
     }
 
     func prepareTransaction(
@@ -522,14 +665,14 @@ private struct ProposalUnconfiguredBackend: SignChainBackend {
         read: VerifiedSigningRead,
         member: String
     ) async throws -> (transaction: UnsignedTransaction, executeChecked: Bool) {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
+        throw SignPrepareError.failed(message)
     }
 
     func sendSignedTransaction(_ signedB64: String) async throws -> String {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
+        throw SignPrepareError.failed(message)
     }
 
     func confirmSignature(_ signature: String) async throws -> RpcSignatureStatus {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
+        throw SignPrepareError.failed(message)
     }
 }

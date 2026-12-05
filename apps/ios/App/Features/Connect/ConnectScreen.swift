@@ -82,7 +82,9 @@ public struct ConnectScreen: View {
             }
         }
         .onOpenURL { url in
-            _ = DeeplinkWalletManager.shared.handleRedirect(url)
+            if WalletDeeplinkProtocol.isWalletRedirectURL(url) {
+                _ = identity.handleWalletRedirect(url)
+            }
         }
         .kitSheet(isPresented: $showingWatchSheet) {
             WatchAddressSheet(

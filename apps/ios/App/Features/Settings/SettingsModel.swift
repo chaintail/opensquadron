@@ -22,8 +22,15 @@ public enum ExplorerOption: String, CaseIterable, Identifiable, Codable, Sendabl
 
 /// Persisted device settings for RPC endpoints, server origin, explorer and biometric app lock.
 public struct AppSettings: Codable, Equatable, Sendable {
+    /// Default Endpoint 1: Solana Foundation mainnet RPC (supports `getMultipleAccounts` and
+    /// indexed `getProgramAccounts` from native URLSession without a browser `Origin` header).
     public static let publicMainnetRpc = "https://api.mainnet-beta.solana.com"
-    public static let defaultServerUrl = "https://api.opensquadron.com"
+    /// Default Endpoint 2: PublicNode mainnet RPC (independent provider from `solana.com`;
+    /// supports `getMultipleAccounts` up to 10 accounts per call, refuses `getProgramAccounts`).
+    public static let publicSecondaryMainnetRpc = "https://solana-rpc.publicnode.com"
+    /// Optional server origin. Empty by default so the phone works out of the box against the two
+    /// public RPC endpoints without hitting an access-gated server host.
+    public static let defaultServerUrl = ""
 
     public var rpcPrimary: String?
     public var rpcSecondary: String?
@@ -54,7 +61,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     public var secondaryEndpoint: String? {
-        rpcSecondary ?? proxyEndpoint
+        rpcSecondary ?? proxyEndpoint ?? Self.publicSecondaryMainnetRpc
     }
 
     public var readEndpoint: String {

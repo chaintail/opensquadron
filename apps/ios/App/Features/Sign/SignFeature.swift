@@ -27,28 +27,6 @@ struct SignFeature: Feature {
     }
 }
 
-private struct UnconfiguredSignBackend: SignChainBackend {
-    func readProposal(multisig: String, index: String) async throws -> SignReadOutcome {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
-    }
-
-    func prepareTransaction(
-        action: SignSheetAction,
-        read: VerifiedSigningRead,
-        member: String
-    ) async throws -> (transaction: UnsignedTransaction, executeChecked: Bool) {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
-    }
-
-    func sendSignedTransaction(_ signedB64: String) async throws -> String {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
-    }
-
-    func confirmSignature(_ signature: String) async throws -> RpcSignatureStatus {
-        throw SignPrepareError.failed("Configure two independent RPC endpoints in Settings to sign.")
-    }
-}
-
 private struct SignRouteHost: View {
     let multisig: String
     let index: String
@@ -78,21 +56,15 @@ private struct SignRouteControllerHost: View {
     init(store: ProposalsStore, multisig: String, index: String, action: SignSheetAction, nav: ShellNavigator) {
         self.store = store
         self.nav = nav
-        if let proposal = store.proposal(multisig: multisig, index: index) ?? store.proposal(index: index) {
-            _controller = StateObject(
-                wrappedValue: store.makeSignController(for: ActiveSignRequest(proposal: proposal, action: action))
+        let proposal = store.proposal(multisig: multisig, index: index) ?? store.proposal(index: index)
+        _controller = StateObject(
+            wrappedValue: store.makeSignController(
+                multisig: multisig,
+                index: index,
+                action: action,
+                projection: proposal
             )
-        } else {
-            _controller = StateObject(
-                wrappedValue: SignSessionController(
-                    multisig: multisig,
-                    index: index,
-                    action: action,
-                    wallet: store.wallet ?? DeeplinkWalletManager.shared,
-                    backend: store.signBackend ?? UnconfiguredSignBackend()
-                )
-            )
-        }
+        )
     }
 
     var body: some View {

@@ -354,12 +354,17 @@ public enum WalletDeeplinkProtocol {
         return url
     }
 
+    /// Returns true when `url` targets `opensquadron://wallet/...`, regardless of whether the path
+    /// or query matches an active request, so malformed or unmatched wallet callbacks never fall
+    /// through to screen navigation.
+    public static func isWalletRedirectURL(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == redirectScheme && url.host?.lowercased() == redirectHost
+    }
+
     /// Parses an incoming URL into a `WalletRedirectRoute` if it targets `opensquadron://wallet/...`.
     /// Returns `nil` for non-wallet links so normal app navigation links keep working.
     public static func parseRedirectRoute(_ url: URL) -> WalletRedirectRoute? {
-        guard url.scheme?.lowercased() == redirectScheme,
-              url.host?.lowercased() == redirectHost
-        else {
+        guard isWalletRedirectURL(url) else {
             return nil
         }
         let segments = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)

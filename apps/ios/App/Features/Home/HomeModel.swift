@@ -546,11 +546,17 @@ public final class TreasuryDataStore: ObservableObject {
         referenceNowMs ?? KitTime.unixMs(Date())
     }
 
-    public func refresh(multisig: String?) async {
+    public func refresh(
+        multisig: String?,
+        settings: AppSettings? = nil,
+        rpcTransport: (any RpcTransport)? = nil
+    ) async {
         hasError = false
-        guard let multisig, !multisig.isEmpty else { return }
-        let serverUrl = SettingsStore.shared.settings.serverUrl
-        if !serverUrl.isEmpty, let overviewURL = URL(string: "\(serverUrl)/v1/squadrons/\(multisig)/overview") {
+        let resolvedMultisig = (multisig?.isEmpty == false ? multisig : nil) ?? SquadronsStore.shared.currentMultisig
+        guard let targetMultisig = resolvedMultisig, !targetMultisig.isEmpty else { return }
+        let activeSettings = settings ?? SettingsStore.shared.settings
+        let serverUrl = activeSettings.serverUrl
+        if !serverUrl.isEmpty, let overviewURL = URL(string: "\(serverUrl)/v1/squadrons/\(targetMultisig)/overview") {
             do {
                 let (data, response) = try await URLSession.shared.data(from: overviewURL)
                 if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
@@ -561,14 +567,29 @@ public final class TreasuryDataStore: ObservableObject {
                     return
                 }
             } catch {
-                // Fall back to Debug bundle when running offline in Debug.
+                // Fall through to direct two-endpoint RPC read below.
             }
         }
         #if DEBUG
-        applyDebugBundleIfAvailable()
-        #else
-        hasError = overview == nil
+        if settings == nil && rpcTransport == nil {
+            applyDebugBundleIfAvailable()
+            return
+        }
         #endif
+        do {
+            let reader = try LiveChainComposition.makeReader(
+                settings: activeSettings,
+                transport: rpcTransport
+            )
+            let loaded = try await reader.loadSquadronHomeAndProposals(multisig: targetMultisig)
+            self.overview = loaded.overview
+            self.proposals = loaded.proposals
+            self.isLoading = false
+            self.hasError = false
+        } catch {
+            self.isLoading = false
+            self.hasError = true
+        }
     }
 
     private func applyDebugBundleIfAvailable() {
