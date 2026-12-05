@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { defaultSettings, endpointPair, PUBLIC_RPC, readEndpoint } from "../src/app/settings.ts";
+import { defaultSettings, endpointPair, readEndpoint, SECONDARY_PUBLIC_RPC } from "../src/app/settings.ts";
 import { readLinks } from "../src/features/landing/links.ts";
 
 const OPS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -96,7 +96,7 @@ test("same-origin VITE_SERVER_URL produces a valid signing RPC pair and empty la
   assert.equal(readEndpoint(s), "https://app.opensquadron.com/v1/rpc");
   const pair = endpointPair(s);
   assert.ok(pair.ok);
-  assert.deepEqual(pair.pair, [PUBLIC_RPC["mainnet-beta"], "https://app.opensquadron.com/v1/rpc"]);
+  assert.deepEqual(pair.pair, ["https://app.opensquadron.com/v1/rpc", SECONDARY_PUBLIC_RPC["mainnet-beta"]]);
 
   assert.deepEqual(readLinks({ VITE_LANDING_SQUADRON: "", VITE_REPO_URL: "", VITE_APK_URL: "" }), {});
 });

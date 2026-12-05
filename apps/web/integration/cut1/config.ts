@@ -15,7 +15,8 @@ export type DriverMode = "read" | "dry" | "live";
 
 export const USDC_MINT: Address = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const DEFAULT_BASE_URL = "https://app.opensquadron.com";
-export const DEFAULT_RPC_PRIMARY = "https://api.mainnet-beta.solana.com";
+export const DEFAULT_RPC_SECONDARY = "https://solana-rpc.publicnode.com";
+export const DEFAULT_RPC_PRIMARY = `${DEFAULT_BASE_URL}/v1/rpc`;
 
 /** Rehearsal squadron record committed in `proof/rig.json` and `proof/rig-keys.json`. */
 export const REHEARSAL_SQUADRON = Object.freeze({
@@ -208,6 +209,21 @@ export function parseAccessHeaders(env: Readonly<Record<string, string | undefin
   return { clientId, clientSecret };
 }
 
+/** Parses JSON-RPC method names from a single request object or batch array. */
+export function extractRpcMethods(postData: string | null): string[] {
+  if (!postData) return [];
+  try {
+    const parsed = JSON.parse(postData) as unknown;
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    return items.flatMap((item) => {
+      const m = (item as { method?: unknown } | null)?.method;
+      return typeof m === "string" && m.length > 0 ? [m] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** True ONLY when `targetUrl` shares the exact scheme+host+port origin as `baseOrigin`. */
 export function shouldAttachAccessHeaders(targetUrl: string, baseOrigin: string): boolean {
   try {
@@ -236,6 +252,7 @@ export function redactText(text: string, secrets: readonly string[]): string {
 /** Deeply redacts secret strings before persisting JSON reports or journals. */
 export function redactDeep<T>(value: T, secrets: readonly string[]): T {
   if (typeof value === "string") return redactText(value, secrets) as T;
+  if (value instanceof Uint8Array) return value;
   if (Array.isArray(value)) return value.map((item) => redactDeep(item, secrets)) as T;
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
@@ -251,6 +268,23 @@ export function redactDeep<T>(value: T, secrets: readonly string[]): T {
   return value;
 }
 
+/**
+ * Serializes a redacted report or journal object to formatted JSON, converting `bigint` fields
+ * (such as Squads u64 args inside `CheckedTx`) to decimal strings and `Uint8Array` buffers to
+ * base64 strings so `JSON.stringify` never throws.
+ */
+export function stringifyJsonReport(value: unknown): string {
+  return `${JSON.stringify(
+    value,
+    (_key, v: unknown) => {
+      if (typeof v === "bigint") return v.toString();
+      if (v instanceof Uint8Array) return Buffer.from(v).toString("base64");
+      return v;
+    },
+    2,
+  )}\n`;
+}
+
 export function parseArgs(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -258,8 +292,8 @@ export function parseArgs(
   let modeRaw: string | null = null;
   let baseUrlRaw = env.OSQ_BASE_URL ?? DEFAULT_BASE_URL;
   let multisigRaw = env.OSQ_MULTISIG ?? REHEARSAL_SQUADRON.multisig;
-  let rpcPrimaryRaw = env.OSQ_RPC_PRIMARY ?? DEFAULT_RPC_PRIMARY;
-  let rpcSecondaryRaw = env.OSQ_RPC_SECONDARY ?? "";
+  let rpcPrimaryRaw = env.OSQ_RPC_PRIMARY ?? "";
+  let rpcSecondaryRaw = env.OSQ_RPC_SECONDARY ?? DEFAULT_RPC_SECONDARY;
   let runsRaw: string | null = null;
   let ratioRaw = "50";
   let journalPath: string | null = null;
@@ -329,8 +363,8 @@ export function parseArgs(
   const baseUrl = validateHttpsOrLocalUrl(baseUrlRaw, "base-url");
   const baseOrigin = new URL(baseUrl).origin;
   const multisig = validateAddress(multisigRaw, "multisig");
-  const rpcPrimary = validateHttpsOrLocalUrl(rpcPrimaryRaw, "rpc-primary");
-  const rpcSecondary = validateHttpsOrLocalUrl(rpcSecondaryRaw || `${baseOrigin}/v1/rpc`, "rpc-secondary");
+  const rpcPrimary = validateHttpsOrLocalUrl(rpcPrimaryRaw || `${baseOrigin}/v1/rpc`, "rpc-primary");
+  const rpcSecondary = validateHttpsOrLocalUrl(rpcSecondaryRaw, "rpc-secondary");
 
   if (new URL(rpcPrimary).hostname === new URL(rpcSecondary).hostname) {
     throw new ConfigError(

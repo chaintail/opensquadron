@@ -15,8 +15,41 @@ const provider = createLiveProvider({
 });
 ```
 
-The endpoints must have different hosts. The hosted read endpoint can be an absolute URL to
-`/v1/rpc`, paired with the user's public RPC endpoint. An injected `rpc` must implement `Rpc`
+The endpoints must have different hosts. For deployed builds, `VITE_SERVER_URL` is baked in at build
+time (`https://app.opensquadron.com` in `apps/web/ops/Dockerfile`), so default settings choose:
+- **Primary**: `${serverUrl}/v1/rpc` (same-origin server RPC proxy; requires no SIWS session, protected
+  by the same Cloudflare Access session on the deployed host; forwards 24 read methods plus
+  `sendTransaction` and `simulateTransaction` in batches up to 10; bounded by core's per-peer limit
+  `RATE_LIMIT_MAX=120` HTTP req / 60 s and proxy limits `RPC_PROXY_RATE_MAX=240` read / `20` send
+  items / 60 s).
+- **Secondary**: `https://solana-rpc.publicnode.com` on mainnet-beta (`https://api.devnet.solana.com`
+  on devnet).
+In local development (`VITE_SERVER_URL` unset), `serverUrl` is empty, `primary` keeps `PUBLIC_RPC[network]`,
+and `secondary` stays `null` until configured in Connection settings (dev mode serves fixtures unless live
+endpoints are configured).
+
+### Browser-Origin public RPC measurement (5 read-only requests per endpoint)
+
+Measured with `Origin: https://app.opensquadron.com` against every public endpoint already named in the
+repository (`getMultipleAccounts(1)`, `getMultipleAccounts(5)`, `getSlot`, `getProgramAccounts`,
+`getSignaturesForAddress` against rehearsal multisig `87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt`):
+
+| Endpoint | `getMultipleAccounts(1)` | `getMultipleAccounts(5)` | `getSlot` | `getProgramAccounts` | `getSignaturesForAddress` | CORS |
+|---|---|---|---|---|---|---|
+| `https://api.mainnet-beta.solana.com` | 403 (Access forbidden) | 403 | 403 | 403 | 403 | `*` |
+| `https://solana-rpc.publicnode.com` | **200** (142 ms) | **200** (29 ms) | **200** (20 ms) | 403 (`-32602` personal token) | **200** (22 ms) | `*` |
+| `https://solana.api.onfinality.io/public` | 429 (`-32029`) | 429 | 429 | 429 | 429 | `*` |
+| `https://solana.drpc.org` | 400 (paid plan) | 400 | 400 | 400 | 400 | `*` |
+| `https://api.devnet.solana.com` | **200** (353 ms) | **200** (83 ms) | **200** (83 ms) | **200** (514 ms) | **200** (476 ms) | origin |
+| `https://solana-devnet-rpc.publicnode.com` | 404 | 404 | 404 | 404 | 404 | none |
+
+Additionally on `solana-rpc.publicnode.com`, `getTokenAccountsByOwner` returned HTTP 403 (`-32602 Request blocked`)
+while `getTransaction` returned HTTP 200. Therefore `createLiveProvider` never sends indexed listing methods
+(`getProgramAccounts`, `getTokenAccountsByOwner`) to `solana-rpc.publicnode.com`: listings go only to the
+indexed-capable endpoint (`/v1/rpc` or a user's RPC) and every discovered account is re-read and verified
+byte-for-byte on BOTH endpoints via `readVerified`.
+
+An injected `rpc` must implement `Rpc`
 and `getTokenBalances`. No credentials belong in this configuration. The browser runtime
 initializes Buffer and the environment object required by Beet; `buffer` currently resolves
 through the installed dependency graph and needs a direct web manifest dependency at the next

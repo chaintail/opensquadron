@@ -54,12 +54,14 @@ import {
 import type { ChainGroundTruth } from "./chain.ts";
 import {
   ConfigError,
-  DEFAULT_RPC_PRIMARY,
+  DEFAULT_RPC_SECONDARY,
+  extractRpcMethods,
   parseArgs,
   redactDeep,
   redactText,
   secretStringsFrom,
   shouldAttachAccessHeaders,
+  stringifyJsonReport,
 } from "./config.ts";
 import type { DriverConfig } from "./config.ts";
 import {
@@ -105,6 +107,25 @@ export interface StepOutcome {
   readonly observed?: Record<string, unknown>;
 }
 
+export interface RpcScreenStats {
+  readonly httpRequests: number;
+  readonly rpcCalls: number;
+  readonly byMethod: Readonly<Record<string, number>>;
+}
+
+export interface RpcProxyStats {
+  readonly totalHttpRequests: number;
+  readonly totalRpcCalls: number;
+  readonly proxyLimits: {
+    readonly coreHttpMaxPerWindow: number;
+    readonly proxyReadMaxPerWindow: number;
+    readonly proxySendMaxPerWindow: number;
+    readonly windowMs: number;
+  };
+  readonly byMethod: Readonly<Record<string, number>>;
+  readonly byScreen: Readonly<Record<string, RpcScreenStats>>;
+}
+
 export interface DriverReport {
   readonly format: "opensquadron-web-int-report-v1";
   readonly mode: DriverConfig["mode"];
@@ -124,6 +145,7 @@ export interface DriverReport {
   readonly chain?: Record<string, unknown>;
   readonly site?: Record<string, unknown>;
   readonly comparisons?: Record<string, unknown>;
+  readonly rpcProxyStats?: RpcProxyStats;
   readonly walletRequests: readonly RecordedWalletRequest[];
   readonly sendTransactionRequests: readonly string[];
   readonly steps: readonly StepOutcome[];
@@ -138,6 +160,7 @@ interface PageSession {
   readonly page: Page;
   readonly wallet: GuardedWalletHandle;
   setScreen(name: string): void;
+  rpcProxyStats(): RpcProxyStats;
   close(): Promise<void>;
 }
 
@@ -184,11 +207,37 @@ async function createSession(
     serviceWorkers: "block",
   });
 
+  let currentScreen = "boot";
+  const proxyPath = `${config.baseOrigin}/v1/rpc`;
+  let totalHttpRequests = 0;
+  let totalRpcCalls = 0;
+  const totalByMethod: Record<string, number> = {};
+  const byScreen = new Map<string, { httpRequests: number; rpcCalls: number; byMethod: Record<string, number> }>();
+  const recordProxyRequest = (postData: string | null) => {
+    const methods = extractRpcMethods(postData);
+    totalHttpRequests += 1;
+    totalRpcCalls += methods.length;
+    let bucket = byScreen.get(currentScreen);
+    if (!bucket) {
+      bucket = { httpRequests: 0, rpcCalls: 0, byMethod: {} };
+      byScreen.set(currentScreen, bucket);
+    }
+    bucket.httpRequests += 1;
+    bucket.rpcCalls += methods.length;
+    for (const m of methods) {
+      totalByMethod[m] = (totalByMethod[m] ?? 0) + 1;
+      bucket.byMethod[m] = (bucket.byMethod[m] ?? 0) + 1;
+    }
+  };
+
   await context.route("**/*", async (route) => {
     const req = route.request();
     const url = req.url();
     if (req.method() === "POST") {
       const post = req.postData();
+      if (url === proxyPath || url.startsWith(`${proxyPath}?`)) {
+        recordProxyRequest(post);
+      }
       if (post && post.includes('"sendTransaction"')) {
         sendTxRequests.push(`${new Date().toISOString()} ${redactText(url, secrets)}`);
       }
@@ -206,7 +255,6 @@ async function createSession(
   });
 
   const page = await context.newPage();
-  let currentScreen = "boot";
 
   page.on("pageerror", (err) => {
     defects.push({
@@ -285,6 +333,25 @@ async function createSession(
     setScreen(name: string) {
       currentScreen = name;
     },
+    rpcProxyStats(): RpcProxyStats {
+      return {
+        totalHttpRequests,
+        totalRpcCalls,
+        proxyLimits: {
+          coreHttpMaxPerWindow: 120,
+          proxyReadMaxPerWindow: 240,
+          proxySendMaxPerWindow: 20,
+          windowMs: 60_000,
+        },
+        byMethod: { ...totalByMethod },
+        byScreen: Object.fromEntries(
+          [...byScreen.entries()].map(([screen, b]) => [
+            screen,
+            { httpRequests: b.httpRequests, rpcCalls: b.rpcCalls, byMethod: { ...b.byMethod } },
+          ]),
+        ),
+      };
+    },
     async close() {
       await context.close();
     },
@@ -292,8 +359,8 @@ async function createSession(
 }
 
 function hasCustomRpcConfig(config: DriverConfig): boolean {
-  const defaultSecondary = `${config.baseOrigin}/v1/rpc`;
-  return config.rpcPrimary !== DEFAULT_RPC_PRIMARY || config.rpcSecondary !== defaultSecondary;
+  const defaultPrimary = `${config.baseOrigin}/v1/rpc`;
+  return config.rpcPrimary !== defaultPrimary || config.rpcSecondary !== DEFAULT_RPC_SECONDARY;
 }
 
 /**
@@ -556,6 +623,7 @@ async function runReadMode(
       const rowLink = page.locator(`[data-testid="s03-row-${config.multisig}"] a[href="/s/${config.multisig}"]`);
       await rowLink.waitFor({ state: "visible", timeout: config.stepTimeoutMs });
       await takeShot(page, config.outDir, "read-s03-roster", screenshots);
+      session.setScreen("S05-overview");
       await rowLink.click();
       siteObserved.s03 = { previewText };
       steps.push({ name: "s03.select", status: "PASS", detail: `Selected rehearsal squadron (${previewText})` });
@@ -617,7 +685,8 @@ async function runReadMode(
           message: `Net SOL "${netSolText}" differed from chain vault SOL ${expectedSol4}`,
         });
       }
-      if (BigInt(truth.balances.vaultUsdcRaw) > 0n && !reservesText.includes("USDC")) {
+      const siteReservesOk = BigInt(truth.balances.vaultUsdcRaw) === 0n || reservesText.includes("USDC");
+      if (!siteReservesOk) {
         defects.push({
           screen: "S05-overview",
           kind: "mismatch",
@@ -625,7 +694,7 @@ async function runReadMode(
         });
       }
       await takeShot(page, config.outDir, "read-s05-overview", screenshots);
-      const ok = siteThresholdOk && siteSolOk;
+      const ok = siteThresholdOk && siteSolOk && siteReservesOk;
       steps.push({
         name: "s05.overview",
         status: ok ? "PASS" : "FAIL",
@@ -731,11 +800,7 @@ async function runReadMode(
       if (!usdcSite || !usdcSite.includes(expectedUsdc2)) {
         mismatches.push(`USDC amount site="${String(usdcSite)}" chain="${expectedUsdc2} USDC"`);
       } else if (!usdcSite.includes("USDC")) {
-        defects.push({
-          screen: "S06-assets",
-          kind: "mismatch",
-          message: `USDC balance "${usdcSite}" rendered raw mint label instead of "USDC"`,
-        });
+        mismatches.push(`USDC balance "${usdcSite}" rendered raw mint label instead of "USDC"`);
       }
       siteObserved.s06 = { solSite, usdcSite, totalSite };
       comparisons.s06 = { expectedSol4, expectedUsdc2, mismatches };
@@ -801,6 +866,10 @@ async function runReadMode(
                 ? normalizeSpace(await page.getByTestId("s10-status").textContent())
                 : null,
           };
+          if (latestDetail.index === "3") {
+            const amountEl = page.getByTestId("s10-amount");
+            latestDetail.amount = (await amountEl.count()) > 0 ? normalizeSpace(await amountEl.textContent()) : null;
+          }
         } else {
           defects.push({
             screen: "S10-proposal-detail",
@@ -813,6 +882,9 @@ async function runReadMode(
       const mismatches: string[] = [];
       if (activeCount !== chainActive) mismatches.push(`active proposals site=${activeCount} chain=${chainActive}`);
       if (historyCount !== chainHistory) mismatches.push(`history proposals site=${historyCount} chain=${chainHistory}`);
+      if (latestDetail && latestDetail.index === "3" && String(latestDetail.title).toLowerCase().includes("unknown")) {
+        mismatches.push(`proposal #3 decoded as "${String(latestDetail.title)}" instead of a verified swap`);
+      }
       siteObserved.s09 = { activeCount, historyCount, latestDetail };
       comparisons.s09 = { chainActive, chainHistory, mismatches };
       for (const mm of mismatches) defects.push({ screen: "S09-proposals", kind: "mismatch", message: mm });
@@ -978,6 +1050,12 @@ async function runReadMode(
     });
   }
 
+  const rpcProxyStats = session.rpcProxyStats();
+  logLine(
+    `read: /v1/rpc total=${rpcProxyStats.totalHttpRequests} http (${rpcProxyStats.totalRpcCalls} rpc) methods=${JSON.stringify(rpcProxyStats.byMethod)} byScreen=${JSON.stringify(Object.fromEntries(Object.entries(rpcProxyStats.byScreen).map(([k, v]) => [k, v.httpRequests])))}`,
+    secrets,
+  );
+
   const stepsPassed = steps.filter((s) => s.status === "PASS").length;
   const allStepsPassed = stepsPassed === steps.length && sendTxRequests.length === 0 && session.wallet.requests.length === 0;
 
@@ -994,6 +1072,7 @@ async function runReadMode(
     chain: summarizeChainTruth(truth),
     site: siteObserved,
     comparisons,
+    rpcProxyStats,
     walletRequests: session.wallet.requests,
     sendTransactionRequests: sendTxRequests,
     steps,
@@ -1212,6 +1291,12 @@ async function runDryMode(
     });
   }
 
+  const rpcProxyStats = session.rpcProxyStats();
+  logLine(
+    `dry: /v1/rpc total=${rpcProxyStats.totalHttpRequests} http (${rpcProxyStats.totalRpcCalls} rpc) methods=${JSON.stringify(rpcProxyStats.byMethod)}`,
+    secrets,
+  );
+
   const nonSkipped = steps.filter((s) => s.status !== "SKIP");
   const passed = nonSkipped.filter((s) => s.status === "PASS").length;
   const allOk = passed === nonSkipped.length && sendTxRequests.length === 0;
@@ -1228,6 +1313,7 @@ async function runDryMode(
     signatures: [],
     chain: summarizeChainTruth(truth),
     site: siteObserved,
+    rpcProxyStats,
     walletRequests: wallet.requests,
     sendTransactionRequests: sendTxRequests,
     steps,
@@ -2114,7 +2200,7 @@ export async function runDriver(config: DriverConfig): Promise<DriverReport> {
 
     const sanitized = redactDeep(report, secrets);
     const reportPath = join(config.outDir, `report-${config.mode}.json`);
-    writeFileSync(reportPath, `${JSON.stringify(sanitized, null, 2)}\n`, "utf8");
+    writeFileSync(reportPath, stringifyJsonReport(sanitized), "utf8");
     return sanitized;
   } finally {
     await browser.close();

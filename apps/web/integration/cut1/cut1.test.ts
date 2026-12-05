@@ -46,6 +46,8 @@ import type { BalanceLedger } from "./caps.ts";
 import {
   ConfigError,
   DEFAULT_CAPS,
+  DEFAULT_RPC_SECONDARY,
+  extractRpcMethods,
   FORWARDED_ENV_ALLOWLIST,
   HARD_CAP_CEILINGS,
   parseArgs,
@@ -53,6 +55,7 @@ import {
   redactDeep,
   redactText,
   shouldAttachAccessHeaders,
+  stringifyJsonReport,
   USDC_MINT,
 } from "./config.ts";
 import {
@@ -101,7 +104,18 @@ test("parseArgs accepts read and dry modes without key files or live confirmatio
   const dryCfg = parseArgs(["--mode", "dry", "--base-url", "https://app.opensquadron.com"], {});
   assert.equal(dryCfg.mode, "dry");
   assert.equal(dryCfg.runs, 1);
-  assert.equal(dryCfg.rpcSecondary, "https://app.opensquadron.com/v1/rpc");
+  assert.equal(dryCfg.rpcPrimary, "https://app.opensquadron.com/v1/rpc");
+  assert.equal(dryCfg.rpcSecondary, DEFAULT_RPC_SECONDARY);
+});
+
+test("extractRpcMethods counts single and batched JSON-RPC requests cleanly", () => {
+  assert.deepEqual(extractRpcMethods(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getMultipleAccounts", params: [] })), ["getMultipleAccounts"]);
+  assert.deepEqual(extractRpcMethods(JSON.stringify([
+    { jsonrpc: "2.0", id: 1, method: "getProgramAccounts", params: [] },
+    { jsonrpc: "2.0", id: 2, method: "getMultipleAccounts", params: [] },
+  ])), ["getProgramAccounts", "getMultipleAccounts"]);
+  assert.deepEqual(extractRpcMethods("not json"), []);
+  assert.deepEqual(extractRpcMethods(null), []);
 });
 
 test("parseArgs refuses live mode without --i-understand-real-funds, caps, journal, and key files", () => {
@@ -925,4 +939,29 @@ test("rehearsal snapshot validation accepts valid snapshot and refuses controlle
   assert.equal(webIntText.includes("WEB-INT "), true);
   assert.equal(/\brm\s+/.test(webIntText), false, "ops/run-box/web-int.sh must not invoke rm");
   assert.equal(/\brm\s+/.test(remoteText), false, "remote.sh must not invoke rm");
+});
+
+test("stringifyJsonReport serializes BigInt and Uint8Array fields after redactDeep", () => {
+  const syntheticVal = "cf-val-" + "z".repeat(12);
+  const payload = {
+    proposalIndex: 4n,
+    checked: {
+      bytes: new Uint8Array([1, 2, 3]),
+      squads: [{ decoded: { transactionIndex: 4n } }],
+    },
+    headers: { "CF-Access-Client-Secret": syntheticVal },
+    note: `leaked ${syntheticVal} here`,
+  };
+  const json = stringifyJsonReport(redactDeep(payload, [syntheticVal]));
+  const parsed = JSON.parse(json) as {
+    proposalIndex: string;
+    checked: { bytes: string; squads: Array<{ decoded: { transactionIndex: string } }> };
+    headers: Record<string, string>;
+    note: string;
+  };
+  assert.equal(parsed.proposalIndex, "4");
+  assert.equal(parsed.checked.bytes, "AQID");
+  assert.equal(parsed.checked.squads[0]?.decoded.transactionIndex, "4");
+  assert.equal(parsed.headers["CF-Access-Client-Secret"], "[REDACTED]");
+  assert.equal(parsed.note.includes(syntheticVal), false);
 });

@@ -1,7 +1,8 @@
 import type { Exact, PerpPosition, RiskReport, SquadronOverview, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
-import { abs, add, calculateExposure, calculateNav, compare, divide, multiply, sum } from "@opensquadron/risk";
+import { abs, add, calculateExposure, calculateLiquidReserves, calculateNav, compare, divide, multiply, sum } from "@opensquadron/risk";
 import { KEYLESS_ASSETS } from "@opensquadron/market/keyless";
 import { unavailable } from "./errors.ts";
+import { LIQUID_STABLE_MINTS, VERIFIED_USDT_MINT } from "./tokens.ts";
 
 export interface PortfolioInput {
   snapshot: SquadronSnapshot;
@@ -27,11 +28,12 @@ export function portfolio(input: PortfolioInput, treasury?: TreasuryProjection):
   if (balances.some(b => !b.price || b.price.stale || b.valueUsd === undefined)) unavailable("Fresh prices are required to value every balance");
   if (positions.length && !treasury) unavailable("Venue margin and liquidity projections are required for treasury risk");
   const navUsd = calculateNav(balances);
-  const betaMap = Object.fromEntries(KEYLESS_ASSETS.map(a => [a.mint, { asset: a.symbol, beta: "1" }]));
+  const betaMap: Record<string, { asset: string; beta: Exact }> = Object.fromEntries(KEYLESS_ASSETS.map(a => [a.mint, { asset: a.symbol, beta: "1" }]));
   betaMap.SOL = { asset: "SOL", beta: "1" };
+  betaMap[VERIFIED_USDT_MINT] = { asset: "USDT", beta: "1" };
   const exposure = calculateExposure(balances, positions, betaMap, rounding);
-  // Without liquidity evidence only immediately available native SOL is counted as liquid.
-  const liquidReservesUsd = treasury?.liquidReservesUsd ?? sum(balances.filter(b => b.holder === "vault" && b.asset.mint === "SOL").map(b => b.valueUsd!));
+  // Liquid reserves count vault-held verified stablecoins (cash-like assets), never venue equity or unlisted mints.
+  const liquidReservesUsd = treasury?.liquidReservesUsd ?? calculateLiquidReserves(balances, LIQUID_STABLE_MINTS);
   if (monthlySpendUsd !== undefined && compare(monthlySpendUsd, "0") < 0) throw new RangeError("Monthly spend cannot be negative");
   const spend = monthlySpendUsd === undefined ? {} : { monthlySpendUsd,
     ...(compare(monthlySpendUsd, "0") > 0 ? { runwayMonths: divide(liquidReservesUsd, monthlySpendUsd, rounding) } : {}) };

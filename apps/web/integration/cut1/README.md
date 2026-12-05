@@ -42,8 +42,8 @@ Only these variables are forwarded by `ops/run-box/web-int.sh` to `run-box`:
 | `CF_ACCESS_CLIENT_SECRET` | Deployed site behind Access | Cloudflare Access service token secret (`CF-Access-Client-Secret`, same-origin only) |
 | `OSQ_BASE_URL` | Optional | Deployed site origin (default `https://app.opensquadron.com`) |
 | `OSQ_MULTISIG` | Optional | Target multisig address (default `87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt`) |
-| `OSQ_RPC_PRIMARY` | Optional | First RPC endpoint for two-endpoint comparison (default `https://api.mainnet-beta.solana.com`) |
-| `OSQ_RPC_SECONDARY` | Optional | Second independent RPC endpoint (default `<base-url>/v1/rpc`) |
+| `OSQ_RPC_PRIMARY` | Optional | First RPC endpoint for two-endpoint comparison (default `<base-url>/v1/rpc`) |
+| `OSQ_RPC_SECONDARY` | Optional | Second independent RPC endpoint (default `https://solana-rpc.publicnode.com`) |
 | `OSQ_MEMBER1_PUBKEY` | Optional | Override Member 1 public key in dry/live mode |
 | `OSQ_MEMBER2_PUBKEY` | Optional | Override Member 2 public key in dry/live mode |
 | `OSQ_MEMBER1_KEY_FILE` | `live` | Path on `run-box` to Member 1 Solana keypair JSON file |

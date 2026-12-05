@@ -14,7 +14,7 @@ import { dirname } from "node:path";
 import type { Address, Sig, U64 } from "@opensquadron/contracts";
 import type { BalanceLedger, SpendDelta } from "./caps.ts";
 import type { DriverMode, SpendCaps } from "./config.ts";
-import { redactDeep } from "./config.ts";
+import { redactDeep, stringifyJsonReport } from "./config.ts";
 
 export const JOURNAL_FORMAT = "opensquadron-web-int-cut1-v1" as const;
 
@@ -132,7 +132,7 @@ export function saveJournalAtomic(
   mkdirSync(dirname(path), { recursive: true });
   const sanitized = redactDeep(journal, secrets);
   const tmpPath = `${path}.tmp.${process.pid}`;
-  writeFileSync(tmpPath, `${JSON.stringify(sanitized, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  writeFileSync(tmpPath, stringifyJsonReport(sanitized), { encoding: "utf8", mode: 0o600 });
   renameSync(tmpPath, path);
 }
 
