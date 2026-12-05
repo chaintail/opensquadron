@@ -13,6 +13,8 @@ data class DecodeContext(
     val percolatorPortfolioOwners: Map<String, String> = emptyMap(),
     /** When true, Percolator bilateral trades and portfolio closes require verified portfolio ownership. */
     val requireVerifiedPortfolioOwners: Boolean = false,
+    /** Squadron-derived keys (vault PDAs and ephemeral signers) refused as bilateral counterparties. */
+    val squadronKeys: Set<String> = emptySet(),
 )
 
 data class DecodeResult(val actions: List<DecodedAction>, val flags: List<RiskFlag> = emptyList())

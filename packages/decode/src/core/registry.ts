@@ -5,6 +5,14 @@ import { decodeBase64, encodeHex } from "./bytes.ts";
 export type DecodeContext = {
   assets?: ReadonlyMap<Address, AssetRef>;
   tokenAccounts?: ReadonlyMap<Address, AssetRef>;
+  /** Locally derived Squads vault address for the proposal being decoded, when known. */
+  vault?: Address | null;
+  /** Two-endpoint verified Percolator portfolio address -> owner address. */
+  percolatorPortfolioOwners?: ReadonlyMap<Address, Address>;
+  /** When true, Percolator bilateral trades and portfolio closes require verified portfolio ownership. */
+  requireVerifiedPortfolioOwners?: boolean;
+  /** Squadron-controlled keys (vault PDAs and ephemeral signers of the transaction). */
+  squadronKeys?: ReadonlySet<Address>;
 };
 export type DecodeResult = { actions: DecodedAction[]; flags: RiskFlag[] };
 export type InstructionDecoder = (instruction: Ix, context: DecodeContext) => DecodeResult | null;

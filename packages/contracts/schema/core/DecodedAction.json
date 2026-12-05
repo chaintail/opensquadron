@@ -114,6 +114,22 @@
         },
         "account": {
           "$ref": "Address.json"
+        },
+        "counterparty": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "$ref": "Address.json"
+            },
+            "side": {
+              "$ref": "Side.json"
+            }
+          },
+          "required": [
+            "account",
+            "side"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -182,6 +198,9 @@
           ]
         },
         "account": {
+          "$ref": "Address.json"
+        },
+        "rentRecipient": {
           "$ref": "Address.json"
         }
       },

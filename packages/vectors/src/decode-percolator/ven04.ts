@@ -16,12 +16,20 @@ export interface Ven04RefreshExpectation {
   owner?: string;
 }
 
+export interface Ven04CaseContext {
+  vault: string | null;
+  portfolioOwners: Record<string, string>;
+  squadronKeys: string[];
+  requireVerifiedOwners: boolean;
+}
+
 export interface Ven04Case {
   name: string;
   step: string;
   source: 'squadsVaultMessage' | 'topLevelTransaction';
   instructionIndex: number;
   op: number;
+  context: Ven04CaseContext;
   input: Ix;
   expected: DecodedAction;
   expectedFlags: RiskFlag[];
@@ -34,6 +42,7 @@ export interface Ven04StoredMessageCase {
   transactionIndex: string;
   encoding: 'compact';
   compactHex: string;
+  context: Ven04CaseContext;
   expectedActions: DecodedAction[];
   expectedFlags: RiskFlag[];
 }
@@ -142,6 +151,19 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
     dataB64: 'CgA=',
   });
 
+  const vaultCtx: Ven04CaseContext = {
+    vault: R1_VAULT,
+    portfolioOwners: { [CP]: RIG, [E0]: R1_VAULT },
+    squadronKeys: [R1_VAULT],
+    requireVerifiedOwners: true,
+  };
+  const cpCtx: Ven04CaseContext = {
+    vault: RIG,
+    portfolioOwners: { [CP]: RIG },
+    squadronKeys: [RIG],
+    requireVerifiedOwners: true,
+  };
+
   const vtOpenCreateAccountAction: DecodedAction = {
     kind: 'account.create',
     detail: `Create account ${E0}, 0.00560832 SOL rent, owner ${PROGRAM}`,
@@ -153,10 +175,12 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
   const vtOpenTradeAction: DecodedAction = {
     kind: 'perp.open', venue: 'percolator', market: 'BTC', side: 'short',
     sizeBase: '0.0001', limitPrice: '44623.933345', settle: 'sync', account: E0,
+    counterparty: { account: CP, side: 'long' },
   };
   const vtCloseTradeAction: DecodedAction = {
     kind: 'perp.close', venue: 'percolator', market: 'BTC', side: 'short',
     sizeBase: '0.0001', limitPrice: '44754.506065', settle: 'sync', account: E0,
+    counterparty: { account: CP, side: 'long' },
   };
   const vtSettleMeta: Ven04RefreshExpectation = { mode: 'forceHaircut', market: 'BTC', account: E0, owner: R1_VAULT };
   const vtSettleAction = unknownAction(vtSettleRefresh);
@@ -164,7 +188,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
   const vtExitWithdrawAction: DecodedAction = {
     kind: 'perp.collateral', venue: 'percolator', direction: 'withdraw', asset: ASSET, amount: '2.986093', account: E0,
   };
-  const vtExitCloseAction: DecodedAction = { kind: 'perp.account', venue: 'percolator', op: 'close', account: E0 };
+  const vtExitCloseAction: DecodedAction = { kind: 'perp.account', venue: 'percolator', op: 'close', account: E0, rentRecipient: R1_VAULT };
 
   const storedMessages: Ven04StoredMessageCase[] = [
     {
@@ -173,6 +197,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       transactionIndex: '19',
       encoding: 'compact',
       compactHex: '0302050c59787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839afe159398a284ec29c39694f24c1372ab543992020e805ea54cfaebdc392c2fc30fe2d8e9ff812a2e9628d56214245e40688d7fd4f4d6f42d7ce6e7cacd6c79a395640308ef2a42308cfae5a845416f61b08e1e74d345d9f42755987e489ccccc1d5e5dc2c02466e9e327102684645602f2cffa40d78f96123565029b2b5afcc1d5064bfe23aed3f182310fedbf7b51f640748f0d4f03d59097e470876d1b14a5b3008baa960df9fa473c8af9c6ef0b1127a403895a9e2f5040dac2559fda0c51192309fb7e6a69ed40946229616f25d36f6be6fb83c242f6cbe7a615d4c94de680000000000000000000000000000000000000000000000000000000000000000c8422a773b5e5fb5ac46e182f1d5825d08a5fb7ea80d3425818cc2490d714188c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d6106ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a904080200013400000000008093550000000000d003000000000000c8422a773b5e5fb5ac46e182f1d5825d08a5fb7ea80d3425818cc2490d71418809030301000100050907030100040a050b090006c0c62d0000000000090603060702010012000b006400000000000000a12fcb630a00000000',
+      context: vaultCtx,
       expectedActions: [vtOpenCreateAccountAction, vtOpenInitAction, vtOpenDepositAction, vtOpenTradeAction],
       expectedFlags: [],
     },
@@ -182,6 +207,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       transactionIndex: '20',
       encoding: 'compact',
       compactHex: '0201040759787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839affe2d8e9ff812a2e9628d56214245e40688d7fd4f4d6f42d7ce6e7cacd6c79a395640308ef2a42308cfae5a845416f61b08e1e74d345d9f42755987e489ccccc13008baa960df9fa473c8af9c6ef0b1127a403895a9e2f5040dac2559fda0c51192309fb7e6a69ed40946229616f25d36f6be6fb83c242f6cbe7a615d4c94de68e159398a284ec29c39694f24c1372ab543992020e805ea54cfaebdc392c2fc30c8422a773b5e5fb5ac46e182f1d5825d08a5fb7ea80d3425818cc2490d71418801060602030401050012000b0164000000000000005191936b0a00000000',
+      context: vaultCtx,
       expectedActions: [vtCloseTradeAction],
       expectedFlags: [],
     },
@@ -191,6 +217,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       transactionIndex: '21',
       encoding: 'compact',
       compactHex: '0101030559787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af5640308ef2a42308cfae5a845416f61b08e1e74d345d9f42755987e489ccccc13008baa960df9fa473c8af9c6ef0b1127a403895a9e2f5040dac2559fda0c511e159398a284ec29c39694f24c1372ab543992020e805ea54cfaebdc392c2fc30c8422a773b5e5fb5ac46e182f1d5825d08a5fb7ea80d3425818cc2490d7141880104040102030002000a0100',
+      context: vaultCtx,
       expectedActions: [vtSettleAction],
       expectedFlags: [vtSettleFlag],
     },
@@ -200,6 +227,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       transactionIndex: '22',
       encoding: 'compact',
       compactHex: '0101040859787bb642b0abf018f29463fb25caae126a07dfe46fff65451aa8ade70839af5640308ef2a42308cfae5a845416f61b08e1e74d345d9f42755987e489ccccc1e159398a284ec29c39694f24c1372ab543992020e805ea54cfaebdc392c2fc30d5e5dc2c02466e9e327102684645602f2cffa40d78f96123565029b2b5afcc1d5064bfe23aed3f182310fedbf7b51f640748f0d4f03d59097e470876d1b14a5bc8422a773b5e5fb5ac46e182f1d5825d08a5fb7ea80d3425818cc2490d714188c6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d6106ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9020507010200030604070900076d902d0000000000050302000001001300',
+      context: vaultCtx,
       expectedActions: [vtExitWithdrawAction, vtExitCloseAction],
       expectedFlags: [],
     },
@@ -214,6 +242,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'topLevelTransaction',
       instructionIndex,
       op: 10,
+      context: vaultCtx,
       input,
       expected: unknownAction(input),
       expectedFlags: [refreshFlag(meta)],
@@ -228,6 +257,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'squadsVaultMessage',
       instructionIndex: 1,
       op: 5,
+      context: vaultCtx,
       input: vtOpenInit,
       expected: vtOpenInitAction,
       expectedFlags: [],
@@ -238,6 +268,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'squadsVaultMessage',
       instructionIndex: 2,
       op: 6,
+      context: vaultCtx,
       input: vtOpenDeposit,
       expected: vtOpenDepositAction,
       expectedFlags: [],
@@ -248,6 +279,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'squadsVaultMessage',
       instructionIndex: 3,
       op: 11,
+      context: vaultCtx,
       input: vtOpenTrade,
       expected: vtOpenTradeAction,
       expectedFlags: [],
@@ -258,6 +290,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'squadsVaultMessage',
       instructionIndex: 0,
       op: 11,
+      context: vaultCtx,
       input: vtCloseTrade,
       expected: vtCloseTradeAction,
       expectedFlags: [],
@@ -268,6 +301,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'squadsVaultMessage',
       instructionIndex: 0,
       op: 10,
+      context: vaultCtx,
       input: vtSettleRefresh,
       expected: vtSettleAction,
       expectedFlags: [vtSettleFlag],
@@ -279,6 +313,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'squadsVaultMessage',
       instructionIndex: 0,
       op: 7,
+      context: vaultCtx,
       input: vtExitWithdraw,
       expected: vtExitWithdrawAction,
       expectedFlags: [],
@@ -289,6 +324,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'squadsVaultMessage',
       instructionIndex: 1,
       op: 19,
+      context: vaultCtx,
       input: vtExitClose,
       expected: vtExitCloseAction,
       expectedFlags: [],
@@ -299,6 +335,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'topLevelTransaction',
       instructionIndex: 3,
       op: 5,
+      context: cpCtx,
       input: cpSetupInit,
       expected: { kind: 'perp.account', venue: 'percolator', op: 'create', account: CP },
       expectedFlags: [],
@@ -309,6 +346,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'topLevelTransaction',
       instructionIndex: 4,
       op: 6,
+      context: cpCtx,
       input: cpSetupDeposit,
       expected: { kind: 'perp.collateral', venue: 'percolator', direction: 'deposit', asset: ASSET, amount: '0.95', account: CP },
       expectedFlags: [],
@@ -319,6 +357,7 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'topLevelTransaction',
       instructionIndex: 2,
       op: 7,
+      context: cpCtx,
       input: cpExitWithdraw,
       expected: { kind: 'perp.collateral', venue: 'percolator', direction: 'withdraw', asset: ASSET, amount: '0.962162', account: CP },
       expectedFlags: [],
@@ -329,8 +368,9 @@ export function buildVen04Cases(): { storedMessages: Ven04StoredMessageCase[]; c
       source: 'topLevelTransaction',
       instructionIndex: 3,
       op: 19,
+      context: cpCtx,
       input: cpExitClose,
-      expected: { kind: 'perp.account', venue: 'percolator', op: 'close', account: CP },
+      expected: { kind: 'perp.account', venue: 'percolator', op: 'close', account: CP, rentRecipient: RIG },
       expectedFlags: [],
     },
     refreshCase('ven04_vt_open_execute_refresh_lp', 'vt-open-execute', 2, LP),

@@ -15,6 +15,7 @@ export interface ParsedSwiftGateDigest {
   overallSha256: string;
   decodeCore: string;
   decodeJupiter: string;
+  decodePercolator: string;
   decodePhoenix: string;
   squadsMessages: string;
   generatedMessages: string;
@@ -175,7 +176,7 @@ export function verifyEmbeddedCorpusSwift(
 /** Parses the single marker line emitted by DifferentialDecodeTests.swift inside the iOS gate log. */
 export function parseSwiftGateDigest(logText: string): ParsedSwiftGateDigest | null {
   const match = logText.match(
-    /^QA02B-SWIFT-DIFF cases=(\d+) overallSha256=([0-9a-f]{64}) decodeCore=([0-9a-f]{64}) decodeJupiter=([0-9a-f]{64}) decodePhoenix=([0-9a-f]{64}) squadsMessages=([0-9a-f]{64}) generatedMessages=([0-9a-f]{64}) mismatches=(\d+)$/m,
+    /^QA02B-SWIFT-DIFF cases=(\d+) overallSha256=([0-9a-f]{64}) decodeCore=([0-9a-f]{64}) decodeJupiter=([0-9a-f]{64}) decodePercolator=([0-9a-f]{64}) decodePhoenix=([0-9a-f]{64}) squadsMessages=([0-9a-f]{64}) generatedMessages=([0-9a-f]{64}) mismatches=(\d+)$/m,
   );
   if (!match) return null;
   return {
@@ -183,10 +184,11 @@ export function parseSwiftGateDigest(logText: string): ParsedSwiftGateDigest | n
     overallSha256: match[2]!,
     decodeCore: match[3]!,
     decodeJupiter: match[4]!,
-    decodePhoenix: match[5]!,
-    squadsMessages: match[6]!,
-    generatedMessages: match[7]!,
-    mismatches: Number(match[8]),
+    decodePercolator: match[5]!,
+    decodePhoenix: match[6]!,
+    squadsMessages: match[7]!,
+    generatedMessages: match[8]!,
+    mismatches: Number(match[9]),
   };
 }
 
@@ -200,6 +202,7 @@ export function compareSwiftDigest(
     parsed.overallSha256 === tsManifest.overallSha256 &&
     parsed.decodeCore === tsManifest.sections.decodeCore.sha256 &&
     parsed.decodeJupiter === tsManifest.sections.decodeJupiter.sha256 &&
+    parsed.decodePercolator === tsManifest.sections.decodePercolator.sha256 &&
     parsed.decodePhoenix === tsManifest.sections.decodePhoenix.sha256 &&
     parsed.squadsMessages === tsManifest.sections.squadsMessages.sha256 &&
     parsed.generatedMessages === tsManifest.sections.generatedMessages.sha256;

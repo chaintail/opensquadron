@@ -87,6 +87,8 @@ public enum PhoenixDecoder {
     private struct ParsedSplApprove {
         let tokenAccount: Address
         let delegate: Address
+        let delegateIsSigner: Bool
+        let delegateIsWritable: Bool
         let owner: Address
         let amount: UInt64
         let mint: Address?
@@ -505,17 +507,46 @@ public enum PhoenixDecoder {
 
     // MARK: - Parsers
 
-    private static func matches(
+    /// Checks minimum required privileges so compiled Squads/Solana messages decode without rejecting promoted bits.
+    private static func hasPrivileges(
         _ ix: Ix,
         _ index: Int,
-        signer: Bool,
+        requireSigner: Bool,
+        requireWritable: Bool,
+        expected: String? = nil
+    ) -> Bool {
+        guard index >= 0 && index < ix.keys.count else { return false }
+        let meta = ix.keys[index]
+        return (!requireSigner || meta.isSigner)
+            && (!requireWritable || meta.isWritable)
+            && (expected == nil || meta.pubkey.value == expected)
+    }
+
+    /// Fixed program/state/mint/PDA accounts keep exact non-signer and writability flags.
+    private static func isFixedAccount(
+        _ ix: Ix,
+        _ index: Int,
         writable: Bool,
         expected: String? = nil
     ) -> Bool {
         guard index >= 0 && index < ix.keys.count else { return false }
         let meta = ix.keys[index]
-        return meta.isSigner == signer
+        return !meta.isSigner
             && meta.isWritable == writable
+            && (expected == nil || meta.pubkey.value == expected)
+    }
+
+    /// Fixed non-signer account whose writability may be promoted by another instruction in a compiled message.
+    private static func isFixedNonSigner(
+        _ ix: Ix,
+        _ index: Int,
+        requireWritable: Bool,
+        expected: String? = nil
+    ) -> Bool {
+        guard index >= 0 && index < ix.keys.count else { return false }
+        let meta = ix.keys[index]
+        return !meta.isSigner
+            && (!requireWritable || meta.isWritable)
             && (expected == nil || meta.pubkey.value == expected)
     }
 
@@ -526,7 +557,7 @@ public enum PhoenixDecoder {
         core: EmbeddedCore?
     ) throws -> Bool {
         guard end - start >= 2,
-              matches(ix, start, signer: false, writable: true, expected: gtiHeader)
+              isFixedAccount(ix, start, writable: true, expected: gtiHeader)
         else {
             return false
         }
@@ -571,15 +602,17 @@ public enum PhoenixDecoder {
         if tag == 4 {
             guard data.count == 9,
                   ix.keys.count == 3,
-                  matches(ix, 0, signer: false, writable: true),
-                  matches(ix, 1, signer: false, writable: false),
-                  matches(ix, 2, signer: true, writable: false)
+                  isFixedAccount(ix, 0, writable: true),
+                  hasPrivileges(ix, 1, requireSigner: false, requireWritable: false),
+                  hasPrivileges(ix, 2, requireSigner: true, requireWritable: false)
             else {
                 return nil
             }
             return ParsedSplApprove(
                 tokenAccount: ix.keys[0].pubkey,
                 delegate: ix.keys[1].pubkey,
+                delegateIsSigner: ix.keys[1].isSigner,
+                delegateIsWritable: ix.keys[1].isWritable,
                 owner: ix.keys[2].pubkey,
                 amount: readU64LE(data, offset: 1),
                 mint: nil,
@@ -589,16 +622,18 @@ public enum PhoenixDecoder {
         if tag == 13 {
             guard data.count == 10,
                   ix.keys.count == 4,
-                  matches(ix, 0, signer: false, writable: true),
-                  matches(ix, 1, signer: false, writable: false),
-                  matches(ix, 2, signer: false, writable: false),
-                  matches(ix, 3, signer: true, writable: false)
+                  isFixedAccount(ix, 0, writable: true),
+                  isFixedNonSigner(ix, 1, requireWritable: false),
+                  hasPrivileges(ix, 2, requireSigner: false, requireWritable: false),
+                  hasPrivileges(ix, 3, requireSigner: true, requireWritable: false)
             else {
                 return nil
             }
             return ParsedSplApprove(
                 tokenAccount: ix.keys[0].pubkey,
                 delegate: ix.keys[2].pubkey,
+                delegateIsSigner: ix.keys[2].isSigner,
+                delegateIsWritable: ix.keys[2].isWritable,
                 owner: ix.keys[3].pubkey,
                 amount: readU64LE(data, offset: 1),
                 mint: ix.keys[1].pubkey,
@@ -612,7 +647,11 @@ public enum PhoenixDecoder {
         _ parsed: ParsedSplApprove,
         core: EmbeddedCore?
     ) throws -> Bool {
-        guard parsed.delegate.value == emberState, parsed.amount > 0 else {
+        guard parsed.delegate.value == emberState,
+              !parsed.delegateIsSigner,
+              !parsed.delegateIsWritable,
+              parsed.amount > 0
+        else {
             return false
         }
         if let mint = parsed.mint {
@@ -653,14 +692,14 @@ public enum PhoenixDecoder {
         let owner = ix.keys[0].pubkey.value
         let usdcAta = try associatedTokenAddress(owner: owner, mint: usdcMint, core: core)
         let phoenixAta = try associatedTokenAddress(owner: owner, mint: canonicalMint, core: core)
-        guard matches(ix, 0, signer: true, writable: false),
-              matches(ix, 1, signer: false, writable: false, expected: emberState),
-              matches(ix, 2, signer: false, writable: false, expected: usdcMint),
-              matches(ix, 3, signer: false, writable: true, expected: canonicalMint),
-              matches(ix, 4, signer: false, writable: true, expected: usdcAta),
-              matches(ix, 5, signer: false, writable: true, expected: phoenixAta),
-              matches(ix, 6, signer: false, writable: true, expected: emberVault),
-              matches(ix, 7, signer: false, writable: false, expected: DecodePrograms.token)
+        guard hasPrivileges(ix, 0, requireSigner: true, requireWritable: false),
+              isFixedAccount(ix, 1, writable: false, expected: emberState),
+              isFixedAccount(ix, 2, writable: false, expected: usdcMint),
+              isFixedAccount(ix, 3, writable: true, expected: canonicalMint),
+              isFixedAccount(ix, 4, writable: true, expected: usdcAta),
+              isFixedAccount(ix, 5, writable: true, expected: phoenixAta),
+              isFixedAccount(ix, 6, writable: true, expected: emberVault),
+              isFixedAccount(ix, 7, writable: false, expected: DecodePrograms.token)
         else {
             return nil
         }
@@ -689,10 +728,10 @@ public enum PhoenixDecoder {
         let amount = readU64LE(data, offset: 8)
         guard amount > 0 else { return nil }
 
-        guard matches(ix, 0, signer: false, writable: false, expected: eternalProgramId),
-              matches(ix, 1, signer: false, writable: false, expected: logAuthority),
-              matches(ix, 2, signer: false, writable: true, expected: globalConfig),
-              matches(ix, 3, signer: true, writable: false)
+        guard isFixedAccount(ix, 0, writable: false, expected: eternalProgramId),
+              isFixedAccount(ix, 1, writable: false, expected: logAuthority),
+              isFixedAccount(ix, 2, writable: true, expected: globalConfig),
+              hasPrivileges(ix, 3, requireSigner: true, requireWritable: false)
         else {
             return nil
         }
@@ -702,10 +741,10 @@ public enum PhoenixDecoder {
 
         if isDeposit {
             guard ix.keys.count >= 10,
-                  matches(ix, 4, signer: false, writable: true, expected: phoenixAta),
-                  matches(ix, 5, signer: false, writable: true),
-                  matches(ix, 6, signer: false, writable: true, expected: globalVault),
-                  matches(ix, 7, signer: false, writable: false, expected: DecodePrograms.token),
+                  isFixedAccount(ix, 4, writable: true, expected: phoenixAta),
+                  isFixedAccount(ix, 5, writable: true),
+                  isFixedAccount(ix, 6, writable: true, expected: globalVault),
+                  isFixedAccount(ix, 7, writable: false, expected: DecodePrograms.token),
                   try validArenas(ix, start: 8, end: ix.keys.count, core: core)
             else {
                 return nil
@@ -719,13 +758,13 @@ public enum PhoenixDecoder {
         }
 
         guard ix.keys.count >= 12,
-              matches(ix, 4, signer: false, writable: true),
-              matches(ix, 5, signer: false, writable: true, expected: perpAssetMap),
-              matches(ix, 6, signer: false, writable: true, expected: globalVault),
-              matches(ix, 7, signer: false, writable: true, expected: phoenixAta),
-              matches(ix, 8, signer: false, writable: false, expected: DecodePrograms.token),
+              isFixedAccount(ix, 4, writable: true),
+              isFixedAccount(ix, 5, writable: true, expected: perpAssetMap),
+              isFixedAccount(ix, 6, writable: true, expected: globalVault),
+              isFixedAccount(ix, 7, writable: true, expected: phoenixAta),
+              isFixedAccount(ix, 8, writable: false, expected: DecodePrograms.token),
               try validArenas(ix, start: 9, end: ix.keys.count - 1, core: core),
-              matches(ix, ix.keys.count - 1, signer: false, writable: true, expected: withdrawQueue)
+              isFixedAccount(ix, ix.keys.count - 1, writable: true, expected: withdrawQueue)
         else {
             return nil
         }
@@ -756,12 +795,15 @@ public enum PhoenixDecoder {
             return nil
         }
         let expectedAta = try associatedTokenAddress(owner: owner, mint: mint, core: core)
-        guard matches(ix, 0, signer: true, writable: true),
-              matches(ix, 1, signer: false, writable: true, expected: expectedAta),
-              matches(ix, 2, signer: false, writable: false),
-              matches(ix, 3, signer: false, writable: false),
-              matches(ix, 4, signer: false, writable: false, expected: DecodePrograms.system),
-              matches(ix, 5, signer: false, writable: false, expected: DecodePrograms.token)
+        let mintOk = (mint == canonicalMint)
+            ? isFixedNonSigner(ix, 3, requireWritable: false, expected: mint)
+            : isFixedAccount(ix, 3, writable: false, expected: mint)
+        guard hasPrivileges(ix, 0, requireSigner: true, requireWritable: true),
+              isFixedAccount(ix, 1, writable: true, expected: expectedAta),
+              hasPrivileges(ix, 2, requireSigner: false, requireWritable: false),
+              mintOk,
+              isFixedAccount(ix, 4, writable: false, expected: DecodePrograms.system),
+              isFixedAccount(ix, 5, writable: false, expected: DecodePrograms.token)
         else {
             return nil
         }
@@ -822,15 +864,15 @@ public enum PhoenixDecoder {
             return nil
         }
         let spline = try splineCollectionAddress(market: pin.market, core: core)
-        guard matches(ix, 0, signer: false, writable: false, expected: eternalProgramId),
-              matches(ix, 1, signer: false, writable: false, expected: logAuthority),
-              matches(ix, 2, signer: false, writable: true, expected: globalConfig),
-              matches(ix, 3, signer: true, writable: false),
-              matches(ix, 4, signer: false, writable: true),
-              matches(ix, 5, signer: false, writable: true, expected: perpAssetMap),
+        guard isFixedAccount(ix, 0, writable: false, expected: eternalProgramId),
+              isFixedAccount(ix, 1, writable: false, expected: logAuthority),
+              isFixedAccount(ix, 2, writable: true, expected: globalConfig),
+              hasPrivileges(ix, 3, requireSigner: true, requireWritable: false),
+              isFixedAccount(ix, 4, writable: true),
+              isFixedAccount(ix, 5, writable: true, expected: perpAssetMap),
               try validArenas(ix, start: 6, end: ix.keys.count - 2, core: core),
-              matches(ix, ix.keys.count - 2, signer: false, writable: true, expected: pin.market),
-              matches(ix, ix.keys.count - 1, signer: false, writable: true, expected: spline)
+              isFixedAccount(ix, ix.keys.count - 2, writable: true, expected: pin.market),
+              isFixedAccount(ix, ix.keys.count - 1, writable: true, expected: spline)
         else {
             return nil
         }

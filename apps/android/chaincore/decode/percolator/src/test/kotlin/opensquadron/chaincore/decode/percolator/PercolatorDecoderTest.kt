@@ -7,6 +7,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -25,9 +26,11 @@ import opensquadron.chaincore.model.ContractJson
 import opensquadron.chaincore.model.DecodedActionPerpAccount
 import opensquadron.chaincore.model.DecodedActionPerpAccountOp
 import opensquadron.chaincore.model.DecodedActionPerpClose
+import opensquadron.chaincore.model.DecodedActionPerpCloseCounterparty
 import opensquadron.chaincore.model.DecodedActionPerpCollateral
 import opensquadron.chaincore.model.DecodedActionPerpCollateralDirection
 import opensquadron.chaincore.model.DecodedActionPerpOpen
+import opensquadron.chaincore.model.DecodedActionPerpOpenCounterparty
 import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.Ix
 import opensquadron.chaincore.model.IxKey
@@ -45,6 +48,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -55,13 +59,39 @@ class PercolatorDecoderTest {
 
     private fun cases(): List<JsonObject> = loader.cases("decode-percolator/ix.json").map { it.jsonObject }
 
+    private fun ven04Doc(): JsonObject = loader.load("decode-percolator/ven04.json")
+
+    private fun ven04Cases(): List<JsonObject> = ven04Doc().getValue("cases").jsonArray.map { it.jsonObject }
+
+    private fun ven04Messages(): List<JsonObject> = ven04Doc().getValue("storedMessages").jsonArray.map { it.jsonObject }
+
     private fun caseNamed(name: String): JsonObject =
         cases().single { it.getValue("name").jsonPrimitive.content == name }
 
     private fun instruction(case: JsonObject): Ix =
         ContractJson.codec.decodeFromJsonElement(Ix.serializer(), case.getValue("input"))
 
+    private fun parseContext(obj: JsonObject?): DecodeContext {
+        if (obj == null) return DecodeContext()
+        val vault = obj["vault"]?.jsonPrimitive?.content
+        val owners = obj["portfolioOwners"]?.jsonObject?.entries?.associate { (k, v) -> k to v.jsonPrimitive.content }
+            ?: emptyMap()
+        val squadronKeys = obj["squadronKeys"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet() ?: emptySet()
+        val requireVerified = obj["requireVerifiedOwners"]?.jsonPrimitive?.boolean ?: false
+        return DecodeContext(
+            vault = vault,
+            percolatorPortfolioOwners = owners,
+            requireVerifiedPortfolioOwners = requireVerified,
+            squadronKeys = squadronKeys,
+        )
+    }
+
     private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun hexBytes(hex: String): ByteArray {
+        require(hex.length % 2 == 0) { "Odd hex string length" }
+        return ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+    }
 
     private fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 
@@ -83,16 +113,6 @@ class PercolatorDecoderTest {
         assertEquals(reason, flag.evidence["reason"])
     }
 
-    private fun contextForCase(case: JsonObject): DecodeContext {
-        val params = case.getValue("parameters").jsonObject
-        val op = params.getValue("op").jsonPrimitive.int
-        return if (op == 11) {
-            DecodeContext(vault = params.getValue("longOwner").jsonPrimitive.content)
-        } else {
-            DecodeContext()
-        }
-    }
-
     @Test
     fun `manifest pins the decode-percolator vector corpus, seven ops and derived dex vault`() {
         val base = VectorLoader.repositoryRoot().resolve("packages/vectors/out/decode-percolator")
@@ -104,10 +124,12 @@ class PercolatorDecoderTest {
         val expectedOps = listOf(5, 6, 7, 10, 11, 19, 23)
         val coverage = manifest.getValue("coverage").jsonObject
         assertEquals(expectedOps, coverage.getValue("ops").jsonArray.map { it.jsonPrimitive.int })
-        // coverage.cases totals every vector file in the manifest (ix.json plus later files such as ven04.json).
         val fileCases = manifest.getValue("files").jsonObject.values.sumOf { it.jsonObject.getValue("cases").jsonPrimitive.int }
         assertEquals(fileCases, coverage.getValue("cases").jsonPrimitive.int)
-        assertEquals(28, cases().size)
+        assertEquals(48, coverage.getValue("cases").jsonPrimitive.int)
+        assertEquals(33, cases().size)
+        assertEquals(15, ven04Cases().size)
+        assertEquals(4, ven04Messages().size)
         assertEquals(
             expectedOps,
             cases().map { it.getValue("parameters").jsonObject.getValue("op").jsonPrimitive.int }.distinct().sorted(),
@@ -124,32 +146,27 @@ class PercolatorDecoderTest {
     }
 
     @TestFactory
-    fun `all 28 independent decode-percolator vectors match exact contract JSON`(): List<DynamicTest> =
+    fun `all 33 independent decode-percolator vectors match exact contract JSON and flags`(): List<DynamicTest> =
         cases().map { case ->
             val name = case.getValue("name").jsonPrimitive.content
-            val params = case.getValue("parameters").jsonObject
-            val op = params.getValue("op").jsonPrimitive.int
+            val op = case.getValue("parameters").jsonObject.getValue("op").jsonPrimitive.int
             DynamicTest.dynamicTest("decode-percolator/$name") {
                 val ix = instruction(case)
-                // AND-05: third-party rent destination on close fails closed to unknown so the recipient is preserved.
-                if (name == "close_to_other_recipient") {
-                    assertUnknown(ix)
-                    assertUnknown(ix, context = DecodeContext(vault = params.getValue("authority").jsonPrimitive.content))
-                    return@dynamicTest
-                }
-                // AND-04: bilateral trades without vault context must refuse instead of assuming the long leg.
-                if (op == 11) {
-                    assertUnknown(ix)
-                }
-                val ctx = contextForCase(case)
+                val ctx = parseContext(case["context"]?.jsonObject)
                 val actual = registry.decode(ix, ctx)
-                val encoded = ContractJson.encodeToElement(actual.actions)
+                val encodedActions = ContractJson.encodeToElement(actual.actions)
+                val encodedFlags = ContractJson.encodeToElement(actual.flags)
                 val expected = case.getValue("expected").jsonObject
-                assertEquals(JsonArray(listOf(expected)), encoded)
-                ContractJson.validate("DecodedAction[]", encoded)
+                val expectedFlags = case.getValue("expectedFlags").jsonArray
+                assertEquals(JsonArray(listOf(expected)), encodedActions, name)
+                assertEquals(expectedFlags, encodedFlags, name)
+                ContractJson.validate("DecodedAction[]", encodedActions)
                 actual.flags.forEach { ContractJson.validate("RiskFlag", ContractJson.encodeToElement(it)) }
                 if (expected.getValue("kind").jsonPrimitive.content == "unknown") {
-                    assertUnknown(ix, context = ctx)
+                    assertTrue(actual.flags.any { it.code == RiskCode.V_UNKNOWN_PROGRAM }, name)
+                    if (op == 10) {
+                        assertNotNull(PercolatorDecoder.decodeRefreshLeg(ix), name)
+                    }
                 } else {
                     assertTrue(actual.flags.isEmpty(), "Semantic Percolator action should not emit flags: $name")
                     val description = renderer.describe(actual.actions.single())
@@ -160,15 +177,59 @@ class PercolatorDecoderTest {
         }
 
     @TestFactory
-    fun `truncated or extended semantic layouts fail closed to unknown`(): List<DynamicTest> =
-        cases().filter {
-            val name = it.getValue("name").jsonPrimitive.content
-            name != "close_to_other_recipient" &&
-                it.getValue("expected").jsonObject.getValue("kind").jsonPrimitive.content != "unknown"
+    fun `all 15 ven04 compiled Percolator vectors match exact contract JSON and flags`(): List<DynamicTest> =
+        ven04Cases().map { case ->
+            val name = case.getValue("name").jsonPrimitive.content
+            DynamicTest.dynamicTest("decode-percolator/ven04/$name") {
+                val ix = instruction(case)
+                val ctx = parseContext(case["context"]?.jsonObject)
+                val actual = registry.decode(ix, ctx)
+                val encodedActions = ContractJson.encodeToElement(actual.actions)
+                val encodedFlags = ContractJson.encodeToElement(actual.flags)
+                assertEquals(JsonArray(listOf(case.getValue("expected").jsonObject)), encodedActions, name)
+                assertEquals(case.getValue("expectedFlags").jsonArray, encodedFlags, name)
+                ContractJson.validate("DecodedAction[]", encodedActions)
+                actual.flags.forEach { ContractJson.validate("RiskFlag", ContractJson.encodeToElement(it)) }
+                val expectedRefresh = case["expectedRefresh"]?.jsonObject
+                if (expectedRefresh != null) {
+                    val refresh = assertNotNull(PercolatorDecoder.decodeRefreshLeg(ix), name)
+                    assertEquals(expectedRefresh.getValue("mode").jsonPrimitive.content, refresh.mode, name)
+                    assertEquals(expectedRefresh.getValue("market").jsonPrimitive.content, refresh.market, name)
+                    assertEquals(expectedRefresh.getValue("account").jsonPrimitive.content, refresh.account, name)
+                    assertEquals(expectedRefresh["owner"]?.jsonPrimitive?.content, refresh.owner, name)
+                }
+            }
         }
+
+    @TestFactory
+    fun `all 4 ven04 compiled Squads stored messages decode directly through StoredMessages`(): List<DynamicTest> =
+        ven04Messages().map { msg ->
+            val name = msg.getValue("name").jsonPrimitive.content
+            DynamicTest.dynamicTest("decode-percolator/ven04-msg/$name") {
+                val bytes = hexBytes(msg.getValue("compactHex").jsonPrimitive.content)
+                val encoding = if (msg.getValue("encoding").jsonPrimitive.content == "compact") {
+                    StoredMessages.Encoding.COMPACT
+                } else {
+                    StoredMessages.Encoding.BORSH
+                }
+                val ixs = StoredMessages.decompile(bytes, encoding = encoding)
+                val ctx = parseContext(msg["context"]?.jsonObject)
+                val actual = registry.decodeAll(ixs, ctx)
+                val encodedActions = ContractJson.encodeToElement(actual.actions)
+                val encodedFlags = ContractJson.encodeToElement(actual.flags)
+                assertEquals(msg.getValue("expectedActions").jsonArray, encodedActions, name)
+                assertEquals(msg.getValue("expectedFlags").jsonArray, encodedFlags, name)
+                ContractJson.validate("DecodedAction[]", encodedActions)
+                actual.flags.forEach { ContractJson.validate("RiskFlag", ContractJson.encodeToElement(it)) }
+            }
+        }
+
+    @TestFactory
+    fun `truncated or extended semantic layouts fail closed to unknown`(): List<DynamicTest> =
+        cases().filter { it.getValue("expected").jsonObject.getValue("kind").jsonPrimitive.content != "unknown" }
             .map { case ->
                 val name = case.getValue("name").jsonPrimitive.content
-                val ctx = contextForCase(case)
+                val ctx = parseContext(case["context"]?.jsonObject)
                 DynamicTest.dynamicTest("bounds/$name") {
                     val ix = instruction(case)
                     val bytes = Base64.getDecoder().decode(ix.dataB64)
@@ -180,28 +241,48 @@ class PercolatorDecoderTest {
             }
 
     @TestFactory
-    fun `altered privileges and missing or extra fixed accounts fail closed to unknown`(): List<DynamicTest> =
-        cases().filter {
-            val name = it.getValue("name").jsonPrimitive.content
-            name != "close_to_other_recipient" &&
-                it.getValue("expected").jsonObject.getValue("kind").jsonPrimitive.content != "unknown"
-        }
+    fun `dropped required privileges, fixed-account elevation and missing or extra fixed accounts fail closed`(): List<DynamicTest> =
+        cases().filter { it.getValue("expected").jsonObject.getValue("kind").jsonPrimitive.content != "unknown" }
             .map { case ->
                 val name = case.getValue("name").jsonPrimitive.content
                 val op = case.getValue("parameters").jsonObject.getValue("op").jsonPrimitive.int
-                val ctx = contextForCase(case)
+                val ctx = parseContext(case["context"]?.jsonObject)
+                val fixedIndices = when (op) {
+                    5 -> setOf(0)
+                    6, 7 -> setOf(0, 4, 5, 6)
+                    11 -> setOf(0, 1)
+                    19 -> emptySet()
+                    23 -> setOf(0, 3, 4, 5, 6)
+                    else -> emptySet()
+                }
                 DynamicTest.dynamicTest("accounts/$name") {
                     val ix = instruction(case)
                     for (index in ix.keys.indices) {
-                        val flippedSigner = ix.keys.toMutableList().apply {
-                            this[index] = this[index].copy(isSigner = !this[index].isSigner)
+                        val key = ix.keys[index]
+                        // Dropping any required privilege must fail closed.
+                        if (key.isSigner) {
+                            val droppedSigner = ix.keys.toMutableList().apply { this[index] = key.copy(isSigner = false) }
+                            assertUnknown(ix.copy(keys = droppedSigner), context = ctx)
                         }
-                        assertUnknown(ix.copy(keys = flippedSigner), context = ctx)
-
-                        val flippedWritable = ix.keys.toMutableList().apply {
-                            this[index] = this[index].copy(isWritable = !this[index].isWritable)
+                        if (key.isWritable) {
+                            val droppedWritable = ix.keys.toMutableList().apply { this[index] = key.copy(isWritable = false) }
+                            assertUnknown(ix.copy(keys = droppedWritable), context = ctx)
                         }
-                        assertUnknown(ix.copy(keys = flippedWritable), context = ctx)
+                        // Fixed program/state/mint accounts never become signers; fixed readonly never becomes writable.
+                        if (index in fixedIndices) {
+                            val elevatedSigner = ix.keys.toMutableList().apply { this[index] = key.copy(isSigner = true) }
+                            assertUnknown(ix.copy(keys = elevatedSigner), context = ctx)
+                            if (!key.isWritable) {
+                                val elevatedWritable = ix.keys.toMutableList().apply { this[index] = key.copy(isWritable = true) }
+                                assertUnknown(ix.copy(keys = elevatedWritable), context = ctx)
+                            }
+                        } else if (op == 23 && index >= 7) {
+                            // Trailing extra accounts in op 23 may be promoted writable, never signer.
+                            val elevatedSigner = ix.keys.toMutableList().apply { this[index] = key.copy(isSigner = true) }
+                            assertUnknown(ix.copy(keys = elevatedSigner), context = ctx)
+                            val promotedWritable = ix.keys.toMutableList().apply { this[index] = key.copy(isWritable = true) }
+                            assertNotEquals("unknown", registry.decode(ix.copy(keys = promotedWritable), ctx).actions.single().kind)
+                        }
                     }
                     val requiredCount = if (op == 23) 7 else ix.keys.size
                     for (count in 0 until requiredCount) {
@@ -223,12 +304,10 @@ class PercolatorDecoderTest {
 
         for (name in listOf("deposit_three_usdc", "withdraw_three_usdc")) {
             val ix = instruction(caseNamed(name))
-            // Substituting dex, authority ATA, USDC mint, dex vault or token program must fail closed.
             for (index in listOf(0, 3, 4, 5, 6)) {
                 val tampered = ix.keys.toMutableList().apply { this[index] = this[index].copy(pubkey = systemKey) }
                 assertUnknown(ix.copy(keys = tampered))
             }
-            // Substituting another owner's ATA into keys[3] (withdrawal drain attack) must fail closed.
             val otherDeposit = instruction(caseNamed("deposit_from_other_owner"))
             val otherAta = otherDeposit.keys[3].pubkey
             assertNotEquals(ix.keys[3].pubkey, otherAta)
@@ -238,7 +317,7 @@ class PercolatorDecoderTest {
 
         val bilateralCase = caseNamed("bilateral_open")
         val bilateral = instruction(bilateralCase)
-        val bilateralCtx = contextForCase(bilateralCase)
+        val bilateralCtx = parseContext(bilateralCase["context"]?.jsonObject)
         for (index in listOf(0, 1)) {
             val tampered = bilateral.keys.toMutableList().apply { this[index] = this[index].copy(pubkey = systemKey) }
             assertUnknown(bilateral.copy(keys = tampered), context = bilateralCtx)
@@ -249,14 +328,12 @@ class PercolatorDecoderTest {
             val tampered = matcher.keys.toMutableList().apply { this[index] = this[index].copy(pubkey = systemKey) }
             assertUnknown(matcher.copy(keys = tampered))
         }
-        // Duplicating any account in op 23 (including trailing extraAccounts) must fail closed.
         val dupExtra = matcher.copy(keys = matcher.keys + IxKey(matcher.keys[6].pubkey, isSigner = false, isWritable = false))
         assertUnknown(dupExtra)
         val dupPortfolio = matcher.copy(keys = matcher.keys.toMutableList().apply {
             this[1] = this[1].copy(pubkey = matcher.keys[2].pubkey)
         })
         assertUnknown(dupPortfolio)
-        // Adding a distinct readonly extra account stays valid.
         val validExtra = matcher.copy(keys = matcher.keys + IxKey(systemKey, isSigner = false, isWritable = false))
         assertIs<DecodedActionPerpOpen>(registry.decode(validExtra).actions.single())
     }
@@ -265,7 +342,7 @@ class PercolatorDecoderTest {
     fun `invalid opcodes, modes, side tags, zero bounds and wrong program ids fail closed`() {
         val bilateralCase = caseNamed("bilateral_open")
         val bilateral = instruction(bilateralCase)
-        val bilateralCtx = contextForCase(bilateralCase)
+        val bilateralCtx = parseContext(bilateralCase["context"]?.jsonObject)
         val bilateralBytes = Base64.getDecoder().decode(bilateral.dataB64)
         for (mode in listOf(2, 3, 4, 255)) {
             val changed = bilateralBytes.copyOf().also { it[1] = mode.toByte() }
@@ -287,25 +364,22 @@ class PercolatorDecoderTest {
             assertUnknown(matcher.copy(dataB64 = b64(changed)))
         }
 
-        // Unsupported Percolator ops (including SetPortfolioMatcher op 22 and Liquidate op 12) remain unknown.
         for (op in listOf(0, 1, 2, 3, 4, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 24, 255)) {
             val ix = Ix(Address(PercolatorDecoder.PROGRAM), emptyList(), b64(byteArrayOf(op.toByte())))
             assertUnknown(ix)
         }
         assertUnknown(Ix(Address(PercolatorDecoder.PROGRAM), emptyList(), ""))
 
-        // Wrong program ID never decodes as Percolator, directly or through a registry.
         val wrongProgram = matcher.copy(programId = matcher.keys[2].pubkey)
         assertNull(PercolatorDecoder.decode(wrongProgram))
         assertUnknown(wrongProgram, reason = "unregisteredProgram")
 
-        // Malformed envelope throws rather than inventing raw bytes.
         assertFailsWith<IllegalArgumentException> { PercolatorDecoder.decode(matcher.copy(dataB64 = "Ag")) }
         assertFailsWith<IllegalArgumentException> { PercolatorDecoder.decode(matcher.copy(programId = Address("not-base58!"))) }
     }
 
     @Test
-    fun `bilateral perspective projects onto the vault side without affecting matcher trades`() {
+    fun `bilateral perspective projects onto the vault side with counterparty without affecting matcher trades`() {
         val openCase = caseNamed("bilateral_open")
         val closeCase = caseNamed("bilateral_close")
         val params = openCase.getValue("parameters").jsonObject
@@ -314,34 +388,33 @@ class PercolatorDecoderTest {
         val openIx = instruction(openCase)
         val closeIx = instruction(closeCase)
 
-        // Counterparty sits on the long side -> vault views the short side and short portfolio.
         val shortView = createDecoderRegistry().registerPercolator(longPortfolio)
         val openShort = assertIs<DecodedActionPerpOpen>(shortView.decode(openIx).actions.single())
         assertEquals(Side.V_short, openShort.side)
         assertEquals(Address(shortPortfolio), openShort.account)
+        assertEquals(DecodedActionPerpOpenCounterparty(Address(longPortfolio), Side.V_long), openShort.counterparty)
         val closeShort = assertIs<DecodedActionPerpClose>(shortView.decode(closeIx).actions.single())
         assertEquals(Side.V_short, closeShort.side)
         assertEquals(Address(shortPortfolio), closeShort.account)
+        assertEquals(DecodedActionPerpCloseCounterparty(Address(longPortfolio), Side.V_long), closeShort.counterparty)
 
-        // Counterparty sits on the short side -> vault views the long side and long portfolio.
         val longView = createDecoderRegistry().registerPercolator(shortPortfolio)
         val openLong = assertIs<DecodedActionPerpOpen>(longView.decode(openIx).actions.single())
         assertEquals(Side.V_long, openLong.side)
         assertEquals(Address(longPortfolio), openLong.account)
+        assertEquals(DecodedActionPerpOpenCounterparty(Address(shortPortfolio), Side.V_short), openLong.counterparty)
 
-        // Unrelated counterparty fails closed to unknown.
         val unrelated = createDecoderRegistry().registerPercolator(PercolatorDecoder.LP)
-        assertUnknown(openIx, target = unrelated)
+        assertUnknown(openIx, target = unrelated, reason = "bilateralVaultOwnsNeitherLeg")
 
-        // Aliased bilateral trade where both portfolios equal counterparty fails closed.
         val aliasedKeys = openIx.keys.toMutableList().apply { this[4] = this[4].copy(pubkey = Address(longPortfolio)) }
-        assertUnknown(openIx.copy(keys = aliasedKeys), target = shortView)
+        assertUnknown(openIx.copy(keys = aliasedKeys), target = shortView, reason = "bilateralAliasedPortfolio")
 
-        // Matcher trades keep their own taker side even when bilateral counterparty is configured.
         val matcherIx = instruction(caseNamed("matcher_open_short"))
         val matcherAction = assertIs<DecodedActionPerpOpen>(shortView.decode(matcherIx).actions.single())
         assertEquals(Side.V_short, matcherAction.side)
         assertEquals(matcherIx.keys[1].pubkey, matcherAction.account)
+        assertNull(matcherAction.counterparty)
 
         assertFailsWith<IllegalArgumentException> { PercolatorDecoder.bilateral("not-valid-base58") }
     }
@@ -353,21 +426,19 @@ class PercolatorDecoderTest {
         assertUnknown(initIx, target = baseRegistry, reason = "unregisteredProgram")
         assertFailsWith<IllegalArgumentException> { registry.registerPercolator() }
 
-        // Close with third-party rent destination fails closed to unknown so keys[2] is preserved.
         val closeOther = instruction(caseNamed("close_to_other_recipient"))
         assertNotEquals(closeOther.keys[1].pubkey, closeOther.keys[2].pubkey)
         assertTrue(closeOther.keys[2].isWritable)
-        assertUnknown(closeOther)
+        assertUnknown(closeOther, reason = "closeRentRecipientNotVault")
 
-        // Close returning rent to authority (and expected vault) decodes cleanly.
         val closeOwner = instruction(caseNamed("close_to_owner"))
         val closeAction = assertIs<DecodedActionPerpAccount>(
             registry.decode(closeOwner, DecodeContext(vault = closeOwner.keys[1].pubkey.value)).actions.single(),
         )
         assertEquals(DecodedActionPerpAccountOp.V_close, closeAction.op)
         assertEquals(closeOwner.keys[0].pubkey, closeAction.account)
+        assertEquals(closeOwner.keys[1].pubkey, closeAction.rentRecipient)
 
-        // Verify wording titles and lines for every semantic Percolator action kind.
         val openText = renderer.describe(registry.decode(instruction(caseNamed("matcher_open_short"))).actions.single())
         assertEquals("Open a short BTC position on Percolator", openText.title)
         assertEquals(
@@ -415,9 +486,6 @@ class PercolatorDecoderTest {
     fun `stored message with lookup-table loaded Percolator program id decodes end to end`() {
         val ix = instruction(caseNamed("matcher_eth_precision"))
         val dataBytes = Base64.getDecoder().decode(ix.dataB64).map { it.toInt() and 0xff }
-        // Static accounts: [0] signer readonly (taker), [1] writable nonsigner (takerPortfolio).
-        // Lookup table writable: [2] DEX, [3] LP, [4] MATCHER_CONTEXT, [5] ETH market.
-        // Lookup table readonly: [6] MATCHER, [7] Percolator program ID.
         val tableKey = AddressLookupTable(
             key = PercolatorDecoder.USDC_MINT,
             addresses = listOf(
@@ -457,7 +525,7 @@ class PercolatorDecoderTest {
     }
 
     @Test
-    fun `bilateral vault perspective selects vault leg and enforces verified portfolio ownership`() {
+    fun `bilateral ruling b selects vault leg, emits counterparty, and refuses self-trade, squadron counterparty and unverified owners`() {
         val openCase = caseNamed("bilateral_open")
         val params = openCase.getValue("parameters").jsonObject
         val longPortfolio = params.getValue("longPortfolio").jsonPrimitive.content
@@ -466,39 +534,54 @@ class PercolatorDecoderTest {
         val shortOwner = params.getValue("shortOwner").jsonPrimitive.content
         val openIx = instruction(openCase)
 
-        // Default decode without vault context fails closed instead of defaulting to long.
+        // Default decode without vault context fails closed with bilateralNoVault.
         assertNull(PercolatorDecoder.decode(openIx))
-        assertUnknown(openIx)
+        assertUnknown(openIx, reason = "bilateralNoVault")
 
-        // Vault owning short leg decodes as short on shortPortfolio.
+        // Vault owning short leg decodes as short on shortPortfolio with long counterparty.
         val shortCtx = DecodeContext(
             vault = shortOwner,
             percolatorPortfolioOwners = mapOf(longPortfolio to longOwner, shortPortfolio to shortOwner),
             requireVerifiedPortfolioOwners = true,
+            squadronKeys = setOf(shortOwner),
         )
         val shortAction = assertIs<DecodedActionPerpOpen>(registry.decode(openIx, shortCtx).actions.single())
         assertEquals(Side.V_short, shortAction.side)
         assertEquals(Address(shortPortfolio), shortAction.account)
+        assertEquals(DecodedActionPerpOpenCounterparty(Address(longPortfolio), Side.V_long), shortAction.counterparty)
 
-        // Vault owning long leg decodes as long on longPortfolio.
-        val longCtx = shortCtx.copy(vault = longOwner)
+        // Vault owning long leg decodes as long on longPortfolio with short counterparty.
+        val longCtx = shortCtx.copy(vault = longOwner, squadronKeys = setOf(longOwner))
         val longAction = assertIs<DecodedActionPerpOpen>(registry.decode(openIx, longCtx).actions.single())
         assertEquals(Side.V_long, longAction.side)
         assertEquals(Address(longPortfolio), longAction.account)
+        assertEquals(DecodedActionPerpOpenCounterparty(Address(shortPortfolio), Side.V_short), longAction.counterparty)
 
-        // Missing or mismatched verified portfolio owner fails closed.
-        assertUnknown(openIx, context = DecodeContext(vault = shortOwner, requireVerifiedPortfolioOwners = true))
+        // Missing or mismatched verified portfolio owner fails closed with bilateralOwnerUnverified.
         assertUnknown(
             openIx,
+            reason = "bilateralOwnerUnverified",
+            context = DecodeContext(vault = shortOwner, requireVerifiedPortfolioOwners = true),
+        )
+        assertUnknown(
+            openIx,
+            reason = "bilateralOwnerUnverified",
             context = shortCtx.copy(percolatorPortfolioOwners = mapOf(longPortfolio to longOwner, shortPortfolio to longOwner)),
         )
 
-        // Ambiguous self-trade where vault signs both legs fails closed.
+        // Vault signing both legs fails closed with bilateralVaultOwnsBothLegs.
         val selfKeys = openIx.keys.toMutableList().apply { this[3] = this[3].copy(pubkey = Address(shortOwner)) }
-        assertUnknown(openIx.copy(keys = selfKeys), context = DecodeContext(vault = shortOwner))
+        assertUnknown(openIx.copy(keys = selfKeys), reason = "bilateralVaultOwnsBothLegs", context = DecodeContext(vault = shortOwner))
 
-        // Unrelated vault fails closed.
-        assertUnknown(openIx, context = DecodeContext(vault = PercolatorDecoder.LP))
+        // Unrelated vault fails closed with bilateralVaultOwnsNeitherLeg.
+        assertUnknown(openIx, reason = "bilateralVaultOwnsNeitherLeg", context = DecodeContext(vault = PercolatorDecoder.LP))
+
+        // Counterparty owner in squadronKeys fails closed with bilateralSquadronCounterparty.
+        assertUnknown(
+            openIx,
+            reason = "bilateralSquadronCounterparty",
+            context = shortCtx.copy(squadronKeys = setOf(shortOwner, longOwner)),
+        )
 
         // Portfolio binary layout parser validates program, size, magic and DEX.
         val portfolioData = ByteArray(PercolatorDecoder.PORTFOLIO_DATA_SIZE).also { buf ->
@@ -520,7 +603,7 @@ class PercolatorDecoderTest {
     }
 
     @Test
-    fun `close account requires rent to authority and expected vault and preserves third-party recipients`() {
+    fun `close account requires rent to authority and expected vault and emits rentRecipient`() {
         val closeOwner = instruction(caseNamed("close_to_owner"))
         val portfolio = closeOwner.keys[0].pubkey
         val vault = closeOwner.keys[1].pubkey
@@ -542,11 +625,10 @@ class PercolatorDecoderTest {
         assertNotEquals(decodedA, decodedB)
         assertEquals(recipientA, assertIs<DecodedActionUnknown>(decodedA.actions.single()).accounts[2].pubkey)
         assertEquals(recipientB, assertIs<DecodedActionUnknown>(decodedB.actions.single()).accounts[2].pubkey)
+        assertEquals("closeRentRecipientNotVault", decodedA.flags.single().evidence["reason"])
 
-        // When rent returns to a non-vault authority, vault context rejects it.
-        assertUnknown(closeOwner, context = DecodeContext(vault = recipientA.value))
+        assertUnknown(closeOwner, reason = "closeRentRecipientNotVault", context = DecodeContext(vault = recipientA.value))
 
-        // When rent returns to the expected vault and portfolio ownership is verified, close decodes cleanly.
         val verifiedCtx = DecodeContext(
             vault = vault.value,
             percolatorPortfolioOwners = mapOf(portfolio.value to vault.value),
@@ -555,7 +637,11 @@ class PercolatorDecoderTest {
         val ok = assertIs<DecodedActionPerpAccount>(registry.decode(closeTo(vault), verifiedCtx).actions.single())
         assertEquals(DecodedActionPerpAccountOp.V_close, ok.op)
         assertEquals(portfolio, ok.account)
-        // Missing verified ownership fails closed when required.
-        assertUnknown(closeTo(vault), context = DecodeContext(vault = vault.value, requireVerifiedPortfolioOwners = true))
+        assertEquals(vault, ok.rentRecipient)
+        assertUnknown(
+            closeTo(vault),
+            reason = "closeOwnerUnverified",
+            context = DecodeContext(vault = vault.value, requireVerifiedPortfolioOwners = true),
+        )
     }
 }

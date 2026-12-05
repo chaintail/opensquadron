@@ -2,7 +2,7 @@ import type { BuildEnv, Ctx, InnerPlan, Ix, OuterPrelude, PerpsVenue } from '@op
 import { PerpPositionSchema, PerpQuoteSchema } from '@opensquadron/contracts';
 import { compare, multiply, toRaw } from '@opensquadron/risk';
 import { isWithinSlippageBand, slippageLimitAtoms } from '../read/math.ts';
-import { bilateralDecoder, decode, explainError } from './decode.ts';
+import { bilateralDecoder, decode, decodePercolatorInstruction, explainError } from './decode.ts';
 import { env, ephemeral, invalid, market, ownedPortfolios, PercolatorWriteError, portfolio, portfolioRent, verified } from './state.ts';
 import { createStatus } from './status.ts';
 import { CORE, DEX, LP, MARKETS, SYSTEM, TOKEN, USDC, addressAt, atoms, bilateralTrade,
@@ -206,7 +206,15 @@ export function createPercolatorWrite(options: WriteOptions = {}): WriteMethods 
       await funding(c, e.vault, amount);
       const frozenPrice = options.bilateral ? reference : price;
       instructions.push(collateral(account, e.vault, amount, true), trade(account, e.vault, q.request.symbol, buy, false, quantity, frozenPrice));
-      return { ...plan(instructions, e, accounts.length ? 0 : 1, decodeInstruction), priceBand: { limitPrice: decimal(frozenPrice), referencePrice: decimal(reference), bandBps: q.request.maxSlippageBps } };
+      const planDecode = options.bilateral
+        ? bilateralDecoder(options.bilateral.portfolio, {
+          vault: e.vault,
+          percolatorPortfolioOwners: new Map([[account, e.vault], [options.bilateral.portfolio, options.bilateral.owner]]),
+          requireVerifiedPortfolioOwners: true,
+          squadronKeys: new Set([e.vault, ...e.ephemeralSigners]),
+        })
+        : decodeInstruction;
+      return { ...plan(instructions, e, accounts.length ? 0 : 1, planDecode), priceBand: { limitPrice: decimal(frozenPrice), referencePrice: decimal(reference), bandBps: q.request.maxSlippageBps } };
     },
     buildClose: async (c, p, fraction, slippage, e) => {
       PerpPositionSchema.parse(p); env(e); bps(slippage);
@@ -233,7 +241,15 @@ export function createPercolatorWrite(options: WriteOptions = {}): WriteMethods 
       const buy = p.side === 'short';
       const price = positive(slippageLimitAtoms(m.mark, slippage, buy));
       const frozenPrice = options.bilateral ? m.mark : price;
-      return { ...plan([trade(p.account, e.vault, p.symbol, buy, true, quantity, frozenPrice)], e, 0, decodeInstruction),
+      const planDecode = options.bilateral
+        ? bilateralDecoder(options.bilateral.portfolio, {
+          vault: e.vault,
+          percolatorPortfolioOwners: new Map([[p.account, e.vault], [options.bilateral.portfolio, options.bilateral.owner]]),
+          requireVerifiedPortfolioOwners: true,
+          squadronKeys: new Set([e.vault, ...e.ephemeralSigners]),
+        })
+        : decodeInstruction;
+      return { ...plan([trade(p.account, e.vault, p.symbol, buy, true, quantity, frozenPrice)], e, 0, planDecode),
         priceBand: { limitPrice: decimal(frozenPrice), referencePrice: decimal(m.mark), bandBps: slippage } };
     },
     buildExit: async (c, vault, e) => {
@@ -244,7 +260,13 @@ export function createPercolatorWrite(options: WriteOptions = {}): WriteMethods 
       if (state.legs.some(l => l.side !== 0 || l.basis !== 0n)) throw new PercolatorWriteError('openLeg', 'Close every open leg before exiting');
       if (state.legs.length || state.locked || state.mm || state.im) throw new PercolatorWriteError('unsettledCapital', 'Settle remaining portfolio state before exiting');
       await funding(c, vault, 0n);
-      return plan([...(state.capital > 0n ? [collateral(a.address, vault, state.capital, false)] : []), closeAccount(a.address, vault)], e);
+      const exitDecode = (ix: Ix) => decodePercolatorInstruction(ix, {
+        vault,
+        percolatorPortfolioOwners: new Map([[a.address, vault]]),
+        requireVerifiedPortfolioOwners: true,
+        squadronKeys: new Set([vault]),
+      }).actions[0] ?? null;
+      return plan([...(state.capital > 0n ? [collateral(a.address, vault, state.capital, false)] : []), closeAccount(a.address, vault)], e, 0, exitDecode);
     },
     buildOuterPrelude: async (c, t) => {
       const pairs = new Map<string, Ix>();

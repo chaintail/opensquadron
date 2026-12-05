@@ -116,6 +116,13 @@ Additive only: no existing name, field or fixture changed shape, every v1, v1.1 
 
 Not in v1.3, still open for the contracts owner: both endpoint slots and the commitment on `VerifiedRead` (rest of CR-RPC-1), `PreparedTx.innerMessageHash` and `VoteArgs.expectedTransactionHash` (FIX-SQUADS CR-1, CR-2), the prelude allow-list (CR-3), the block-height declaration of CR-RPC-3, and MKT-02's market-reading metadata.
 
+## v1.4 additions
+
+Additive only: no existing name, required field or fixture changed shape, every v1 to v1.3 fixture and test parses unchanged, and both new fields are optional. Generated files were regenerated: `schema/core/DecodedAction.json`, `schema/core/core.schema.json`, `openapi.yaml`, and the agentic schema outputs that embed `DecodedAction`, plus the Android (`apps/android/chaincore/model/**`) and iOS (`apps/ios/ChainCore/Sources/Model/**`) generated contract models.
+
+1. **Bilateral counterparty leg** (requested by DEC-MIRROR / AND-04). Optional `counterparty?: { account: Address; side: "long" | "short" }` on `DecodedAction` kinds `perp.open` and `perp.close`. Names the opposite portfolio account and side on a two-sided Percolator trade alongside the vault's own `account` and `side`.
+2. **Account close rent recipient** (requested by DEC-MIRROR / AND-05). Optional `rentRecipient?: Address` on `DecodedAction` kind `perp.account`. Records where reclaimed rent is sent when `op` is `"close"`. Until every client renders `rentRecipient`, decoders accept closes only when rent returns to the vault and fail closed to `unknown` for third-party recipients.
+
 ## Fixtures
 
 `fixtures/core/` holds one squadron snapshot, eight proposals covering every `ProposalStatus` and every `DecodedAction` kind, three perp positions (a filled Jupiter short, a Jupiter short awaiting its keeper, a Percolator short) and six findings across the three verdicts. Addresses other than well-known program and mint ids are SHA-256 hashes of a label, so no key is known for them. Fixture strings never reach a release build.

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -18,6 +19,7 @@ import opensquadron.chaincore.decode.core.Description
 import opensquadron.chaincore.decode.core.StoredMessages
 import opensquadron.chaincore.decode.core.WordingRenderer
 import opensquadron.chaincore.decode.core.createDecoderRegistry
+import opensquadron.chaincore.decode.percolator.registerPercolator
 import opensquadron.chaincore.decode.phoenix.PhoenixDecoder
 import opensquadron.chaincore.decode.phoenix.decodeAllWithPhoenix
 import opensquadron.chaincore.decode.phoenix.registerPhoenix
@@ -41,7 +43,7 @@ import kotlin.test.assertTrue
  * line for the Android gate log, and asserts zero differences against tools/proof/diff/corpus/ts-hashes.json.
  */
 class DifferentialDecodeTest {
-    private val registry = createDecoderRegistry().registerPhoenix()
+    private val registry = createDecoderRegistry().registerPercolator().registerPhoenix()
     private val renderer = WordingRenderer()
     private val loader = VectorLoader()
     private val root: Path = VectorLoader.repositoryRoot()
@@ -100,7 +102,19 @@ class DifferentialDecodeTest {
             obj[key]?.jsonObject?.mapValues { (_, v) ->
                 ContractJson.codec.decodeFromJsonElement(AssetRef.serializer(), v)
             } ?: emptyMap()
-        return DecodeContext(mapAssets("assets"), mapAssets("tokenAccounts"))
+        val vault = obj["vault"]?.jsonPrimitive?.content
+        val owners = obj["portfolioOwners"]?.jsonObject?.entries?.associate { (k, v) -> k to v.jsonPrimitive.content }
+            ?: emptyMap()
+        val squadronKeys = obj["squadronKeys"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet() ?: emptySet()
+        val requireVerified = obj["requireVerifiedOwners"]?.jsonPrimitive?.boolean ?: false
+        return DecodeContext(
+            assets = mapAssets("assets"),
+            tokenAccounts = mapAssets("tokenAccounts"),
+            vault = vault,
+            percolatorPortfolioOwners = owners,
+            requireVerifiedPortfolioOwners = requireVerified,
+            squadronKeys = squadronKeys,
+        )
     }
 
     private fun parseTables(array: JsonArray): List<AddressLookupTable> = array.map { item ->
@@ -146,6 +160,7 @@ class DifferentialDecodeTest {
         val allRecords = mutableListOf<JsonObject>()
         val coreRecords = mutableListOf<JsonObject>()
         val jupiterRecords = mutableListOf<JsonObject>()
+        val percolatorRecords = mutableListOf<JsonObject>()
         val phoenixRecords = mutableListOf<JsonObject>()
         val squadsRecords = mutableListOf<JsonObject>()
         val generatedRecords = mutableListOf<JsonObject>()
@@ -176,7 +191,46 @@ class DifferentialDecodeTest {
             allRecords.add(record)
         }
 
-        // 2b. Committed VEN-07 decode-phoenix single (40) and sequence (6) vectors (46 cases)
+        // 2a. Committed F-12 / DEC-MIRROR decode-percolator vectors (33 ix + 15 ven04 + 4 ven04 messages = 52 cases)
+        for (item in loader.cases("decode-percolator/ix.json")) {
+            val c = item.jsonObject
+            val name = c.getValue("name").jsonPrimitive.content
+            val ix = ContractJson.codec.decodeFromJsonElement(Ix.serializer(), c.getValue("input"))
+            val ctx = parseContext(c["context"]?.jsonObject)
+            val decoded = registry.decode(ix, ctx)
+            val record = buildRecord("decode-percolator/ix.json/$name", "decodePercolator", null, decoded.actions, decoded.flags)
+            percolatorRecords.add(record)
+            allRecords.add(record)
+        }
+        val ven04Doc = loader.load("decode-percolator/ven04.json")
+        for (item in ven04Doc.getValue("cases").jsonArray) {
+            val c = item.jsonObject
+            val name = c.getValue("name").jsonPrimitive.content
+            val ix = ContractJson.codec.decodeFromJsonElement(Ix.serializer(), c.getValue("input"))
+            val ctx = parseContext(c["context"]?.jsonObject)
+            val decoded = registry.decode(ix, ctx)
+            val record = buildRecord("decode-percolator/ven04.json/$name", "decodePercolator", null, decoded.actions, decoded.flags)
+            percolatorRecords.add(record)
+            allRecords.add(record)
+        }
+        for (item in ven04Doc.getValue("storedMessages").jsonArray) {
+            val msg = item.jsonObject
+            val name = msg.getValue("name").jsonPrimitive.content
+            val encoding = if (msg.getValue("encoding").jsonPrimitive.content == "compact") {
+                StoredMessages.Encoding.COMPACT
+            } else {
+                StoredMessages.Encoding.BORSH
+            }
+            val wire = hexBytes(msg.getValue("compactHex").jsonPrimitive.content)
+            val resolved = StoredMessages.decompile(wire, emptyList(), encoding)
+            val ctx = parseContext(msg["context"]?.jsonObject)
+            val decoded = registry.decodeAll(resolved, ctx)
+            val record = buildRecord("decode-percolator/ven04.json/msg/$name", "decodePercolator", resolved, decoded.actions, decoded.flags)
+            percolatorRecords.add(record)
+            allRecords.add(record)
+        }
+
+        // 2b. Committed VEN-07 decode-phoenix single (40), sequence (6), ven07 single (10) and ven07 messages (8) = 64 cases
         for (item in loader.cases("decode-phoenix/ix.json")) {
             val c = item.jsonObject
             val name = c.getValue("name").jsonPrimitive.content
@@ -195,6 +249,33 @@ class DifferentialDecodeTest {
             val decoded = registry.decodeAllWithPhoenix(ixs, DecodeContext())
             assertEquals(PhoenixDecoder.decodeInstructions(ixs), decoded, "Phoenix standalone vs registry parity: $name")
             val record = buildRecord("decode-phoenix/withdraw-approval.json/$name", "decodePhoenix", null, decoded.actions, decoded.flags)
+            phoenixRecords.add(record)
+            allRecords.add(record)
+        }
+        val ven07Path = root.resolve("packages/vectors/out/decode-phoenix/ven07.json")
+        val ven07Doc = ContractJson.codec.parseToJsonElement(Files.readString(ven07Path)).jsonObject
+        for (item in ven07Doc.getValue("cases").jsonArray) {
+            val c = item.jsonObject
+            val name = c.getValue("name").jsonPrimitive.content
+            val ix = ContractJson.codec.decodeFromJsonElement(Ix.serializer(), c.getValue("input"))
+            val decoded = PhoenixDecoder.decodeInstruction(ix)
+            val record = buildRecord("decode-phoenix/ven07.json/$name", "decodePhoenix", null, decoded.actions, decoded.flags)
+            phoenixRecords.add(record)
+            allRecords.add(record)
+        }
+        for (item in ven07Doc.getValue("storedMessages").jsonArray) {
+            val msg = item.jsonObject
+            val name = msg.getValue("name").jsonPrimitive.content
+            val encoding = if (msg.getValue("encoding").jsonPrimitive.content == "compact") {
+                StoredMessages.Encoding.COMPACT
+            } else {
+                StoredMessages.Encoding.BORSH
+            }
+            val wire = hexBytes(msg.getValue("compactHex").jsonPrimitive.content)
+            val resolved = StoredMessages.decompile(wire, emptyList(), encoding)
+            val decoded = registry.decodeAllWithPhoenix(resolved, DecodeContext())
+            assertEquals(PhoenixDecoder.decodeInstructions(resolved), decoded, "Phoenix ven07 standalone vs registry parity: $name")
+            val record = buildRecord("decode-phoenix/ven07.json/msg/$name", "decodePhoenix", resolved, decoded.actions, decoded.flags)
             phoenixRecords.add(record)
             allRecords.add(record)
         }
@@ -280,6 +361,7 @@ class DifferentialDecodeTest {
 
         val (coreSha, coreById) = summarize(coreRecords)
         val (jupiterSha, jupiterById) = summarize(jupiterRecords)
+        val (percolatorSha, percolatorById) = summarize(percolatorRecords)
         val (phoenixSha, phoenixById) = summarize(phoenixRecords)
         val (squadsSha, squadsById) = summarize(squadsRecords)
         val (generatedSha, generatedById) = summarize(generatedRecords)
@@ -306,6 +388,7 @@ class DifferentialDecodeTest {
             put("sections", buildJsonObject {
                 put("decodeCore", sectionJson(coreRecords.size, coreSha, coreById))
                 put("decodeJupiter", sectionJson(jupiterRecords.size, jupiterSha, jupiterById))
+                put("decodePercolator", sectionJson(percolatorRecords.size, percolatorSha, percolatorById))
                 put("decodePhoenix", sectionJson(phoenixRecords.size, phoenixSha, phoenixById))
                 put("squadsMessages", sectionJson(squadsRecords.size, squadsSha, squadsById))
                 put("generatedMessages", sectionJson(generatedRecords.size, generatedSha, generatedById))
@@ -323,6 +406,7 @@ class DifferentialDecodeTest {
         val actualBySection = mapOf(
             "decodeCore" to coreById,
             "decodeJupiter" to jupiterById,
+            "decodePercolator" to percolatorById,
             "decodePhoenix" to phoenixById,
             "squadsMessages" to squadsById,
             "generatedMessages" to generatedById,
@@ -340,7 +424,8 @@ class DifferentialDecodeTest {
 
         println(
             "QA02-KOTLIN-DIFF cases=${allRecords.size} overallSha256=$overallSha " +
-                "decodeCore=$coreSha decodeJupiter=$jupiterSha decodePhoenix=$phoenixSha squadsMessages=$squadsSha " +
+                "decodeCore=$coreSha decodeJupiter=$jupiterSha decodePercolator=$percolatorSha " +
+                "decodePhoenix=$phoenixSha squadsMessages=$squadsSha " +
                 "generatedMessages=$generatedSha mismatches=${mismatches.size}",
         )
 
