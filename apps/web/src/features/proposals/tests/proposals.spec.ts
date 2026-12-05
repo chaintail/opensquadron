@@ -42,7 +42,8 @@ const EXPECTED: Record<string, { tabs: ("needs" | "active" | "history")[]; dock:
 test.describe("S09 proposals", () => {
   test("every fixture proposal sits in its tabs, newest first", async ({ page }) => {
     await open(page, listPath());
-    await expect(page.getByTestId("s09-row-7")).toBeVisible();
+    // First test on each worker: the dev server compiles the page on this load, so allow it longer.
+    await expect(page.getByTestId("s09-row-7")).toBeVisible({ timeout: 15_000 });
     for (const tab of ["needs", "active", "history"] as const) {
       await page.getByTestId(`s09-tab-${tab}`).click();
       const want = Object.entries(EXPECTED).filter(([, e]) => e.tabs.includes(tab)).map(([i]) => i);
