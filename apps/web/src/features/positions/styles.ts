@@ -6,7 +6,7 @@
  * The one literal is the 900 px breakpoint, `layout.desktopMin`: media queries cannot read a custom
  * property, and the kit uses the same edge.
  */
-import { roleVar as v } from "@opensquadron/ui-web";
+import { DESKTOP, roleVar as v } from "@opensquadron/ui-web";
 import { tokens } from "@opensquadron/ui-tokens";
 // The token stylesheet: its `@font-face` rules load the faces in `font.face` (OS Sans, OS Mono and
 // Archivo for the word mark). Its variables carry the same values as the app theme.
@@ -29,33 +29,43 @@ const ROLE_FIXES = Object.entries(tokens.type as Record<string, { family?: strin
 
 export const positionsCss = String.raw`
 .s19{${ROLE_FIXES};font-family:var(--font-sans)}
-.s19{display:flex;flex-direction:column;gap:${v("space.4")};padding-bottom:${v("space.6")};max-width:${v("layout.contentMax")}}
+.s19{display:flex;flex-direction:column;gap:${v("space.4")};padding-bottom:${v("space.6")};max-width:${v("layout.contentMax")};min-width:0}
 .s19-head{display:flex;flex-direction:column;gap:${v("space.1")}}
 .s19-head h1,.s19-head p{margin:0}
 .s19-head p{text-wrap:pretty}
-.s19-venue+.s19-venue{margin-top:${v("space.4")}}
+.s19-venue+.s19-venue{margin-top:${v("space.5")}}
 .s19-venue{display:flex;flex-direction:column;gap:${v("space.3")};min-width:0}
-.s19-venue .os-sec{margin:0}
-.s19-venue .os-sec__act{display:flex;gap:${v("space.2")};align-items:center}
+.s19-vh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:${v("space.2")}}
+.s19-vh__title{display:flex;flex-wrap:wrap;align-items:center;gap:${v("space.2")}}
+.s19-vh h2{margin:0}
 
-/* metric row: one card in four cells on desktop, four cards in a 2 x 2 grid on phones */
-.s19-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:${v("space.3")};margin:0}
-.s19-metric{display:flex;flex-direction:column;gap:${v("space.1")};min-width:0;padding:${v("space.3")} ${v("space.4")}}
+/* metric row: flat four-up on desktop, 2 x 2 on phones (Onyx .vstats) */
+.s19-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:${v("space.3")} ${v("space.4")};margin:0}
+.s19-metric{display:flex;flex-direction:column;gap:${v("space.1")};min-width:0;padding:${v("space.1")} 0}
 .s19-metric dt{color:${v("color.text.secondary")}}
 .s19-metric dd{margin:0;white-space:nowrap}
 .s19-metric .s19-cap{color:${v("color.text.muted")};text-wrap:balance}
 .s19-dash{color:${v("color.text.muted")}}
 
-/* desktop table */
-.s19-table{display:none}
+/* desktop table: owner and explorer folded under market, mark under entry (ONYX-DELTA (e)) */
+.s19-table{display:none;min-width:0;max-width:100%;overflow:hidden}
+.s19-table .os-table th,.s19-table .os-table td{padding-inline:${v("space.2")}}
+.s19-table .os-table th:first-child,.s19-table .os-table td:first-child{padding-left:${v("space.3")};width:100%}
+.s19-table .os-table th:last-child,.s19-table .os-table td:last-child{padding-right:${v("space.3")}}
 .s19-table .os-table td{vertical-align:middle}
-.s19-table .os-table td:last-child{padding-right:${v("space.1")}}
-.s19-table .os-table td small{text-align:inherit}
-.s19-mkt{display:flex;flex-direction:column;align-items:flex-start;gap:${v("space.1")};white-space:nowrap}
-.s19-mkt b{font-weight:var(--font-weight-semibold)}
-.s19-health{width:${HEALTH_W}}
+.s19-table .os-table td small{text-align:inherit;white-space:nowrap}
+.s19-mkt{display:flex;flex-direction:column;align-items:flex-start;gap:${v("space.1")};min-width:0}
+.s19-mkt__top{display:flex;flex-wrap:wrap;align-items:center;gap:${v("space.1")}}
+.s19-mkt b{font-weight:var(--font-weight-bold)}
+.s19-mkt__owner{display:inline-flex;align-items:center;gap:${v("space.2")};font-family:var(--type-caption-family);font-size:var(--type-caption-size);font-weight:var(--font-weight-regular);line-height:var(--type-caption-line-height);color:${v("color.text.secondary")};white-space:nowrap}
+.s19-extlink{position:relative;display:inline-flex;align-items:center;gap:${v("space.1")};color:${v("color.you.text")};font-weight:var(--font-weight-semibold);text-decoration:none;white-space:nowrap}
+.s19-extlink::after{content:"";position:absolute;inset:calc(-1 * ${v("space.3")}) calc(-1 * ${v("space.1")})}
+.s19-extlink .os-glyph{width:${v("layout.iconSmall")};height:${v("layout.iconSmall")}}
+.s19-extlink:focus-visible{outline:${v("stroke.focus")} solid ${v("color.focus")};outline-offset:${v("stroke.focusOffset")};border-radius:${v("radius.tag")}}
+.s19-health{display:inline-block;width:${HEALTH_W}}
 .s19-health .os-gauge{width:${HEALTH_W}}
 .s19-acts{display:flex;justify-content:flex-end;align-items:center;gap:${v("space.1")}}
+.s19-table .s19-acts .os-btn--small{padding-inline:${v("space.3")}}
 .s19-up{color:${v("color.pnl.up")}}
 .s19-down{color:${v("color.pnl.down")}}
 
@@ -95,16 +105,13 @@ export const positionsCss = String.raw`
 /* skeleton: the real section with stand-in values, values drawn as inset bars; nothing moves when data arrives */
 .s19-skel{pointer-events:none}
 .s19-skel .s19-v{color:transparent;background:${v("color.surface.inset")};border-radius:${v("radius.sm")}}
-.s19-skel .os-sec h2,.s19-skel .os-tag,.s19-skel small,.s19-skel .s19-dash,.s19-skel .os-key__text,.s19-skel .os-gauge__val{color:transparent;background:${v("color.surface.inset")};border-radius:${v("radius.sm")};box-shadow:none;border-color:transparent}
+.s19-skel .s19-vh h2,.s19-skel .os-tag,.s19-skel small,.s19-skel .s19-dash,.s19-skel .os-key__text,.s19-skel .os-gauge__val,.s19-skel .s19-extlink{color:transparent;background:${v("color.surface.inset")};border-radius:${v("radius.sm")};box-shadow:none;border-color:transparent}
 .s19-skel .os-glyph,.s19-skel .os-copy,.s19-skel .os-iconbtn,.s19-skel .os-gauge__now{visibility:hidden}
-.s19-skel .os-btn{opacity:1;color:transparent;background:${v("color.surface.inset")};border-color:transparent}
+.s19-skel .os-btn{opacity:1;color:transparent;background:${v("color.surface.inset")};border-color:transparent;box-shadow:none}
 
-@media (min-width:900px){
-  .s19-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:0;background:${v("color.surface.raised")};border:1px solid ${v("color.line.subtle")};border-radius:${v("radius.md")};box-shadow:${v("elevation.card")}}
-  .s19-metrics>.os-card{background:none;border:0;border-radius:0;box-shadow:none}
-  .s19-metrics>.s19-metric+.s19-metric{border-left:1px solid ${v("color.line.subtle")}}
-  .s19-metric{padding:${v("space.4")} ${v("space.5")}}
-  .s19-table{display:block;padding:${v("space.3")} ${v("space.4")} ${v("space.1")}}
+@media ${DESKTOP}{
+  .s19-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:0 ${v("space.5")}}
+  .s19-table{display:block;padding:0}
   .s19-cards{display:none}
 }
 `;

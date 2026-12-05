@@ -98,6 +98,12 @@ export interface ExposureRow {
   units?: string;
   /** "2.9%". */
   share: string;
+  /** Absolute net share of NAV (0..100), for the graduated exposure Gauge. */
+  netSharePct: Exact;
+  /** Absolute spot share of NAV before the perp hedge, when a perp leg is open. */
+  spotSharePct?: Exact;
+  /** Tone of the exposure Gauge: review once net share reaches the concentration review limit. */
+  gaugeTone: "ink" | "review";
   spot: string;
   perp: string;
   bar: BarGeometry;
@@ -150,10 +156,20 @@ export function exposureRows(
   lines: readonly ExposureLine[],
   hedgeable: ReadonlySet<string>,
   solPriceUsd: Exact | null,
+  navUsd?: Exact | null,
 ): ExposureRow[] {
   const scale = barScale(lines);
   return lines.map((l) => {
     const share = compare(abs(l.navSharePct), "10") < 0 ? 1 : 0;
+    const netSharePct = abs(l.navSharePct);
+    const hasPerp = compare(l.perpUsd, "0") !== 0;
+    const spotSharePct = hasPerp
+      ? navUsd && compare(navUsd, "0") > 0
+        ? divide(multiply(abs(l.spotUsd), "100"), navUsd, { places: 2, rounding: ROUND })
+        : compare(abs(l.netUsd), "0") > 0
+          ? divide(multiply(abs(l.spotUsd), netSharePct), abs(l.netUsd), { places: 2, rounding: ROUND })
+          : undefined
+      : undefined;
     const units =
       l.asset === "SOL" && solPriceUsd !== null && compare(solPriceUsd, "0") > 0
         ? tokenAmount(divide(l.netUsd, solPriceUsd, { places: 4, rounding: ROUND }), "SOL", 9, ROUND)
@@ -166,6 +182,9 @@ export function exposureRows(
       netExact: l.netUsd,
       units,
       share: percent(l.navSharePct, share, ROUND),
+      netSharePct,
+      spotSharePct,
+      gaugeTone: compare(netSharePct, CONCENTRATION_REVIEW) >= 0 ? "review" : "ink",
       spot: usd(l.spotUsd, ROUND),
       perp: usd(l.perpUsd, ROUND),
       bar: geometry(l, scale),
