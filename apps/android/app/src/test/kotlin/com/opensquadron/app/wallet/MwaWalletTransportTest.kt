@@ -253,7 +253,11 @@ class MwaWalletTransportTest {
         // and WalletBridge retries authorize(null) in the same association before signing.
         store.save(connect.authorization.copy(authToken = "stale-token"))
         val sent = assertIs<SignOutcome.Sent>(
-            bridge.sign(WalletTestData.preparedTx(tx, signer), WalletTestData.signIntent()),
+            bridge.sign(
+                WalletTestData.preparedTx(tx, signer),
+                WalletTestData.signIntent(action = opensquadron.chaincore.model.SignAction.V_reject),
+                SignRoute.SignAndSend,
+            ),
         )
         assertEquals(Base58.encode(expectedSig), sent.signature)
         assertEquals(1, signedPayloadCount)

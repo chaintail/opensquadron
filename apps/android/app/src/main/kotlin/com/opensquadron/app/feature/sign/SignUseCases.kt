@@ -12,6 +12,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.PreparedTx
+import opensquadron.chaincore.model.ProposalStatus
 import opensquadron.chaincore.model.Settlement
 import opensquadron.chaincore.model.SettlementFailed
 import opensquadron.chaincore.model.SettlementFilled
@@ -307,28 +308,58 @@ class SubmitSignedActionUseCase(
             active.snapshot.proposal.multisig,
             active.snapshot.proposal.index,
             active.action,
+            signer,
         )
         if (existingPending != null) {
             onProgress(SubmitProgress.Sending(existingPending.signature))
-            return when (val reconciled = reconcilePending(existingPending)) {
-                is ReconcilePendingOutcome.Confirmed -> SubmitSignOutcome.Confirmed(
-                    context = active,
-                    signature = reconciled.signature,
-                    confirmedAtMs = reconciled.confirmedAtMs,
-                    confirmedSlot = reconciled.confirmedSlot,
-                    proposalAfter = reconciled.proposalAfter,
-                    settlementBaseline = null,
-                    initialSettlement = reconciled.initialSettlement,
-                )
-                is ReconcilePendingOutcome.Failed -> SubmitSignOutcome.Failed(
-                    headline = reconciled.headline,
-                    message = reconciled.message,
-                    signature = reconciled.signature,
-                    retryable = reconciled.retryable,
-                    unsettled = reconciled.unsettled,
-                    walletSessionOccurred = false,
-                    pendingOutcome = reconciled.pendingOutcome,
-                )
+            val reconciled = reconcilePending(existingPending)
+            return if (existingPending.signer == signer) {
+                when (reconciled) {
+                    is ReconcilePendingOutcome.Confirmed -> SubmitSignOutcome.Confirmed(
+                        context = active,
+                        signature = reconciled.signature,
+                        confirmedAtMs = reconciled.confirmedAtMs,
+                        confirmedSlot = reconciled.confirmedSlot,
+                        proposalAfter = reconciled.proposalAfter,
+                        settlementBaseline = null,
+                        initialSettlement = reconciled.initialSettlement,
+                    )
+                    is ReconcilePendingOutcome.Failed -> SubmitSignOutcome.Failed(
+                        headline = reconciled.headline,
+                        message = reconciled.message,
+                        signature = reconciled.signature,
+                        retryable = reconciled.retryable,
+                        unsettled = reconciled.unsettled,
+                        walletSessionOccurred = false,
+                        pendingOutcome = reconciled.pendingOutcome,
+                    )
+                }
+            } else {
+                // Another member's in-flight execution: never attribute it as this signer's confirmation.
+                when (reconciled) {
+                    is ReconcilePendingOutcome.Confirmed -> {
+                        val block = reconciled.proposalAfter?.let {
+                            SignRules.blockFor(active.action, it, signer, nowMsProvider())
+                        } ?: SignBlock.ActionUnavailable(
+                            ActionUnavailableReason.AlreadyExecuted,
+                            "Executed. Nothing to sign.",
+                        )
+                        SubmitSignOutcome.Blocked(
+                            snapshot = reconciled.proposalAfter,
+                            block = block,
+                            walletSessionOccurred = false,
+                        )
+                    }
+                    is ReconcilePendingOutcome.Failed -> SubmitSignOutcome.Failed(
+                        headline = reconciled.headline,
+                        message = reconciled.message,
+                        signature = reconciled.signature,
+                        retryable = reconciled.retryable,
+                        unsettled = reconciled.unsettled,
+                        walletSessionOccurred = false,
+                        pendingOutcome = reconciled.pendingOutcome,
+                    )
+                }
             }
         }
         val ageMs = nowMsProvider() - context.preparedAtLocalMs
@@ -421,7 +452,13 @@ class SubmitSignedActionUseCase(
                     lastValidBlockHeight = active.preparedTx.lastValidBlockHeight,
                     recordedAtMs = nowMsProvider(),
                 )
-                pendingSubmissionStore?.save(pending)
+                try {
+                    pendingSubmissionStore?.save(pending)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Wallet already broadcast on SignAndSend fallback; continue to confirm.
+                }
                 onProgress(SubmitProgress.Sending(signature))
                 confirmAndFinalize(active, pending, isKeeperExecute, baseline)
             }
@@ -458,7 +495,19 @@ class SubmitSignedActionUseCase(
                     lastValidBlockHeight = active.preparedTx.lastValidBlockHeight,
                     recordedAtMs = nowMsProvider(),
                 )
-                pendingSubmissionStore?.save(pending)
+                try {
+                    pendingSubmissionStore?.save(pending)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return SubmitSignOutcome.Failed(
+                        headline = "Not sent",
+                        message = "Could not save sending state on this device. Nothing was sent.",
+                        retryable = true,
+                        unsettled = false,
+                        walletSessionOccurred = true,
+                    )
+                }
                 onProgress(SubmitProgress.Sending(expectedSig))
 
                 val sendResult = try {
@@ -651,29 +700,14 @@ class SubmitSignedActionUseCase(
 
         return when (checked) {
             is SignatureCheckResult.Landed -> {
-                pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action)
+                clearPendingBestEffort(pending)
                 val confirmedAtMs = nowMsProvider()
-                val initialSettlement = if (
-                    proposalAfter != null &&
-                    pending.action.executesProposal &&
-                    SignRules.settlesByKeeper(proposalAfter.proposal.actions)
-                ) {
-                    try {
-                        settlementTracker.checkSettlement(
-                            snapshot = proposalAfter,
-                            executeSignature = pending.signature,
-                            executeSlot = checked.status.slot,
-                            baseline = null,
-                            nowMs = confirmedAtMs,
-                        )
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else {
-                    null
-                }
+                val initialSettlement = checkInitialSettlementBestEffort(
+                    pending = pending,
+                    proposalAfter = proposalAfter,
+                    confirmedSlot = checked.status.slot,
+                    confirmedAtMs = confirmedAtMs,
+                )
                 ReconcilePendingOutcome.Confirmed(
                     action = pending.action,
                     signature = pending.signature,
@@ -684,7 +718,7 @@ class SubmitSignedActionUseCase(
                 )
             }
             is SignatureCheckResult.FailedOnChain -> {
-                pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action)
+                clearPendingBestEffort(pending)
                 ReconcilePendingOutcome.Failed(
                     headline = "Failed",
                     message = checked.message,
@@ -696,7 +730,7 @@ class SubmitSignedActionUseCase(
                 )
             }
             is SignatureCheckResult.Expired -> {
-                pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action)
+                clearPendingBestEffort(pending)
                 ReconcilePendingOutcome.Failed(
                     headline = "Expired",
                     message = SignRules.TRANSACTION_EXPIRED_MESSAGE,
@@ -706,6 +740,58 @@ class SubmitSignedActionUseCase(
                     pendingOutcome = PendingSendOutcome.Expired,
                     proposalAfter = proposalAfter,
                 )
+            }
+            is SignatureCheckResult.StaleAsymmetric -> {
+                if (proposalAfter == null) {
+                    ReconcilePendingOutcome.Failed(
+                        headline = "Check proposal",
+                        message = SignRules.TRANSACTION_UNKNOWN_MESSAGE,
+                        signature = pending.signature,
+                        retryable = true,
+                        unsettled = true,
+                        pendingOutcome = PendingSendOutcome.Unknown,
+                        proposalAfter = null,
+                    )
+                } else {
+                    clearPendingBestEffort(pending)
+                    when {
+                        checked.observedStatus.err != null -> ReconcilePendingOutcome.Failed(
+                            headline = "Failed",
+                            message = SignRules.NETWORK_REFUSED_MESSAGE,
+                            signature = pending.signature,
+                            retryable = true,
+                            unsettled = false,
+                            pendingOutcome = PendingSendOutcome.FailedOnChain,
+                            proposalAfter = proposalAfter,
+                        )
+                        hasActionTakenEffect(pending, proposalAfter) -> {
+                            val confirmedAtMs = nowMsProvider()
+                            val initialSettlement = checkInitialSettlementBestEffort(
+                                pending = pending,
+                                proposalAfter = proposalAfter,
+                                confirmedSlot = checked.observedStatus.slot,
+                                confirmedAtMs = confirmedAtMs,
+                            )
+                            ReconcilePendingOutcome.Confirmed(
+                                action = pending.action,
+                                signature = pending.signature,
+                                confirmedAtMs = confirmedAtMs,
+                                confirmedSlot = checked.observedStatus.slot,
+                                proposalAfter = proposalAfter,
+                                initialSettlement = initialSettlement,
+                            )
+                        }
+                        else -> ReconcilePendingOutcome.Failed(
+                            headline = "Expired",
+                            message = SignRules.TRANSACTION_EXPIRED_MESSAGE,
+                            signature = pending.signature,
+                            retryable = true,
+                            unsettled = false,
+                            pendingOutcome = PendingSendOutcome.Expired,
+                            proposalAfter = proposalAfter,
+                        )
+                    }
+                }
             }
             is SignatureCheckResult.Unknown -> {
                 // Keep pendingSubmissionStore intact so no second wallet session can start until decided.
@@ -747,13 +833,13 @@ class SubmitSignedActionUseCase(
 
         val status = when (confirmed) {
             is ConfirmResult.Confirmed -> {
-                pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action)
+                clearPendingBestEffort(pending)
                 confirmed.status
             }
             is ConfirmResult.Failed -> {
                 val errStatus = confirmed.status
                 if (errStatus != null && errStatus.err != null) {
-                    pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action)
+                    clearPendingBestEffort(pending)
                     return SubmitSignOutcome.Failed(
                         headline = "Failed",
                         message = confirmed.message,
@@ -775,7 +861,7 @@ class SubmitSignedActionUseCase(
                 )
             }
             is ConfirmResult.Expired -> {
-                pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action)
+                clearPendingBestEffort(pending)
                 return SubmitSignOutcome.Failed(
                     headline = "Expired",
                     message = SignRules.TRANSACTION_EXPIRED_MESSAGE,
@@ -832,12 +918,60 @@ class SubmitSignedActionUseCase(
         )
     }
 
+    private fun clearPendingBestEffort(pending: PendingSubmission) {
+        try {
+            pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action, pending.signer)
+        } catch (_: PendingSubmissionPersistenceException) {
+            // Fail closed: leaving the record on disk causes another read-only reconciliation later.
+        }
+    }
+
+    private fun hasActionTakenEffect(
+        pending: PendingSubmission,
+        proposalAfter: VerifiedProposalSnapshot,
+    ): Boolean {
+        val view = proposalAfter.proposal
+        return when (pending.action) {
+            SignFlowAction.Approve -> pending.signer in view.approved
+            SignFlowAction.Reject -> pending.signer in view.rejected
+            SignFlowAction.Cancel -> pending.signer in view.cancelled
+            SignFlowAction.Execute, SignFlowAction.ApproveAndExecute ->
+                view.status == ProposalStatus.V_executed
+        }
+    }
+
+    private suspend fun checkInitialSettlementBestEffort(
+        pending: PendingSubmission,
+        proposalAfter: VerifiedProposalSnapshot?,
+        confirmedSlot: Long,
+        confirmedAtMs: Long,
+    ): Settlement? {
+        if (proposalAfter == null || !pending.action.executesProposal ||
+            !SignRules.settlesByKeeper(proposalAfter.proposal.actions)
+        ) {
+            return null
+        }
+        return try {
+            settlementTracker.checkSettlement(
+                snapshot = proposalAfter,
+                executeSignature = pending.signature,
+                executeSlot = confirmedSlot,
+                baseline = null,
+                nowMs = confirmedAtMs,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private suspend fun rereadProposalBestEffort(
         multisig: Address,
         index: U64,
     ): VerifiedProposalSnapshot? = try {
         when (val reread = gateway.readVerifiedProposal(multisig, index)) {
-            is SignReadResult.Success -> reread.snapshot
+            is SignReadResult.Success -> reread.snapshot.takeIf { it.proposal.read.match }
             else -> null
         }
     } catch (cancelled: CancellationException) {

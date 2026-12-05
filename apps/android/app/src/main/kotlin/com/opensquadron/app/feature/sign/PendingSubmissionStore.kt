@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.opensquadron.app.feature.links.InMemoryLinkStore
 import com.opensquadron.app.feature.links.LinkKeyValueStore
+import com.opensquadron.app.feature.links.PreferencesLinkStore
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,10 +20,13 @@ import opensquadron.chaincore.model.Sig
 import opensquadron.chaincore.model.U64
 import opensquadron.chaincore.rpc.Base58
 
+/** Thrown when a durable [PendingSubmissionStore] cannot flush sending state to disk before broadcast. */
+class PendingSubmissionPersistenceException(message: String) : IllegalStateException(message)
+
 /**
  * Durable record of a verified signed transaction that has left the wallet and has not yet been
  * decided as landed, failed on-chain, or expired by block height across both independent RPC
- * endpoints.
+ * endpoints. Scoped by `(multisig, index, action, signer)`.
  */
 data class PendingSubmission(
     val multisig: Address,
@@ -43,16 +47,25 @@ data class PendingSubmission(
  * Persists in-flight verified signed transactions across process death so Back, a timeout, or a
  * restart can never start a second wallet session for the same action until both RPC endpoints
  * decide whether the first transaction landed or expired.
+ *
+ * Every entry is keyed by `(multisig, index, action, signer)` so a wallet switch or another
+ * squadron cannot attribute one member's pending approval to another or block independent voters.
  */
 interface PendingSubmissionStore {
-    fun load(multisig: Address, index: U64, action: SignFlowAction): PendingSubmission?
-    fun loadForProposal(multisig: Address, index: U64): List<PendingSubmission>
+    fun load(multisig: Address, index: U64, action: SignFlowAction, signer: Address): PendingSubmission?
+    fun loadForProposal(multisig: Address, index: U64, signer: Address): List<PendingSubmission>
+    fun loadPendingExecutions(multisig: Address, index: U64): List<PendingSubmission>
     fun save(submission: PendingSubmission)
-    fun clear(multisig: Address, index: U64, action: SignFlowAction)
+    fun clear(multisig: Address, index: U64, action: SignFlowAction, signer: Address)
 
     companion object {
         fun inMemory(): PendingSubmissionStore = KeyValuePendingSubmissionStore(InMemoryLinkStore())
 
+        /**
+         * Wraps a **synchronous** [LinkKeyValueStore] (such as [InMemoryLinkStore] in tests or a
+         * synchronous disk adapter). Refuses [PreferencesLinkStore] because it flushes via async
+         * `apply()`; production callers must use [preferences] for synchronous `commit()` durability.
+         */
         fun fromKeyValue(store: LinkKeyValueStore): PendingSubmissionStore =
             KeyValuePendingSubmissionStore(store)
 
@@ -64,40 +77,75 @@ interface PendingSubmissionStore {
 }
 
 /**
- * Returns any unsettled [PendingSubmission] for the same action (or an overlapping approve/execute
- * pair on the same proposal) that must be decided from both endpoints before a new wallet session.
+ * Returns any unsettled [PendingSubmission] that must be reconciled across both endpoints before
+ * starting a new wallet session for `(multisig, index, action, signer)`.
+ *
+ * Vote conflicts (`Approve`, `Reject`, `Cancel`, and the vote leg of `ApproveAndExecute`) are
+ * strictly scoped to `pending.signer == signer`. Execution conflicts (`Execute`, `ApproveAndExecute`)
+ * also detect an in-flight execution on the same `(multisig, index)` by another member so the
+ * caller can reconcile it without attributing another member's transaction to [signer].
  */
 internal fun PendingSubmissionStore.findConflicting(
     multisig: Address,
     index: U64,
     action: SignFlowAction,
+    signer: Address,
 ): PendingSubmission? {
-    load(multisig, index, action)?.let { return it }
-    val related = when (action) {
+    load(multisig, index, action, signer)?.let { return it }
+    val ownRelated = when (action) {
         SignFlowAction.Approve -> listOf(SignFlowAction.ApproveAndExecute)
         SignFlowAction.Execute -> listOf(SignFlowAction.ApproveAndExecute)
         SignFlowAction.ApproveAndExecute -> listOf(SignFlowAction.Approve, SignFlowAction.Execute)
         SignFlowAction.Reject, SignFlowAction.Cancel -> emptyList()
     }
-    return related.firstNotNullOfOrNull { load(multisig, index, it) }
+    ownRelated.firstNotNullOfOrNull { load(multisig, index, it, signer) }?.let { return it }
+    if (action.executesProposal) {
+        loadPendingExecutions(multisig, index).firstOrNull()?.let { return it }
+    }
+    return null
 }
 
 /**
- * [PendingSubmissionStore] backed by the app's existing [LinkKeyValueStore] abstraction.
+ * [PendingSubmissionStore] backed by a synchronous [LinkKeyValueStore] (for tests or synchronous
+ * storage adapters). Refuses [PreferencesLinkStore], which writes asynchronously via `apply()`;
+ * use [PreferencesPendingSubmissionStore] for durable Android persistence.
  */
 class KeyValuePendingSubmissionStore(
     private val store: LinkKeyValueStore,
 ) : PendingSubmissionStore {
 
-    @Synchronized
-    override fun load(multisig: Address, index: U64, action: SignFlowAction): PendingSubmission? =
-        readAll().firstOrNull {
-            it.multisig == multisig && it.index == index && it.action == action
+    init {
+        require(store !is PreferencesLinkStore) {
+            "PreferencesLinkStore writes asynchronously with apply(); use PendingSubmissionStore.preferences(context) for synchronous commit() durability."
         }
+    }
 
     @Synchronized
-    override fun loadForProposal(multisig: Address, index: U64): List<PendingSubmission> =
-        readAll().filter { it.multisig == multisig && it.index == index }
+    override fun load(
+        multisig: Address,
+        index: U64,
+        action: SignFlowAction,
+        signer: Address,
+    ): PendingSubmission? = readAll().firstOrNull {
+        it.multisig == multisig && it.index == index && it.action == action && it.signer == signer
+    }
+
+    @Synchronized
+    override fun loadForProposal(
+        multisig: Address,
+        index: U64,
+        signer: Address,
+    ): List<PendingSubmission> = readAll().filter {
+        it.multisig == multisig && it.index == index && it.signer == signer
+    }
+
+    @Synchronized
+    override fun loadPendingExecutions(
+        multisig: Address,
+        index: U64,
+    ): List<PendingSubmission> = readAll().filter {
+        it.multisig == multisig && it.index == index && it.action.executesProposal
+    }
 
     @Synchronized
     override fun save(submission: PendingSubmission) {
@@ -105,15 +153,21 @@ class KeyValuePendingSubmissionStore(
             .filterNot {
                 it.multisig == submission.multisig &&
                     it.index == submission.index &&
-                    it.action == submission.action
+                    it.action == submission.action &&
+                    it.signer == submission.signer
             } + submission
         writeAll(updated)
     }
 
     @Synchronized
-    override fun clear(multisig: Address, index: U64, action: SignFlowAction) {
+    override fun clear(
+        multisig: Address,
+        index: U64,
+        action: SignFlowAction,
+        signer: Address,
+    ) {
         val remaining = readAll().filterNot {
-            it.multisig == multisig && it.index == index && it.action == action
+            it.multisig == multisig && it.index == index && it.action == action && it.signer == signer
         }
         writeAll(remaining)
     }
@@ -138,26 +192,46 @@ class KeyValuePendingSubmissionStore(
 
 /**
  * Device-local private [SharedPreferences] store for [PendingSubmission] records. Uses synchronous
- * `commit()` so the sending state is flushed before network broadcast starts and survives abrupt
- * process death. App backup is disabled in the manifest; records hold only public signatures and
- * proposal identifiers, never keys or authorization tokens.
+ * `commit()` and verifies its return value so a failed disk flush throws
+ * [PendingSubmissionPersistenceException] and aborts before network broadcast starts. App backup
+ * is disabled in the manifest; records hold only public signatures and proposal identifiers, never
+ * keys or authorization tokens.
  */
-class PreferencesPendingSubmissionStore(
-    context: Context,
-    fileName: String = DEFAULT_FILE,
+class PreferencesPendingSubmissionStore internal constructor(
+    private val prefs: SharedPreferences,
 ) : PendingSubmissionStore {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+
+    constructor(
+        context: Context,
+        fileName: String = DEFAULT_FILE,
+    ) : this(context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE))
 
     @Synchronized
-    override fun load(multisig: Address, index: U64, action: SignFlowAction): PendingSubmission? =
-        readAll().firstOrNull {
-            it.multisig == multisig && it.index == index && it.action == action
-        }
+    override fun load(
+        multisig: Address,
+        index: U64,
+        action: SignFlowAction,
+        signer: Address,
+    ): PendingSubmission? = readAll().firstOrNull {
+        it.multisig == multisig && it.index == index && it.action == action && it.signer == signer
+    }
 
     @Synchronized
-    override fun loadForProposal(multisig: Address, index: U64): List<PendingSubmission> =
-        readAll().filter { it.multisig == multisig && it.index == index }
+    override fun loadForProposal(
+        multisig: Address,
+        index: U64,
+        signer: Address,
+    ): List<PendingSubmission> = readAll().filter {
+        it.multisig == multisig && it.index == index && it.signer == signer
+    }
+
+    @Synchronized
+    override fun loadPendingExecutions(
+        multisig: Address,
+        index: U64,
+    ): List<PendingSubmission> = readAll().filter {
+        it.multisig == multisig && it.index == index && it.action.executesProposal
+    }
 
     @Synchronized
     override fun save(submission: PendingSubmission) {
@@ -165,15 +239,21 @@ class PreferencesPendingSubmissionStore(
             .filterNot {
                 it.multisig == submission.multisig &&
                     it.index == submission.index &&
-                    it.action == submission.action
+                    it.action == submission.action &&
+                    it.signer == submission.signer
             } + submission
         writeAll(updated)
     }
 
     @Synchronized
-    override fun clear(multisig: Address, index: U64, action: SignFlowAction) {
+    override fun clear(
+        multisig: Address,
+        index: U64,
+        action: SignFlowAction,
+        signer: Address,
+    ) {
         val remaining = readAll().filterNot {
-            it.multisig == multisig && it.index == index && it.action == action
+            it.multisig == multisig && it.index == index && it.action == action && it.signer == signer
         }
         writeAll(remaining)
     }
@@ -193,7 +273,11 @@ class PreferencesPendingSubmissionStore(
                 PendingSubmissionCodec.encode(entries),
             )
         }
-        editor.commit()
+        if (!editor.commit()) {
+            throw PendingSubmissionPersistenceException(
+                "Could not persist pending submission state before broadcast.",
+            )
+        }
     }
 
     companion object {

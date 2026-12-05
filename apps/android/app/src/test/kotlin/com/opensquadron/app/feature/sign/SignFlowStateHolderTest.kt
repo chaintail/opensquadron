@@ -1513,7 +1513,7 @@ class SignFlowStateHolderTest {
         assertTrue(holder.state.value.sessionActive)
         assertFalse(holder.state.value.dismissible)
         val expectedSig = sending.signature
-        assertEquals(expectedSig, pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve)?.signature)
+        assertEquals(expectedSig, pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve, member2)?.signature)
         assertEquals(1, wallet.sessionCount)
 
         // Pressing Back (retry), dismiss, re-selecting action or holding during broadcast are ALL ignored.
@@ -1536,7 +1536,7 @@ class SignFlowStateHolderTest {
         assertTrue(unsettled.unsettled)
         assertEquals(expectedSig, unsettled.signature)
         assertEquals(PendingSendOutcome.Unknown, unsettled.pendingOutcome)
-        assertNotNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+        assertNotNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve, member2))
 
         // Asking again while status is still Unknown checks both endpoints and NEVER starts a second wallet session.
         chain.signatureCheckResult = SignatureCheckResult.Unknown("Not yet confirmed on both endpoints")
@@ -1579,7 +1579,7 @@ class SignFlowStateHolderTest {
         assertEquals("Approved", confirmed.resultWord)
         assertEquals(expectedSig, confirmed.signature)
         assertEquals(1, wallet.sessionCount)
-        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve, member2))
     }
 
     @Test
@@ -1622,7 +1622,7 @@ class SignFlowStateHolderTest {
         assertTrue(expired.retryable)
         assertEquals(firstSig, expired.signature)
         assertEquals(PendingSendOutcome.Expired, expired.pendingOutcome)
-        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve, member2))
         assertEquals(1, wallet.sessionCount)
 
         // Now retry prepares Ready and allows a second wallet session that fails on chain.
@@ -1647,7 +1647,7 @@ class SignFlowStateHolderTest {
         assertEquals("Failed", onChainFail.headline)
         assertFalse(onChainFail.unsettled)
         assertEquals(PendingSendOutcome.FailedOnChain, onChainFail.pendingOutcome)
-        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve))
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Approve, member2))
         assertEquals(2, wallet.sessionCount)
     }
 
@@ -1713,7 +1713,119 @@ class SignFlowStateHolderTest {
         assertEquals("Approved", restoredConfirmed.resultWord)
         assertEquals(sig1, restoredConfirmed.signature)
         assertEquals(0, wallet2.sessionCount)
-        assertNull(PendingSubmissionStore.fromKeyValue(sharedKv).load(multisig, proposalIndex, SignFlowAction.Approve))
+        assertNull(PendingSubmissionStore.fromKeyValue(sharedKv).load(multisig, proposalIndex, SignFlowAction.Approve, member2))
+    }
+
+    @Test
+    fun and08And09CrossMemberExecutionReconcilesWithoutFalseAttributionAndStaleAsymmetricFailsClosedOnMismatch() = runTest {
+        val nowMs = 1_700_000_010_000L
+        val otherMultisig = Address(Base58.encode(ByteArray(32) { (it + 55).toByte() }))
+        val otherMemberSig = Sig(Base58.encode(ByteArray(64) { (it + 71).toByte() }))
+        val pendingStore = PendingSubmissionStore.inMemory()
+        val chain = MutableChainState(
+            status = ProposalStatus.V_approved,
+            statusAtMs = nowMs - 60_000L,
+            approved = mutableListOf(member1, member2),
+            timeLockSec = 0L,
+            chainNowMs = nowMs,
+        )
+        val (holder, wallet, _) = createHarness(
+            chain = chain,
+            capabilities = signOnlyCaps,
+            pendingSubmissionStore = pendingStore,
+            nowMs = { nowMs },
+        )
+
+        // 1. Member 1 has an in-flight Execute on this squadron; Member 2 opens Execute -> reconciled as Unknown,
+        // no wallet session opened, and action stays Execute (even if Member 1 submitted ApproveAndExecute).
+        pendingStore.save(
+            PendingSubmission(
+                multisig = multisig,
+                index = proposalIndex,
+                action = SignFlowAction.ApproveAndExecute,
+                signer = member1,
+                signature = otherMemberSig,
+                lastValidBlockHeight = 295_000_150L,
+                recordedAtMs = nowMs - 1_000L,
+            ),
+        )
+        chain.signatureCheckResult = SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        holder.execute(multisig, proposalIndex)
+        advanceUntilIdle()
+        val unknown = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
+        assertTrue(unknown.unsettled)
+        assertEquals(SignFlowAction.Execute, holder.state.value.action)
+        assertEquals(0, wallet.sessionCount)
+
+        // Different squadron with the same proposal index is unaffected by Member 1's pending execution.
+        assertNull(pendingStore.findConflicting(otherMultisig, proposalIndex, SignFlowAction.Execute, member2))
+
+        // 2. When Member 1's execution lands on chain, Member 2 MUST NOT see Confirmed attributed to Member 2;
+        // Member 1's record is cleared and Member 2 sees AlreadyExecuted from the verified Proposal account.
+        chain.status = ProposalStatus.V_executed
+        chain.signatureCheckResult = SignatureCheckResult.Landed(
+            SignatureStatus(otherMemberSig, 318_000_050L, Commitment.V_finalized, null),
+        )
+        holder.retry()
+        advanceUntilIdle()
+        val blocked = assertIs<SignPhase.Blocked>(holder.state.value.phase)
+        val unavailable = assertIs<SignBlock.ActionUnavailable>(blocked.block)
+        assertEquals(ActionUnavailableReason.AlreadyExecuted, unavailable.reason)
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.ApproveAndExecute, member1))
+        assertEquals(0, wallet.sessionCount)
+
+        // 3. When Member 1's execution expires, Member 1's record is cleared and Member 2 moves straight to Ready.
+        chain.status = ProposalStatus.V_approved
+        pendingStore.save(
+            PendingSubmission(
+                multisig = multisig,
+                index = proposalIndex,
+                action = SignFlowAction.Execute,
+                signer = member1,
+                signature = otherMemberSig,
+                lastValidBlockHeight = 295_000_150L,
+                recordedAtMs = nowMs - 1_000L,
+            ),
+        )
+        chain.signatureCheckResult = SignatureCheckResult.Expired(295_000_200L, 295_000_202L)
+        holder.execute(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertIs<SignPhase.Ready>(holder.state.value.phase)
+        assertNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Execute, member1))
+        assertEquals(0, wallet.sessionCount)
+
+        // 4. AND-09 fail-closed check: StaleAsymmetric when readVerifiedProposal mismatches keeps pending record intact.
+        val member2Sig = Sig(Base58.encode(ByteArray(64) { (it + 81).toByte() }))
+        pendingStore.save(
+            PendingSubmission(
+                multisig = multisig,
+                index = proposalIndex,
+                action = SignFlowAction.Execute,
+                signer = member2,
+                signature = member2Sig,
+                lastValidBlockHeight = 295_000_150L,
+                recordedAtMs = nowMs - 1_000L,
+            ),
+        )
+        chain.endpointMismatch = true
+        chain.signatureCheckResult = SignatureCheckResult.StaleAsymmetric(
+            observedStatus = SignatureStatus(
+                signature = member2Sig,
+                slot = 318_000_020L,
+                confirmationStatus = Commitment.V_finalized,
+                err = "{\"InstructionError\":[0,{\"Custom\":6001}]}",
+            ),
+            primaryBlockHeight = 295_000_500L,
+            secondaryBlockHeight = 295_000_502L,
+        )
+        holder.execute(multisig, proposalIndex)
+        advanceUntilIdle()
+        val mismatchFail = assertIs<SignResultOutcome.Failed>(
+            assertIs<SignPhase.Result>(holder.state.value.phase).outcome,
+        )
+        assertTrue(mismatchFail.unsettled)
+        assertEquals(PendingSendOutcome.Unknown, mismatchFail.pendingOutcome)
+        assertNotNull(pendingStore.load(multisig, proposalIndex, SignFlowAction.Execute, member2))
     }
 
     private fun hexToBytes(hex: String): ByteArray {

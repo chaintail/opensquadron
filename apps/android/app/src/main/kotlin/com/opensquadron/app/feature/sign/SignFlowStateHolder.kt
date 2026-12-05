@@ -292,7 +292,10 @@ class SignFlowStateHolder(
         val index = current.proposalIndex ?: return
         val action = current.action ?: return
         if (current.phase is SignPhase.Wallet) {
-            if (pendingSubmissionStore.findConflicting(multisig, index, action) != null) return
+            val signer = current.signer?.address ?: currentSignerInfo()?.address
+            if (signer != null && pendingSubmissionStore.findConflicting(multisig, index, action, signer) != null) {
+                return
+            }
             submitJob?.cancel()
             submitJob = null
         }
@@ -378,17 +381,21 @@ class SignFlowStateHolder(
             null
         }
 
-        val pending = pendingSubmissionStore.findConflicting(multisig, index, action)
+        val pending = signerInfo?.let {
+            pendingSubmissionStore.findConflicting(multisig, index, action, it.address)
+        }
         if (pending != null) {
+            val currentSigner = signerInfo.address
+            val displayAction = if (pending.signer == currentSigner) pending.action else action
             _state.value = SignUiState(
                 multisig = multisig,
                 proposalIndex = index,
-                action = pending.action,
+                action = displayAction,
                 phase = SignPhase.Sending(pending.signature),
                 proposal = keptProposal,
                 signer = signerInfo,
                 acknowledgement = AcknowledgementState(),
-                hold = HoldState.locked(action = pending.action, index = index),
+                hold = HoldState.locked(action = displayAction, index = index),
                 executeCheckPassed = false,
                 dismissible = false,
                 sessionActive = true,
@@ -397,7 +404,12 @@ class SignFlowStateHolder(
             prepareJob = scope.launch {
                 val reconciled = submitUseCase.reconcilePending(pending)
                 if (gen != generation) return@launch
-                applyReconcileOutcome(pending, reconciled)
+                applyReconcileOutcome(
+                    pending = pending,
+                    requestedAction = action,
+                    currentSigner = currentSigner,
+                    outcome = reconciled,
+                )
             }
             return
         }
@@ -718,13 +730,50 @@ class SignFlowStateHolder(
 
     private fun applyReconcileOutcome(
         pending: PendingSubmission,
+        requestedAction: SignFlowAction,
+        currentSigner: Address,
         outcome: ReconcilePendingOutcome,
     ) {
         val current = _state.value
         val projection = activeProjection
-        val action = pending.action
         val index = pending.index
         readyContext = null
+
+        if (pending.signer != currentSigner) {
+            val stillUnsettled = outcome is ReconcilePendingOutcome.Failed &&
+                outcome.pendingOutcome == PendingSendOutcome.Unknown
+            if (!stillUnsettled) {
+                // Another member's execution settled and was cleared: re-evaluate from verified chain
+                // state without attributing that member's transaction as this signer's confirmation.
+                startPreparation(pending.multisig, pending.index, requestedAction, keepPreviousProposal = true)
+                return
+            }
+            val failed = outcome as ReconcilePendingOutcome.Failed
+            val afterSummary = failed.proposalAfter?.let {
+                SignRules.toSummary(it, executeCheck = null, projection = projection, renderer = wordingRenderer)
+            }
+            _state.value = current.copy(
+                action = requestedAction,
+                phase = SignPhase.Result(
+                    SignResultOutcome.Failed(
+                        headline = failed.headline,
+                        message = failed.message,
+                        signature = failed.signature,
+                        retryable = failed.retryable,
+                        unsettled = failed.unsettled,
+                        pendingOutcome = failed.pendingOutcome,
+                    ),
+                ),
+                proposal = afterSummary ?: current.proposal,
+                signer = currentSignerInfo(),
+                hold = HoldState.locked(action = requestedAction, index = index),
+                dismissible = true,
+                sessionActive = false,
+            )
+            return
+        }
+
+        val action = pending.action
         when (outcome) {
             is ReconcilePendingOutcome.Confirmed -> {
                 val afterSummary = outcome.proposalAfter?.let {
@@ -939,6 +988,7 @@ class SignFlowStateHolder(
             verificationRpcEndpoint: String,
             walletTransport: WalletTransport,
             authorizationStore: AuthorizationStore,
+            pendingSubmissionStore: PendingSubmissionStore,
             rpcTransport: RpcTransport = HttpRpcTransport(),
             commitment: String = "confirmed",
             decoderRegistry: DecoderRegistry = LiveSignChainGateway.defaultSigningDecoderRegistry(),
@@ -951,7 +1001,6 @@ class SignFlowStateHolder(
             confirmTimeoutMs: Long = 90_000L,
             settlementPollIntervalMs: Long = 2_000L,
             settlementMaxPolls: Int = 60,
-            pendingSubmissionStore: PendingSubmissionStore = PendingSubmissionStore.inMemory(),
         ): SignFlowStateHolder {
             val evidenceStore = VerifiedEvidenceStore()
             val verifier = SignTransactionVerifier(evidenceStore)
