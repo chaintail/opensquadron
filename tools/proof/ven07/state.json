@@ -1,0 +1,3872 @@
+{
+  "format": "opensquadron-ven07-v1",
+  "task": "VEN-07b",
+  "network": "mainnet-beta",
+  "status": "PASS",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+  "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+  "traderAccount": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+  "rig": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+  "caps": {
+    "peakRigSolLamports": "40000000",
+    "peakRigUsdcRaw": "5500000",
+    "finalRigSolLamports": "10000000",
+    "finalRigUsdcRaw": "100000",
+    "maxPriorityFeeLamports": "20000"
+  },
+  "spent": {
+    "lamports": "4407920",
+    "usdcRaw": "1505"
+  },
+  "peak": {
+    "lamports": "27389320",
+    "usdcRaw": "5000000"
+  },
+  "steps": {
+    "fund": {
+      "signature": "3imgqFemnePqs6cAG8yEGdcb9oGjMWK2MLt3Sg5pJveYVnebWMDvsvqWDrXTxLemkkFQRPdUmw6RxoHBtjLomv9Z",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "fund",
+      "slot": 477563959,
+      "blockTime": 1796428126,
+      "feeLamports": "5600",
+      "unitsConsumed": 405,
+      "cpiDepth": 1,
+      "accountCount": 6,
+      "transactionBytes": 333,
+      "balancesBefore": {
+        "rigLamports": "291204590",
+        "rigUsdcRaw": "14980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477563955,
+          477563955,
+          477563955,
+          477563955,
+          477563955,
+          477563955
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "291198990",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "5000000",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477563972,
+          477563972,
+          477563972,
+          477563972,
+          477563972,
+          477563972
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5600",
+        "usdcRaw": "5000000"
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-fund.json",
+        "sha256": "14a7a93e15c6c60249a050c0f5a21ff0e1d133ab5d59b25397702166132cc3ad"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-fund.json",
+        "sha256": "5973c2fa503e84d01b2629e0603e65a49fddb80c4492d94ea6f2b5175215f36d"
+      }
+    },
+    "deposit-create": {
+      "signature": "5hHbNNhAXmickySWr1Zr22b8HFtTnKXAUeed7Jk3DYRoPsRLfmHynNB1xVgmQ1YnNTEcfiezWbt6U4HNU5pbEUYp",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "deposit-create",
+      "slot": 477564007,
+      "blockTime": 1796428136,
+      "feeLamports": "6000",
+      "unitsConsumed": 55485,
+      "cpiDepth": 2,
+      "accountCount": 7,
+      "transactionBytes": 1048,
+      "balancesBefore": {
+        "rigLamports": "291198990",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "5000000",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564004,
+          477564004,
+          477564004,
+          477564004,
+          477564004,
+          477564004
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "285178270",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "5000000",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564023,
+          477564023,
+          477564023,
+          477564023,
+          477564023,
+          477564023
+        ]
+      },
+      "rigDebit": {
+        "lamports": "6020720",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "token.account.create",
+          "title": "Create a token account",
+          "lines": [
+            "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "perp.collateral",
+          "title": "Add 5 USDC to the Phoenix account",
+          "lines": [
+            "Amount 5 USDC",
+            "The money leaves the vault and backs your positions.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "vault.create",
+        "purpose": "proposal.create",
+        "size": 1048,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_create",
+          "proposal_create"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "1000",
+          "unitLimit": 100000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-deposit-create.json",
+        "sha256": "81dc086d88e64ef6372740275ad98f23a81ec14b5ca6cd36588bb99ee79f822a"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-deposit-create.json",
+        "sha256": "ab66db088e062c0efa27729350b907e90a0d0e41d52410c7aa9174f518ae2733"
+      }
+    },
+    "deposit-approve": {
+      "signature": "v3iMSpT3ft5YSzHC5RzAfSt1EhPQViNoChojVuTtKT1eNTGAHK6Z6vdbg6g8xKo58wRUqeBXvfShvFgkn9pBgUf",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "deposit-approve",
+      "slot": 477564031,
+      "blockTime": 1796428141,
+      "feeLamports": "5500",
+      "unitsConsumed": 8719,
+      "cpiDepth": 1,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "balancesBefore": {
+        "rigLamports": "285178270",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "5000000",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564028,
+          477564028,
+          477564028,
+          477564028,
+          477564028,
+          477564028
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "285172770",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "5000000",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564048,
+          477564048,
+          477564048,
+          477564048,
+          477564048,
+          477564048
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "token.account.create",
+          "title": "Create a token account",
+          "lines": [
+            "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "perp.collateral",
+          "title": "Add 5 USDC to the Phoenix account",
+          "lines": [
+            "Amount 5 USDC",
+            "The money leaves the vault and backs your positions.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "approve",
+        "purpose": "proposal.vote",
+        "size": 299,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "proposal_approve"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564023,
+        "minContextSlot": 477564023,
+        "proposalPda": "3soWKyaQxGAUYsBp65kztvxzHUhAurjJUCWDhikkeCbJ",
+        "transactionPda": "6jePzmJCRQ1FkAThZmBhq4Gdhf4x8JuRDheK8QCrCCpf",
+        "status": "active",
+        "approved": [],
+        "payloadHash": "86570f0f2d552c751a35ba4822dcc81487d22e2a55f069fcd7941c2e2b1f0901",
+        "transactionAccountHash": "7b4e435d7675bed2d5d1cb199658d3facb6d14a302c9c3798971f7262b7cd964",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564023,
+            477564023
+          ],
+          "clock": {
+            "slot": 477564023,
+            "epoch": 1105,
+            "unixTimestamp": 1796428139
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-deposit-approve.json",
+        "sha256": "a3238c4d9b55c5cc848d794df3181e4a5aaa46e2ae6f087acf13ddb23571be4b"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-deposit-approve.json",
+        "sha256": "6a48d554914348fc772ac6b4b29deb76f105fcbe5ef116b71df039f0682d3907"
+      }
+    },
+    "deposit-execute": {
+      "signature": "5vG628xhmJQjsAHu7hUqgR5Vo5TuZZoegoUqvpHpXnGVbnggyGGhxHzeovPW8SSjqqmzJLdrBiAUUjQoa1CvnbVk",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "deposit-execute",
+      "slot": 477564056,
+      "blockTime": 1796428146,
+      "feeLamports": "9000",
+      "unitsConsumed": 82067,
+      "cpiDepth": 3,
+      "accountCount": 24,
+      "transactionBytes": 933,
+      "balancesBefore": {
+        "rigLamports": "285166770",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "5000000",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564052,
+          477564052,
+          477564052,
+          477564052,
+          477564052,
+          477564052
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "285157770",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "5867400",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564069,
+          477564069,
+          477564069,
+          477564069,
+          477564069,
+          477564069
+        ]
+      },
+      "rigDebit": {
+        "lamports": "9000",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "token.account.create",
+          "title": "Create a token account",
+          "lines": [
+            "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "perp.collateral",
+          "title": "Add 5 USDC to the Phoenix account",
+          "lines": [
+            "Amount 5 USDC",
+            "The money leaves the vault and backs your positions.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "execute",
+        "purpose": "proposal.execute",
+        "size": 933,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_execute"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "4000",
+          "unitLimit": 400000,
+          "unitPriceMicroLamports": "10000",
+          "heapBytes": 262144
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564047,
+        "minContextSlot": 477564047,
+        "proposalPda": "3soWKyaQxGAUYsBp65kztvxzHUhAurjJUCWDhikkeCbJ",
+        "transactionPda": "6jePzmJCRQ1FkAThZmBhq4Gdhf4x8JuRDheK8QCrCCpf",
+        "status": "approved",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "86570f0f2d552c751a35ba4822dcc81487d22e2a55f069fcd7941c2e2b1f0901",
+        "transactionAccountHash": "7b4e435d7675bed2d5d1cb199658d3facb6d14a302c9c3798971f7262b7cd964",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564049,
+            477564048
+          ],
+          "clock": {
+            "slot": 477564048,
+            "epoch": 1105,
+            "unixTimestamp": 1796428145
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-deposit-execute.json",
+        "sha256": "c28037e7c9473c75aa91ca17133073facafb1b51a29dde309b5f09f4c0a2e407"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-deposit-execute.json",
+        "sha256": "cd4828519b3de10f76f23f6f06080a9ce592eb5ba2ac0912dd7cd11198a58e1d"
+      }
+    },
+    "deposit-close": {
+      "signature": "53RbqVvBrSLUF4Dfvg9bfqRcFdi8UTZ44yqxhZK6qL4qpwpao7w1sites2WMkkLoydSdRyfUq1wnZoc7dk3oCVxD",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "deposit-close",
+      "slot": 477564083,
+      "blockTime": 1796428153,
+      "feeLamports": "5500",
+      "unitsConsumed": 17767,
+      "cpiDepth": 1,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "balancesBefore": {
+        "rigLamports": "285157770",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "5867400",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564080,
+          477564080,
+          477564080,
+          477564080,
+          477564080,
+          477564080
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "285152270",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564099,
+          477564099,
+          477564099,
+          477564099,
+          477564099,
+          477564099
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "verifyPrepared": {
+        "ok": true,
+        "action": "close",
+        "purpose": "accounts.close",
+        "size": 396,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_accounts_close"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564069,
+        "minContextSlot": 477564069,
+        "proposalPda": "3soWKyaQxGAUYsBp65kztvxzHUhAurjJUCWDhikkeCbJ",
+        "transactionPda": "6jePzmJCRQ1FkAThZmBhq4Gdhf4x8JuRDheK8QCrCCpf",
+        "status": "executed",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "86570f0f2d552c751a35ba4822dcc81487d22e2a55f069fcd7941c2e2b1f0901",
+        "transactionAccountHash": "7b4e435d7675bed2d5d1cb199658d3facb6d14a302c9c3798971f7262b7cd964",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564072,
+            477564076
+          ],
+          "clock": {
+            "slot": 477564072,
+            "epoch": 1105,
+            "unixTimestamp": 1796428150
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-deposit-close.json",
+        "sha256": "9edec55e3acabe6e7538b7597da74bfb6fb276c074bfa1ee23072e9f14fd7519"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-deposit-close.json",
+        "sha256": "b76fe1559f4e8d3862f9488c4da828d11b58874a83e72cb5bd5c213539843e1d"
+      }
+    },
+    "open-create": {
+      "signature": "3cuUqa6x2mcjfwWKu54Uq6cpKup7vW3eFZGrh4g39kssJTsMyayPpWRnrSGY4SPN6xYKMMFrmWAfp4PeQwkYkAho",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "open-create",
+      "slot": 477564237,
+      "blockTime": 1796428185,
+      "feeLamports": "6000",
+      "unitsConsumed": 53941,
+      "cpiDepth": 2,
+      "accountCount": 7,
+      "transactionBytes": 802,
+      "balancesBefore": {
+        "rigLamports": "285152270",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564234,
+          477564234,
+          477564234,
+          477564234,
+          477564234,
+          477564234
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "280432030",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564253,
+          477564253,
+          477564253,
+          477564253,
+          477564253,
+          477564253
+        ]
+      },
+      "rigDebit": {
+        "lamports": "4720240",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.open",
+          "title": "Open a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 56.1 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "vault.create",
+        "purpose": "proposal.create",
+        "size": 802,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_create",
+          "proposal_create"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "1000",
+          "unitLimit": 100000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-open-create.json",
+        "sha256": "49d498f24c2d4724f42af055a62d3079e80ee0eb526dd1a2760740441c328e77"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-open-create.json",
+        "sha256": "3db835bf9c985a7563a7bdd5e917417b027bf308d9f5e982cb0ac1a6f2aa0fbb"
+      }
+    },
+    "open-approve": {
+      "signature": "277R8p8zL5hUEKriNDh6PQ4skMaFQxBCuFBUKNR2pRgndc5AzPUXCvRuNLHhZm5jdY9YT2CNnCPUibbbrv1eMQ3j",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "open-approve",
+      "slot": 477564266,
+      "blockTime": 1796428191,
+      "feeLamports": "5500",
+      "unitsConsumed": 8719,
+      "cpiDepth": 1,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "balancesBefore": {
+        "rigLamports": "280432030",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564263,
+          477564263,
+          477564263,
+          477564263,
+          477564263,
+          477564263
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "280426530",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564284,
+          477564284,
+          477564284,
+          477564284,
+          477564284,
+          477564284
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.open",
+          "title": "Open a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 56.1 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "approve",
+        "purpose": "proposal.vote",
+        "size": 299,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "proposal_approve"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564255,
+        "minContextSlot": 477564255,
+        "proposalPda": "FVe273YUfn4D8LBpqcGdCkWpBvGq3rqBoJh8Hd2toUzB",
+        "transactionPda": "6KdNczCmMcTiEtWepjdiVAqwTmcb1T8RQk9cjQVUDNzL",
+        "status": "active",
+        "approved": [],
+        "payloadHash": "529807de705c68530ca20019a607cee5a050cdb267cfedf44d143f324bbdda9d",
+        "transactionAccountHash": "31a9a28bf0e4c06c0b0386af01f9ef0b7b7235bb552004f5f0bbc1b8d599b137",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564255,
+            477564259
+          ],
+          "clock": {
+            "slot": 477564255,
+            "epoch": 1105,
+            "unixTimestamp": 1796428188
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-open-approve.json",
+        "sha256": "a46ed961b283dbad29eccc6272ca46c29b800052da6c0c13dff5c704d0eef82c"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-open-approve.json",
+        "sha256": "75ef013adc95650f969cc4bd6081f9b3c103a33e034134f7fe7212eb63f861cb"
+      }
+    },
+    "open-execute": {
+      "signature": "HYiAKGXKA94bb2J8nuN599jqXEe7KQFLePyDTH35gih5gBMB6RRQDgjacQKnfGWFgJ41c4n28o2N65cxtaAug5L",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "open-execute",
+      "slot": 477564291,
+      "blockTime": 1796428196,
+      "feeLamports": "9000",
+      "unitsConsumed": 181575,
+      "cpiDepth": 3,
+      "accountCount": 16,
+      "transactionBytes": 669,
+      "balancesBefore": {
+        "rigLamports": "280426530",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564287,
+          477564287,
+          477564287,
+          477564287,
+          477564287,
+          477564287
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "280417530",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564308,
+          477564308,
+          477564308,
+          477564308,
+          477564308,
+          477564308
+        ]
+      },
+      "rigDebit": {
+        "lamports": "9000",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.open",
+          "title": "Open a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 56.1 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "execute",
+        "purpose": "proposal.execute",
+        "size": 669,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_execute"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "4000",
+          "unitLimit": 400000,
+          "unitPriceMicroLamports": "10000",
+          "heapBytes": 262144
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564284,
+        "minContextSlot": 477564284,
+        "proposalPda": "FVe273YUfn4D8LBpqcGdCkWpBvGq3rqBoJh8Hd2toUzB",
+        "transactionPda": "6KdNczCmMcTiEtWepjdiVAqwTmcb1T8RQk9cjQVUDNzL",
+        "status": "approved",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "529807de705c68530ca20019a607cee5a050cdb267cfedf44d143f324bbdda9d",
+        "transactionAccountHash": "31a9a28bf0e4c06c0b0386af01f9ef0b7b7235bb552004f5f0bbc1b8d599b137",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564285,
+            477564284
+          ],
+          "clock": {
+            "slot": 477564284,
+            "epoch": 1105,
+            "unixTimestamp": 1796428195
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-open-execute.json",
+        "sha256": "f8a87e9b2ff94c3e916174d40119b5d749362f6a9ed0c1fef72aaf31f1a7bf21"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-open-execute.json",
+        "sha256": "a4b0379b8795fa295c1b066bb08050cfa8dde28e1e63b0b0de6dd4e56b4baaad"
+      }
+    },
+    "open-close": {
+      "signature": "3aBwEHPnHA7edGN7M6w3Tv3qRvQWq7dupKwm1tURz5Ue1uQpFjyuaveTsrvQJHJt9feraovVanZZHMA1eNPHkSnK",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "open-close",
+      "slot": 477564316,
+      "blockTime": 1796428202,
+      "feeLamports": "5500",
+      "unitsConsumed": 15736,
+      "cpiDepth": 1,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "balancesBefore": {
+        "rigLamports": "280417530",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "11882120",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564312,
+          477564312,
+          477564312,
+          477564312,
+          477564312,
+          477564312
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "280412030",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564334,
+          477564334,
+          477564334,
+          477564334,
+          477564334,
+          477564334
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "verifyPrepared": {
+        "ok": true,
+        "action": "close",
+        "purpose": "accounts.close",
+        "size": 396,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_accounts_close"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564309,
+        "minContextSlot": 477564309,
+        "proposalPda": "FVe273YUfn4D8LBpqcGdCkWpBvGq3rqBoJh8Hd2toUzB",
+        "transactionPda": "6KdNczCmMcTiEtWepjdiVAqwTmcb1T8RQk9cjQVUDNzL",
+        "status": "executed",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "529807de705c68530ca20019a607cee5a050cdb267cfedf44d143f324bbdda9d",
+        "transactionAccountHash": "31a9a28bf0e4c06c0b0386af01f9ef0b7b7235bb552004f5f0bbc1b8d599b137",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564310,
+            477564310
+          ],
+          "clock": {
+            "slot": 477564310,
+            "epoch": 1105,
+            "unixTimestamp": 1796428200
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-open-close.json",
+        "sha256": "3ac69c375dcd3a3f268376cd3c4722695e4d89191d2525e2b08ace99651a4cf8"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-open-close.json",
+        "sha256": "a91762de8ac264ade36f5e43d2ee689d30a309e314466c1af9c828af659029f2"
+      }
+    },
+    "close-create": {
+      "signature": "47fCxbTdWn4PSL8JYbbNW8MpW8LCP8FdcoNqaaHVQwUuSfgzehwdEdtQbETyvwdHNooZUX3mk2m99ZYM6WdLHTGH",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "close-create",
+      "slot": 477564426,
+      "blockTime": 1796428225,
+      "feeLamports": "6000",
+      "unitsConsumed": 46441,
+      "cpiDepth": 2,
+      "accountCount": 7,
+      "transactionBytes": 802,
+      "balancesBefore": {
+        "rigLamports": "280412030",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564422,
+          477564422,
+          477564422,
+          477564422,
+          477564422,
+          477564422
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "275691790",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564442,
+          477564442,
+          477564442,
+          477564442,
+          477564442,
+          477564442
+        ]
+      },
+      "rigDebit": {
+        "lamports": "4720240",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.close",
+          "title": "Close a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 59.43 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "vault.create",
+        "purpose": "proposal.create",
+        "size": 802,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_create",
+          "proposal_create"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "1000",
+          "unitLimit": 100000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-close-create.json",
+        "sha256": "f4d290bd28c0d2329962a44a90b4866e7804d24b975e27d93a3499acd6aa958d"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-close-create.json",
+        "sha256": "74f06bd41d8a7d9d99112837cdd3c922f014b39a5bb06c18ad0d267b010b8d12"
+      }
+    },
+    "close-approve": {
+      "signature": "5nMC9GrqpFxX4G7FKxWQp8sEQh1bDmbEvpXgNpNnLphmcb41K46XJBG4jJciWRHsy1KiWMVUfs1ZSsUAL6rtyuVF",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "close-approve",
+      "slot": 477564449,
+      "blockTime": 1796428230,
+      "feeLamports": "5500",
+      "unitsConsumed": 8719,
+      "cpiDepth": 1,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "balancesBefore": {
+        "rigLamports": "275691790",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564446,
+          477564446,
+          477564446,
+          477564446,
+          477564446,
+          477564446
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "275686290",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564465,
+          477564465,
+          477564465,
+          477564465,
+          477564465,
+          477564465
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.close",
+          "title": "Close a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 59.43 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "approve",
+        "purpose": "proposal.vote",
+        "size": 299,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "proposal_approve"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564443,
+        "minContextSlot": 477564443,
+        "proposalPda": "6gfT3kNA1yScb9dtFRg9C8CiiD2549qcnnWz1QJeN7dD",
+        "transactionPda": "AMGpKutYBbZEgxSVzpa1KWSb4AkiWgnsAT8sSbv1BidW",
+        "status": "active",
+        "approved": [],
+        "payloadHash": "fff8572b84ae8016e306f9e6f57ec6860c742865d6436793f237d4d54ac8f0a1",
+        "transactionAccountHash": "3e23ec734ea700d5a6cce60ae531a173ae6e77ded4889685fe60ed2b04999dc3",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564443,
+            477564443
+          ],
+          "clock": {
+            "slot": 477564443,
+            "epoch": 1105,
+            "unixTimestamp": 1796428228
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-close-approve.json",
+        "sha256": "9002b7a1951b949c175cf77b2620b1a23d52ec1a6404f2b8f1265adffac00bde"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-close-approve.json",
+        "sha256": "43f1b993cc6150a4169bad8019029f4447973e7a6f529c79d53759e8cbb74b6a"
+      }
+    },
+    "close-execute": {
+      "signature": "31QMaNN5g7d2zSbBqN3ZYZ1CqcBs1xSDdUtTQCC1CW5Y483t8CjbWyvNRoz6hSCD4VSPKgnczZSGb8YxhKcLix2a",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "close-execute",
+      "slot": 477564478,
+      "blockTime": 1796428236,
+      "feeLamports": "9000",
+      "unitsConsumed": 181652,
+      "cpiDepth": 3,
+      "accountCount": 16,
+      "transactionBytes": 669,
+      "balancesBefore": {
+        "rigLamports": "275686290",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564474,
+          477564474,
+          477564474,
+          477564474,
+          477564474,
+          477564474
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "275677290",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564496,
+          477564496,
+          477564496,
+          477564496,
+          477564496,
+          477564496
+        ]
+      },
+      "rigDebit": {
+        "lamports": "9000",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.close",
+          "title": "Close a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 59.43 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "execute",
+        "purpose": "proposal.execute",
+        "size": 669,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_execute"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "4000",
+          "unitLimit": 400000,
+          "unitPriceMicroLamports": "10000",
+          "heapBytes": 262144
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564467,
+        "minContextSlot": 477564467,
+        "proposalPda": "6gfT3kNA1yScb9dtFRg9C8CiiD2549qcnnWz1QJeN7dD",
+        "transactionPda": "AMGpKutYBbZEgxSVzpa1KWSb4AkiWgnsAT8sSbv1BidW",
+        "status": "approved",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "fff8572b84ae8016e306f9e6f57ec6860c742865d6436793f237d4d54ac8f0a1",
+        "transactionAccountHash": "3e23ec734ea700d5a6cce60ae531a173ae6e77ded4889685fe60ed2b04999dc3",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564467,
+            477564472
+          ],
+          "clock": {
+            "slot": 477564467,
+            "epoch": 1105,
+            "unixTimestamp": 1796428234
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-close-execute.json",
+        "sha256": "87e3ba391ba3ef2499fb4311139597c7e043fa36df13082589bac15bcdeec4dd"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-close-execute.json",
+        "sha256": "688f87fb0f4e1277e231c09dacd9e1ed4eaba618e97cbe36d258d90e0bd90c71"
+      }
+    },
+    "close-close": {
+      "signature": "614nypwaY6wGGfvX6HoNejVaJ19r9NJNQNnLew8Tcp6zR1WyYYHXf8knvGEDzsmUWmGn8r72pcABNGevyEf8D27z",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "close-close",
+      "slot": 477564510,
+      "blockTime": 1796428243,
+      "feeLamports": "5500",
+      "unitsConsumed": 15736,
+      "cpiDepth": 1,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "balancesBefore": {
+        "rigLamports": "275677290",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "16596360",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564507,
+          477564507,
+          477564507,
+          477564507,
+          477564507,
+          477564507
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "275671790",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564529,
+          477564529,
+          477564529,
+          477564529,
+          477564529,
+          477564529
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "verifyPrepared": {
+        "ok": true,
+        "action": "close",
+        "purpose": "accounts.close",
+        "size": 396,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_accounts_close"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564498,
+        "minContextSlot": 477564498,
+        "proposalPda": "6gfT3kNA1yScb9dtFRg9C8CiiD2549qcnnWz1QJeN7dD",
+        "transactionPda": "AMGpKutYBbZEgxSVzpa1KWSb4AkiWgnsAT8sSbv1BidW",
+        "status": "executed",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "fff8572b84ae8016e306f9e6f57ec6860c742865d6436793f237d4d54ac8f0a1",
+        "transactionAccountHash": "3e23ec734ea700d5a6cce60ae531a173ae6e77ded4889685fe60ed2b04999dc3",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564498,
+            477564503
+          ],
+          "clock": {
+            "slot": 477564498,
+            "epoch": 1105,
+            "unixTimestamp": 1796428240
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-close-close.json",
+        "sha256": "cb2ea0851eda219a38201735b775f4ddc710ba1f9133de1ef23132209e636935"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-close-close.json",
+        "sha256": "470cb2b8a1e9568010aa621d9ba5b4d7fb756d155bf4c5c483a21968d296b784"
+      }
+    },
+    "withdraw-create": {
+      "signature": "5HifoUuDX3D9B5eQFbWJrfdsaPh7G1YHMcPTx5KSHFbwPFtqtAV4fAtpu7UE3wUKCSMzARsWNsf6vsG4a3NrEzNF",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "withdraw-create",
+      "slot": 477564548,
+      "blockTime": 1796428250,
+      "feeLamports": "6000",
+      "unitsConsumed": 54083,
+      "cpiDepth": 2,
+      "accountCount": 7,
+      "transactionBytes": 1056,
+      "balancesBefore": {
+        "rigLamports": "275671790",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564545,
+          477564545,
+          477564545,
+          477564545,
+          477564545,
+          477564545
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "269610430",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564564,
+          477564564,
+          477564564,
+          477564564,
+          477564564,
+          477564564
+        ]
+      },
+      "rigDebit": {
+        "lamports": "6061360",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.collateral",
+          "title": "Take 4.998495 USDC out of the Phoenix account",
+          "lines": [
+            "Amount 4.998495 USDC",
+            "The money returns to the vault.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "vault.create",
+        "purpose": "proposal.create",
+        "size": 1056,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_create",
+          "proposal_create"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "1000",
+          "unitLimit": 100000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-withdraw-create.json",
+        "sha256": "3857fecd99782d4eaa79406d8e375c19745293af76f6253abb65dd9751c7319b"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-withdraw-create.json",
+        "sha256": "44a2baa64588461ecd65cd8a1c31abc7fcc553c6cabb705d40f919c4b75f1826"
+      }
+    },
+    "withdraw-approve": {
+      "signature": "2LReq3f6wEEqhsnACvqWgib9j8AcenF2J5Eoe7cbavMvqHShVCJSkJL34xvuAvLowqZidb1PN7ALUef6RN3t33pP",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "withdraw-approve",
+      "slot": 477564573,
+      "blockTime": 1796428256,
+      "feeLamports": "5500",
+      "unitsConsumed": 8719,
+      "cpiDepth": 1,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "balancesBefore": {
+        "rigLamports": "269610430",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564569,
+          477564569,
+          477564569,
+          477564569,
+          477564569,
+          477564569
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "269604930",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564591,
+          477564591,
+          477564591,
+          477564591,
+          477564591,
+          477564591
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.collateral",
+          "title": "Take 4.998495 USDC out of the Phoenix account",
+          "lines": [
+            "Amount 4.998495 USDC",
+            "The money returns to the vault.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "approve",
+        "purpose": "proposal.vote",
+        "size": 299,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "proposal_approve"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564565,
+        "minContextSlot": 477564565,
+        "proposalPda": "416MdjdDU3deodyu2ggHjEW415DEC3cP5HjeA75q1re4",
+        "transactionPda": "SrK5bnSDgb6wpTPBMPfRuDiirFZnUKm4RdsPHNHCMRU",
+        "status": "active",
+        "approved": [],
+        "payloadHash": "f31a060710570b30526a8d9e98dba3623ab523860cd0c7d3d658c64cd9652824",
+        "transactionAccountHash": "645e2f3354229f0058b82f54795806fc2db4c6c1f0d7fabdf402858757285a34",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564566,
+            477564566
+          ],
+          "clock": {
+            "slot": 477564566,
+            "epoch": 1105,
+            "unixTimestamp": 1796428254
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-withdraw-approve.json",
+        "sha256": "a45c5853d00f1a6dfaa31e456f0070879900209eba6e967c966d6acb0e9143a8"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-withdraw-approve.json",
+        "sha256": "3353a309e78e386124d5ac3f2ee3d1068484764851f3ff4e267296f82cbcf1d5"
+      }
+    },
+    "withdraw-execute": {
+      "signature": "TRjB5Y2f9qT234dLtN4DTNhEcG8Mqd4B9KEaLQeGg5o4gxmWKwJsotBrf7u2sbAquwGTrnGqsJQhFRnuovMBwuy",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "withdraw-execute",
+      "slot": 477564601,
+      "blockTime": 1796428261,
+      "feeLamports": "9000",
+      "unitsConsumed": 86901,
+      "cpiDepth": 3,
+      "accountCount": 24,
+      "transactionBytes": 933,
+      "balancesBefore": {
+        "rigLamports": "269604930",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564597,
+          477564597,
+          477564597,
+          477564597,
+          477564597,
+          477564597
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "269595930",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564619,
+          477564619,
+          477564619,
+          477564619,
+          477564619,
+          477564619
+        ]
+      },
+      "rigDebit": {
+        "lamports": "9000",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "perp.collateral",
+          "title": "Take 4.998495 USDC out of the Phoenix account",
+          "lines": [
+            "Amount 4.998495 USDC",
+            "The money returns to the vault.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "decoderUsed": "phoenix-sequence",
+      "compiledFlagNormalizationApplied": true,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "execute",
+        "purpose": "proposal.execute",
+        "size": 933,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_execute"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "4000",
+          "unitLimit": 400000,
+          "unitPriceMicroLamports": "10000",
+          "heapBytes": 262144
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564592,
+        "minContextSlot": 477564592,
+        "proposalPda": "416MdjdDU3deodyu2ggHjEW415DEC3cP5HjeA75q1re4",
+        "transactionPda": "SrK5bnSDgb6wpTPBMPfRuDiirFZnUKm4RdsPHNHCMRU",
+        "status": "approved",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "f31a060710570b30526a8d9e98dba3623ab523860cd0c7d3d658c64cd9652824",
+        "transactionAccountHash": "645e2f3354229f0058b82f54795806fc2db4c6c1f0d7fabdf402858757285a34",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564593,
+            477564592
+          ],
+          "clock": {
+            "slot": 477564592,
+            "epoch": 1105,
+            "unixTimestamp": 1796428260
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-withdraw-execute.json",
+        "sha256": "816a98faefa19cf27e6eb41964702cd3ec4260da785213750a92eb1fc3e0456d"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-withdraw-execute.json",
+        "sha256": "a4e96418f06748c8bb56e51fc47e2e61377f99dd7b77e8bb2005c275f54b3d26"
+      }
+    },
+    "withdraw-close": {
+      "signature": "33tGG157JYPAD2S8DPUfuohp9iszGvazrFsnstuEx2FU3sVUmVjHYoBW2cxKbkVSuUA9vXt93juk3qEpciQCD2dG",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "withdraw-close",
+      "slot": 477564627,
+      "blockTime": 1796428267,
+      "feeLamports": "5500",
+      "unitsConsumed": 17821,
+      "cpiDepth": 1,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "balancesBefore": {
+        "rigLamports": "269595930",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "21310600",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564624,
+          477564624,
+          477564624,
+          477564624,
+          477564624,
+          477564624
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "269590430",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564645,
+          477564645,
+          477564645,
+          477564645,
+          477564645,
+          477564645
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "verifyPrepared": {
+        "ok": true,
+        "action": "close",
+        "purpose": "accounts.close",
+        "size": 396,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_accounts_close"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564620,
+        "minContextSlot": 477564620,
+        "proposalPda": "416MdjdDU3deodyu2ggHjEW415DEC3cP5HjeA75q1re4",
+        "transactionPda": "SrK5bnSDgb6wpTPBMPfRuDiirFZnUKm4RdsPHNHCMRU",
+        "status": "executed",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "f31a060710570b30526a8d9e98dba3623ab523860cd0c7d3d658c64cd9652824",
+        "transactionAccountHash": "645e2f3354229f0058b82f54795806fc2db4c6c1f0d7fabdf402858757285a34",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564621,
+            477564620
+          ],
+          "clock": {
+            "slot": 477564620,
+            "epoch": 1105,
+            "unixTimestamp": 1796428265
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-withdraw-close.json",
+        "sha256": "1e5dc3c61f66d009183abe17af5d3820ca489edd314f827dd242314b530de0ac"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-withdraw-close.json",
+        "sha256": "eae5ef5419d9e2814ad8f75e9eed814ff5b2e8656f0334e884e8da482b1bb9ae"
+      }
+    },
+    "create-rig-wsol": {
+      "signature": "3GrypyTGZ1dTuzaVj6LPFqWcBpqZPjTZGvr3wS1xjXGfGzMDtapbmm9oyRBzQ7GBDanDrfeKPFXEL3xEsAbKJuLY",
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "create-rig-wsol",
+      "slot": 477564651,
+      "blockTime": 1796428272,
+      "feeLamports": "5600",
+      "unitsConsumed": 18213,
+      "cpiDepth": 2,
+      "accountCount": 7,
+      "transactionBytes": 358,
+      "balancesBefore": {
+        "rigLamports": "269590430",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": null,
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564648,
+          477564648,
+          477564648,
+          477564648,
+          477564648,
+          477564648
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "268096390",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": "1488440",
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564668,
+          477564668,
+          477564668,
+          477564668,
+          477564668,
+          477564668
+        ]
+      },
+      "rigDebit": {
+        "lamports": "1494040",
+        "usdcRaw": "0"
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-create-rig-wsol.json",
+        "sha256": "4c093a620c0231ad9aa835c09ec144aa4af69d1a3fb22b2975adf2a36de45bb3"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-create-rig-wsol.json",
+        "sha256": "16158001fcca77cb6047f090027be97bda0beb0b5dbdfd9055f8fa28b9729017"
+      }
+    },
+    "sweep-create": {
+      "signature": "3VgARQL6qy98dcxvC9hwrsqShxdES6ch9c6TDmHbV3n2fmgzt8W2iSnc9YQ2s6WkmD5M8gaJBB9ioKdPsHZ5Noqm",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-create",
+      "slot": 477564676,
+      "blockTime": 1796428277,
+      "feeLamports": "6000",
+      "unitsConsumed": 50485,
+      "cpiDepth": 2,
+      "accountCount": 7,
+      "transactionBytes": 703,
+      "balancesBefore": {
+        "rigLamports": "268096390",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": "1488440",
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564673,
+          477564673,
+          477564673,
+          477564673,
+          477564673,
+          477564673
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "263828270",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": "1488440",
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564694,
+          477564694,
+          477564694,
+          477564694,
+          477564694,
+          477564694
+        ]
+      },
+      "rigDebit": {
+        "lamports": "4268120",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "transfer",
+          "title": "Send 4.998495 USDC to FLf1...41Ad",
+          "lines": [
+            "Send 4.998495 USDC",
+            "From FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "To FLf1ed7FatGCmhUJfi9w7m4pEkKiWYfKHaKEhcZq41Ad"
+          ]
+        },
+        {
+          "key": "token.authority",
+          "title": "Close a token account",
+          "lines": [
+            "The account is closed and its balance is sent on.",
+            "Token account A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "Balance goes to: 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "transfer",
+          "title": "Send 0.02149856 SOL to 4SRs...zJ3b",
+          "lines": [
+            "Send 0.02149856 SOL",
+            "From 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "To 4SRsG2J9dZhcKpzc9CWva4irppvuJrWegRgDxe3bzJ3b"
+          ]
+        }
+      ],
+      "decoderUsed": "core-registry",
+      "compiledFlagNormalizationApplied": false,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "vault.create",
+        "purpose": "proposal.create",
+        "size": 703,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_create",
+          "proposal_create"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "1000",
+          "unitLimit": 100000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-sweep-create.json",
+        "sha256": "41fd1446d672c42587d6a5618a16011acb13d7889e884864effff296c691ede5"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-sweep-create.json",
+        "sha256": "1f6c2ec935bcd2c5fe84c2368c4861d550dad7d823b06ca07cdb9428c7076403"
+      }
+    },
+    "sweep-approve": {
+      "signature": "2VXMDNJRQcUKBdpfb51B6EVCYfZ8Z254m4eeu3iNsZVTjPPwQqSvoNggpQUoXSfWE6hp9sMZSBNp2AtNmZKscQc4",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-approve",
+      "slot": 477564701,
+      "blockTime": 1796428282,
+      "feeLamports": "5500",
+      "unitsConsumed": 8719,
+      "cpiDepth": 1,
+      "accountCount": 5,
+      "transactionBytes": 299,
+      "balancesBefore": {
+        "rigLamports": "263828270",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": "1488440",
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564698,
+          477564698,
+          477564698,
+          477564698,
+          477564698,
+          477564698
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "263822770",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": "1488440",
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564718,
+          477564718,
+          477564718,
+          477564718,
+          477564718,
+          477564718
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "wordingShown": [
+        {
+          "key": "transfer",
+          "title": "Send 4.998495 USDC to FLf1...41Ad",
+          "lines": [
+            "Send 4.998495 USDC",
+            "From FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "To FLf1ed7FatGCmhUJfi9w7m4pEkKiWYfKHaKEhcZq41Ad"
+          ]
+        },
+        {
+          "key": "token.authority",
+          "title": "Close a token account",
+          "lines": [
+            "The account is closed and its balance is sent on.",
+            "Token account A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "Balance goes to: 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "transfer",
+          "title": "Send 0.02149856 SOL to 4SRs...zJ3b",
+          "lines": [
+            "Send 0.02149856 SOL",
+            "From 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "To 4SRsG2J9dZhcKpzc9CWva4irppvuJrWegRgDxe3bzJ3b"
+          ]
+        }
+      ],
+      "decoderUsed": "core-registry",
+      "compiledFlagNormalizationApplied": false,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "approve",
+        "purpose": "proposal.vote",
+        "size": 299,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "proposal_approve"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564695,
+        "minContextSlot": 477564695,
+        "proposalPda": "DUH4uKmBVfaUbRF2JzDnwREaqNeYYxghSXsfM6gG46oz",
+        "transactionPda": "4UADvHoRRTMsBi4vEQbVxMh3xL5rPkwmLuiXKQSwAdYg",
+        "status": "active",
+        "approved": [],
+        "payloadHash": "1643bf15d282179cc117d57796410b728f56dade48bd7bbbdc6b7602fa257c4c",
+        "transactionAccountHash": "0a99c791cd76bc3bed1290d92354aaf4b24daf5ba251fd78e34c2a984cec7e2d",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564696,
+            477564695
+          ],
+          "clock": {
+            "slot": 477564695,
+            "epoch": 1105,
+            "unixTimestamp": 1796428281
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-sweep-approve.json",
+        "sha256": "52da589889621fbe254aee0f3ab33cf1e0b1de83347128956391fe76dd363a4e"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-sweep-approve.json",
+        "sha256": "250d1eddd1312951506a00f3bbb88b50c10aff48c7a5d97c8ebede9a11f870e6"
+      }
+    },
+    "sweep-execute": {
+      "signature": "4DNoR7Ax14vENo5QWBpuXPE9M7Xa8cbSWb1SLPRyLmrkBvtkHj5nzJ7XcfFucmXEE851M1FzMMTmVhbvMDTGw6jn",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-execute",
+      "slot": 477564730,
+      "blockTime": 1796428289,
+      "feeLamports": "8000",
+      "unitsConsumed": 31916,
+      "cpiDepth": 2,
+      "accountCount": 14,
+      "transactionBytes": 603,
+      "balancesBefore": {
+        "rigLamports": "263822770",
+        "rigUsdcRaw": "9980129",
+        "rigWsolLamports": "1488440",
+        "vaultLamports": "27365960",
+        "vaultUsdcRaw": "4998495",
+        "vaultPhoenixRaw": "0",
+        "vaultPhoenixLamports": "1488440",
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564727,
+          477564727,
+          477564727,
+          477564727,
+          477564727,
+          477564727
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "263814770",
+        "rigUsdcRaw": "14978624",
+        "rigWsolLamports": "22987000",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564748,
+          477564748,
+          477564748,
+          477564748,
+          477564748,
+          477564748
+        ]
+      },
+      "rigDebit": {
+        "lamports": "8000",
+        "usdcRaw": "-4998495"
+      },
+      "wordingShown": [
+        {
+          "key": "transfer",
+          "title": "Send 4.998495 USDC to FLf1...41Ad",
+          "lines": [
+            "Send 4.998495 USDC",
+            "From FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "To FLf1ed7FatGCmhUJfi9w7m4pEkKiWYfKHaKEhcZq41Ad"
+          ]
+        },
+        {
+          "key": "token.authority",
+          "title": "Close a token account",
+          "lines": [
+            "The account is closed and its balance is sent on.",
+            "Token account A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "Balance goes to: 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "transfer",
+          "title": "Send 0.02149856 SOL to 4SRs...zJ3b",
+          "lines": [
+            "Send 0.02149856 SOL",
+            "From 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "To 4SRsG2J9dZhcKpzc9CWva4irppvuJrWegRgDxe3bzJ3b"
+          ]
+        }
+      ],
+      "decoderUsed": "core-registry",
+      "compiledFlagNormalizationApplied": false,
+      "verifyPrepared": {
+        "ok": true,
+        "action": "execute",
+        "purpose": "proposal.execute",
+        "size": 603,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_execute"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "3000",
+          "unitLimit": 300000,
+          "unitPriceMicroLamports": "10000",
+          "heapBytes": 262144
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564718,
+        "minContextSlot": 477564718,
+        "proposalPda": "DUH4uKmBVfaUbRF2JzDnwREaqNeYYxghSXsfM6gG46oz",
+        "transactionPda": "4UADvHoRRTMsBi4vEQbVxMh3xL5rPkwmLuiXKQSwAdYg",
+        "status": "approved",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "1643bf15d282179cc117d57796410b728f56dade48bd7bbbdc6b7602fa257c4c",
+        "transactionAccountHash": "0a99c791cd76bc3bed1290d92354aaf4b24daf5ba251fd78e34c2a984cec7e2d",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564719,
+            477564722
+          ],
+          "clock": {
+            "slot": 477564719,
+            "epoch": 1105,
+            "unixTimestamp": 1796428286
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-sweep-execute.json",
+        "sha256": "775a4644a4d0793bc274e2ec62ca290ac9479ecfc76b8aa53463449ef332dea9"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-sweep-execute.json",
+        "sha256": "af634b080de83cac70cbf39aa6712a124320fb015f64a02c09685a678c8902db"
+      }
+    },
+    "sweep-close": {
+      "signature": "2oLP6wzEmU1WyHwL5S6WY6rPtF7ShpdrGhqzMnue2ZM6sNVsFByTiw3sJJDXUmJeeSDXRZ1RSukQxJ2B77ZhzYWj",
+      "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "sweep-close",
+      "slot": 477564755,
+      "blockTime": 1796428294,
+      "feeLamports": "5500",
+      "unitsConsumed": 18827,
+      "cpiDepth": 1,
+      "accountCount": 8,
+      "transactionBytes": 396,
+      "balancesBefore": {
+        "rigLamports": "263814770",
+        "rigUsdcRaw": "14978624",
+        "rigWsolLamports": "22987000",
+        "vaultLamports": "7355840",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564752,
+          477564752,
+          477564752,
+          477564752,
+          477564752,
+          477564752
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "263809270",
+        "rigUsdcRaw": "14978624",
+        "rigWsolLamports": "22987000",
+        "vaultLamports": "11617960",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564772,
+          477564772,
+          477564772,
+          477564772,
+          477564772,
+          477564772
+        ]
+      },
+      "rigDebit": {
+        "lamports": "5500",
+        "usdcRaw": "0"
+      },
+      "verifyPrepared": {
+        "ok": true,
+        "action": "close",
+        "purpose": "accounts.close",
+        "size": 396,
+        "version": 0,
+        "feePayer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "signers": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "squadsInstructions": [
+          "vault_transaction_accounts_close"
+        ],
+        "preludePrograms": [],
+        "computeBudget": {
+          "priorityFeeLamports": "500",
+          "unitLimit": 50000,
+          "unitPriceMicroLamports": "10000"
+        }
+      },
+      "signingChecks": {
+        "endpoints": [
+          "https://api.mainnet-beta.solana.com",
+          "https://solana-rpc.publicnode.com"
+        ],
+        "slot": 477564748,
+        "minContextSlot": 477564748,
+        "proposalPda": "DUH4uKmBVfaUbRF2JzDnwREaqNeYYxghSXsfM6gG46oz",
+        "transactionPda": "4UADvHoRRTMsBi4vEQbVxMh3xL5rPkwmLuiXKQSwAdYg",
+        "status": "executed",
+        "approved": [
+          "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+        ],
+        "payloadHash": "1643bf15d282179cc117d57796410b728f56dade48bd7bbbdc6b7602fa257c4c",
+        "transactionAccountHash": "0a99c791cd76bc3bed1290d92354aaf4b24daf5ba251fd78e34c2a984cec7e2d",
+        "lookupTables": {
+          "declared": [],
+          "validated": true,
+          "count": 0
+        },
+        "clock": {
+          "match": true,
+          "endpoints": [
+            "https://api.mainnet-beta.solana.com",
+            "https://solana-rpc.publicnode.com"
+          ],
+          "slots": [
+            477564749,
+            477564748
+          ],
+          "clock": {
+            "slot": 477564748,
+            "epoch": 1105,
+            "unixTimestamp": 1796428292
+          }
+        }
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-sweep-close.json",
+        "sha256": "7b7fd4769e75247fbdfd5b6e41efaba62a1e728ff4bc01ed0f0c91e5993aade9"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-sweep-close.json",
+        "sha256": "a25f23431d5593813b1ba291b6e6a421c1aaf873af3f132a916800347024eebd"
+      }
+    },
+    "unwrap-rig-wsol": {
+      "signature": "VBtq7Ta4tiyYd4NeBEfQ1xUmKzxcbdzZaRpyTz9g5Wn7JSgBSJv6ofwSLzU8BHhmGYMAQq8wjGj7pdegeXu7rwu",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+      "expectedError": null,
+      "step": "unwrap-rig-wsol",
+      "slot": 477564777,
+      "blockTime": 1796428299,
+      "feeLamports": "5600",
+      "unitsConsumed": 619,
+      "cpiDepth": 1,
+      "accountCount": 4,
+      "transactionBytes": 264,
+      "balancesBefore": {
+        "rigLamports": "263809270",
+        "rigUsdcRaw": "14978624",
+        "rigWsolLamports": "22987000",
+        "vaultLamports": "11617960",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564774,
+          477564774,
+          477564774,
+          477564774,
+          477564774,
+          477564774
+        ]
+      },
+      "balancesAfter": {
+        "rigLamports": "286790670",
+        "rigUsdcRaw": "14978624",
+        "rigWsolLamports": null,
+        "vaultLamports": "11617960",
+        "vaultUsdcRaw": "0",
+        "vaultPhoenixRaw": null,
+        "vaultPhoenixLamports": null,
+        "vaultPhoenixDelegate": null,
+        "slots": [
+          477564793,
+          477564793,
+          477564793,
+          477564793,
+          477564793,
+          477564793
+        ]
+      },
+      "rigDebit": {
+        "lamports": "-22981400",
+        "usdcRaw": "0"
+      },
+      "simulation": {
+        "path": "tools/proof/ven07/receipts/sim-unwrap-rig-wsol.json",
+        "sha256": "fa52cdf8ef9746d2593692b2061011696aedd22e2ac2d28e19c7f03c16da8bf0"
+      },
+      "transaction": {
+        "path": "tools/proof/ven07/receipts/tx-unwrap-rig-wsol.json",
+        "sha256": "a6300194cd68da6e031cda2b6d932234f14441d5e3d1fcdee24763ade598ae07"
+      }
+    }
+  },
+  "proposals": {
+    "deposit": {
+      "name": "deposit",
+      "index": "24",
+      "proposalPda": "3soWKyaQxGAUYsBp65kztvxzHUhAurjJUCWDhikkeCbJ",
+      "transactionPda": "6jePzmJCRQ1FkAThZmBhq4Gdhf4x8JuRDheK8QCrCCpf",
+      "innerMessageBytes": 651,
+      "plan": {
+        "vaultIndex": 0,
+        "instructions": [
+          {
+            "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+            "keys": [
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "11111111111111111111111111111111",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                "isSigner": false,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "AQ=="
+          },
+          {
+            "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+            "keys": [
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              },
+              {
+                "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                "isSigner": false,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "8iPGiVLh8rZAS0wAAAAAAA=="
+          },
+          {
+            "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "keys": [
+              {
+                "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              },
+              {
+                "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataB64": "yic00zUU+lhAS0wAAAAAAA=="
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSigners": 0,
+        "actions": [
+          {
+            "kind": "token.account.create",
+            "detail": "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          },
+          {
+            "kind": "perp.collateral",
+            "venue": "phoenix",
+            "direction": "deposit",
+            "asset": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "amount": "5",
+            "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          },
+          {
+            "kind": "perp.collateral",
+            "venue": "phoenix",
+            "direction": "deposit",
+            "asset": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "amount": "5",
+            "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          }
+        ]
+      },
+      "planWording": [
+        {
+          "key": "token.account.create",
+          "title": "Create a token account",
+          "lines": [
+            "Associated token account for PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A owned by 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "perp.collateral",
+          "title": "Add 5 USDC to the Phoenix account",
+          "lines": [
+            "Amount 5 USDC",
+            "The money leaves the vault and backs your positions.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "exchangeVerifyRetries": 2,
+      "executeLogs": {
+        "invokes": [
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL invoke [2]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "11111111111111111111111111111111 invoke [3]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy invoke [2]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]"
+        ],
+        "consumed": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 179 of 355004 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 349859 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 347343 compute units",
+          "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13582 of 360409 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 335836 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 120 of 334447 compute units",
+          "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy consumed 10338 of 344650 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 325901 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 322109 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 320427 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 11502 of 331332 compute units",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 81561 of 399550 compute units"
+        ]
+      },
+      "settlement": {
+        "state": "filled",
+        "fillSig": "5vG628xhmJQjsAHu7hUqgR5Vo5TuZZoegoUqvpHpXnGVbnggyGGhxHzeovPW8SSjqqmzJLdrBiAUUjQoa1CvnbVk",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "expectedError": null
+      }
+    },
+    "open": {
+      "name": "open",
+      "index": "25",
+      "proposalPda": "FVe273YUfn4D8LBpqcGdCkWpBvGq3rqBoJh8Hd2toUzB",
+      "transactionPda": "6KdNczCmMcTiEtWepjdiVAqwTmcb1T8RQk9cjQVUDNzL",
+      "innerMessageBytes": 405,
+      "plan": {
+        "vaultIndex": 0,
+        "instructions": [
+          {
+            "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "keys": [
+              {
+                "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              },
+              {
+                "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataB64": "WnbA/MBjJ5ECAQHqFQAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAABkAAAAAAAAAAAAAAAAAAAAAAAA="
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSigners": 0,
+        "actions": [
+          {
+            "kind": "perp.open",
+            "venue": "phoenix",
+            "market": "SOL",
+            "side": "short",
+            "sizeBase": "0.01",
+            "limitPrice": "56.1",
+            "settle": "sync",
+            "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          }
+        ],
+        "priceBand": {
+          "limitPrice": "56.1",
+          "referencePrice": "57.83",
+          "bandBps": 300
+        }
+      },
+      "planWording": [
+        {
+          "key": "perp.open",
+          "title": "Open a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 56.1 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "exchangeVerifyRetries": 7,
+      "quote": {
+        "venue": "phoenix",
+        "request": {
+          "symbol": "SOL",
+          "side": "short",
+          "notionalUsd": "0.87",
+          "collateralUsd": "5",
+          "maxSlippageBps": 300
+        },
+        "sizeBase": "0.01",
+        "expectedPrice": "57.83",
+        "limitPrice": "56.1",
+        "feeUsd": "0.000203",
+        "carryAprPct": "0",
+        "liquidationPrice": "546.88",
+        "warnings": [
+          "Phoenix market orders execute synchronously as IOC inside vault_transaction_execute.",
+          "Liquidation price is computed from on-chain PerpAssetMap risk parameters before funding accrual.",
+          "Chain funding rate is capped at 197679.41% APR."
+        ],
+        "observedAt": 1796428182944
+      },
+      "executeLogs": {
+        "invokes": [
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]"
+        ],
+        "consumed": [
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 222316 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 220632 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 140025 of 359955 compute units",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 181069 of 399550 compute units"
+        ]
+      },
+      "settlement": {
+        "state": "filled",
+        "fillSig": "HYiAKGXKA94bb2J8nuN599jqXEe7KQFLePyDTH35gih5gBMB6RRQDgjacQKnfGWFgJ41c4n28o2N65cxtaAug5L",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "expectedError": null
+      }
+    },
+    "close": {
+      "name": "close",
+      "index": "26",
+      "proposalPda": "6gfT3kNA1yScb9dtFRg9C8CiiD2549qcnnWz1QJeN7dD",
+      "transactionPda": "AMGpKutYBbZEgxSVzpa1KWSb4AkiWgnsAT8sSbv1BidW",
+      "innerMessageBytes": 405,
+      "plan": {
+        "vaultIndex": 0,
+        "instructions": [
+          {
+            "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "keys": [
+              {
+                "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              },
+              {
+                "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "EVhkquLbfm5rDRXtZu9FoyDSXX5mYq2EYU6yD8zfKEqM",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataB64": "WnbA/MBjJ5ECAAE3FwAAAAAAAAEAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAABoAAAAAAAAAAAAAAAAAAAAAgAA="
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSigners": 0,
+        "actions": [
+          {
+            "kind": "perp.close",
+            "venue": "phoenix",
+            "market": "SOL",
+            "side": "short",
+            "sizeBase": "0.01",
+            "limitPrice": "59.43",
+            "settle": "sync",
+            "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          }
+        ],
+        "priceBand": {
+          "limitPrice": "59.43",
+          "referencePrice": "57.7",
+          "bandBps": 300
+        }
+      },
+      "planWording": [
+        {
+          "key": "perp.close",
+          "title": "Close a short SOL position on Phoenix",
+          "lines": [
+            "Size 0.01 SOL",
+            "Limit price 59.43 USD",
+            "Fills in the same step.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "exchangeVerifyRetries": 4,
+      "sourcePosition": {
+        "venue": "phoenix",
+        "symbol": "SOL",
+        "side": "short",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "sizeBase": "0.01",
+        "notionalUsd": "0.5772",
+        "entryPrice": "57.67",
+        "markPrice": "57.72",
+        "collateralUsd": "4.999798",
+        "unrealizedPnlUsd": "-0.0005",
+        "liquidationPrice": "546.72",
+        "leverage": "0.115457",
+        "health": "433.064622",
+        "collateralMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "accruedFeesUsd": "0",
+        "closeFeeUsd": "0.000203",
+        "equityUsd": "4.999298"
+      },
+      "executeLogs": {
+        "invokes": [
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]"
+        ],
+        "consumed": [
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 222239 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 220555 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 140103 of 359956 compute units",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 181146 of 399550 compute units"
+        ]
+      },
+      "settlement": {
+        "state": "filled",
+        "fillSig": "31QMaNN5g7d2zSbBqN3ZYZ1CqcBs1xSDdUtTQCC1CW5Y483t8CjbWyvNRoz6hSCD4VSPKgnczZSGb8YxhKcLix2a",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "expectedError": null
+      }
+    },
+    "withdraw": {
+      "name": "withdraw",
+      "index": "27",
+      "proposalPda": "416MdjdDU3deodyu2ggHjEW415DEC3cP5HjeA75q1re4",
+      "transactionPda": "SrK5bnSDgb6wpTPBMPfRuDiirFZnUKm4RdsPHNHCMRU",
+      "innerMessageBytes": 659,
+      "plan": {
+        "vaultIndex": 0,
+        "instructions": [
+          {
+            "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "keys": [
+              {
+                "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "BF9FTAAAAAAA"
+          },
+          {
+            "programId": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+            "keys": [
+              {
+                "pubkey": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              },
+              {
+                "pubkey": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataB64": "8SQdb9AfaNlfRUwAAAAAAA=="
+          },
+          {
+            "programId": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+            "keys": [
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              },
+              {
+                "pubkey": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                "isSigner": false,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "txJGnJRtoSIBX0VMAAAAAAA="
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSigners": 0,
+        "actions": [
+          {
+            "kind": "perp.collateral",
+            "venue": "phoenix",
+            "direction": "withdraw",
+            "asset": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "amount": "4.998495",
+            "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          },
+          {
+            "kind": "perp.collateral",
+            "venue": "phoenix",
+            "direction": "withdraw",
+            "asset": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "amount": "4.998495",
+            "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          },
+          {
+            "kind": "perp.collateral",
+            "venue": "phoenix",
+            "direction": "withdraw",
+            "asset": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "amount": "4.998495",
+            "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          }
+        ]
+      },
+      "planWording": [
+        {
+          "key": "perp.collateral",
+          "title": "Take 4.998495 USDC out of the Phoenix account",
+          "lines": [
+            "Amount 4.998495 USDC",
+            "The money returns to the vault.",
+            "Account BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts"
+          ]
+        }
+      ],
+      "exchangeVerifyRetries": 0,
+      "executeLogs": {
+        "invokes": [
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [2]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih invoke [3]",
+          "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy invoke [2]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [3]"
+        ],
+        "consumed": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 123 of 361036 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 138 of 333510 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 620 of 331424 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 466 of 329741 compute units",
+          "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih consumed 21065 of 350209 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 123 of 318101 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 140 of 316515 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 315074 compute units",
+          "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy consumed 11976 of 326959 compute units",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 86395 of 399550 compute units"
+        ]
+      },
+      "settlement": {
+        "state": "filled",
+        "fillSig": "TRjB5Y2f9qT234dLtN4DTNhEcG8Mqd4B9KEaLQeGg5o4gxmWKwJsotBrf7u2sbAquwGTrnGqsJQhFRnuovMBwuy",
+        "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        "signer": "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY",
+        "expectedError": null
+      }
+    },
+    "sweep": {
+      "name": "sweep",
+      "index": "28",
+      "proposalPda": "DUH4uKmBVfaUbRF2JzDnwREaqNeYYxghSXsfM6gG46oz",
+      "transactionPda": "4UADvHoRRTMsBi4vEQbVxMh3xL5rPkwmLuiXKQSwAdYg",
+      "innerMessageBytes": 306,
+      "plan": {
+        "vaultIndex": 0,
+        "instructions": [
+          {
+            "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "keys": [
+              {
+                "pubkey": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                "isSigner": false,
+                "isWritable": false
+              },
+              {
+                "pubkey": "FLf1ed7FatGCmhUJfi9w7m4pEkKiWYfKHaKEhcZq41Ad",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "DF9FTAAAAAAABg=="
+          },
+          {
+            "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "keys": [
+              {
+                "pubkey": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": false,
+                "isWritable": true
+              },
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": false
+              }
+            ],
+            "dataB64": "CQ=="
+          },
+          {
+            "programId": "11111111111111111111111111111111",
+            "keys": [
+              {
+                "pubkey": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+                "isSigner": true,
+                "isWritable": true
+              },
+              {
+                "pubkey": "4SRsG2J9dZhcKpzc9CWva4irppvuJrWegRgDxe3bzJ3b",
+                "isSigner": false,
+                "isWritable": true
+              }
+            ],
+            "dataB64": "AgAAAMAKSAEAAAAA"
+          }
+        ],
+        "lookupTables": [],
+        "ephemeralSigners": 0,
+        "actions": [
+          {
+            "kind": "transfer",
+            "asset": {
+              "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+              "symbol": "USDC",
+              "decimals": 6
+            },
+            "from": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "to": "FLf1ed7FatGCmhUJfi9w7m4pEkKiWYfKHaKEhcZq41Ad",
+            "amount": "4.998495"
+          },
+          {
+            "kind": "token.authority",
+            "op": "closeAccount",
+            "account": "A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "to": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          },
+          {
+            "kind": "transfer",
+            "asset": {
+              "mint": "SOL",
+              "symbol": "SOL",
+              "decimals": 9
+            },
+            "from": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "to": "4SRsG2J9dZhcKpzc9CWva4irppvuJrWegRgDxe3bzJ3b",
+            "amount": "0.02149856"
+          }
+        ]
+      },
+      "planWording": [
+        {
+          "key": "transfer",
+          "title": "Send 4.998495 USDC to FLf1...41Ad",
+          "lines": [
+            "Send 4.998495 USDC",
+            "From FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+            "To FLf1ed7FatGCmhUJfi9w7m4pEkKiWYfKHaKEhcZq41Ad"
+          ]
+        },
+        {
+          "key": "token.authority",
+          "title": "Close a token account",
+          "lines": [
+            "The account is closed and its balance is sent on.",
+            "Token account A8sZej1jzvdp8DVHjGcLRVmCWDKsDQkvQRVfWWnExiXM",
+            "Balance goes to: 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J"
+          ]
+        },
+        {
+          "key": "transfer",
+          "title": "Send 0.02149856 SOL to 4SRs...zJ3b",
+          "lines": [
+            "Send 0.02149856 SOL",
+            "From 72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+            "To 4SRsG2J9dZhcKpzc9CWva4irppvuJrWegRgDxe3bzJ3b"
+          ]
+        }
+      ],
+      "exchangeVerifyRetries": 0,
+      "executeLogs": {
+        "invokes": [
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "ComputeBudget111111111111111111111111111111 invoke [1]",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf invoke [1]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+          "11111111111111111111111111111111 invoke [2]"
+        ],
+        "consumed": [
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 105 of 272868 compute units",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 120 of 271250 compute units",
+          "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf consumed 31410 of 299550 compute units"
+        ]
+      }
+    }
+  },
+  "observations": {
+    "exchangeVerifyRetryCount": 13,
+    "changeRequests": [
+      "packages/squads/src/write/builders.ts:195-197 & packages/txcheck/src/verify.ts:388: executing a vault transaction on a 1-of-1 multisig (R1) refuses any inner instruction referencing the executing member (rig key) in remaining accounts, preventing a direct SystemProgram.transfer(vault -> rig) or CloseAccount(vaultPhx -> rig) rent reclaim. tools/proof/ven07 sweeps reclaimed Squads SOL rent via a temporary rig WSOL ATA (distinct address from rig) so every proposal passes packages/squads and packages/txcheck without bypass.",
+      "packages/squads/src/close/builders.ts:12,48-49: CloseBuilders (createSquadsCloseBuilders) does not accept WriteBuilderOptions (priorityFee, maxPriorityFeeLamports) unlike createSquadsWriteBuilders; priority fee cap is enforced via SolanaRpc priorityFee bounds and txcheck verifyPrepared.",
+      "packages/solana/src/client.ts:312-346: SolanaRpc.confirm checks getSignatureStatuses on only one endpoint and SolanaRpc lacks getTransaction; tools/proof/ven07 confirms finalized on both public endpoints and verifies getTransaction agreement across both.",
+      "packages/venues/src/gates.ts:36,44: gateReasons() requires lowercase status \"pass\", while proof/gates/x1b.json records uppercase \"PASS\", causing createVenueRegistry to report Phoenix tradable=false.",
+      "packages/venue-phoenix/src/write/builders.ts:126-135,191-203,599-602,663-666,776-779: verifiedAccounts/readVerifiedExchange demands byte-for-byte two-endpoint equality on rapidly-mutating global Phoenix accounts (GlobalConfiguration, GTI, ATB, PerpAssetMap), raising transient PhoenixWriteError(endpointMismatch) when two public RPC endpoints are 1+ slots apart. Compare immutable identity/parameter fields across both endpoints (or retry until slot alignment) while keeping strict byte equality on the vault Trader and token accounts.",
+      "packages/venue-phoenix/src/write/decode.ts:38-47,90,106,156,190,236-237,308: keyMatches() requires exact isWritable=false on trader/owner (vault) and isSigner=false,isWritable=false on CreateATA owner/mint, causing UNKNOWN_PROGRAM on every decompiled Squads VaultTransaction because Squads compiles with payerKey=vault (promoting vault to writable signer and PHOENIX_CANONICAL_MINT to writable when paired with EmberDeposit). Check minimum required privileges instead of rejecting message-level privilege promotions.",
+      "packages/decode/src/core/builtins.ts:173-186 & packages/decode/src/core/index.ts:15-18: createDecoderRegistry() does not register PHOENIX_ETERNAL_PROGRAM_ID or PHOENIX_EMBER_PROGRAM_ID and decodeInstructions() lacks sequence-level decoding, so Phoenix [EmberDeposit, DepositFunds] and [SPL Approve(PHOENIX_EMBER_STATE), WithdrawFunds, EmberWithdraw] are not decoded by @opensquadron/decode (SPL Approve raises TOKEN_DELEGATE_OR_CLOSE). Wire decodePhoenixInstructions into @opensquadron/decode."
+    ],
+    "traderStart": {
+      "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+      "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "collateralQuoteLots": "0",
+      "lockedDepositQuoteLots": "0",
+      "capabilityFlags": 62,
+      "solBaseLots": "0",
+      "solVirtualQuoteLots": "0",
+      "positionsCount": 0,
+      "slot": 477563946
+    },
+    "traderAfterDeposit": {
+      "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+      "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "collateralQuoteLots": "5000000",
+      "lockedDepositQuoteLots": "0",
+      "capabilityFlags": 62,
+      "solBaseLots": "0",
+      "solVirtualQuoteLots": "0",
+      "positionsCount": 0,
+      "slot": 477564100
+    },
+    "traderAfterOpen": {
+      "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+      "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "collateralQuoteLots": "4999798",
+      "lockedDepositQuoteLots": "0",
+      "capabilityFlags": 62,
+      "solBaseLots": "-1",
+      "solVirtualQuoteLots": "576700",
+      "positionsCount": 1,
+      "slot": 477564333
+    },
+    "openPositions": [
+      {
+        "venue": "phoenix",
+        "symbol": "SOL",
+        "side": "short",
+        "account": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+        "owner": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+        "sizeBase": "0.01",
+        "notionalUsd": "0.5757",
+        "entryPrice": "57.67",
+        "markPrice": "57.57",
+        "collateralUsd": "4.999798",
+        "unrealizedPnlUsd": "0.001",
+        "liquidationPrice": "546.72",
+        "leverage": "0.115122",
+        "health": "434.323258",
+        "collateralMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "accruedFeesUsd": "0",
+        "closeFeeUsd": "0.000202",
+        "equityUsd": "5.000798"
+      }
+    ],
+    "traderAfterClose": {
+      "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+      "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "collateralQuoteLots": "4998495",
+      "lockedDepositQuoteLots": "0",
+      "capabilityFlags": 62,
+      "solBaseLots": "0",
+      "solVirtualQuoteLots": "0",
+      "positionsCount": 0,
+      "slot": 477564530
+    },
+    "positionsAfterClose": [],
+    "traderAfterWithdraw": {
+      "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+      "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "collateralQuoteLots": "0",
+      "lockedDepositQuoteLots": "0",
+      "capabilityFlags": 62,
+      "solBaseLots": "0",
+      "solVirtualQuoteLots": "0",
+      "positionsCount": 0,
+      "slot": 477564646
+    },
+    "traderEnd": {
+      "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+      "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "collateralQuoteLots": "0",
+      "lockedDepositQuoteLots": "0",
+      "capabilityFlags": 62,
+      "solBaseLots": "0",
+      "solVirtualQuoteLots": "0",
+      "positionsCount": 0,
+      "slot": 477564794
+    },
+    "finalPositions": [],
+    "openSquadsProposalAccounts": 0
+  },
+  "startedAt": "2026-12-04T23:47:57.776Z",
+  "apiProbe": {
+    "checkedAt": "2026-12-04T23:48:42.980Z",
+    "endpoints": [
+      {
+        "url": "https://perp-api.phoenix.trade/v1/view/exchange/markets",
+        "status": 200,
+        "ok": true,
+        "bytes": 248033
+      },
+      {
+        "url": "https://perp-api.phoenix.trade/v1/markets/stats/latest",
+        "status": 200,
+        "ok": true,
+        "bytes": 43969
+      },
+      {
+        "url": "https://perp-api.phoenix.trade/v1/view/exchange/keys",
+        "status": 200,
+        "ok": true,
+        "bytes": 1310
+      }
+    ],
+    "allOk": true
+  },
+  "preflight": {
+    "checkedAt": "2026-12-04T23:48:45.565Z",
+    "endpoints": [
+      "https://api.mainnet-beta.solana.com",
+      "https://solana-rpc.publicnode.com"
+    ],
+    "r1Slot": 477563939,
+    "r1TransactionIndex": "23",
+    "r1Threshold": 1,
+    "r1TimeLockSec": 0,
+    "clock": {
+      "slot": 477563942,
+      "epoch": 1105,
+      "unixTimestamp": 1796428122
+    },
+    "phoenixStatus": {
+      "ok": true,
+      "tradable": true,
+      "closePath": true,
+      "onboarded": true,
+      "reasons": [],
+      "pins": {
+        "eternal": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+        "ember": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+        "emberState": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+        "emberVault": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+        "globalConfig": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+        "globalVault": "csZXgw2G58hbiWc9ndxaxrQVYVvqdXgQzYLuznEzHJu",
+        "canonicalMint": "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A",
+        "withdrawQueue": "3c3NTwpg7yW91FxijkHBXwVH1xUifun3Z8TC5eW5Si3K",
+        "perpAssetMap": "2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC",
+        "SOL": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+        "BTC": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+        "ETH": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88"
+      }
+    },
+    "solMarkPrice": "57.78",
+    "targetNotionalUsd": "0.87",
+    "quotePreview": {
+      "venue": "phoenix",
+      "request": {
+        "symbol": "SOL",
+        "side": "short",
+        "notionalUsd": "0.87",
+        "collateralUsd": "5",
+        "maxSlippageBps": 300
+      },
+      "sizeBase": "0.01",
+      "expectedPrice": "57.78",
+      "limitPrice": "56.05",
+      "feeUsd": "0.000203",
+      "carryAprPct": "0",
+      "liquidationPrice": "546.83",
+      "warnings": [
+        "Phoenix market orders execute synchronously as IOC inside vault_transaction_execute.",
+        "Liquidation price is computed from on-chain PerpAssetMap risk parameters before funding accrual.",
+        "Chain funding rate is capped at 197850.47% APR."
+      ],
+      "observedAt": 1796428123866
+    },
+    "existingPositionsCount": 0,
+    "priorityFeeMicroLamports": "10000",
+    "balances": {
+      "rigLamports": "291204590",
+      "rigUsdcRaw": "14980129",
+      "rigWsolLamports": null,
+      "vaultLamports": "7355840",
+      "vaultUsdcRaw": "0",
+      "vaultPhoenixRaw": null,
+      "vaultPhoenixLamports": null,
+      "vaultPhoenixDelegate": null,
+      "slots": [
+        477563941,
+        477563941,
+        477563941,
+        477563941,
+        477563941,
+        477563941
+      ]
+    },
+    "trader": {
+      "address": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+      "authority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "positionAuthority": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+      "collateralQuoteLots": "0",
+      "lockedDepositQuoteLots": "0",
+      "capabilityFlags": 62,
+      "solBaseLots": "0",
+      "solVirtualQuoteLots": "0",
+      "positionsCount": 0,
+      "slot": 477563946
+    }
+  },
+  "initialBalances": {
+    "rigLamports": "291204590",
+    "rigUsdcRaw": "14980129",
+    "rigWsolLamports": null,
+    "vaultLamports": "7355840",
+    "vaultUsdcRaw": "0",
+    "vaultPhoenixRaw": null,
+    "vaultPhoenixLamports": null,
+    "vaultPhoenixDelegate": null,
+    "slots": [
+      477563941,
+      477563941,
+      477563941,
+      477563941,
+      477563941,
+      477563941
+    ]
+  },
+  "finalBalances": {
+    "rigLamports": "286790670",
+    "rigUsdcRaw": "14978624",
+    "rigWsolLamports": null,
+    "vaultLamports": "11617960",
+    "vaultUsdcRaw": "0",
+    "vaultPhoenixRaw": null,
+    "vaultPhoenixLamports": null,
+    "vaultPhoenixDelegate": null,
+    "slots": [
+      477564793,
+      477564793,
+      477564793,
+      477564793,
+      477564793,
+      477564793
+    ]
+  },
+  "finishedAt": "2026-12-04T23:51:43.819Z"
+}
