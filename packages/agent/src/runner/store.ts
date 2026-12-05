@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { PublicKey } from "@solana/web3.js";
 import { z } from "zod";
-import { AddressSchema, SHA256_HEX_PATTERN, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
+import { AddressSchema, SHA256_HEX_PATTERN, SigSchema, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, OPTION_ID_PATTERN, RUN_ID_PATTERN } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord } from "@opensquadron/contracts/agentic";
@@ -33,6 +33,14 @@ export const RUN_RESOLUTIONS = [
   "error",
 ] as const;
 
+export const ATTEMPT_RESOLUTION_OUTCOMES = [
+  "adopted",
+  "released-expired",
+  "released-failed",
+  "released-collision",
+  "released-aged-out",
+] as const;
+
 export const ProposalAttemptSchema = z.strictObject({
   kind: z.literal("attempt"),
   runId: RunId,
@@ -43,6 +51,32 @@ export const ProposalAttemptSchema = z.strictObject({
   policyHash: Sha256Hex,
   inputsHash: Sha256Hex,
   at: UnixMsSchema,
+  lastValidBlockHeight: z.int().nonnegative().optional(),
+  attemptSlot: z.int().nonnegative().optional(),
+  createSig: SigSchema.optional(),
+});
+
+export const RefusedOptionSummarySchema = z.strictObject({
+  id: OptionId,
+  reason: z.string().min(1).max(1000),
+});
+
+export const ObservedProposalStateSchema = z.strictObject({
+  index: U64Schema,
+  status: z.enum(["draft", "active", "approved", "rejected", "executed", "cancelled"]),
+  stale: z.boolean(),
+  executeSig: SigSchema.optional(),
+});
+
+export const AttemptResolutionSchema = z.strictObject({
+  runId: RunId,
+  index: U64Schema,
+  breachKey: z.string().min(1).max(128),
+  outcome: z.enum(ATTEMPT_RESOLUTION_OUTCOMES),
+  createSig: SigSchema.optional(),
+  flagged: z.boolean().optional(),
+  reason: z.string().min(1).max(500).optional(),
+  at: UnixMsSchema,
 });
 
 export const StoredRunEventSchema = z.strictObject({
@@ -50,6 +84,13 @@ export const StoredRunEventSchema = z.strictObject({
   record: AgentRunRecordSchema,
   breachKey: z.string().min(1).max(128).optional(),
   resolution: z.enum(RUN_RESOLUTIONS),
+  refusedOptions: z.array(RefusedOptionSummarySchema).optional(),
+  observedProposals: z.array(ObservedProposalStateSchema).optional(),
+  closedProposals: z.array(U64Schema).optional(),
+  createSig: SigSchema.optional(),
+  lastValidBlockHeight: z.int().nonnegative().optional(),
+  attemptSlot: z.int().nonnegative().optional(),
+  attemptResolutions: z.array(AttemptResolutionSchema).optional(),
 });
 
 export const AuditEventSchema = z.discriminatedUnion("kind", [ProposalAttemptSchema, StoredRunEventSchema]);

@@ -5,20 +5,25 @@
  */
 export * from "./index.ts";
 export {
+  ATTEMPT_RESOLUTION_OUTCOMES,
+  AttemptResolutionSchema,
   AuditEventSchema,
   FileAuditStore,
   MemoryAuditStore,
+  ObservedProposalStateSchema,
   ProposalAttemptSchema,
   RUN_RESOLUTIONS,
   StoredRunEventSchema,
 } from "./store.ts";
 export {
   AgentRunner,
+  DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS,
   DEFAULT_SCHEDULE_INTERVAL_MS,
   computeInputsHash,
   confirmSignature,
   createAgentRunner,
   makeRunId,
+  readVerifiedChunked,
   signerFromAgentSigner,
   verifyOnChainAgentPermissions,
 } from "./runner.ts";

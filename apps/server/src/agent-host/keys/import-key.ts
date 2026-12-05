@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Address } from "@opensquadron/contracts";
 import { isAgentKeyError } from "./errors.ts";
-import { AGENT_KEYS_DIR_ENV, AgentKeyService, DEFAULT_AGENT_KEYS_DIR } from "./service.ts";
+import { AgentKeyService, resolveAgentKeysDir } from "./service.ts";
 import { ServerSecret } from "./secret.ts";
 
 const RIG_KEYS = new URL("../../../../../proof/rig-keys.json", import.meta.url);
@@ -49,7 +49,9 @@ export function runImport(argv: string[], env: NodeJS.ProcessEnv, write: (line: 
     return 1;
   }
   try {
-    const service = new AgentKeyService({ dir: values.dir ?? (env[AGENT_KEYS_DIR_ENV] || DEFAULT_AGENT_KEYS_DIR), secret: ServerSecret.fromEnv(env) });
+    const secret = ServerSecret.fromEnv(env);
+    const dir = resolveAgentKeysDir(env, values.dir !== undefined ? { explicitDir: values.dir } : {});
+    const service = new AgentKeyService({ dir, secret });
     const issued = service.importKey(values.multisig, { path: values["key-file"] }, { expectAddress });
     write(JSON.stringify({ multisig: issued.key.multisig, address: issued.key.address, paused: issued.key.paused, addMember: issued.addMember }));
     return 0;

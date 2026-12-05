@@ -24,7 +24,8 @@ import type {
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, agentMemo } from "@opensquadron/contracts/agentic";
 import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
-import { preparePolicy } from "@opensquadron/policy";
+import { policySigningMessage, preparePolicy } from "@opensquadron/policy";
+import type { PolicySignature } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
 import { accountFilters, loadSquadron } from "@opensquadron/squads";
 import {
@@ -32,7 +33,7 @@ import {
 } from "@opensquadron/txcheck";
 import {
   advance, approve, createVaultTransaction, execute, makeSvm, propose, requireSuccess,
-  setupMultisig, systemTransferData,
+  sendV0, setupMultisig, systemTransferData,
 } from "@opensquadron/testkit";
 import type { Svm, TestMultisig } from "@opensquadron/testkit";
 import type { AgentSigner } from "../guard/server.ts";
@@ -40,12 +41,20 @@ import { USDC_MINT, WRAPPED_SOL_MINT } from "../tools/index.ts";
 import type { SwapPlanRequest, TreasurySource } from "../tools/index.ts";
 import {
   AgentPermissionError,
+  DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS,
   FileAuditStore,
+  MAX_VERIFIED_READ_ACCOUNTS,
+  checkBlockHeightExpiry,
+  classifyClosedProposal,
+  computeBlockedBreaches,
   computeInputsHash,
   createAgentRunner,
+  readVerifiedChunked,
   signerFromAgentSigner,
+  trackedProposalIndexes,
+  verifyOnChainAgentPermissions,
 } from "./server.ts";
-import type { AgentRunnerNotification, ProposalChainState } from "./server.ts";
+import type { AgentRunnerNotification, AuditEvent, BlockHeightReading } from "./server.ts";
 
 const NOW = 1_765_000_000_000;
 const DAY_MS = 86_400_000;
@@ -108,6 +117,7 @@ function makeWallet(): EdWallet {
 interface LocalRpcHarness {
   rpc: Rpc;
   sent: { sig: Sig; txB64: string }[];
+  statuses: Map<Sig, SignatureStatus>;
   failReadMismatch: boolean;
 }
 
@@ -117,6 +127,7 @@ function makeLocalRpc(svm: Svm): LocalRpcHarness {
   const statuses = new Map<Sig, SignatureStatus>();
   const harness: LocalRpcHarness = {
     sent,
+    statuses,
     failReadMismatch: false,
     rpc: null as unknown as Rpc,
   };
@@ -254,6 +265,13 @@ async function signedPolicy(multisigAddr: Address, signer: EdWallet, overrides: 
   };
   const { hash, message } = await preparePolicy(multisigAddr, body);
   return { ...body, hash, signedBy: signer.address, sig: signer.signMessage(message) };
+}
+
+function coSignPolicy(multisigAddr: Address, policy: Pick<Policy, "version" | "hash">, signer: EdWallet): PolicySignature {
+  return {
+    signedBy: signer.address,
+    sig: signer.signMessage(policySigningMessage(multisigAddr, policy)),
+  };
 }
 
 function makeCoinGecko(nowRef: () => number): MarketData {
@@ -430,6 +448,7 @@ test("AGT-02 acceptance: breached fixture treasury gets exactly one proposal acr
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
@@ -602,6 +621,7 @@ test("mid-way cut-off after proposal lands on chain (before AgentRunRecord is ap
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
@@ -626,6 +646,7 @@ test("mid-way cut-off after proposal lands on chain (before AgentRunRecord is ap
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
@@ -653,6 +674,7 @@ test("mid-way cut-off right after persisting attempt (before signing/sending) fa
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
@@ -675,6 +697,7 @@ test("mid-way cut-off right after persisting attempt (before signing/sending) fa
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
@@ -702,6 +725,7 @@ test("per-day proposal cap enforces policy limit across restarts and resets on t
     rpc: fx.rpcHarness.rpc,
     source: fx.source(multiBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
@@ -827,6 +851,7 @@ test("proposal-only guard refuses forged vote or config proposal before signer i
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => NOW),
     swap: makeSwapPlanner().planner,
     builders: forgedVoteBuilder,
@@ -900,6 +925,7 @@ test("schedule, watcher triggers and concurrent run calls serialize to one propo
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store,
@@ -952,6 +978,7 @@ test("index collision won by another member retries at the next index and lands 
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
     coingecko: makeCoinGecko(() => now),
     swap: makeSwapPlanner().planner,
     store,
@@ -989,4 +1016,1655 @@ test("computeInputsHash matches the frozen agentic contract fixture", () => {
   const fixturePath = new URL("../../../contracts/fixtures/agentic/agent-run.json", import.meta.url);
   const fixture = AgentRunRecordSchema.parse(JSON.parse(readFileSync(fixturePath, "utf8")));
   assert.equal(computeInputsHash(fixture.inputs), fixture.inputsHash);
+});
+
+test("AG-1: runner refuses options outside signed policy before building anything and records refused reasons", async () => {
+  const fx = setupSquadron();
+  const auditDir = join(tempDir("agt02-ag1-"), "audit");
+  const store = new FileAuditStore(auditDir);
+  let builderCalls = 0;
+  const spyBuilders = {
+    async createProposal(): Promise<PreparedTx[]> {
+      builderCalls++;
+      throw new Error("builders.createProposal must not be called for policy-refused options");
+    },
+  };
+
+  // Case 1: allowedPrograms forbids SWAP_PROGRAM.
+  const onlyOtherProgram = await signedPolicy(fx.multisigAddr, fx.human1, {
+    version: 1,
+    allowedPrograms: [Keypair.generate().publicKey.toBase58()],
+  });
+  const r1 = await createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => onlyOtherProgram,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    builders: spyBuilders,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW,
+  }).run("schedule");
+
+  assert.ok(r1);
+  AgentRunRecordSchema.parse(r1);
+  assert.equal(r1.status, "advised");
+  assert.deepEqual(r1.options, []);
+  assert.equal(builderCalls, 0);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+  assert.match(r1.error ?? "", /allowedPrograms/);
+  assert.ok(r1.evaluations.some((e) => e.rule === "allowedPrograms" && e.state === "breach"));
+  const events1 = store.readEvents(fx.multisigAddr);
+  const stored1 = events1.find((e) => e.kind === "run" && e.record.runId === r1.runId);
+  assert.ok(stored1 && stored1.kind === "run" && (stored1.refusedOptions?.length ?? 0) > 0);
+  assert.match(stored1.refusedOptions![0]!.reason, /allowedPrograms/);
+
+  // Case 2: maxExecutionDiscountBps = 10 refuses the swap whose discount exceeds 10 bps before calling swapPlanner or builders.
+  const swapSpy = makeSwapPlanner();
+  const tightDiscount = await signedPolicy(fx.multisigAddr, fx.human1, {
+    version: 2,
+    maxExecutionDiscountBps: 10,
+  });
+  const r2 = await createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => tightDiscount,
+    coingecko: makeCoinGecko(() => NOW + 1_000),
+    swap: swapSpy.planner,
+    builders: spyBuilders,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW + 1_000,
+  }).run("runNow");
+
+  assert.ok(r2);
+  AgentRunRecordSchema.parse(r2);
+  assert.equal(r2.status, "advised");
+  assert.deepEqual(r2.options, []);
+  assert.equal(swapSpy.requests.length, 0);
+  assert.equal(builderCalls, 0);
+  assert.equal(fx.rpcHarness.sent.length, 0);
+  assert.match(r2.error ?? "", /executionDiscount/);
+  assert.ok(r2.evaluations.some((e) => e.rule === "executionDiscount" && e.state === "breach"));
+});
+
+test("AG-2: runner refuses a policy signed by an Initiate-only member (not this server's agent key) via two-endpoint check", async () => {
+  const svm = makeSvm();
+  const voter = makeWallet();
+  const proposerBot = makeWallet();
+  const agent = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: voter.keypair,
+    threshold: 1,
+    timeLock: 60,
+    members: [
+      { key: voter.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: proposerBot.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      { key: agent.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  svm.airdrop(agent.keypair.publicKey, 1_000_000_000n);
+  const rpcHarness = makeLocalRpc(svm);
+  const multisigAddr = squad.multisigPda.toBase58();
+  const vault0 = squad.vaultPda.toBase58();
+
+  const botSigned = await signedPolicy(multisigAddr, proposerBot, {
+    version: 1,
+    maxPoolImpactBps: 10000,
+    maxExecutionDiscountBps: 10000,
+  });
+  const runner = createAgentRunner({
+    multisig: multisigAddr,
+    agentKey: agent.address,
+    rpc: rpcHarness.rpc,
+    source: {
+      snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agent.address] }),
+      balances: async () => thinBreachBalances(vault0),
+      positions: async () => [],
+    },
+    policy: () => botSigned,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(join(tempDir("agt02-ag2-"), "audit")),
+    signStep: signerFromAgentSigner(agent.signer()),
+    now: () => NOW,
+  });
+
+  const rec = await runner.run("runNow");
+  assert.equal(rec?.status, "error");
+  assert.match(rec?.error ?? "", /SIGNER_CANNOT_VOTE/);
+  assert.equal(rpcHarness.sent.length, 0);
+});
+
+test("AG-3: rejected proposal keeps its breach blocked after its accounts are closed or omitted from chain list", () => {
+  const MULTISIG = "11111111111111111111111111111112";
+  const AGENT = "SysvarC1ock11111111111111111111111111111111";
+  const POLICY = "a".repeat(64);
+  const POLICY_V2 = "b".repeat(64);
+  const events: AuditEvent[] = [
+    { kind: "attempt", runId: "run-1", multisig: MULTISIG, breachKey: "runway", optionId: "swap.runway.sol", transactionIndex: "5", policyHash: POLICY, inputsHash: POLICY, at: 1 },
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "proposed",
+      record: {
+        runId: "run-1",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 1,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [{ rule: "runway", state: "breach", current: "2", limit: "6", onChain: false }],
+        options: [{ id: "swap.runway.sol", summary: "s", plan: { vaultIndex: 0, instructions: [], lookupTables: [], ephemeralSigners: 0, actions: [] }, effect: { runway: "6" } }],
+        chosen: { id: "swap.runway.sol", by: "rule", reason: "r" },
+        proposal: { index: "5", sig: "1".repeat(64) },
+        status: "proposed",
+      },
+    },
+  ];
+
+  // Exact f-dedupe-closed assertions:
+  const whilePresent = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    onChainProposals: [{ index: "5", status: "rejected", stale: false, creator: AGENT }],
+  });
+  assert.equal(whilePresent.get("runway")?.reason, "rejected-episode");
+
+  const whenMissing = computeBlockedBreaches(events, { policyHash: POLICY, onChainProposals: [] });
+  assert.ok(whenMissing.has("runway"), "breach runway must stay blocked when proposal is missing from on-chain list");
+
+  // Confirmed closed via two-endpoint PDA read: still blocked under same policy, unblocked once policy changes.
+  const whenClosedSamePolicy = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    onChainProposals: [],
+    closedIndexes: ["5"],
+  });
+  assert.equal(whenClosedSamePolicy.get("runway")?.reason, "rejected-episode");
+
+  const whenClosedNewPolicy = computeBlockedBreaches(events, {
+    policyHash: POLICY_V2,
+    onChainProposals: [],
+    closedIndexes: ["5"],
+  });
+  assert.equal(whenClosedNewPolicy.has("runway"), false);
+
+  // If an earlier run observed `executed` before closure, the breach unblocks even when missing from chain.
+  const withObservedExecuted: AuditEvent[] = [
+    ...events,
+    {
+      kind: "run",
+      resolution: "advised",
+      observedProposals: [{ index: "5", status: "executed", stale: false }],
+      record: {
+        runId: "run-2",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 2,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [],
+        options: [],
+        status: "advised",
+      },
+    },
+  ];
+  assert.equal(computeBlockedBreaches(withObservedExecuted, { policyHash: POLICY, onChainProposals: [] }).has("runway"), false);
+});
+
+test("AG-3: LiteSVM end-to-end — closing a rejected proposal's accounts via vault_transaction_accounts_close does not re-propose", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const auditDir = join(tempDir("agt02-ag3-svm-"), "audit");
+  const store = new FileAuditStore(auditDir);
+  let activePolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+  let now = NOW;
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => activePolicy,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  // Run 1 proposes #1.
+  const r1 = await runner.run("schedule");
+  assert.equal(r1?.status, "proposed");
+  assert.equal(r1?.proposal?.index, "1");
+  assert.equal(fx.onChainProposalStatus(1n), "Active");
+
+  // Human members reject #1 (threshold=1 with 2 voters -> rejectCutoff = 2 - 1 + 1 = 2; both voters reject).
+  const reject1 = multisig.instructions.proposalReject({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human1.keypair.publicKey,
+  });
+  const reject2 = multisig.instructions.proposalReject({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human2.keypair.publicKey,
+  });
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [reject1], "reject-1"));
+  requireSuccess(sendV0(fx.svm, fx.human2.keypair, [fx.human2.keypair], [reject2], "reject-2"));
+  assert.equal(fx.onChainProposalStatus(1n), "Rejected");
+
+  // An outsider closes #1's accounts permissionlessly (setupMultisig set rentCollector = human1).
+  const outsider = Keypair.generate();
+  fx.svm.airdrop(outsider.publicKey, 1_000_000_000n);
+  const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    rentCollector: fx.human1.keypair.publicKey,
+  });
+  requireSuccess(sendV0(fx.svm, outsider, [outsider], [closeIx], "vault_transaction_accounts_close"));
+  assert.equal(fx.onChainProposalStatus(1n), null, "proposal #1 account is closed on chain");
+
+  // Run 2 under the same policy MUST NOT re-propose the rejected breach!
+  now += 60_000;
+  const r2 = await runner.run("runNow");
+  assert.equal(r2?.status, "advised");
+  assert.equal(r2?.proposal, undefined);
+  assert.equal(fx.onChainTransactionIndex(), 1n);
+  assert.equal(fx.rpcHarness.sent.length, 1);
+
+  // After members sign Policy v2, the new episode is allowed to propose #2.
+  now += 60_000;
+  activePolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 2 });
+  const r3 = await runner.run("runNow");
+  assert.equal(r3?.status, "proposed");
+  assert.equal(r3?.proposal?.index, "2");
+  assert.equal(fx.onChainTransactionIndex(), 2n);
+});
+
+test("AG-6: two-endpoint permission check verifies spending limits and catches primary GPA omission via secondaryRpc", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const limitCreateKey = Keypair.generate().publicKey;
+  const [spendingLimitPda] = multisig.getSpendingLimitPda({
+    multisigPda: fx.squad.multisigPda,
+    createKey: limitCreateKey,
+  });
+
+  // Create a real SpendingLimit account on LiteSVM naming the agent key.
+  const addLimitIx = multisig.instructions.configTransactionCreate({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    creator: fx.human1.keypair.publicKey,
+    rentPayer: fx.human1.keypair.publicKey,
+    actions: [{
+      __kind: "AddSpendingLimit",
+      createKey: limitCreateKey,
+      vaultIndex: 0,
+      mint: PublicKey.default,
+      amount: 1_000_000n as unknown as number,
+      period: multisig.types.Period.Day,
+      members: [fx.agent.keypair.publicKey],
+      destinations: [],
+    }],
+  });
+  const propIx = multisig.instructions.proposalCreate({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    creator: fx.human1.keypair.publicKey,
+    rentPayer: fx.human1.keypair.publicKey,
+  });
+  const approveIx = multisig.instructions.proposalApprove({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human1.keypair.publicKey,
+  });
+  const execIx = multisig.instructions.configTransactionExecute({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human1.keypair.publicKey,
+    rentPayer: fx.human1.keypair.publicKey,
+    spendingLimits: [spendingLimitPda],
+  });
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [addLimitIx, propIx, approveIx], "add-sl-prop"));
+  advance(fx.svm);
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [execIx], "add-sl-exec"));
+  advance(fx.svm);
+
+  const limitAcc = await fx.rpcHarness.rpc.getAccount(spendingLimitPda.toBase58());
+  assert.ok(limitAcc, "SpendingLimit account must exist on LiteSVM");
+
+  // 1. Both primary GPA and readVerified see the spending limit -> verifyOnChainAgentPermissions throws AGENT_SPENDING_LIMIT.
+  const verifiedAddrs: Address[][] = [];
+  const rpcWithLimit: Rpc = {
+    ...fx.rpcHarness.rpc,
+    async getProgramAccounts(_programId, filters) {
+      const sl = accountFilters("SpendingLimit")[0]!;
+      const first = filters[0];
+      if (first && "memcmp" in first && "memcmp" in sl && first.memcmp.bytesB58 === sl.memcmp.bytesB58) {
+        return [limitAcc];
+      }
+      return fx.rpcHarness.rpc.getProgramAccounts(_programId, filters);
+    },
+    async readVerified(addresses) {
+      verifiedAddrs.push([...addresses]);
+      return fx.rpcHarness.rpc.readVerified(addresses);
+    },
+  };
+  await assert.rejects(
+    verifyOnChainAgentPermissions(rpcWithLimit, fx.multisigAddr, fx.agent.address),
+    (e: unknown) => e instanceof AgentPermissionError && e.code === "AGENT_SPENDING_LIMIT",
+  );
+  assert.ok(
+    verifiedAddrs.some((batch) => batch.includes(spendingLimitPda.toBase58())),
+    "spending limit address must be verified through readVerified",
+  );
+
+  // 2. Endpoint disagreement on the spending limit account refuses to start.
+  const rpcMismatchOnLimit: Rpc = {
+    ...rpcWithLimit,
+    async readVerified(addresses) {
+      const res = await fx.rpcHarness.rpc.readVerified(addresses);
+      if (addresses.includes(spendingLimitPda.toBase58())) {
+        return { ...res, read: { ...res.read, match: false } };
+      }
+      return res;
+    },
+  };
+  await assert.rejects(
+    verifyOnChainAgentPermissions(rpcMismatchOnLimit, fx.multisigAddr, fx.agent.address),
+    /disagree/,
+  );
+
+  // 3. Primary endpoint omits the spending limit from getProgramAccounts, secondaryRpc returns it -> caught!
+  const primaryOmitsLimit: Rpc = {
+    ...fx.rpcHarness.rpc,
+    async getProgramAccounts() {
+      return [];
+    },
+  };
+  await assert.rejects(
+    verifyOnChainAgentPermissions(primaryOmitsLimit, fx.multisigAddr, fx.agent.address, { secondaryRpc: rpcWithLimit }),
+    (e: unknown) => e instanceof AgentPermissionError && e.code === "AGENT_SPENDING_LIMIT",
+  );
+});
+
+test("AG-2: threshold > 1 runner produces advice record and proposes nothing until threshold distinct voting human members sign", async () => {
+  const svm = makeSvm();
+  const voter1 = makeWallet();
+  const voter2 = makeWallet();
+  const proposerBot = makeWallet();
+  const agent = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: voter1.keypair,
+    threshold: 2,
+    timeLock: 0,
+    members: [
+      { key: voter1.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: voter2.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: proposerBot.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+      { key: agent.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  svm.airdrop(agent.keypair.publicKey, 1_000_000_000n);
+  svm.airdrop(squad.vaultPda, 1_000_000_000n);
+  const rpcHarness = makeLocalRpc(svm);
+  const multisigAddr = squad.multisigPda.toBase58();
+  const vault0 = squad.vaultPda.toBase58();
+
+  const pol = await signedPolicy(multisigAddr, voter1, {
+    version: 1,
+    agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["swap", "alert"] },
+  });
+  let coSigs: PolicySignature[] = [
+    coSignPolicy(multisigAddr, pol, voter1), // duplicate of primary signer
+    coSignPolicy(multisigAddr, pol, proposerBot), // Initiate-only, no Vote
+    coSignPolicy(multisigAddr, pol, agent), // agent key never counts
+  ];
+  let now = NOW;
+  let signCalls = 0;
+  const alerts: AgentRunnerNotification[] = [];
+
+  const runner = createAgentRunner({
+    multisig: multisigAddr,
+    agentKey: agent.address,
+    rpc: rpcHarness.rpc,
+    source: {
+      snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agent.address] }),
+      balances: async () => thinBreachBalances(vault0),
+      positions: async () => [],
+    },
+    policy: () => pol,
+    policySignatures: () => coSigs,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store: new FileAuditStore(join(tempDir("agt02-ag2-thresh-"), "audit")),
+    signStep: async (step, buf) => {
+      signCalls++;
+      return signerFromAgentSigner(agent.signer())(step, buf);
+    },
+    onNotify: (n) => { alerts.push(n); },
+    now: () => now,
+  });
+
+  // Only 1 valid voting human signature on a 2-of-2 squadron: advises only, explains why, proposes nothing, and emits no policy.breach alert.
+  const r1 = await runner.run("schedule");
+  assert.ok(r1);
+  AgentRunRecordSchema.parse(r1);
+  assert.equal(r1.status, "advised");
+  assert.equal(r1.proposal, undefined);
+  assert.ok(r1.options.length > 0, "advice record still surfaces sized options");
+  assert.match(r1.error ?? "", /waiting for 1 more signature/i);
+  assert.equal(signCalls, 0);
+  assert.equal(rpcHarness.sent.length, 0);
+  assert.equal(alerts.filter((a) => a.type === "policy.breach").length, 0, "unapproved policy must not emit policy.breach alerts");
+
+  // Adding a second distinct voting human member's signature over the same policy hash satisfies threshold 2.
+  coSigs = [...coSigs, coSignPolicy(multisigAddr, pol, voter2)];
+  now += 10_000;
+  const r2 = await runner.run("runNow");
+  assert.ok(r2);
+  assert.equal(r2.status, "proposed");
+  assert.equal(r2.proposal?.index, "1");
+  assert.equal(rpcHarness.sent.length, 1);
+});
+
+test("AG-9: stale does not unblock an approved vault proposal, a rejected proposal, or a closed stale-index proposal", () => {
+  const MULTISIG = "11111111111111111111111111111112";
+  const AGENT = "SysvarC1ock11111111111111111111111111111111";
+  const POLICY = "a".repeat(64);
+  const POLICY_V2 = "b".repeat(64);
+  const breachEval = { rule: "runway", state: "breach" as const, current: "2", limit: "6", onChain: false };
+  const option = { id: "swap.runway.sol", summary: "s", plan: { vaultIndex: 0, instructions: [], lookupTables: [], ephemeralSigners: 0, actions: [] }, effect: { runway: "6" } };
+  const events: AuditEvent[] = [
+    { kind: "attempt", runId: "run-1", multisig: MULTISIG, breachKey: "runway", optionId: option.id, transactionIndex: "5", policyHash: POLICY, inputsHash: POLICY, at: 1 },
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "proposed",
+      record: {
+        runId: "run-1",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 1,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [breachEval],
+        options: [option],
+        chosen: { id: option.id, by: "rule", reason: "r" },
+        proposal: { index: "5", sig: "1".repeat(64) },
+        status: "proposed",
+      },
+    },
+  ];
+
+  // Exact ag9-stale-unblocks case 1: approved + stale vault proposal stays executable -> open-proposal block.
+  const approvedStale = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    staleTransactionIndex: "6",
+    onChainProposals: [{ index: "5", status: "approved", stale: true, creator: AGENT }],
+  });
+  assert.equal(approvedStale.get("runway")?.reason, "open-proposal");
+
+  // Exact ag9-stale-unblocks case 2: rejected + stale proposal keeps its episode blocked.
+  const rejectedStale = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    staleTransactionIndex: "6",
+    onChainProposals: [{ index: "5", status: "rejected", stale: true, creator: AGENT }],
+  });
+  assert.equal(rejectedStale.get("runway")?.reason, "rejected-episode");
+
+  // Exact ag9-stale-unblocks case 3: missing/closed proposal below staleTransactionIndex stays blocked.
+  const missingStale = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    staleTransactionIndex: "6",
+    onChainProposals: [],
+  });
+  assert.ok(missingStale.has("runway"), "closed rejected proposal at a stale index must stay blocked");
+
+  // Active/draft stale proposals ARE dead on chain and unblock.
+  const activeStale = computeBlockedBreaches(events, {
+    policyHash: POLICY,
+    staleTransactionIndex: "6",
+    onChainProposals: [{ index: "5", status: "active", stale: true, creator: AGENT }],
+  });
+  assert.equal(activeStale.has("runway"), false);
+
+  // Multiple proposals for the same breach key: even if a newer proposal (#8) executed, an earlier
+  // still-executable approved+stale proposal (#5) keeps the breach blocked regardless of policy change.
+  const multiEvents: AuditEvent[] = [
+    ...events,
+    { kind: "attempt", runId: "run-2", multisig: MULTISIG, breachKey: "runway", optionId: option.id, transactionIndex: "8", policyHash: POLICY_V2, inputsHash: POLICY_V2, at: 2 },
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "proposed",
+      record: {
+        runId: "run-2",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 2,
+        policyHash: POLICY_V2,
+        inputsHash: POLICY_V2,
+        inputs: [],
+        evaluations: [breachEval],
+        options: [option],
+        chosen: { id: option.id, by: "rule", reason: "r" },
+        proposal: { index: "8", sig: "2".repeat(64) },
+        status: "proposed",
+      },
+    },
+  ];
+  const stillExecutableEarlier = computeBlockedBreaches(multiEvents, {
+    policyHash: POLICY_V2,
+    staleTransactionIndex: "6",
+    onChainProposals: [
+      { index: "5", status: "approved", stale: true, creator: AGENT },
+      { index: "8", status: "executed", stale: false, creator: AGENT },
+    ],
+  });
+  assert.equal(stillExecutableEarlier.get("runway")?.reason, "open-proposal");
+  assert.equal(stillExecutableEarlier.get("runway")?.index, "5");
+});
+
+test("AG-9: LiteSVM end-to-end — config change making an approved or closed rejected proposal stale keeps the breach blocked", async () => {
+  // Part A: approved vault proposal #1 becomes stale after config tx #2 (setTimeLock) -> still executable -> blocked!
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 60 });
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    let now = NOW;
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store: new FileAuditStore(join(tempDir("agt02-ag9-appr-"), "audit")),
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+    });
+
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "proposed");
+    assert.equal(r1?.proposal?.index, "1");
+
+    // Approve #1 (still time-locked, executable).
+    requireSuccess(approve(fx.svm, fx.squad, 1n, fx.human1.keypair));
+    assert.equal(fx.onChainProposalStatus(1n), "Approved");
+
+    // Execute a config transaction (#2) that raises staleTransactionIndex to 2.
+    const cfgCreate = multisig.instructions.configTransactionCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+      actions: [{ __kind: "SetTimeLock", newTimeLock: 120 }],
+    });
+    const cfgProp = multisig.instructions.proposalCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    const cfgApprove = multisig.instructions.proposalApprove({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+    });
+    const cfgExec = multisig.instructions.configTransactionExecute({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [cfgCreate, cfgProp, cfgApprove], "cfg-2-prop"));
+    advance(fx.svm, { secs: 120n });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [cfgExec], "cfg-2-exec"));
+    advance(fx.svm);
+
+    // Run 2 MUST NOT propose a second sale while #1 is approved+stale (still executable).
+    now += 60_000;
+    const r2 = await runner.run("runNow");
+    assert.equal(r2?.status, "advised");
+    assert.equal(r2?.proposal, undefined);
+    assert.equal(fx.rpcHarness.sent.length, 1);
+  }
+
+  // Part B: rejected #1 + config change #2 (staleTransactionIndex = 2) + closed #1 accounts -> stays blocked!
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    let now = NOW;
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store: new FileAuditStore(join(tempDir("agt02-ag9-rej-"), "audit")),
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+    });
+
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "proposed");
+    assert.equal(r1?.proposal?.index, "1");
+
+    // Both voters reject #1 (threshold=1 with 2 voters -> rejectCutoff = 2).
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [
+      multisig.instructions.proposalReject({ multisigPda: fx.squad.multisigPda, transactionIndex: 1n, member: fx.human1.keypair.publicKey }),
+    ], "rej-1"));
+    requireSuccess(sendV0(fx.svm, fx.human2.keypair, [fx.human2.keypair], [
+      multisig.instructions.proposalReject({ multisigPda: fx.squad.multisigPda, transactionIndex: 1n, member: fx.human2.keypair.publicKey }),
+    ], "rej-2"));
+    assert.equal(fx.onChainProposalStatus(1n), "Rejected");
+
+    // Execute config change #2 (staleTransactionIndex = 2) and close #1's accounts.
+    const cfgCreate = multisig.instructions.configTransactionCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+      actions: [{ __kind: "SetTimeLock", newTimeLock: 30 }],
+    });
+    const cfgProp = multisig.instructions.proposalCreate({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      creator: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    const cfgApprove = multisig.instructions.proposalApprove({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+    });
+    const cfgExec = multisig.instructions.configTransactionExecute({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 2n,
+      member: fx.human1.keypair.publicKey,
+      rentPayer: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [cfgCreate, cfgProp, cfgApprove, cfgExec], "cfg-2"));
+    advance(fx.svm);
+
+    const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 1n,
+      rentCollector: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [closeIx], "close-1"));
+    assert.equal(fx.onChainProposalStatus(1n), null);
+
+    // Run 2 MUST NOT re-propose under the same policy even though #1 is closed and <= staleTransactionIndex!
+    now += 60_000;
+    const r2 = await runner.run("runNow");
+    assert.equal(r2?.status, "advised");
+    assert.equal(r2?.proposal, undefined);
+    assert.equal(fx.rpcHarness.sent.length, 1);
+  }
+});
+
+test("AG-11 & AG-13: classifyClosedProposal and computeBlockedBreaches use verified execute signature or fall back strictly to stored state, never unblocking approved+closed without proof", () => {
+  const MULTISIG = "11111111111111111111111111111112";
+  const POLICY = "a".repeat(64);
+  const EXEC_SIG = "5".repeat(88);
+  const breachEval = { rule: "runway", state: "breach" as const, current: "2", limit: "6", onChain: false };
+  const option = { id: "swap.runway.sol", summary: "tranche 1 of 3", plan: { vaultIndex: 0, instructions: [], lookupTables: [], ephemeralSigners: 0, actions: [] }, effect: { runway: "3" } };
+  const baseEvents: AuditEvent[] = [
+    { kind: "attempt", runId: "run-1", multisig: MULTISIG, breachKey: "runway", optionId: option.id, transactionIndex: "5", policyHash: POLICY, inputsHash: POLICY, at: 1 },
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "proposed",
+      record: {
+        runId: "run-1",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 1,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [breachEval],
+        options: [option],
+        chosen: { id: option.id, by: "rule", reason: "r" },
+        proposal: { index: "5", sig: "1".repeat(64) },
+        status: "proposed",
+      },
+    },
+  ];
+
+  // Direct unit checks of classifyClosedProposal (AG-11 + AG-13):
+  assert.equal(classifyClosedProposal({}), "rejected");
+  assert.equal(classifyClosedProposal({ observed: { index: "5", status: "approved", stale: false } }), "rejected");
+  assert.equal(classifyClosedProposal({ observed: { index: "5", status: "active", stale: false } }), "rejected");
+  assert.equal(classifyClosedProposal({ observed: { index: "5", status: "active", stale: true } }), "stale");
+  assert.equal(classifyClosedProposal({ observed: { index: "5", status: "executed", stale: false } }), "executed");
+  assert.equal(classifyClosedProposal({ executeSig: EXEC_SIG }), "executed");
+  assert.equal(classifyClosedProposal({ observed: { index: "5", status: "approved", stale: false }, executeSig: EXEC_SIG }), "executed");
+  // Terminal rejected/cancelled can NEVER be overridden even if a signature is passed:
+  assert.equal(classifyClosedProposal({ observed: { index: "5", status: "rejected", stale: false }, executeSig: EXEC_SIG }), "rejected");
+  assert.equal(classifyClosedProposal({ observed: { index: "5", status: "cancelled", stale: false }, executeSig: EXEC_SIG }), "rejected");
+
+  // Absence of the account alone stays blocked as rejected-episode.
+  const absenceOnly = computeBlockedBreaches(baseEvents, {
+    policyHash: POLICY,
+    staleTransactionIndex: "0",
+    onChainProposals: [],
+    closedIndexes: new Set(["5"]),
+  });
+  assert.equal(absenceOnly.get("runway")?.reason, "rejected-episode");
+
+  // AG-13: Last observed `approved` + confirmed closed WITHOUT execute signature MUST stay blocked
+  // (Squads v4 allows Approved -> proposal_cancel -> Cancelled -> vault_transaction_accounts_close).
+  const eventsWithApproved: AuditEvent[] = [
+    ...baseEvents,
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "advised",
+      observedProposals: [{ index: "5", status: "approved", stale: false }],
+      record: {
+        runId: "run-2",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 2,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [breachEval],
+        options: [option],
+        status: "advised",
+      },
+    },
+  ];
+  const afterApprovedCloseNoExecSig = computeBlockedBreaches(eventsWithApproved, {
+    policyHash: POLICY,
+    staleTransactionIndex: "0",
+    onChainProposals: [],
+    closedIndexes: new Set(["5"]),
+  });
+  assert.equal(afterApprovedCloseNoExecSig.get("runway")?.reason, "rejected-episode");
+
+  // AG-11: With a verified execute signature provided, closed proposal (even last observed approved or unobserved) unblocks!
+  const afterApprovedCloseWithExecSig = computeBlockedBreaches(eventsWithApproved, {
+    policyHash: POLICY,
+    staleTransactionIndex: "0",
+    onChainProposals: [],
+    closedIndexes: new Set(["5"]),
+    executeSignatures: { "5": EXEC_SIG },
+  });
+  assert.equal(afterApprovedCloseWithExecSig.has("runway"), false);
+
+  // AG-11 fallback: without executeSignature, a stored `executed` observation unblocks after close.
+  const eventsWithExecuted: AuditEvent[] = [
+    ...baseEvents,
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "advised",
+      observedProposals: [{ index: "5", status: "executed", stale: false }],
+      record: {
+        runId: "run-2",
+        multisig: MULTISIG,
+        trigger: "schedule",
+        at: 2,
+        policyHash: POLICY,
+        inputsHash: POLICY,
+        inputs: [],
+        evaluations: [breachEval],
+        options: [option],
+        status: "advised",
+      },
+    },
+  ];
+  const afterObservedExecutedClose = computeBlockedBreaches(eventsWithExecuted, {
+    policyHash: POLICY,
+    staleTransactionIndex: "0",
+    onChainProposals: [],
+    closedIndexes: new Set(["5"]),
+  });
+  assert.equal(afterObservedExecutedClose.has("runway"), false);
+
+  // If NOT confirmed closed (e.g. GPA omission), last observed approved MUST stay blocked as open-proposal!
+  const omittedWhileApproved = computeBlockedBreaches(eventsWithApproved, {
+    policyHash: POLICY,
+    staleTransactionIndex: "0",
+    onChainProposals: [],
+  });
+  assert.equal(omittedWhileApproved.get("runway")?.reason, "open-proposal");
+
+  // With confirmed execute transaction signature status (`executedIndexes`), even without prior observation, unblocks!
+  const withConfirmedExecuteSig = computeBlockedBreaches(baseEvents, {
+    policyHash: POLICY,
+    staleTransactionIndex: "0",
+    onChainProposals: [],
+    closedIndexes: new Set(["5"]),
+    executedIndexes: new Set(["5"]),
+  });
+  assert.equal(withConfirmedExecuteSig.has("runway"), false);
+});
+
+test("AG-11: LiteSVM end-to-end — tranche 1 executed and closed unblocks tranche 2 via stored executed observation or two-endpoint confirmed execute signature", async () => {
+  const executableSwap = (recipient: PublicKey) => async (r: SwapPlanRequest): Promise<InnerPlan> => ({
+    vaultIndex: r.env.vaultIndex,
+    instructions: [{
+      programId: SystemProgram.programId.toBase58(),
+      keys: [
+        { pubkey: r.env.vault, isSigner: true, isWritable: true },
+        { pubkey: recipient.toBase58(), isSigner: false, isWritable: true },
+      ],
+      dataB64: systemTransferData(1_000_000n).toString("base64"),
+    }],
+    lookupTables: [],
+    ephemeralSigners: 0,
+    actions: [{
+      kind: "swap",
+      sell: r.sell,
+      buy: r.buy,
+      sellAmount: fromRaw(r.sellAmount, r.sell.decimals),
+      minBuyAmount: fromRaw(r.minBuyAmount, r.buy.decimals),
+      route: "raydium",
+    }],
+  });
+
+  // Subcase A (fallback without executeSignature): Run 2 observes Executed on chain before closure -> Run 3 unblocks tranche 2.
+  {
+    const fxA = setupSquadron({ threshold: 1, timeLock: 0 });
+    const storeA = new FileAuditStore(join(tempDir("agt02-ag11-obs-a-"), "audit"));
+    const polA = await signedPolicy(fxA.multisigAddr, fxA.human1, {
+      version: 1,
+      agent: { mayPropose: true, maxProposalsPerDay: 1, actions: ["swap"] },
+    });
+    let nowA = NOW;
+    const runnerA = createAgentRunner({
+      multisig: fxA.multisigAddr,
+      agentKey: fxA.agent.address,
+      rpc: fxA.rpcHarness.rpc,
+      source: fxA.source(thinBreachBalances(fxA.vault0)),
+      policy: () => polA,
+      coingecko: makeCoinGecko(() => nowA),
+      swap: executableSwap(Keypair.generate().publicKey),
+      store: storeA,
+      signStep: signerFromAgentSigner(fxA.agent.signer()),
+      now: () => nowA,
+    });
+    const a1 = await runnerA.run("schedule");
+    assert.equal(a1?.status, "proposed");
+    assert.equal(a1?.proposal?.index, "1");
+    requireSuccess(approve(fxA.svm, fxA.squad, 1n, fxA.human1.keypair));
+    requireSuccess(await execute(fxA.svm, fxA.squad, { transactionIndex: 1n, member: fxA.human1.keypair }));
+    // Same day (cap 1 reached): Run 2 advises and records `executed` in observedProposals.
+    nowA += 10_000;
+    const a2 = await runnerA.run("schedule");
+    assert.equal(a2?.status, "advised");
+    const run2Ev = storeA.readEvents(fxA.multisigAddr).find((e) => e.kind === "run" && e.record.runId === a2?.runId);
+    assert.ok(run2Ev && run2Ev.kind === "run" && run2Ev.observedProposals?.some((o) => o.index === "1" && o.status === "executed"));
+    // Close #1's accounts before next UTC day; Run 3 (next UTC day, no executeSignature) unblocks via stored `executed`!
+    requireSuccess(sendV0(fxA.svm, fxA.human1.keypair, [fxA.human1.keypair], [
+      multisig.instructions.vaultTransactionAccountsClose({
+        multisigPda: fxA.squad.multisigPda,
+        transactionIndex: 1n,
+        rentCollector: fxA.human1.keypair.publicKey,
+      }),
+    ], "close-exec-a1"));
+    assert.equal(fxA.onChainProposalStatus(1n), null);
+    nowA += DAY_MS;
+    const a3 = await runnerA.run("schedule");
+    assert.equal(a3?.status, "proposed");
+    assert.equal(a3?.proposal?.index, "2");
+  }
+
+  // Subcase B (caller provides executeSignature): Approve + execute + close ALL happen between Run 1 and Run 2.
+  // Verifies across both endpoints (matching slot), rejects failed/mismatched-slot sigs, and persists `executed`.
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const store = new FileAuditStore(join(tempDir("agt02-ag11-sig-"), "audit"));
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    let now = NOW;
+    let knownExecSig: Sig | null = null;
+    const secondaryStatuses = new Map<Sig, SignatureStatus>();
+    const secondaryRpc: Rpc = {
+      ...fx.rpcHarness.rpc,
+      endpoint: "http://local-rpc-2.test",
+      async getSignatureStatuses(sigs) {
+        return sigs.map((s) => secondaryStatuses.get(s) ?? null);
+      },
+    };
+
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      secondaryRpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: executableSwap(Keypair.generate().publicKey),
+      executeSignature: (idx) => (idx === "1" ? knownExecSig : null),
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+    });
+
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "proposed");
+    assert.equal(r1?.proposal?.index, "1");
+
+    // Approve, execute, and immediately close #1 before any run sees `approved` or `executed`.
+    requireSuccess(approve(fx.svm, fx.squad, 1n, fx.human1.keypair));
+    requireSuccess(await execute(fx.svm, fx.squad, { transactionIndex: 1n, member: fx.human1.keypair }));
+    const execSig = "5".repeat(88);
+    const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+      multisigPda: fx.squad.multisigPda,
+      transactionIndex: 1n,
+      rentCollector: fx.human1.keypair.publicKey,
+    });
+    requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [closeIx], "close-fast-1"));
+    assert.equal(fx.onChainProposalStatus(1n), null);
+
+    // Failed execute signature -> does NOT unblock from account absence alone.
+    knownExecSig = execSig;
+    fx.rpcHarness.statuses.set(execSig, { signature: execSig, slot: 10, confirmationStatus: "confirmed", err: "InstructionError" });
+    secondaryStatuses.set(execSig, { signature: execSig, slot: 10, confirmationStatus: "confirmed", err: "InstructionError" });
+    now += 30_000;
+    const rFailedSig = await runner.run("schedule");
+    assert.equal(rFailedSig?.status, "advised");
+    assert.equal(fx.onChainTransactionIndex(), 1n);
+
+    // Slot disagreement across the two endpoints -> does NOT unblock!
+    fx.rpcHarness.statuses.set(execSig, { signature: execSig, slot: 10, confirmationStatus: "confirmed", err: null });
+    secondaryStatuses.set(execSig, { signature: execSig, slot: 11, confirmationStatus: "confirmed", err: null });
+    now += 30_000;
+    const rSlotMismatch = await runner.run("schedule");
+    assert.equal(rSlotMismatch?.status, "advised");
+    assert.equal(fx.onChainTransactionIndex(), 1n);
+
+    // Once BOTH endpoints confirm err === null & matching slot -> unblocks and proposes tranche 2!
+    secondaryStatuses.set(execSig, { signature: execSig, slot: 10, confirmationStatus: "confirmed", err: null });
+    now += 30_000;
+    const rConfirmed = await runner.run("schedule");
+    assert.equal(rConfirmed?.status, "proposed");
+    assert.equal(rConfirmed?.proposal?.index, "2");
+    const confirmedEvent = store.readEvents(fx.multisigAddr).find((e) => e.kind === "run" && e.record.runId === rConfirmed?.runId);
+    assert.ok(confirmedEvent && confirmedEvent.kind === "run" && confirmedEvent.observedProposals?.some((o) => o.index === "1" && o.status === "executed" && o.executeSig === execSig));
+  }
+});
+
+test("AG-13: LiteSVM end-to-end — cancelling an Approved proposal and closing its accounts does not re-propose the cancelled breach", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 60 });
+  const store = new FileAuditStore(join(tempDir("agt02-ag13-"), "audit"));
+  let activePolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+  let now = NOW;
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => activePolicy,
+    coingecko: makeCoinGecko(() => now),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  // 1. Run 1 proposes #1 for breach `runway`.
+  const r1 = await runner.run("schedule");
+  assert.equal(r1?.status, "proposed");
+  assert.equal(r1?.proposal?.index, "1");
+
+  // 2. Human approves #1 (time lock = 60s); Run 2 observes `approved` and persists it in observedProposals.
+  requireSuccess(approve(fx.svm, fx.squad, 1n, fx.human1.keypair));
+  assert.equal(fx.onChainProposalStatus(1n), "Approved");
+  now += 10_000;
+  const r2 = await runner.run("schedule");
+  assert.equal(r2?.status, "advised");
+  const ev2 = store.readEvents(fx.multisigAddr).find((e) => e.kind === "run" && e.record.runId === r2?.runId);
+  assert.ok(ev2 && ev2.kind === "run" && ev2.observedProposals?.some((o) => o.index === "1" && o.status === "approved"));
+
+  // 3. Before execution, human atomically CANCELS #1 and CLOSES its accounts in one transaction
+  //    (so `Cancelled` is never observed on chain between runs).
+  const cancelIx = multisig.instructions.proposalCancel({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    member: fx.human1.keypair.publicKey,
+  });
+  const closeIx = multisig.instructions.vaultTransactionAccountsClose({
+    multisigPda: fx.squad.multisigPda,
+    transactionIndex: 1n,
+    rentCollector: fx.human1.keypair.publicKey,
+  });
+  requireSuccess(sendV0(fx.svm, fx.human1.keypair, [fx.human1.keypair], [cancelIx, closeIx], "cancel-and-close-1"));
+  assert.equal(fx.onChainProposalStatus(1n), null, "proposal #1 is Cancelled and Closed on chain");
+
+  // 4. Run 3 under the SAME Policy v1 MUST NOT re-propose the cancelled breach, and records closedProposals: ["1"].
+  now += 60_000;
+  const r3 = await runner.run("schedule");
+  assert.equal(r3?.status, "advised", `agent re-proposed index ${r3?.proposal?.index} after members cancelled #1`);
+  assert.equal(fx.rpcHarness.sent.length, 1);
+  assert.deepEqual(trackedProposalIndexes(store.readEvents(fx.multisigAddr)), [], "closed proposal #1 is retired from PDA polling");
+
+  // 5. Run 4 under the SAME Policy v1 STILL blocks the cancelled breach even after #1 is retired from trackedProposalIndexes.
+  now += 60_000;
+  const r4 = await runner.run("schedule");
+  assert.equal(r4?.status, "advised");
+  assert.equal(fx.rpcHarness.sent.length, 1);
+
+  // 6. Only after members sign Policy v2 (new episode) is a new proposal allowed.
+  now += 60_000;
+  activePolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 2 });
+  const r5 = await runner.run("schedule");
+  assert.equal(r5?.status, "proposed");
+  assert.equal(r5?.proposal?.index, "2");
+});
+
+test("AG-14: send-uncertain/attempt entries do not permanently brick a breach after rejection, close, pass+Policy v2, or lost collision", () => {
+  const MULTISIG = "11111111111111111111111111111112";
+  const AGENT = "SysvarC1ock11111111111111111111111111111111";
+  const OTHER = "Vote111111111111111111111111111111111111111";
+  const POLICY_V1 = "a".repeat(64);
+  const POLICY_V2 = "b".repeat(64);
+  const breachEval = { rule: "runway", state: "breach" as const, current: "2", limit: "6", onChain: false };
+  const passEval = { rule: "runway", state: "pass" as const, current: "10", limit: "6", onChain: false };
+  const option = {
+    id: "swap.runway.sol",
+    summary: "s",
+    plan: { vaultIndex: 0, instructions: [], lookupTables: [], ephemeralSigners: 0, actions: [] },
+    effect: { runway: "6" },
+  };
+  const sendUncertainThenPassEvents: AuditEvent[] = [
+    { kind: "attempt", runId: "run-1", multisig: MULTISIG, breachKey: "runway", optionId: option.id, transactionIndex: "5", policyHash: POLICY_V1, inputsHash: POLICY_V1, at: 1 },
+    {
+      kind: "run",
+      breachKey: "runway",
+      resolution: "send-uncertain",
+      record: {
+        runId: "run-1", multisig: MULTISIG, trigger: "schedule", at: 1, policyHash: POLICY_V1, inputsHash: POLICY_V1,
+        inputs: [], evaluations: [breachEval], options: [option], chosen: { id: option.id, by: "rule", reason: "r" },
+        status: "error", error: "Timed out confirming transaction",
+      },
+    },
+    {
+      kind: "run",
+      resolution: "advised",
+      observedProposals: [{ index: "5", status: "rejected", stale: false }],
+      record: {
+        runId: "run-2", multisig: MULTISIG, trigger: "schedule", at: 2, policyHash: POLICY_V2, inputsHash: POLICY_V2,
+        inputs: [], evaluations: [passEval], options: [], status: "advised",
+      },
+    },
+  ];
+
+  // Exact ag14-attempt-bricks-breach assertions:
+  const blockedOnChain = computeBlockedBreaches(sendUncertainThenPassEvents, {
+    policyHash: POLICY_V2,
+    staleTransactionIndex: "0",
+    onChainProposals: [{ index: "5", status: "rejected", stale: false, creator: AGENT }],
+    agentKey: AGENT,
+  });
+  assert.equal(blockedOnChain.has("runway"), false);
+
+  const blockedAfterClose = computeBlockedBreaches(sendUncertainThenPassEvents, {
+    policyHash: POLICY_V2,
+    staleTransactionIndex: "6",
+    onChainProposals: [],
+    closedIndexes: new Set(["5"]),
+    agentKey: AGENT,
+  });
+  assert.equal(blockedAfterClose.has("runway"), false);
+
+  // Under Policy v1 BEFORE the rule passed, a rejected send-uncertain proposal still blocks as rejected-episode:
+  const blockedSameEpisode = computeBlockedBreaches(sendUncertainThenPassEvents.slice(0, 2), {
+    policyHash: POLICY_V1,
+    staleTransactionIndex: "0",
+    onChainProposals: [{ index: "5", status: "rejected", stale: false, creator: AGENT }],
+    agentKey: AGENT,
+  });
+  assert.equal(blockedSameEpisode.get("runway")?.reason, "rejected-episode");
+
+  // Lost index collision (another member created index 5) immediately unblocks the attempt:
+  const lostCollision = computeBlockedBreaches(sendUncertainThenPassEvents.slice(0, 2), {
+    policyHash: POLICY_V1,
+    staleTransactionIndex: "0",
+    onChainProposals: [{ index: "5", status: "active", stale: false, creator: OTHER }],
+    agentKey: AGENT,
+  });
+  assert.equal(lostCollision.has("runway"), false);
+
+  // Pure unit checks for checkBlockHeightExpiry slot plausibility invariants:
+  // Plausible expiry:
+  assert.equal(
+    checkBlockHeightExpiry({
+      primary: { blockHeight: 1160, slot: 1210 },
+      secondary: { blockHeight: 1158, slot: 1208 },
+      verifiedSlot: 1205,
+      lastValidBlockHeight: 1150,
+      attemptSlot: 1000,
+    }).state,
+    "expired",
+  );
+  // Implausible: blockHeight > slot:
+  assert.equal(
+    checkBlockHeightExpiry({
+      primary: { blockHeight: 1300, slot: 1200 },
+      secondary: { blockHeight: 1300, slot: 1200 },
+      verifiedSlot: 1200,
+      lastValidBlockHeight: 1150,
+      attemptSlot: 1000,
+    }).state,
+    "implausible",
+  );
+  // Implausible: claims expiry before 151 slots elapsed since attemptSlot (spoofed low lastValidBlockHeight):
+  assert.equal(
+    checkBlockHeightExpiry({
+      primary: { blockHeight: 1050, slot: 1060 },
+      secondary: { blockHeight: 1050, slot: 1060 },
+      verifiedSlot: 1060,
+      lastValidBlockHeight: 100,
+      attemptSlot: 1000,
+    }).state,
+    "implausible",
+  );
+  // Implausible: two endpoints disagree by > 150 slots:
+  assert.equal(
+    checkBlockHeightExpiry({
+      primary: { blockHeight: 1160, slot: 1210 },
+      secondary: { blockHeight: 1160, slot: 1400 },
+      verifiedSlot: 1210,
+      lastValidBlockHeight: 1150,
+      attemptSlot: 1000,
+    }).state,
+    "implausible",
+  );
+});
+
+test("AG-14: LiteSVM end-to-end — two-endpoint signature resolution (landed adopts, plausible expiry releases, unknown/implausible stays blocked & logged, bounded age releases & flags)", async () => {
+  // Subcase A: send-uncertain where create tx ACTUALLY landed -> two-endpoint status adopts it.
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const store = new FileAuditStore(join(tempDir("agt02-ag14-adopt-"), "audit"));
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    let now = NOW;
+    let hideFirstConfirm = true;
+    const primaryRpc: Rpc = {
+      ...fx.rpcHarness.rpc,
+      async getSignatureStatuses(sigs) {
+        if (hideFirstConfirm) return sigs.map(() => null);
+        return fx.rpcHarness.rpc.getSignatureStatuses(sigs);
+      },
+    };
+    const secondaryRpc: Rpc = {
+      ...fx.rpcHarness.rpc,
+      endpoint: "http://local-rpc-2.test",
+    };
+
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: primaryRpc,
+      secondaryRpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+      confirmTimeoutMs: 5,
+      confirmPollMs: 1,
+    });
+
+    // Run 1 sends the tx (lands on LiteSVM!) but times out confirming -> send-uncertain with recorded createSig.
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "error");
+    assert.equal(fx.onChainProposalStatus(1n), "Active");
+    const ev1 = store.readEvents(fx.multisigAddr).find((e) => e.kind === "run" && e.record.runId === r1?.runId);
+    assert.ok(ev1 && ev1.kind === "run" && ev1.resolution === "send-uncertain" && ev1.createSig);
+
+    // Run 2: proposal is adopted (confirmed on both endpoints & on chain); breach stays open-proposal blocked (no duplicate!).
+    hideFirstConfirm = false;
+    now += 30_000;
+    const r2 = await runner.run("schedule");
+    assert.equal(r2?.status, "advised");
+    assert.equal(fx.rpcHarness.sent.length, 1);
+    const ev2 = store.readEvents(fx.multisigAddr).find((e) => e.kind === "run" && e.record.runId === r2?.runId);
+    assert.ok(ev2 && ev2.kind === "run" && ev2.attemptResolutions?.some((a) => a.runId === r1?.runId && a.outcome === "adopted"));
+  }
+
+  // Subcase B: send-uncertain where create tx was dropped (never landed):
+  // - Implausible block height (bh > slot or insufficient slot advance) keeps blocked and logs in run record.
+  // - Plausible expiry past lastValidBlockHeight + 5 with slot advance >= 151 on both endpoints releases and proposes!
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const store = new FileAuditStore(join(tempDir("agt02-ag14-expire-"), "audit"));
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    let now = NOW;
+    let dropFirstSend = true;
+    let curSlot = 1000;
+    let curBh = 950;
+    let primaryBhOverride: BlockHeightReading | null = null;
+    let secondaryBhOverride: BlockHeightReading | null = null;
+
+    const readAccountAtCurSlot = async (addr: Address) => {
+      const a = await fx.rpcHarness.rpc.getAccount(addr);
+      return a ? { ...a, slot: curSlot } : null;
+    };
+    const makeEndpointRpc = (endpoint: string, getBhOverride: () => BlockHeightReading | null): Rpc => ({
+      ...fx.rpcHarness.rpc,
+      endpoint,
+      async getAccount(a) { return readAccountAtCurSlot(a); },
+      async getAccounts(as) { return Promise.all(as.map(readAccountAtCurSlot)); },
+      async readVerified(addresses) {
+        const accounts = await Promise.all(addresses.map(readAccountAtCurSlot));
+        const receipts = accounts.flatMap((a) =>
+          a
+            ? [{
+                address: a.address,
+                slot: a.slot,
+                dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex"),
+              }]
+            : [],
+        );
+        return { accounts, read: { match: true, endpoints: ["http://local-rpc-1.test", "http://local-rpc-2.test"], accounts: receipts } };
+      },
+      async getLatestBlockhash() {
+        const ov = getBhOverride();
+        const bh = ov?.blockHeight ?? curBh;
+        const slot = ov?.slot ?? curSlot;
+        return { blockhash: fx.svm.latestBlockhash(), lastValidBlockHeight: bh + 150, slot };
+      },
+      async send(txB64) {
+        if (dropFirstSend) {
+          dropFirstSend = false;
+          throw new Error("Transient RPC timeout after broadcast");
+        }
+        return fx.rpcHarness.rpc.send(txB64);
+      },
+    });
+
+    const primaryRpc = makeEndpointRpc("http://local-rpc-1.test", () => primaryBhOverride);
+    const secondaryRpc = makeEndpointRpc("http://local-rpc-2.test", () => secondaryBhOverride);
+
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: primaryRpc,
+      secondaryRpc,
+      source: {
+        snapshot: (m) => loadSquadron(primaryRpc, m, { agentKeys: [fx.agent.address] }),
+        balances: async () => thinBreachBalances(fx.vault0),
+        positions: async () => [],
+      },
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+    });
+
+    // Run 1: send throws (dropped, never landed), recording createSig + lastValidBlockHeight (1100) + attemptSlot (1000).
+    const r1 = await runner.run("schedule");
+    assert.equal(r1?.status, "error");
+    assert.equal(fx.rpcHarness.sent.length, 0);
+
+    // Run 2: Implausible block height (bh = 1200 > slot = 1050) -> MUST stay blocked and say so in record.error!
+    now += 20_000;
+    curSlot = 1050;
+    primaryBhOverride = { blockHeight: 1200, slot: 1050 };
+    secondaryBhOverride = { blockHeight: 1200, slot: 1050 };
+    const rImplausible = await runner.run("schedule");
+    assert.equal(rImplausible?.status, "advised");
+    assert.match(rImplausible?.error ?? "", /plausibility/i);
+    assert.match(rImplausible?.error ?? "", /keeping breach blocked/i);
+    assert.equal(fx.rpcHarness.sent.length, 0);
+
+    // Run 3: Not yet expired (bh = 1100 <= lastValidBlockHeight + 5, slot = 1160) -> keeps blocked and says so!
+    now += 20_000;
+    primaryBhOverride = null;
+    secondaryBhOverride = null;
+    curSlot = 1160;
+    curBh = 1100;
+    const rNotExpired = await runner.run("schedule");
+    assert.equal(rNotExpired?.status, "advised");
+    assert.match(rNotExpired?.error ?? "", /keeping breach blocked/i);
+    assert.equal(fx.rpcHarness.sent.length, 0);
+
+    // Run 4: Plausibly expired on BOTH endpoints (curSlot = 1200 >= 1000 + 151, curBh = 1110 > 1100 + 5, bh <= slot) -> RELEASES and proposes!
+    now += 30_000;
+    curSlot = 1200;
+    curBh = 1110;
+    const rReleased = await runner.run("schedule");
+    assert.equal(rReleased?.status, "proposed");
+    assert.equal(rReleased?.proposal?.index, "1");
+    assert.equal(fx.rpcHarness.sent.length, 1);
+    const evRel = store.readEvents(fx.multisigAddr).find((e) => e.kind === "run" && e.record.runId === rReleased?.runId);
+    assert.ok(evRel && evRel.kind === "run" && evRel.attemptResolutions?.some((a) => a.runId === r1?.runId && a.outcome === "released-expired"));
+  }
+
+  // Subcase C: Bounded age — unknown status (no secondaryRpc) stays blocked before DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS
+  // and releases + flags once age >= DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS.
+  {
+    const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+    const store = new FileAuditStore(join(tempDir("agt02-ag14-age-"), "audit"));
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+    let now = NOW;
+
+    const crashed = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+      hooks: {
+        afterAttemptPersisted() {
+          throw new Error("Simulated crash mid-attempt");
+        },
+      },
+    });
+    await assert.rejects(crashed.run("schedule"), /Simulated crash/);
+
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr,
+      agentKey: fx.agent.address,
+      rpc: fx.rpcHarness.rpc,
+      source: fx.source(thinBreachBalances(fx.vault0)),
+      policy: () => pol,
+      coingecko: makeCoinGecko(() => now),
+      swap: makeSwapPlanner().planner,
+      store,
+      signStep: signerFromAgentSigner(fx.agent.signer()),
+      now: () => now,
+    });
+
+    // At 14 minutes (< 15 min default): still blocked and explains unknown status in record.error.
+    now = NOW + DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS - 60_000;
+    const rBefore = await runner.run("schedule");
+    assert.equal(rBefore?.status, "advised");
+    assert.match(rBefore?.error ?? "", /Unresolved attempt/i);
+    assert.match(rBefore?.error ?? "", /keeping breach blocked/i);
+    assert.equal(fx.rpcHarness.sent.length, 0);
+
+    // At 15 minutes (>= DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS): released, flagged in attemptResolutions and record.error, and proposes!
+    now = NOW + DEFAULT_MAX_UNRESOLVED_ATTEMPT_AGE_MS;
+    const rAfter = await runner.run("schedule");
+    assert.equal(rAfter?.status, "proposed");
+    assert.equal(rAfter?.proposal?.index, "1");
+    assert.match(rAfter?.error ?? "", /Flagged:.*aged-out/i);
+    const evFlagged = store.readEvents(fx.multisigAddr).find((e) => e.kind === "run" && e.record.runId === rAfter?.runId);
+    assert.ok(
+      evFlagged
+      && evFlagged.kind === "run"
+      && evFlagged.attemptResolutions?.some((a) => a.outcome === "released-aged-out" && a.flagged === true),
+    );
+  }
+});
+
+test("AG-15: trackedProposalIndexes retires closed and terminal historical proposals, and readVerified is chunked to <= 100 accounts", async () => {
+  const fx = setupSquadron({ threshold: 1, timeLock: 0 });
+  const store = new FileAuditStore(join(tempDir("agt02-ag15-"), "audit"));
+  const oldPolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 1 });
+  const newPolicy = await signedPolicy(fx.multisigAddr, fx.human1, { version: 2 });
+  const breachEval = { rule: "runway", state: "breach" as const, current: "2", limit: "6", onChain: false };
+  const option = {
+    id: "swap.runway.sol",
+    summary: "s",
+    plan: { vaultIndex: 0, instructions: [], lookupTables: [], ephemeralSigners: 0, actions: [] },
+    effect: { runway: "6" },
+  };
+
+  // Seed 105 historical proposals under oldPolicy (observed `approved` previously, not yet confirmed closed in store).
+  const historicalBase = NOW - 2 * DAY_MS;
+  for (let i = 1; i <= 105; i++) {
+    const idx = String(i);
+    const runId = `hist-${i}`;
+    store.appendAttempt({
+      kind: "attempt",
+      runId,
+      multisig: fx.multisigAddr,
+      breachKey: "runway",
+      optionId: option.id,
+      transactionIndex: idx,
+      policyHash: oldPolicy.hash,
+      inputsHash: oldPolicy.hash,
+      at: historicalBase + i,
+    });
+    store.appendRun({
+      kind: "run",
+      breachKey: "runway",
+      resolution: "proposed",
+      record: {
+        runId,
+        multisig: fx.multisigAddr,
+        trigger: "schedule",
+        at: historicalBase + i,
+        policyHash: oldPolicy.hash,
+        inputsHash: oldPolicy.hash,
+        inputs: [],
+        evaluations: [breachEval],
+        options: [option],
+        chosen: { id: option.id, by: "rule", reason: "r" },
+        proposal: { index: idx, sig: "1".repeat(64) },
+        status: "proposed",
+      },
+    });
+  }
+  store.appendRun({
+    kind: "run",
+    resolution: "advised",
+    observedProposals: Array.from({ length: 105 }, (_, i) => ({
+      index: String(i + 1),
+      status: "approved" as const,
+      stale: false,
+    })),
+    record: {
+      runId: "hist-obs",
+      multisig: fx.multisigAddr,
+      trigger: "schedule",
+      at: historicalBase + 500,
+      policyHash: oldPolicy.hash,
+      inputsHash: oldPolicy.hash,
+      inputs: [],
+      evaluations: [breachEval],
+      options: [],
+      status: "advised",
+    },
+  });
+
+  // Also verify pure retirement: rejected/cancelled/closed proposals retire immediately from trackedProposalIndexes.
+  const retiredCheckEvents: AuditEvent[] = [
+    ...store.readEvents(fx.multisigAddr),
+    {
+      kind: "run",
+      resolution: "advised",
+      observedProposals: Array.from({ length: 50 }, (_, i) => ({ index: String(i + 1), status: "rejected" as const, stale: false })),
+      closedProposals: Array.from({ length: 55 }, (_, i) => String(i + 51)),
+      record: {
+        runId: "hist-retire-check",
+        multisig: fx.multisigAddr,
+        trigger: "schedule",
+        at: historicalBase + 600,
+        policyHash: newPolicy.hash,
+        inputsHash: newPolicy.hash,
+        inputs: [],
+        evaluations: [breachEval],
+        options: [],
+        status: "advised",
+      },
+    },
+  ];
+  assert.deepEqual(trackedProposalIndexes(retiredCheckEvents), [], "rejected and closed historical proposals must be retired");
+
+  // Enforce the exact SolanaRpc 100-account readVerified limit and simulate multisig transactionIndex = 105
+  // (all 105 historical proposals created earlier and now closed on chain).
+  const batchSizes: number[] = [];
+  const batchAddrs: Address[][] = [];
+  const baseMultisigAcc = await fx.rpcHarness.rpc.getAccount(fx.multisigAddr);
+  assert.ok(baseMultisigAcc);
+  // Patch the Squads Multisig Borsh transactionIndex (offset 8+32+32+2+4 = 78, u64 LE) to 105 for the read test.
+  const patchedBytes = Buffer.from(baseMultisigAcc.dataB64, "base64");
+  patchedBytes.writeBigUInt64LE(105n, 78);
+  const patchedMultisigAcc = { ...baseMultisigAcc, dataB64: patchedBytes.toString("base64") };
+
+  const cappedRpc: Rpc = {
+    ...fx.rpcHarness.rpc,
+    async getAccount(addr) {
+      if (addr === fx.multisigAddr) return patchedMultisigAcc;
+      return null;
+    },
+    async getAccounts(addrs) {
+      return addrs.map((a) => (a === fx.multisigAddr ? patchedMultisigAcc : null));
+    },
+    async readVerified(addresses) {
+      batchSizes.push(addresses.length);
+      batchAddrs.push([...addresses]);
+      if (addresses.length > MAX_VERIFIED_READ_ACCOUNTS) {
+        throw new Error("Verification supports at most 100 accounts per snapshot");
+      }
+      const accounts = addresses.map((a) => (a === fx.multisigAddr ? patchedMultisigAcc : null));
+      const receipts = accounts.flatMap((a) =>
+        a
+          ? [{
+              address: a.address,
+              slot: a.slot,
+              dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex"),
+            }]
+          : [],
+      );
+      return { accounts, read: { match: true, endpoints: ["http://local-rpc-1.test", "http://local-rpc-2.test"], accounts: receipts } };
+    },
+  };
+
+  // Direct readVerifiedChunked test with 105 addresses:
+  const chunked = await readVerifiedChunked(cappedRpc, Array.from({ length: 105 }, () => fx.multisigAddr), {}, "test");
+  assert.equal(chunked.length, 105);
+  assert.deepEqual(batchSizes, [100, 5]);
+  batchSizes.length = 0;
+  batchAddrs.length = 0;
+
+  // Run the full runner under observePolicy (version 2, mayPropose: false) with 105 unclosed-in-store
+  // historical proposals: it must chunk readVerified into [100, 5], confirm all 105 closed, persist
+  // closedProposals, and NOT permanently block!
+  const observePolicy = await signedPolicy(fx.multisigAddr, fx.human1, {
+    version: 2,
+    agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["swap"] },
+  });
+  const runnerObserve = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: cappedRpc,
+    source: {
+      snapshot: (m) => loadSquadron(cappedRpc, m, { agentKeys: [fx.agent.address] }),
+      balances: async () => thinBreachBalances(fx.vault0),
+      positions: async () => [],
+    },
+    policy: () => observePolicy,
+    coingecko: makeCoinGecko(() => NOW),
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => NOW,
+  });
+
+  const r1 = await runnerObserve.run("schedule");
+  assert.equal(r1?.status, "advised");
+  assert.ok(batchSizes.length >= 2, "expected chunked readVerified calls");
+  assert.ok(batchSizes.every((n) => n <= MAX_VERIFIED_READ_ACCOUNTS), `batch size exceeded 100: ${JSON.stringify(batchSizes)}`);
+  assert.ok(batchSizes.includes(100) && batchSizes.includes(5), `expected [100, 5] proposal chunks in ${JSON.stringify(batchSizes)}`);
+
+  // After Run 1 persisted closedProposals for all 105 indexes, trackedProposalIndexes retires ALL 105!
+  const afterEvents = store.readEvents(fx.multisigAddr);
+  assert.deepEqual(trackedProposalIndexes(afterEvents), [], "all 105 confirmed-closed historical proposals must be retired");
+  assert.equal(
+    computeBlockedBreaches(afterEvents, { policyHash: newPolicy.hash, onChainProposals: [] }).has("runway"),
+    false,
+    "newPolicy must not be blocked after 105 historical closed proposals are reconciled",
+  );
+
+  // Run 2 issues zero proposal-PDA readVerified calls (every readVerified call is only for the multisig account).
+  batchSizes.length = 0;
+  batchAddrs.length = 0;
+  await runnerObserve.run("schedule");
+  assert.ok(
+    batchAddrs.every((addrs) => addrs.every((a) => a === fx.multisigAddr)),
+    `Run 2 must not re-read any of the 105 retired closed proposal PDAs; got ${JSON.stringify(batchAddrs)}`,
+  );
+});
+
+test("AG-20: AgentRunner coalesces concurrent watcher bursts to at most 1 in-flight + 1 queued and throttles rapid sequential watcher runs", async () => {
+  const fx = setupSquadron();
+  const pol = await signedPolicy(fx.multisigAddr, fx.human1, {
+    agent: { mayPropose: false, maxProposalsPerDay: 3, actions: ["alert"] },
+  });
+  const store = new FileAuditStore(join(tempDir("agt02-ag20-"), "audit"));
+  let now = NOW;
+  let priceCalls = 0;
+  const cg = makeCoinGecko(() => now);
+  const countingCg: MarketData = {
+    ...cg,
+    async prices(mints) {
+      priceCalls++;
+      return cg.prices(mints);
+    },
+  };
+
+  const runner = createAgentRunner({
+    multisig: fx.multisigAddr,
+    agentKey: fx.agent.address,
+    rpc: fx.rpcHarness.rpc,
+    source: fx.source(thinBreachBalances(fx.vault0)),
+    policy: () => pol,
+    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
+    coingecko: countingCg,
+    swap: makeSwapPlanner().planner,
+    store,
+    signStep: signerFromAgentSigner(fx.agent.signer()),
+    now: () => now,
+  });
+
+  // 1. 25 simultaneous watcher events coalesce into at most 2 runs (1 in-flight + 1 coalesced queued).
+  await Promise.all(
+    Array.from({ length: 25 }, (_, i) =>
+      runner.handleWatcherEvent({ kind: "watcher.proposal", multisig: fx.multisigAddr, detail: `proposal:${100 + i}` }),
+    ),
+  );
+  const runsAfterBurst = store.listRuns(fx.multisigAddr, { limit: 100 });
+  assert.ok(
+    runsAfterBurst.length <= 2 && priceCalls <= 2,
+    `25 concurrent watcher events produced ${runsAfterBurst.length} runs and ${priceCalls} price calls`,
+  );
+
+  // 2. Rapid sequential watcher events inside DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS (5_000 ms) are throttled.
+  const countBeforeThrottle = runsAfterBurst.length;
+  for (let i = 0; i < 10; i++) {
+    now += 100;
+    const skipped = await runner.handleWatcherEvent({ kind: "watcher.balance", multisig: fx.multisigAddr, detail: `seq:${i}` });
+    assert.equal(skipped, null);
+  }
+  assert.equal(store.listRuns(fx.multisigAddr, { limit: 100 }).length, countBeforeThrottle);
+
+  // 3. Explicit runNow bypasses the watcher minimum interval, and advancing past 5_000 ms unblocks watcher triggers.
+  const manual = await runner.run("runNow");
+  assert.equal(manual?.status, "advised");
+  assert.equal(store.listRuns(fx.multisigAddr, { limit: 100 }).length, countBeforeThrottle + 1);
+
+  now += 5_000;
+  const afterInterval = await runner.handleWatcherEvent({ kind: "watcher.balance", multisig: fx.multisigAddr, detail: "after-interval" });
+  assert.equal(afterInterval?.status, "advised");
+  assert.equal(store.listRuns(fx.multisigAddr, { limit: 100 }).length, countBeforeThrottle + 2);
 });

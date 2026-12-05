@@ -1,5 +1,6 @@
 import type { ApiError } from "@opensquadron/contracts";
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import "./test-offline-guard.ts";
 
 export class HttpError extends Error {
   readonly status: number;

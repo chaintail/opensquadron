@@ -25,6 +25,7 @@ services:
       PORT: "27461"
       DATABASE_PATH: "/var/lib/opensquadron/opensquadron.sqlite"
       AGENT_KEYS_DIR: "/var/lib/opensquadron/agent-keys"
+      AGENT_BRIEFINGS_DIR: "/var/lib/opensquadron/agent-briefings"
     volumes:
       - opensquadron-state:/var/lib/opensquadron
     read_only: true

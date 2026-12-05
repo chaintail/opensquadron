@@ -1135,6 +1135,7 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
     rpc,
     source,
     policy: () => policy,
+    policySignatures: () => [{ signedBy: human2.address, sig: human2.signMessage(message) }],
     coingecko,
     swap,
     store: auditStore,

@@ -220,8 +220,26 @@ test("runtime composes configured senders, publishes external events once and dr
     } } });
   const address = squad.multisigPda.toBase58();
   runtime.store.register(owner, { multisig: address, channel: "telegram", target: "12345", events: ["audit.verdict"] });
-  const event = { type: "audit.verdict" as const, multisig: address, eventId: "audit-1", index: "1" };
+  const event = {
+    type: "audit.verdict" as const,
+    multisig: address,
+    eventId: "audit-1",
+    index: "1",
+    severity: "warn" as const,
+    body: "Review — Proposal #1\nFirst payment to a new recipient.",
+  };
   assert.equal(runtime.publish(event), true); assert.equal(runtime.publish(event), false);
+  const queued = runtime.store.pending(Date.now(), 10);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0]!.payload.body, "Review — Proposal #1\nFirst payment to a new recipient.");
+  assert.equal(runtime.hasAuditSubscriber(address), true);
+  assert.deepEqual(runtime.auditSquadrons(), [address]);
+  const observed: { kind: string; multisig: string; detail?: string }[] = [];
+  const off = runtime.onEvent((ev) => { observed.push(ev); });
+  runtime.emit({ kind: "watcher.balance", multisig: address, detail: "breach:runway" });
+  off();
+  runtime.emit({ kind: "watcher.balance", multisig: address, detail: "ignored-after-unsub" });
+  assert.deepEqual(observed, [{ kind: "watcher.balance", multisig: address, detail: "breach:runway" }]);
   let report: { delivered: number } | undefined;
   runtime.start(1000, result => { report = result ?? undefined; throw new Error("diagnostic callback failed"); });
   assert.throws(() => runtime.start(), /already started/);

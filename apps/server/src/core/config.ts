@@ -1,8 +1,10 @@
 import { createPrivateKey } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
+import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { checkEndpointPair } from "@opensquadron/solana";
 import { z } from "zod";
+import "./test-offline-guard.ts";
 
 const emptyAsUndefined = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((value) => (value === "" ? undefined : value), schema);
@@ -20,6 +22,25 @@ const originUrl = httpUrl.refine((value) => {
   } catch { return false; }
 }, "Must be an HTTPS origin (HTTP is allowed on loopback)");
 const optionalSetting = (schema: z.ZodType<string>) => emptyAsUndefined(schema.optional());
+
+/** Normalises an IP literal (stripping `::ffff:` on IPv4-mapped IPv6); rejects wildcards, CIDRs and hostnames. */
+export function normalizeIpLiteral(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const unwrapped = trimmed.toLowerCase().startsWith("::ffff:") && isIP(trimmed.slice(7)) === 4
+    ? trimmed.slice(7)
+    : trimmed;
+  return isIP(unwrapped) !== 0 ? unwrapped : null;
+}
+
+const trustedProxyPeerSchema = z.string().transform((value, context) => {
+  const normalized = normalizeIpLiteral(value);
+  if (!normalized) {
+    context.addIssue({ code: "custom", message: "TRUSTED_PROXY_PEER must be a single IP address literal" });
+    return z.NEVER;
+  }
+  return normalized;
+});
 const serviceAccount = z.string().transform((value, context) => {
   try {
     const account = z.object({
@@ -82,6 +103,7 @@ const environment = z.object({
   RATE_LIMIT_WINDOW_MS: integer(60_000, 3_600_000),
   RATE_LIMIT_MAX: integer(120, 100_000),
   SESSION_RATE_LIMIT_MAX: integer(10, 1_000),
+  TRUSTED_PROXY_PEER: emptyAsUndefined(trustedProxyPeerSchema.optional()),
   TELEGRAM_BOT_TOKEN: optionalSetting(z.string().min(1).regex(/^\S+$/)),
   FCM_SERVICE_ACCOUNT_JSON: emptyAsUndefined(serviceAccount.optional()),
   FCM_SERVICE_ACCOUNT_FILE: optionalSetting(z.string().min(1)),
@@ -131,6 +153,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     rpcUrl: c.RPC_URL, rpcTimeoutMs: c.RPC_TIMEOUT_MS,
     rateLimitWindowMs: c.RATE_LIMIT_WINDOW_MS, rateLimitMax: c.RATE_LIMIT_MAX,
     sessionRateLimitMax: c.SESSION_RATE_LIMIT_MAX,
+    trustedProxyPeer: c.TRUSTED_PROXY_PEER,
     notifications: Object.freeze({
       telegramBotToken: c.TELEGRAM_BOT_TOKEN,
       fcmServiceAccount,

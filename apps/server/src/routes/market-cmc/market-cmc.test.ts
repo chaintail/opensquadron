@@ -228,7 +228,8 @@ test("createRouter: CoinGecko auto-detects pro plan once when COINGECKO_PLAN is 
   const seen: string[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
-    if (!url.hostname.endsWith("coingecko.com")) return real(input, init);
+    if (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1") return real(input, init);
+    if (!url.hostname.endsWith("coingecko.com")) return json({}, 404);
     seen.push(url.href);
     if (url.pathname === "/api/v3/key") {
       assert.equal(url.origin, "https://pro-api.coingecko.com");
