@@ -343,3 +343,109 @@ Fixed in task `FIX-QA03C2`. No earlier section was modified. AG-2 (interim rule)
        - Exempt **sign-in** (`req.method === "POST" && req.path === "/v1/session"`) from the `public` limiter at line 63. Protect it with its dedicated `session` limiter at line 76 keyed by `session:${clientKey(req)}:${address}` when `req.body?.address` is a valid Solana base58 address (falling back to `session:${clientKey(req)}` for malformed bodies) so neither an unauthenticated flood on other routes nor a flood using an attacker's wallet can block an honest member from signing in to pause.
        - Exempt **pure agent pause** (`req.method === "PATCH" && /^\/v1\/squadrons\/[1-9A-HJ-NP-Za-km-z]{32,44}\/agent\/?$/.test(req.path)` when `req.body` is a plain object with exact keys `["paused"]` and `req.body.paused === true`) from the `public` limiter at line 63. The agent router (`apps/server/src/routes/agent/router.ts:137-161`) already enforces `requireMember` (valid SIWS session + on-chain membership) and already exempts pure pause from `agent:write`.
     4. **Regression test**: move `ag12-global-limiter.test.ts` into `apps/server/src/core/` and extend it to assert that after `RATE_LIMIT_MAX` unauthenticated requests from the shared tunnel peer, BOTH `POST /v1/session` (member sign-in) and `PATCH /v1/squadrons/:multisig/agent {"paused":true}` still bypass 429, and that `CF-Connecting-IP` is honored only when the socket peer matches `TRUSTED_PROXY_PEER`.
+
+## Third pass
+
+Reviewed at `3fedfce` against `7b4feb9`. No source file was changed. Offline test suites run on `3fedfce`: `@opensquadron/policy` 80/80, `@opensquadron/agent` 86/86, `@opensquadron/server` 178/178. Existing 2-of-3 runner tests in `runner.test.ts` were updated only to supply `policySignatures` for the second voter; no existing assertion was weakened. All new/updated proof and verification scripts are in `/tmp/claude-1000/opensquadron-review/qa03c-pass3/`.
+
+Failure check of Fix round 2's new tests against `7b4feb9` (`verify-7b4feb9.test.ts` plus inspection of `7b4feb9` worktree):
+- `packages/policy/test/signature.test.ts`: `AG-2: checkPolicyThreshold...` fails on `7b4feb9` because `checkPolicyThreshold` did not exist yet (new API); `AG-10: MAX_POLICY_VERSION...` fails for the right reason (`MAX_POLICY_VERSION` was `1_000_000` and `1_000_001` was refused by shape).
+- `packages/agent/src/runner/runner.test.ts`: `AG-2: threshold > 1 runner...` fails on `7b4feb9` for the right reason (1 voter on threshold 2 proposed immediately — as shown by the existing 2-of-3 tests on `7b4feb9`); both `AG-9` tests fail for the right reason (`stale` unblocked `approved`, `rejected`, and missing indexes `<= staleTransactionIndex`); both `AG-11` tests fail for the right reason (`approved` was not recorded in `observedProposals` and `closedIndexes` stayed `rejected-episode`).
+- `apps/server/src/agent-host/runner/host.test.ts`: updated `AgentHost` test fails on `7b4feb9` for the right reason (`pollAll` proposed with 1 of 2 signatures and `policyApproval` did not exist); `AG-10` fails for the right reason (`1_000_001` threw `VERSION_OUT_OF_RANGE` and 25 writes in one UTC day succeeded with no daily bound).
+- `apps/server/src/routes/agent/agent.test.ts`: `AG-2` route test fails on `7b4feb9` for the right reason (`runNow` proposed on 1 of 2 signatures and `POST /policy/signatures` was 404); `AG-10` route test fails for the right reason (4th `PUT /policy` returned 200 instead of 429).
+
+Pass-2 proof tests re-pointed at `3fedfce` (`pass2-recheck/`): `ag9-stale-unblocks.test.ts` passes 3/3; `ag11-executed-closed.test.ts` still fails (`rejected-episode` when no prior run observed `approved` and `executeSignature` is absent); `ag12-global-limiter.test.ts` still fails (429, handed over and not yet applied).
+
+| Finding | Verdict | What is left |
+|---------|---------|--------------|
+| AG-2 | Fixed for the proposing rule, with new defects | On `threshold > 1`, the runner enforces `threshold` distinct current on-chain voting human members read from two independent endpoints and proposes nothing until threshold is met (`sound-checks.test.ts` verifies replay, other squadron, casing, removed member, lost Vote, agent/non-member, wrong domain, PUT/POST race, threshold raise/lower, and endpoint mismatch). Two new defects were introduced: one dishonest voter can displace an approved policy via `PUT /policy`, aborting co-signing and firing `policy.breach` alerts from an unapproved policy (AG-16); and `PUT /policy` + `POST /policy/signatures` allow append-only table growth via attacker-owned `1-of-N` multisigs without an agent (AG-17). |
+| AG-9 | Fixed for the reported cases | All three `ag9-stale-unblocks` cases pass; `approved`+stale stays `open-proposal`, `rejected`/`cancelled`+stale stays `rejected-episode`, `draft`/`active`+stale unblocks, and the PDA cross-check covers indexes `<= staleTransactionIndex`. Adjacent repeat-proposal defects found in `rules.ts`/`runner.ts`: AG-14 (unresolved `attempt`/`send-uncertain` bricks breach forever), AG-15 (>100 tracked closed proposals hits `SolanaRpc`'s 100-account cap), and closed stale `Active` proposals before next run misclassified as `rejected-episode` (see AG-11). |
+| AG-10 | Fixed correctly | `MAX_POLICY_VERSION = Number.MAX_SAFE_INTEGER - 1` with `+1` consecutive steps makes the version-cap freeze unreachable while keeping `MAX_SAFE_INTEGER` refused. The atomic per-`(multisig, policy.signedBy)` UTC-day bound (default 20, ceiling 100) cannot be directly exhausted by another member without the victim's private key (caveat: in a 1-of-2 or 2-of-2 write war on a day Honest1 wrote v1, Attacker2 can match writes until Honest1 hits 20/20 first; and `principal !== signedBy` multiplication on attacker-owned multisigs is tracked as AG-17). |
+| AG-11 | Fixed partly, and adds a new defect | Only the slow path (where a run observes `approved` before execution and close) works in production. `executeSignature` has zero production callers (`apps/server/src/routes/agent/index.ts:72-81` never passes it), so `approve + execute + close` between two runs (e.g. `timeLock: 0` or within one 60 s poll) still blocks tranche 2 as `rejected-episode`, and a stale `Active` proposal closed before the next run is likewise misclassified as `rejected-episode` (`ag11-fast-execute-and-stale-close.test.ts`, both cases fail on `3fedfce`). Worse, treating `closed && observed === "approved"` as executed introduced AG-13. |
+
+### AG-13 (Medium): cancelling an Approved proposal and closing its accounts causes the agent to re-propose the cancelled breach
+
+Files: `packages/agent/src/runner/rules.ts:356` and `rules.ts:336` (added by Fix round 2 for AG-11).
+
+Proof: `ag13-cancelled-reproposes.test.ts` (LiteSVM end-to-end with the real Squads v4 program; fails on `3fedfce` with `agent re-proposed index 2 after members cancelled #1`).
+
+Concrete input and sequence:
+1. Run 1 proposes vault transaction #1 for breach `runway` under Policy v1.
+2. Members approve #1 (`timeLock: 60` or prior to execution); Run 2 observes `Approved` and persists `observedProposals: [{ index: "1", status: "approved", stale: false }]` (`runner.ts:495-501`).
+3. Members cancel #1 via Squads v4 `proposal_cancel` (`Approved -> Cancelled`), and anyone closes #1's accounts via permissionless `vault_transaction_accounts_close` (in the proof test, both instructions land in a single atomic transaction so `Cancelled` is never visible on chain between runs).
+4. Run 3 sees #1 absent via two-endpoint PDA read (`closedIndexes.add("1")`), reads `observed?.status === "approved"`, and hits `closedSet.has(entry.index) && observed?.status === "approved"` at `rules.ts:356`, returning `null` (unblocked).
+5. Run 3 immediately creates proposal #2 for the exact `runway` breach the members just cancelled, repeating up to `maxProposalsPerDay`.
+
+Why the rule is broken: `rules.ts:281-283` assumed an `Approved` vault proposal can only close after `Executed`, overlooking Squads v4's `Approved -> Cancelled -> Closed` path (`packages/squads/src/close/builders.ts:40`). The agent proposes twice for one cancelled breach inside the same policy episode.
+
+Smallest fix: remove `(closedSet.has(entry.index) && observed?.status === "approved")` from `rules.ts:336` and `rules.ts:356`. Unblock a closed proposal as executed only when `observed.status === "executed"` was seen on chain or when a verified two-endpoint transaction lookup confirms a successful `vault_transaction_execute` for `(multisig, index)` (which also resolves the remaining AG-11 fast-path gap).
+
+### AG-14 (Low): an unresolved `attempt` or `send-uncertain` entry permanently bricks its breach key after rejection, cancellation, or account closure
+
+Files: `packages/agent/src/runner/rules.ts:327-341` and `rules.ts:206-217`.
+
+Proof: `ag14-attempt-bricks-breach.test.ts` (fails on `3fedfce`: `breach permanently bricked as interrupted-attempt even after rejection, pass, and Policy v2`).
+
+Concrete input and sequence:
+1. Run 1 appends `attempt(breachKey: "runway", index: "5", policyHash: H1)`, sends the transaction (which lands on chain at index 5), and hits a confirmation timeout (`resolution: "send-uncertain"`, `runner.ts:765`) or crashes before `appendRun`.
+2. Members reject (or cancel) proposal 5 and optionally close its accounts.
+3. Later, the `runway` rule heals (`state: "pass"`) and members sign Policy v2 (`H2`), then a new legitimate `runway` breach occurs.
+4. `foldEvents` keeps every `attempt`/`uncertain` entry in `entriesByBreach` (`rules.ts:183,233`), `rules.ts:211` never sets `passedAfter` on `attempt`/`uncertain`, and `rules.ts:327-341` unblocks only on `executed` or dead-stale `draft`/`active`. Both `rejected`/`cancelled` on chain and closed accounts return `interrupted-attempt` forever. Because `agent_audit_events` enforces `BEFORE UPDATE` and `BEFORE DELETE` abort triggers, `runway` can never propose again for the lifetime of the squadron. (The same brick happens when a multi-step buffer draft fails after step 1 at `runner.ts:728` and index 5 is later used by a rejected proposal or never created.)
+
+Smallest fix: in `rules.ts:211`, update `passedAfter` on `attempt`/`uncertain` entries too; in `rules.ts:327-341`, when `chain` (or `observed` with `closedSet`) shows `rejected` or `cancelled`, apply the same `(policyHash, passedAfter)` `rejected-episode` check as for `proposed` entries; and when the transaction PDA at `entry.index` is proven to belong to a different `creator !== agentKey`, treat the attempt as lost collision and unblock it.
+
+### AG-15 (Low): `trackedProposalIndexes` never retires closed historical proposals and breaks `rpc.readVerified` after 100 proposals
+
+Files: `packages/agent/src/runner/rules.ts:152-156,250-261`, `packages/agent/src/runner/runner.ts:442-468`, and `packages/solana/src/client.ts:70`.
+
+Proof: `ag15-tracked-over-100.test.ts` (fails on `3fedfce`: `SolanaRpc.readVerified` throws `Verification supports at most 100 accounts per snapshot` with 101 tracked closed proposals).
+
+Concrete input and sequence:
+1. Over a squadron's lifetime, 101 agent proposals end up closed without `observed.status === "executed"` or dead-stale `draft`/`active` (for example, closed `rejected`, closed `cancelled`, or `approved`-then-executed-then-closed proposals, for which `runner.ts:471-504` never writes `status: "executed"` because `executeSignature` is unwired in production).
+2. `trackedProposalIndexes` (`rules.ts:250-261`) returns all 101 indexes on every run forever.
+3. `runner.ts:448` passes all 101 PDAs in one unchunked `rpc.readVerified(pdas)` call; `SolanaRpc.#signingConfig` (`packages/solana/src/client.ts:70`) rejects `keys.length > 100`.
+4. `runner.ts:464` catches and swallows the error, leaving `closedIndexes` empty on every subsequent run forever. Any future closed proposal that was not observed `executed` before closing (including old-policy closed proposals never seen `rejected` before close) falls into `rules.ts:367` (`open-proposal`) and permanently blocks its breach key.
+
+Smallest fix: chunk `rpc.readVerified` in `runner.ts:447-449` to at most 100 addresses per call, and retire proposals from `trackedProposalIndexes` once they are confirmed closed and can no longer block (or once their final status is persisted in `observedProposals`).
+
+### AG-16 (Medium): one dishonest voting member on a `threshold > 1` squadron displaces the quorum-approved policy, aborts co-signing, and triggers breach alerts from an unapproved policy
+
+Files: `apps/server/src/agent-host/runner/host.ts:246-275`, `apps/server/src/agent-host/runner/store.ts:254-261,346-354`, and `packages/agent/src/runner/runner.ts:392-422,519-590`.
+
+Proof: `ag16-single-member-displaces-quorum.test.ts` (LiteSVM 2-of-3 squadron; fails on `3fedfce`: unapproved 1-of-2 policy fired `policy.breach` notification and Mallory's v4 aborted Bob's `POST /policy/signatures` for Alice's v3 with `409 POLICY_HASH_MISMATCH`).
+
+Concrete input and sequence:
+1. On a 2-of-3 squadron (Alice, Bob, Mallory), Alice and Bob approve Policy v1 (`minRunwayMonths: 6`; treasury is healthy with 12 months runway).
+2. Mallory alone sends `PUT /v1/squadrons/:multisig/policy` with Policy v2 (`minRunwayMonths: 120`, `actions: ["alert"]`), signed only by Mallory.
+3. `host.putPolicy` accepts v2 without quorum and `store.getPolicy` (`ORDER BY version DESC LIMIT 1`) immediately replaces v1 with Mallory's unapproved v2:
+   - `GET /v1/squadrons/:multisig/policy` serves Mallory's unapproved v2 as the squadron policy;
+   - `AgentRunner` stops proposing under Alice+Bob's approved v1 (requiring a fresh 2-of-3 ceremony to restore, unlike a reversible pause) **and** runs `sizeOptions` + `recordAdvised(tools.options, true)` (`runner.ts:588-589`) against Mallory's unapproved rules, pushing `policy.breach` alerts for fake breaches to members;
+   - When Alice writes v3 (`PUT /policy`) for Bob to co-sign, Mallory writes v4 (`PUT /policy`), causing Bob's `POST /policy/signatures` for v3 to fail with `409 POLICY_HASH_MISMATCH` (`host.ts:287`, `store.ts:353`), repeatable 20 times per UTC day.
+
+Smallest fix: never emit `policy.breach` alerts (`alertOnBreach = false`) when `policyApproval.state === "waitingForSignatures"` (`runner.ts:589`); keep the highest quorum-approved policy active in `AgentHost` / `AgentRunner` while storing unapproved candidate drafts separately (or allowing `POST /policy/signatures` by candidate `hash` above the active version so one member's draft cannot overwrite an active quorum policy or abort another candidate's co-signing).
+
+### AG-17 (Low): `PUT /policy` and `POST /policy/signatures` permit append-only SQLite table growth from one session via attacker-owned `1-of-N` multisigs without an agent
+
+Files: `apps/server/src/routes/agent/router.ts:111-134`, `apps/server/src/agent-host/runner/host.ts:246-334`, and `apps/server/src/agent-host/runner/store.ts:283-288,329-374`.
+
+Proof: `ag17-signatures-unbounded-growth.test.ts` (LiteSVM 1-of-5 multisig with `keys: null` and `maxPolicyWritesPerMemberPerDay: 2`; fails on `3fedfce`: one signed-in session stored 10 policies and 40 append-only rows in `agent_policy_signatures` on a threshold-1 squadron with no agent).
+
+Concrete input and sequence:
+1. An attacker creates a permissionless Squads v4 `1-of-N` multisig on chain controlling all `N` member keys (no agent registered on the server; `host.putPolicy` and `host.addPolicySignature` do not require an agent key to exist).
+2. Signing in with one wallet session (`wallets[0]`), the attacker calls `PUT /policy` with policies signed by each of the `N` keys in turn. Because `router.ts:111` does not require `principal.address === policy.signedBy` and `store.ts:284` counts by `policy.signedBy`, one session writes `N * maxPolicyWritesPerMemberPerDay` rows/day into append-only `agent_policies`.
+3. For each stored policy, the same session submits the other `N - 1` keys' signatures to `POST /policy/signatures`, which has no daily cap and accepts co-signatures even when `threshold === 1` or already met, appending `N * (N - 1) * maxPolicyWritesPerMemberPerDay` rows/day into append-only `agent_policy_signatures` (at default 20/day and `N = 20`: 400 policies + 7,600 signature rows/day on one multisig, multiplied across multisigs because `agent:write:${multisig}:${principal}` resets per multisig).
+
+Smallest fix: require `principal.address === policy.signedBy` on `PUT /policy` and `principal.address === signedBy` on `POST /policy/signatures` (or enforce the daily write cap on `principal.address`), refuse `POST /policy/signatures` when `threshold === 1` or `validSignatures >= threshold`, and require a registered agent (or a per-principal cross-squadron daily cap) before persisting rows.
+
+### Review of the AG-12 hand-over text (still open; Medium)
+
+Applying the AG-12 hand-over text in "Fix round 2" (`docs/security-review/agent.md:335-345`) as written closes the anonymous-flood-on-other-routes case in `ag12-global-limiter.test.ts` **only when `TRUSTED_PROXY_PEER` matches the real proxy peer and clients have distinct `CF-Connecting-IP` values**, and leaves two lock-out paths open:
+1. **Targeted sign-in lock-out via unverified `req.body.address`:** Step 3 keys `POST /v1/session` by `session:${clientKey(req)}:${address}` before Ed25519 signature verification. Whenever `clientKey(req)` is shared — which happens if `TRUSTED_PROXY_PEER` is unset or misconfigured (note `apps/server/ops/compose.yml:17-22` uses Docker bridge networking where `req.socket.remoteAddress` inside the container is the Docker bridge gateway IP, not `127.0.0.1`, and `ops/entrypoint.sh` does not list `TRUSTED_PROXY_PEER`) or when attacker and member share a NAT/mobile egress IP — an unauthenticated attacker can read any member's public key from the on-chain Squads multisig and send `SESSION_RATE_LIMIT_MAX` (10) bogus `POST /v1/session` requests naming that member's address, locking the honest member out of signing in to pause with 429.
+2. **Unthrottled RPC flood via pre-auth pause exemption:** Step 3 exempts `PATCH /v1/squadrons/:multisig/agent {"paused":true}` from `public` before `requireMember`. Any attacker with a single valid SIWS session (for their own unrelated wallet) can flood `PATCH /v1/squadrons/<victim>/agent {"paused":true}` with no rate limit; every request passes `authenticate()`, bypasses `public` and `agent:write`, and executes an outbound Solana RPC `getAccountInfo` call (`apps/server/src/core/membership.ts:70`) before returning 403, risking RPC exhaustion (`503 MEMBERSHIP_UNAVAILABLE`) that blocks honest members from pausing. (Also normalize trailing slash on `POST /v1/session/?` in the exemption check.)
+
+Required adjustments before the core owner applies AG-12:
+- Do not charge `session:*:<address>` before verifying the SIWS signature (rate-limit invalid/malformed proofs per `clientKey(req)`, and allow a cryptographically valid fresh SIWS proof under a verified-address bucket).
+- Only exempt `PATCH .../agent {"paused":true}` from `public` when `Authorization` carries a valid session (`store.session`), and charge a per-session failure bucket when `requireMember` returns 403 so a non-member cannot spam `getAccountInfo` RPC calls.
+- Document/wire `TRUSTED_PROXY_PEER` in `apps/server/ops/entrypoint.sh` and `compose.yml` matching the actual container bridge/tunnel peer IP.
+
+COUNTS3 block=0 high=0 medium=3 low=4
