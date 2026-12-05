@@ -132,7 +132,17 @@ test.describe("rehearsal approve with injected Ed25519 wallet", () => {
       const wallet = await attachEd25519Wallet(page, chain.voter1, { name: "Rehearsal Voter" });
       await seedEndpointSettings(page, chain.endpoints);
 
+      // A deep link fails closed on the page: its own two-endpoint read stops before any sheet opens.
       await page.goto(`/s/${chain.multisig}/proposals/${chain.proposalIndex}/sign/approve`);
+      await expect(page.getByTestId("sign-error")).toContainText("independent RPC endpoints did not match", { timeout: 30_000 });
+      await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+
+      // Endpoints that start to disagree after the page read fail closed in the sheet: the device read stops.
+      chain.setSecondaryTamper(null);
+      await page.goto(`/s/${chain.multisig}/proposals/${chain.proposalIndex}/sign`);
+      await expect(page.getByTestId("sign-approve")).toBeVisible({ timeout: 30_000 });
+      chain.setSecondaryTamper(chain.multisig);
+      await page.getByTestId("sign-approve").click();
       await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree", { timeout: 30_000 });
       await expect(page.getByTestId("s11-hold")).toHaveCount(0);
       expect(wallet.signedSignatures).toHaveLength(0);
