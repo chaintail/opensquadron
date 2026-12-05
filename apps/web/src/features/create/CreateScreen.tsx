@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, KeyText, KitStyles, NBSP, SectionHead, shortKey, Tag } from "@opensquadron/ui-web";
 import { Link, navigate, useIdentity } from "../../app/index.ts";
-import { addSquadron, openSquadron, renameSquadron } from "../squadrons/book.ts";
+import { addSquadron, markPendingSquadron, openSquadron, renameSquadron } from "../squadrons/book.ts";
 import { useBook } from "../squadrons/useBook.ts";
 import { useChain } from "./chain.ts";
 import "./create.css";
@@ -87,8 +87,11 @@ export function CreateScreen() {
 
   const closeSign = useCallback(() => setSigning(false), []);
   const done = useCallback(
-    (multisig: string) => {
-      change((b) => openSquadron(renameSquadron(addSquadron(b, multisig), multisig, form.name), multisig));
+    (multisig: string, signature?: string) => {
+      change((b) => {
+        const added = signature ? markPendingSquadron(b, multisig, signature) : addSquadron(b, multisig);
+        return openSquadron(renameSquadron(added, multisig, form.name), multisig);
+      });
       setCreated(multisig);
     },
     [change, form.name],

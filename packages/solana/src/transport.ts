@@ -1,4 +1,4 @@
-import { array, integer, object, parseWire, ProtocolError, RpcError, string } from './wire.ts';
+import { array, integer, natural, object, parseWire, ProtocolError, RpcError, string } from './wire.ts';
 
 type Request = { jsonrpc: '2.0'; id: number; method: string; params: unknown[] };
 type Pending = { request: Request; resolve: (value: unknown) => void; reject: (reason: unknown) => void };
@@ -15,6 +15,8 @@ export type TransportOptions = {
   timeoutMs?: number;
   retries?: number;
   retryDelayMs?: number;
+  /** Optional cancellation signal applied to every transport request and retry sleep. */
+  signal?: AbortSignal;
   /** Default JSON-RPC batch size for endpoints without a per-endpoint override. */
   batchSize?: number;
   /** Default `getMultipleAccounts` key limit (1..100) for endpoints without a per-endpoint override. */
@@ -22,6 +24,14 @@ export type TransportOptions = {
   /** Per-endpoint batch limits keyed by endpoint URL or hostname. */
   endpointLimits?: Record<string, EndpointBatchLimits>;
 };
+
+export interface TransportCallOptions {
+  signal?: AbortSignal;
+  /** When true, JSON-RPC -32016 is thrown directly so the verified read layer can run its slot-lag backoff. */
+  passThroughSlotLag?: boolean;
+  /** Optional per-call timeout override (ms), capped to the configured timeout. */
+  timeoutMs?: number;
+}
 
 export const DEFAULT_BATCH_SIZE = 20;
 export const DEFAULT_ACCOUNTS_BATCH_SIZE = 100;
@@ -70,12 +80,48 @@ function normalizeLimitKey(key: string): { kind: 'url' | 'host'; value: string }
   return { kind: 'host', value: host };
 }
 
+function abortError(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('Aborted', 'AbortError');
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(abortError(signal));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError(signal!));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function combineSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return AbortSignal.any([a, b]);
+}
+
+function extractContextSlot(data: unknown): number | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('contextSlot' in data)) return undefined;
+  try {
+    return natural((data as Record<string, unknown>).contextSlot);
+  } catch {
+    return undefined;
+  }
+}
+
 export class Transport {
   readonly endpoints: string[];
   readonly #fetch: typeof fetch;
   readonly #timeout: number;
   readonly #retries: number;
   readonly #delay: number;
+  readonly #signal: AbortSignal | undefined;
   readonly #batchLimits = new Map<string, number>();
   readonly #accountsLimits = new Map<string, number>();
   #id = 0;
@@ -94,6 +140,7 @@ export class Transport {
     this.#timeout = options.timeoutMs ?? 10_000;
     this.#retries = options.retries ?? 2;
     this.#delay = options.retryDelayMs ?? 100;
+    this.#signal = options.signal;
     checkRange(this.#timeout, 1);
     checkRange(this.#retries, 0);
     checkRange(this.#delay, 0);
@@ -135,15 +182,29 @@ export class Transport {
     this.#accountsLimits.set(endpoint, updated);
     return updated;
   }
-  async call(method: string, params: unknown[], pinned?: string): Promise<{ value: unknown; endpoint: string }> {
+  async call(
+    method: string,
+    params: unknown[],
+    pinned?: string,
+    callOptions?: TransportCallOptions,
+  ): Promise<{ value: unknown; endpoint: string }> {
+    const signal = combineSignals(this.#signal, callOptions?.signal);
+    if (signal?.aborted) throw abortError(signal);
+    const timeoutMs = callOptions?.timeoutMs !== undefined
+      ? Math.min(this.#timeout, Math.max(1, callOptions.timeoutMs))
+      : this.#timeout;
     const endpoints = pinned ? [pinned] : this.endpoints;
     let failure: unknown;
     for (const endpoint of endpoints) {
       for (let attempt = 0; attempt <= this.#retries; attempt++) {
+        if (signal?.aborted) throw abortError(signal);
         try {
-          const value = await this.#enqueue(endpoint, method, params);
+          const value = await this.#enqueue(endpoint, method, params, signal, timeoutMs);
           return { value, endpoint };
         } catch (error) {
+          if (signal?.aborted) throw abortError(signal);
+          if (error instanceof ExternalAbortError) throw error.cause;
+          if (callOptions?.passThroughSlotLag && error instanceof RpcError && error.code === -32016) throw error;
           if (error instanceof ProtocolError) {
             if (pinned !== undefined) throw error;
             failure = error;
@@ -151,7 +212,7 @@ export class Transport {
           }
           if ((error instanceof RpcError || error instanceof HttpError) && !error.retryable) throw error;
           failure = error;
-          if (attempt < this.#retries) await new Promise(resolve => setTimeout(resolve, this.#delay * 2 ** attempt));
+          if (attempt < this.#retries) await sleepAbortable(this.#delay * 2 ** attempt, signal);
         }
       }
     }
@@ -159,12 +220,13 @@ export class Transport {
     if (failure instanceof ProtocolError) throw failure;
     throw new EndpointUnavailableError('RPC endpoints unavailable', { cause: failure });
   }
-  #enqueue(endpoint: string, method: string, params: unknown[]): Promise<unknown> {
+  #enqueue(endpoint: string, method: string, params: unknown[], signal?: AbortSignal, timeoutMs = this.#timeout): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const item: Pending = { request: { jsonrpc: '2.0', id: ++this.#id, method, params }, resolve, reject };
       // Sending has its own request; a batch retry must never resend another operation.
-      if (method === 'sendTransaction' || this.batchLimit(endpoint) <= 1) {
-        void this.#flush(endpoint, [item], false);
+      // Requests with per-call cancellation or custom timeout stay isolated from shared batches.
+      if (method === 'sendTransaction' || this.batchLimit(endpoint) <= 1 || signal !== undefined || timeoutMs !== this.#timeout) {
+        void this.#flush(endpoint, [item], false, signal, timeoutMs);
         return;
       }
       const queue = this.#queues.get(endpoint);
@@ -177,26 +239,27 @@ export class Transport {
           const limit = this.batchLimit(endpoint);
           for (let i = 0; i < pending.length; i += limit) {
             const slice = pending.slice(i, i + limit);
-            void this.#flush(endpoint, slice, slice.length > 1);
+            void this.#flush(endpoint, slice, slice.length > 1, undefined, this.#timeout);
           }
         });
       }
     });
   }
-  async #flush(endpoint: string, pending: Pending[], allowFallback: boolean): Promise<void> {
+  async #flush(endpoint: string, pending: Pending[], allowFallback: boolean, callerSignal?: AbortSignal, timeoutMs = this.#timeout): Promise<void> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.#timeout);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const fetchSignal = combineSignals(controller.signal, callerSignal) ?? controller.signal;
     try {
       const response = await this.#fetch(endpoint, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify(pending.length === 1 ? pending[0]!.request : pending.map(p => p.request)),
-        signal: controller.signal, redirect: 'error',
+        signal: fetchSignal, redirect: 'error',
       });
       if (!response.ok) {
         if ((response.status === 403 || response.status === 413) && pending.length > 1 && allowFallback) {
           await response.body?.cancel().catch(() => {});
           this.#batchLimits.set(endpoint, 1);
-          for (const item of pending) void this.#flush(endpoint, [item], false);
+          for (const item of pending) void this.#flush(endpoint, [item], false, callerSignal, timeoutMs);
           return;
         }
         throw new HttpError(response.status);
@@ -216,12 +279,23 @@ export class Transport {
         const reply = byId.get(item.request.id)!;
         if ('error' in reply) {
           const error = object(reply.error);
-          item.reject(new RpcError(integer(error.code), string(error.message)));
+          item.reject(new RpcError(integer(error.code), string(error.message), extractContextSlot(error.data)));
         } else item.resolve(reply.result);
       }
     } catch (error) {
-      const reason = error instanceof SyntaxError ? new ProtocolError('Invalid RPC JSON') : error;
+      let reason: unknown = error instanceof SyntaxError ? new ProtocolError('Invalid RPC JSON') : error;
+      if (callerSignal?.aborted) {
+        reason = new ExternalAbortError(abortError(callerSignal));
+      } else if (!controller.signal.aborted && error instanceof Error && error.name === 'AbortError') {
+        reason = new ExternalAbortError(error);
+      }
       for (const item of pending) item.reject(reason);
     } finally { clearTimeout(timer); }
+  }
+}
+
+class ExternalAbortError extends Error {
+  constructor(cause: unknown) {
+    super('Request cancelled', { cause });
   }
 }

@@ -1,6 +1,6 @@
 import { AddressLookupTableAccount, PublicKey } from '@solana/web3.js';
 import type { AccountInfo, Address, SimulationCheck } from '@opensquadron/contracts';
-import { array, base64, boolean, natural, object, ProtocolError, string, u64 } from './wire.ts';
+import { array, base64, boolean, ContextSlotBehindError, natural, object, ProtocolError, string, u64 } from './wire.ts';
 
 export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
@@ -29,7 +29,7 @@ export function account(value: unknown, key: Address, slot: number): AccountInfo
 export function context(value: unknown, minContextSlot = 0): { slot: number; value: unknown } {
   const row = object(value);
   const slot = natural(object(row.context).slot);
-  if (slot < minContextSlot) throw new ProtocolError('RPC context precedes minContextSlot');
+  if (slot < minContextSlot) throw new ContextSlotBehindError(slot, minContextSlot);
   return { slot, value: row.value };
 }
 export function sameAccount(a: AccountInfo | null, b: AccountInfo | null): boolean {

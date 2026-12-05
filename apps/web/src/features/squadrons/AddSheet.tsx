@@ -9,10 +9,12 @@ import type { SquadronListItem } from "@opensquadron/contracts";
 import { Link } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useSquadron, useSquadrons } from "../../data/api/index.ts";
+import { useBehindRecheck } from "../../data/live/index.ts";
 import { Chevron, Field, Line, List } from "../connect/bridge/ui.tsx";
 import { canScan, ScanView } from "../connect/bridge/scan.tsx";
 import { parseSquadronInput } from "./book.ts";
 import { initials } from "./Rows.tsx";
+import { classifyDiscover, classifyPreview } from "./state.ts";
 
 type Step = "menu" | "address" | "link" | "scan" | "discover";
 
@@ -20,7 +22,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: string | undefined; listed: boolean; onAdd: () => void }) {
   const snapshot = useSquadron({ multisig });
-  if (snapshot.isPending) {
+  const state = classifyPreview({ isPending: snapshot.isPending, isError: snapshot.isError, error: snapshot.error });
+  useBehindRecheck(state.autoRecheck, () => snapshot.refetch());
+  if (state.kind === "loading") {
     return (
       <div className="os-card ob-preview" aria-busy="true" data-testid="s03-preview-loading">
         <span className="ob-preview__name"><span className="ob-skel ob-skel--tile" /><span className="ob-skel ob-skel--w1" /></span>
@@ -29,7 +33,7 @@ function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: st
       </div>
     );
   }
-  if (snapshot.isError) {
+  if (state.kind === "invalid" || !snapshot.data) {
     return (
       <Line tone="stop" testId="s03-invalid">
         That is not a Squads multisig.
@@ -61,7 +65,9 @@ function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: st
 
 function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd: (multisig: string) => void }) {
   const found = useSquadrons();
-  if (found.isPending) {
+  const state = classifyDiscover({ isPending: found.isPending, isError: found.isError, error: found.error, count: found.data?.length ?? 0 });
+  useBehindRecheck(state.autoRecheck, () => found.refetch());
+  if (state.kind === "loading") {
     return (
       <ul className="os-card ob-list" aria-busy="true" aria-label="Loading">
         {[0, 1].map((i) => (
@@ -70,7 +76,7 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
       </ul>
     );
   }
-  if (found.isError) {
+  if (state.kind === "error") {
     return (
       <div className="ob-stack">
         <Line tone="stop">Squadrons did not load.</Line>
@@ -78,10 +84,11 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
       </div>
     );
   }
-  if (found.data.length === 0) return <Line testId="s03-discover-empty">No squadrons for this key.</Line>;
+  const items = found.data ?? [];
+  if (state.kind === "empty") return <Line testId="s03-discover-empty">No squadrons for this key.</Line>;
   return (
     <List label="Find with my key" testId="s03-discover">
-      {found.data.map((item: SquadronListItem) => {
+      {items.map((item: SquadronListItem) => {
         const added = listedKeys.includes(item.multisig);
         return (
           <li key={item.multisig} data-testid={`s03-discover-${item.multisig}`}>

@@ -10,13 +10,68 @@ import { CLOCK_SYSVAR, clockAgreement, MAX_SLOT_GAP } from './clock.ts';
 import { evaluateBlockhashExpiry, parseEpochInfo } from './expiry.ts';
 import type { BlockhashExpiryDecision, EndpointHeightReading } from './expiry.ts';
 import { EndpointUnavailableError, HttpError, Transport } from './transport.ts';
-import type { TransportOptions } from './transport.ts';
+import type { TransportCallOptions, TransportOptions } from './transport.ts';
 import { verificationEndpoint } from './domains.ts';
 import { clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions } from './fees.ts';
 import type { ResolvedPriorityFeeOptions } from './fees.ts';
-import { array, base64, errorJson, integer, natural, object, ProtocolError, RpcError, string, u64 } from './wire.ts';
+import { array, base64, ContextSlotBehindError, EndpointBehindError, errorJson, integer, natural, object, ProtocolError, RpcError, string, u64 } from './wire.ts';
 
-type ClientOptions = TransportOptions & { commitment?: Commitment; priorityFee?: PriorityFeeOptions };
+/**
+ * Bounded backoff delays (ms) when a pinned verification endpoint is behind `minContextSlot`
+ * (JSON-RPC `-32016` or context slot < `minContextSlot`). A Solana slot is ~400 ms; 3 retries
+ * at 800 ms (~2 slots), 2,000 ms (~5 slots) and 4,000 ms (~10 slots) total 6.8 s (~17 slots)
+ * within a 12 s wall-clock ceiling (~30 slots), staying within tight RPC request budgets.
+ */
+export const DEFAULT_SLOT_BEHIND_DELAYS_MS: readonly number[] = Object.freeze([800, 2_000, 4_000]);
+/** Hard wall-clock ceiling (ms) for retrying a lagging verification endpoint, including round-trips. */
+export const DEFAULT_SLOT_BEHIND_MAX_WAIT_MS = 12_000;
+
+export type VerifiedReadOptions = ReadOptions & { signal?: AbortSignal };
+export type VerifiedSignatureHistoryOptions = SignatureHistoryOptions & { signal?: AbortSignal };
+
+type ClientOptions = TransportOptions & {
+  commitment?: Commitment;
+  priorityFee?: PriorityFeeOptions;
+  /** Backoff delays (ms) between retries when a verified read endpoint is behind minContextSlot. */
+  slotBehindDelaysMs?: readonly number[];
+  /** Hard wall-clock ceiling (ms) for retrying a lagging verified read endpoint. */
+  slotBehindMaxWaitMs?: number;
+};
+
+function sanitizeEndpoint(endpoint: string): string {
+  try {
+    const url = new URL(endpoint);
+    return `${url.protocol}//${url.host}${url.pathname}`;
+  } catch {
+    return endpoint;
+  }
+}
+
+function combineSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return AbortSignal.any([a, b]);
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('Aborted', 'AbortError');
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(abortReason(signal));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortReason(signal!));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 function commitment(value: unknown): Commitment {
   if (value !== 'processed' && value !== 'confirmed' && value !== 'finalized') throw new ProtocolError('Invalid commitment');
@@ -85,11 +140,29 @@ export class SolanaRpc implements RpcClient {
   readonly #transport: Transport;
   readonly #commitment: Commitment;
   readonly #priorityFee: ResolvedPriorityFeeOptions;
+  readonly #signal: AbortSignal | undefined;
+  readonly #slotBehindDelaysMs: readonly number[];
+  readonly #slotBehindMaxWaitMs: number;
   constructor(endpoints: string[], o: ClientOptions = {}) {
     this.#transport = new Transport(endpoints, o);
     this.endpoint = this.#transport.endpoints[0]!;
     this.#commitment = commitment(o.commitment ?? 'confirmed');
     this.#priorityFee = normalizePriorityFeeOptions(o.priorityFee);
+    this.#signal = o.signal;
+    if (o.slotBehindDelaysMs !== undefined) {
+      for (const delay of o.slotBehindDelaysMs) {
+        if (!Number.isSafeInteger(delay) || delay < 0) throw new Error('Invalid slotBehindDelaysMs');
+      }
+      this.#slotBehindDelaysMs = [...o.slotBehindDelaysMs];
+    } else if (o.retryDelayMs === 0) {
+      // Preserve the bounded attempt count without real-time sleeps when tests configure retryDelayMs: 0.
+      this.#slotBehindDelaysMs = DEFAULT_SLOT_BEHIND_DELAYS_MS.map(() => 0);
+    } else {
+      this.#slotBehindDelaysMs = DEFAULT_SLOT_BEHIND_DELAYS_MS;
+    }
+    const maxWait = o.slotBehindMaxWaitMs ?? DEFAULT_SLOT_BEHIND_MAX_WAIT_MS;
+    if (!Number.isSafeInteger(maxWait) || maxWait < 0) throw new Error('Invalid slotBehindMaxWaitMs');
+    this.#slotBehindMaxWaitMs = maxWait;
   }
   /** Returns the active JSON-RPC and `getMultipleAccounts` batch limits for an endpoint. */
   endpointBatchLimits(endpoint = this.endpoint): { batchSize: number; accountsBatchSize: number } {
@@ -111,9 +184,10 @@ export class SolanaRpc implements RpcClient {
     minContextSlot: number | undefined,
     endpoint: string,
     allowFallback: boolean,
+    callOptions?: TransportCallOptions,
   ): Promise<{ accounts: (AccountInfo | null)[]; slots: number[] }> {
     try {
-      const result = await this.#transport.call('getMultipleAccounts', [part, config], endpoint);
+      const result = await this.#transport.call('getMultipleAccounts', [part, config], endpoint, callOptions);
       const c = context(result.value, minContextSlot);
       const values = array(c.value);
       if (values.length !== part.length) throw new ProtocolError('Account count differs');
@@ -124,7 +198,7 @@ export class SolanaRpc implements RpcClient {
         if (smaller !== null) {
           const subChunks: Promise<{ accounts: (AccountInfo | null)[]; slots: number[] }>[] = [];
           for (let i = 0; i < part.length; i += smaller) {
-            subChunks.push(this.#fetchAccountChunk(part.slice(i, i + smaller), config, minContextSlot, endpoint, false));
+            subChunks.push(this.#fetchAccountChunk(part.slice(i, i + smaller), config, minContextSlot, endpoint, false, callOptions));
           }
           const results = await Promise.all(subChunks);
           return { accounts: results.flatMap(r => r.accounts), slots: results.flatMap(r => r.slots) };
@@ -133,15 +207,74 @@ export class SolanaRpc implements RpcClient {
       throw error;
     }
   }
-  async #accountsOnEndpoint(keys: Address[], o: ReadOptions, endpoint: string) {
+  async #accountsOnEndpoint(keys: Address[], o: ReadOptions, endpoint: string, callOptions?: TransportCallOptions) {
     const config = { ...options(o, this.#commitment), encoding: 'base64' };
     const limit = this.#transport.accountsLimit(endpoint);
     const chunks: Promise<{ accounts: (AccountInfo | null)[]; slots: number[] }>[] = [];
     for (let i = 0; i < keys.length; i += limit) {
-      chunks.push(this.#fetchAccountChunk(keys.slice(i, i + limit), config, o.minContextSlot, endpoint, true));
+      chunks.push(this.#fetchAccountChunk(keys.slice(i, i + limit), config, o.minContextSlot, endpoint, true, callOptions));
     }
     const results = await Promise.all(chunks);
     return { accounts: results.flatMap(r => r.accounts), slots: results.flatMap(r => r.slots) };
+  }
+  async #withSlotBehindRetry<T>(
+    endpoint: string,
+    minContextSlot: number | undefined,
+    signal: AbortSignal | undefined,
+    read: (callOptions: TransportCallOptions) => Promise<T>,
+  ): Promise<T> {
+    const effectiveSignal = combineSignals(this.#signal, signal);
+    if (effectiveSignal?.aborted) throw abortReason(effectiveSignal);
+    const startedAt = Date.now();
+    const deadline = startedAt + this.#slotBehindMaxWaitMs;
+    for (let attempt = 0; ; attempt++) {
+      if (effectiveSignal?.aborted) throw abortReason(effectiveSignal);
+      const remaining = deadline - Date.now();
+      const callOptions: TransportCallOptions = {
+        passThroughSlotLag: true,
+        ...(effectiveSignal ? { signal: effectiveSignal } : {}),
+        ...(attempt > 0 && this.#slotBehindMaxWaitMs > 0 ? { timeoutMs: Math.max(1, remaining) } : {}),
+      };
+      try {
+        return await read(callOptions);
+      } catch (error) {
+        if (effectiveSignal?.aborted) throw abortReason(effectiveSignal);
+        let observedSlot: number | undefined;
+        let requiredSlot: number;
+        if (error instanceof RpcError && error.code === -32016) {
+          observedSlot = error.contextSlot;
+          requiredSlot = minContextSlot ?? 0;
+        } else if (error instanceof ContextSlotBehindError) {
+          observedSlot = error.observedSlot;
+          requiredSlot = error.minContextSlot;
+        } else {
+          throw error;
+        }
+        const now = Date.now();
+        const elapsedMs = Math.max(0, now - startedAt);
+        const slotsBehind = observedSlot !== undefined && requiredSlot > observedSlot
+          ? requiredSlot - observedSlot
+          : undefined;
+        const delay = this.#slotBehindDelaysMs[attempt];
+        if (delay === undefined || this.#slotBehindMaxWaitMs === 0 || now + delay > deadline) {
+          throw new EndpointBehindError({
+            endpoint: sanitizeEndpoint(endpoint),
+            minContextSlot: requiredSlot,
+            ...(observedSlot !== undefined ? { observedSlot } : {}),
+            ...(slotsBehind !== undefined ? { slotsBehind } : {}),
+            attempts: attempt + 1,
+            elapsedMs,
+            cause: error,
+          });
+        }
+        await sleepAbortable(delay, effectiveSignal);
+      }
+    }
+  }
+  async #accountsVerified(keys: Address[], o: ReadOptions, endpoint: string, signal?: AbortSignal) {
+    return this.#withSlotBehindRetry(endpoint, o.minContextSlot, signal, callOptions =>
+      this.#accountsOnEndpoint(keys, o, endpoint, callOptions),
+    );
   }
   async #accounts(keys: Address[], o: ReadOptions, pinned?: string) {
     keys.forEach(address);
@@ -196,17 +329,25 @@ export class SolanaRpc implements RpcClient {
     }
     throw new EndpointUnavailableError('RPC endpoints unavailable');
   }
-  async readVerified(keys: Address[], o: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
+  async readVerified(keys: Address[], o: VerifiedReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
     keys = [...keys];
-    const config = this.#signingConfig(keys, o);
-    const pair = await this.#pair(endpoint => this.#accounts(keys, config, endpoint)), { first, second } = pair;
+    const { signal, ...readOpts } = o;
+    const config = this.#signingConfig(keys, readOpts);
+    const pair = await this.#pair(endpoint => this.#accountsVerified(keys, config, endpoint, signal)), { first, second } = pair;
     let { a, b } = pair;
     let match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
     if (!match) {
       const aligned = { ...config, minContextSlot: Math.max(...a.slots, ...b.slots) };
-      [a, b] = await Promise.all([
-        this.#accounts(keys, aligned, first), this.#accounts(keys, aligned, second),
-      ]);
+      const pairAbort = new AbortController();
+      const legSignal = combineSignals(signal, pairAbort.signal);
+      try {
+        [a, b] = await Promise.all([
+          this.#accountsVerified(keys, aligned, first, legSignal),
+          this.#accountsVerified(keys, aligned, second, legSignal),
+        ]);
+      } finally {
+        pairAbort.abort();
+      }
       match = a.accounts.every((item, j) => sameAccount(item, b.accounts[j]!));
     }
     const allSlots = [...a.slots, ...b.slots];
@@ -231,17 +372,23 @@ export class SolanaRpc implements RpcClient {
    * endpoints never agree byte for byte; `clockAgreement` is the written rule that replaces the byte
    * comparison for this one account, and the earlier of the two clocks is returned.
    */
-  async readClock(o: ReadOptions = {}): Promise<ClockRead> {
+  async readClock(o: VerifiedReadOptions = {}): Promise<ClockRead> {
     const keys = [CLOCK_SYSVAR];
-    const config = this.#signingConfig(keys, o);
-    const { first, second, a, b } = await this.#pair(endpoint => this.#accounts(keys, config, endpoint));
+    const { signal, ...readOpts } = o;
+    const config = this.#signingConfig(keys, readOpts);
+    const { first, second, a, b } = await this.#pair(endpoint => this.#accountsVerified(keys, config, endpoint, signal));
     const slots: [number, number] = [a.slots[0]!, b.slots[0]!];
     if (Math.abs(slots[0] - slots[1]) > MAX_SLOT_GAP) throw new Error('Verification slot gap exceeds 150');
     const clock = clockAgreement(a.accounts[0] ?? null, b.accounts[0] ?? null);
     return { clock, read: { match: clock !== null, endpoints: [first, second], slots } };
   }
-  async #signaturesForAddress(key: Address, config: Record<string, unknown>, pinned: string): Promise<SignatureHistoryEntry[]> {
-    const result = await this.#transport.call('getSignaturesForAddress', [key, config], pinned);
+  async #signaturesForAddress(
+    key: Address,
+    config: Record<string, unknown>,
+    pinned: string,
+    callOptions?: TransportCallOptions,
+  ): Promise<SignatureHistoryEntry[]> {
+    const result = await this.#transport.call('getSignaturesForAddress', [key, config], pinned, callOptions);
     return array(result.value).map(item => {
       const row = object(item);
       return {
@@ -252,8 +399,9 @@ export class SolanaRpc implements RpcClient {
     });
   }
   /** Confirmed/finalized signature history read from two independent endpoints and compared entry by entry. */
-  async getSignaturesForAddressVerified(key: Address, o: SignatureHistoryOptions = {}): Promise<VerifiedSignatureHistory> {
+  async getSignaturesForAddressVerified(key: Address, o: VerifiedSignatureHistoryOptions = {}): Promise<VerifiedSignatureHistory> {
     address(key);
+    const { signal } = o;
     const comm = verifiedCommitment(o.commitment, this.#commitment);
     if (o.limit !== undefined && (!Number.isSafeInteger(o.limit) || o.limit < 1 || o.limit > 1000)) {
       throw new Error('Invalid signature history limit');
@@ -266,7 +414,11 @@ export class SolanaRpc implements RpcClient {
       ...(o.limit === undefined ? {} : { limit: o.limit }),
       ...(o.minContextSlot === undefined ? {} : { minContextSlot: o.minContextSlot }),
     };
-    const { first, second, a, b } = await this.#pair(endpoint => this.#signaturesForAddress(key, config, endpoint));
+    const { first, second, a, b } = await this.#pair(endpoint =>
+      this.#withSlotBehindRetry(endpoint, o.minContextSlot, signal, callOptions =>
+        this.#signaturesForAddress(key, config, endpoint, callOptions),
+      ),
+    );
     const match = a.length === b.length
       && a.every((entry, i) => entry.signature === b[i]!.signature && entry.slot === b[i]!.slot && entry.err === b[i]!.err);
     return { signatures: match ? a : [], read: { match, endpoints: [first, second] } };

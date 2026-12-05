@@ -9,10 +9,11 @@ import { describe } from "@opensquadron/decode";
 import { CountdownChip, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
 import { DetailPanels, explorerUrl, navigate, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
+import { useBehindRecheck } from "../../data/live/index.ts";
 import { Dock } from "./Dock.tsx";
 import { useNow } from "./hooks.ts";
 import {
-  amountLine, approvalRows, changeRows, createdAt, evidenceLabel, formationInput, initials, kindWord, memberOf, needsYou,
+  amountLine, approvalRows, changeRows, classifyProposalDetailReads, createdAt, evidenceLabel, formationInput, initials, kindWord, memberOf, needsYou,
   perpActions, proposalsHref, rawInstructions, simView, statusView, timeLockLine,
 } from "./model.ts";
 import type { RawInstruction, RawKey, Tab, Viewer } from "./model.ts";
@@ -304,6 +305,18 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
   const squad = useSquadron({ multisig });
   const prop = useProposal({ multisig, index });
   const p = prop.data;
+  const readState = classifyProposalDetailReads({
+    hasSnapshot: Boolean(squad.data),
+    hasProposal: Boolean(p),
+    squadError: squad.isError ? squad.error : null,
+    proposalError: prop.isError ? prop.error : null,
+  });
+  useBehindRecheck(readState.autoRecheck, () => {
+    const jobs: Promise<unknown>[] = [];
+    if (readState.squadBehind) jobs.push(squad.refetch());
+    if (readState.proposalBehind) jobs.push(prop.refetch());
+    return Promise.all(jobs);
+  });
   const perp = p ? perpActions(p)[0] : undefined;
   const markets = useVenueMarkets({ venue: perp?.venue ?? "jupiter" }, { enabled: perp !== undefined });
   const now = useNow(30_000, p?.executableAt);
@@ -317,7 +330,7 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
   ) : null;
 
   if (!p || !squad.data) {
-    if (prop.isError || squad.isError) {
+    if (readState.failed) {
       return (
         <article className="pd" data-testid="s10">
           {back}

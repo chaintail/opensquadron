@@ -4,6 +4,7 @@
  * request. The fee is read again at build time, and again when the page comes back to the front; this one is what the form shows beforehand.
  */
 import { useCallback, useEffect, useState } from "react";
+import { isEndpointBehindError, useBehindRecheck } from "../../data/live/index.ts";
 import { EndpointMismatchError, readCreationFee } from "./engine.ts";
 import type { DeviceRpc, Fee } from "./engine.ts";
 
@@ -17,16 +18,25 @@ export type FeeState =
 
 export function useFee(rpc: DeviceRpc | null): { fee: FeeState; retry: () => void } {
   const [fee, setFee] = useState<FeeState>({ state: "loading" });
+  const [behind, setBehind] = useState(false);
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (rpc === null) return;
     let live = true;
     void readCreationFee(rpc).then(
       (read) => {
-        if (live) setFee({ state: "ready", fee: read });
+        if (!live) return;
+        setBehind(false);
+        setFee({ state: "ready", fee: read });
       },
       (error: unknown) => {
         if (!live) return;
+        if (isEndpointBehindError(error)) {
+          setBehind(true);
+          setFee((was) => (was.state === "ready" || was.state === "stale" ? { state: "stale", fee: was.fee } : { state: "loading" }));
+          return;
+        }
+        setBehind(false);
         setFee((was) => (was.state === "ready" || was.state === "stale" ? { state: "stale", fee: was.fee } : { state: "error", endpoints: error instanceof EndpointMismatchError }));
       },
     );
@@ -34,6 +44,7 @@ export function useFee(rpc: DeviceRpc | null): { fee: FeeState; retry: () => voi
       live = false;
     };
   }, [rpc, round]);
+  useBehindRecheck(behind && rpc !== null, () => setRound((r) => r + 1));
   // A device that comes back to the page, or a minute that passes, reads again.
   useEffect(() => {
     const again = () => {
@@ -47,6 +58,7 @@ export function useFee(rpc: DeviceRpc | null): { fee: FeeState; retry: () => voi
     };
   }, []);
   const retry = useCallback(() => {
+    setBehind(false);
     setFee((was) => (was.state === "error" ? { state: "loading" } : was));
     setRound((r) => r + 1);
   }, []);

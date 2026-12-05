@@ -7,10 +7,11 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import type { Address, CreateSquadronArgs, Rpc } from "@opensquadron/contracts";
+import type { Address, CreateSquadronArgs, Rpc, Sig } from "@opensquadron/contracts";
 import { vaultPda } from "@opensquadron/txcheck";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
+import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
 import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import type { DeviceRpc, Fee, Prepared } from "./engine.ts";
 import { HoldCreate } from "./HoldCreate.tsx";
@@ -36,7 +37,7 @@ export function SignSheet(props: {
   args: CreateSquadronArgs;
   pending?: PendingCreate | null;
   onPendingChange?: (pending: PendingCreate | null) => void;
-  onCreated: (multisig: Address) => void;
+  onCreated: (multisig: Address, signature?: Sig) => void;
 }) {
   const { open } = props;
   const callbacks = useRef({
@@ -58,6 +59,14 @@ export function SignSheet(props: {
   const run = useRef(0);
   const initialPending = useRef(props.pending ?? null);
   const sendAbort = useRef<AbortController | null>(null);
+  const prepareTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const clearPrepareTimer = useCallback(() => {
+    if (prepareTimer.current !== undefined) {
+      clearTimeout(prepareTimer.current);
+      prepareTimer.current = undefined;
+    }
+  }, []);
 
   const settle = useCallback(
     async (entry: PendingCreate, resumeOnly: boolean) => {
@@ -82,7 +91,7 @@ export function SignSheet(props: {
         if (outcome.kind === "confirmed") {
           callbacks.current.onPendingChange?.(null);
           callbacks.current.onClose();
-          callbacks.current.onCreated(entry.value.multisig);
+          callbacks.current.onCreated(entry.value.multisig, outcome.signature);
           return;
         }
         if (outcome.kind === "undecided") {
@@ -109,7 +118,8 @@ export function SignSheet(props: {
     [rpc, endpoints, broadcast],
   );
 
-  const prepare = useCallback(async () => {
+  const prepare = useCallback(async (behindAttempt = 0) => {
+    clearPrepareTimer();
     const mine = ++run.current;
     setPhase({ at: "preparing" });
     try {
@@ -126,6 +136,14 @@ export function SignSheet(props: {
       setPhase({ at: "ready", value: made.value, fee });
     } catch (error) {
       if (run.current !== mine) return;
+      if (isEndpointBehindError(error) && behindAttempt < BEHIND_RECHECK_DELAYS_MS.length) {
+        const delay = BEHIND_RECHECK_DELAYS_MS[behindAttempt]!;
+        prepareTimer.current = setTimeout(() => {
+          prepareTimer.current = undefined;
+          if (run.current === mine) void prepare(behindAttempt + 1);
+        }, delay);
+        return;
+      }
       setPhase({
         at: "stopped",
         message:
@@ -134,7 +152,7 @@ export function SignSheet(props: {
           : ADDED.feeFailedFix,
       });
     }
-  }, [rpc, args]);
+  }, [rpc, args, clearPrepareTimer]);
 
   useEffect(() => {
     if (open) {
@@ -144,12 +162,14 @@ export function SignSheet(props: {
       else void prepare();
     } else {
       run.current += 1;
+      clearPrepareTimer();
       sendAbort.current?.abort();
     }
     return () => {
+      clearPrepareTimer();
       sendAbort.current?.abort();
     };
-  }, [open, prepare, settle]);
+  }, [open, prepare, settle, clearPrepareTimer]);
 
   const walletName = wallet.wallet?.adapter.name ?? "";
   const sign = useCallback(

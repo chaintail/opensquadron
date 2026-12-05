@@ -17,6 +17,7 @@ import { rawToExact } from "@opensquadron/ui-web";
 import { createSquadsCreateBuilders } from "@opensquadron/squads";
 import { programConfigPda, SQUADS_PROGRAM_ID, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
+import { isEndpointBehindError } from "../../data/live/index.ts";
 import { multisigOf, shownHash } from "./model.ts";
 
 export { EndpointMismatchError };
@@ -134,7 +135,7 @@ export async function prepareCreation(rpc: Rpc, args: CreateSquadronArgs): Promi
   try {
     prepared = await createSquadsCreateBuilders(rpc).createSquadron(args);
   } catch (error) {
-    if (error instanceof EndpointMismatchError) throw error;
+    if (error instanceof EndpointMismatchError || isEndpointBehindError(error)) throw error;
     const text = error instanceof Error ? error.message : "";
     if (
       (error instanceof Error && error.name === "SigningReadError") ||
