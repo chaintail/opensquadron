@@ -5,9 +5,12 @@
  */
 export * from "./index.ts";
 export {
+  ATTEMPT_RESOLUTION_OUTCOMES,
+  AttemptResolutionSchema,
   AuditEventSchema,
   FileAuditStore,
   MemoryAuditStore,
+  ObservedProposalStateSchema,
   ProposalAttemptSchema,
   RUN_RESOLUTIONS,
   StoredRunEventSchema,
@@ -19,6 +22,7 @@ export {
   confirmSignature,
   createAgentRunner,
   makeRunId,
+  readVerifiedChunked,
   signerFromAgentSigner,
   verifyOnChainAgentPermissions,
 } from "./runner.ts";

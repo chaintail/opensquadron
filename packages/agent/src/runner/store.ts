@@ -33,6 +33,14 @@ export const RUN_RESOLUTIONS = [
   "error",
 ] as const;
 
+export const ATTEMPT_RESOLUTION_OUTCOMES = [
+  "adopted",
+  "released-expired",
+  "released-failed",
+  "released-collision",
+  "released-aged-out",
+] as const;
+
 export const ProposalAttemptSchema = z.strictObject({
   kind: z.literal("attempt"),
   runId: RunId,
@@ -43,6 +51,9 @@ export const ProposalAttemptSchema = z.strictObject({
   policyHash: Sha256Hex,
   inputsHash: Sha256Hex,
   at: UnixMsSchema,
+  lastValidBlockHeight: z.int().nonnegative().optional(),
+  attemptSlot: z.int().nonnegative().optional(),
+  createSig: SigSchema.optional(),
 });
 
 export const RefusedOptionSummarySchema = z.strictObject({
@@ -57,6 +68,17 @@ export const ObservedProposalStateSchema = z.strictObject({
   executeSig: SigSchema.optional(),
 });
 
+export const AttemptResolutionSchema = z.strictObject({
+  runId: RunId,
+  index: U64Schema,
+  breachKey: z.string().min(1).max(128),
+  outcome: z.enum(ATTEMPT_RESOLUTION_OUTCOMES),
+  createSig: SigSchema.optional(),
+  flagged: z.boolean().optional(),
+  reason: z.string().min(1).max(500).optional(),
+  at: UnixMsSchema,
+});
+
 export const StoredRunEventSchema = z.strictObject({
   kind: z.literal("run"),
   record: AgentRunRecordSchema,
@@ -64,6 +86,11 @@ export const StoredRunEventSchema = z.strictObject({
   resolution: z.enum(RUN_RESOLUTIONS),
   refusedOptions: z.array(RefusedOptionSummarySchema).optional(),
   observedProposals: z.array(ObservedProposalStateSchema).optional(),
+  closedProposals: z.array(U64Schema).optional(),
+  createSig: SigSchema.optional(),
+  lastValidBlockHeight: z.int().nonnegative().optional(),
+  attemptSlot: z.int().nonnegative().optional(),
+  attemptResolutions: z.array(AttemptResolutionSchema).optional(),
 });
 
 export const AuditEventSchema = z.discriminatedUnion("kind", [ProposalAttemptSchema, StoredRunEventSchema]);
