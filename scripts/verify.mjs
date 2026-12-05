@@ -72,6 +72,7 @@ try {
       return { checked: proof.entries.length };
     });
   }
+  if (!liveOnly || (await import('node:fs')).existsSync(join(proofDirectory, 'cut1', 'signatures.json'))) await check('cut1-proof', async () => (await import('../tools/proof/cut1/verify.mjs')).verifyCut1({ proofDirectory, offline, rpcPrimary: endpoint }));
 } catch (error) {
   receipt.checks.push({ name: 'configuration', status: 'FAIL', error: error.message });
 }
