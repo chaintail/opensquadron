@@ -12,9 +12,15 @@ OpenSquadron is an independent project. It is not affiliated with Squads Labs.
 | Squads golden vectors, generated offline by `@sqds/multisig` itself | `packages/vectors` | Built. Five vector files with a pinned manifest. |
 | In-process chain test harness: Squads and recorded venue programs in LiteSVM | `packages/testkit` | Built. Runs a full create, propose, approve, execute lifecycle with no network. |
 | Design tokens | `packages/ui-tokens` | Built. One token file feeds the web theme. |
-| Web shell: wallets, watch-only mode, settings, folder-registered screens and panels | `apps/web` | Built. Screens are added by folder; none beyond the shell is shipped yet. |
+| Web app: wallets, watch-only mode, settings, folder-registered screens and panels | `apps/web` | Built. 25 screens under `apps/web/src/features/` (among them `send`, `hedge`, `positions`, `proposals` and `sign`) and 3 detail panels under `apps/web/src/panels/`. The sign screen reads from two endpoints, decodes on the device and runs the transaction check before the wallet opens. |
 | Device gate server: builds device compatibility transactions, never sends or signs | `tools/gate-server` | Built. |
-| Server, agent, MCP, risk, market, decode, txcheck, solana RPC client, Squads builders, venue adapters, Android and iOS apps | the other folders under `packages/` and `apps/` | Reserved workspaces and folders. They hold their interface files only; the features are not built yet and are not described as working here. |
+| Signing packages: two-endpoint RPC client, transaction check, decoder, Squads builders | `packages/solana`, `packages/txcheck`, `packages/decode`, `packages/squads` | Built, with tests. The web sign screen (`apps/web/src/features/sign`) uses all four. |
+| Read path and agent packages: risk, policy, market, intel, agent, MCP, swap | `packages/risk`, `packages/policy`, `packages/market`, `packages/intel`, `packages/agent`, `packages/mcp`, `packages/swap` | Built, with tests. |
+| Venue adapters | `packages/venues`, `packages/venue-jupiter`, `packages/venue-phoenix`, `packages/venue-percolator` | Built, with tests. |
+| Web components | `packages/ui-web` | Built. |
+| Server: read routes, agent host, MCP host, notifications, chain watcher | `apps/server` | Built. Routers under `apps/server/src/routes/` (`agent`, `intel`, `market`, `market-cmc`, `read`, `rpc`); the agent key service in `apps/server/src/agent-host/keys` manages one Initiate-only agent key per squadron. |
+| Android app | `apps/android` | Partly built: the shell, the chain core (`apps/android/chaincore`: RPC, accounts, decode, transactions), the sign flow logic (`apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign`) and the Mobile Wallet Adapter bridge (`apps/android/app/src/main/kotlin/com/opensquadron/app/wallet`). No screen folder is registered in the build yet. |
+| iOS app | `apps/ios` | Partly built: the shell and component kit (`apps/ios/App`) and the chain core (`apps/ios/ChainCore`). No screen folder yet. |
 
 ## Setup
 
@@ -96,7 +102,7 @@ What follows from it:
 - **Decode before sign.** A Squads approve does not commit to the content of the proposal, so whoever serves the VaultTransaction account decides what the signer sees. That is why the device decodes the account it read itself, and why no server sits in this step.
 - **Servers are read path only.** A server may cache, value and notify. It is never used to decide what a signature authorises.
 
-Status today: this repository ships the contracts that define these checks, the offline golden vectors the device codecs are pinned against, the web shell with its two-endpoint settings and wallet connection, and the test harness. The device-side verification and decoder packages are reserved and not built yet. Until they are, nothing in this repository asks a user to sign a Squads transaction.
+Status today: the checks above are implemented in `packages/solana` (two-endpoint reads), `packages/decode` (decoding), `packages/squads` (transaction builders) and `packages/txcheck` (the check before the wallet opens). The web sign screen (`apps/web/src/features/sign`) runs them before it asks a user to sign a Squads transaction. Android implements two-endpoint reads, decoding and a check before the wallet opens in its chain core and sign flow logic (`apps/android/chaincore`, `apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign`), but has no sign screen in its build yet. The review reports are in [docs/security-review/](docs/security-review/).
 
 The design and the order of checks are in [docs/architecture/signing-path.md](docs/architecture/signing-path.md).
 

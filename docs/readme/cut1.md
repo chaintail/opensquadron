@@ -166,6 +166,8 @@ No server holds a user key; the order of checks is in [docs/architecture/signing
 
 Review reports:
 
+- Core signing path, web app and shared TypeScript packages ([docs/security-review/core.md](/docs/security-review/core.md)): the report ends with `COUNTS block=0 high=0 medium=0 low=0`. The fixes for its last 4 findings, R1 to R4, have not been re-reviewed.
+- Agent surface ([docs/security-review/agent.md](/docs/security-review/agent.md)): the last of its 5 count lines is `COUNTS5 block=0 high=0 medium=1 low=1`.
 - Android signing path ([docs/security-review/android.md](/docs/security-review/android.md)): the last review pass in the report ends with `COUNTS4 block=0 high=0 medium=0 low=4`. Fix round 4, recorded after that pass, addresses AND-07, AND-12 and AND-13 and lists AND-04 as left open.
 - Web signing path ([docs/security-review/web-sign-followup.md](/docs/security-review/web-sign-followup.md)): the last review count it records is `COUNTS block=0 high=0 medium=4 low=0` for review round 2, followed by a fix and regression tests for each of the 4 findings.
 

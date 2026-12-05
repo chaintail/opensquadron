@@ -56,4 +56,4 @@ A prepared transaction is checked before the wallet opens: canonical decode and 
 
 ## State of the code
 
-The contracts for these checks, the golden vectors that pin the Squads instruction bytes, the web shell with its two-endpoint settings and wallet connection, and the test harness are built. The packages that implement the checks (`solana`, `txcheck`, `decode`, `squads`) are reserved and not built yet; this page describes the rule they are built to.
+The packages that implement the checks are built: `packages/solana` (two-endpoint reads), `packages/decode` (decoding), `packages/squads` (transaction builders) and `packages/txcheck` (the check before the wallet opens). The web sign screen (`apps/web/src/features/sign`) runs them. Android implements two-endpoint reads, decoding and a check before the wallet opens in `apps/android/chaincore` and `apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign`, with no sign screen in its build yet. Review reports: [core](../security-review/core.md), [Android](../security-review/android.md), [agent](../security-review/agent.md), [web sign follow-up](../security-review/web-sign-followup.md).
