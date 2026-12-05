@@ -8,15 +8,16 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 
 const HARNESS = "/src/features/members/tests/harness.html";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
 const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
 const AGENT = "33oevG4WYMgLNRwQ6HqdiNV4oztmkfXnF2hPYNqGMapw";
-const APP_BAR = 56;
+const APP_BAR = tokens.layout.appBar;
 
 type Box = { x: number; y: number; width: number; height: number };
-const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= tokens.layout.desktopMin;
 
 async function box(l: Locator): Promise<Box> {
   const b = await l.boundingBox();
@@ -65,9 +66,29 @@ test("numeric targets of the default state", async ({ page }) => {
   const rows = page.locator("[data-testid^='s12-member-'][data-kind]");
   await expect(rows).toHaveCount(2);
 
-  const first = await box(rows.first());
+  // H05: the formation belongs inside the feature under the Squadron heading, not in the shell.
+  await expect(page.getByTestId("shell-formation")).toHaveCount(0);
+  const head = await box(page.locator(".sx-head"));
+  const formation = await box(page.getByTestId("s12-formation"));
+  const settingsCard = await box(page.getByTestId("s12-settings"));
+  const membersCard = await box(page.locator(".s12-members"));
   const offset = desk ? 0 : (await headerBottom(page)) - APP_BAR;
-  expect((first.y - offset) / vh, "first member row top edge").toBeLessThanOrEqual((desk ? 0.26 : 0.24) + 0.01);
+  expect((formation.y - offset) / vh, "formation top edge").toBeLessThanOrEqual((desk ? 0.22 : 0.18) + 0.01);
+  expect(formation.y, "formation sits under the Squadron heading").toBeGreaterThanOrEqual(head.y + head.height - 1);
+  expect(settingsCard.y, "configuration sits under the formation").toBeGreaterThanOrEqual(formation.y + formation.height - 1);
+  expect(membersCard.y, "members sit under configuration").toBeGreaterThanOrEqual(settingsCard.y + settingsCard.height - 1);
+
+  // Garnet's formation keeps Onyx's exact vic geometry (tokens.formation.vicWidth x vicHeight, vicGlyph chevrons).
+  const vic = await box(page.getByTestId("s12-formation").locator(".os-vic"));
+  expect(Math.round(vic.width), "vic width").toBe(tokens.formation.vicWidth);
+  expect(Math.round(vic.height), "vic height").toBe(tokens.formation.vicHeight);
+  const chev = await box(page.getByTestId("s12-formation").locator(".os-vic__p svg").first());
+  expect(Math.round(chev.width), "vic chevron width").toBe(tokens.formation.vicGlyph);
+  expect(Math.round(chev.height), "vic chevron height").toBe(tokens.formation.vicGlyph);
+  await expect(page.getByTestId("s12-formation")).toContainText("2 of 2");
+  await expect(page.getByTestId("s12-formation")).toContainText("to approve");
+  await expect(page.getByTestId("s12-formation")).toContainText("60 s wait after approval");
+
   for (let i = 0; i < 2; i++) expect((await box(rows.nth(i))).height, `member row ${i} height`).toBeGreaterThanOrEqual(desk ? 56 : 64);
 
   // three chips per row, off ones outlined and hatched
@@ -89,15 +110,11 @@ test("numeric targets of the default state", async ({ page }) => {
   await expect(page.getByTestId("s12-slot")).toHaveText("Read from chain at slot 381,245,117.");
 
   if (desk) {
-    const members = await box(page.locator(".s12-members"));
-    const settings = await box(page.getByTestId("s12-settings"));
-    const total = members.width + settings.width + (settings.x - members.x - members.width);
-    expect(members.width / total, "members column share").toBeCloseTo(0.62, 1);
-    expect(Math.abs(members.width / total - 0.62), "members column share").toBeLessThanOrEqual(0.02);
-    expect(Math.abs(settings.width / total - 0.38), "settings column share").toBeLessThanOrEqual(0.04);
-    expect(settings.y, "the two columns start on one line").toBeCloseTo(members.y, 0);
+    expect(Math.round(settingsCard.width), "reading column width").toBeLessThanOrEqual(tokens.layout.readingMax);
+    expect(Math.round(membersCard.width), "members column width matches configuration").toBe(Math.round(settingsCard.width));
   } else {
-    expect((await box(page.getByTestId("s12-settings"))).y, "one column: settings under members").toBeGreaterThan((await box(rows.last())).y);
+    expect(Math.round(settingsCard.width), "phone column width").toBe(tokens.layout.phoneWidth - tokens.layout.gutterPhone * 2);
+    expect(Math.round(membersCard.width), "members width matches phone column").toBe(Math.round(settingsCard.width));
   }
   expect(await noSideScroll(page)).toBe(true);
 });
@@ -162,11 +179,21 @@ test("copy and explorer on every key", async ({ page, context }) => {
 test("loading draws the final layout; nothing above the data moves on arrival", async ({ page }) => {
   await open(page, "loading");
   await expect(page.locator(".s12-grid")).toHaveAttribute("aria-busy", "true");
-  const before = { members: await box(page.locator(".s12-members")), settings: await box(page.getByTestId("s12-settings")) };
+  const before = {
+    formation: await box(page.getByTestId("s12-formation")),
+    members: await box(page.locator(".s12-members")),
+    settings: await box(page.getByTestId("s12-settings")),
+  };
   expect(before.members.height).toBeGreaterThan(100);
   await page.evaluate(() => window.__s12.release());
   await expect(page.locator(".s12-grid")).not.toHaveAttribute("aria-busy", "true");
-  const after = { members: await box(page.locator(".s12-members")), settings: await box(page.getByTestId("s12-settings")) };
+  const after = {
+    formation: await box(page.getByTestId("s12-formation")),
+    members: await box(page.locator(".s12-members")),
+    settings: await box(page.getByTestId("s12-settings")),
+  };
+  expect(Math.abs(after.formation.y - before.formation.y), "formation top").toBeLessThanOrEqual(1);
+  expect(Math.abs(after.formation.height - before.formation.height), "formation height").toBeLessThanOrEqual(2);
   expect(Math.abs(after.members.y - before.members.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.members.height - before.members.height), "member card height").toBeLessThanOrEqual(2);
   expect(Math.abs(after.settings.y - before.settings.y), "settings top").toBeLessThanOrEqual(2);
@@ -210,5 +237,5 @@ test("the words on the page are the spec's, with no separator dots", async ({ pa
   await open(page, "limits");
   const text = (await page.getByTestId("s12").textContent()) ?? "";
   expect(text).not.toMatch(/[·•|]/);
-  for (const w of ["Members", "Propose", "Vote", "Execute", "Settings", "Threshold", "Time lock", "Config authority", "Rent collector", "Spending limits"]) expect(text).toContain(w);
+  for (const w of ["Squadron", "Members", "Propose", "Vote", "Execute", "Settings", "Threshold", "Time lock", "Config authority", "Rent collector", "Spending limits"]) expect(text).toContain(w);
 });

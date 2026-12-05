@@ -5,6 +5,7 @@ import { Link } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useHealth, useOverview } from "../../data/api/index.ts";
 import { Chevron, HealthDot, MoreButton } from "../connect/bridge/ui.tsx";
+import "./squadrons.css";
 
 export function initials(name: string | undefined, multisig: string): string {
   const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
@@ -69,7 +70,7 @@ export function RowBody({ row, current }: { row: RowModel; current: boolean }) {
 
 export function Row({ row, current, archived, onOpen, onMenu }: { row: RowModel; current: boolean; archived?: boolean; onOpen: (multisig: string) => void; onMenu?: (multisig: string) => void }) {
   return (
-    <li className="ob-item" data-testid={`s03-row-${row.multisig}`} data-archived={archived ? "" : undefined}>
+    <li className="ob-item s03-item" data-testid={`s03-row-${row.multisig}`} data-archived={archived ? "" : undefined}>
       <Link to={`/s/${row.multisig}`} className="ob-row ob-row--roster" onClick={() => onOpen(row.multisig)}>
         <RowBody row={row} current={current} />
       </Link>
@@ -86,7 +87,7 @@ export function ExtraRow(props: { multisig: string; given: string | undefined; c
   const snap = overview.data?.snapshot;
   if (!snap) {
     return (
-      <li className="ob-item" data-testid={`s03-row-${multisig}`}>
+      <li className="ob-item s03-item" data-testid={`s03-row-${multisig}`}>
         <div className="ob-row ob-row--roster">
           <span className="ob-tile ob-tile--muted os-t-mono-small" aria-hidden="true">{initials(given, multisig)}</span>
           <span className="ob-row__main">

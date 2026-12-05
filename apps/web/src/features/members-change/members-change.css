@@ -2,7 +2,7 @@
  * S12 changes. Only token roles: colours, spacing, radii, type and motion come from the variables the
  * token generator writes and from the kit's type classes. Geometry that is not a role is a ratio or
  * zero. Classes start with wc- so nothing collides with the shell, the kit or the Members screen.
- * Phone: one column, form first. Desktop from 900 px (`layout.desktopMin`): 58% form, 42% reading.
+ * Phone: one column, form first. Desktop from 1100 px (`layout.desktopMin`): 58% form, 42% reading.
  */
 @import "@opensquadron/ui-tokens/tokens.css";
 
@@ -58,7 +58,7 @@
   gap: var(--spacing-4);
   min-width: 0;
 }
-@media (min-width: 900px) {
+@media (min-width: 1100px) {
   .wc-back {
     display: none;
   }
@@ -108,7 +108,7 @@
   width: 100%;
   min-height: var(--layout-control-height);
   padding: var(--spacing-2) var(--spacing-3);
-  background: var(--color-surface-base);
+  background: var(--color-surface-field);
   border: var(--stroke-hairline) solid var(--color-line-strong);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
@@ -150,7 +150,7 @@
   justify-content: center;
   padding-inline: var(--spacing-2);
 }
-@media (min-width: 900px) {
+@media (min-width: 1100px) {
   .wc-choice--grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

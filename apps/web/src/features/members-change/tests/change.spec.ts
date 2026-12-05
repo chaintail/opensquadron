@@ -11,12 +11,13 @@ import { PublicKey, TransactionMessage, VersionedTransaction, ComputeBudgetProgr
 import * as squads from "@sqds/multisig";
 import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { ConfigAction } from "@opensquadron/contracts";
+import { tokens } from "@opensquadron/ui-tokens";
 import { walletInit } from "../../send/check/fakeWallet.ts";
 import { AGENT, CONTROLLER, DIRECTOR, NEW_KEY, TREASURER } from "./constants.ts";
 
 const PAGE = "/src/features/members-change/tests/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
-const APP_BAR = 56;
+const APP_BAR = tokens.layout.appBar;
 
 async function open(page: Page, o: { case?: string; wallet?: string | null } = {}) {
   const wallet = o.wallet === undefined ? CONTROLLER : o.wallet;
@@ -51,12 +52,31 @@ async function headerBottom(page: Page): Promise<number> {
 }
 
 async function hold(page: Page, testId: string) {
-  const b = await box(page.getByTestId(testId));
+  const target = page.getByTestId(testId);
+  await target.waitFor({ state: "visible" });
+  // Wait for the sheet rise/dialog entry CSS animations on ancestors to settle before pressing.
+  await target.evaluate(async (el) => {
+    const raf = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+    await raf();
+    for (let i = 0; i < 4; i++) {
+      const running: Animation[] = [];
+      for (let cur: Element | null = el; cur; cur = cur.parentElement) {
+        for (const a of cur.getAnimations()) {
+          if (a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity) running.push(a);
+        }
+      }
+      if (running.length === 0) break;
+      await Promise.all(running.map((a) => a.finished.catch(() => undefined)));
+      await raf();
+    }
+  });
+  await target.scrollIntoViewIfNeeded();
+  const b = await box(target);
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
 }
 
-const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= tokens.layout.desktopMin;
 
 test.describe("numeric targets", () => {
   test("the kinds start in the top quarter, every control is 48 px or more, the create button is 52 px", async ({ page }) => {

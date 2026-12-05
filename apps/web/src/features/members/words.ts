@@ -6,6 +6,8 @@
  */
 export const W = {
   title: "Members",
+  squadron: "Squadron",
+  afterApproval: (wait: string) => `${wait} wait after approval`,
   readAt: (slot: number) => `Read from chain at slot ${slot.toLocaleString("en-US")}.`,
   propose: "Propose",
   vote: "Vote",

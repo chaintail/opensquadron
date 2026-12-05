@@ -1,18 +1,38 @@
 /*
- * S12 Members. Token roles only (packages/ui-tokens); the kit draws tags, keys and the hatch.
- * Phone: one column, the crew list first. Desktop from 900 px: 62% members and 38% settings.
+ * S12 Members (Squadron screen in Onyx). Token roles only (packages/ui-tokens); the kit draws the
+ * formation, section heads, cards, tags, keys and the hatch. Composition: heading, formation,
+ * configuration, members, spending limits, in one reading column (`layout.readingMax`).
  */
 
+.sx-page.s12 {
+  max-width: var(--layout-reading-max);
+  padding-inline: 0;
+  gap: 0;
+}
+.s12 .sx-head {
+  padding-top: var(--spacing-2);
+}
+.s12 .sx-error {
+  margin-top: var(--spacing-4);
+}
 .s12-grid {
   display: flex;
   flex-direction: column;
-  gap: var(--layout-section-gap-phone);
   min-width: 0;
 }
-.s12-side {
-  display: flex;
-  flex-direction: column;
-  gap: var(--layout-section-gap-phone);
+.s12-formation {
+  min-width: 0;
+}
+.s12-formation .os-vic__p span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.s12-settings {
+  margin-top: var(--spacing-5);
+}
+.s12-section {
+  margin-top: var(--layout-section-gap-phone);
   min-width: 0;
 }
 
@@ -28,7 +48,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: var(--spacing-3);
   row-gap: var(--spacing-3);
-  align-items: center;
+  align-items: start;
   box-sizing: border-box;
   min-height: var(--layout-touch-target);
   padding: var(--spacing-4) var(--layout-card-padding);
@@ -51,12 +71,13 @@
   font-stretch: var(--type-label-width);
 }
 .s12-avatar--you {
-  background: var(--color-you-wash);
-  color: var(--color-you-base);
+  background: var(--color-you-base);
+  color: var(--color-text-inverse);
 }
 .s12-avatar--agent {
-  background: var(--color-machine-wash);
+  background: repeating-linear-gradient(135deg, var(--color-machine-hatch) 0 1px, transparent 1px 5px), var(--color-surface-field);
   color: var(--color-machine-base);
+  box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line-emphasis);
 }
 .s12-avatar--agent .os-glyph {
   width: var(--layout-icon-small);
@@ -73,6 +94,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--spacing-2);
+  min-height: var(--layout-tag-height);
   min-width: 0;
 }
 .s12-label {
@@ -100,11 +122,15 @@
   text-decoration: none;
   white-space: nowrap;
 }
-/* a 44 px hit area around a small text link */
+/* a 48 px (`layout.touchTarget`) vertical hit area around a small text link */
 .s12-link::after {
   content: "";
   position: absolute;
-  inset: calc(-1 * var(--spacing-3)) calc(-1 * var(--spacing-2));
+  top: 50%;
+  left: calc(-1 * var(--spacing-2));
+  right: calc(-1 * var(--spacing-2));
+  height: var(--layout-touch-target);
+  transform: translateY(-50%);
 }
 .s12-link:focus-visible {
   outline: var(--stroke-focus) solid var(--color-focus);
@@ -219,8 +245,8 @@
   flex: none;
 }
 
-/* ---------- narrow phones: the check on a permission goes, the fill still says on ---------- */
-@media (max-width: 380px) {
+/* ---------- narrow phones (`layout.narrowMax`): the check on a permission goes, the fill still says on ---------- */
+@media (max-width: 359px) {
   .s12-chip.is-on .os-glyph {
     display: none;
   }
@@ -284,6 +310,24 @@
 }
 .is-skel .s12-avatar {
   background: var(--color-surface-sunken);
+  color: transparent;
+  box-shadow: none;
+}
+.is-skel .os-vic__p svg {
+  visibility: visible;
+  fill: var(--color-surface-sunken);
+  stroke: none;
+}
+.is-skel .os-vic__p span,
+.is-skel .os-vichero__count,
+.is-skel .os-vichero__cap,
+.is-skel .os-sh__cnt {
+  color: transparent;
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-tag);
+}
+.is-skel .os-vichero__count small {
+  color: transparent;
 }
 .is-skel .os-tag {
   color: transparent;
@@ -294,28 +338,19 @@
   visibility: hidden;
 }
 
-/* ---------- desktop: 62% members and 38% settings ---------- */
-@media (min-width: 900px) {
-  .s12-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
-    gap: var(--layout-column-gap);
-    align-items: start;
-  }
-  .s12-side {
-    gap: var(--layout-column-gap);
-  }
-  /* one line per member: name and key, then the three chips on the trailing edge */
-  .s12-member {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
+/* ---------- tablet and desktop (`layout.tabletMin` 720 px, `layout.desktopMin` 1100 px) ---------- */
+@media (min-width: 720px) {
   .s12-chips {
-    grid-column: auto;
-    flex-wrap: nowrap;
+    grid-column: 2;
   }
   .s12-agentline {
-    grid-column: 2 / -1;
+    grid-column: 2;
     margin-top: calc(-1 * var(--spacing-1));
+  }
+}
+@media (min-width: 1100px) {
+  .s12-section {
+    margin-top: var(--layout-section-gap-desktop);
   }
 }
 

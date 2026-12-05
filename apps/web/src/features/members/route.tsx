@@ -5,6 +5,6 @@ import "@opensquadron/ui-tokens/tokens.css";
 import { Members } from "./Members.tsx";
 
 export const path = "/s/:multisig/members";
-export const title = "Members";
-export const nav = { order: 70 };
+export const title = "Squadron";
+export const nav = { order: 70, label: "Members" };
 export const element = <Members />;

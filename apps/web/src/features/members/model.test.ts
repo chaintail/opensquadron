@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { amountText, initialsOf, limitRows, memberRows, settings, timeLockText } from "./model.ts";
+import { amountText, initialsOf, limitRows, memberRows, settings, timeLockText, vicCaption, vicMembers } from "./model.ts";
 
 const NBSP = "\u00a0";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -83,4 +83,20 @@ test("spending limits: exact amount with its unit, period words, who and where",
   assert.equal(l!.destinations.length, 1);
   assert.equal(amountText("SOL", "2500000000"), `2.5000${NBSP}SOL`);
   assert.equal(amountText("So1111111111111111111111111111111111111111", "5"), `5${NBSP}So11…1111`, "an unknown mint keeps its raw amount");
+});
+
+test("formation lists only voting members, marks the viewer as You, and formats the wait caption", () => {
+  const vic = vicMembers(snapshot(), CONTROLLER);
+  assert.equal(vic.length, 3, "the agent does not vote and is left out of the voting formation");
+  assert.deepEqual(
+    vic.map((v) => [v.label, v.you]),
+    [
+      ["Treasurer", false],
+      ["You", true],
+      ["Director", false],
+    ],
+  );
+  assert.equal(vicCaption(60), `60${NBSP}s wait after approval`);
+  assert.equal(vicCaption(600), `10${NBSP}min wait after approval`);
+  assert.equal(vicCaption(0), undefined);
 });
