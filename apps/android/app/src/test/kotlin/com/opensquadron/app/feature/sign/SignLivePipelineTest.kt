@@ -959,6 +959,18 @@ class SignLivePipelineTest {
         }
         secondaryHandler = { req ->
             when (req.getValue("method").jsonPrimitive.content) {
+                "sendTransaction" -> if (failSendTransaction) {
+                    buildJsonObject {
+                        put("jsonrpc", "2.0")
+                        put("id", req.getValue("id"))
+                        put("error", buildJsonObject {
+                            put("code", -32005)
+                            put("message", "Node overloaded")
+                        })
+                    }
+                } else {
+                    handleRpc(req, accounts(), JsonNull, 130_000L, emptyList())
+                }
                 "getSignatureStatuses" -> rpcResult(req, contextual(JsonArray(listOf(secondarySigStatus()))))
                 "getEpochInfo" -> rpcResult(req, epochInfo(secondaryBlockHeight, secondarySlot))
                 "getBlockHeight" -> rpcResult(req, JsonPrimitive(secondaryBlockHeight))

@@ -6,6 +6,18 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
 
+/** Options for `sendTransaction`, mirroring `SendOptions` in `packages/contracts/src/core/rpc.ts`. */
+data class SendOptions(
+    val skipPreflight: Boolean? = null,
+    val maxRetries: Long? = 0L,
+    val minContextSlot: Long? = null,
+) {
+    init {
+        require(maxRetries == null || maxRetries in 0L..MAX_SAFE_INTEGER) { "Invalid maxRetries" }
+        require(minContextSlot == null || minContextSlot in 0L..MAX_SAFE_INTEGER) { "Invalid minContextSlot" }
+    }
+}
+
 /** A non-acknowledgeable signing Stop. Deliberately carries no account payload. */
 class VerificationMismatchException(val read: JsonObject) :
     IllegalStateException("The RPC endpoints disagree. Signing stopped.")
@@ -27,6 +39,10 @@ class SolanaRpc(
 
     init { commitment(defaultCommitment) }
 
+    /** True when a secondary verification endpoint is configured on a distinct provider domain. */
+    fun hasIndependentEndpoints(): Boolean =
+        secondary != null && providerDomain(primary) != providerDomain(secondary)
+
     private fun call(uri: URI, method: String, params: JsonArray): JsonElement {
         val id = ids.incrementAndGet()
         val request = buildJsonObject {
@@ -45,10 +61,13 @@ class SolanaRpc(
         }
         if (reply.containsKey("error")) {
             val error = reply.field("error").obj()
-            error.field("message").text()
+            val errorMessage = error.field("message").text()
             val code = error.field("code") as? JsonPrimitive ?: throw RpcProtocolException("Invalid RPC error")
             if (code.isString) throw RpcProtocolException("Invalid RPC error code")
-            throw RpcResponseException(code.longOrNull ?: throw RpcProtocolException("Invalid RPC error code"))
+            throw RpcResponseException(
+                code = code.longOrNull ?: throw RpcProtocolException("Invalid RPC error code"),
+                rpcMessage = errorMessage,
+            )
         }
         return reply.field("result")
     }
@@ -120,6 +139,36 @@ class SolanaRpc(
         }
     }
 
+    /**
+     * The Clock sysvar from both legs of the signing pair, mirroring `packages/solana/src/client.ts`.
+     * Enforces two independent RPC domains, `confirmed`/`finalized` commitment, context-slot gap <= 150,
+     * and applies [clockAgreement] (returning the earlier clock, or `clock = null` on rule mismatch).
+     */
+    fun readClock(commitment: String = defaultCommitment, minContextSlot: Long? = null): ClockRead {
+        val other = secondary ?: throw IllegalStateException("Two independent RPC endpoints are required")
+        require(providerDomain(primary) != providerDomain(other)) { "Verification requires independent RPC domains" }
+        require(commitment in setOf("confirmed", "finalized")) { "Signing requires confirmed or finalized commitment" }
+        val config = options(commitment, minContextSlot, true)
+        val keys = listOf(CLOCK_SYSVAR)
+        val (firstSlot, first) = snapshot(primary, keys, config, minContextSlot)
+        val (secondSlot, second) = snapshot(other, keys, config, minContextSlot)
+        if (kotlin.math.abs(firstSlot - secondSlot) > MAX_SLOT_GAP) {
+            throw RpcProtocolException("Verification slot gap exceeds 150")
+        }
+        val clock = clockAgreement(
+            first[0].takeUnless { it == JsonNull }?.obj(),
+            second[0].takeUnless { it == JsonNull }?.obj(),
+        )
+        return ClockRead(
+            clock = clock,
+            read = ClockReadMeta(
+                match = clock != null,
+                endpoints = endpoint to verificationEndpoint!!,
+                slots = firstSlot to secondSlot,
+            ),
+        )
+    }
+
     fun getProgramAccounts(
         programId: String,
         filters: JsonArray = JsonArray(emptyList()),
@@ -179,15 +228,33 @@ class SolanaRpc(
         }
     }
 
-    /** Sends a locally signed and verified transaction through the primary RPC without RPC retries. */
-    fun sendTransaction(txB64: String, commitment: String = defaultCommitment): String {
+    /** Sends a locally signed and verified transaction through the primary RPC. Defaults to `maxRetries = 0`. */
+    fun sendTransaction(
+        txB64: String,
+        commitment: String = defaultCommitment,
+        options: SendOptions = SendOptions(),
+    ): String = sendTo(primary, txB64, commitment, options)
+
+    /** Sends a locally signed and verified transaction through the secondary RPC, if configured. */
+    fun sendTransactionToSecondary(
+        txB64: String,
+        commitment: String = defaultCommitment,
+        options: SendOptions = SendOptions(),
+    ): String {
+        val other = secondary ?: throw IllegalStateException("Two independent RPC endpoints are required")
+        return sendTo(other, txB64, commitment, options)
+    }
+
+    private fun sendTo(uri: URI, txB64: String, commitment: String, options: SendOptions): String {
         transaction(txB64)
         val config = buildJsonObject {
             put("encoding", "base64")
             put("preflightCommitment", commitment(commitment))
-            put("maxRetries", 0)
+            options.skipPreflight?.let { put("skipPreflight", it) }
+            options.maxRetries?.let { put("maxRetries", it) }
+            options.minContextSlot?.let { put("minContextSlot", it) }
         }
-        val sig = call(primary, "sendTransaction", JsonArray(listOf(JsonPrimitive(txB64), config))).text()
+        val sig = call(uri, "sendTransaction", JsonArray(listOf(JsonPrimitive(txB64), config))).text()
         Base58.signature(sig)
         return sig
     }
