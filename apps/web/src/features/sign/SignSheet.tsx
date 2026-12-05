@@ -13,7 +13,7 @@ import type { ArrowState, HoldTone } from "@opensquadron/ui-web";
 import { evidenceLabel } from "../proposals/model.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
-import { amountOf, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, summaryOf, VERB_PLACARD } from "./model.ts";
+import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
 import { KvRows, Skeleton } from "./parts.tsx";
 import type { Phase } from "./useSignFlow.ts";
 
@@ -125,9 +125,9 @@ function RawAction({ a }: { a: Extract<DecodedAction, { kind: "unknown" }> }) {
 }
 
 /** Every action the payload decodes to, in order, each with every line of its wording. */
-function ActionList({ actions }: { actions: readonly DecodedAction[] }) {
+function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; blocked?: boolean }) {
   if (actions.length === 0) return null;
-  const words = actions.map((a) => describe(a));
+  const words = actions.map((a) => (blocked ? describe(a, BLOCKED_WORDING) : describe(a)));
   const many = actions.length > 1;
   return (
     <section className="sg-acts" aria-label="What this proposal does" data-testid="s11-actions">
@@ -364,6 +364,7 @@ export function SignSheet(props: SignSheetProps) {
   const busy = phase.p === "wallet" || phase.p === "sending";
   const isResult = phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
   const changed = phase.p === "ready" && phase.changed === true;
+  const unknownBlock = phase.p === "blocked" && phase.block.kind === "unknown" ? phase.block : undefined;
   const lastAck = useRef(needs);
   useEffect(() => {
     if (lastAck.current !== needs) setAcknowledged(false);
@@ -429,7 +430,7 @@ export function SignSheet(props: SignSheetProps) {
           </StatusBlock>
         ) : null}
         {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
-        {read ? <ActionList actions={read.actions} /> : null}
+        {read ? <ActionList actions={read.actions} blocked={unknownBlock !== undefined} /> : null}
         <SimulationTags projection={projection} action={action} executeChecked={phase.p === "ready"} />
         {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
         {phase.p === "ready" && phase.storageNotice ? (
@@ -606,7 +607,7 @@ export function SignSheet(props: SignSheetProps) {
       onClose={onClose}
       dismissible={!busy}
       label={`Sign proposal ${index}`}
-      title={VERB_PLACARD[action]}
+      title={sheetPlacard(action, unknownBlock)}
       meta={`#${index}`}
       heading={isResult ? undefined : summary}
       testId="s11"

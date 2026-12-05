@@ -252,6 +252,10 @@ test("an unknown instruction hard-blocks approve with every action and warning v
   await expect(page.getByTestId("s11-blocked")).toContainText("Unknown instruction. Cannot approve or execute.", { timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toHaveCount(0);
   await expect(page.getByTestId("s11-ack")).toHaveCount(0);
+  // The sheet names the block, not the verb it cannot sign, and no line advises approving.
+  await expect(page.getByTestId("s11").locator(".os-sheet__title")).toContainText("Cannot approve");
+  await expect(page.getByTestId("s11")).not.toContainText("Do not approve unless you know what it does.");
+  await expect(page.getByTestId("s11-blocked")).toContainText("You can still reject or cancel it.");
   await expect(page.getByTestId("s11")).toContainText("and 1 more action");
   await expect(page.getByTestId("s11-actions").locator(".sg-act")).toHaveCount(2);
   await expect(page.getByTestId("s11-flag-VAULT_TAKEOVER")).toContainText("Vault ownership changes");
