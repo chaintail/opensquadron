@@ -87,7 +87,9 @@ export class Transport {
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('RPC requires HTTP(S)');
       return url.href;
     }))];
-    this.#fetch = options.fetch ?? globalThis.fetch;
+    // Browsers refuse `fetch` called on any receiver but the window ("Illegal invocation"); calling
+    // it through `this.#fetch(...)` would pass the transport. Call the global unbound instead.
+    this.#fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.#timeout = options.timeoutMs ?? 10_000;
     this.#retries = options.retries ?? 2;
     this.#delay = options.retryDelayMs ?? 100;
