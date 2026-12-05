@@ -2,7 +2,7 @@
   "format": "opensquadron-diff-report-v1",
   "task": "DEC-MIRROR",
   "status": "PASS",
-  "baseHead": "dfb69fdb476239947f4868db8aa82ff982ae7471",
+  "baseHead": "39440b6f115a69d8ec6ce57a1704bb010d255ac5",
   "nodeVersion": "v24.13.1",
   "summary": "Zero differences between TypeScript and Kotlin across all 223 decode vectors/messages (95 core, 12 Jupiter, 33 Percolator CLI + 15 VEN-04 single + 4 VEN-04 compiled messages, 40 Phoenix single + 6 sequences + 10 VEN-07 single + 8 VEN-07 compiled messages), 10 Squads stored-message cases and 550 generated messages (783 total cases).",
   "typescript": {
@@ -76,7 +76,7 @@
     }
   },
   "kotlin": {
-    "androidGateLine": "ANDROID-GATE PASS chaincore=761/761 app=OK apptests=92/92 duration=348 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-dmir-20261204-204915.log",
+    "androidGateLine": "ANDROID-GATE PASS chaincore=761/761 app=OK apptests=92/92 duration=244 log=/home/claude/claudes-world/tmp/opensquadron-ci/android-gate-b15-20261204-210424.log",
     "androidGatePassed": true,
     "verifiedViaExistingChaincoreSuites": {
       "decodeVectorsActions": {
