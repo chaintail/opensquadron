@@ -85,7 +85,9 @@ class PercolatorDecoderTest {
         val expectedOps = listOf(5, 6, 7, 10, 11, 19, 23)
         val coverage = manifest.getValue("coverage").jsonObject
         assertEquals(expectedOps, coverage.getValue("ops").jsonArray.map { it.jsonPrimitive.int })
-        assertEquals(28, coverage.getValue("cases").jsonPrimitive.int)
+        // coverage.cases totals every vector file in the manifest (ix.json plus later files such as ven04.json).
+        val fileCases = manifest.getValue("files").jsonObject.values.sumOf { it.jsonObject.getValue("cases").jsonPrimitive.int }
+        assertEquals(fileCases, coverage.getValue("cases").jsonPrimitive.int)
         assertEquals(28, cases().size)
         assertEquals(
             expectedOps,
