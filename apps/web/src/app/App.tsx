@@ -12,6 +12,8 @@ import { Shell } from "./Shell.tsx";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
 import { createStartupProvider } from "./liveProvider.ts";
+import { AgentRunReaderProvider } from "../panels/why/data.ts";
+import type { AgentRunReader } from "../panels/why/data.ts";
 
 function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -38,13 +40,17 @@ function AppData({ dataProvider, children }: { dataProvider?: DataProvider; chil
   return <DataCache key={key}><DataProviderRoot provider={provider}>{children}</DataProviderRoot></DataCache>;
 }
 
-/** Release reads follow settings and watch identity; a development provider can be supplied. */
-export function App({ dataProvider }: { dataProvider?: DataProvider }) {
-  const shell = (
+/**
+ * Release reads follow settings and watch identity; a development provider can be supplied, and with
+ * it a reader of agent runs for the "Why" panel (data/api has no agent-run hook yet).
+ */
+export function App({ dataProvider, agentRuns }: { dataProvider?: DataProvider; agentRuns?: AgentRunReader }) {
+  const routed = (
       <RouterProvider routes={routes}>
         <Shell />
       </RouterProvider>
   );
+  const shell = agentRuns ? <AgentRunReaderProvider reader={agentRuns}>{routed}</AgentRunReaderProvider> : routed;
   return (
     <SettingsProvider>
       <IdentityProvider><AppData dataProvider={dataProvider}>{shell}</AppData></IdentityProvider>
