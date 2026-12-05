@@ -9,7 +9,7 @@ public struct AssetsFeature: Feature {
     public var placement: Placement { .tab }
     public var order: Int { 1 }
     public var screenId: String { "s06" }
-    public var glyph: KitGlyph? { .hedge }
+    public var glyph: KitGlyph? { .assets }
 
     public func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
         AssetsFeatureHost()

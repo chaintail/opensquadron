@@ -105,6 +105,7 @@ public enum ProposalWords {
     public static let reject = "Reject"
     public static let approveAnyway = "Approve anyway"
     public static let ack = "I read the warning above"
+    public static let unknownBlockedLine = "This proposal contains an instruction the app cannot decode. You can reject or cancel it, not approve or execute it."
     public static let execute = "Execute"
     public static let cancel = "Cancel"
     public static let approveAndExecute = "Approve and execute"

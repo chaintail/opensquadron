@@ -172,7 +172,15 @@ public struct SignSheetView: View {
     private func blockedBody(read: VerifiedSigningRead?, reason: SignBlockReason) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if let read {
+                let combinedFlags = mergedFlags(read: read)
                 kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
+                if !combinedFlags.isEmpty {
+                    warningsCard(
+                        flags: combinedFlags,
+                        showConfigNote: false,
+                        showContradictedNote: false
+                    )
+                }
                 if !read.actions.isEmpty {
                     decodedActionsCard(read.actions)
                 }
@@ -214,6 +222,10 @@ public struct SignSheetView: View {
     private func actionFooter(phase: SignPhase) -> some View {
         switch phase {
         case .ready(let read, _, _, _):
+            let unknownBlocked = (controller.action == .approve
+                || controller.action == .execute
+                || controller.action == .approveAndExecute)
+                && SignRules.hasUnknownInstruction(read.actions, flags: read.flags)
             let needsAck = SignRules.needsAcknowledgement(action: controller.action, read: read, projection: controller.projection)
             let walletName = controller.wallet?.identity?.walletName ?? "wallet"
             let doneLabel = "Opening \(walletName)"
@@ -221,44 +233,52 @@ public struct SignSheetView: View {
             let isDanger = controller.action == .reject || (needsAck && controller.action.holdVerb == .approve)
 
             footerChrome {
-                if needsAck {
-                    Toggle(isOn: $controller.acknowledged) {
-                        Text("I read the warning above")
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
+                if unknownBlocked {
+                    VStack(alignment: .leading, spacing: 6) {
+                        NothingToSign(.unknownInstruction, testId: "s11-blocked")
+                        Text("This proposal contains an instruction the app cannot decode. You can reject or cancel it, not approve or execute it.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .tint(.red)
-                    .frame(minHeight: 44)
-                    .kitTestId("s11-ack")
-                }
-
-                if let previewHoldProgress {
-                    HoldFace(
-                        controller.action.holdVerb,
-                        object: "proposal \(controller.index)",
-                        phase: .holding,
-                        progress: previewHoldProgress,
-                        danger: isDanger,
-                        anyway: needsAck,
-                        done: doneLabel
-                    )
-                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 58 : 50)
-                    .kitTestId("s11-hold")
                 } else {
-                    HoldToConfirm(
-                        controller.action.holdVerb,
-                        object: "proposal \(controller.index)",
-                        long: longHold,
-                        danger: isDanger,
-                        anyway: needsAck,
-                        done: doneLabel,
-                        testId: "s11-hold"
-                    ) {
-                        Task { await controller.confirmHold() }
+                    if needsAck {
+                        Toggle(isOn: $controller.acknowledged) {
+                            Text("I read the warning above")
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .tint(.red)
+                        .frame(minHeight: 44)
+                        .kitTestId("s11-ack")
                     }
-                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 58 : 50)
-                    .disabled(needsAck && !controller.acknowledged)
+
+                    if let previewHoldProgress {
+                        HoldFace(
+                            controller.action.holdVerb,
+                            object: "proposal \(controller.index)",
+                            phase: .holding,
+                            progress: previewHoldProgress,
+                            danger: isDanger,
+                            anyway: needsAck,
+                            done: doneLabel
+                        )
+                        .kitTestId("s11-hold")
+                    } else {
+                        HoldToConfirm(
+                            controller.action.holdVerb,
+                            object: "proposal \(controller.index)",
+                            long: longHold,
+                            danger: isDanger,
+                            anyway: needsAck,
+                            done: doneLabel,
+                            testId: "s11-hold"
+                        ) {
+                            Task { await controller.confirmHold() }
+                        }
+                        .disabled(needsAck && !controller.acknowledged)
+                    }
                 }
 
                 keyLineView
@@ -269,6 +289,15 @@ public struct SignSheetView: View {
                 switch reason {
                 case .endpoints:
                     NothingToSign(.endpoints, testId: "s11-blocked")
+
+                case .unknownInstruction:
+                    VStack(alignment: .leading, spacing: 6) {
+                        NothingToSign(.unknownInstruction, testId: "s11-blocked")
+                        Text("This proposal contains an instruction the app cannot decode. You can reject or cancel it, not approve or execute it.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                 case .executeCheck(let detail):
                     VStack(alignment: .leading, spacing: 6) {
@@ -576,6 +605,7 @@ public struct SignSheetView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .kitCard(padding: 14)
             .kitTestId("s11-rows")
         }
@@ -610,6 +640,7 @@ public struct SignSheetView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .kitCard(padding: 14)
         .kitTestId("s11-actions")
     }

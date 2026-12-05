@@ -66,6 +66,19 @@ final class KitLogicTests: XCTestCase {
             let image = glyph.templateImage(side: 24)
             XCTAssertEqual(image.size, CGSize(width: 24, height: 24))
         }
+        XCTAssertTrue(KitGlyph.allCases.contains(.assets))
+        XCTAssertTrue(KitGlyph.allCases.contains(.settings))
+        XCTAssertTrue(KitGlyph.allCases.contains(.wallet))
+    }
+
+    @MainActor
+    func testHoldingFaceStaysCompactInSafeAreaInset() {
+        let host = UIHostingController(
+            rootView: HoldFace(.approve, object: "proposal 3", phase: .holding, progress: 0.5)
+        )
+        let fitted = host.sizeThatFits(in: CGSize(width: 361, height: 852))
+        XCTAssertGreaterThanOrEqual(fitted.height, 49)
+        XCTAssertLessThanOrEqual(fitted.height, 70, "Holding face must not expand vertically to fill proposed height")
     }
 
     func testTagTextsAreFixed() {

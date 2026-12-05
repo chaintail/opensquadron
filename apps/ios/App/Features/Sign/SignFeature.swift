@@ -55,26 +55,53 @@ private struct SignRouteHost: View {
     let action: SignSheetAction
     let nav: ShellNavigator
 
+    @ObservedObject private var store = ProposalsStore.shared
+
+    var body: some View {
+        SignRouteControllerHost(
+            store: store,
+            multisig: multisig,
+            index: index,
+            action: action,
+            nav: nav
+        )
+    }
+}
+
+private struct SignRouteControllerHost: View {
+    let store: ProposalsStore
+    let nav: ShellNavigator
+
     @StateObject private var controller: SignSessionController
 
-    init(multisig: String, index: String, action: SignSheetAction, nav: ShellNavigator) {
-        self.multisig = multisig
-        self.index = index
-        self.action = action
+    @MainActor
+    init(store: ProposalsStore, multisig: String, index: String, action: SignSheetAction, nav: ShellNavigator) {
+        self.store = store
         self.nav = nav
-        _controller = StateObject(
-            wrappedValue: SignSessionController(
-                multisig: multisig,
-                index: index,
-                action: action,
-                wallet: nil,
-                backend: UnconfiguredSignBackend()
+        if let proposal = store.proposal(multisig: multisig, index: index) ?? store.proposal(index: index) {
+            _controller = StateObject(
+                wrappedValue: store.makeSignController(for: ActiveSignRequest(proposal: proposal, action: action))
             )
-        )
+        } else {
+            _controller = StateObject(
+                wrappedValue: SignSessionController(
+                    multisig: multisig,
+                    index: index,
+                    action: action,
+                    wallet: store.wallet,
+                    backend: store.signBackend ?? UnconfiguredSignBackend()
+                )
+            )
+        }
     }
 
     var body: some View {
-        SignSheetView(controller: controller, onClose: { nav.back() })
-            .task { await controller.load() }
+        SignSheetView(
+            controller: controller,
+            onClose: { nav.back() },
+            onConnect: { nav.open("connect") },
+            nowOverrideMs: store.nowOverrideMs
+        )
+        .task { await controller.load() }
     }
 }

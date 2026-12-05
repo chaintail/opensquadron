@@ -1,4 +1,5 @@
 import ChainCore
+import CryptoKit
 @testable import OpenSquadron
 import XCTest
 
@@ -7,19 +8,47 @@ import XCTest
 private actor FakeSignWallet: SignWallet {
     enum Behavior: Sendable {
         case approve(tamperMessage: Bool = false)
+        case tamperMessageAndResign
+        case missingSignatureSlot
+        case zeroSignature
+        case extraSignatureSlot
+        case wrongKeySignature
+        case corruptedSignatureBytes
+        case mismatchedReportedSignature
         case decline
         case fail(String)
         case slowApprove(delayNs: UInt64)
     }
 
     nonisolated let identity: SignWalletIdentity?
+    private let signingKey: Curve25519.Signing.PrivateKey
     private var behavior: Behavior
     private(set) var receivedTransactions: [UnsignedTransaction] = []
     private(set) var maxConcurrentCalls = 0
     private var activeCalls = 0
 
-    init(identity: SignWalletIdentity?, behavior: Behavior = .approve()) {
+    init(
+        walletName: String = "Phantom",
+        signingKey: Curve25519.Signing.PrivateKey = Curve25519.Signing.PrivateKey(),
+        maxDeeplinkBytes: Int = 1232,
+        behavior: Behavior = .approve()
+    ) {
+        self.signingKey = signingKey
+        self.identity = SignWalletIdentity(
+            walletName: walletName,
+            publicKey: Base58.encode(signingKey.publicKey.rawRepresentation),
+            maxDeeplinkBytes: maxDeeplinkBytes
+        )
+        self.behavior = behavior
+    }
+
+    init(
+        identity: SignWalletIdentity?,
+        signingKey: Curve25519.Signing.PrivateKey = Curve25519.Signing.PrivateKey(),
+        behavior: Behavior = .approve()
+    ) {
         self.identity = identity
+        self.signingKey = signingKey
         self.behavior = behavior
     }
 
@@ -45,29 +74,112 @@ private actor FakeSignWallet: SignWallet {
             throw SignWalletError.failed(msg)
         case .slowApprove(let delayNs):
             try await Task.sleep(nanoseconds: delayNs)
-            return try Self.makeSignedResult(for: transaction, tamperMessage: false, seedByte: UInt8(receivedTransactions.count))
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .valid)
         case .approve(let tamperMessage):
-            return try Self.makeSignedResult(for: transaction, tamperMessage: tamperMessage, seedByte: UInt8(receivedTransactions.count))
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: tamperMessage ? .tamperMessage : .valid)
+        case .tamperMessageAndResign:
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .tamperMessageAndResign)
+        case .missingSignatureSlot:
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .missingSignatureSlot)
+        case .zeroSignature:
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .zeroSignature)
+        case .extraSignatureSlot:
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .extraSignatureSlot)
+        case .wrongKeySignature:
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .wrongKeySignature)
+        case .corruptedSignatureBytes:
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .corruptedSignatureBytes)
+        case .mismatchedReportedSignature:
+            return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .mismatchedReportedSignature)
         }
+    }
+
+    private enum SignMode {
+        case valid
+        case tamperMessage
+        case tamperMessageAndResign
+        case missingSignatureSlot
+        case zeroSignature
+        case extraSignatureSlot
+        case wrongKeySignature
+        case corruptedSignatureBytes
+        case mismatchedReportedSignature
     }
 
     private static func makeSignedResult(
         for tx: UnsignedTransaction,
-        tamperMessage: Bool,
-        seedByte: UInt8
+        key: Curve25519.Signing.PrivateKey,
+        mode: SignMode
     ) throws -> SignWalletResult {
-        var wire = try ByteCodec.hexDecode(tx.wireHex)
-        let sigCount = max(1, tx.requiredSigners.count)
-        let sigStart = 1
-        var fakeSig = Data(repeating: max(1, seedByte), count: 64)
-        fakeSig[0] = 0x2a
-        fakeSig[63] = seedByte &+ 1
-        wire.replaceSubrange(sigStart..<(sigStart + 64), with: fakeSig)
-        if tamperMessage, wire.count > sigStart + sigCount * 64 {
-            wire[wire.count - 1] ^= 0xff
+        let message = try ByteCodec.hexDecode(tx.messageHex)
+        let validSig = try key.signature(for: message)
+
+        switch mode {
+        case .valid:
+            var wire = Data([1])
+            wire.append(validSig)
+            wire.append(message)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: Base58.encode(validSig))
+
+        case .tamperMessage:
+            var altered = message
+            altered[altered.count - 1] ^= 0xff
+            var wire = Data([1])
+            wire.append(validSig)
+            wire.append(altered)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: Base58.encode(validSig))
+
+        case .tamperMessageAndResign:
+            var altered = message
+            altered[altered.count - 1] ^= 0xff
+            let sigForAltered = try key.signature(for: altered)
+            var wire = Data([1])
+            wire.append(sigForAltered)
+            wire.append(altered)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: Base58.encode(sigForAltered))
+
+        case .missingSignatureSlot:
+            var wire = Data([0])
+            wire.append(message)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: nil)
+
+        case .zeroSignature:
+            var wire = Data([1])
+            wire.append(Data(repeating: 0, count: 64))
+            wire.append(message)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: nil)
+
+        case .extraSignatureSlot:
+            let extraKey = Curve25519.Signing.PrivateKey()
+            let extraSig = try extraKey.signature(for: message)
+            var wire = Data([2])
+            wire.append(validSig)
+            wire.append(extraSig)
+            wire.append(message)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: Base58.encode(validSig))
+
+        case .wrongKeySignature:
+            let otherKey = Curve25519.Signing.PrivateKey()
+            let otherSig = try otherKey.signature(for: message)
+            var wire = Data([1])
+            wire.append(otherSig)
+            wire.append(message)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: Base58.encode(otherSig))
+
+        case .corruptedSignatureBytes:
+            let bogusSig = Data(repeating: 0x01, count: 64)
+            var wire = Data([1])
+            wire.append(bogusSig)
+            wire.append(message)
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: Base58.encode(bogusSig))
+
+        case .mismatchedReportedSignature:
+            var wire = Data([1])
+            wire.append(validSig)
+            wire.append(message)
+            let unrelatedSig = Base58.encode(Data(repeating: 0x7a, count: 64))
+            return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: unrelatedSig)
         }
-        let sigBase58 = Base58.encode(fakeSig)
-        return SignWalletResult(signedTransactionB64: wire.base64EncodedString(), signature: sigBase58)
     }
 }
 
@@ -76,6 +188,8 @@ private enum SquadsBorshBuilder {
     static let multisigDisc = Data([0xe0, 0x74, 0x79, 0xba, 0x44, 0xa1, 0x4f, 0xec])
     static let proposalDisc = Data([0x1a, 0x5e, 0xbd, 0xbb, 0x74, 0x88, 0x35, 0x21])
     static let vaultTxDisc = Data([0xa8, 0xfa, 0xa2, 0x64, 0x51, 0x0e, 0xa2, 0xcf])
+    static let configTxDisc = Data([0x5e, 0x08, 0x04, 0x23, 0x71, 0x8b, 0x8b, 0x70])
+    static let spendingLimitDisc = Data([0x0a, 0xc9, 0x1b, 0xa0, 0xda, 0xc3, 0xde, 0x98])
 
     static func encodeMultisig(
         createKey: String,
@@ -184,6 +298,67 @@ private enum SquadsBorshBuilder {
         return out
     }
 
+    enum ConfigActionPayload {
+        case removeMember(String)
+        case removeSpendingLimit(String)
+    }
+
+    static func encodeConfigTransaction(
+        multisig: String,
+        creator: String,
+        index: UInt64,
+        bump: UInt8,
+        actions: [ConfigActionPayload]
+    ) throws -> Data {
+        var out = configTxDisc
+        out.append(try Base58.decodePublicKey(multisig))
+        out.append(try Base58.decodePublicKey(creator))
+        appendU64LE(&out, index)
+        out.append(bump)
+        appendU32LE(&out, UInt32(actions.count))
+        for action in actions {
+            switch action {
+            case .removeMember(let oldMember):
+                out.append(1)
+                out.append(try Base58.decodePublicKey(oldMember))
+            case .removeSpendingLimit(let spendingLimit):
+                out.append(5)
+                out.append(try Base58.decodePublicKey(spendingLimit))
+            }
+        }
+        return out
+    }
+
+    static func encodeSpendingLimit(
+        multisig: String,
+        createKey: String,
+        vaultIndex: UInt8,
+        mint: String,
+        amount: UInt64,
+        period: UInt8,
+        remainingAmount: UInt64,
+        lastReset: Int64,
+        bump: UInt8,
+        members: [String],
+        destinations: [String]
+    ) throws -> Data {
+        var out = spendingLimitDisc
+        out.append(try Base58.decodePublicKey(multisig))
+        out.append(try Base58.decodePublicKey(createKey))
+        out.append(vaultIndex)
+        out.append(try Base58.decodePublicKey(mint))
+        appendU64LE(&out, amount)
+        out.append(period)
+        appendU64LE(&out, remainingAmount)
+        appendI64LE(&out, lastReset)
+        out.append(bump)
+        appendU32LE(&out, UInt32(members.count))
+        for member in members { out.append(try Base58.decodePublicKey(member)) }
+        appendU32LE(&out, UInt32(destinations.count))
+        for dest in destinations { out.append(try Base58.decodePublicKey(dest)) }
+        return out
+    }
+
     static func encodeClockSysvar(unixTimestamp: Int64, slot: UInt64 = 700) -> Data {
         var out = Data()
         appendU64LE(&out, slot)
@@ -232,6 +407,7 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     let propBump: UInt8
     let memberA: String
     let memberB: String
+    let memberBPrivateKey: Curve25519.Signing.PrivateKey
     let recipient: String
     let txIndex: UInt64 = 3
     let timeLockSec: UInt32
@@ -244,6 +420,9 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     private var cancelled: [String]
     private var clockTimestamp: Int64
     private var vaultTxData: Data
+    private var extraAccounts: [String: (owner: String, data: Data)] = [:]
+    private var failingReadKeys: Set<String> = []
+    private var corruptSecondaryKeys: Set<String> = []
     private var corruptSecondaryTx = false
     private var simulateError: String? = nil
     private var sentTransactions: [(sig: String, txB64: String)] = []
@@ -252,12 +431,15 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         timeLockSec: UInt32 = 600,
         initialStatus: SquadsBorshBuilder.ProposalStatusTag = .active,
         initialApproved: [String]? = nil,
+        approveBothMembers: Bool = false,
         initialClockTimestamp: Int64 = 1_700_000_000,
+        memberBKey: Curve25519.Signing.PrivateKey = Curve25519.Signing.PrivateKey(),
         customVaultTxBuilder: ((_ multisig: String, _ creator: String, _ vault: String, _ txIndex: UInt64, _ txBump: UInt8, _ vaultBump: UInt8) throws -> Data)? = nil
     ) throws {
         self.createKey = Base58.encode(Data(repeating: 0x11, count: 32))
         self.memberA = Base58.encode(Data(repeating: 0x22, count: 32))
-        self.memberB = Base58.encode(Data(repeating: 0x33, count: 32))
+        self.memberBPrivateKey = memberBKey
+        self.memberB = Base58.encode(memberBKey.publicKey.rawRepresentation)
         self.recipient = Base58.encode(Data(repeating: 0x44, count: 32))
         self.recentBlockhash = Base58.encode(Data(repeating: 0x55, count: 32))
         self.timeLockSec = timeLockSec
@@ -280,7 +462,13 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
 
         self.status = initialStatus
         self.statusTimestamp = initialClockTimestamp
-        self.approved = initialApproved ?? [memberA]
+        if let initialApproved {
+            self.approved = initialApproved
+        } else if approveBothMembers {
+            self.approved = [memberA, memberB]
+        } else {
+            self.approved = [memberA]
+        }
         self.rejected = []
         self.cancelled = []
         self.clockTimestamp = initialClockTimestamp
@@ -316,8 +504,33 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         lock.withLock { corruptSecondaryTx = corrupt }
     }
 
+    func setExtraAccount(_ address: String, owner: String = SquadsPda.programId, data: Data) {
+        lock.withLock { extraAccounts[address] = (owner, data) }
+    }
+
+    func setFailingReadKeys(_ keys: Set<String>) {
+        lock.withLock { failingReadKeys = keys }
+    }
+
+    func setCorruptSecondaryKeys(_ keys: Set<String>) {
+        lock.withLock { corruptSecondaryKeys = keys }
+    }
+
     func setSimulateError(_ err: String?) {
         lock.withLock { simulateError = err }
+    }
+
+    func makeWallet(
+        walletName: String = "Phantom",
+        maxDeeplinkBytes: Int = 1232,
+        behavior: FakeSignWallet.Behavior = .approve()
+    ) -> FakeSignWallet {
+        FakeSignWallet(
+            walletName: walletName,
+            signingKey: memberBPrivateKey,
+            maxDeeplinkBytes: maxDeeplinkBytes,
+            behavior: behavior
+        )
     }
 
     func currentProposalSnapshot() -> (status: SquadsBorshBuilder.ProposalStatusTag, approved: [String], rejected: [String], cancelled: [String], sentCount: Int) {
@@ -342,6 +555,9 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
             switch method {
             case "getMultipleAccounts":
                 let keys = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
+                if keys.contains(where: { failingReadKeys.contains($0) }) {
+                    throw RpcError.transport("Simulated RPC failure for baseline read")
+                }
                 let accounts = try accountMap(isSecondary: isSecondary)
                 let rows: [JSONValue] = keys.map { key in
                     guard let entry = accounts[key] else { return .null }
@@ -456,12 +672,20 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
             vtData[vtData.count - 1] ^= 0xff
         }
         let clockData = SquadsBorshBuilder.encodeClockSysvar(unixTimestamp: clockTimestamp)
-        return [
+        var map: [String: (owner: String, data: Data)] = [
             multisigPda: (SquadsPda.programId, msData),
             propPda: (SquadsPda.programId, propData),
             txPda: (SquadsPda.programId, vtData),
             ApproverFlow.clockSysvarAddress: (ApproverFlow.sysvarProgramId, clockData),
         ]
+        for (addr, entry) in extraAccounts {
+            var data = entry.data
+            if isSecondary && corruptSecondaryKeys.contains(addr) && !data.isEmpty {
+                data[data.count - 1] ^= 0xff
+            }
+            map[addr] = (entry.owner, data)
+        }
+        return map
     }
 
     /// Inspects the Squads instruction discriminator inside the signed wire tx to advance stub chain state.
@@ -502,7 +726,7 @@ final class SignFlowTests: XCTestCase {
         let chain = try TwoEndpointChainStub(timeLockSec: 600, initialClockTimestamp: 1_700_000_000)
         let rpc = try chain.makeRpcClient()
         let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let wallet = FakeSignWallet(identity: SignWalletIdentity(walletName: "Phantom", publicKey: chain.memberB))
+        let wallet = chain.makeWallet(walletName: "Phantom")
 
         // Step 1: Approve
         let approveController = SignSessionController(
@@ -585,10 +809,7 @@ final class SignFlowTests: XCTestCase {
         let chain = try TwoEndpointChainStub(timeLockSec: 600)
         let rpc = try chain.makeRpcClient()
         let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let wallet = FakeSignWallet(
-            identity: SignWalletIdentity(walletName: "Phantom", publicKey: chain.memberB),
-            behavior: .decline
-        )
+        let wallet = chain.makeWallet(walletName: "Phantom", behavior: .decline)
 
         let before = chain.currentProposalSnapshot()
         let controller = SignSessionController(
@@ -625,7 +846,7 @@ final class SignFlowTests: XCTestCase {
         chain.setCorruptSecondary(true)
         let rpc = try chain.makeRpcClient()
         let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let wallet = FakeSignWallet(identity: SignWalletIdentity(walletName: "Phantom", publicKey: chain.memberB))
+        let wallet = chain.makeWallet(walletName: "Phantom")
 
         let controller = SignSessionController(
             multisig: chain.multisigPda,
@@ -658,7 +879,7 @@ final class SignFlowTests: XCTestCase {
         let chain = try TwoEndpointChainStub(
             timeLockSec: 600,
             initialStatus: .approved,
-            initialApproved: [Base58.encode(Data(repeating: 0x22, count: 32)), Base58.encode(Data(repeating: 0x33, count: 32))],
+            approveBothMembers: true,
             initialClockTimestamp: 1_700_000_000
         )
         chain.setClock(1_700_000_700)
@@ -666,7 +887,7 @@ final class SignFlowTests: XCTestCase {
 
         let rpc = try chain.makeRpcClient()
         let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_700_000 })
-        let wallet = FakeSignWallet(identity: SignWalletIdentity(walletName: "Solflare", publicKey: chain.memberB))
+        let wallet = chain.makeWallet(walletName: "Solflare")
 
         let controller = SignSessionController(
             multisig: chain.multisigPda,
@@ -689,29 +910,16 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(walletCalls, 0)
     }
 
-    /// Decoder warnings (durable nonce, unknown program, authority change) must be acknowledged
-    /// before hold-to-confirm unlocks.
+    /// Rule 3(a): Unknown instructions (unregistered programs AND System nonce instructions that
+    /// lack a full local semantic decode) must never become approvable or executable by ticking an
+    /// acknowledgement. Reject and cancel remain allowed.
     @MainActor
-    func testDecoderWarningsRequireAcknowledgementBeforeHoldUnlocks() async throws {
+    func testUnknownInstructionCannotBeApprovedOrExecutedEvenAfterAck() async throws {
         let unknownProgram = Base58.encode(Data(repeating: 0x77, count: 32))
         let targetAccount = Base58.encode(Data(repeating: 0x88, count: 32))
-        let newAuthority = Base58.encode(Data(repeating: 0x99, count: 32))
+        let newNonceAuthority = Data(repeating: 0x4d, count: 32)
 
-        let warningCases: [(name: String, expectedCode: RiskCode, builder: (String, String, String, UInt64, UInt8, UInt8) throws -> Data)] = [
-            (
-                "nonce_use",
-                .NONCE_USE,
-                { multisig, creator, vault, txIndex, txBump, vaultBump in
-                    // System Program AdvanceNonceAccount = u32 LE 4
-                    try SquadsBorshBuilder.encodeVaultTransaction(
-                        multisig: multisig, creator: creator, index: txIndex, bump: txBump,
-                        vaultIndex: 0, vaultBump: vaultBump,
-                        numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 1,
-                        accountKeys: [vault, targetAccount, DecodePrograms.system],
-                        instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [1, 0], data: [4, 0, 0, 0])]
-                    )
-                }
-            ),
+        let unknownCases: [(name: String, expectedCode: RiskCode, builder: (String, String, String, UInt64, UInt8, UInt8) throws -> Data)] = [
             (
                 "unknown_program",
                 .UNKNOWN_PROGRAM,
@@ -726,55 +934,196 @@ final class SignFlowTests: XCTestCase {
                 }
             ),
             (
-                "authority_change",
-                .AUTHORITY_CHANGE,
+                "authorize_nonce_account",
+                .NONCE_USE,
                 { multisig, creator, vault, txIndex, txBump, vaultBump in
-                    // SPL Token SetAuthority: tag 6, authorityType 2 (AccountOwner), COption::Some + 32-byte newAuthority
-                    var data: [UInt8] = [6, 2, 1]
-                    data.append(contentsOf: try Base58.decodePublicKey(newAuthority))
+                    // System Program AuthorizeNonceAccount = u32 LE 7 + 32-byte new authority
+                    var data: [UInt8] = [7, 0, 0, 0]
+                    data.append(contentsOf: newNonceAuthority)
                     return try SquadsBorshBuilder.encodeVaultTransaction(
                         multisig: multisig, creator: creator, index: txIndex, bump: txBump,
                         vaultIndex: 0, vaultBump: vaultBump,
                         numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 1,
-                        accountKeys: [vault, targetAccount, DecodePrograms.token],
+                        accountKeys: [vault, targetAccount, DecodePrograms.system],
                         instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [1, 0], data: data)]
+                    )
+                }
+            ),
+            (
+                "advance_nonce_account",
+                .NONCE_USE,
+                { multisig, creator, vault, txIndex, txBump, vaultBump in
+                    try SquadsBorshBuilder.encodeVaultTransaction(
+                        multisig: multisig, creator: creator, index: txIndex, bump: txBump,
+                        vaultIndex: 0, vaultBump: vaultBump,
+                        numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 1,
+                        accountKeys: [vault, targetAccount, DecodePrograms.system],
+                        instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [1, 0], data: [4, 0, 0, 0])]
                     )
                 }
             ),
         ]
 
-        for testCase in warningCases {
-            let chain = try TwoEndpointChainStub(timeLockSec: 0, customVaultTxBuilder: testCase.builder)
-            let rpc = try chain.makeRpcClient()
-            let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-            let wallet = FakeSignWallet(identity: SignWalletIdentity(walletName: "Phantom", publicKey: chain.memberB))
+        for testCase in unknownCases {
+            // 1. Approve & ApproveAndExecute stay blocked even if acknowledged is ticked.
+            for action in [SignSheetAction.approve, SignSheetAction.approveAndExecute] {
+                let chain = try TwoEndpointChainStub(timeLockSec: 0, customVaultTxBuilder: testCase.builder)
+                let rpc = try chain.makeRpcClient()
+                let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
+                let wallet = chain.makeWallet(walletName: "Phantom")
 
-            let controller = SignSessionController(
-                multisig: chain.multisigPda,
-                index: String(chain.txIndex),
-                action: .approve,
-                wallet: wallet,
-                backend: backend,
+                let controller = SignSessionController(
+                    multisig: chain.multisigPda,
+                    index: String(chain.txIndex),
+                    action: action,
+                    wallet: wallet,
+                    backend: backend,
+                    nowProvider: { 1_700_000_000_000 }
+                )
+                await controller.load()
+                guard case .blocked(let read, .unknownInstruction) = controller.phase else {
+                    return XCTFail("[\(testCase.name)/\(action)] Expected unknownInstruction block, got \(controller.phase)")
+                }
+                XCTAssertTrue(read?.flags.contains(where: { $0.code == testCase.expectedCode }) == true, "[\(testCase.name)] Missing expected flag")
+                XCTAssertFalse(controller.canConfirmHold)
+
+                controller.acknowledged = true
+                XCTAssertFalse(controller.canConfirmHold, "[\(testCase.name)/\(action)] Ack must never unlock unknown instruction")
+                await controller.confirmHold()
+                let calls = await wallet.receivedTransactions.count
+                XCTAssertEqual(calls, 0, "[\(testCase.name)/\(action)] Wallet must not be called")
+                XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+            }
+
+            // 2. Execute stays blocked even after approval, elapsed time lock, passing simulation and ack.
+            let execChain = try TwoEndpointChainStub(
+                timeLockSec: 0,
+                initialStatus: .approved,
+                approveBothMembers: true,
+                initialClockTimestamp: 1_700_000_000,
+                customVaultTxBuilder: testCase.builder
+            )
+            execChain.setClock(1_700_000_700)
+            let execRpc = try execChain.makeRpcClient()
+            let execBackend = ChainCoreSignBackend(rpc: execRpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_700_000 })
+            let execWallet = execChain.makeWallet(walletName: "Phantom")
+
+            let execController = SignSessionController(
+                multisig: execChain.multisigPda,
+                index: String(execChain.txIndex),
+                action: .execute,
+                wallet: execWallet,
+                backend: execBackend,
+                nowProvider: { 1_700_000_700_000 }
+            )
+            await execController.load()
+            guard case .blocked(_, .unknownInstruction) = execController.phase else {
+                return XCTFail("[\(testCase.name)/execute] Expected unknownInstruction block, got \(execController.phase)")
+            }
+            execController.acknowledged = true
+            XCTAssertFalse(execController.canConfirmHold)
+            await execController.confirmHold()
+            let execCalls = await execWallet.receivedTransactions.count
+            XCTAssertEqual(execCalls, 0)
+            XCTAssertEqual(execChain.currentProposalSnapshot().sentCount, 0)
+
+            // 3. Reject remains allowed on active unknown proposals.
+            let rejectChain = try TwoEndpointChainStub(timeLockSec: 0, customVaultTxBuilder: testCase.builder)
+            let rejectRpc = try rejectChain.makeRpcClient()
+            let rejectBackend = ChainCoreSignBackend(rpc: rejectRpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
+            let rejectWallet = rejectChain.makeWallet(walletName: "Phantom")
+            let rejectController = SignSessionController(
+                multisig: rejectChain.multisigPda,
+                index: String(rejectChain.txIndex),
+                action: .reject,
+                wallet: rejectWallet,
+                backend: rejectBackend,
                 nowProvider: { 1_700_000_000_000 }
             )
-            await controller.load()
-            guard case .ready(let read, _, _, _) = controller.phase else {
-                return XCTFail("[\(testCase.name)] Expected ready, got \(controller.phase)")
+            await rejectController.load()
+            XCTAssertTrue(rejectController.canConfirmHold, "[\(testCase.name)] Reject must remain allowed")
+            await rejectController.confirmHold()
+            guard case .done(_, let afterReject, _, _) = rejectController.phase else {
+                return XCTFail("[\(testCase.name)] Expected reject to succeed, got \(rejectController.phase)")
             }
-            XCTAssertTrue(read.flags.contains(where: { $0.code == testCase.expectedCode }), "[\(testCase.name)] Missing expected flag \(testCase.expectedCode)")
-            XCTAssertTrue(SignRules.needsAcknowledgement(action: .approve, read: read))
-            XCTAssertFalse(controller.canConfirmHold, "[\(testCase.name)] Hold must stay locked before ack")
+            XCTAssertEqual(afterReject?.status, .rejected)
 
-            await controller.confirmHold()
-            let callsBeforeAck = await wallet.receivedTransactions.count
-            XCTAssertEqual(callsBeforeAck, 0, "[\(testCase.name)] Unacknowledged hold must never reach wallet")
-
-            controller.acknowledged = true
-            XCTAssertTrue(controller.canConfirmHold, "[\(testCase.name)] Hold unlocks after ack")
-            await controller.confirmHold()
-            let callsAfterAck = await wallet.receivedTransactions.count
-            XCTAssertEqual(callsAfterAck, 1, "[\(testCase.name)] Acknowledged hold signs once")
+            // 4. Cancel remains allowed on approved unknown proposals.
+            let cancelChain = try TwoEndpointChainStub(
+                timeLockSec: 600,
+                initialStatus: .approved,
+                approveBothMembers: true,
+                customVaultTxBuilder: testCase.builder
+            )
+            let cancelRpc = try cancelChain.makeRpcClient()
+            let cancelBackend = ChainCoreSignBackend(rpc: cancelRpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
+            let cancelWallet = cancelChain.makeWallet(walletName: "Solflare")
+            let cancelController = SignSessionController(
+                multisig: cancelChain.multisigPda,
+                index: String(cancelChain.txIndex),
+                action: .cancel,
+                wallet: cancelWallet,
+                backend: cancelBackend,
+                nowProvider: { 1_700_000_000_000 }
+            )
+            await cancelController.load()
+            XCTAssertTrue(cancelController.canConfirmHold, "[\(testCase.name)] Cancel must remain allowed")
+            await cancelController.confirmHold()
+            guard case .done(_, let afterCancel, _, _) = cancelController.phase else {
+                return XCTFail("[\(testCase.name)] Expected cancel to succeed, got \(cancelController.phase)")
+            }
+            XCTAssertEqual(afterCancel?.status, .cancelled)
         }
+    }
+
+    /// Decoded danger warnings (such as SPL Token SetAuthority) still require acknowledgement
+    /// before hold-to-confirm unlocks, then succeed once acknowledged.
+    @MainActor
+    func testDecodedAuthorityChangeRequiresAcknowledgementBeforeHoldUnlocks() async throws {
+        let targetAccount = Base58.encode(Data(repeating: 0x88, count: 32))
+        let newAuthority = Base58.encode(Data(repeating: 0x99, count: 32))
+
+        let chain = try TwoEndpointChainStub(timeLockSec: 0) { multisig, creator, vault, txIndex, txBump, vaultBump in
+            // SPL Token SetAuthority: tag 6, authorityType 2 (AccountOwner), COption::Some + 32-byte newAuthority
+            var data: [UInt8] = [6, 2, 1]
+            data.append(contentsOf: try Base58.decodePublicKey(newAuthority))
+            return try SquadsBorshBuilder.encodeVaultTransaction(
+                multisig: multisig, creator: creator, index: txIndex, bump: txBump,
+                vaultIndex: 0, vaultBump: vaultBump,
+                numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 1,
+                accountKeys: [vault, targetAccount, DecodePrograms.token],
+                instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [1, 0], data: data)]
+            )
+        }
+        let rpc = try chain.makeRpcClient()
+        let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
+        let wallet = chain.makeWallet(walletName: "Phantom")
+
+        let controller = SignSessionController(
+            multisig: chain.multisigPda,
+            index: String(chain.txIndex),
+            action: .approve,
+            wallet: wallet,
+            backend: backend,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        await controller.load()
+        guard case .ready(let read, _, _, _) = controller.phase else {
+            return XCTFail("Expected ready for decoded SetAuthority, got \(controller.phase)")
+        }
+        XCTAssertTrue(read.flags.contains(where: { $0.code == .AUTHORITY_CHANGE }))
+        XCTAssertTrue(SignRules.needsAcknowledgement(action: .approve, read: read))
+        XCTAssertFalse(controller.canConfirmHold)
+
+        await controller.confirmHold()
+        let callsBeforeAck = await wallet.receivedTransactions.count
+        XCTAssertEqual(callsBeforeAck, 0)
+
+        controller.acknowledged = true
+        XCTAssertTrue(controller.canConfirmHold)
+        await controller.confirmHold()
+        let callsAfterAck = await wallet.receivedTransactions.count
+        XCTAssertEqual(callsAfterAck, 1)
     }
 
     /// Enforces strictly one transaction per wallet session across concurrent calls.
@@ -805,9 +1154,7 @@ final class SignFlowTests: XCTestCase {
         let chain = try TwoEndpointChainStub(timeLockSec: 600)
         let rpc = try chain.makeRpcClient()
         let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let wallet = FakeSignWallet(
-            identity: SignWalletIdentity(walletName: "Phantom", publicKey: chain.memberB, maxDeeplinkBytes: 100)
-        )
+        let wallet = chain.makeWallet(walletName: "Phantom", maxDeeplinkBytes: 100)
 
         let controller = SignSessionController(
             multisig: chain.multisigPda,
@@ -828,34 +1175,240 @@ final class SignFlowTests: XCTestCase {
         XCTAssertFalse(controller.canConfirmHold)
     }
 
-    /// Tampered signed bytes returned from a wallet are rejected before broadcast.
+    /// Rule 3(b): After wallet return, every signature is cryptographically verified (Ed25519)
+    /// against the exact cleared message bytes and the connected member key before anything is
+    /// sent. Missing, extra, wrong, or forged signatures, or changed messages, all end with nothing sent.
     @MainActor
-    func testTamperedWalletTransactionRejectedBeforeSend() async throws {
-        let chain = try TwoEndpointChainStub(timeLockSec: 600)
-        let rpc = try chain.makeRpcClient()
-        let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let wallet = FakeSignWallet(
-            identity: SignWalletIdentity(walletName: "Solflare", publicKey: chain.memberB),
-            behavior: .approve(tamperMessage: true)
+    func testWalletSignatureVerificationRejectsMissingExtraWrongAndModifiedBeforeSend() async throws {
+        let badBehaviors: [(name: String, behavior: FakeSignWallet.Behavior)] = [
+            ("missing_slot", .missingSignatureSlot),
+            ("zero_signature", .zeroSignature),
+            ("extra_slot", .extraSignatureSlot),
+            ("corrupted_nonzero_bytes", .corruptedSignatureBytes),
+            ("wrong_keypair", .wrongKeySignature),
+            ("modified_message", .approve(tamperMessage: true)),
+            ("modified_message_resigned", .tamperMessageAndResign),
+            ("mismatched_reported_sig", .mismatchedReportedSignature),
+        ]
+
+        for entry in badBehaviors {
+            let chain = try TwoEndpointChainStub(timeLockSec: 600)
+            let rpc = try chain.makeRpcClient()
+            let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
+            let wallet = chain.makeWallet(walletName: "Solflare", behavior: entry.behavior)
+
+            let controller = SignSessionController(
+                multisig: chain.multisigPda,
+                index: String(chain.txIndex),
+                action: .approve,
+                wallet: wallet,
+                backend: backend,
+                nowProvider: { 1_700_000_000_000 }
+            )
+            await controller.load()
+            await controller.confirmHold()
+
+            guard case .failed(_, let word, _, let sig) = controller.phase else {
+                return XCTFail("[\(entry.name)] Expected failed phase, got \(controller.phase)")
+            }
+            XCTAssertEqual(word, "Not sent", "[\(entry.name)] Must report Not sent")
+            XCTAssertNil(sig, "[\(entry.name)] Must not expose an unverified signature")
+            XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0, "[\(entry.name)] Nothing may be sent")
+        }
+    }
+
+    /// Rule 3(b) multi-signer check: every signature slot in a multi-signer message is verified
+    /// against its corresponding signer pubkey, and the fee payer must match `expectedMemberKey`.
+    func testMultiSignerVerificationChecksEverySignatureSlot() throws {
+        let keyA = Curve25519.Signing.PrivateKey()
+        let keyB = Curve25519.Signing.PrivateKey()
+        let pubA = Base58.encode(keyA.publicKey.rawRepresentation)
+        let pubB = Base58.encode(keyB.publicKey.rawRepresentation)
+        let blockhash = Data(repeating: 0x55, count: 32)
+
+        // Minimal legacy Solana message with 2 required signers (keyA, keyB) and 0 instructions.
+        var msg = Data([2, 0, 0]) // header: 2 required signers, 0 ro signed, 0 ro unsigned
+        msg.append(2) // short-vec account count = 2
+        msg.append(keyA.publicKey.rawRepresentation)
+        msg.append(keyB.publicKey.rawRepresentation)
+        msg.append(blockhash)
+        msg.append(0) // short-vec instruction count = 0
+
+        let sigA = try keyA.signature(for: msg)
+        let sigB = try keyB.signature(for: msg)
+
+        var unsignedWire = Data([2])
+        unsignedWire.append(Data(repeating: 0, count: 128))
+        unsignedWire.append(msg)
+        let unsigned = UnsignedTransaction(
+            version: .legacy,
+            wireHex: ByteCodec.hexEncode(unsignedWire),
+            wireB64: unsignedWire.base64EncodedString(),
+            messageHex: ByteCodec.hexEncode(msg),
+            byteLength: unsignedWire.count,
+            requiredSigners: [pubA, pubB],
+            signatures: []
         )
 
-        let controller = SignSessionController(
-            multisig: chain.multisigPda,
-            index: String(chain.txIndex),
-            action: .approve,
-            wallet: wallet,
-            backend: backend,
+        // Valid 2-signer wire transaction verifies cleanly.
+        var validWire = Data([2])
+        validWire.append(sigA)
+        validWire.append(sigB)
+        validWire.append(msg)
+        let verified = try SignedTransactionVerifier.verify(
+            unsigned: unsigned,
+            returned: SignWalletResult(signedTransactionB64: validWire.base64EncodedString(), signature: Base58.encode(sigA)),
+            expectedMemberKey: pubA
+        )
+        XCTAssertEqual(verified, Base58.encode(sigA))
+
+        // Valid slot 0 + bad slot 1 is rejected.
+        var badSlot2Wire = Data([2])
+        badSlot2Wire.append(sigA)
+        badSlot2Wire.append(Data(repeating: 0x09, count: 64))
+        badSlot2Wire.append(msg)
+        XCTAssertThrowsError(
+            try SignedTransactionVerifier.verify(
+                unsigned: unsigned,
+                returned: SignWalletResult(signedTransactionB64: badSlot2Wire.base64EncodedString()),
+                expectedMemberKey: pubA
+            )
+        )
+
+        // Mismatched expectedMemberKey (pubB instead of fee payer pubA) is rejected.
+        XCTAssertThrowsError(
+            try SignedTransactionVerifier.verify(
+                unsigned: unsigned,
+                returned: SignWalletResult(signedTransactionB64: validWire.base64EncodedString()),
+                expectedMemberKey: pubB
+            )
+        )
+    }
+
+    /// Rule 3(c): A settings change whose spending-limit baseline could not be read from both
+    /// endpoints is shown as "effect unknown", never as "no effect" or "No change".
+    @MainActor
+    func testConfigSettingsBaselineUnreadableShowsEffectUnknownNeverNoEffect() async throws {
+        let limitCreateKey = Base58.encode(Data(repeating: 0x67, count: 32))
+
+        // 1. RemoveSpendingLimit when spending limit account cannot be read from RPC -> "effect unknown"
+        let unreadableChain = try TwoEndpointChainStub(timeLockSec: 0) { multisig, creator, _, txIndex, txBump, _ in
+            let limitPda = try SquadsPda.spendingLimit(multisig: multisig, createKey: limitCreateKey).address
+            return try SquadsBorshBuilder.encodeConfigTransaction(
+                multisig: multisig,
+                creator: creator,
+                index: txIndex,
+                bump: txBump,
+                actions: [.removeSpendingLimit(limitPda)]
+            )
+        }
+        let limitDerived = try SquadsPda.spendingLimit(multisig: unreadableChain.multisigPda, createKey: limitCreateKey)
+        unreadableChain.setFailingReadKeys([limitDerived.address])
+
+        let unreadableBackend = ChainCoreSignBackend(
+            rpc: try unreadableChain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
             nowProvider: { 1_700_000_000_000 }
         )
-        await controller.load()
-        await controller.confirmHold()
-
-        guard case .failed(_, let word, let message, _) = controller.phase else {
-            return XCTFail("Expected failed phase for tampered message, got \(controller.phase)")
+        let unreadableOutcome = try await unreadableBackend.readProposal(
+            multisig: unreadableChain.multisigPda,
+            index: String(unreadableChain.txIndex)
+        )
+        guard case .verified(let unreadableRead) = unreadableOutcome else {
+            return XCTFail("Expected verified read with unknown spending-limit effect, got \(unreadableOutcome)")
         }
-        XCTAssertEqual(word, "Not sent")
-        XCTAssertTrue(message.contains("modified"))
-        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        guard case .config(let cfg)? = unreadableRead.actions.first else {
+            return XCTFail("Expected decoded config action, got \(unreadableRead.actions)")
+        }
+        XCTAssertTrue(cfg.after.lowercased().contains("effect unknown"), "Expected 'effect unknown', got: \(cfg.after)")
+        XCTAssertFalse(cfg.after.lowercased().contains("no change"), "Must never say 'No change', got: \(cfg.after)")
+        XCTAssertFalse(cfg.after.lowercased().contains("no effect"), "Must never say 'no effect', got: \(cfg.after)")
+        let rendered = SignRules.describeAction(.config(cfg))
+        XCTAssertTrue(rendered.lines.joined(separator: " ").lowercased().contains("effect unknown"))
+
+        // 2. RemoveSpendingLimit when the two endpoints DISAGREE on the spending-limit account -> endpointMismatch Stop
+        let mismatchChain = try TwoEndpointChainStub(timeLockSec: 0) { multisig, creator, _, txIndex, txBump, _ in
+            let limitPda = try SquadsPda.spendingLimit(multisig: multisig, createKey: limitCreateKey).address
+            return try SquadsBorshBuilder.encodeConfigTransaction(
+                multisig: multisig,
+                creator: creator,
+                index: txIndex,
+                bump: txBump,
+                actions: [.removeSpendingLimit(limitPda)]
+            )
+        }
+        let limitData = try SquadsBorshBuilder.encodeSpendingLimit(
+            multisig: mismatchChain.multisigPda,
+            createKey: limitCreateKey,
+            vaultIndex: 0,
+            mint: DecodePrograms.system,
+            amount: 5_000_000_000,
+            period: 1,
+            remainingAmount: 5_000_000_000,
+            lastReset: 1_700_000_000,
+            bump: limitDerived.bump,
+            members: [mismatchChain.memberA],
+            destinations: []
+        )
+        mismatchChain.setExtraAccount(limitDerived.address, data: limitData)
+        mismatchChain.setCorruptSecondaryKeys([limitDerived.address])
+
+        let mismatchBackend = ChainCoreSignBackend(
+            rpc: try mismatchChain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let mismatchOutcome = try await mismatchBackend.readProposal(
+            multisig: mismatchChain.multisigPda,
+            index: String(mismatchChain.txIndex)
+        )
+        guard case .endpointMismatch = mismatchOutcome else {
+            return XCTFail("Expected endpointMismatch when endpoints disagree on spending limit, got \(mismatchOutcome)")
+        }
+
+        // 3. RemoveSpendingLimit when the spending-limit account IS read & verified from both endpoints -> exact description
+        mismatchChain.setCorruptSecondaryKeys([])
+        let verifiedOutcome = try await mismatchBackend.readProposal(
+            multisig: mismatchChain.multisigPda,
+            index: String(mismatchChain.txIndex)
+        )
+        guard case .verified(let verifiedRead) = verifiedOutcome,
+              case .config(let verifiedCfg)? = verifiedRead.actions.first
+        else {
+            return XCTFail("Expected verified config read, got \(verifiedOutcome)")
+        }
+        XCTAssertTrue(verifiedCfg.before.contains("5 SOL per day"), "Expected verified limit terms, got: \(verifiedCfg.before)")
+        XCTAssertTrue(verifiedCfg.after.contains("\(limitDerived.address) removed"), "Expected verified removal, got: \(verifiedCfg.after)")
+        XCTAssertFalse(verifiedCfg.after.lowercased().contains("no change"))
+
+        // 4. RemoveMember without full spending-limit enumeration notes spending-limit effect unknown
+        let removeMemberChain = try TwoEndpointChainStub(timeLockSec: 0) { multisig, creator, _, txIndex, txBump, _ in
+            try SquadsBorshBuilder.encodeConfigTransaction(
+                multisig: multisig,
+                creator: creator,
+                index: txIndex,
+                bump: txBump,
+                actions: [.removeMember(creator)]
+            )
+        }
+        let removeMemberBackend = ChainCoreSignBackend(
+            rpc: try removeMemberChain.makeRpcClient(),
+            pollIntervalNanoseconds: 1_000_000,
+            nowProvider: { 1_700_000_000_000 }
+        )
+        let removeMemberOutcome = try await removeMemberBackend.readProposal(
+            multisig: removeMemberChain.multisigPda,
+            index: String(removeMemberChain.txIndex)
+        )
+        guard case .verified(let removeMemberRead) = removeMemberOutcome,
+              case .config(let removeMemberCfg)? = removeMemberRead.actions.first
+        else {
+            return XCTFail("Expected verified removeMember read, got \(removeMemberOutcome)")
+        }
+        XCTAssertTrue(
+            removeMemberCfg.after.lowercased().contains("effect unknown"),
+            "RemoveMember must flag unknown spending-limit baseline, got: \(removeMemberCfg.after)"
+        )
     }
 
     /// Reject and Cancel (proposal_cancel_v2) complete with one wallet session each and require no
@@ -866,7 +1419,7 @@ final class SignFlowTests: XCTestCase {
         let rejectChain = try TwoEndpointChainStub(timeLockSec: 600)
         let rejectRpc = try rejectChain.makeRpcClient()
         let rejectBackend = ChainCoreSignBackend(rpc: rejectRpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let rejectWallet = FakeSignWallet(identity: SignWalletIdentity(walletName: "Phantom", publicKey: rejectChain.memberB))
+        let rejectWallet = rejectChain.makeWallet(walletName: "Phantom")
 
         let rejectController = SignSessionController(
             multisig: rejectChain.multisigPda,
@@ -888,11 +1441,11 @@ final class SignFlowTests: XCTestCase {
         let cancelChain = try TwoEndpointChainStub(
             timeLockSec: 600,
             initialStatus: .approved,
-            initialApproved: [Base58.encode(Data(repeating: 0x22, count: 32)), Base58.encode(Data(repeating: 0x33, count: 32))]
+            approveBothMembers: true
         )
         let cancelRpc = try cancelChain.makeRpcClient()
         let cancelBackend = ChainCoreSignBackend(rpc: cancelRpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let cancelWallet = FakeSignWallet(identity: SignWalletIdentity(walletName: "Solflare", publicKey: cancelChain.memberB))
+        let cancelWallet = cancelChain.makeWallet(walletName: "Solflare")
 
         let cancelController = SignSessionController(
             multisig: cancelChain.multisigPda,
@@ -926,7 +1479,7 @@ final class SignFlowTests: XCTestCase {
         let chain = try TwoEndpointChainStub(
             timeLockSec: 0,
             initialStatus: .approved,
-            initialApproved: [Base58.encode(Data(repeating: 0x22, count: 32)), Base58.encode(Data(repeating: 0x33, count: 32))]
+            approveBothMembers: true
         )
         let rpc = try chain.makeRpcClient()
         let backend = ChainCoreSignBackend(
@@ -935,7 +1488,7 @@ final class SignFlowTests: XCTestCase {
             nowProvider: { 1_700_000_700_000 },
             settlementProvider: { _, _ in box.next() }
         )
-        let wallet = FakeSignWallet(identity: SignWalletIdentity(walletName: "Phantom", publicKey: chain.memberB))
+        let wallet = chain.makeWallet(walletName: "Phantom")
 
         let controller = SignSessionController(
             multisig: chain.multisigPda,

@@ -122,8 +122,10 @@ public struct HoldFace: View {
                 Text(labelText)
                     .font(.headline)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Color(.tertiarySystemFill), in: shape)
             } else if phase == .done {
@@ -133,43 +135,49 @@ public struct HoldFace: View {
                     Text(labelText)
                         .font(.headline)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Color.green, in: shape)
             } else if phase == .holding {
-                ZStack {
-                    shape.fill(tint.opacity(0.18))
-                    Text(labelText)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 16)
-
-                    ZStack {
-                        shape.fill(tint)
+                Text(labelText)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(tint.opacity(0.18), in: shape)
+                    .overlay {
                         Text(labelText)
                             .font(.headline)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(tint, in: shape)
+                            .mask {
+                                GeometryReader { geo in
+                                    Rectangle()
+                                        .frame(width: geo.size.width * clamped)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
                     }
-                    .mask {
-                        GeometryReader { geo in
-                            Rectangle()
-                                .frame(width: geo.size.width * clamped)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 50)
             } else {
                 Text(labelText)
                     .font(.headline)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(tint, in: shape)
             }
@@ -310,15 +318,16 @@ public struct AckGate: View {
     }
 }
 
-/// Why nothing can be signed. Neither reason can be acknowledged.
+/// Why nothing can be signed. None of these reasons can be acknowledged.
 public enum NothingReason: Sendable {
-    case endpoints, executeCheck
+    case endpoints, executeCheck, unknownInstruction
 
     /// What happened, then the consequence.
     var lines: (String, String) {
         switch self {
         case .endpoints: return ("Endpoints disagree.", "Nothing to sign.")
         case .executeCheck: return ("Execute check failed.", "Nothing to sign.")
+        case .unknownInstruction: return ("Unknown instruction.", "Cannot approve or execute.")
         }
     }
 

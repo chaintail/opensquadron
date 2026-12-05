@@ -10,7 +10,7 @@ public enum KitGlyph: String, CaseIterable, Sendable {
     /// Read again.
     case refresh
     /// Navigation glyphs for tabs and toolbars.
-    case treasury, queue, hedge, navigator, squad, updown, more
+    case treasury, assets, queue, hedge, navigator, squad, updown, more, settings, wallet
 
     /// Stock SF Symbol name (all available on iOS 16+).
     public var systemName: String {
@@ -33,12 +33,15 @@ public enum KitGlyph: String, CaseIterable, Sendable {
         case .out: return "arrow.up.right"
         case .refresh: return "arrow.clockwise"
         case .treasury: return "building.columns"
+        case .assets: return "chart.pie"
         case .queue: return "list.bullet.rectangle"
         case .hedge: return "arrow.left.arrow.right"
         case .navigator: return "safari"
         case .squad: return "person.3"
         case .updown: return "chevron.up.chevron.down"
         case .more: return "ellipsis"
+        case .settings: return "gearshape"
+        case .wallet: return "wallet.pass"
         }
     }
 
@@ -68,6 +71,9 @@ public enum KitGlyph: String, CaseIterable, Sendable {
         case .close: return "Close"
         case .back: return "Back"
         case .more: return "More"
+        case .assets: return "Assets"
+        case .settings: return "Settings"
+        case .wallet: return "Wallet"
         default: return rawValue
         }
     }

@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Pushed S10 Proposal Detail feature ready for deep-link registration (`opensquadron://s/.../p/...`
-/// and `https://<web host>/s/.../p/...`) once `App/Shell/Scripts/registry.py` registers additional
-/// feature types per folder or moves this into its own feature folder.
+/// Pushed S10 Proposal Detail feature registered for both in-app navigation and deep links
+/// (`opensquadron://s/.../p/...` and `https://<web host>/s/.../p/...`).
 public struct ProposalDetailFeature: Feature {
     public var route: String { "proposal/{multisig}/{index}" }
     public var title: String { "Proposal" }
@@ -27,19 +26,14 @@ public struct ProposalDetailFeature: Feature {
 private struct ProposalDetailRouteHost: View {
     let index: String
     let nav: ShellNavigator
-    @StateObject private var store: ProposalsStore
-
-    init(index: String, nav: ShellNavigator) {
-        self.index = index
-        self.nav = nav
-        #if DEBUG
-        _store = StateObject(wrappedValue: ProposalsStore.debugDefault())
-        #else
-        _store = StateObject(wrappedValue: ProposalsStore(loadState: .loading))
-        #endif
-    }
+    @ObservedObject private var store = ProposalsStore.shared
 
     var body: some View {
-        ProposalDetailScreen(store: store, proposalIndex: index, nav: nav)
+        ProposalDetailScreen(
+            store: store,
+            proposalIndex: index,
+            nav: nav,
+            onConnect: { nav.open("connect") }
+        )
     }
 }

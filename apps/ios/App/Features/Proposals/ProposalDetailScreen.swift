@@ -91,11 +91,32 @@ public struct ProposalDetailScreen: View {
             SignSheetHost(
                 store: store,
                 request: request,
-                onClose: { activeSignRequest = nil },
+                onClose: {
+                    activeSignRequest = nil
+                    #if DEBUG
+                    store.debugPresentedSignRequest = nil
+                    #endif
+                },
                 onConnect: onConnect,
                 onOpenURL: onOpenURL
             )
         }
+        #if DEBUG
+        .onAppear {
+            if let pending = store.debugPresentedSignRequest, pending.proposal.index.value == proposalIndex {
+                activeSignRequest = pending
+            }
+        }
+        .onReceive(store.$debugPresentedSignRequest) { next in
+            if let next {
+                if next.proposal.index.value == proposalIndex {
+                    activeSignRequest = next
+                }
+            } else {
+                activeSignRequest = nil
+            }
+        }
+        #endif
         .kitTestId("s10")
     }
 
@@ -824,6 +845,7 @@ public struct ProposalDetailScreen: View {
         let showKeyLine: Bool = {
             switch dock {
             case .vote, .ready, .repropose: return true
+            case .unknownBlocked(let canReject, let canCancel): return canReject || canCancel
             case .locked(_, let canCancel): return canCancel
             default: return false
             }
@@ -891,6 +913,24 @@ public struct ProposalDetailScreen: View {
                 } else {
                     KitButton(ProposalWords.approve, tone: .primary, wide: true, testId: "s10-approve") {
                         activeSignRequest = ActiveSignRequest(proposal: proposal, action: .approve)
+                    }
+                }
+            }
+
+        case .unknownBlocked(let canReject, let canCancel):
+            VStack(alignment: .leading, spacing: 10) {
+                NothingToSign(.unknownInstruction, testId: "s10-nothing")
+                Text(ProposalWords.unknownBlockedLine)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if canReject {
+                    KitButton(ProposalWords.reject, tone: .secondary, wide: true, testId: "s10-reject") {
+                        activeSignRequest = ActiveSignRequest(proposal: proposal, action: .reject)
+                    }
+                } else if canCancel {
+                    KitButton(ProposalWords.cancel, tone: .secondary, wide: true, testId: "s10-cancel") {
+                        activeSignRequest = ActiveSignRequest(proposal: proposal, action: .cancel)
                     }
                 }
             }
@@ -1102,6 +1142,22 @@ private struct SignSheetHost: View {
     }
 
     var body: some View {
+        #if DEBUG
+        SignSheetView(
+            controller: controller,
+            onClose: onClose,
+            onConnect: onConnect,
+            onOpenURL: onOpenURL,
+            nowOverrideMs: store.nowOverrideMs,
+            previewHoldProgress: store.debugHoldProgressOverride
+        )
+        .onAppear {
+            store.debugActiveSignController = controller
+        }
+        .task {
+            await controller.load()
+        }
+        #else
         SignSheetView(
             controller: controller,
             onClose: onClose,
@@ -1112,5 +1168,6 @@ private struct SignSheetHost: View {
         .task {
             await controller.load()
         }
+        #endif
     }
 }

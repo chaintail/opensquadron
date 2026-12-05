@@ -104,6 +104,7 @@ public struct ProposalApprovalRow: Identifiable, Equatable, Sendable {
 public enum ProposalDockState: Equatable, Sendable {
     case none
     case vote(flagged: Bool, approveExecute: Bool)
+    case unknownBlocked(canReject: Bool, canCancel: Bool)
     case mismatch
     case waiting(more: Int)
     case locked(executableAtMs: Int64, canCancel: Bool)
@@ -220,6 +221,11 @@ public enum ProposalModel {
         return executableAt <= nowMs
     }
 
+    /// True when the proposal includes any instruction that could not be decoded locally.
+    public static func hasUnknownInstruction(_ p: ProposalView) -> Bool {
+        SignRules.hasUnknownInstruction(p.actions, flags: p.flags)
+    }
+
     /// True when the proposal requires an explicit acknowledgement before approval.
     public static func isFlagged(_ p: ProposalView) -> Bool {
         if p.flags.contains(where: { flag in
@@ -253,7 +259,7 @@ public enum ProposalModel {
             return me.vote && !hasVoted(p, key: me.key.value)
         }
         if p.status == .approved {
-            return me.execute && isUnlocked(p, nowMs: nowMs)
+            return me.execute && isUnlocked(p, nowMs: nowMs) && !hasUnknownInstruction(p)
         }
         return false
     }
@@ -774,6 +780,9 @@ public enum ProposalModel {
         }
         if p.status == .active {
             if me.vote && !hasVoted(p, key: me.key.value) {
+                if hasUnknownInstruction(p) {
+                    return .unknownBlocked(canReject: true, canCancel: false)
+                }
                 let meets = p.approved.count + 1 >= Int(p.threshold)
                 return .vote(
                     flagged: isFlagged(p),
@@ -784,6 +793,9 @@ public enum ProposalModel {
                 return .waiting(more: max(0, Int(p.threshold) - p.approved.count))
             }
             return .none
+        }
+        if hasUnknownInstruction(p) {
+            return .unknownBlocked(canReject: false, canCancel: me.vote)
         }
         if !isUnlocked(p, nowMs: nowMs) {
             return .locked(executableAtMs: p.executableAt ?? nowMs, canCancel: me.vote)

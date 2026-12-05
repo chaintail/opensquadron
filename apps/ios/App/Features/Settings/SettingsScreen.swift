@@ -1,22 +1,5 @@
 import SwiftUI
 
-/// S02 Settings feature declaration ready for shell toolbar registration once
-/// `App/Features/Settings/Feature.swift` is added via change request.
-public struct SettingsFeature: Feature {
-    public init() {}
-
-    public var route: String { "settings" }
-    public var title: String { "Settings" }
-    public var placement: Placement { .toolbar }
-    public var order: Int { 1 }
-    public var screenId: String { "s02" }
-    public var glyph: KitGlyph? { .more }
-
-    public func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
-        SettingsScreen(store: .shared)
-    }
-}
-
 /// S02 Settings: two RPC endpoints with latency and agreement check, server, network, explorer,
 /// and biometric app lock. Built from stock inset grouped `List`.
 public struct SettingsScreen: View {

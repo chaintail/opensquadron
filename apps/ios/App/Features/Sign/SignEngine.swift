@@ -232,7 +232,91 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
             )
 
         case .configTransaction(let configTx):
-            let snapshot = try Self.makeSnapshot(multisigAddress: multisig, account: decodedMultisig, slot: slot)
+            guard configTx.multisig == multisig,
+                  configTx.index == index,
+                  configTx.bump == txPda.bump
+            else {
+                throw AccountDecodeError.identityMismatch("ConfigTransaction PDA or identity mismatch for \(multisig)#\(index)")
+            }
+
+            var seenLimitAddrs = Set<String>()
+            var referencedLimitAddrs: [String] = []
+            for action in configTx.actions {
+                if case .removeSpendingLimit(let addr) = action, seenLimitAddrs.insert(addr).inserted {
+                    referencedLimitAddrs.append(addr)
+                }
+            }
+
+            var verifiedLimitViews: [SpendingLimitView] = []
+            var verifiedLimitAddrs = Set<String>()
+            var confirmedAbsentLimitAddrs = Set<String>()
+
+            if !referencedLimitAddrs.isEmpty {
+                let limitRead: VerifiedReadResult?
+                do {
+                    limitRead = try await rpc.readVerified(referencedLimitAddrs, commitment: commitment)
+                } catch let mismatch as VerificationMismatchError {
+                    return .endpointMismatch(endpoints: mismatch.read.endpoints)
+                } catch {
+                    // Baseline could not be read from both endpoints; leave unverified so
+                    // SignRules.reconcileConfigActions marks each affected action "effect unknown".
+                    limitRead = nil
+                }
+
+                if let limitRead {
+                    guard limitRead.read.match else {
+                        return .endpointMismatch(endpoints: limitRead.read.endpoints)
+                    }
+                    for (i, addr) in referencedLimitAddrs.enumerated() {
+                        guard i < limitRead.accounts.count else { continue }
+                        guard let account = limitRead.accounts[i] else {
+                            confirmedAbsentLimitAddrs.insert(addr)
+                            continue
+                        }
+                        if account.owner != programId || account.executable {
+                            confirmedAbsentLimitAddrs.insert(addr)
+                            continue
+                        }
+                        do {
+                            guard case .spendingLimit(let sl) = try SquadsAccounts.decode(
+                                account,
+                                expectedType: .spendingLimit,
+                                programId: programId,
+                                core: core
+                            ) else {
+                                continue
+                            }
+                            if sl.multisig != multisig {
+                                confirmedAbsentLimitAddrs.insert(addr)
+                                continue
+                            }
+                            let derived = try SquadsPda.spendingLimit(
+                                multisig: multisig,
+                                createKey: sl.createKey,
+                                programId: programId,
+                                core: core
+                            )
+                            guard derived.address == addr, derived.bump == sl.bump else {
+                                continue
+                            }
+                            if let view = try Self.makeSpendingLimitView(address: addr, account: sl) {
+                                verifiedLimitViews.append(view)
+                                verifiedLimitAddrs.insert(addr)
+                            }
+                        } catch {
+                            // Unreadable/malformed Squads account -> keep out of verified & absent sets
+                            // so it renders as "effect unknown".
+                        }
+                    }
+                }
+            }
+
+            let snapshot = try Self.makeSnapshot(
+                multisigAddress: multisig,
+                account: decodedMultisig,
+                spendingLimits: verifiedLimitViews,
+                slot: slot
+            )
             let decodedConfig = try ConfigDecoder.decodeConfigTransaction(
                 accountAddress: try Address(txPda.address),
                 account: configTx,
@@ -241,7 +325,13 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                 programId: programId,
                 core: core
             )
-            let result = decodedConfig.toDecodeResult()
+            let reconciledActions = SignRules.reconcileConfigActions(
+                configActions: decodedConfig.configActions,
+                decodedActions: decodedConfig.actions,
+                verifiedSpendingLimits: verifiedLimitAddrs,
+                confirmedAbsentSpendingLimits: confirmedAbsentLimitAddrs,
+                spendingLimitsEnumerated: false
+            )
             return .verified(
                 VerifiedSigningRead(
                     endpoints: verified.read.endpoints,
@@ -263,8 +353,8 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                     cancelled: decodedProposal.cancelled,
                     vaultIndex: nil,
                     vaultAddress: nil,
-                    actions: result.actions,
-                    flags: result.flags,
+                    actions: reconciledActions,
+                    flags: decodedConfig.flags,
                     payloadHashHex: payloadHashHex,
                     chainNowMs: chainNowMs,
                     readAtMs: nowProvider(),
@@ -397,9 +487,34 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         }
     }
 
+    private static let spendingPeriods: [SpendingLimitPeriod] = [.oneTime, .day, .week, .month]
+
+    private static func makeSpendingLimitView(
+        address: String,
+        account: SpendingLimitAccount
+    ) throws -> SpendingLimitView? {
+        let periodIdx = Int(account.period)
+        guard periodIdx < spendingPeriods.count else { return nil }
+        guard ByteCodec.isValidU64(account.amount), ByteCodec.isValidU64(account.remainingAmount) else {
+            return nil
+        }
+        let mintStr = account.mint == DecodePrograms.system ? "SOL" : account.mint
+        return SpendingLimitView(
+            address: try Address(address),
+            vaultIndex: Int64(account.vaultIndex),
+            mint: try AssetMint(mintStr),
+            amount: try U64(account.amount),
+            remaining: try U64(account.remainingAmount),
+            period: spendingPeriods[periodIdx],
+            members: try account.members.map { try Address($0) },
+            destinations: try account.destinations.map { try Address($0) }
+        )
+    }
+
     private static func makeSnapshot(
         multisigAddress: String,
         account: MultisigAccount,
+        spendingLimits: [SpendingLimitView] = [],
         slot: UInt64
     ) throws -> SquadronSnapshot {
         let configAuth: Address? = account.configAuthority == DecodePrograms.system
@@ -428,7 +543,7 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
             rentCollector: rentCollector,
             members: members,
             vaults: [],
-            spendingLimits: [],
+            spendingLimits: spendingLimits,
             slot: Int64(slot)
         )
     }
@@ -515,9 +630,16 @@ public final class SignSessionController: ObservableObject {
         self.acknowledged = acknowledged
     }
 
+    private var blocksUnknownInstructions: Bool {
+        action == .approve || action == .execute || action == .approveAndExecute
+    }
+
     /// True only when hold-to-confirm may unlock for the current phase and warning state.
     public var canConfirmHold: Bool {
         guard case .ready(let read, _, _, _) = phase, wallet?.identity != nil else { return false }
+        if blocksUnknownInstructions && SignRules.hasUnknownInstruction(read.actions, flags: read.flags) {
+            return false
+        }
         if SignRules.needsAcknowledgement(action: action, read: read, projection: projection) {
             return acknowledged
         }
@@ -557,6 +679,12 @@ public final class SignSessionController: ObservableObject {
               let wallet,
               let identity = wallet.identity
         else {
+            return
+        }
+
+        if blocksUnknownInstructions && SignRules.hasUnknownInstruction(activeRead.actions, flags: activeRead.flags) {
+            acknowledged = false
+            phase = .blocked(read: activeRead, reason: .unknownInstruction)
             return
         }
 
@@ -653,7 +781,11 @@ public final class SignSessionController: ObservableObject {
 
         let verifiedSig: String
         do {
-            verifiedSig = try SignedTransactionVerifier.verify(unsigned: prepared, returned: walletResult)
+            verifiedSig = try SignedTransactionVerifier.verify(
+                unsigned: prepared,
+                returned: walletResult,
+                expectedMemberKey: identity.publicKey
+            )
         } catch {
             phase = .failed(read: activeRead, word: "Not sent", message: error.localizedDescription, signature: nil)
             return
@@ -664,6 +796,9 @@ public final class SignSessionController: ObservableObject {
         let sentSig: String
         do {
             sentSig = try await backend.sendSignedTransaction(walletResult.signedTransactionB64)
+            guard sentSig == verifiedSig else {
+                throw SignPrepareError.failed("The RPC node returned an unexpected transaction signature.")
+            }
             phase = .sending(read: activeRead, signature: sentSig)
             let status = try await backend.confirmSignature(sentSig)
             if let err = status.err {

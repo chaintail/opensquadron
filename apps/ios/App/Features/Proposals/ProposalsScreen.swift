@@ -235,27 +235,45 @@ public struct ProposalsScreen: View {
         let creator = ProposalModel.member(in: snapshot, key: proposal.creator.value)
         let agentName = creator?.kind == .agent ? (creator?.label ?? ProposalWords.agent) : nil
 
-        return NavigationLink {
-            ProposalDetailScreen(
-                store: store,
-                proposalIndex: proposal.index.value,
-                nav: nav,
-                onConnect: onConnect
-            )
-        } label: {
-            FlightStrip(
-                state: ProposalModel.stripState(proposal, needs: needs, nowMs: nowMs),
-                index: "#\(proposal.index.value)",
-                kind: ProposalModel.kindWord(proposal).rawValue,
-                vault: proposal.vaultIndex.map { ProposalWords.vault(Int($0)) },
-                agent: agentName,
-                age: ProposalModel.stripAge(atMs: proposal.statusAt, nowMs: nowMs),
-                title: ProposalModel.title(proposal),
-                amount: ProposalModel.stripAmount(proposal),
-                checks: ProposalModel.stripChecks(proposal, snapshot: snapshot),
-                testId: "s09-row-\(proposal.index.value)"
-            ) {
-                stripTrailing(proposal, snapshot: snapshot, needs: needs, nowMs: nowMs)
+        let stripContent = FlightStrip(
+            state: ProposalModel.stripState(proposal, needs: needs, nowMs: nowMs),
+            index: "#\(proposal.index.value)",
+            kind: ProposalModel.kindWord(proposal).rawValue,
+            vault: proposal.vaultIndex.map { ProposalWords.vault(Int($0)) },
+            agent: agentName,
+            age: ProposalModel.stripAge(atMs: proposal.statusAt, nowMs: nowMs),
+            title: ProposalModel.title(proposal),
+            amount: ProposalModel.stripAmount(proposal),
+            checks: ProposalModel.stripChecks(proposal, snapshot: snapshot),
+            testId: "s09-row-\(proposal.index.value)"
+        ) {
+            stripTrailing(proposal, snapshot: snapshot, needs: needs, nowMs: nowMs)
+        }
+
+        return Group {
+            if nav != nil {
+                NavigationLink(
+                    value: ShellRoute(
+                        pattern: "proposal/{multisig}/{index}",
+                        args: RouteArgs([
+                            "multisig": proposal.multisig.value,
+                            "index": proposal.index.value,
+                        ])
+                    )
+                ) {
+                    stripContent
+                }
+            } else {
+                NavigationLink {
+                    ProposalDetailScreen(
+                        store: store,
+                        proposalIndex: proposal.index.value,
+                        nav: nav,
+                        onConnect: onConnect
+                    )
+                } label: {
+                    stripContent
+                }
             }
         }
     }

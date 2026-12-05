@@ -8,9 +8,9 @@ struct ShellView: View {
     @StateObject private var nav: ShellNavigator
     @StateObject private var badges = ShellBadges()
 
-    init(layout: ShellLayout) {
+    init(layout: ShellLayout, navigator: ShellNavigator? = nil) {
         self.layout = layout
-        _nav = StateObject(wrappedValue: ShellNavigator(layout: layout))
+        _nav = StateObject(wrappedValue: navigator ?? ShellNavigator(layout: layout))
     }
 
     var body: some View {

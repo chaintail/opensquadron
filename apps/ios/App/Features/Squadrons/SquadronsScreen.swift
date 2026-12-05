@@ -82,6 +82,8 @@ public struct SquadronsScreen: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color(.systemGroupedBackground))
             .kitImmediateTouches()
             .navigationTitle("Squadrons")
             .navigationBarTitleDisplayMode(.inline)

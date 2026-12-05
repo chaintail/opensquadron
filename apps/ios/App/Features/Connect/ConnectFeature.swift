@@ -9,7 +9,7 @@ public struct ConnectFeature: Feature {
     public var placement: Placement { .toolbar }
     public var order: Int { 0 }
     public var screenId: String { "s01" }
-    public var glyph: KitGlyph? { .more }
+    public var glyph: KitGlyph? { .wallet }
 
     public func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
         ConnectFeatureHost(nav: nav)

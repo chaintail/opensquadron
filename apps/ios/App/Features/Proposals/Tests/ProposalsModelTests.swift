@@ -85,9 +85,26 @@ final class ProposalsModelTests: XCTestCase {
             .vote(flagged: false, approveExecute: false)
         )
 
-        // Flagged active needing vote
+        // Unknown instruction active proposal blocks approval, leaving reject available
         XCTAssertEqual(
             ProposalModel.dockState(p7, snapshot: set.snapshot, viewer: viewer, nowMs: fixedNowMs),
+            .unknownBlocked(canReject: true, canCancel: false)
+        )
+
+        // Decoded danger-flagged active proposal requires acknowledgement
+        let flaggedDecoded = ProposalView(
+            multisig: p6.multisig, index: p6.index, kind: p6.kind, status: p6.status,
+            stale: p6.stale, statusAt: p6.statusAt, executableAt: p6.executableAt,
+            threshold: p6.threshold, rejectCutoff: p6.rejectCutoff,
+            approved: p6.approved, rejected: p6.rejected, cancelled: p6.cancelled,
+            creator: p6.creator, vaultIndex: p6.vaultIndex, memo: p6.memo,
+            actions: p6.actions,
+            flags: [RiskFlag(code: .AUTHORITY_CHANGE, severity: .danger, enforcement: .onChain, evidence: [:])],
+            simulation: p6.simulation, executeCheck: p6.executeCheck, read: p6.read, pdas: p6.pdas,
+            innerMessageB64: p6.innerMessageB64
+        )
+        XCTAssertEqual(
+            ProposalModel.dockState(flaggedDecoded, snapshot: set.snapshot, viewer: viewer, nowMs: fixedNowMs),
             .vote(flagged: true, approveExecute: false)
         )
 

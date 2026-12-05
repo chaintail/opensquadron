@@ -7,8 +7,8 @@ in step with packages/ui-tokens/brand.
     registry.py print      prints the registry text
 
 generate writes, only when the content changed:
-  App/Shell/Generated/ShellRegistry.swift   one entry per App/Features/<Name>/Feature.swift
-                                            (type <Name>Feature) and per App/Panels/<id>/Panel.swift
+  App/Shell/Generated/ShellRegistry.swift   one entry per App/Features/<Name>/<Name>Feature.swift
+                                            (type <Name>Feature) and per App/Panels/<id>/<Id>Panel.swift
                                             (type <Id>Panel, id from DetailPanelId.json, in its order),
                                             and the https link host from docs/decisions/owner.json
   App/Shell/Assets.xcassets/AppIcon.appiconset/AppIcon.png   from packages/ui-tokens/brand
@@ -58,14 +58,14 @@ def features(root: Path) -> list:
     for entry in sorted(folder.iterdir(), key=lambda p: p.name):
         if not entry.is_dir():
             continue
-        source = entry / "Feature.swift"
-        if not source.is_file():
-            raise Problem(f"App/Features/{entry.name} has no Feature.swift")
         if not NAME.match(entry.name):
             raise Problem(f"App/Features/{entry.name}: folder names are UpperCamelCase")
         type_name = f"{entry.name}Feature"
+        source = entry / f"{type_name}.swift"
+        if not source.is_file():
+            raise Problem(f"App/Features/{entry.name} has no {type_name}.swift")
         if not declares(source, type_name):
-            raise Problem(f"App/Features/{entry.name}/Feature.swift must declare {type_name}")
+            raise Problem(f"App/Features/{entry.name}/{type_name}.swift must declare {type_name}")
         out.append(type_name)
     return out
 
@@ -87,12 +87,12 @@ def panels(root: Path, order: list) -> list:
                 continue
             if entry.name not in order:
                 raise Problem(f"App/Panels/{entry.name}: not a DetailPanelId; known ids are {', '.join(order)}")
-            source = entry / "Panel.swift"
-            if not source.is_file():
-                raise Problem(f"App/Panels/{entry.name} has no Panel.swift")
             type_name = entry.name[:1].upper() + entry.name[1:] + "Panel"
+            source = entry / f"{type_name}.swift"
+            if not source.is_file():
+                raise Problem(f"App/Panels/{entry.name} has no {type_name}.swift")
             if not declares(source, type_name):
-                raise Problem(f"App/Panels/{entry.name}/Panel.swift must declare {type_name}")
+                raise Problem(f"App/Panels/{entry.name}/{type_name}.swift must declare {type_name}")
             found[entry.name] = type_name
     return [found[i] for i in order if i in found]
 

@@ -61,9 +61,10 @@ public enum SignSheetAction: String, CaseIterable, Hashable, Identifiable, Senda
     }
 }
 
-/// Why the hold is locked or withheld. Endpoint mismatch and failed execute check can never be acknowledged.
+/// Why the hold is locked or withheld. Endpoint mismatch, unknown instructions and failed execute checks can never be acknowledged.
 public enum SignBlockReason: Equatable, Sendable {
     case endpoints(endpoints: [String])
+    case unknownInstruction
     case executeCheck(detail: String?)
     case locked(releaseAtMs: Int64)
     case tooLarge(walletName: String, byteLength: Int, limit: Int, webURL: URL)
@@ -234,6 +235,16 @@ public enum SignRules {
         "memo",
     ]
 
+    /// True when any instruction could not be decoded locally into a known semantic action.
+    /// Unknown instructions cannot be approved or executed, even with an acknowledgement toggle.
+    public static func hasUnknownInstruction(
+        _ actions: [DecodedAction],
+        flags: [RiskFlag] = []
+    ) -> Bool {
+        actions.contains(where: { $0.kind == "unknown" })
+            || flags.contains(where: { $0.code == .UNKNOWN_PROGRAM })
+    }
+
     public static func blockFor(
         action: SignSheetAction,
         read: VerifiedSigningRead,
@@ -270,6 +281,9 @@ public enum SignRules {
             if action == .reject && read.rejected.contains(memberKey) {
                 return .closed("You rejected this proposal. Nothing to sign.")
             }
+            if action == .approve && hasUnknownInstruction(read.actions, flags: read.flags) {
+                return .unknownInstruction
+            }
             return nil
 
         case .cancel:
@@ -293,6 +307,9 @@ public enum SignRules {
             }
             if read.txKind == .config && read.stale {
                 return .closed("Stale. A settings change replaced this proposal. Nothing to sign.")
+            }
+            if hasUnknownInstruction(read.actions, flags: read.flags) {
+                return .unknownInstruction
             }
             let releaseChainMs = read.executableAtMs ?? (read.statusAtMs + read.timeLockSec * 1000)
             if read.chainTime(localNowMs: nowMs) < releaseChainMs {
@@ -322,6 +339,9 @@ public enum SignRules {
             if read.approved.count + 1 < read.threshold {
                 return .closed("Approve and execute needs your approval to be the last one. Nothing to sign.")
             }
+            if hasUnknownInstruction(read.actions, flags: read.flags) {
+                return .unknownInstruction
+            }
             return nil
         }
     }
@@ -333,6 +353,7 @@ public enum SignRules {
 
     /// True when the signer must toggle "I read the warning above" before the hold unlocks.
     /// Reject and cancel never require an extra warning acknowledgement.
+    /// Unknown instructions are blocked outright by `blockFor` and never become signable via acknowledgement.
     public static func needsAcknowledgement(
         action: SignSheetAction,
         read: VerifiedSigningRead,
@@ -344,7 +365,6 @@ public enum SignRules {
             flag.severity == .danger
                 || flag.code == .AGENT_CONFIG_PROPOSAL
                 || flag.code == .NONCE_USE
-                || flag.code == .UNKNOWN_PROGRAM
                 || flag.code == .AUTHORITY_CHANGE
                 || flag.code == .VAULT_TAKEOVER
                 || flag.code == .TOKEN_DELEGATE_OR_CLOSE
@@ -355,6 +375,106 @@ public enum SignRules {
             return true
         }
         return read.txKind == .config || read.actions.contains(where: { $0.kind == "config" })
+    }
+
+    /// Reconciles decoded config actions when the spending-limit baseline could not be fully read
+    /// from both endpoints so an unreadable baseline is always described as "effect unknown" and
+    /// never as "No change" or "no effect".
+    public static func reconcileConfigActions(
+        configActions: [ConfigAction],
+        decodedActions: [DecodedActionConfig],
+        verifiedSpendingLimits: Set<String>,
+        confirmedAbsentSpendingLimits: Set<String>,
+        spendingLimitsEnumerated: Bool
+    ) -> [DecodedAction] {
+        var seenVerifiedRemovals = Set<String>()
+        return zip(configActions, decodedActions).map { rawAction, decoded in
+            switch rawAction {
+            case .removeSpendingLimit(let payload):
+                let addr = payload.spendingLimit.value
+                if verifiedSpendingLimits.contains(addr) {
+                    if seenVerifiedRemovals.insert(addr).inserted {
+                        if spendingLimitsEnumerated {
+                            return .config(decoded)
+                        }
+                        return .config(
+                            DecodedActionConfig(
+                                op: decoded.op,
+                                before: stripSpendingLimitCountPrefix(decoded.before),
+                                after: stripSpendingLimitCountPrefix(decoded.after)
+                            )
+                        )
+                    } else {
+                        // A second removal of an already-verified limit removed earlier in this same proposal.
+                        return .config(
+                            DecodedActionConfig(
+                                op: decoded.op,
+                                before: spendingLimitsEnumerated ? decoded.before : "spending limit \(addr) already removed by an earlier action",
+                                after: decoded.after
+                            )
+                        )
+                    }
+                }
+                if confirmedAbsentSpendingLimits.contains(addr) {
+                    return .config(
+                        DecodedActionConfig(
+                            op: decoded.op,
+                            before: spendingLimitsEnumerated ? decoded.before : "spending limit \(addr) not found on chain",
+                            after: decoded.after
+                        )
+                    )
+                }
+                // Baseline could not be read from both endpoints: never claim "No change" / "no effect".
+                return .config(
+                    DecodedActionConfig(
+                        op: decoded.op,
+                        before: "spending limit \(addr) could not be read from both endpoints",
+                        after: "effect unknown; spending limit \(addr) could not be read from both endpoints"
+                    )
+                )
+
+            case .removeMember:
+                guard !spendingLimitsEnumerated else { return .config(decoded) }
+                if decoded.after.hasPrefix("No change:") {
+                    return .config(decoded)
+                }
+                return .config(
+                    DecodedActionConfig(
+                        op: decoded.op,
+                        before: decoded.before,
+                        after: "\(decoded.after); spending-limit effect unknown (existing spending limits could not be read from both endpoints)"
+                    )
+                )
+
+            case .addSpendingLimit:
+                guard !spendingLimitsEnumerated else { return .config(decoded) }
+                let detailSuffix: String
+                if let range = decoded.after.range(of: "; new: ") {
+                    detailSuffix = String(decoded.after[range.lowerBound...])
+                } else {
+                    detailSuffix = ""
+                }
+                return .config(
+                    DecodedActionConfig(
+                        op: decoded.op,
+                        before: "existing spending limits could not be read from both endpoints",
+                        after: "effect unknown on existing spending limits\(detailSuffix)"
+                    )
+                )
+
+            default:
+                return .config(decoded)
+            }
+        }
+    }
+
+    private static func stripSpendingLimitCountPrefix(_ text: String) -> String {
+        guard let range = text.range(of: "; ") else { return text }
+        let prefix = text[..<range.lowerBound]
+        if prefix.hasSuffix("spending limit") || prefix.hasSuffix("spending limits") {
+            return String(text[range.upperBound...])
+        }
+        return text
     }
 
     /// Extended hold applies to reject and any acknowledged warning; execute uses the normal hold.

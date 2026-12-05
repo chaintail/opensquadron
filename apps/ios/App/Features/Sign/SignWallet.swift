@@ -1,4 +1,5 @@
 import ChainCore
+import CryptoKit
 import Foundation
 
 /// Connected wallet identity displayed on S10 and S11.
@@ -81,12 +82,14 @@ public actor WalletSessionGuard {
     }
 }
 
-/// Verifies that the signed wire transaction returned by a wallet matches the exact unsigned
-/// message built on device and carries a non-zero signature for the fee payer.
+/// Verifies that the signed wire transaction returned by a wallet matches the exact cleared
+/// message built on device, carries the exact expected signer set bound to the connected member
+/// key, and holds a valid Ed25519 signature in every required signature slot.
 public enum SignedTransactionVerifier {
     public static func verify(
         unsigned: UnsignedTransaction,
-        returned: SignWalletResult
+        returned: SignWalletResult,
+        expectedMemberKey: String
     ) throws -> String {
         let rawSigned: Data
         do {
@@ -105,21 +108,35 @@ public enum SignedTransactionVerifier {
             throw SignWalletError.invalidReturn("Could not verify the local transaction message.")
         }
 
+        let expectedMemberBytes: Data
+        do {
+            expectedMemberBytes = try Base58.decodePublicKey(expectedMemberKey)
+        } catch {
+            throw SignWalletError.invalidReturn("Could not verify the connected member key.")
+        }
+
+        let messageSigners = try parseRequiredSigners(from: expectedMessage)
+        guard !messageSigners.isEmpty else {
+            throw SignWalletError.invalidReturn("The local transaction message declares no required signers.")
+        }
+        let messageSignerKeys = messageSigners.map { Base58.encode($0) }
+        guard unsigned.requiredSigners == messageSignerKeys else {
+            throw SignWalletError.invalidReturn("The local transaction signers do not match the message header.")
+        }
+        guard messageSigners[0] == expectedMemberBytes else {
+            throw SignWalletError.invalidReturn("The connected member key does not match the transaction signer. Nothing was sent.")
+        }
+
         let bytes = [UInt8](rawSigned)
-        guard let (sigCount, sigStart) = decodeShortVec(bytes) else {
+        guard let (sigCount, sigStart) = decodeShortVec(bytes, at: 0) else {
             throw SignWalletError.invalidReturn("The signed transaction header is malformed.")
         }
-        guard sigCount == max(1, unsigned.requiredSigners.count) else {
-            throw SignWalletError.invalidReturn("The wallet changed the signature slot count.")
+        guard sigCount == messageSigners.count else {
+            throw SignWalletError.invalidReturn("The wallet returned an unexpected number of signatures. Nothing was sent.")
         }
         let messageStart = sigStart + sigCount * 64
         guard messageStart <= bytes.count else {
             throw SignWalletError.invalidReturn("The signed transaction is truncated.")
-        }
-
-        let firstSignature = Data(bytes[sigStart..<(sigStart + 64)])
-        guard firstSignature.contains(where: { $0 != 0 }) else {
-            throw SignWalletError.invalidReturn("The wallet returned an unsigned transaction.")
         }
 
         let signedMessage = Data(bytes[messageStart...])
@@ -127,22 +144,91 @@ public enum SignedTransactionVerifier {
             throw SignWalletError.invalidReturn("The wallet modified the transaction message. Nothing was sent.")
         }
 
+        var firstSignature: Data?
+        for index in 0..<sigCount {
+            let start = sigStart + index * 64
+            let sigBytes = Data(bytes[start..<(start + 64)])
+            guard sigBytes.contains(where: { $0 != 0 }) else {
+                throw SignWalletError.invalidReturn("The wallet returned a missing signature. Nothing was sent.")
+            }
+            let publicKey: Curve25519.Signing.PublicKey
+            do {
+                publicKey = try Curve25519.Signing.PublicKey(rawRepresentation: messageSigners[index])
+            } catch {
+                throw SignWalletError.invalidReturn("Could not load signer public key for signature verification. Nothing was sent.")
+            }
+            guard publicKey.isValidSignature(sigBytes, for: expectedMessage) else {
+                throw SignWalletError.invalidReturn("The wallet signature did not verify against the cleared transaction. Nothing was sent.")
+            }
+            if index == 0 {
+                firstSignature = sigBytes
+            }
+        }
+
+        guard let firstSignature else {
+            throw SignWalletError.invalidReturn("The wallet returned a missing signature. Nothing was sent.")
+        }
         let encodedSig = Base58.encode(firstSignature)
         if let reported = returned.signature, !reported.isEmpty, reported != encodedSig {
-            throw SignWalletError.invalidReturn("The wallet signature does not match the signed transaction.")
+            throw SignWalletError.invalidReturn("The wallet signature does not match the signed transaction. Nothing was sent.")
         }
         return encodedSig
     }
 
-    private static func decodeShortVec(_ bytes: [UInt8]) -> (count: Int, nextOffset: Int)? {
+    private static func parseRequiredSigners(from message: Data) throws -> [Data] {
+        let bytes = [UInt8](message)
+        guard !bytes.isEmpty else {
+            throw SignWalletError.invalidReturn("The local transaction message is empty.")
+        }
+        var offset = 0
+        if (bytes[0] & 0x80) != 0 {
+            let version = bytes[0] & 0x7f
+            guard version == 0 else {
+                throw SignWalletError.invalidReturn("Unsupported transaction message version.")
+            }
+            offset = 1
+        }
+        guard offset + 3 <= bytes.count else {
+            throw SignWalletError.invalidReturn("The local transaction message header is truncated.")
+        }
+        let numRequiredSignatures = Int(bytes[offset])
+        offset += 3
+        guard let (accountKeyCount, keysStart) = decodeShortVec(bytes, at: offset) else {
+            throw SignWalletError.invalidReturn("The local transaction message account list is malformed.")
+        }
+        guard numRequiredSignatures >= 1, numRequiredSignatures <= accountKeyCount else {
+            throw SignWalletError.invalidReturn("The local transaction message has an invalid signer count.")
+        }
+        let keysEnd = keysStart + accountKeyCount * 32
+        guard keysEnd <= bytes.count else {
+            throw SignWalletError.invalidReturn("The local transaction message account keys are truncated.")
+        }
+        var signers: [Data] = []
+        signers.reserveCapacity(numRequiredSignatures)
+        for i in 0..<numRequiredSignatures {
+            let start = keysStart + i * 32
+            signers.append(Data(bytes[start..<(start + 32)]))
+        }
+        return signers
+    }
+
+    private static func decodeShortVec(_ bytes: [UInt8], at start: Int) -> (count: Int, nextOffset: Int)? {
         var value = 0
         var shift = 0
-        var offset = 0
-        while offset < bytes.count && offset < 3 {
+        var offset = start
+        var consumed = 0
+        while offset < bytes.count && consumed < 3 {
             let b = Int(bytes[offset])
+            if consumed == 2 && (b & 0xfc) != 0 {
+                return nil
+            }
             value |= (b & 0x7f) << shift
             offset += 1
+            consumed += 1
             if (b & 0x80) == 0 {
+                if consumed > 1 && b == 0 {
+                    return nil
+                }
                 return (value, offset)
             }
             shift += 7

@@ -16,18 +16,13 @@ struct ProposalsFeature: Feature {
 
 private struct ProposalsTabHost: View {
     let nav: ShellNavigator
-    @StateObject private var store: ProposalsStore
-
-    init(nav: ShellNavigator) {
-        self.nav = nav
-        #if DEBUG
-        _store = StateObject(wrappedValue: ProposalsStore.debugDefault())
-        #else
-        _store = StateObject(wrappedValue: ProposalsStore(loadState: .loading))
-        #endif
-    }
+    @ObservedObject private var store = ProposalsStore.shared
 
     var body: some View {
-        ProposalsScreen(store: store, nav: nav)
+        ProposalsScreen(
+            store: store,
+            nav: nav,
+            onConnect: { nav.open("connect") }
+        )
     }
 }
