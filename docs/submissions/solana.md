@@ -16,7 +16,7 @@ The team is registered on the hackathon page. One submission is made for the tea
 
 ### Repository
 
-https://github.com/chaintail/opensquadron (Apache-2.0).
+https://github.com/chaintail/opensquadron (AGPL-3.0-only).
 
 OPEN: the owner makes the repository public before the link is submitted.
 

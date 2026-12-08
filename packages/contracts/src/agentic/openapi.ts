@@ -65,7 +65,7 @@ export function agenticOpenApi(): JsonObject {
       version: AGENTIC_API_VERSION,
       description:
         "Policy, agent and MCP routes (contracts-agentic-v1). The agent key holds Initiate only: it proposes and never approves or executes. Policies are member-signed; the server stores and evaluates them but cannot write one.",
-      license: { name: "Apache-2.0", identifier: "Apache-2.0" },
+      license: { name: "AGPL-3.0-only", identifier: "AGPL-3.0-only" },
     },
     jsonSchemaDialect: "https://json-schema.org/draft/2020-12/schema",
     servers: [{ url: "/" }],

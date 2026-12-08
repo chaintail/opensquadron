@@ -136,7 +136,7 @@ In ledger R-19, Voter 1 and Voter 2 approve and Voter 2 executes. When the Seeke
 | 18 | The program refuses it on Solana, as you saw (1:35) | claim 5 | QA-07a |
 | 19 | Every number shows its source and its age (1:55) | AGENTS.md, Exact decimals (every market value is a `Reading` with its source, age and endpoint); S17 last live call per endpoint | WEB-17 |
 | 20 | Prices and pool depth come from the CoinGecko API (1:55) | the inputs of the run records in `proof/cut3/core/`; S17 capture with the CoinGecko calls | QA-07a, WEB-17 |
-| 21 | Open source (2:10) | `LICENSE` (Apache-2.0) at the repository root | F-01 |
+| 21 | Open source (2:10) | `LICENSE` (AGPL-3.0) at the repository root | F-01 |
 | 22 | It runs from the README (2:10) | `tools/proof/readme-run/`: clone, install, `npm run verify -- --offline`, server and web start | QA-08 |
 | 23 | Every signature in this video is in the repo, checked against Solana by one command (2:10) | `proof/cut3/core/`, `proof/cut3/mcp/`, `proof/cut3/ios/`, checked by `npm run verify`; QA-11c matches each signature shown to the files | QA-07a, QA-07b, QA-07c, QA-11c |
 

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-05",
+ "updated": "2026-12-08",
  "rule": "Builders work on each decision's default until the owner answers. An answer replaces the default and sets answered to true. Nothing from an earlier internal app, tx-guard or the partner connector is copied into this repository unless reuse.signedOff is true.",
  "decisions": [
   {
@@ -34,7 +34,8 @@
      "scope": "as much as needed from the earlier internal app",
      "condition": "Every copied file is cleaned of the source project's names, addresses and endpoints before it is committed"
     }
-   }
+   },
+   "note": "The licence in this answer was changed by the owner on 2026-12-08 to AGPL-3.0-only; see decision 16 (key license). The rest of this answer stands."
   },
   {
    "id": 2,
@@ -261,6 +262,27 @@
    "recommendation": "Optional, after Cut 1. The app, README and store text carry the disclaimer. No permission is needed to ship; the name OpenSquadron stays.",
    "answered": false,
    "answer": null
+  },
+  {
+   "id": 16,
+   "key": "license",
+   "step": "O-01a",
+   "question": "Project licence (changes the licence answered in decision 1)",
+   "default": {
+    "license": "Apache-2.0"
+   },
+   "recommendation": "Keep the Apache-2.0 answer from decision 1 unless the owner changes it.",
+   "answered": true,
+   "answer": {
+    "license": "AGPL-3.0-only",
+    "date": "2026-12-08",
+    "ownerWords": [
+     "Wait license is supposed to be AGPL3",
+     "Whatever one forces derivatives to be open source too"
+    ],
+    "supersedes": "decision 1 answer.license (Apache-2.0)",
+    "note": "Third-party code keeps its own licence: the Percolator-derived files stay Apache-2.0 with their notices."
+   }
   }
  ]
 }

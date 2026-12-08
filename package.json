@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "OpenSquadron: an open-source treasury client for Squads v4 multisigs on Solana",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=24 <25"

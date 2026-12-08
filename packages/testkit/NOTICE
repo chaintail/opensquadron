@@ -24,7 +24,7 @@ Program artifacts
 fixtures/programs contains deployed Solana executable bytes originally read
 from mainnet-beta ProgramData accounts by perps-sim. Each file omits the
 45-byte ProgramData metadata header. The manifest identifies each deployment
-and pins the artifact bytes. These are test inputs; the repository's Apache-2.0
+and pins the artifact bytes. These are test inputs; the repository's AGPL-3.0-only
 license does not relicense third-party program binaries. Each one stays under
 its own upstream license:
 

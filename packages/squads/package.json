@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Squads v4 reads, proposal builders, config, health, discovery, creation and closing",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Decoders from inner messages to decoded actions and flags, simulation tags and the wording table",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

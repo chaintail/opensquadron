@@ -30,7 +30,7 @@ Apps: web desktop, web 390, Android. Builders: WEB-03 (`apps/web/src/features/co
 
 ## Layout structure
 
-- **All frames**: mark and "OpenSquadron" word mark; heading "Connect a wallet"; one line "Sign with your own key. OpenSquadron never holds it."; the wallet list card; "Watch an address" row (eye icon, chevron); footer "Open source. Apache 2.0." with a link "Source".
+- **All frames**: mark and "OpenSquadron" word mark; heading "Connect a wallet"; one line "Sign with your own key. OpenSquadron never holds it."; the wallet list card; "Watch an address" row (eye icon, chevron); footer "Open source. AGPL-3.0." with a link "Source".
 - **Web**: wallet-standard wallets found in the browser; on Android browsers the Mobile Wallet Adapter wallets too. Installed wallets first, then "More wallets" (expands). A row shows icon, name, and "Installed" in `type.caption`.
 - **Android**: installed MWA wallets; Seed Vault Wallet first with a Seeker mark chip "Seeker"; others below.
 - **Watch an address**: a sheet with one input (paste or scan QR), "Open" button; invalid input shows an inline error.
@@ -63,7 +63,7 @@ Shared table in README. Connecting shows the phase-locked dots in the row that w
 
 ## On-screen words
 
-"OpenSquadron", "Connect a wallet", "Sign with your own key. OpenSquadron never holds it.", "Installed", "More wallets", "Seed Vault Wallet", "Seeker", "Watch an address", "Paste an address or scan a QR code", "Scan QR", "Open", "That is not a Solana address.", "Approve in Phantom", "Phantom did not connect.", "Try again", "No wallet found in this browser", "Your key", "Copy", "Switch wallet", "Disconnect", "Squadrons for this key", "Open source. Apache 2.0.", "Source".
+"OpenSquadron", "Connect a wallet", "Sign with your own key. OpenSquadron never holds it.", "Installed", "More wallets", "Seed Vault Wallet", "Seeker", "Watch an address", "Paste an address or scan a QR code", "Scan QR", "Open", "That is not a Solana address.", "Approve in Phantom", "Phantom did not connect.", "Try again", "No wallet found in this browser", "Your key", "Copy", "Switch wallet", "Disconnect", "Squadrons for this key", "Open source. AGPL-3.0.", "Source".
 
 ## Test ids
 

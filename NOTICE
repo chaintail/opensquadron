@@ -1,28 +1,61 @@
 OpenSquadron
 Copyright 2026 Chaintail Labs Inc. and the OpenSquadron contributors
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3 only
+(SPDX-License-Identifier: AGPL-3.0-only), as published by the Free Software
+Foundation. See LICENSE for the full text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
 
 Independent open-source project. Not affiliated with Squads Labs.
 
 Third-party code
 ----------------
 Files ported or vendored from other open-source projects keep their original
-copyright and licence notice at the top of the file. Vendored trees live in a
-vendor/ folder with the upstream LICENSE file beside them. Each such source is
-listed in this file with its licence when it is added.
+copyright and licence notice at the top of the file or beside them. Vendored
+trees live in a vendor/ folder with the upstream LICENSE file beside them.
+Each such source is listed in this file with its licence when it is added.
+These components remain under their own licences; the AGPL-3.0-only licence of
+this project does not relicense them.
 
 - packages/venue-percolator/vendor/: Percolator CLI
   (https://github.com/aeyakovenko/percolator-cli), revision
   dc6bdde6e36c1ac68134527104a52446e7625eac, Apache License 2.0. Changes are
   listed in packages/venue-percolator/vendor/NOTICE.
+- packages/vectors/src/decode-percolator/vendor/: selected Percolator CLI
+  instruction builders at the same revision, Apache License 2.0, licence and
+  notice in that folder.
+- packages/venue-percolator/src/write/: instruction layouts implemented from
+  percolator-cli and percolator-lean, Apache License 2.0; see NOTICE and
+  LICENSE.percolator-cli in that folder.
+- apps/ios/ChainCore/Sources/Decode/ and
+  apps/android/chaincore/decode/percolator/: Percolator instruction layouts
+  implemented from percolator-cli at the same revision, Apache License 2.0;
+  see the NOTICE in each folder.
+- packages/decode/src/core/, apps/ios/ChainCore/Sources/Decode/ and
+  apps/android/chaincore/decode/core/: describe and stored-message decompile
+  modules adapted from Squads public-v4-client, MIT License, Copyright (c)
+  2025 Squads; see LICENSE.public-v4-client in each folder.
+- packages/testkit/: harness code adapted from opensquadron-spikes/perps-sim,
+  ISC License, and deployed Solana program binaries used as test inputs; see
+  packages/testkit/NOTICE.
 
 Fonts
 -----
-packages/ui-tokens/fonts/ ships two font families, each under the SIL Open
-Font License, Version 1.1, with its licence text beside the font files:
+packages/ui-tokens/fonts/ ships three font families, each with its licence
+text beside the font files (details in packages/ui-tokens/fonts/README.md).
+Subsets are inlined by packages/mcp/src/cards/fonts/.
 
+- OS Sans: a renamed subset of Lato 2.015, Copyright (c) 2011-2015 by tyPoland
+  Lukasz Dziedzic, with Reserved Font Name "Lato". SIL Open Font License 1.1,
+  see OFL-Lato.txt.
+- OS Mono: a renamed subset of DejaVu Sans Mono 2.37, Copyright (c) 2003 by
+  Bitstream, Inc.; DejaVu changes are in the public domain. Bitstream Vera
+  licence, see LICENSE-DejaVu.txt.
 - Archivo: Copyright 2020 The Archivo Project Authors
-  (https://github.com/Omnibus-Type/Archivo). OFL 1.1, see OFL-Archivo.txt.
-- Martian Mono: Copyright 2021 The Martian Mono Project Authors
-  (https://github.com/evilmartians/mono). OFL 1.1, see OFL-MartianMono.txt.
+  (https://github.com/Omnibus-Type/Archivo). SIL Open Font License 1.1, see
+  OFL-Archivo.txt.

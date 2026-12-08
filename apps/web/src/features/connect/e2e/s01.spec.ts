@@ -53,7 +53,7 @@ test.describe("S01 connect", () => {
       const tab = await page.locator("nav.os-tabbar").boundingBox();
       expect(Math.abs(tab!.y - (footer!.y + footer!.height) - tokens.space[4])).toBeLessThanOrEqual(2);
     } else expect(Math.abs(bottom - tokens.space[5])).toBeLessThanOrEqual(2);
-    await expect(page.getByText("Open source. Apache 2.0.")).toBeVisible();
+    await expect(page.getByText("Open source. AGPL-3.0.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Source" })).toHaveAttribute("href", /github\.com/);
     // Nothing asks for a seed phrase or a private key.
     expect(await page.getByRole("main").innerText()).not.toMatch(/seed phrase|private key|secret/i);

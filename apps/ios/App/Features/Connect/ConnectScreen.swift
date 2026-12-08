@@ -384,7 +384,7 @@ public struct ConnectScreen: View {
     private var footerSection: some View {
         Section {
             HStack(spacing: 12) {
-                Text("Open source. Apache 2.0.")
+                Text("Open source. AGPL-3.0.")
                     .kitText(OSType.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Exact decimal arithmetic, net asset value, hedge planning and treasury risk",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

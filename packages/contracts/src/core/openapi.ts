@@ -52,7 +52,7 @@ export function coreOpenApi(): Obj {
       version: CORE_API_VERSION,
       description:
         "Read path only. Valuations, positions, risk and intelligence are projections; a device decides what it signs from its own two-endpoint chain reads. Bodies are the core contracts (contracts-v1).",
-      license: { name: "Apache-2.0", identifier: "Apache-2.0" },
+      license: { name: "AGPL-3.0-only", identifier: "AGPL-3.0-only" },
     },
     jsonSchemaDialect: "https://json-schema.org/draft/2020-12/schema",
     servers: [{ url: "/" }],

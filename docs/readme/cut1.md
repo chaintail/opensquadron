@@ -1,6 +1,6 @@
 ## Cut 1: a Squads multisig that owns its hedge
 
-OpenSquadron is an open-source (Apache-2.0) treasury client for Squads Protocol v4 multisigs on Solana. It is for teams that hold a treasury in a Squads multisig and want to hedge it on a perpetuals venue without one person signing for everyone: the vault itself opens and closes the short, and every member approves each step on their own device after that device has decoded what the step does. Cut 1 is the part of the project entered in the Solana Perps and Prediction Markets hackathon.
+OpenSquadron is an open-source (AGPL-3.0) treasury client for Squads Protocol v4 multisigs on Solana. It is for teams that hold a treasury in a Squads multisig and want to hedge it on a perpetuals venue without one person signing for everyone: the vault itself opens and closes the short, and every member approves each step on their own device after that device has decoded what the step does. Cut 1 is the part of the project entered in the Solana Perps and Prediction Markets hackathon.
 
 ### The loop the video shows
 

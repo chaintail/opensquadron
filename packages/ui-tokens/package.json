@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Design tokens and the generators for CSS variables, Kotlin and Swift constants",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

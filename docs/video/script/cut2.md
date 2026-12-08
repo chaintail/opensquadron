@@ -117,6 +117,6 @@ Word limits are the beat length times 2.6 words per second, rounded down, as in 
 | 12 | Paying 40 USDC to a new address gets Review (0:38) | ledger D-08 (10 USDC, R-14); `proof/cut2/core/`: the transfer proposal's verdict | QA-06a |
 | 13 | Each CoinMarketCap feed shows its last live call, time and status (0:50) | `proof/cut2/core/`: S17 drawer capture and call-log extract; SRV-08 route `/v1/market/calls`. The listing asks for the endpoints used and visible evidence of a real API call (facts, line 32) | QA-06a, SRV-08 |
 | 14 | The proof script prints each call, with our key hidden (0:50) | `scripts/cmc-proof.mjs` and its committed output `proof/cut2/cmc-proof.txt` (a 200 for every endpoint the README names) | L-08 |
-| 15 | All open source (0:50) | `LICENSE` (Apache-2.0) at the repository root; the public repository from O-01a | F-01 |
+| 15 | All open source (0:50) | `LICENSE` (AGPL-3.0) at the repository root; the public repository from O-01a | F-01 |
 
 QA-11b checks each row before submission. A row whose proof file lacks the signature or result named here takes its beat out of the cut rather than shipping without a source.

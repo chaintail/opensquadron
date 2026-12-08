@@ -297,7 +297,7 @@ export function Connect() {
       ) : null}
 
       <footer className="ob-footer os-t-caption">
-        <span>Open source. Apache 2.0.</span>
+        <span>Open source. AGPL-3.0.</span>
         <a href={SOURCE_URL} target="_blank" rel="noreferrer">Source</a>
       </footer>
 
