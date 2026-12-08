@@ -123,3 +123,49 @@ test("a refused build shows why and offers nothing to sign (QA-03a MEDIUM-3a)", 
   await expect(refused).not.toHaveText("Nothing to sign.");
   await expect(page.getByTestId("s20-hold")).toHaveCount(0);
 });
+
+test("FIX-S20: a venue whose market read failed and an unpriced token never block the planner", async ({ page }) => {
+  await injectWallet(page, MEMBER);
+  await page.goto(`${HARNESS}?case=venue-down`);
+  await expect(page.getByTestId("s20-exposure")).toBeVisible();
+  await expect(page.getByTestId("s20-error")).toHaveCount(0);
+  await expect(page.getByTestId("s20-exposure")).toContainText("1.9976");
+  await setRatio(page, 50);
+  await expect(page.getByTestId("s20-result-notional")).toHaveAttribute("aria-label", usd(riskNotional("50"), "halfEven"));
+  // The venue that did not answer shows a dash, not a stand-in that never resolves.
+  const percolator = page.getByTestId("s20-venue-percolator");
+  const row = page.locator("tr", { has: page.getByTestId("s20-venue-percolator") });
+  const scope = (await row.count()) > 0 ? row : percolator;
+  await expect(scope).toContainText("—");
+  await expect(scope.locator("[aria-busy=true]")).toHaveCount(0);
+  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("No close path");
+  await expect(page.locator('[data-testid="s20-scenario"] [aria-busy=true]')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath(`S20-${page.viewportSize()!.width}-venue-down.png`), fullPage: true });
+});
+
+test("FIX-S20: each venue's status word and reason fit inside the venues card", async ({ page }) => {
+  await page.goto(HARNESS);
+  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("No close path");
+  await expect(page.getByTestId("s20-venue-jupiter")).toContainText("Jupiter Perps");
+  await expect(page.locator("[data-testid^=s20-venue-] [aria-busy=true]")).toHaveCount(0);
+  const desktop = (await page.locator(".s20-vtable").count()) > 0;
+  const box = desktop ? page.locator(".s20-vtable .os-table-wrap") : page.locator(".s20-vcards");
+  const geometry = await box.evaluate((el) => {
+    const edge = el.getBoundingClientRect();
+    const items = [...el.querySelectorAll<HTMLElement>("[data-testid$=-status], .s20-why, .s20-vc > .os-t-caption")].map((n) => {
+      const r = n.getBoundingClientRect();
+      return { text: n.textContent ?? "", left: r.left, right: r.right, clipped: n.scrollWidth > n.clientWidth + 1 };
+    });
+    return { left: edge.left, right: edge.right, scroll: el.scrollWidth, client: el.clientWidth, items };
+  });
+  console.log(`S20 venues ${page.viewportSize()!.width}px: ${JSON.stringify(geometry)}`);
+  expect(geometry.scroll, "the venue table needs no sideways scroll").toBeLessThanOrEqual(geometry.client + 1);
+  expect(geometry.items.length).toBeGreaterThanOrEqual(3);
+  for (const item of geometry.items) {
+    expect(item.clipped, `"${item.text}" is cut`).toBe(false);
+    expect(item.right, `"${item.text}" runs past the card`).toBeLessThanOrEqual(geometry.right + 0.5);
+    expect(item.left).toBeGreaterThanOrEqual(geometry.left - 0.5);
+  }
+  await page.locator('[data-testid="s20-h-venues"], #s20-h-venues').first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath(`S20-${page.viewportSize()!.width}-venues.png`), fullPage: true });
+});

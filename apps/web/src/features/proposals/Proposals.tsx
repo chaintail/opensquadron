@@ -154,8 +154,11 @@ export function ProposalsScreen() {
           onChange={setTab}
           options={tabs.map((t) => ({
             value: t,
-            label: TAB_WORD[t],
-            count: loading ? undefined : byTab[t].length,
+            // The count is the kit's own count chip (`os-n`, as Tabs draws it), carrying a test id the
+            // read checks use instead of the class.
+            label: loading ? TAB_WORD[t] : (
+              <>{TAB_WORD[t]}<span className="os-n" data-testid={`s09-tab-${t}-count`}>{byTab[t].length}</span></>
+            ),
             testId: `s09-tab-${t}`,
           }))}
         />

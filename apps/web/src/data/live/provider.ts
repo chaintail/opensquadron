@@ -18,7 +18,7 @@ import { vaultBalances } from "./balances.ts";
 import type { LiveRpc } from "./balances.ts";
 import { liveMarket } from "./market.ts";
 import type { LiveMarketOptions } from "./market.ts";
-import { portfolio } from "./portfolio.ts";
+import { portfolio, valuedInput } from "./portfolio.ts";
 import type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
 import { tokenMetadata } from "./metadata.ts";
 import { decodeWithVenues } from "./venueDecode.ts";
@@ -254,7 +254,8 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p,
         pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length, now,
         ...(monthlySpendUsd === undefined ? {} : { monthlySpendUsd }) };
-      return portfolio(input, await options.treasury?.(input, context));
+      // The treasury projection values every row it gets: it sees the balances NAV counts.
+      return portfolio(input, await options.treasury?.(valuedInput(input), context));
     }
     return {
       async useSquadrons() {
@@ -318,8 +319,17 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         return FindingSchema.array().parse(await options.intel(p, context));
       },
       async useVenueMarkets({ venue }) {
-        const adapters = venue ? [options.venues.get(venue) ?? unavailable("Venue is not registered")] : options.venues.list();
-        return PerpMarketSchema.array().parse((await Promise.all(adapters.map(v => v.markets({ rpc, now })))).flat());
+        if (venue) {
+          const adapter = options.venues.get(venue) ?? unavailable("Venue is not registered");
+          return PerpMarketSchema.array().parse(await adapter.markets({ rpc, now }));
+        }
+        // Every venue: one venue's failed read leaves the others' markets (its own status read reports
+        // it); the read fails only when no venue answers.
+        const settled = await Promise.allSettled(options.venues.list().map(v => v.markets({ rpc, now })));
+        signal.throwIfAborted();
+        const answered = settled.flatMap(r => r.status === "fulfilled" ? [r.value] : []);
+        if (settled.length && !answered.length) throw (settled[0] as PromiseRejectedResult).reason;
+        return PerpMarketSchema.array().parse(answered.flat());
       },
       useVenueStatus: ({ venue, vault }) => options.venues.status({ rpc, now }, venue, vault),
       usePrices: ({ mints }) => market.prices(mints),

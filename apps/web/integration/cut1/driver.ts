@@ -912,16 +912,17 @@ async function runReadMode(
       await page.getByTestId("s09").waitFor({ state: "visible", timeout: config.stepTimeoutMs });
       const wait = await waitForSelectorOrError(
         page,
-        '[data-testid="s09-tab-history"] .pp-n',
+        '[data-testid="s09-tab-history-count"]',
         ['[data-testid="s09-error"]'],
         config.stepTimeoutMs,
       );
       if (!wait.ready) throw new Error(`Proposals screen failed: ${wait.errorText ?? "did not load"}`);
 
+      // The tab counts carry their own test ids (s09-tab-<tab>-count); the tab text is kept for the report.
       const activeTabText = normalizeSpace(await page.getByTestId("s09-tab-active").textContent());
       const historyTabText = normalizeSpace(await page.getByTestId("s09-tab-history").textContent());
-      const activeCount = Number(parseDisplayedNumber(activeTabText) ?? "0");
-      const historyCount = Number(parseDisplayedNumber(historyTabText) ?? "0");
+      const activeCount = Number(parseDisplayedNumber(normalizeSpace(await page.getByTestId("s09-tab-active-count").textContent())) ?? "NaN");
+      const historyCount = Number(parseDisplayedNumber(normalizeSpace(await page.getByTestId("s09-tab-history-count").textContent())) ?? "NaN");
       const chainActive = truth.proposals.filter(
         (p) => !p.stale && (p.status === "draft" || p.status === "active" || p.status === "approved"),
       ).length;

@@ -91,8 +91,17 @@ export const hedgeCss = String.raw`
 .s20-off{color:${v("color.text.muted")}}
 .s20-off b{color:${v("color.text.secondary")}}
 .s20-cost{color:${v("color.verdict.stop")}}
-.s20-why{display:block;text-wrap:pretty;margin-top:${v("space.1")};white-space:normal;max-width:calc(var(--spacing-8) * 3);color:${v("color.text.muted")}}
+/* The reason wraps to the width the status word gives its column; it never widens the table. */
+.s20-why{display:block;align-self:stretch;contain:inline-size;text-wrap:pretty;margin-top:${v("space.1")};white-space:normal;color:${v("color.text.muted")}}
 .s20-status{display:flex;flex-direction:column;align-items:flex-start}
+/* The venue table fits its column at 1280: the card's side padding moves into the outer cells (as the
+   risk stress table does), inner cells keep a token gap, and a head wraps before the table scrolls. */
+.s20-vtable{padding-inline:0}
+.s20-vtable .os-table th,.s20-vtable .os-table td{padding-inline:${v("space.2")}}
+.s20-vtable .os-table .os-end{padding-left:${v("space.1")}}
+.s20-vtable .os-table th:first-child,.s20-vtable .os-table td:first-child{padding-left:${v("space.4")}}
+.s20-vtable .os-table th:last-child,.s20-vtable .os-table td:last-child{padding-right:${v("space.4")}}
+.s20-vtable .os-table th{white-space:normal}
 .s20-vcards{padding:0 ${v("space.4")}}
 .s20-vc{display:flex;flex-direction:column;gap:${v("space.2")};padding:${v("space.4")} 0;border-bottom:${hair} solid ${v("color.line.subtle")}}
 .s20-vc:last-child{border-bottom:0}
