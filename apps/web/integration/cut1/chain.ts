@@ -56,6 +56,8 @@ import { shouldAttachAccessHeaders, USDC_MINT } from "./config.ts";
 import type { AccessHeaders, SpendCaps } from "./config.ts";
 import { planStepResume } from "./journal.ts";
 import type { CycleStepName, JournalRunRecord, JournalStep } from "./journal.ts";
+import { isOracleStaleError, OracleStaleError, oracleAgeSec, withOracleStaleRetry } from "./read-checks.ts";
+import type { OracleRetryOptions } from "./read-checks.ts";
 
 export interface ChainGroundTruth {
   readonly endpoints: readonly [string, string];
@@ -215,6 +217,13 @@ export async function readChainGroundTruth(
   if (!vault) throw new Error(`Squadron ${params.multisig} has no vault 0`);
   const vaultUsdcAta = associatedTokenAddress(vault, USDC_MINT, TOKEN_PROGRAM);
 
+  const marketsRead = createJupiterReader().markets({ rpc, now: Date.now() });
+  // A stale oracle (thrown by the Jupiter reader) is rethrown with the oracle age this same read exposed.
+  const withOracleAge = async (e: unknown): Promise<never> => {
+    if (!isOracleStaleError(e)) throw e;
+    const sol = (await marketsRead.catch(() => null))?.find((m) => m.symbol === "SOL");
+    throw new OracleStaleError(sol ? oracleAgeSec(sol, Date.now()) : null);
+  };
   const [{ balances, endpoints }, proposals, markets, positions] = await Promise.all([
     readVerifiedBalances(rpc, {
       vault,
@@ -223,9 +232,9 @@ export async function readChainGroundTruth(
       ...(params.rentPayer ? { rentPayer: params.rentPayer } : {}),
     }),
     loadProposals(rpc, params.multisig, { limit: 25 }),
-    createJupiterReader().markets({ rpc, now: Date.now() }),
+    marketsRead,
     createJupiterReader().positions({ rpc, now: Date.now() }, vault),
-  ]);
+  ]).catch(withOracleAge);
 
   const solMarket = markets.find((m) => m.symbol === "SOL");
   if (!solMarket) throw new Error("Jupiter Perps SOL market not found on chain");
@@ -238,7 +247,7 @@ export async function readChainGroundTruth(
     solMarket,
     params.ratioPct,
     params.spotPriceUsd,
-  );
+  ).catch(withOracleAge);
 
   return {
     endpoints,
@@ -295,8 +304,10 @@ export async function runLivePreflight(
     readonly allowOpenPosition: boolean;
     readonly ratioPct: number;
   },
+  options: OracleRetryOptions = {},
 ): Promise<ChainGroundTruth> {
-  const truth = await readChainGroundTruth(rpc, params);
+  // Read-only: a stale oracle is re-read (bounded); nothing is signed or sent before this returns.
+  const truth = await withOracleStaleRetry(() => readChainGroundTruth(rpc, params), options);
   assertRehearsalSnapshot(truth.snapshot, {
     multisig: params.multisig,
     member1: params.member1,

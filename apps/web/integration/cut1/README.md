@@ -14,6 +14,8 @@ OpenSquadron web site (`https://app.opensquadron.com`) against the rehearsal squ
 | `journal.ts` | Crash-safe atomic journal written before and after every wallet approval, resume planner |
 | `wallet-guard.ts` | Local wire-transaction decoder (`@opensquadron/txcheck`, `@opensquadron/decode`, `@opensquadron/venue-jupiter`) and guarded Wallet-Standard bridge |
 | `chain.ts` | Two-endpoint `readVerified` ground-truth reads, pre-flight, post-flight, Jupiter keeper settlement polling |
+| `read-checks.ts` | Pure helpers for the read walk and preflights: S19 row test id and account-set comparison (missing/extra/duplicated by address), S05 net SOL expectation (vault SOL + signed SOL perp sizes, tolerance 0.001 SOL), bounded stale-oracle retry of read-only chain reads |
+| `read-checks.test.ts` | Offline tests for `read-checks.ts` |
 | `remote.sh` | Box-side runner executed on `run-box` by `ops/run-box/web-int.sh` |
 | `cut1.test.ts` | Offline unit suite covering argument checks, journal/resume, caps, wallet refusal cases, and redaction |
 | `ops/run-box/web-int.sh` | Local entrypoint that syncs the worktree to `run-box`, forwards allow-listed env vars over SSH stdin, and prints one `WEB-INT ...` summary line |
@@ -31,6 +33,12 @@ OpenSquadron web site (`https://app.opensquadron.com`) against the rehearsal squ
 3. **`--mode live`** (real funds, operator-initiated only):
    - Runs the full Cut 1 path twice in a row (`--runs 2` default): hedge planner -> create proposal -> two member approvals -> 60 s time lock -> execute -> keeper fill -> position verified on S19 -> close proposal -> two approvals -> 60 s time lock -> execute -> keeper fill -> position cleared on S19.
    - Refuses to start without `--i-understand-real-funds`, explicit spend caps (`--max-position-usd`, `--max-lamports`, `--max-usdc`), a fresh or resumable `--journal`, and all three key file env vars (`OSQ_MEMBER1_KEY_FILE`, `OSQ_MEMBER2_KEY_FILE`, `OSQ_RENT_PAYER_KEY_FILE`).
+
+Offline tests (no browser, no RPC): `node --test apps/web/integration/cut1/read-checks.test.ts apps/web/integration/cut1/cut1.test.ts apps/web/integration/cut1/create/create.test.ts`.
+
+A stale Jupiter oracle during the dry preflight or the live preflight (`runLivePreflight`, before any
+journal write or signature) is re-read up to 6 times, 5 s apart; still stale after that fails the step
+with `oracle stale for N s`. No other error is retried, and no signing or sending step is ever retried.
 
 ## Environment Variables (Fixed Allow-List)
 
