@@ -451,7 +451,7 @@ The repository's first commit is dated 2026-12-04 and every commit since is date
 
 ## Limits
 
-- **Percolator close.** The Percolator market-maker close is refused, so the vault cannot close a Percolator position against the market maker. The Percolator runs above use a direct bilateral trade against the project's own counterparty. The hedge planner marks Percolator experimental and proposes on Jupiter Perps only; Phoenix and Percolator appear there as venue rows with their status.
+- **Percolator close.** The Percolator market-maker close is refused, so the vault cannot close a Percolator position against the market maker. The Percolator runs above use a direct bilateral trade against the project's own counterparty. Percolator's Round 4 markets settled on 2026-12-07, so the hedge planner shows its row as "Markets closed"; the planner proposes on Jupiter Perps and Phoenix.
 - **Hosted agent off.** The agent host ships off by default (`AGENT_KEY_SECRET` unset, `AGENT_SQUADRONS` empty); an unlisted squadron gets `AGENT_NOT_OFFERED`. The agent screens are not in the web app yet.
 - **Phone screens.** The Android and iPhone apps carry the chain cores, the wallet bridges and the sign logic. Their screens use the platform's default components and are held for the design pass.
 - **Wallets in the mainnet runs.** The two web-app runs signed through a Wallet Standard signer injected into the browser by the run driver. Phantom, Solflare and Backpack are listed by the Connect screen but have not yet been driven through the full loop.
