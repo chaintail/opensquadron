@@ -2,9 +2,9 @@
 
 ## Endpoints called by the product
 
-All CoinMarketCap requests go to `https://pro-api.coinmarketcap.com` via `GET` with the API key in the `X-CMC_PRO_API_KEY` header. Calls run only on the server read path; no browser bundle or device signing path reads `CMC_API_KEY`. Which endpoints are enabled is driven at startup by `proof/gates/m1.json` (from gate `G-M1`).
+All CoinMarketCap requests go to `https://pro-api.coinmarketcap.com` with the API key in the `X-CMC_PRO_API_KEY` header. Every call is a `GET` except `POST /v1/dex/holders/list`. Calls run only on the server read path; no browser bundle or device signing path reads `CMC_API_KEY`. Which endpoints are enabled is driven at startup by `proof/gates/m1.json` (from gate `G-M1`).
 
-Every endpoint enabled by `proof/gates/m1.json` and called by `packages/market/src/cmc/index.ts` today:
+Every endpoint enabled by `proof/gates/m1.json` and called by `packages/market/src/cmc/index.ts` or `packages/intel/src/token/cmc.ts` today:
 
 | Method & Path | Adapter call site | Server callers | Purpose and trigger | Live proof (`proof/cut2/cmc-proof.txt`) |
 | --- | --- | --- | --- | --- |
@@ -15,13 +15,16 @@ Every endpoint enabled by `proof/gates/m1.json` and called by `packages/market/s
 | `GET /v3/fear-and-greed/latest` | `packages/market/src/cmc/index.ts` (`global`, line 408) | `apps/server/src/routes/market-cmc/index.ts` (`GET /v1/market/global`) | Fetches the Fear & Greed integer index (`0` to `100`) appended to `GlobalMetrics` when available. | HTTP 200, 1 credit |
 | `GET /v4/dex/spot-pairs/latest` | `packages/market/src/cmc/index.ts` (`pools`, line 369) | `apps/server/src/routes/intel/index.ts` | Discovers Solana pools across Raydium, Orca, and Meteora (`network_slug=solana`, `dex_slug=raydium,orca,meteora`, `convert_id=2781`) matching a mint as base and as quote asset. | HTTP 200, 1 credit |
 | `GET /v4/dex/pairs/quotes/latest` | `packages/market/src/cmc/index.ts` (`pools`, line 376) | `apps/server/src/routes/market-cmc/index.ts`, `apps/server/src/routes/intel/index.ts` (when callers pass explicit `options.pairs`) | Quotes USD liquidity and 24h volume (`network_slug=solana`, `contract_address`, `convert_id=2781`) for explicitly supplied Solana pool addresses not already covered by spot-pair discovery. | HTTP 200, 1 credit |
+| `GET /v1/dex/security/detail` | `packages/intel/src/token/cmc.ts` (`securityDetail`, line 583) | `apps/server/src/routes/intel/index.ts`, `apps/server/src/core/mcp.ts`, `apps/server/src/agent-host/runner/host.ts` | Reads the security report for a Solana mint (`platformName=solana`, `address`) for the `token.security` finding on a proposal. | HTTP 200 in `proof/gates/m1.json` |
+| `POST /v1/dex/holders/list` | `packages/intel/src/token/cmc.ts` (`holdersList`, line 593) | `apps/server/src/routes/intel/index.ts`, `apps/server/src/core/mcp.ts`, `apps/server/src/agent-host/runner/host.ts` | Reads the holder list for a Solana mint (`tokenAddress`, `platform=solana`, `tag=tag_all`) and computes the top-10 and top-1 shares for the `token.holders` finding. | HTTP 200 in `proof/gates/m1.json` |
+| `GET /v1/dex/holders/count` | `packages/intel/src/token/cmc.ts` (`holdersCount`, line 603) | `apps/server/src/routes/intel/index.ts`, `apps/server/src/core/mcp.ts`, `apps/server/src/agent-host/runner/host.ts` | Reads the holder count for a Solana mint (`platform=solana`, `tokenAddress`) for the `token.holders` finding. | HTTP 200 in `proof/gates/m1.json` |
 
 Scope notes for the README list:
 
 - **Quote version fallbacks not called under `proof/gates/m1.json`:** `packages/market/src/cmc/index.ts` also supports `/v2/cryptocurrency/quotes/latest` and `/v1/cryptocurrency/quotes/latest` as fallbacks if a gate file lacks `/v3/cryptocurrency/quotes/latest`. With `proof/gates/m1.json` active, the adapter selects `/v3/cryptocurrency/quotes/latest` exclusively and never downgrades at runtime.
-- **Endpoints proved in `G-M1` but not called by the product:** `/v1/dex/token/pools`, `/v1/dex/security/detail`, `/v1/dex/holders/list`, and `/v1/dex/holders/count` returned HTTP 200 in `proof/gates/m1.json`, but no package or server route calls them (`packages/intel/src/token/index.ts` is currently empty). `/v1/key/info` is called only by the gate probe `tools/gates/m1/probe.mjs`.
+- **Endpoint proved in `G-M1` but not called by the product:** `/v1/dex/token/pools` returned HTTP 200 in `proof/gates/m1.json`, but no package or server route calls it. `/v1/key/info` is called only by the gate probe `tools/gates/m1/probe.mjs`.
 - **Excluded endpoints:** `/v4/dex/pairs/ohlcv/latest` (HTTP 500) and `/v1/dex/token-liquidity/query` (HTTP 400) are listed in `CMC_EXCLUDED_ENDPOINTS` in `packages/market/src/cmc/index.ts` and are never enabled or called.
-- **Live proof:** Running `scripts/cmc-proof.mjs` against `https://pro-api.coinmarketcap.com` on `2026-12-04T23:05:11.024Z` returned HTTP 200 (`status.error_code` `0`) on all 7 endpoints above for 6 total credits (`proof/cut2/cmc-proof.txt`).
+- **Live proof:** Running `scripts/cmc-proof.mjs` against `https://pro-api.coinmarketcap.com` on `2026-12-04T23:05:11.024Z` returned HTTP 200 (`status.error_code` `0`) on the 7 market endpoints above for 6 total credits (`proof/cut2/cmc-proof.txt`). The 3 token endpoints were proved by gate `G-M1` (`proof/gates/m1.json`).
 
 ## What the API made possible
 
@@ -42,4 +45,4 @@ Scope notes for the README list:
 - **Per-pair credit billing on pair quotes and rate limits:** `/v3/cryptocurrency/quotes/latest` costs 1 credit for up to 100 IDs and `/v1/cryptocurrency/map` reported 0 credits, but `/v4/dex/pairs/quotes/latest` charges 1 credit per pair (6 pairs cost 6 credits in `G-M1`; 1 pair cost 1 credit in call `[7/7]`). Under the 15,000 monthly credit cap and 50 requests/minute ceiling, the adapter enforces a 15 s cache, in-flight deduplication, and a sliding 60 s rate limiter.
 - **Failing candidate endpoints block CMC as a history source:** In `G-M1`, `/v4/dex/pairs/ohlcv/latest` returned `HTTP 500: "An internal server error occurred."` across both query forms (`network_slug=solana&convert_id=2781` and `network_id=16`), and `/v1/dex/token-liquidity/query` returned `HTTP 400: "Parameter error"` with and without `interval=1h`. Both are permanently excluded in `CMC_EXCLUDED_ENDPOINTS`, so `history()` rejects on the CMC adapter and price history comes from CoinGecko.
 - **Sentiment freshness lags quote freshness:** In call `[5/7]` of `proof/cut2/cmc-proof.txt`, `/v3/fear-and-greed/latest` returned `update_time` `2026-12-04T22:53:10.032Z` against request timestamp `2026-12-04T23:05:18.773Z` (over 12 minutes behind). Applying the 120 s quote staleness limit would always mark sentiment stale, so the adapter enforces a separate 3,600 s freshness floor (`FEAR_MIN_MAX_AGE_MS`) and keeps sentiment optional inside `global()`.
-- **Post-event free-tier coverage is unchecked:** Which of the 7 endpoints remain accessible if the key reverts to CoinMarketCap's Basic tier has not been measured; running `tools/gates/m1/probe.mjs --run` against a Basic-tier key settles that question.
+- **Post-event free-tier coverage is unchecked:** Which of the 10 endpoints remain accessible if the key reverts to CoinMarketCap's Basic tier has not been measured; running `tools/gates/m1/probe.mjs --run` against a Basic-tier key settles that question.
