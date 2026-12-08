@@ -170,6 +170,52 @@ function extractContextSlot(data: unknown): number | undefined {
   }
 }
 
+/**
+ * Read sharing, off by default; the web app turns it on with `shareReads()`. While on, every Transport in
+ * this JavaScript context sends identical pure reads (same endpoint, method and params) once: a read in
+ * flight is shared, and a successful answer is reused for `READ_REUSE_MS`. Failures are never kept, nor
+ * answers whose context slot is behind the `minContextSlot` the read asked for.
+ * Reads with a per-call timeout (slot-lag retries) and every other method always reach the network.
+ */
+export const READ_REUSE_MS = 2_000;
+const READ_SHARE_MAX = 300;
+const SHARED_METHODS = new Set([
+  'getAccountInfo', 'getMultipleAccounts', 'getBalance', 'getTokenAccountsByOwner', 'getProgramAccounts',
+  'getSignaturesForAddress', 'getTransaction',
+]);
+type SharedRead = { promise: Promise<unknown>; until?: number };
+let readSharing = false;
+const sharedReads = new Map<string, SharedRead>();
+
+/** Turns read sharing on or off for this JavaScript context and forgets every kept answer. */
+export function shareReads(on = true): void {
+  readSharing = on;
+  sharedReads.clear();
+}
+
+/** Drops every kept answer, so a read made after a failure reaches the network; reads in flight stay shared. */
+export function forgetSharedReads(): void {
+  for (const [key, entry] of sharedReads) if (entry.until !== undefined) sharedReads.delete(key);
+}
+
+/** JSON with object keys sorted, so equal params give one key whatever their key order. */
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    : v);
+}
+
+/** The shared answer for one caller; its own signal stops its wait without cancelling the read for others. */
+function awaitShared(promise: Promise<unknown>, signal?: AbortSignal): Promise<unknown> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new ExternalAbortError(abortError(signal)));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new ExternalAbortError(abortError(signal)));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 export class Transport {
   readonly endpoints: string[];
   readonly #fetch: typeof fetch;
@@ -283,11 +329,51 @@ export class Transport {
     throw new EndpointUnavailableError('RPC endpoints unavailable', { cause: failure });
   }
   #enqueue(endpoint: string, method: string, params: unknown[], signal?: AbortSignal, timeoutMs = this.#timeout): Promise<unknown> {
+    if (method === 'sendTransaction') {
+      // Answers read before or during a send may predate it.
+      sharedReads.clear();
+      const sent = this.#request(endpoint, method, params, signal, timeoutMs, true);
+      void sent.finally(() => sharedReads.clear()).catch(() => {});
+      return sent;
+    }
+    const isolated = signal !== undefined || timeoutMs !== this.#timeout;
+    if (!readSharing || !SHARED_METHODS.has(method) || timeoutMs !== this.#timeout) {
+      return this.#request(endpoint, method, params, signal, timeoutMs, isolated);
+    }
+    const key = `${endpoint} ${method} ${stableJson(params)}`;
+    const min = (params.find(p => p !== null && typeof p === 'object' && 'minContextSlot' in p) as { minContextSlot?: unknown } | undefined)?.minContextSlot;
+    const now = Date.now();
+    let entry = sharedReads.get(key);
+    if (!entry || (entry.until !== undefined && entry.until <= now)) {
+      for (const [k, e] of sharedReads) if (e.until !== undefined && e.until <= now) sharedReads.delete(k);
+      if (sharedReads.size >= READ_SHARE_MAX) sharedReads.delete(sharedReads.keys().next().value!);
+      // No caller's signal cancels a shared read; each caller stops waiting on its own signal instead.
+      const created: SharedRead = { promise: this.#request(endpoint, method, params, undefined, timeoutMs, isolated) };
+      sharedReads.set(key, created);
+      created.promise.then(
+        (value) => {
+          if (sharedReads.get(key) !== created) return;
+          // A reply behind the asked slot fails the caller's slot check; keeping it would repeat that failure.
+          const slot = Number((value as { context?: { slot?: unknown } } | null)?.context?.slot);
+          if (min === undefined || slot >= Number(min)) created.until = Date.now() + READ_REUSE_MS;
+          else sharedReads.delete(key);
+        },
+        () => { if (sharedReads.get(key) === created) sharedReads.delete(key); },
+      );
+      entry = created;
+    }
+    return awaitShared(entry.promise, signal).catch((error: unknown) => {
+      // Another caller's cancellation stopped the shared read; a caller still waiting reads on its own.
+      if (error instanceof ExternalAbortError && !signal?.aborted) return this.#request(endpoint, method, params, signal, timeoutMs, isolated);
+      throw error;
+    });
+  }
+  #request(endpoint: string, method: string, params: unknown[], signal: AbortSignal | undefined, timeoutMs: number, isolated: boolean): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const item: Pending = { request: { jsonrpc: '2.0', id: ++this.#id, method, params }, resolve, reject };
       // Sending has its own request; a batch retry must never resend another operation.
       // Requests with per-call cancellation or custom timeout stay isolated from shared batches.
-      if (method === 'sendTransaction' || this.batchLimit(endpoint) <= 1 || signal !== undefined || timeoutMs !== this.#timeout) {
+      if (method === 'sendTransaction' || this.batchLimit(endpoint) <= 1 || isolated) {
         void this.#flush(endpoint, [item], false, signal, timeoutMs);
         return;
       }

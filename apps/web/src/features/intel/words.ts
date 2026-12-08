@@ -23,6 +23,8 @@ export const W = {
   runAgain: "Run again",
   running: "Running",
   ran: (clock: string) => `Ran ${clock}`,
+  decided: { executed: "Executed", rejected: "Rejected", cancelled: "Cancelled" },
+  decidedLine: (word: string, when: string) => `${word} ${when}. Checks are for open proposals, so they are not shown here.`,
   priceTolerance: "Price tolerance",
   savedHere: "Saved on this device",
   readOnly: "Only members can change this",

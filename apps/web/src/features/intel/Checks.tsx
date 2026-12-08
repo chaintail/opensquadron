@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import "@opensquadron/ui-tokens/tokens.css";
-import { Button, Glyph, IconButton, KitStyles, SectionHead, age } from "@opensquadron/ui-web";
+import { Button, Glyph, IconButton, KitStyles, SectionHead, age, clock } from "@opensquadron/ui-web";
 import { navigate, useIdentity, useParams } from "../../app/index.ts";
 import { useProposal, useSquadron } from "../../data/api/index.ts";
 import { FRESH_MS, PROVIDER, SECTIONS, proposalHref, usesCoingecko } from "./model.ts";
@@ -210,6 +210,11 @@ function Body({ multisig, index }: { multisig: string; index: string }): ReactEl
     return <Frame multisig={multisig} index={index}><Skeleton /></Frame>;
   }
   const editable = identity.mode === "wallet" && (squad.data?.members.some((m) => m.key === identity.key) ?? false);
+  // A decided proposal: checks read now, after the decision, would judge a trade that is already settled.
+  const decided = p.status === "executed" || p.status === "rejected" || p.status === "cancelled" ? W.decided[p.status] : null;
+  if (decided) {
+    return <Frame multisig={multisig} index={index}><p className="os-t-body" style={{ margin: "var(--spacing-3) 0 0" }} data-testid="s18-decided">{W.decidedLine(decided, clock(p.statusAt, Date.now()))}</p></Frame>;
+  }
   return <Checked p={p} editable={editable} />;
 }
 

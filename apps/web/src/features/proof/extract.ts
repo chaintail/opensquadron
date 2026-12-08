@@ -174,6 +174,8 @@ export interface ProofFile {
   /** The file name without its extension. */
   stem: string;
   signatures: ProofSignature[];
+  /** The multisig the file records under `squadron.multisig` (or `squadron`), when it names one. */
+  squadron?: string;
 }
 
 /**
@@ -195,11 +197,18 @@ export function stemOf(path: string): string {
 export function readProofFiles(documents: Record<string, unknown>): ProofFile[] {
   const files = Object.entries(documents).map(([path, doc]) => {
     const stem = stemOf(path);
-    return { stem, signatures: extractSignatures(doc, path) };
+    const named = isObject(doc) ? doc.squadron : undefined;
+    const multisig = isObject(named) ? named.multisig : named;
+    return { stem, signatures: extractSignatures(doc, path), ...(isAddressLike(multisig) ? { squadron: multisig } : {}) };
   });
   return files
     .filter((f) => f.signatures.length > 0)
     .sort((a, b) => Number(a.stem === REHEARSAL) - Number(b.stem === REHEARSAL) || a.stem.localeCompare(b.stem));
+}
+
+/** The first squadron the proof files record: the one a visitor can open without a wallet. */
+export function proofSquadron(files: readonly ProofFile[]): string | undefined {
+  return files.find((f) => f.squadron !== undefined)?.squadron;
 }
 
 export type Loaders = Record<string, () => Promise<unknown>>;

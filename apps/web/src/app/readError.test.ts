@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EndpointUnavailableError, RateLimitedError } from "@opensquadron/solana";
 import { LiveDataError } from "../data/live/errors.ts";
-import { errorMessage, isRpcFailure, rateLimit, readErrorLine, readFailure, retryReadDelay, rpcMessage } from "./readError.ts";
+import { errorMessage, isRpcFailure, rateLimit, readErrorLine, readFailure, readWait, rereadDelay, retryReadDelay, rpcMessage } from "./readError.ts";
 
 const NOW = 1_800_000_000_000;
 const rpcLimit = (seconds?: number) => new RateLimitedError("rpc.example", seconds === undefined ? undefined : seconds * 1000, "RATE_LIMITED", NOW);
@@ -70,4 +70,21 @@ test("readFailure shows a scheduled rate-limit retry as a failure with its wait"
   assert.deepEqual(readFailure({ isError: false, error: null, failureReason: new Error("x"), fetchStatus: "fetching" }), { failed: false, retrying: false, error: null });
   assert.deepEqual(readFailure({ isError: true, error: limited, failureReason: limited, fetchStatus: "idle" }), { failed: true, retrying: false, error: limited });
   assert.deepEqual(readFailure({ isError: false, error: null, failureReason: null, fetchStatus: "idle" }), { failed: false, retrying: false, error: null });
+});
+
+test("readWait also shows any failed read that waits for its retry with nothing to show", () => {
+  const failed = new Error("x");
+  assert.deepEqual(readWait({ isError: false, error: null, failureReason: failed, fetchStatus: "fetching" }), { failed: true, retrying: true, error: failed });
+  assert.deepEqual(readWait({ isError: false, error: null, failureReason: failed, fetchStatus: "fetching", data: {} }), { failed: false, retrying: false, error: null });
+  assert.deepEqual(readWait({ isError: false, error: null, failureReason: null, fetchStatus: "fetching" }), { failed: false, retrying: false, error: null });
+  assert.deepEqual(readWait({ isError: true, error: failed, failureReason: failed, fetchStatus: "idle" }), { failed: true, retrying: false, error: failed });
+});
+
+test("rereadDelay: a failed idle read is read again a bounded number of times", () => {
+  const q = (status: string, fetchStatus: string, errorUpdateCount: number, error: unknown = new Error("x")) => ({ state: { status, fetchStatus, errorUpdateCount, error } });
+  assert.equal(rereadDelay(q("error", "idle", 1)), 8_000);
+  assert.equal(rereadDelay(q("error", "idle", 3)), 8_000);
+  assert.equal(rereadDelay(q("error", "idle", 4)), false);
+  assert.equal(rereadDelay(q("error", "fetching", 1)), false);
+  assert.equal(rereadDelay(q("success", "idle", 1)), false);
 });

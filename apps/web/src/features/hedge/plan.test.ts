@@ -168,6 +168,19 @@ test("venue status words blame the app, not the venue, for a close the app does 
   assert.equal(rows.find((r) => r.venue === "percolator")!.market, null);
 });
 
+test("a venue whose read failed says it was not read, never data only", () => {
+  // packages/venue-phoenix `status` folds a failed RPC read into its reasons.
+  const failed = { ok: false, tradable: false, closePath: false, onboarded: false, pins: {}, reasons: ["RPC endpoints unavailable"] };
+  assert.equal(statusWord(failed), "unread");
+  assert.equal(statusWord({ ...failed, reasons: ["RPC rate limited"] }), "unread");
+  // Phoenix order books change every slot, so two endpoints often answer different bytes: a read to repeat.
+  assert.equal(statusWord({ ...failed, reasons: ["Stop: independent RPC endpoints did not match", "Venue health checks failed"] }), "unread");
+  assert.equal(statusWord({ ...failed, reasons: ["RPC endpoint rpc.example is behind required context slot 9"] }), "unread");
+  assert.deepEqual(statusText("unread", "phoenix"), { text: "Not read", why: "Its status could not be read." });
+  const rows = venueRows(data.markets, data.venueStatus, "jupiter", ["phoenix"]);
+  assert.deepEqual(rows.map((r) => [r.venue, r.word, r.choosable]), [["jupiter", "ready", true], ["phoenix", "unread", false], ["percolator", "marketsClosed", false]]);
+});
+
 test("Phoenix registered: setup, ready and choosable, data only, by its status", () => {
   const pins = data.venueStatus.phoenix!.pins;
   // Registered, vault not onboarded, nothing else wrong: the member can set it up.

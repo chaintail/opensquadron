@@ -17,11 +17,14 @@ import {
   SourceChip, Table, ToneTag, Tag, decimalParts, leverage as leverageText, percent, shareOf, tokenAmount, usd, MINUS,
 } from "@opensquadron/ui-web";
 import type { Column } from "@opensquadron/ui-web";
-import { errorMessage, navigate, ReadErrorText, readFailure, rpcMessage, useIdentity, useParams } from "../../app/index.ts";
+import { errorMessage, navigate, ReadErrorText, readWait, rpcMessage, useIdentity, useParams } from "../../app/index.ts";
+import { REREADS, retryReadDelay } from "../../app/readError.ts";
 import { useOverview, usePrices, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { computePlan, leverageCeiling, liquidationOf, LIMITS, SCENARIO_MOVES, shownPlan, stepLeverage } from "./plan.ts";
 import type { Plan, PlanInput } from "./plan.ts";
-import { capText, carryText, DEFAULT_VENUE, feeText, plannedVenue, statusText, VENUE_CAPABILITIES, VENUE_NAMES, VENUE_SHORT, venueRows } from "./venues.ts";
+import {
+  capText, carryText, DEFAULT_VENUE, feeText, marketFor, PLANNABLE, plannedVenue, statusText, statusWord, VENUE_CAPABILITIES, VENUE_NAMES, VENUE_ORDER, VENUE_SHORT, venueRows,
+} from "./venues.ts";
 import type { VenueRow } from "./venues.ts";
 import { ratioText, W } from "./words.ts";
 import { hedgeCss } from "./styles.ts";
@@ -334,10 +337,17 @@ export function HedgePlanner() {
   const statuses: Partial<Record<VenueId, VenueStatus>> = {
     ...(stJ.data ? { jupiter: stJ.data } : {}), ...(stP.data ? { phoenix: stP.data } : {}), ...(stC.data ? { percolator: stC.data } : {}),
   };
+  const statusReads = { jupiter: stJ, phoenix: stP, percolator: stC };
+  // A row whose status or market could not be read says so; its status is never made from a failed read.
+  const overviewFailed = readWait(overview).failed;
+  const unread = VENUE_ORDER.filter((v) => {
+    const q = statusReads[v];
+    return (!q.data && (readWait(q).failed || overviewFailed)) || (PLANNABLE.includes(v) && markets.isSuccess && !marketFor(markets.data ?? [], v));
+  });
   const [chosen, setChosen] = useState<VenueId>(DEFAULT_VENUE);
-  const offered = venueRows(markets.data ?? [], statuses, chosen);
+  const offered = venueRows(markets.data ?? [], statuses, chosen, unread);
   const venue = plannedVenue(offered, chosen);
-  const rows = venue === chosen ? offered : venueRows(markets.data ?? [], statuses, venue);
+  const rows = venue === chosen ? offered : venueRows(markets.data ?? [], statuses, venue, unread);
 
   const [ratio, setRatio] = useState(DEFAULT_RATIO);
   const [committedRatio, setCommittedRatio] = useState(DEFAULT_RATIO);
@@ -352,11 +362,37 @@ export function HedgePlanner() {
   // market or status failing only blanks that venue's row; it never blocks the planner.
   const plannedMarket = (markets.data ?? []).find((x) => x.venue === venue && x.symbol === "SOL");
   // A rate-limited read counts as failed while it waits for its automatic retry, so the wait is explained.
-  const loadFailure = [overview, prices, markets, ...(venue === DEFAULT_VENUE ? [stJ] : [])].map(readFailure).find((f) => f.failed);
+  // Any failed read waiting for its retry counts too, so the screen says why instead of a skeleton.
+  const loadFailure = [overview, prices, markets, ...(venue === DEFAULT_VENUE ? [stJ] : [])].map(readWait).find((f) => f.failed);
   const loadError = loadFailure !== undefined || (markets.isSuccess && !plannedMarket);
+  const reads = [overview, prices, markets, stJ, stP, stC];
+  // Automatic rounds since the reads last settled; after REREADS rounds only "Try again" reads again.
+  const [rounds, setRounds] = useState(0);
   const retryLoad = () => {
-    void overview.refetch(); void prices.refetch(); void markets.refetch(); void stJ.refetch(); void stP.refetch(); void stC.refetch();
+    setRounds(0);
+    for (const q of reads) void q.refetch();
   };
+  // Every read the planner waits on ends in data or words: a failed one is read again by itself.
+  const again = [
+    ...reads.filter((q) => q.isError),
+    ...[stJ, stP, stC].filter((q) => q.data !== undefined && statusWord(q.data) === "unread"),
+    ...(markets.isSuccess && PLANNABLE.some((v) => !marketFor(markets.data ?? [], v)) ? [markets] : []),
+  ];
+  const busy = reads.some((q) => q.fetchStatus === "fetching");
+  const againError = again[0]?.error;
+  const rereading = rounds < REREADS;
+  useEffect(() => {
+    if (again.length === 0) return setRounds(0);
+    if (busy || !rereading) return;
+    const t = setTimeout(() => {
+      // A hidden tab does not read; react-query reads again when the tab is focused.
+      if (document.hidden) return;
+      setRounds((r) => r + 1);
+      for (const q of new Set(again)) void q.refetch();
+    }, Math.max(1000, retryReadDelay(3, againError)));
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `again` is rebuilt each render; its size and the busy state decide.
+  }, [again.length, busy, againError, rereading]);
 
   const loaded: Loaded | null = useMemo(() => {
     const o = overview.data;
@@ -670,7 +706,7 @@ export function HedgePlanner() {
             <SectionHead no="01" title={W.secRatio} id="s20-h-ratio" />
             {loadError ? (
               <div className="os-card s20-card s20-err os-t-body" role="alert" data-testid="s20-error">
-                <Glyph name="x" /><span><ReadErrorText error={loadFailure?.error} retrying={loadFailure?.retrying} fallback={W.loadError} /></span>
+                <Glyph name="x" /><span><ReadErrorText error={loadFailure?.error} retrying={rereading} fallback={rereading ? W.loadError : W.loadStopped} /></span>
                 <Button small onClick={retryLoad}>{W.tryAgain}</Button>
               </div>
             ) : (
@@ -751,6 +787,10 @@ export function HedgePlanner() {
           <section className="s20-sec" aria-labelledby="s20-h-result" ref={resultRef}>
             <SectionHead no="04" title={W.secResult} id="s20-h-result" />
             <div className="os-card s20-card s20-res">
+              {loadError && !loaded ? (
+                // Nothing was read, so no figure is shown: zeros would read as a real result.
+                <p className="os-t-body os-muted" style={{ margin: 0 }} data-testid="s20-result-wait">{W.resultWait}</p>
+              ) : (<>
               <div>
                 <span className="os-t-placard os-muted">{W.shortNotional}</span>
                 <div className={sk ? "s20-sk" : undefined}>
@@ -798,6 +838,7 @@ export function HedgePlanner() {
                   <ExposureBars plan={p} />
                 </div>
               </div>
+              </>)}
               <div ref={createRef} className="s20-res" style={{ gap: "var(--spacing-2)" }}>
                 {me === null || (loaded && !member) ? (
                   <div className="s20-block os-t-body" data-testid="s20-watch">{W.watchOnly}</div>

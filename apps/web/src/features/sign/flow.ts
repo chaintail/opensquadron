@@ -7,7 +7,7 @@
  */
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
-import { isTransactionExpiredError } from "@opensquadron/solana";
+import { forgetSharedReads, isTransactionExpiredError } from "@opensquadron/solana";
 import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
 import { isDefinitePreflightRefusal } from "../../data/live/broadcast.ts";
 import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
@@ -304,6 +304,8 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
           if (!engine || !alive || gen !== generation) return;
           let retry = false;
           try {
+            // Kept answers may predate the landing; each attempt reads the chain.
+            forgetSharedReads();
             const after = await engine.read(multisig, index);
             if (!alive || gen !== generation) return;
             if (after.kind === "read") {

@@ -92,6 +92,15 @@ export function retryReadDelay(failureCount: number, error: unknown, now = Date.
   return Math.min(1000 * 2 ** failureCount, 30_000);
 }
 
+/** Automatic reads of a query after its retries are spent, so a screen never waits on "Try again" alone. */
+export const REREADS = 3;
+
+/** react-query `refetchInterval`: a failed, idle read is read again after the server's wait (5 s to 8 s), at most REREADS times. */
+export function rereadDelay(query: { state: { status: string; fetchStatus: string; errorUpdateCount: number; error: unknown } }): number | false {
+  const s = query.state;
+  return s.status === "error" && s.fetchStatus === "idle" && s.errorUpdateCount <= REREADS ? Math.max(5_000, retryReadDelay(3, s.error)) : false;
+}
+
 export interface ReadQueryState {
   isError: boolean;
   error: unknown;
@@ -106,4 +115,14 @@ export interface ReadQueryState {
 export function readFailure(q: ReadQueryState): { failed: boolean; retrying: boolean; error: unknown } {
   if (q.fetchStatus === "fetching" && rateLimit(q.failureReason)) return { failed: true, retrying: true, error: q.failureReason };
   return { failed: q.isError, retrying: false, error: q.isError ? q.error : null };
+}
+
+/**
+ * `readFailure`, and also while a read with nothing to show waits for its automatic retry after any
+ * failure, not only a rate limit, so a skeleton is never all a screen says while a read keeps failing.
+ */
+export function readWait(q: ReadQueryState & { data?: unknown }): { failed: boolean; retrying: boolean; error: unknown } {
+  const f = readFailure(q);
+  if (f.failed || q.data !== undefined || q.fetchStatus !== "fetching" || !q.failureReason) return f;
+  return { failed: true, retrying: true, error: q.failureReason };
 }

@@ -17,7 +17,7 @@ export function serverClient(serverUrl: string, fetcher: Fetch = (url, init) => 
   const call = async (method: string, path: string): Promise<unknown> => {
     if (serverUrl === "") throw new Error("No server is set");
     const response = await fetcher(`${serverUrl}${path}`, { method, credentials: "include", headers: { accept: "application/json" } });
-    if (!response.ok) throw new Error(`Server answered ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`Server answered ${response.status}`), { status: response.status });
     return response.status === 204 ? null : response.json();
   };
   const status = (value: unknown): LinkStatus => {
@@ -25,7 +25,15 @@ export function serverClient(serverUrl: string, fetcher: Fetch = (url, init) => 
     return v?.linked === true && typeof v.handle === "string" ? { linked: true, handle: v.handle } : { linked: false };
   };
   return {
-    status: async () => status(await call("GET", "/v1/notify/telegram")),
+    status: async () => {
+      try {
+        return status(await call("GET", "/v1/notify/telegram"));
+      } catch (e) {
+        // A server without Telegram alerts does not have the route: that is not a failed read.
+        if ((e as { status?: unknown }).status === 404) return { linked: false, off: true };
+        throw e;
+      }
+    },
     startLink: async (): Promise<LinkStart> => {
       const v = (await call("POST", "/v1/notify/telegram/link")) as { code?: unknown; botUrl?: unknown } | null;
       if (typeof v?.code !== "string" || typeof v.botUrl !== "string" || !v.botUrl.startsWith("https://")) throw new Error("The server sent no link code");

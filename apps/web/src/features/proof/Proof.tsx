@@ -8,7 +8,7 @@ import { Button, Glyph, KeyText, KitStyles, SectionHead, ToneTag } from "@opensq
 import { Link, explorerUrl, useSettings } from "../../app/index.ts";
 import { groupTitle } from "./extract.ts";
 import type { ProofFile, ProofSignature } from "./extract.ts";
-import { loadProof } from "./source.ts";
+import { proofQuery } from "./source.ts";
 import "./proof.css";
 
 /** The programs the proof files name most often, by their public ids. */
@@ -79,7 +79,21 @@ function Group({ file, link, offset }: { file: ProofFile; link: (signature: stri
   const id = `proof-${file.stem}`;
   return (
     <section aria-labelledby={id} data-testid={`proof-file-${file.stem}`}>
-      <SectionHead title={groupTitle(file.stem)} id={id} action={<span className="os-t-mono-small text-text-muted">{count(file.signatures.length)}</span>} />
+      <SectionHead
+        title={groupTitle(file.stem)}
+        id={id}
+        action={
+          <span className="flex items-center gap-3">
+            <span className="os-t-mono-small text-text-muted">{count(file.signatures.length)}</span>
+            {file.squadron ? (
+              <Link to={`/s/${file.squadron}`} className="os-btn os-btn--secondary os-btn--small" data-testid={`proof-open-${file.stem}`}>
+                Open squadron
+                <Glyph name="right" />
+              </Link>
+            ) : null}
+          </span>
+        }
+      />
       <ul className="pf-list os-card">
         {file.signatures.map((s, i) => (
           <Row key={s.pointer} item={s} href={link(s.signature)} index={offset + i} />
@@ -109,7 +123,7 @@ function Skeleton() {
 
 export function Proof() {
   const { settings } = useSettings();
-  const files = useQuery({ queryKey: ["opensquadron", "proof"], queryFn: loadProof, staleTime: Infinity, retry: 1 });
+  const files = useQuery(proofQuery);
   // The recorded transactions are on mainnet whatever network the reader browses: only the explorer follows the setting.
   const link = (signature: string) => explorerUrl({ ...settings, network: "mainnet-beta" }, "tx", signature);
 

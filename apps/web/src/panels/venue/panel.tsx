@@ -79,7 +79,7 @@ function widthOf(x: Exact, max: Exact): Exact {
 export default function VenuePanel({ proposal }: DetailPanelInput): ReactElement | null {
   const a = proposal.actions.find((x): x is Perp => x.kind === "perp.open" || x.kind === "perp.close");
   const open = proposal.status === "active" || proposal.status === "approved" || proposal.status === "draft";
-  const markets = useVenueMarkets({ venue: a?.venue ?? "jupiter" }, { enabled: a !== undefined });
+  const markets = useVenueMarkets({ venue: a?.venue ?? "jupiter" }, { enabled: a !== undefined && open });
   const positions = usePositions({ multisig: proposal.multisig }, { enabled: a !== undefined });
   const risk = useRisk({ multisig: proposal.multisig }, { enabled: a !== undefined && open });
   if (!a) return null;
@@ -95,11 +95,12 @@ export default function VenuePanel({ proposal }: DetailPanelInput): ReactElement
     [WORDS.market, a.market],
     [WORDS.side, a.side === "short" ? WORDS.short : WORDS.long],
   ];
-  if (base !== undefined) rows.push([WORDS.size, tokenAmount(base, asset, BASE_DECIMALS, "halfEven")]);
+  // The size in the action's own unit, so it reads the same on every load and every width.
+  if (a.sizeBase !== undefined) rows.push([WORDS.size, tokenAmount(a.sizeBase, asset, BASE_DECIMALS, "halfEven")]);
   else if (a.sizeUsd !== undefined) rows.push([WORDS.size, usd(a.sizeUsd, "halfEven")]);
   if (a.kind === "perp.open" && a.collateral) rows.push([WORDS.collateral, tokenAmount(a.collateral.amount, a.collateral.asset.symbol ?? "", a.collateral.asset.decimals, "halfEven")]);
   rows.push([WORDS.limitPrice, usd(a.limitPrice, "halfEven")]);
-  if (market) {
+  if (market && open) {
     rows.push([
       WORDS.expectedFill,
       h("span", { style: { display: "contents" } }, h(SourceChip, { reading: market.mark, now, freshMs: FRESH_MS, testId: "s10-fill-source" }), usd(market.mark.value, "halfEven")),

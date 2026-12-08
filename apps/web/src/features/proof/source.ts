@@ -8,7 +8,8 @@
  *
  * A folder with no files gives an empty list, never an invented entry.
  */
-import { loadFrom } from "./extract.ts";
+import { useQuery } from "@tanstack/react-query";
+import { loadFrom, proofSquadron } from "./extract.ts";
 import type { Loaders, ProofFile } from "./extract.ts";
 
 /** Lazy: a visitor who never opens the Proof page never downloads a proof file. */
@@ -20,4 +21,13 @@ export async function loadProof(): Promise<ProofFile[]> {
     return loadFrom(localFiles);
   }
   return loadFrom(repoFiles);
+}
+
+/** One read shared by the Proof page and every screen that offers the recorded squadron. */
+export const proofQuery = { queryKey: ["opensquadron", "proof"], queryFn: loadProof, staleTime: Infinity, retry: 1 } as const;
+
+/** The squadron the proof files record, once they are read; undefined until then or when none is named. */
+export function useProofSquadron(): string | undefined {
+  const files = useQuery(proofQuery);
+  return files.data ? proofSquadron(files.data) : undefined;
 }

@@ -109,10 +109,10 @@ function SkeletonCells({ count, global }: { count: number; global?: boolean }): 
   );
 }
 
-export function ErrorLine({ onRetry, testId, error }: { onRetry: () => void; testId: string; error?: unknown }): ReactElement {
+export function ErrorLine({ onRetry, testId, error, retrying = false }: { onRetry: () => void; testId: string; error?: unknown; retrying?: boolean }): ReactElement {
   return (
     <div className="s16-state s16-state--error" role="alert" data-testid={testId}>
-      <p className="os-t-body"><ReadErrorText error={error} fallback="Could not read the market." /></p>
+      <p className="os-t-body"><ReadErrorText error={error} retrying={retrying} fallback={retrying ? "Could not read the market. Reading again in a few seconds." : "Could not read the market."} /></p>
       <Button small onClick={onRetry} testId={`${testId}-retry`}>
         Try again
       </Button>
@@ -158,12 +158,15 @@ export function StripView({ market, multisig, now }: { market: MarketState; mult
   const coingecko = readings.some((r) => r.source === "coingecko");
   return (
     <section className="s16-strip-section" data-testid="s16" aria-labelledby="s16-title" aria-busy={loading || undefined}>
-      <SectionHead title="Market" id="s16-title" action={loading ? <span className="os-src s16-sk">CMC 0 s</span> : old ? <ReadingChip reading={old} now={now} testId="s16-chip" /> : null} />
-      {market.status === "error" ? (
+      <SectionHead title="Market" id="s16-title" action={old && !loading ? <ReadingChip reading={old} now={now} testId="s16-chip" /> : null} />
+      {market.status === "error" ? (<>
         <ErrorLine onRetry={market.retry} testId="s16-error" error={market.error} />
-      ) : (
+        {/* Global figures come from CoinGecko, not the chain: a failed squadron read does not hide them. */}
+        {market.global ? <div className="s16-strip"><div className="s16-globals"><Global metrics={market.global} /></div></div> : null}
+      </>) : (
         <>
           {market.refetchFailed ? <ErrorLine onRetry={market.retry} testId="s16-error" error={market.error} /> : null}
+          {market.waiting ? <ErrorLine onRetry={market.retry} testId="s16-wait" error={market.waiting.error} retrying /> : null}
           <div className="s16-strip" data-testid="s16-strip">
             <div className="s16-cells">
               {loading ? (

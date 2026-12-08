@@ -119,6 +119,11 @@ test("groups: with no server the browser's own readings fill Jupiter, Pyth and S
   assert.equal(out[2]!.rows[0]!.path, "rpc.example", "a key in the URL never reaches the screen");
 });
 
+test("groups: a squadron read that did not land shows its endpoint as failed, never live", () => {
+  const out = groups([], { readings: [], rpc: { url: "https://rpc.example/", observedAt: NOW, failed: 429 } }, NOW);
+  assert.deepEqual(out.map((g) => [g.id, g.status, g.rows[0]!.statusText, g.rows[0]!.lastLiveAt]), [["rpc", "down", "Limited\u00a0429", undefined]]);
+});
+
 test("the call log copies as text, newest first", () => {
   const text = logText([live("cmc", "/old", 9000), live("coingecko", "/new", 1000)]);
   const lines = text.split("\n");

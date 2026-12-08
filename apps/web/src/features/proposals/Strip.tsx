@@ -20,7 +20,8 @@ export function proposalTitle(p: ProposalView): string {
 
 function checks(p: ProposalView, snapshot: SquadronSnapshot): ReactNode[] {
   const out: ReactNode[] = [];
-  const flag = warningFlag(p);
+  // A decided proposal's end chip says what happened; a warning about its instructions is for signers still deciding.
+  const flag = isFinished(p) ? undefined : warningFlag(p);
   if (flag) {
     out.push(
       <span key="warn" data-testid={`s09-row-${p.index}-warning`}>

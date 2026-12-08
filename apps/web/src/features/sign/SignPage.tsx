@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { forgetSharedReads } from "@opensquadron/solana";
 import type { Address, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import {
   age, Button, CountdownChip, FlightStrip, Formation, KitStyles, SettlementChip, SourceChip, Tag, ToneTag,
@@ -257,7 +258,8 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
   }, [refetchProposal]);
   useEffect(() => {
     if (!settling) return;
-    const t = setInterval(() => void refetchSettlement(), 2000);
+    // Every poll reads the chain, never the previous poll's kept answer.
+    const t = setInterval(() => { forgetSharedReads(); void refetchSettlement(); }, 2000);
     return () => clearInterval(t);
   }, [settling, refetchSettlement]);
 
@@ -357,7 +359,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
     action,
     signer: signer?.key ?? null,
     signTransaction: sign,
-    onSettled: () => void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] }),
+    onSettled: () => { forgetSharedReads(); void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] }); },
   });
   return (
     <SignSheet

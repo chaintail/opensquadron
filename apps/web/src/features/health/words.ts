@@ -46,6 +46,7 @@ export const W = {
   // BRIDGE: the S13 table has no line for these cases.
   h4Many: (n: number) => `${n} limits let keys spend without a vote.`,
   notRun: "This check did not run.",
+  notRunParts: (parts: string[]) => `Part of this check did not run: ${parts.join(", ")}.`,
   per: { day: "a day", week: "a week", month: "a month", oneTime: "once" },
   // BRIDGE: S05's wording for a failed refresh over values already read.
   showingFrom: (at: string) => `Showing values from ${at}.`,

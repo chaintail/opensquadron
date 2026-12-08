@@ -5,13 +5,13 @@
  */
 import { useState } from "react";
 import type { CSSProperties } from "react";
-import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import type { ProposalView, Settlement as SettlementState, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { Button, CountdownChip, Glyph, KeyLine, KeyText, NothingToSign, SettlementChip, Tag } from "@opensquadron/ui-web";
 import { navigate } from "../../app/index.ts";
 import { useSettlement } from "../../data/api/index.ts";
 import { isExecuteCheckBehind } from "./executeCheck.ts";
 import { useExecuteCheck, useTabbarLift } from "./hooks.ts";
-import { dockState, isKeeper, signHref } from "./model.ts";
+import { dockState, signHref } from "./model.ts";
 import type { SignAction, Viewer } from "./model.ts";
 import { W } from "./words.ts";
 
@@ -20,13 +20,11 @@ function openIdentity(): void {
   document.querySelector<HTMLButtonElement>('[data-testid="identity-button"]')?.click();
 }
 
-function Settlement({ p }: { p: ProposalView }) {
-  const s = useSettlement({ multisig: p.multisig, index: p.index }, { enabled: isKeeper(p) });
-  if (!s.data) return null;
-  const sig = s.data.state === "filled" ? s.data.fillSig : s.data.state === "refunded" ? s.data.refundSig : s.data.state === "pending" || s.data.state === "refundPending" ? s.data.request : undefined;
+function Settlement({ data }: { data: SettlementState }) {
+  const sig = data.state === "filled" ? data.fillSig : data.state === "refunded" ? data.refundSig : data.state === "pending" || data.state === "refundPending" ? data.request : undefined;
   return (
     <div className="pd-settle" data-testid="s10-settlement">
-      <SettlementChip settlement={s.data} />
+      <SettlementChip settlement={data} />
       {sig ? <KeyText value={sig} /> : null}
     </div>
   );
@@ -39,7 +37,9 @@ export function Dock({ p, snapshot, viewer, walletName, now }: { p: ProposalView
   const check = useExecuteCheck(p, viewer.canSign ? viewer.key : null, first.kind === "ready" && !p.executeCheck);
   const state = check ? dockState({ ...p, executeCheck: check }, snapshot, viewer, now) : first;
   const checking = first.kind === "ready" && !p.executeCheck && (!check || isExecuteCheckBehind(check)) && viewer.canSign;
-  if (state.kind === "none") return null;
+  const settlement = useSettlement({ multisig: p.multisig, index: p.index }, { enabled: state.kind === "settlement" });
+  // An executed hedge with no settlement read yet has nothing to show: no empty bar over the page.
+  if (state.kind === "none" || (state.kind === "settlement" && !settlement.data)) return null;
   const go = (action: SignAction) => navigate(signHref(p.multisig, p.index, action));
   const keyLine = walletName && viewer.key ? (
     <div className="pd-key">
@@ -148,7 +148,7 @@ export function Dock({ p, snapshot, viewer, walletName, now }: { p: ProposalView
       );
       break;
     case "settlement":
-      body = <Settlement p={p} />;
+      body = settlement.data ? <Settlement data={settlement.data} /> : null;
       break;
     case "rejected":
       body = (

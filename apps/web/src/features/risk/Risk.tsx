@@ -7,7 +7,7 @@
  */
 import { useMemo } from "react";
 import type { RiskReport } from "@opensquadron/contracts";
-import { KitStyles, clock } from "@opensquadron/ui-web";
+import { KitStyles, clock, shortKey } from "@opensquadron/ui-web";
 import { useBalances, usePrices, useRisk, useVenueMarkets } from "../../data/api/index.ts";
 import { useParams } from "../../app/index.ts";
 import { Concentration, ErrorRow, Exposure, Margin, Metrics, OldTag, Stress, useDesktop, useNow } from "./parts.tsx";
@@ -45,7 +45,7 @@ export function Risk() {
   const loading = !data;
   const { spend, save } = useSpend(multisig, data?.monthlySpendUsd);
 
-  const symbols = useMemo(() => new Map((balances.data ?? []).map((b) => [b.asset.mint, b.asset.symbol ?? b.asset.mint] as const)), [balances.data]);
+  const symbols = useMemo(() => new Map((balances.data ?? []).map((b) => [b.asset.mint, b.asset.symbol ?? shortKey(b.asset.mint)] as const)), [balances.data]);
   // An asset can be hedged when some venue lists a perpetual market for it.
   const hedgeable = useMemo(() => new Set((markets.data ?? []).filter((m) => m.active).map((m) => m.symbol)), [markets.data]);
   const solPrice = prices.data?.SOL?.value ?? null;

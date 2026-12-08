@@ -26,6 +26,9 @@ export {
   RateLimitedError,
   parseRetryAfter,
   rateLimitOf,
+  forgetSharedReads,
+  READ_REUSE_MS,
+  shareReads,
 } from './transport.ts';
 export type { EndpointBatchLimits, TransportOptions } from './transport.ts';
 export {

@@ -16,6 +16,7 @@ import type { Segment } from "@opensquadron/ui-web";
 import type { Address, ProposalView, SquadronOverview } from "@opensquadron/contracts";
 import { Link, ReadErrorText, isAddress, navigate, readFailure, useIdentity } from "../../app/index.ts";
 import { useOverview, usePositions, useProposals, useSquadrons } from "../../data/api/index.ts";
+import { useProofSquadron } from "../proof/source.ts";
 import { readLinks } from "./links.ts";
 import {
   assetSegments, hedgeTitle, openAction, pickHedge, positionRows, priceReading, ruleLine, signerRows, stripState, voterCount,
@@ -339,6 +340,7 @@ export function Landing() {
   const configured = links.squadron !== undefined && isAddress(links.squadron) ? links.squadron : undefined;
   const { identity } = useIdentity();
   const now = useNow();
+  const proofSquadron = useProofSquadron();
 
   const list = useSquadrons({}, { enabled: configured === undefined });
   const multisig: Address | undefined = configured ?? list.data?.[0]?.multisig;
@@ -383,10 +385,18 @@ export function Landing() {
           title="No squadron to show"
           line="Its value, its short and its approvals appear here."
           action={
-            <Link to="/proof" className="os-btn os-btn--secondary os-btn--small">
-              Proof
-              <Glyph name="right" />
-            </Link>
+            <span className="flex flex-wrap items-center gap-2">
+              {proofSquadron ? (
+                <Link to={`/s/${proofSquadron}`} className="os-btn os-btn--primary os-btn--small" data-testid="landing-open-live">
+                  View a live squadron
+                  <Glyph name="right" />
+                </Link>
+              ) : null}
+              <Link to="/proof" className="os-btn os-btn--secondary os-btn--small">
+                Proof
+                <Glyph name="right" />
+              </Link>
+            </span>
           }
         />
       </Shell>

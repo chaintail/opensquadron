@@ -35,3 +35,8 @@ test("a code is sent as one path segment", async () => {
   await client.checkLink("a/b?c");
   assert.equal(seen, "https://api.example.org/v1/notify/telegram/link/a%2Fb%3Fc");
 });
+
+test("a server without the Telegram route reads as alerts off, other refusals still fail", async () => {
+  assert.deepEqual(await serverClient("https://api.example.org", async () => json({}, 404)).status(), { linked: false, off: true });
+  await assert.rejects(serverClient("https://api.example.org", async () => json({}, 502)).status());
+});

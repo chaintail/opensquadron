@@ -337,6 +337,15 @@
 .s21-conc {
   padding: var(--spacing-4) var(--layout-card-padding);
 }
+/* A shortened mint ("octo…PTqJ") stays on one line beside its bar. */
+.s21-conc .os-meter {
+  grid-template-columns: 6em 1fr auto;
+}
+.s21-conc .os-meter > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .s21-review {
   display: flex;
   align-items: center;
@@ -454,6 +463,9 @@
 }
 
 /* ---------- skeleton: the real parts with their words hidden ---------- */
+.is-skel {
+  user-select: none;
+}
 .is-skel :is(.s21-sk, .os-t-placard, .os-sh__title, .os-table th) {
   color: transparent !important;
   background: var(--color-surface-sunken);

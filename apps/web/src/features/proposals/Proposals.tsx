@@ -31,7 +31,7 @@ function followStripLinks(e: MouseEvent<HTMLElement>): void {
   navigate(url.pathname + url.search);
 }
 
-function Empty({ tab, onActive }: { tab: Tab; onActive: () => void }) {
+function Empty({ tab, onActive, finished, onHistory }: { tab: Tab; onActive: () => void; finished: number; onHistory: () => void }) {
   if (tab === "needs") {
     return (
       <div className="os-card">
@@ -48,8 +48,12 @@ function Empty({ tab, onActive }: { tab: Tab; onActive: () => void }) {
   if (tab === "active") {
     return (
       <div className="os-card">
-        <EmptyState title={W.emptyActiveTitle} testId="s09-empty">
-          {W.emptyActiveLine}
+        <EmptyState
+          title={W.emptyActiveTitle}
+          action={finished > 0 ? <Button tone="secondary" small onClick={onHistory} testId="s09-empty-history">{W.history}</Button> : undefined}
+          testId="s09-empty"
+        >
+          {finished > 0 ? `${W.emptyActiveHistory(finished)} ${W.emptyActiveLine}` : W.emptyActiveLine}
         </EmptyState>
       </div>
     );
@@ -194,7 +198,7 @@ export function ProposalsScreen() {
           {loading ? (
             failed ? null : <StripSkeleton n={3} />
           ) : shown.length === 0 ? (
-            <Empty tab={tab} onActive={() => setTab("active")} />
+            <Empty tab={tab} onActive={() => setTab("active")} finished={byTab.history.length} onHistory={() => setTab("history")} />
           ) : (
             <div className="pp-groups" onClick={followStripLinks}>
               {groups.map((g, gi) => (

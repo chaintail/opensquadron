@@ -20,7 +20,7 @@
  *   `undecided`.
  */
 import type { ReadOptions, Rpc, SendOptions, Sig, SignatureStatus } from "@opensquadron/contracts";
-import { isTransactionExpiredError, RpcError, SolanaRpc } from "@opensquadron/solana";
+import { forgetSharedReads, isTransactionExpiredError, RpcError, SolanaRpc } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { errorMessage as personMessage } from "../../app/readError.ts";
 
@@ -574,6 +574,8 @@ export function createBroadcaster(config: BroadcasterConfig): Broadcaster {
     stats: BroadcastStats,
   ): BroadcastResult {
     const snap: BroadcastStats = { ...stats, secondaryUnsupported };
+    // A landed transaction changed accounts: no read after this reuses an answer from before it.
+    if (decision !== "cancelled" && (decision.state === "confirmed" || decision.state === "failed")) forgetSharedReads();
     if (decision === "cancelled") return { state: "cancelled", signature, stats: snap };
     if (decision.state === "confirmed") return { state: "confirmed", signature, status: decision.status, stats: snap };
     if (decision.state === "failed") {

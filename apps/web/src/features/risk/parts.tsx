@@ -22,7 +22,7 @@ import {
 } from "@opensquadron/ui-web";
 import type { Column, GaugeTick } from "@opensquadron/ui-web";
 import { Link, ReadErrorText } from "../../app/index.ts";
-import { ROUND, parseSpend } from "./model.ts";
+import { ROUND, assetName, parseSpend } from "./model.ts";
 import type { ConcentrationRow, ExposureRow, Metric, MetricsModel, StressLine } from "./model.ts";
 import { W } from "./words.ts";
 
@@ -95,6 +95,11 @@ function useFit(target: RefObject<HTMLElement | null>, selector: string, key: st
       ro.disconnect();
     };
   }, [target, selector, key]);
+}
+
+/** A part drawn as its skeleton holds stand-in figures: inert and hidden from assistive technology, so nothing reads or copies them as data. */
+function skel(on: boolean | undefined, className: string) {
+  return on ? { className: `${className} is-skel`, "aria-busy": true, "aria-hidden": true, inert: true } : { className };
 }
 
 // ---- metric row ----
@@ -208,7 +213,7 @@ function RunwayCell({ metric, skeleton, spend }: { metric: MetricsModel["runway"
 /** P05: flat four-stat summary (Onyx .stats); Leverage sits in the Margin card beside Margin use. */
 export function Metrics({ model, skeleton, spend }: { model: MetricsModel; skeleton?: boolean; spend: SpendApi }) {
   return (
-    <section className={skeleton ? "s21-metrics is-skel" : "s21-metrics"} aria-label={W.title} aria-busy={skeleton || undefined}>
+    <section {...skel(skeleton, "s21-metrics")} aria-label={W.title}>
       <MetricCell id="nav" label={W.nav} metric={model.nav} />
       <MetricCell id="reserves" label={W.reserves} metric={model.reserves} />
       <RunwayCell metric={model.runway} skeleton={skeleton} spend={spend} />
@@ -262,7 +267,7 @@ function ExposureItem({ row, hedgeHref, wait }: { row: ExposureRow; hedgeHref: s
   return (
     <li className="s21-exp" data-testid={`s21-exposure-${row.asset}`}>
       <div className="s21-exp__head">
-        <b className="s21-exp__asset s21-sk">{row.asset}</b>
+        <b className="s21-exp__asset s21-sk">{assetName(row.asset, new Map())}</b>
         <span className="s21-exp__net">
           <span className="s21-exp__netlabel s21-sk">{W.net}</span>
           <b className="s21-sk" data-testid={`s21-exposure-${row.asset}-net`}>
@@ -308,7 +313,7 @@ function ExposureItem({ row, hedgeHref, wait }: { row: ExposureRow; hedgeHref: s
 
 export function Exposure({ rows, hedgeHref, skeleton, review }: { rows: ExposureRow[]; hedgeHref: (asset: string) => string; skeleton?: boolean; review?: ReactNode }) {
   return (
-    <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-exposure-head">
+    <section {...skel(skeleton, "s21-block")} aria-labelledby="s21-exposure-head">
       <SectionHead variant="list" title={W.exposure} id="s21-exposure-head" />
       {rows.length > 0 ? (
         <ul className="s21-exps" data-testid="s21-exposure">
@@ -331,7 +336,7 @@ export function Exposure({ rows, hedgeHref, skeleton, review }: { rows: Exposure
 
 export function Concentration({ rows, skeleton, review }: { rows: ConcentrationRow[]; skeleton?: boolean; review?: string[] }) {
   return (
-    <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-concentration-head" data-testid="s21-concentration">
+    <section {...skel(skeleton, "s21-block")} aria-labelledby="s21-concentration-head" data-testid="s21-concentration">
       <SectionHead variant="list" title={W.concentration} id="s21-concentration-head" />
       <div className="s21-conc">
         <MeterRows rows={rows.map((r) => ({ key: r.key, label: r.label, fill: r.share, value: r.text, pattern: "solid" }))} />
@@ -352,7 +357,7 @@ export function Concentration({ rows, skeleton, review }: { rows: ConcentrationR
 
 export function Margin({ leverage, marginUsePct, skeleton }: { leverage: Metric; marginUsePct: Exact; skeleton?: boolean }) {
   return (
-    <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-margin-head">
+    <section {...skel(skeleton, "s21-block")} aria-labelledby="s21-margin-head">
       <SectionHead variant="list" title={W.margin} id="s21-margin-head" />
       <div className="s21-card s21-margin-card">
         <div className="s21-kv">
@@ -422,7 +427,7 @@ export function Stress({ rows, desktop, skeleton }: { rows: StressLine[]; deskto
     },
   ];
   return (
-    <section className={skeleton ? "s21-block is-skel" : "s21-block"} aria-busy={skeleton || undefined} aria-labelledby="s21-stress-head">
+    <section {...skel(skeleton, "s21-block")} aria-labelledby="s21-stress-head">
       <SectionHead variant="list" title={W.stress} id="s21-stress-head" />
       <div className="s21-card s21-stress" data-testid="s21-stress">
         <Table columns={columns} rows={rows} rowKey={(r) => r.key} caption={W.stress} />

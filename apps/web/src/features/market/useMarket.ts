@@ -5,6 +5,7 @@
 import { useCallback, useMemo } from "react";
 import type { Exact, GlobalMetrics, Reading } from "@opensquadron/contracts";
 import { useGlobalMarket, useOverview, usePrices } from "../../data/api/index.ts";
+import { readWait } from "../../app/readError.ts";
 import { heldAssets } from "./model.ts";
 import type { HeldAsset } from "./model.ts";
 
@@ -20,6 +21,8 @@ export interface MarketState {
   refetchFailed: boolean;
   /** Why the last read failed, for the words on screen; null when nothing failed. */
   error: unknown;
+  /** While loading: a read failed and waits for its automatic retry; null otherwise. */
+  waiting: { error: unknown } | null;
   retry: () => void;
 }
 
@@ -54,6 +57,7 @@ export function useMarket(multisig: string): MarketState {
     globalLoading: global.isPending && !global.isError,
     refetchFailed: !loading && !failed && (overview.isError || prices.isError),
     error: (overview.isError ? overview.error : null) ?? (prices.isError ? prices.error : null),
+    waiting: loading ? ([readWait(overview), readWait(prices)].find((f) => f.failed) ?? null) : null,
     retry,
   };
 }

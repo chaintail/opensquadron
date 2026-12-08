@@ -14,7 +14,7 @@ import { Glyph, IconButton, Sheet, Table, age } from "@opensquadron/ui-web";
 import type { Column } from "@opensquadron/ui-web";
 import type { CallLogEntry, UnixMs } from "@opensquadron/contracts";
 import { useCallLog, useOverview, usePrices } from "../../data/api/index.ts";
-import { ReadErrorText, useSettings } from "../../app/index.ts";
+import { isRpcFailure, rateLimit, ReadErrorText, readWait, useSettings } from "../../app/index.ts";
 import { Attribution, RefreshGlyph, useNow } from "./parts.tsx";
 import { GROUP_NAMES, STATUS_WORDS, callTime, clockSeconds, groups, heldAssets, logRows, logText, statusText } from "./model.ts";
 import type { EndpointRow, GroupModel, GroupStatus } from "./model.ts";
@@ -186,9 +186,17 @@ export function DataSourcesPanel({ multisig, onClose }: { multisig: string; onCl
 
   const readings = useMemo(() => Object.values(prices.data ?? {}), [prices.data]);
   const list = calls.data ?? [];
+  // The squadron read has not landed: its endpoint shows the failure, never a live answer.
+  const rpcWait = overview.data ? null : readWait(overview);
+  // Only an endpoint that refused or did not answer is shown down; endpoints that answered differently are not.
+  const rpcFailed = rpcWait?.failed ? (rateLimit(rpcWait.error) ? 429 : isRpcFailure(rpcWait.error) ? 0 : undefined) : undefined;
   const model = useMemo(
-    () => groups(list, { readings, rpc: overview.data ? { url: readEndpoint, observedAt: overview.data.observedAt } : null }, now),
-    [list, readings, overview.data, readEndpoint, now],
+    () => groups(list, {
+      readings,
+      rpc: overview.data ? { url: readEndpoint, observedAt: overview.data.observedAt }
+        : rpcFailed !== undefined ? { url: readEndpoint, observedAt: now, failed: rpcFailed } : null,
+    }, now),
+    [list, readings, overview.data, readEndpoint, now, rpcFailed],
   );
 
   const reading = calls.isFetching || prices.isFetching || overview.isFetching;
@@ -218,7 +226,7 @@ export function DataSourcesPanel({ multisig, onClose }: { multisig: string; onCl
       ) : calls.isPending ? (
         <div className="s17-skeleton" aria-hidden="true" data-testid="s17-loading">
           {["cmc", "coingecko"].map((id) => (
-            <section key={id} className="s17-group s17-sk">
+            <section key={id} className="s17-group s16-sk">
               <header className="s17-group__head">
                 <h3 className="os-t-heading">CoinMarketCap</h3>
                 <span className="s17-status os-t-label">Live</span>

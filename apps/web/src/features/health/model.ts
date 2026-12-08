@@ -87,7 +87,7 @@ function evidenceFor(id: CheckId, f: Finding, snapshot: SquadronSnapshot | undef
     }
     case "H6":
       if (pass) return W.h6Pass;
-      return f.inputs.notRun ? W.notRun : W.h6Fail;
+      return f.inputs.notRun ? W.notRunParts(list(f.inputs.notRun)) : W.h6Fail;
     case "H7": {
       if (!pass) return W.h7Fail;
       const collector = snapshot?.rentCollector ?? null;

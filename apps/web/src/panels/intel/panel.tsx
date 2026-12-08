@@ -34,7 +34,8 @@ export default function IntelPanel({ proposal }: DetailPanelInput): ReactElement
   const c = useChecks(proposal);
   const open = OPEN.has(proposal.status);
 
-  if (c.state === "loading" && !open) return null;
+  // Checks describe a decision still open; a decided proposal shows what was decided instead (S10 head).
+  if (!open) return null;
   if (c.state === "ready" && c.views.length === 0) return null;
 
   const rows = panelRows(c.views);

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { forgetSharedReads } from "@opensquadron/solana";
 import { SettingsProvider, useSettings } from "./SettingsProvider.tsx";
 import { IdentityProvider, useIdentity } from "./identity.tsx";
 import { RouterProvider } from "./router.tsx";
@@ -12,17 +13,23 @@ import { Shell } from "./Shell.tsx";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
 import { createStartupProvider } from "./liveProvider.ts";
-import { retryReadDelay } from "./readError.ts";
+import { rereadDelay, retryReadDelay } from "./readError.ts";
 import { AgentRunReaderProvider } from "../panels/why/data.ts";
 import type { AgentRunReader } from "../panels/why/data.ts";
 
 function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       // A rate-limited read is retried after the server's wait (at most 8 s) instead of after 1 s and 2 s.
-      queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: 2, retryDelay: retryReadDelay, refetchOnWindowFocus: true },
+      // A read whose retries are spent is read again by itself, at most REREADS times, only while the tab is visible.
+      queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: 2, retryDelay: retryReadDelay, refetchOnWindowFocus: true, refetchInterval: rereadDelay },
     },
   });
+  // A retry or "Try again" after a failed read reads the chain again instead of reusing a kept answer.
+  client.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "failed") forgetSharedReads();
+  });
+  return client;
 }
 
 /** Cached reads belong to the endpoints they came from: a change of endpoints drops them. */

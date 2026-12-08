@@ -15,7 +15,8 @@ export interface LinkStart {
   botUrl: string;
 }
 
-export type LinkStatus = { linked: true; handle: string } | { linked: false };
+/** `off`: the server has no Telegram alerts (it does not offer the route). */
+export type LinkStatus = { linked: true; handle: string } | { linked: false; off?: true };
 
 export interface NotifyClient {
   status(): Promise<LinkStatus>;

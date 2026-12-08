@@ -34,7 +34,13 @@ export const DEFAULT_VENUE: VenueId = "jupiter";
 /** Short names inside sentences ("Open a short SOL position on Phoenix"). */
 export const VENUE_SHORT: Record<VenueId, string> = { jupiter: "Jupiter", phoenix: "Phoenix", percolator: "Percolator" };
 
-export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp" | "marketsClosed";
+export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp" | "marketsClosed" | "unread";
+
+/**
+ * An adapter folds a failed read into its reasons (venue-phoenix `status`, venue-jupiter `status`): an RPC
+ * failure, or two endpoints that did not return the same bytes (src/data/live/verified.ts). Nothing was learnt.
+ */
+const READ_FAILED = /^(?:RPC (?:endpoints unavailable|rate limited|HTTP \d+|endpoint \S+ is behind)|Stop: independent RPC endpoints did not match|Verification endpoints changed|Verified account)/;
 
 /** The registry's answer for a venue this app registers no adapter for (packages/venues registry.ts). */
 const NOT_REGISTERED = /: venue adapter is not registered$/;
@@ -54,6 +60,7 @@ export function statusWord(s: VenueStatus): StatusWord {
   // Percolator's own status: every market the app reads is settled (exact reason from the package).
   if (s.reasons.includes(PERCOLATOR_MARKETS_CLOSED)) return "marketsClosed";
   if (s.tradable && s.closePath) return "ready";
+  if (s.reasons.some((r) => READ_FAILED.test(r))) return "unread";
   if (s.ok && s.closePath && s.onboarded === false && s.reasons.length > 0 && s.reasons.every((r) => ONBOARDING_REASONS.has(r))) return "needsSetup";
   if (!s.closePath && s.onboarded !== false) return "noClosePath";
   return "dataOnly";
@@ -63,6 +70,7 @@ export function statusWord(s: VenueStatus): StatusWord {
 export function statusText(word: StatusWord, venue?: VenueId): { text: string; why: string | null } {
   if (word === "ready") return { text: W.ready, why: null };
   if (word === "notInApp") return { text: W.notInApp, why: W.whyNotInApp };
+  if (word === "unread") return { text: W.unread, why: W.whyUnread };
   if (word === "needsSetup") return { text: W.needsSetup, why: W.whyNeedsSetup };
   if (word === "marketsClosed") return { text: W.marketsClosed, why: W.whyMarketsClosed };
   if (word === "noClosePath") return { text: W.noClosePath, why: venue === "percolator" ? W.whyPercolatorNoClose : W.whyNoClose };
@@ -108,12 +116,13 @@ export function marketFor(markets: readonly PerpMarket[], venue: VenueId): PerpM
   return own.find((m) => m.symbol === "SOL") ?? own[0] ?? null;
 }
 
+/** `unread`: venues whose status or market read failed; they say so instead of a status from missing data. */
 export function venueRows(
-  markets: readonly PerpMarket[], statuses: Partial<Record<VenueId, VenueStatus>>, selected: VenueId = DEFAULT_VENUE,
+  markets: readonly PerpMarket[], statuses: Partial<Record<VenueId, VenueStatus>>, selected: VenueId = DEFAULT_VENUE, unread: readonly VenueId[] = [],
 ): VenueRow[] {
   return VENUE_ORDER.map((venue) => {
     const status = statuses[venue] ?? null;
-    const word = status ? statusWord(status) : null;
+    const word = unread.includes(venue) ? "unread" : status ? statusWord(status) : null;
     const market = marketFor(markets, venue);
     const choosable = PLANNABLE.includes(venue) && word === "ready" && market !== null && market.symbol === "SOL" && market.active;
     return {

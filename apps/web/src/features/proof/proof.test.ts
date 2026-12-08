@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { base58Length, extractSignatures, loadFrom, groupTitle, humanize, isSignature, readProofFiles, stemOf } from "./extract.ts";
+import { base58Length, extractSignatures, loadFrom, groupTitle, humanize, isSignature, proofSquadron, readProofFiles, stemOf } from "./extract.ts";
 
 const here = new URL("./fixture/", import.meta.url);
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(name, here), "utf8"));
@@ -68,4 +68,12 @@ test("no file, no entries; text that only looks like a signature is not one", as
   const loaded = await loadFrom({ "../proof/cut1/demo.json": async () => ({ signature: SIG, programId: KEY, signer: KEY, expectedError: null }) });
   assert.equal(loaded.length, 1);
   assert.equal(loaded[0]?.signatures[0]?.label, "Transaction");
+});
+
+test("a file that names its squadron offers it, object or plain address", () => {
+  const files = readProofFiles({ "a/live.json": { squadron: { multisig: KEY }, signature: SIG }, "a/signatures.json": { squadron: "not an address", signature: SIG } });
+  assert.equal(files[0]?.squadron, KEY);
+  assert.equal(files[1]?.squadron, undefined);
+  assert.equal(proofSquadron(files), KEY);
+  assert.equal(proofSquadron([]), undefined);
 });

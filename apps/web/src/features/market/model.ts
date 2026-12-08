@@ -297,8 +297,8 @@ function groupStatus(rows: readonly EndpointRow[], now: UnixMs): { status: Group
 export interface BrowserInputs {
   /** Price readings the page holds; their source and endpoint say which provider the browser reached. */
   readings: readonly Reading<unknown>[];
-  /** The read endpoint and when the last squadron read through it landed. */
-  rpc?: { url: string; observedAt: UnixMs } | null;
+  /** The read endpoint and when the last squadron read through it landed; `failed` (429, or 0 for no answer) when none landed. */
+  rpc?: { url: string; observedAt: UnixMs; failed?: number } | null;
 }
 
 /**
@@ -339,7 +339,10 @@ export function groups(calls: readonly CallLogEntry[], browser: BrowserInputs, n
     } catch {
       /* keep the text as given */
     }
-    rows.rpc.push({ key: `rpc:${host}`, provider: "rpc", path: host, at: browser.rpc.observedAt, lastLiveAt: browser.rpc.observedAt, state: "ok", statusText: "OK" });
+    const { observedAt: at, failed } = browser.rpc;
+    rows.rpc.push(failed === undefined
+      ? { key: `rpc:${host}`, provider: "rpc", path: host, at, lastLiveAt: at, state: "ok", statusText: "OK" }
+      : { key: `rpc:${host}`, provider: "rpc", path: host, at, state: failed === 429 ? "limited" : "error", statusText: statusText(failed) });
   }
 
   const out: GroupModel[] = [];

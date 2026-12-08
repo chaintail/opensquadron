@@ -13,7 +13,7 @@ import { useBehindRecheck } from "../../data/live/index.ts";
 import { Dock } from "./Dock.tsx";
 import { useNow } from "./hooks.ts";
 import {
-  actionLines, amountLine, approvalRows, changeRows, classifyProposalDetailReads, createdAt, evidenceLabel, formationInput, initials, kindWord, memberOf, needsYou,
+  actionLines, amountLine, approvalRows, changeRows, classifyProposalDetailReads, createdAt, evidenceLabel, formationInput, initials, isFinished, kindWord, memberOf, needsYou,
   perpActions, proposalsHref, rawInstructions, simView, statusView, timeLockLine,
 } from "./model.ts";
 import type { RawInstruction, RawKey, Tab, Viewer } from "./model.ts";
@@ -71,6 +71,20 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
         </div>
       ) : null}
     </header>
+  );
+}
+
+/** A decided proposal: what was decided and when, in place of the checks made before the decision. */
+function DecidedBar({ p, now }: { p: ProposalView; now: UnixMs }) {
+  const tone = p.status === "executed" ? "pass" : p.status === "rejected" ? "stop" : "review";
+  return (
+    <div className={`pd-verdict pd-verdict--${tone}`} data-testid="s10-decided">
+      <Glyph name={tone === "pass" ? "check" : tone === "stop" ? "x" : "dash"} />
+      <p>
+        <b className="os-t-label">{`${statusView(p, false)?.word ?? ""} ${createdAt(p, now)}`}</b>
+        <span className="os-t-caption">{W.decidedLine}</span>
+      </p>
+    </div>
   );
 }
 
@@ -320,7 +334,8 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
     return Promise.all(jobs);
   });
   const perp = p ? perpActions(p)[0] : undefined;
-  const markets = useVenueMarkets({ venue: perp?.venue ?? "jupiter" }, { enabled: perp !== undefined });
+  // A decided proposal shows its own amounts, never ones worked out at today's price.
+  const markets = useVenueMarkets({ venue: perp?.venue ?? "jupiter" }, { enabled: perp !== undefined && !isFinished(p!) });
   const now = useNow(30_000, p?.executableAt);
   const back = showBack ? (
     <div className="pd-back">
@@ -355,13 +370,13 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
   const snapshot = squad.data;
   const needs = needsYou(p, snapshot, viewer, now);
   const symbol = perp ? perp.market.split("-")[0] : undefined;
-  const mark = markets.data?.find((m) => m.symbol === symbol)?.mark.value;
+  const mark = isFinished(p) ? undefined : markets.data?.find((m) => m.symbol === symbol)?.mark.value;
   return (
     <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status}>
       {back}
       <Head p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} mark={mark} />
-      <VerdictBar p={p} />
-      <Flags p={p} />
+      {isFinished(p) ? <DecidedBar p={p} now={now} /> : <VerdictBar p={p} />}
+      {isFinished(p) ? null : <Flags p={p} />}
       <Changes p={p} snapshot={snapshot} mark={mark} />
       <DetailPanels order={DETAIL_PANEL_ORDER} input={{ proposal: p }} />
       <Instructions p={p} />

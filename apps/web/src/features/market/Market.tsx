@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { Link, navigate, ReadErrorText, useParams } from "../../app/index.ts";
 import { DataSources } from "./Sources.tsx";
 import { AssetMarketStats, StatsSkeleton } from "./Stats.tsx";
-import { StripView } from "./Strip.tsx";
+import { ErrorLine, StripView } from "./Strip.tsx";
 import { useNow } from "./parts.tsx";
 import { useMarket } from "./useMarket.ts";
 import "./market.css";
@@ -82,7 +82,10 @@ export function AssetPage(): ReactElement {
           </Link>
         </header>
         {loading ? (
-          <StatsSkeleton />
+          <>
+            {market.waiting ? <ErrorLine onRetry={market.retry} testId="s16-wait" error={market.waiting.error} retrying /> : null}
+            <StatsSkeleton />
+          </>
         ) : market.status === "error" ? (
           <section className="s16-strip-section">
             <SectionHead title="Market" />

@@ -1,10 +1,11 @@
 /** S03: the roster of squadrons, and the ways to add one. */
 import { useEffect, useMemo, useState } from "react";
 import { Button, Sheet, Tag } from "@opensquadron/ui-web";
-import { useIdentity, useStickyParams } from "../../app/index.ts";
+import { Link, useIdentity, useStickyParams } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useSquadrons } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
+import { useProofSquadron } from "../proof/source.ts";
 import { Field, Head, List, Notice, Page, QrCode, RosterSkeleton, StaleBanner } from "../connect/bridge/ui.tsx";
 import { AddSheet } from "./AddSheet.tsx";
 import { archiveSquadron, addSquadron, confirmPendingSquadron, openSquadron, pendingSquadronOf, renameSquadron, restoreSquadron, roster, seedBook, squadronLink } from "./book.ts";
@@ -24,6 +25,7 @@ export function Squadrons() {
   const [action, setAction] = useState<Action>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const proofSquadron = useProofSquadron();
 
   const listed = listing.data ?? [];
   useEffect(() => {
@@ -100,7 +102,17 @@ export function Squadrons() {
       ) : null}
 
       {empty ? (
-        <Notice testId="s03-empty" title="No squadrons yet" body="Add one by address, QR code or link." action={addButton} />
+        <Notice
+          testId="s03-empty"
+          title="No squadrons yet"
+          body="Add one by address, QR code or link."
+          action={
+            <span className="flex flex-wrap gap-2">
+              {proofSquadron ? <Link to={`/s/${proofSquadron}`} className="os-btn os-btn--primary" data-testid="s03-open-live">View a live squadron</Link> : null}
+              <Button tone={proofSquadron ? "secondary" : "primary"} testId="s03-add" onClick={() => setAdding(true)}>Add squadron</Button>
+            </span>
+          }
+        />
       ) : null}
 
       {active.length > 0 ? <List label="Squadrons" testId="s03-list">{active.map((k) => renderRow(k, false))}</List> : null}

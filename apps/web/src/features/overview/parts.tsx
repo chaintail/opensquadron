@@ -204,7 +204,7 @@ export function Hero({
   const nav = useRef<HTMLDivElement>(null);
   useFit(nav, ".os-display", model.navUsd);
   return (
-    <section className={skeleton ? "s05-hero is-skel" : "s05-hero"} aria-label="Net asset value" aria-busy={skeleton || undefined}>
+    <section className={skeleton ? "s05-hero is-skel" : "s05-hero"} aria-label="Net asset value" aria-busy={skeleton || undefined} aria-hidden={skeleton || undefined} inert={skeleton || undefined}>
       <div className="s05-hero__head">
         <span className="os-t-placard s05-sk">Net asset value</span>
         <button type="button" className="os-link s05-select" onClick={onVault} disabled={skeleton} data-testid="s05-vault-select" aria-haspopup="dialog">
@@ -281,7 +281,7 @@ function MetricCell({ id, label, metric, skeleton }: { id: string; label: string
 
 export function Metrics({ model, skeleton }: { model: MetricsModel; skeleton?: boolean }) {
   return (
-    <div className={skeleton ? "s05-metrics is-skel" : "s05-metrics"} aria-busy={skeleton || undefined}>
+    <div className={skeleton ? "s05-metrics is-skel" : "s05-metrics"} aria-busy={skeleton || undefined} aria-hidden={skeleton || undefined} inert={skeleton || undefined}>
       <MetricCell id="reserves" label="Liquid reserves" metric={model.reserves} skeleton={skeleton} />
       <MetricCell id="runway" label="Runway" metric={model.runway} skeleton={skeleton} />
       <MetricCell id="net-sol" label="Net SOL exposure" metric={model.netSol} skeleton={skeleton} />

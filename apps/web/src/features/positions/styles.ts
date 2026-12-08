@@ -108,6 +108,7 @@ export const positionsCss = String.raw`
 .s19-skel .s19-vh h2,.s19-skel .os-tag,.s19-skel small,.s19-skel .s19-dash,.s19-skel .os-key__text,.s19-skel .os-gauge__val,.s19-skel .s19-extlink{color:transparent;background:${v("color.surface.inset")};border-radius:${v("radius.sm")};box-shadow:none;border-color:transparent}
 .s19-skel .os-glyph,.s19-skel .os-copy,.s19-skel .os-iconbtn,.s19-skel .os-gauge__now{visibility:hidden}
 .s19-skel .os-btn{opacity:1;color:transparent;background:${v("color.surface.inset")};border-color:transparent;box-shadow:none}
+.s19-skel :is(.s19-v,small),.s19-skel :is(.s19-v,small) *{color:transparent !important;user-select:none}
 
 @media ${DESKTOP}{
   .s19-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:0 ${v("space.5")}}

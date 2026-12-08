@@ -121,3 +121,9 @@ test("the worst finding for a check wins", () => {
   const f = (verdict: Finding["verdict"]) => ({ check: "health.H2.threshold", verdict, title: verdict, inputs: {}, sources: [] }) as Finding;
   assert.equal(byCheck([f("pass"), f("stop"), f("review")]).get("H2")!.verdict, "stop");
 });
+
+test("H6 that ran in part names the parts that did not run", () => {
+  const f = { check: "health.H6.durableNonce", verdict: "review", title: "", inputs: { notRun: "signature scan,member nonce accounts" }, sources: [] } as unknown as Finding;
+  const row = checkRows([f], undefined, undefined).find((r) => r.id === "H6");
+  assert.equal(row?.evidence, "Part of this check did not run: signature scan, member nonce accounts.");
+});

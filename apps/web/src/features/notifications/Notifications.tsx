@@ -8,7 +8,7 @@ import type { LinkStart } from "./client.ts";
 import { EVENTS, testLine } from "./store.ts";
 import { hasSavedPrefs, usePrefs } from "./usePrefs.ts";
 
-type Load = "loading" | "ready" | "error";
+type Load = "loading" | "ready" | "error" | "off";
 
 function LinkSheet({ open, onClose, onLinked }: { open: boolean; onClose: () => void; onLinked: (handle: string) => void }) {
   const [start, setStart] = useState<LinkStart | null>(null);
@@ -107,6 +107,7 @@ export function Notifications() {
     setStale(false);
     notifyClient.status().then(
       (s) => {
+        if ("off" in s) return setLoad("off");
         change((p) => ({ ...p, telegram: s.linked ? { linked: true, handle: s.handle } : { linked: false, handle: null } }));
         setLoad("ready");
       },
@@ -161,6 +162,8 @@ export function Notifications() {
       {load === "error" ? (
         <Notice tone="stop" testId="s26-error" title="Notifications did not load." body="Check your connection, then try again." action={<Button onClick={() => { setLoad("loading"); refresh(); }}>Try again</Button>} />
       ) : null}
+
+      {load === "off" ? <Notice testId="s26-off" title="Alerts are not turned on for this server." /> : null}
 
       {load === "ready" ? (
         <>
