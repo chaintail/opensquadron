@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CORE_SCHEMAS, DATA_HOOKS, DATA_HOOK_NAMES, SettlementSchema } from "@opensquadron/contracts";
-import type { DataHookName, DataHookParams, SettlementBaseline, SettlementOptions, SettlementV14 } from "@opensquadron/contracts";
+import type { DataHookName, DataHookParams, PerpsVenue, SettlementBaseline, SettlementOptions, SettlementV14 } from "@opensquadron/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { PublicKey } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";
@@ -13,7 +13,9 @@ import { dataQueryOptions } from "../api/query.ts";
 import { createLiveProvider } from "./provider.ts";
 import { createFixtureData } from "../fixture/data.ts";
 import { verifiedRpc } from "./verified.ts";
-import { findExecutionSignature, liveVenueBalances } from "./startup.ts";
+import { findExecutionSignature, liveTreasuryProjection, liveVenueBalances } from "./startup.ts";
+import { compare, sum } from "@opensquadron/risk";
+import { createVenueRegistry } from "@opensquadron/venues";
 import { context, LIVE_INDEX, LIVE_MULTISIG, LIVE_VAULT, testSource, TOKEN_ACCOUNT } from "./testsupport/source.ts";
 
 export const liveParams = Object.fromEntries(DATA_HOOK_NAMES.map(name => [name, {
@@ -402,4 +404,74 @@ test("a squadron with an empty vault (just created, nothing funded) reads as an 
   assert.deepEqual(risk.exposure, []);
   const listed = await provider.read("useSquadrons", {}, context());
   assert.deepEqual(listed.map(s => s.multisig), [LIVE_MULTISIG]);
+});
+
+/** Adds a vault token account of an unlisted mint (the rehearsal squadron's OTK) to a test source. */
+function withUnlistedToken(source: ReturnType<typeof testSource>) {
+  const mint = new PublicKey(Uint8Array.from({ length: 32 }, () => 91)).toBase58();
+  const ata = new PublicKey(Uint8Array.from({ length: 32 }, () => 92)).toBase58();
+  const tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const mintBytes = Buffer.alloc(82); mintBytes[44] = 9; mintBytes[45] = 1;
+  const ataBytes = Buffer.alloc(165);
+  new PublicKey(mint).toBuffer().copy(ataBytes, 0);
+  new PublicKey(LIVE_VAULT).toBuffer().copy(ataBytes, 32);
+  ataBytes.writeBigUInt64LE(10_366_566_968_542n, 64); ataBytes[108] = 1;
+  source.store.set(mint, { address: mint, owner: tokenProgram, lamports: "1", executable: false, dataB64: mintBytes.toString("base64"), slot: 100 });
+  source.store.set(ata, { address: ata, owner: tokenProgram, lamports: "1", executable: false, dataB64: ataBytes.toString("base64"), slot: 100 });
+  const base = source.rpc.getTokenBalances;
+  source.rpc.getTokenBalances = async (owner, opts) => [
+    ...(await base(owner, opts)),
+    ...(owner === LIVE_VAULT ? [{ account: ata, mint, owner, tokenProgram, amount: { value: "10366566968542", source: "chain" as const, observedAt: 1, stale: false } }] : []),
+  ];
+  return mint;
+}
+
+test("FIX-S20: a vault token without a fresh price reads without a dollar value and never blocks overview or risk", async () => {
+  for (const priced of ["none", "stale"] as const) {
+    // The production wiring (startup.ts) hands the treasury projection the same input.
+    for (const treasury of [undefined, async (input: Parameters<typeof liveTreasuryProjection>[0]) => liveTreasuryProjection(input)]) {
+      const source = testSource();
+      const mint = withUnlistedToken(source);
+      const basePrices = source.options.market!.prices;
+      const provider = createLiveProvider({
+        ...source.options,
+        ...(treasury ? { treasury } : {}),
+        market: { ...source.options.market!, async prices(mints) {
+          const res = await basePrices(mints);
+          if (priced === "stale" && mints.includes(mint)) res[mint] = { value: "0.0009", source: "jupiter", observedAt: 1, stale: true, endpoint: "https://price.test" };
+          return res;
+        } },
+      });
+      const label = `${priced} price, ${treasury ? "production treasury" : "no treasury"}`;
+      const overview = await provider.read("useOverview", liveParams.useOverview, context());
+      const token = overview.balances.find(b => b.asset.mint === mint);
+      assert.ok(token, label);
+      assert.equal(token.amount, "10366566968542", label);
+      assert.equal(token.valueUsd, undefined, label);
+      assert.equal(token.sharePct, undefined, label);
+      const others = overview.balances.filter(b => b.asset.mint !== mint);
+      assert.ok(others.every(b => b.valueUsd !== undefined && b.sharePct !== undefined), label);
+      assert.equal(compare(overview.navUsd, sum(others.map(b => b.valueUsd!))), 0, label);
+      assert.ok(overview.exposure.some(e => e.asset === "SOL"), label);
+      const risk = await provider.read("useRisk", liveParams.useRisk, context());
+      assert.equal(compare(risk.navUsd, overview.navUsd), 0, label);
+      assert.ok(!risk.concentration.some(c => c.asset === mint), label);
+    }
+  }
+});
+
+test("FIX-S20: one venue's failed market read leaves the other venues' markets", async () => {
+  const source = testSource();
+  const broken: PerpsVenue = { ...source.venue, id: "percolator",
+    async markets() { throw new Error("Missing or mismatched account: FZ2C2kHZAumbmW4fSTgPbFbYYsHEwGEoBNDzVSW5UUCQ"); } };
+  const provider = createLiveProvider({ ...source.options,
+    venues: createVenueRegistry({ venues: [source.venue, broken], readGateFile: async () => null }) });
+  const markets = await provider.read("useVenueMarkets", {}, context());
+  assert.ok(markets.length > 0);
+  assert.ok(markets.every(m => m.venue === "jupiter"));
+  await assert.rejects(provider.read("useVenueMarkets", { venue: "percolator" }, context()), /Missing or mismatched account/);
+  const down: PerpsVenue = { ...source.venue, async markets() { throw new Error("Jupiter read failed"); } };
+  const none = createLiveProvider({ ...source.options,
+    venues: createVenueRegistry({ venues: [down, broken], readGateFile: async () => null }) });
+  await assert.rejects(none.read("useVenueMarkets", {}, context()), /Jupiter read failed/);
 });

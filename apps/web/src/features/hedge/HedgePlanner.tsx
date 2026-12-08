@@ -118,10 +118,12 @@ function StatusCell({ row }: { row: VenueRow }) {
   );
 }
 
-function VenueTable({ rows, sk }: { rows: VenueRow[]; sk: boolean }) {
+/** `pending`: the markets read has not answered yet. A venue whose market did not arrive shows a dash. */
+function VenueTable({ rows, pending }: { rows: VenueRow[]; pending: boolean }) {
   const off = (r: VenueRow) => (r.choosable ? undefined : "s20-off");
   const fact = (r: VenueRow, text: (m: PerpMarket) => string, cost?: (m: PerpMarket) => boolean) =>
-    r.market ? <span className={r.choosable && cost?.(r.market) ? "s20-cost" : off(r)}>{text(r.market)}</span> : <Fig sk>{"0.00%"}</Fig>;
+    r.market ? <span className={r.choosable && cost?.(r.market) ? "s20-cost" : off(r)}>{text(r.market)}</span>
+      : pending ? <Fig sk>{"0.00%"}</Fig> : <span className="s20-off">—</span>;
   const columns: Column<VenueRow>[] = [
     {
       key: "venue", head: W.venue,
@@ -138,13 +140,13 @@ function VenueTable({ rows, sk }: { rows: VenueRow[]; sk: boolean }) {
     { key: "status", head: W.status, cell: (r) => <StatusCell row={r} /> },
   ];
   return (
-    <div className={sk ? "os-card s20-card" : "os-card s20-card"}>
+    <div className="os-card s20-card s20-vtable">
       <Table columns={columns} rows={rows} rowKey={(r) => r.venue} best={(r) => r.choosable} caption={W.secVenues} />
     </div>
   );
 }
 
-function VenueCards({ rows }: { rows: VenueRow[] }) {
+function VenueCards({ rows, pending }: { rows: VenueRow[]; pending: boolean }) {
   return (
     <div className="os-card s20-vcards">
       {rows.map((r) => {
@@ -162,9 +164,9 @@ function VenueCards({ rows }: { rows: VenueRow[] }) {
               ) : <Fig sk>{W.ready}</Fig>}
             </div>
             <div className="s20-facts">
-              <div><span className="os-t-placard">{W.fee}</span><b className="os-t-mono"><Fig sk={!m}>{m ? feeText(m.feeBps) : "0.00%"}</Fig></b></div>
-              <div><span className="os-t-placard">{W.carry}</span><b className={["os-t-mono", m && r.choosable && compare(m.carryAprPct.value, "0") < 0 ? "s20-cost" : null].filter(Boolean).join(" ")}><Fig sk={!m}>{m ? carryText(m.carryAprPct.value) : "+0.0%"}</Fig></b></div>
-              <div><span className="os-t-placard">{W.cap}</span><b className="os-t-mono"><Fig sk={!m}>{m ? capText(m.maxSizeUsd) : "$0.00M"}</Fig></b></div>
+              <div><span className="os-t-placard">{W.fee}</span><b className="os-t-mono"><Fig sk={!m && pending}>{m ? feeText(m.feeBps) : pending ? "0.00%" : "—"}</Fig></b></div>
+              <div><span className="os-t-placard">{W.carry}</span><b className={["os-t-mono", m && r.choosable && compare(m.carryAprPct.value, "0") < 0 ? "s20-cost" : null].filter(Boolean).join(" ")}><Fig sk={!m && pending}>{m ? carryText(m.carryAprPct.value) : pending ? "+0.0%" : "—"}</Fig></b></div>
+              <div><span className="os-t-placard">{W.cap}</span><b className="os-t-mono"><Fig sk={!m && pending}>{m ? capText(m.maxSizeUsd) : pending ? "$0.00M" : "—"}</Fig></b></div>
             </div>
             <span className="os-t-caption s20-off">{s?.why ?? (r.experimental ? "" : W.perpetual)}</span>
           </div>
@@ -268,7 +270,10 @@ export function HedgePlanner() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const loadError = overview.isError || prices.isError || markets.isError || stJ.isError;
+  // The plan needs the squadron, the SOL price and the planned venue's SOL market. Another venue's
+  // market or status failing only blanks that venue's row; it never blocks the planner.
+  const plannedMarket = (markets.data ?? []).find((x) => x.venue === PLANNED_VENUE && x.symbol === "SOL");
+  const loadError = overview.isError || prices.isError || markets.isError || (markets.isSuccess && !plannedMarket) || stJ.isError;
   const retryLoad = () => {
     void overview.refetch(); void prices.refetch(); void markets.refetch(); void stJ.refetch(); void stP.refetch(); void stC.refetch();
   };
@@ -276,11 +281,11 @@ export function HedgePlanner() {
   const loaded: Loaded | null = useMemo(() => {
     const o = overview.data;
     const p = prices.data?.SOL;
-    const m = (markets.data ?? []).find((x) => x.venue === PLANNED_VENUE && x.symbol === "SOL");
+    const m = plannedMarket;
     if (!o || !p || !m) return null;
     const held = sum(o.balances.filter((b) => b.holder === "vault" && b.asset.mint === "SOL").map((b) => fromRaw(b.amount, b.asset.decimals)));
     return { snapshot: o.snapshot, heldSol: held, priceReading: p, navUsd: o.navUsd, market: m };
-  }, [overview.data, prices.data, markets.data]);
+  }, [overview.data, prices.data, plannedMarket]);
 
   const heldSol = whatIf ?? loaded?.heldSol ?? "0";
   const empty = loaded !== null && compare(heldSol, "0") <= 0;
@@ -582,15 +587,15 @@ export function HedgePlanner() {
                 aria-label={W.priceMoveLabel} aria-valuetext={moveText(movePct)} onChange={(e) => setMovePct(Number(e.target.value))}
               />
               <div className="s20-out os-t-body">
-                <span>{W.hedged} <b><Fig sk={!p && !empty}>{p ? signedMoney(p.atMove.hedgedUsd) : empty ? "—" : "−$00.00"}</Fig></b></span>
-                <span>{W.unhedged} <b><Fig sk={!p && !empty}>{p ? signedMoney(p.atMove.unhedgedUsd) : empty ? "—" : "−$00.00"}</Fig></b></span>
+                <span>{W.hedged} <b><Fig sk={!p && !empty && !loadError}>{p ? signedMoney(p.atMove.hedgedUsd) : empty || loadError ? "—" : "−$00.00"}</Fig></b></span>
+                <span>{W.unhedged} <b><Fig sk={!p && !empty && !loadError}>{p ? signedMoney(p.atMove.unhedgedUsd) : empty || loadError ? "—" : "−$00.00"}</Fig></b></span>
               </div>
             </div>
           </section>
 
           <section className="s20-sec" aria-labelledby="s20-h-venues">
             <SectionHead no="03" title={W.secVenues} id="s20-h-venues" />
-            {desktop ? <VenueTable rows={rows} sk={sk} /> : <VenueCards rows={rows} />}
+            {desktop ? <VenueTable rows={rows} pending={markets.isPending} /> : <VenueCards rows={rows} pending={markets.isPending} />}
           </section>
         </div>
 
@@ -669,8 +674,8 @@ export function HedgePlanner() {
             return (
               <div key={m} className={on ? "s20-sc is-on" : "s20-sc"} data-testid={`s20-scenario-${m}`}>
                 <span className="os-t-mono-small">{moveText(m)}</span>
-                <b className={["os-t-caption", c ? toneOf(c.hedgedUsd) : null].filter(Boolean).join(" ")}><Fig sk={!c && !empty}>{c ? signedMoney(c.hedgedUsd) : empty ? "—" : "−$00.00"}</Fig></b>
-                <span className="s20-un os-t-caption"><Fig sk={!c && !empty}>{c ? signedMoney(c.unhedgedUsd) : empty ? "—" : "−$00.00"}</Fig></span>
+                <b className={["os-t-caption", c ? toneOf(c.hedgedUsd) : null].filter(Boolean).join(" ")}><Fig sk={!c && !empty && !loadError}>{c ? signedMoney(c.hedgedUsd) : empty || loadError ? "—" : "−$00.00"}</Fig></b>
+                <span className="s20-un os-t-caption"><Fig sk={!c && !empty && !loadError}>{c ? signedMoney(c.unhedgedUsd) : empty || loadError ? "—" : "−$00.00"}</Fig></span>
               </div>
             );
           })}

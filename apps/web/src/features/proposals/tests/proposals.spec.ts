@@ -61,6 +61,8 @@ test.describe("S09 proposals", () => {
       const got = await rows.evaluateAll((els) => els.map((e) => (e.getAttribute("data-testid") ?? "").replace("s09-row-", "")));
       expect([...got].sort()).toEqual([...want].sort());
       await expect(page.getByTestId(`s09-tab-${tab}`)).toContainText(String(want.length));
+      // The read walk (integration/cut1/driver.ts) reads each count by this test id.
+      await expect(page.getByTestId(`s09-tab-${tab}-count`)).toHaveText(String(want.length));
     }
   });
 

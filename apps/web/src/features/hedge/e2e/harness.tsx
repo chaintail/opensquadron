@@ -5,7 +5,8 @@
  *
  * `?case=` picks a data case for a state render: `empty` (no SOL in the vaults), `stale` (the venue's
  * oracle price is stale, so Jupiter returns no quote), `error` (the squadron read fails), `loading`
- * (no read answers).
+ * (no read answers), `venue-down` (one venue's market read failed, so only the other venues' markets
+ * arrive, and the vault also holds an unlisted token without a price: the rehearsal squadron of FIX-S20).
  */
 // Buffer and process before any module of the app (main.tsx does the same before mounting).
 import "../../../data/live/runtime.ts";
@@ -26,11 +27,22 @@ if (kase === "empty") {
 if (kase === "stale") {
   data.markets = data.markets.map((m) => (m.venue === "jupiter" ? { ...m, mark: { ...m.mark, stale: true } } : m));
 }
+if (kase === "venue-down") {
+  data.markets = data.markets.filter((m) => m.venue !== "percolator");
+  const vault = data.snapshot.vaults[0]!.address;
+  data.overview.balances = [
+    ...data.overview.balances,
+    { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: "79cu2QNvp92chEmBhBgcUfERDT9KHnUcr8eiJb5WzKML", decimals: 9 }, amount: "10366566968542" },
+  ];
+}
 const base = createFixtureProvider(data);
 const provider: DataProvider = {
   read(name, params, ctx) {
     if (kase === "loading") return new Promise(() => {});
     if (kase === "error" && name === "useOverview") return Promise.reject(new Error("The squadron could not be read"));
+    if (kase === "venue-down" && name === "useVenueMarkets" && (params as { venue?: string }).venue === "percolator") {
+      return Promise.reject(new Error("Missing or mismatched account"));
+    }
     return base.read(name, params, ctx);
   },
 };
