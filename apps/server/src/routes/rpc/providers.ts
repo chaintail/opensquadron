@@ -35,7 +35,17 @@ export function providersFromEnv(env: NodeJS.ProcessEnv, fallbackUrl: string): P
   return list;
 }
 
-export class ProviderFailure extends Error {}
+export class ProviderFailure extends Error {
+  /** Set when the provider answered HTTP 429: how long to leave it alone before asking again. */
+  readonly busyMs: number | undefined;
+  constructor(message: string, busyMs?: number) { super(message); this.busyMs = busyMs; }
+}
+
+/** `Retry-After` in seconds, capped at 5 s; 1 s when absent or not a number of seconds. */
+const busyMs = (header: string | null): number => {
+  const seconds = header === null || header.trim() === "" ? Number.NaN : Number(header);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 5) * 1000 : 1000;
+};
 
 /** JSON-RPC codes a node uses to say it cannot serve right now; another provider may. */
 const UNHEALTHY_CODES = new Set([-32005, -32014, -32015]);
@@ -57,6 +67,7 @@ export async function callProvider(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch { throw new ProviderFailure(`${provider.name} unreachable`); }
+  if (response.status === 429) throw new ProviderFailure(`${provider.name} answered 429`, busyMs(response.headers.get("retry-after")));
   if (!response.ok) throw new ProviderFailure(`${provider.name} answered ${response.status}`);
   let text: string;
   try { text = await response.text(); } catch { throw new ProviderFailure(`${provider.name} read failed`); }

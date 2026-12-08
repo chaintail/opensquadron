@@ -127,6 +127,15 @@ test("every provider down gives a 502 that carries no key", async (t) => {
   assert.doesNotMatch(JSON.stringify(r.body), /SECRET|helius|orbitflare/i);
 });
 
+test("SMOOTH: every provider rate limiting past the queue deadline answers 429 RATE_LIMITED with Retry-After, not 502", async (t) => {
+  const limited = () => new Response("{}", { status: 429, headers: { "retry-after": "3" } });
+  const s = await serve(t, { "helius.test": limited, "orbitflare.test": limited }, { env: { RPC_PROXY_QUEUE_MAX_MS: "1" } });
+  const r = await s.post(req("getSlot"));
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get("retry-after"), "3");
+  assert.deepEqual(r.body, { error: { code: "RATE_LIMITED", message: "The RPC provider is busy. Try again shortly." } });
+});
+
 test("a batch keeps order and ids, refuses disallowed items and forwards the rest as one call", async (t) => {
   const s = await serve(t, {
     "helius.test": (b) => json((b as any[]).reverse().map((x) => ({ jsonrpc: "2.0", id: x.id, result: x.method }))),

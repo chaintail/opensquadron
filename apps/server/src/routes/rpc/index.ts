@@ -14,7 +14,7 @@ import {
 } from "./limiter.ts";
 import { providersFromEnv } from "./providers.ts";
 import type { Provider } from "./providers.ts";
-import { AllProvidersFailed, MAX_BATCH, RpcProxy } from "./proxy.ts";
+import { AllProvidersFailed, MAX_BATCH, ProvidersBusy, RpcProxy } from "./proxy.ts";
 
 export { READ_METHODS, SEND_METHODS, isAllowedMethod } from "./allowlist.ts";
 export { DEFAULT_TX_RESEND_MAX, extractSignedTransactionSignature, RESEND_WINDOW_MS, SendResendTracker } from "./limiter.ts";
@@ -26,14 +26,15 @@ export interface RpcRouterOptions {
   providers?: Provider[];
   fetcher?: typeof fetch;
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
 }
 
-const integer = (env: NodeJS.ProcessEnv, name: string, fallback: number, max: number): number => {
+const integer = (env: NodeJS.ProcessEnv, name: string, fallback: number, max: number, min = 1): number => {
   const text = env[name];
   if (text === undefined || text === "") return fallback;
   const value = Number(text);
-  if (!Number.isInteger(value) || value < 1 || value > max) throw new Error(`Invalid RPC proxy configuration: ${name}`);
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`Invalid RPC proxy configuration: ${name}`);
   return value;
 };
 
@@ -59,7 +60,12 @@ export function createRpcRouter(core: CoreServices, options: RpcRouterOptions = 
   const proxy = new RpcProxy({
     providers, fetcher: options.fetcher ?? ((input, init) => globalThis.fetch(input, init)), now,
     timeoutMs: integer(env, "RPC_PROXY_TIMEOUT_MS", 15_000, 60_000),
+    sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     cooldownMs: 30_000,
+    // The web client gives up after 10 s, so a request never queues longer than 9 s.
+    queueMaxMs: integer(env, "RPC_PROXY_QUEUE_MAX_MS", 6_000, 9_000),
+    drainRps: integer(env, "RPC_PROXY_DRAIN_RPS", 10, 1_000),
+    cacheMs: integer(env, "RPC_PROXY_CACHE_MS", 2_000, 60_000, 0),
   });
   const readMax = integer(env, "RPC_PROXY_RATE_MAX", 240, 100_000);
   const sendMax = integer(env, "RPC_PROXY_SEND_RATE_MAX", 20, 10_000);
@@ -135,6 +141,10 @@ export function createRpcRouter(core: CoreServices, options: RpcRouterOptions = 
     } catch (error) {
       const retry = (error as { retryAfterSeconds?: number }).retryAfterSeconds;
       if (retry) res.setHeader("Retry-After", String(retry));
+      if (error instanceof ProvidersBusy) {
+        res.status(429).json({ error: { code: "RATE_LIMITED", message: "The RPC provider is busy. Try again shortly." } } satisfies ApiError);
+        return;
+      }
       if (error instanceof AllProvidersFailed) {
         res.status(502).json({ error: { code: "RPC_UNAVAILABLE", message: "No RPC provider could answer. Try again shortly." } } satisfies ApiError);
         return;
