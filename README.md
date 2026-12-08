@@ -1,13 +1,64 @@
-# OpenSquadron
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/ui-tokens/brand/mark-night.svg"><img src="packages/ui-tokens/brand/mark.svg" height="84" alt="OpenSquadron"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/ui-tokens/brand/wordmark-night.svg"><img src="packages/ui-tokens/brand/wordmark.svg" height="30" alt="OpenSquadron"></picture></p>
 
-A company treasury in a [Squads v4](https://squads.xyz) multisig hedges its SOL exposure with a Jupiter Perps short opened from the vault itself. One member proposes the hedge, every member's device decodes it into plain words from two RPC endpoints that must agree, the members approve, the time lock runs, a member executes, and later the squadron closes the short the same way. No single person signs for the treasury, and no server decides what a signature means. OpenSquadron is the open-source client that does this: a web app, shared TypeScript packages, and Android and iPhone signing cores. The full loop ran twice on Solana mainnet through the deployed web app (16 signatures), and the vault also traded on Phoenix and Percolator through the same packages.
+<h3 align="center">Open source interface for Solana multi-sig.</h3>
 
-OpenSquadron is an independent project. It is not affiliated with Squads Labs.
+<p align="center">Desktop and mobile. A public good by <a href="https://tryfolio.io">Folio</a>.</p>
 
-- TODO (owner): link to the live web app.
-- TODO (owner): link to the video.
+<p align="center">
+  <a href="https://app.opensquadron.com"><b>Open the app</b></a> ·
+  <a href="https://shared.claude.do/public/opensquadron-pitch.mp4">Watch the video (3 min)</a> ·
+  <a href="https://shared.claude.do/public/opensquadron-technical-walkthrough.mp4">Product walkthrough</a> ·
+  <a href="https://opensquadron.com">opensquadron.com</a>
+</p>
 
-Built for the Solana Perps and Prediction Markets hackathon. Licensed under AGPL-3.0-only.
+---
+
+## Boring is good for a corporate treasury
+
+Perps trading is exciting, but perpetuals are for more than moonboys YOLOing a 25x long with their feet. Managing a corporate treasury takes security, reliability, transparency, accuracy, and trustlessness. What you want is boring. What you want is OpenSquadron.
+
+OpenSquadron is an interface for Squads V4 vaults on Solana, live at https://app.opensquadron.com. At Folio, we needed a better way to manage our own corporate multisig vaults, so we built OpenSquadron for ourselves and are releasing it as a free public good, open source, open licensed under AGPL-3.0.
+
+## Vault-owned hedging on Jupiter Perps and Phoenix
+
+A treasury that holds SOL carries SOL risk. The hedge planner shows your exposure and what a short does to it. Pick a ratio to see collateral, leverage, liquidation price, and a 20% SOL drop, then turn it into a proposal. Signers approve, and the vault opens the position on Jupiter Perps or Phoenix. We have opened and closed real positions on mainnet from a Squads vault.
+
+![OpenSquadron hedge planner](docs/readme/hedge-planner.jpg)
+*The hedge planner: pick a hedge ratio, see the collateral, leverage, liquidation price and what a SOL drop does.*
+
+## Built to stop blind signing
+
+Until six weeks ago, the largest hack in crypto history was Bybit. $1.5 billion gone in one transaction. Every signer approved it. None of them could see what they were really signing.
+
+- **On-device decoding:** Every proposal is decoded on your device in plain words: who gets paid, how much, from which vault.
+- **Pre-vote checks:** Duplicate payments, depegged stablecoins, and trades too big for the pool are flagged before anyone votes. Every price shows its source and age from CoinGecko and CoinMarketCap.
+
+![A decoded proposal with approvals and the two-RPC check](docs/readme/proposal-decoded.jpg)
+*Real Jupiter Perps hedges executed from the vault, with both signers' approvals and two RPCs agreeing on the accounts.*
+
+Squads V4 members, permissions, thresholds, and time locks are enforced on-chain and managed in one place.
+
+![Squad members and on-chain settings](docs/readme/members.jpg)
+*Members, threshold, time lock and config authority, read from chain.*
+
+Before you sign, OpenSquadron reads the transaction from two independent RPCs and compares them byte-for-byte. If one byte differs, you cannot sign. Every approval goes through a review sheet with "Hold to approve".
+
+![Review sheet with Hold to approve](docs/readme/review-sheet.jpg)
+*The review sheet: the decoded transaction, checked on this device, then hold to approve.*
+
+AI agents can watch the treasury and draft proposals for you. Their key can propose and nothing else. Humans vote, humans execute.
+
+## Hackathon progress and what is next
+
+- **Built during this hackathon:** Everything described above, from our first commit on 2026-12-04 to the live web app.
+- **Next:** iPhone and Android Seeker apps are actively in development.
+
+OpenSquadron is an independent project. It is not affiliated with Squads Labs. Built for the Solana Perps and Prediction Markets hackathon. Licensed under AGPL-3.0-only.
+
+---
+
+# Technical reference
 
 ## The problem
 
