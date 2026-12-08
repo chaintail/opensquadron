@@ -64,6 +64,7 @@ import type {
   SettlementTombstone,
   WebLockManager,
 } from "./pending.ts";
+import { errorMessage } from "../../app/readError.ts";
 
 export {
   actionsConflict,
@@ -169,7 +170,7 @@ function walletClosed(e: unknown): boolean {
 }
 
 function plain(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
+  const text = errorMessage(e);
   return text.length > 140 ? `${text.slice(0, 137)}…` : text;
 }
 

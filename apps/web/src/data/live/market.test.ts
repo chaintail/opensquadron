@@ -73,3 +73,17 @@ test("liveMarket default globalThis.fetch preserves the globalThis receiver", as
     globalThis.fetch = originalFetch;
   }
 });
+
+test("a server 429 is a rate limit with the server's wait; prices still fall back to keyless", async () => {
+  const market = liveMarket({ serverUrl: "https://read.test", fetch: async input => {
+    if (String(input).startsWith("https://read.test")) {
+      return Response.json({ error: { code: "RATE_LIMITED", message: "Too many RPC requests. Try again shortly." } }, { status: 429, headers: { "retry-after": "7" } });
+    }
+    return new Response('{"So11111111111111111111111111111111111111112":{"usdPrice":42}}');
+  } }, context().signal);
+  const before = Date.now();
+  const error = await market.global().catch((e: unknown) => e) as { code?: string; retryAt?: number };
+  assert.equal(error.code, "RATE_LIMITED");
+  assert.ok(error.retryAt! >= before + 7_000 && error.retryAt! <= Date.now() + 7_000);
+  assert.equal((await market.prices(["SOL"])).SOL!.source, "jupiter");
+});

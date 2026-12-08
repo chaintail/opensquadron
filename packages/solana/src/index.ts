@@ -22,6 +22,10 @@ export {
   DEFAULT_ACCOUNTS_BATCH_SIZE,
   FALLBACK_ACCOUNTS_BATCH_SIZE,
   PUBLIC_ENDPOINT_LIMITS,
+  EndpointUnavailableError,
+  RateLimitedError,
+  parseRetryAfter,
+  rateLimitOf,
 } from './transport.ts';
 export type { EndpointBatchLimits, TransportOptions } from './transport.ts';
 export {

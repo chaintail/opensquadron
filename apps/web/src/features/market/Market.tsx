@@ -12,7 +12,7 @@
  */
 import { KitStyles, SectionHead } from "@opensquadron/ui-web";
 import type { ReactElement } from "react";
-import { Link, navigate, useParams } from "../../app/index.ts";
+import { Link, navigate, ReadErrorText, useParams } from "../../app/index.ts";
 import { DataSources } from "./Sources.tsx";
 import { AssetMarketStats, StatsSkeleton } from "./Stats.tsx";
 import { StripView } from "./Strip.tsx";
@@ -87,7 +87,7 @@ export function AssetPage(): ReactElement {
           <section className="s16-strip-section">
             <SectionHead title="Market" />
             <div className="s16-state s16-state--error" role="alert" data-testid="s16-error">
-              <p className="os-t-body">Could not read the market.</p>
+              <p className="os-t-body"><ReadErrorText error={market.error} fallback="Could not read the market." /></p>
               <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={market.retry} data-testid="s16-error-retry">
                 Try again
               </button>

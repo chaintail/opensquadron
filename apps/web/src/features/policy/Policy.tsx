@@ -344,7 +344,7 @@ export function Policy() {
       </header>
 
       {why ? <WhyNoEdit text={why.text} action={why.action} /> : null}
-      {failed ? <ErrorRow onRetry={retry} /> : null}
+      {failed ? <ErrorRow onRetry={retry} error={[policyQ, squadronQ, riskQ].find((q) => q.isError)?.error} /> : null}
 
       {empty ? (
         <div className="os-card pl-empty" data-testid="s23-empty">

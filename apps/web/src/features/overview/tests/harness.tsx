@@ -3,7 +3,7 @@
  * states the spec lists. Served by the Vite dev server at
  * /src/features/overview/tests/harness.html?state=<state>; never part of a build.
  *
- * States: default, watch, loading, cached, empty, error, long, health, many.
+ * States: default, watch, loading, cached, empty, error, long, health, many, unread (every read fails from the start).
  * `window.__s05` lets a test release a held load, fail every read, or recover.
  */
 import "../../../data/live/runtime.ts";
@@ -67,7 +67,7 @@ interface Control {
   fail: boolean;
   held: (() => void)[];
 }
-const control: Control = { hold: state === "loading", fail: false, held: [] };
+const control: Control = { hold: state === "loading", fail: state === "unread", held: [] };
 
 function controlled(base: DataProvider): DataProvider {
   return {

@@ -8,7 +8,7 @@
  * Never a price without its provider and age; values change in place with a tint, never move.
  */
 import type { ReactElement } from "react";
-import { Link } from "../../app/index.ts";
+import { Link, ReadErrorText } from "../../app/index.ts";
 import type { Exact, GlobalMetrics, Reading, UnixMs } from "@opensquadron/contracts";
 import { Button, Explain, Glyph, LiveValue, SectionHead } from "@opensquadron/ui-web";
 import { usePriceHistory } from "../../data/api/index.ts";
@@ -109,10 +109,10 @@ function SkeletonCells({ count, global }: { count: number; global?: boolean }): 
   );
 }
 
-export function ErrorLine({ onRetry, testId }: { onRetry: () => void; testId: string }): ReactElement {
+export function ErrorLine({ onRetry, testId, error }: { onRetry: () => void; testId: string; error?: unknown }): ReactElement {
   return (
     <div className="s16-state s16-state--error" role="alert" data-testid={testId}>
-      <p className="os-t-body">Could not read the market.</p>
+      <p className="os-t-body"><ReadErrorText error={error} fallback="Could not read the market." /></p>
       <Button small onClick={onRetry} testId={`${testId}-retry`}>
         Try again
       </Button>
@@ -160,10 +160,10 @@ export function StripView({ market, multisig, now }: { market: MarketState; mult
     <section className="s16-strip-section" data-testid="s16" aria-labelledby="s16-title" aria-busy={loading || undefined}>
       <SectionHead title="Market" id="s16-title" action={loading ? <span className="os-src s16-sk">CMC 0 s</span> : old ? <ReadingChip reading={old} now={now} testId="s16-chip" /> : null} />
       {market.status === "error" ? (
-        <ErrorLine onRetry={market.retry} testId="s16-error" />
+        <ErrorLine onRetry={market.retry} testId="s16-error" error={market.error} />
       ) : (
         <>
-          {market.refetchFailed ? <ErrorLine onRetry={market.retry} testId="s16-error" /> : null}
+          {market.refetchFailed ? <ErrorLine onRetry={market.retry} testId="s16-error" error={market.error} /> : null}
           <div className="s16-strip" data-testid="s16-strip">
             <div className="s16-cells">
               {loading ? (

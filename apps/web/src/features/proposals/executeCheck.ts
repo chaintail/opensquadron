@@ -10,6 +10,7 @@ import type { Address, SimulationCheck, U64 } from "@opensquadron/contracts";
 import { isEndpointBehindError } from "../../data/live/index.ts";
 import type { SignEngine } from "../sign/engine.ts";
 import { PrepareError } from "../sign/engine.ts";
+import { errorMessage } from "../../app/readError.ts";
 
 const ENDPOINTS_DISAGREE = "The two RPC endpoints disagree.";
 export const ENDPOINT_BEHIND = "An RPC endpoint is behind.";
@@ -35,7 +36,7 @@ export async function checkExecute(engine: SignEngine, multisig: Address, index:
     return { ...base, verdict: "confirmed" };
   } catch (e) {
     if (isEndpointBehindError(e)) return { ...base, verdict: "unconfirmed", error: ENDPOINT_BEHIND };
-    if (!(e instanceof PrepareError)) return { ...base, verdict: "unconfirmed", error: e instanceof Error ? e.message : String(e) };
+    if (!(e instanceof PrepareError)) return { ...base, verdict: "unconfirmed", error: errorMessage(e) };
     const f = e.failure;
     if (f.kind === "executeCheck") return { ...base, verdict: "contradicted", error: f.message };
     if (f.kind === "locked") return { ...base, verdict: "unconfirmed", reason: "locked" };
@@ -131,7 +132,7 @@ export function watchExecuteCheck(run: () => Promise<SimulationCheck>, show: (ch
       .catch((e: unknown): SimulationCheck => ({
         scope: "execute",
         verdict: "unconfirmed",
-        error: isEndpointBehindError(e) ? ENDPOINT_BEHIND : (e instanceof Error ? e.message : String(e)),
+        error: isEndpointBehindError(e) ? ENDPOINT_BEHIND : errorMessage(e),
         diffs: [],
       }))
       .then(settle);

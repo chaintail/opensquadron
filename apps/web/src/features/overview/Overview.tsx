@@ -10,7 +10,7 @@ import type { Exact, Reading, SquadronOverview } from "@opensquadron/contracts";
 import { KitStyles, clock } from "@opensquadron/ui-web";
 import { useHealth, useOverview, usePositions, usePrices, useProposals } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
-import { useIdentity, useParams } from "../../app/index.ts";
+import { readFailure, useIdentity, useParams } from "../../app/index.ts";
 import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts";
 import { useBook } from "../squadrons/useBook.ts";
 import { STRIPS_PHONE, classifyOverviewReads, hero, links, metrics, needs, positionRows, vaultRows } from "./model.ts";
@@ -72,9 +72,12 @@ export function Overview() {
   );
   const posRows = useMemo(() => (positions.data ? positionRows(positions.data) : null), [positions.data]);
 
+  // A rate-limited read waiting for its automatic retry shows the error row with the wait.
+  const overviewFailure = readFailure(overview);
+  const proposalsFailure = readFailure(proposals);
   const readState = classifyOverviewReads({
-    overview: { hasData: Boolean(ov), isError: overview.isError, error: overview.error },
-    proposals: { hasData: Boolean(proposals.data), isError: proposals.isError, error: proposals.error },
+    overview: { hasData: Boolean(ov), isError: overviewFailure.failed, error: overviewFailure.error },
+    proposals: { hasData: Boolean(proposals.data), isError: proposalsFailure.failed, error: proposalsFailure.error },
     health: { hasData: Boolean(health.data), isError: health.isError, error: health.error },
     positions: { hasData: Boolean(positions.data), isPending: positions.isPending, isError: positions.isError, error: positions.error },
     pendingCreated,
@@ -91,7 +94,10 @@ export function Overview() {
     for (const q of [overview, proposals, health, positions, prices]) if (q.isError) void q.refetch();
   };
   const at = ov ? clock(ov.observedAt, Date.now()) : null;
-  const errorRow = readState.overviewError || readState.proposalsError ? <ErrorRow at={at} onRetry={retry} /> : null;
+  const shownFailure = readState.overviewError ? overviewFailure : proposalsFailure;
+  const errorRow = readState.overviewError || readState.proposalsError
+    ? <ErrorRow at={at} onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} />
+    : null;
 
   const vaultLabel = vault === null ? "All vaults" : `Vault ${vault}`;
   const voters = ov ? ov.snapshot.members.filter((m) => m.vote).length : 2;

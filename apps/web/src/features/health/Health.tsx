@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import type { Finding, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, CheckChip, CountdownChip, FlightStrip, Glyph, KitStyles, SectionHead, ToneTag, clock } from "@opensquadron/ui-web";
 import { useHealth, useProposals, useSquadron } from "../../data/api/index.ts";
-import { navigate, useIdentity, useParams } from "../../app/index.ts";
+import { navigate, readFailure, useIdentity, useParams } from "../../app/index.ts";
 import { ErrorRow, PageHead, useNow } from "../members/shared.tsx";
 import { kindWord, stripAge, stripAmount, stripState } from "../proposals/model.ts";
 import { proposalTitle } from "../proposals/Strip.tsx";
@@ -116,8 +116,11 @@ export function Health() {
   const canCancel = canSign && me?.vote === true;
   const cancel = (p: ProposalView) => navigate(`/s/${encodeURIComponent(multisig)}/proposals/${encodeURIComponent(p.index)}/sign/cancel`);
 
-  const skeleton = !rows && !health.isError;
-  const failed = [health, proposals].some((q) => q.isError);
+  const healthFailure = readFailure(health);
+  const proposalsFailure = readFailure(proposals);
+  const shownFailure = healthFailure.failed ? healthFailure : proposalsFailure;
+  const skeleton = !rows && !healthFailure.failed;
+  const failed = healthFailure.failed || proposalsFailure.failed;
   const retry = () => {
     for (const q of [health, squadron, proposals]) if (q.isError) void q.refetch();
   };
@@ -130,7 +133,7 @@ export function Health() {
     <div className="sx-page s13" data-testid="s13">
       <KitStyles />
       <PageHead title={W.title} />
-      {failed ? <ErrorRow message={W.readError} showingFrom={at ? W.showingFrom(at) : null} onRetry={retry} testId="s13-error" /> : null}
+      {failed ? <ErrorRow message={W.readError} error={shownFailure.error} retrying={shownFailure.retrying} showingFrom={at ? W.showingFrom(at) : null} onRetry={retry} testId="s13-error" /> : null}
       {rows || skeleton ? (
         <div className={skeleton ? "s13-body is-skel" : "s13-body"} aria-busy={skeleton || undefined}>
           <SummaryBar s={sum} line={slot === undefined && !skeleton ? "" : line} skeleton={skeleton} />

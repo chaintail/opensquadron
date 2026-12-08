@@ -53,7 +53,7 @@ export type ReadState =
   | { status: "pending" }
   | { status: "ready"; snapshot: SquadronSnapshot }
   | { status: "mismatch" }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; error: unknown };
 
 /** The squadron and its spending limits as the device reads them from both endpoints. */
 export function useDeviceRead(device: Device | null, known: Known): { state: ReadState; again: () => void } {
@@ -67,7 +67,7 @@ export function useDeviceRead(device: Device | null, known: Known): { state: Rea
     setState((s) => (s.status === "ready" ? s : { status: "pending" }));
     readState(device, known).then(
       (snapshot) => current && setState({ status: "ready", snapshot }),
-      (error: unknown) => current && setState(error instanceof EndpointMismatchError ? { status: "mismatch" } : { status: "error", message: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => current && setState(error instanceof EndpointMismatchError ? { status: "mismatch" } : { status: "error", message: error instanceof Error ? error.message : String(error), error }),
     );
     return () => {
       current = false;

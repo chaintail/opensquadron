@@ -75,7 +75,7 @@ export function AssetMarketStats({ asset, known, now, title = "Market" }: { asse
     <section className="s16-stats" data-testid="s16-stats" aria-labelledby={`s16-stats-${asset.symbol}`} aria-busy={waiting || undefined}>
       <SectionHead title={title} id={`s16-stats-${asset.symbol}`} action={old && !waiting ? <ReadingChip reading={old} now={now} /> : null} />
       {failed ? (
-        <ErrorLine onRetry={() => void prices.refetch()} testId="s16-stats-error" />
+        <ErrorLine onRetry={() => void prices.refetch()} testId="s16-stats-error" error={prices.error} />
       ) : (
         <dl className={waiting ? "s16-rows s16-sk" : "s16-rows"}>
           <Row label="Price" testId={reading ? `s16-stats-price-${reading.source}` : "s16-stats-price"}>

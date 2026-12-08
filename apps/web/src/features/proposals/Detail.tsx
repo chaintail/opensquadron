@@ -7,7 +7,7 @@ import type { DecodedAction, ProposalView, SquadronSnapshot, UnixMs } from "@ope
 import { DETAIL_PANEL_ORDER } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
 import { CountdownChip, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
-import { DetailPanels, explorerUrl, navigate, useSettings } from "../../app/index.ts";
+import { DetailPanels, ReadErrorText, explorerUrl, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { Dock } from "./Dock.tsx";
@@ -304,11 +304,14 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
   const squad = useSquadron({ multisig });
   const prop = useProposal({ multisig, index });
   const p = prop.data;
+  const squadFailure = readFailure(squad);
+  const propFailure = readFailure(prop);
+  const shownFailure = squadFailure.failed ? squadFailure : propFailure;
   const readState = classifyProposalDetailReads({
     hasSnapshot: Boolean(squad.data),
     hasProposal: Boolean(p),
-    squadError: squad.isError ? squad.error : null,
-    proposalError: prop.isError ? prop.error : null,
+    squadError: squadFailure.error,
+    proposalError: propFailure.error,
   });
   useBehindRecheck(readState.autoRecheck, () => {
     const jobs: Promise<unknown>[] = [];
@@ -335,7 +338,7 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
           {back}
           <div className="pp-note" role="alert" data-testid="s10-error">
             <Glyph name="bang" />
-            <p className="os-t-body">{W.readError}</p>
+            <p className="os-t-body"><ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} /></p>
             <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={() => void Promise.all([prop.refetch(), squad.refetch()])}>{W.tryAgain}</button>
           </div>
         </article>

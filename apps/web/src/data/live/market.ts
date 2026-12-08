@@ -4,7 +4,7 @@ import {
 import type { Address, CallLogEntry, Exact, HistoryRange, MarketData, Reading } from "@opensquadron/contracts";
 import { createKeylessMarket } from "@opensquadron/market/keyless";
 import type { KeylessOptions } from "@opensquadron/market/keyless";
-import { unavailable } from "./errors.ts";
+import { serverRateLimited, unavailable } from "./errors.ts";
 
 export interface LiveMarketOptions {
   serverUrl?: string;
@@ -27,6 +27,7 @@ export function liveMarket(options: LiveMarketOptions, signal: AbortSignal) {
   async function get(path: string, query: Record<string, string> = {}): Promise<unknown> {
     if (!root) unavailable("A market server is required for this read");
     const response = await requestFetch(`${root}/v1/market/${path}?${new URLSearchParams(query)}`, { redirect: "error" });
+    if (response.status === 429) throw serverRateLimited(response);
     if (!response.ok) unavailable(`Market read failed (${response.status})`);
     return response.json();
   }

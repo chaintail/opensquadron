@@ -20,4 +20,7 @@ export { assetLabel, isAddress, shortAddress } from "./address.ts";
 export { Dialog } from "./Dialog.tsx";
 export { IdentityControl, useOpenConnection, useOpenIdentity } from "./IdentityControl.tsx";
 export { usePushedScreen } from "./pushed.tsx";
+export { errorMessage, isRpcFailure, rateLimit, readErrorLine, readFailure, rpcMessage } from "./readError.ts";
+export type { RateLimit } from "./readError.ts";
+export { ReadErrorText } from "./ReadErrorText.tsx";
 export type { PushedScreen } from "./pushed.tsx";

@@ -61,7 +61,7 @@ export function Risk() {
   };
   const failed = risk.isError;
   const old = data ? isOld(data.observedAt, now) : false;
-  const notice = failed ? <ErrorRow at={data ? clock(data.observedAt, now) : null} onRetry={retry} /> : null;
+  const notice = failed ? <ErrorRow at={data ? clock(data.observedAt, now) : null} onRetry={retry} error={risk.error} /> : null;
 
   return (
     <div className="s21" data-testid="s21">

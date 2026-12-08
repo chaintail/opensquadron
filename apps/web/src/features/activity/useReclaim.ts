@@ -14,6 +14,7 @@ import type { BlockedReason } from "./model.ts";
 import { checkBeforeWallet, payerSigned, sameMessage } from "./reclaim.ts";
 import type { ReclaimPort, ReclaimRead } from "./reclaim.ts";
 import { W } from "./words.ts";
+import { errorMessage } from "../../app/readError.ts";
 
 /** An already-signed reclaim close held until confirmed, failed, or proven expired on both endpoints. */
 export interface PendingReclaim {
@@ -74,7 +75,7 @@ function walletClosed(e: unknown): boolean {
 }
 
 function plain(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
+  const text = errorMessage(e);
   return text.length > 140 ? `${text.slice(0, 137)}…` : text;
 }
 

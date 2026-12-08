@@ -133,7 +133,8 @@ export function computePlan(input: PlanInput): Plan {
   let collateralUsd = ZERO;
   let leverage: Exact | null = null;
   let carryYearUsd: Reading<Exact> | null = null;
-  if (compare(sizeSol, ZERO) > 0) {
+  // An inactive market (paused, or a stale price) gets no request: the planner shows the exposure and no order.
+  if (compare(sizeSol, ZERO) > 0 && input.market.active) {
     const planned = planHedge(notionalUsd, "100", input.leverage, input.market, LIMITS.maxSlippageBps, LIMITS.collateralPlaces);
     collateralUsd = stepCollateral(planned.collateralUsd);
     request = { ...planned, collateralUsd };

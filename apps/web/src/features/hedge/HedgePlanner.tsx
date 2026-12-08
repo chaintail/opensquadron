@@ -17,7 +17,7 @@ import {
   SourceChip, Table, ToneTag, Tag, decimalParts, leverage as leverageText, percent, shareOf, tokenAmount, usd, MINUS,
 } from "@opensquadron/ui-web";
 import type { Column } from "@opensquadron/ui-web";
-import { navigate, useIdentity, useParams } from "../../app/index.ts";
+import { errorMessage, navigate, ReadErrorText, readFailure, rpcMessage, useIdentity, useParams } from "../../app/index.ts";
 import { useOverview, usePrices, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { computePlan, leverageCeiling, liquidationOf, LIMITS, SCENARIO_MOVES, shownPlan, stepLeverage } from "./plan.ts";
 import type { Plan, PlanInput } from "./plan.ts";
@@ -351,7 +351,9 @@ export function HedgePlanner() {
   // The plan needs the squadron, the SOL price and the planned venue's SOL market. Another venue's
   // market or status failing only blanks that venue's row; it never blocks the planner.
   const plannedMarket = (markets.data ?? []).find((x) => x.venue === venue && x.symbol === "SOL");
-  const loadError = overview.isError || prices.isError || markets.isError || (markets.isSuccess && !plannedMarket) || (venue === DEFAULT_VENUE && stJ.isError);
+  // A rate-limited read counts as failed while it waits for its automatic retry, so the wait is explained.
+  const loadFailure = [overview, prices, markets, ...(venue === DEFAULT_VENUE ? [stJ] : [])].map(readFailure).find((f) => f.failed);
+  const loadError = loadFailure !== undefined || (markets.isSuccess && !plannedMarket);
   const retryLoad = () => {
     void overview.refetch(); void prices.refetch(); void markets.refetch(); void stJ.refetch(); void stP.refetch(); void stC.refetch();
   };
@@ -455,11 +457,11 @@ export function HedgePlanner() {
         } else if (e instanceof HedgeSubmitError && (e.kind === "expired" || e.kind === "failed" || e.kind === "notSent")) {
           setPendingHedge(null);
         }
-        setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+        setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
       }
     } catch (e) {
       if (mine !== generation.current || abort.signal.aborted) return;
-      setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+      setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
     }
   }, [engine, multisig]);
   const prepare = useCallback(async () => {
@@ -475,7 +477,7 @@ export function HedgePlanner() {
       const prepared = await prepareHedgeProposal({ rpc: engine.rpc(), now: engine.now(), snapshot: loaded.snapshot, quote: quote.data, creator: me });
       if (mine === generation.current) setSign({ phase: "ready", prepared });
     } catch (e) {
-      if (mine === generation.current) setSign({ phase: "failed", failure: e instanceof PrepareError ? e.failure : { kind: "error", message: String(e) } });
+      if (mine === generation.current) setSign({ phase: "failed", failure: e instanceof PrepareError ? e.failure : { kind: "error", message: rpcMessage(e) ?? String(e) } });
     }
   }, [engine, loaded, me, quote.data, pendingHedge, watchPending]);
   const confirm = useCallback(async () => {
@@ -520,12 +522,12 @@ export function HedgePlanner() {
         } else {
           setPendingHedge(signedEntry);
         }
-        setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+        setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
       }
     } catch (e) {
       if (mine !== generation.current || abort.signal.aborted) return;
       if (signedEntry) setPendingHedge(signedEntry);
-      setSign({ phase: "failed", failure: { kind: "send", message: e instanceof Error ? e.message : String(e) } });
+      setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
     }
   }, [sign, engine, wallet.signTransaction, multisig]);
 
@@ -578,10 +580,10 @@ export function HedgePlanner() {
         // Only a registration the chain reported failed is dropped; a late one is checked again.
         if (e instanceof RegistrationFailed) submitted = undefined;
         else if (e instanceof RegistrationPending) submitted = e.signature;
-        set({ phase: "failed", message: e instanceof Error ? e.message : String(e) });
+        set({ phase: "failed", message: errorMessage(e) });
       }
     } catch (e) {
-      set({ phase: "failed", message: e instanceof Error ? e.message : String(e) });
+      set({ phase: "failed", message: errorMessage(e) });
     }
   }, [engine, me, vault0, wallet.signTransaction, stP, setup.submitted]);
   const venueActions: VenueActions = {
@@ -668,7 +670,7 @@ export function HedgePlanner() {
             <SectionHead no="01" title={W.secRatio} id="s20-h-ratio" />
             {loadError ? (
               <div className="os-card s20-card s20-err os-t-body" role="alert" data-testid="s20-error">
-                <Glyph name="x" /><span>{W.loadError}</span>
+                <Glyph name="x" /><span><ReadErrorText error={loadFailure?.error} retrying={loadFailure?.retrying} fallback={W.loadError} /></span>
                 <Button small onClick={retryLoad}>{W.tryAgain}</Button>
               </div>
             ) : (

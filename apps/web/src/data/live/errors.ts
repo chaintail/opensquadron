@@ -1,12 +1,22 @@
-import { ContextSlotBehindError, isEndpointBehindError as isSolanaEndpointBehindError, RpcError } from "@opensquadron/solana";
+import { ContextSlotBehindError, isEndpointBehindError as isSolanaEndpointBehindError, parseRetryAfter, RpcError } from "@opensquadron/solana";
 
 export class LiveDataError extends Error {
-  readonly code: "NOT_FOUND" | "UNAVAILABLE" | "ENDPOINT_MISMATCH" | "INVALID_DATA" | "ENDPOINT_BEHIND";
+  readonly code: "NOT_FOUND" | "UNAVAILABLE" | "ENDPOINT_MISMATCH" | "INVALID_DATA" | "ENDPOINT_BEHIND" | "RATE_LIMITED";
+  /** RATE_LIMITED only: epoch ms after which the server accepts requests again, when it said. */
+  retryAt?: number;
   constructor(code: LiveDataError["code"], message: string) {
     super(message);
     this.name = "LiveDataError";
     this.code = code;
   }
+}
+
+/** HTTP 429 from the app server's REST routes, with its Retry-After. */
+export function serverRateLimited(response: Response): LiveDataError {
+  const error = new LiveDataError("RATE_LIMITED", `Server read failed (${response.status})`);
+  const ms = parseRetryAfter(response.headers.get("retry-after"));
+  if (ms !== undefined) error.retryAt = Date.now() + ms;
+  return error;
 }
 
 const BEHIND_MESSAGE = /^RPC endpoint .+ is behind\b|Minimum context slot has not been reached|RPC context precedes minContextSlot/i;

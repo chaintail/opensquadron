@@ -14,7 +14,7 @@ import { Glyph, IconButton, Sheet, Table, age } from "@opensquadron/ui-web";
 import type { Column } from "@opensquadron/ui-web";
 import type { CallLogEntry, UnixMs } from "@opensquadron/contracts";
 import { useCallLog, useOverview, usePrices } from "../../data/api/index.ts";
-import { useSettings } from "../../app/index.ts";
+import { ReadErrorText, useSettings } from "../../app/index.ts";
 import { Attribution, RefreshGlyph, useNow } from "./parts.tsx";
 import { GROUP_NAMES, STATUS_WORDS, callTime, clockSeconds, groups, heldAssets, logRows, logText, statusText } from "./model.ts";
 import type { EndpointRow, GroupModel, GroupStatus } from "./model.ts";
@@ -149,10 +149,10 @@ function CallLog({ calls, now }: { calls: readonly CallLogEntry[]; now: UnixMs }
   );
 }
 
-function ErrorBlock({ onRetry }: { onRetry: () => void }): ReactElement {
+function ErrorBlock({ onRetry, error }: { onRetry: () => void; error?: unknown }): ReactElement {
   return (
     <div className="s17-state s17-state--error" role="alert" data-testid="s17-error">
-      <p className="os-t-body">Could not read the call list.</p>
+      <p className="os-t-body"><ReadErrorText error={error} fallback="Could not read the call list." /></p>
       <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={onRetry} data-testid="s17-error-retry">
         Try again
       </button>
@@ -214,7 +214,7 @@ export function DataSourcesPanel({ multisig, onClose }: { multisig: string; onCl
         {onClose ? <IconButton glyph="close" label="Close" onClick={onClose} className="s17-close" data-testid="s17-close" /> : null}
       </div>
       {calls.isError && !calls.data ? (
-        <ErrorBlock onRetry={refresh} />
+        <ErrorBlock onRetry={refresh} error={calls.error} />
       ) : calls.isPending ? (
         <div className="s17-skeleton" aria-hidden="true" data-testid="s17-loading">
           {["cmc", "coingecko"].map((id) => (
@@ -240,7 +240,7 @@ export function DataSourcesPanel({ multisig, onClose }: { multisig: string; onCl
         </div>
       ) : (
         <>
-          {calls.isError ? <ErrorBlock onRetry={refresh} /> : null}
+          {calls.isError ? <ErrorBlock onRetry={refresh} error={calls.error} /> : null}
           {model.map((g) => (
             <Group key={g.id} group={g} now={now} />
           ))}

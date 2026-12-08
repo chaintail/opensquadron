@@ -18,6 +18,8 @@ export interface MarketState {
   globalLoading: boolean;
   /** A later read failed and the values on screen are the last good ones. */
   refetchFailed: boolean;
+  /** Why the last read failed, for the words on screen; null when nothing failed. */
+  error: unknown;
   retry: () => void;
 }
 
@@ -51,6 +53,7 @@ export function useMarket(multisig: string): MarketState {
     global: global.data ?? null,
     globalLoading: global.isPending && !global.isError,
     refetchFailed: !loading && !failed && (overview.isError || prices.isError),
+    error: (overview.isError ? overview.error : null) ?? (prices.isError ? prices.error : null),
     retry,
   };
 }

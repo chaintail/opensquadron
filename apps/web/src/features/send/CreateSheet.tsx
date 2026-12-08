@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
-import { assetLabel, navigate } from "../../app/index.ts";
+import { assetLabel, navigate, readErrorLine } from "../../app/index.ts";
 import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import {
@@ -122,7 +122,7 @@ export function CreateSheet(props: {
       setPhase({ at: "ready", value: made.value });
     } catch (error) {
       if (run.current !== mine) return;
-      setPhase({ at: "stopped", message: isEndpointMismatch(error) ? ADDED.endpointsDisagree : error instanceof SendStop ? error.message : ADDED.loadFailed });
+      setPhase({ at: "stopped", message: isEndpointMismatch(error) ? ADDED.endpointsDisagree : error instanceof SendStop ? error.message : readErrorLine(error, ADDED.loadFailed) });
     }
   }, [rpc, input, planned, alsoApprove]);
 

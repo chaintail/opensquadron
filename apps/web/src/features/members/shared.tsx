@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { ReadErrorText } from "../../app/index.ts";
 import type { UnixMs } from "@opensquadron/contracts";
 import { Button, Glyph } from "@opensquadron/ui-web";
 import "./shared.css";
@@ -26,12 +27,12 @@ export function PageHead({ title, line, skeleton, testId }: { title: string; lin
  * Next to where it happened: what happened, and "Try again". With values already read it says which
  * time they are from, so a stale page is never mistaken for a fresh one.
  */
-export function ErrorRow({ message, showingFrom, onRetry, testId }: { message: string; showingFrom?: string | null; onRetry: () => void; testId: string }): ReactNode {
+export function ErrorRow({ message, showingFrom, onRetry, testId, error, retrying = false }: { message: string; showingFrom?: string | null; onRetry: () => void; testId: string; error?: unknown; retrying?: boolean }): ReactNode {
   return (
     <div className="sx-error" role="alert" data-testid={testId}>
       <Glyph name="bang" className="sx-error__icon" />
       <div className="sx-error__text os-t-body">
-        <b>{message}</b>
+        <b><ReadErrorText error={error} retrying={retrying} fallback={message} /></b>
         {showingFrom ? <span className="os-t-caption">{showingFrom}</span> : null}
       </div>
       <Button small onClick={onRetry} testId={`${testId}-retry`}>

@@ -12,7 +12,7 @@ import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, IconButton, KitStyles, NBSP, shortKey } from "@opensquadron/ui-web";
 import { Glyph } from "@opensquadron/ui-web";
 import { useProposals, useSquadron } from "../../data/api/index.ts";
-import { navigate, useIdentity, useParams } from "../../app/index.ts";
+import { navigate, ReadErrorText, readFailure, useIdentity, useParams } from "../../app/index.ts";
 import { ErrorRow } from "../members/shared.tsx";
 import { W } from "../members/words.ts";
 import { BeforeAfter, RemoveChecks, Skel } from "./Checks.tsx";
@@ -63,7 +63,8 @@ export function Change() {
 
   const me = snapshot?.members.find((m) => m.key === key);
   const loading = squadron.isPending;
-  const failed = squadron.isError && !hook;
+  const failure = readFailure(squadron);
+  const failed = failure.failed && !hook;
   const leaving: Address | null = draft.kind === "remove" ? draft.removeKey : null;
   const flags = key && snapshot && shown.length > 0 ? configProposalFlags(key, snapshot) : [];
 
@@ -102,7 +103,7 @@ export function Change() {
         </div>
       </header>
 
-      {failed ? <ErrorRow message={W.readError} onRetry={retry} testId="wc-error" /> : null}
+      {failed ? <ErrorRow message={W.readError} error={failure.error} retrying={failure.retrying} onRetry={retry} testId="wc-error" /> : null}
 
       <div className="wc-cols">
         <section className="wc-form os-card" aria-label={C.title} aria-busy={loading}>
@@ -143,7 +144,7 @@ export function Change() {
           <div className="wc-actions-bar">
             {stop !== null ? (
               <div className="os-block wc-stop" role="status" data-testid="wc-stop">
-                {stop}
+                {chain.state.status === "error" ? <ReadErrorText error={chain.state.error} fallback={stop} /> : stop}
                 {chain.state.status === "error" ? (
                   <Button small onClick={chain.again} testId="wc-read-again">
                     {C.readAgain}

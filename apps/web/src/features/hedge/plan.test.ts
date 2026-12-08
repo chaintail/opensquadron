@@ -63,6 +63,15 @@ test("ratio 50% sizes the ledger's short from risk's notional", () => {
   assert.equal(p.scenarios.length, 11);
 });
 
+test("an inactive market (stale price) gives a plan with no request instead of throwing", () => {
+  const p = computePlan({
+    heldSol: LEDGER.heldSol, price: LEDGER.price, exposure: data.overview.exposure[0]!, navUsd: data.overview.navUsd,
+    ratioPct: 50, leverage: LIMITS.leverageCap, market: { ...jupiter, active: false }, carryModel: "borrow", movePct: -20,
+  });
+  assert.equal(p.request, null);
+  assert.equal(p.sizeSol, plan(50).sizeSol);
+});
+
 test("Phoenix: once its quote is in, every result figure follows the quote's floored size; Jupiter's do not", () => {
   const phoenix = data.markets.find((m) => m.venue === "phoenix")!;
   const input = (market = phoenix, carryModel: PlanInput["carryModel"] = "funding"): PlanInput => ({

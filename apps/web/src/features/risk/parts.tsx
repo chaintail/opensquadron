@@ -21,7 +21,7 @@ import {
   percent,
 } from "@opensquadron/ui-web";
 import type { Column, GaugeTick } from "@opensquadron/ui-web";
-import { Link } from "../../app/index.ts";
+import { Link, ReadErrorText } from "../../app/index.ts";
 import { ROUND, parseSpend } from "./model.ts";
 import type { ConcentrationRow, ExposureRow, Metric, MetricsModel, StressLine } from "./model.ts";
 import { W } from "./words.ts";
@@ -437,12 +437,12 @@ function tone(change: Exact): string {
 
 // ---- notices ----
 
-export function ErrorRow({ at, onRetry }: { at: string | null; onRetry: () => void }) {
+export function ErrorRow({ at, onRetry, error }: { at: string | null; onRetry: () => void; error?: unknown }) {
   return (
     <div className="s21-error" role="alert" data-testid="s21-error">
       <Glyph name="bang" className="s21-error__icon" />
       <div className="s21-error__text">
-        <b>{W.error}</b>
+        <b><ReadErrorText error={error} fallback={W.error} /></b>
         {at ? (
           <span>
             {W.showing} {at}.

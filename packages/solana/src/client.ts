@@ -314,6 +314,7 @@ export class SolanaRpc implements RpcClient {
     if (new Set(candidates.map(c => c.domain)).size < 2) throw new Error('Verification requires two independent RPC domains');
     // Find a readable primary before selecting a pair. Once the second leg is
     // selected neither leg can switch endpoint, including during reconciliation.
+    let failure: unknown;
     for (let i = 0; i < candidates.length; i++) {
       const first = candidates[i]!;
       const second = candidates.slice(i + 1).find(c => c.domain !== first.domain);
@@ -321,13 +322,14 @@ export class SolanaRpc implements RpcClient {
       let a: T;
       try { a = await read(first.endpoint); }
       catch (error) {
-        if (error instanceof EndpointUnavailableError) continue;
+        if (error instanceof EndpointUnavailableError) { failure = error; continue; }
         throw error;
       }
       const b = await read(second.endpoint);
       return { first: first.endpoint, second: second.endpoint, a, b };
     }
-    throw new EndpointUnavailableError('RPC endpoints unavailable');
+    // The cause keeps a rate limit visible to callers (`rateLimitOf`).
+    throw new EndpointUnavailableError('RPC endpoints unavailable', { cause: failure });
   }
   async readVerified(keys: Address[], o: VerifiedReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
     keys = [...keys];

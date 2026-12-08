@@ -11,7 +11,7 @@ import {
   age, Button, CountdownChip, FlightStrip, Formation, KitStyles, SettlementChip, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import type { StripState } from "@opensquadron/ui-web";
-import { explorerUrl, IdentityControl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
+import { errorMessage, explorerUrl, IdentityControl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposal, useSettlement, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
@@ -40,7 +40,7 @@ function useStack(): { stack: SignStack | null; error: string | null; retry: () 
     let alive = true;
     loadSignStack(ends).then(
       (stack) => alive && setState({ key, stack, error: null }),
-      (e: unknown) => alive && setState({ key, stack: null, error: e instanceof Error ? e.message : String(e) }),
+      (e: unknown) => alive && setState({ key, stack: null, error: errorMessage(e) }),
     );
     return () => {
       alive = false;

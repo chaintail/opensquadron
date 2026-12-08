@@ -65,6 +65,61 @@ export class HttpError extends Error {
 
 export class EndpointUnavailableError extends Error {}
 
+/**
+ * HTTP 429 from an RPC endpoint. It is an `EndpointUnavailableError`, so every fallback that moves to
+ * the next endpoint still does; callers that need the cause read `retryAt` to say when to read again.
+ */
+export class RateLimitedError extends EndpointUnavailableError {
+  readonly status = 429;
+  readonly retryable = true;
+  /** Endpoint host only: the path and query can hold credentials. */
+  readonly host: string;
+  /** Server-given wait in ms (Retry-After), when it sent one. */
+  readonly retryAfterMs: number | undefined;
+  /** Epoch ms after which the endpoint should accept requests again, when known. */
+  readonly retryAt: number | undefined;
+  /** JSON error code from the response body, for example `RATE_LIMITED`. */
+  readonly code: string | undefined;
+  constructor(host: string, retryAfterMs?: number, code?: string, now = Date.now()) {
+    super('RPC rate limited');
+    this.name = 'RateLimitedError';
+    this.host = host;
+    this.retryAfterMs = retryAfterMs;
+    this.retryAt = retryAfterMs === undefined ? undefined : now + retryAfterMs;
+    this.code = code;
+  }
+}
+
+/** Retry-After as ms: whole seconds or an HTTP date. Undefined when absent or unreadable. */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (value === null) return undefined;
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return Number(text) * 1000;
+  if (!/[a-z]/i.test(text)) return undefined;
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
+/** The rate limit behind a read failure, following `cause` links; null when the cause is something else. */
+export function rateLimitOf(error: unknown): RateLimitedError | null {
+  const seen = new Set<unknown>();
+  for (let current = error, depth = 0; depth < 8 && current instanceof Error && !seen.has(current); depth++) {
+    seen.add(current);
+    if (current instanceof RateLimitedError) return current;
+    current = current.cause;
+  }
+  return null;
+}
+
+async function rateLimited(endpoint: string, response: Response): Promise<RateLimitedError> {
+  let code: string | undefined;
+  try {
+    const body = JSON.parse(await response.text()) as { error?: { code?: unknown } };
+    if (typeof body?.error?.code === 'string') code = body.error.code;
+  } catch { /* The body is optional. */ }
+  return new RateLimitedError(new URL(endpoint).hostname, parseRetryAfter(response.headers.get('retry-after')), code);
+}
+
 function checkRange(value: number, min: number, max = Number.MAX_SAFE_INTEGER): void {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid transport options');
 }
@@ -195,6 +250,8 @@ export class Transport {
       : this.#timeout;
     const endpoints = pinned ? [pinned] : this.endpoints;
     let failure: unknown;
+    let limited: RateLimitedError | undefined;
+    let everyLimited = true;
     for (const endpoint of endpoints) {
       for (let attempt = 0; attempt <= this.#retries; attempt++) {
         if (signal?.aborted) throw abortError(signal);
@@ -215,9 +272,14 @@ export class Transport {
           if (attempt < this.#retries) await sleepAbortable(this.#delay * 2 ** attempt, signal);
         }
       }
+      // The endpoint's last failure says whether it was rate limited; keep the latest known retry time.
+      if (!(failure instanceof RateLimitedError)) everyLimited = false;
+      else if (!limited || (failure.retryAt ?? 0) > (limited.retryAt ?? 0)) limited = failure;
     }
     // Do not include endpoint URLs: they may contain credentials.
     if (failure instanceof ProtocolError) throw failure;
+    // The rate limit is the reported cause only when every endpoint tried answered 429.
+    if (limited && everyLimited) throw limited;
     throw new EndpointUnavailableError('RPC endpoints unavailable', { cause: failure });
   }
   #enqueue(endpoint: string, method: string, params: unknown[], signal?: AbortSignal, timeoutMs = this.#timeout): Promise<unknown> {
@@ -262,6 +324,7 @@ export class Transport {
           for (const item of pending) void this.#flush(endpoint, [item], false, callerSignal, timeoutMs);
           return;
         }
+        if (response.status === 429) throw await rateLimited(endpoint, response);
         throw new HttpError(response.status);
       }
       const parsed = parseWire(await response.text());

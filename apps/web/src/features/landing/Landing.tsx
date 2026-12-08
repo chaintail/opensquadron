@@ -14,7 +14,7 @@ import {
 } from "@opensquadron/ui-web";
 import type { Segment } from "@opensquadron/ui-web";
 import type { Address, ProposalView, SquadronOverview } from "@opensquadron/contracts";
-import { Link, isAddress, navigate, useIdentity } from "../../app/index.ts";
+import { Link, ReadErrorText, isAddress, navigate, readFailure, useIdentity } from "../../app/index.ts";
 import { useOverview, usePositions, useProposals, useSquadrons } from "../../data/api/index.ts";
 import { readLinks } from "./links.ts";
 import {
@@ -230,10 +230,10 @@ function Empty({ title, line, action, testId }: { title: string; line: string; a
 }
 
 /** Says what went wrong next to where it went wrong, with the fix. */
-function Problem({ text, onRetry, testId, tone = "stop" }: { text: string; onRetry: () => void; testId: string; tone?: "stop" | "review" }) {
+function Problem({ text, onRetry, testId, tone = "stop", error, retrying = false }: { text: string; onRetry: () => void; testId: string; tone?: "stop" | "review"; error?: unknown; retrying?: boolean }) {
   return (
     <div className={`lp-note lp-note--${tone}`} role="alert" data-testid={testId}>
-      <p className="os-t-body">{text}</p>
+      <p className="os-t-body"><ReadErrorText error={error} retrying={retrying} fallback={text} /></p>
       <Button small tone="secondary" onClick={onRetry} testId={`${testId}-retry`}>
         Try again
       </Button>
@@ -357,7 +357,9 @@ export function Landing() {
 
   // Nothing to look at yet: the squadron is being found or its first read is on the way.
   const finding = configured === undefined && list.isPending;
-  if (finding || (on && overview.isPending)) {
+  // A rate-limited read waiting for its automatic retry shows the wait instead of the skeleton.
+  const overviewFailure = readFailure(overview);
+  if (finding || (on && overview.isPending && !overviewFailure.retrying)) {
     return (
       <>
         <KitStyles />
@@ -369,7 +371,7 @@ export function Landing() {
   if (configured === undefined && list.isError) {
     return (
       <Shell>
-        <Problem text="Could not read the squadron from either endpoint." onRetry={retryAll} testId="landing-error" />
+        <Problem text="Could not read the squadron from either endpoint." onRetry={retryAll} testId="landing-error" error={list.error} />
       </Shell>
     );
   }
@@ -393,7 +395,7 @@ export function Landing() {
   if (!overview.data) {
     return (
       <Shell>
-        <Problem text="Could not read the squadron from either endpoint." onRetry={retryAll} testId="landing-error" />
+        <Problem text="Could not read the squadron from either endpoint." onRetry={retryAll} testId="landing-error" error={overviewFailure.error} retrying={overviewFailure.retrying} />
       </Shell>
     );
   }
@@ -433,7 +435,7 @@ export function Landing() {
               <Hedge model={STAND_IN_HEDGE} />
             </div>
           ) : proposals.isError ? (
-            <Problem text="Could not read proposals from either endpoint." onRetry={() => void proposals.refetch()} testId="landing-hedge-error" />
+            <Problem text="Could not read proposals from either endpoint." onRetry={() => void proposals.refetch()} testId="landing-hedge-error" error={proposals.error} />
           ) : hedgeView ? (
             <Hedge model={hedgeView} />
           ) : (
@@ -446,7 +448,7 @@ export function Landing() {
               <PositionList rows={STAND_IN_POSITIONS} />
             </div>
           ) : positions.isError ? (
-            <Problem text="Could not read positions from either endpoint." onRetry={() => void positions.refetch()} testId="landing-positions-error" />
+            <Problem text="Could not read positions from either endpoint." onRetry={() => void positions.refetch()} testId="landing-positions-error" error={positions.error} />
           ) : rows.length > 0 ? (
             <PositionList rows={rows} />
           ) : (

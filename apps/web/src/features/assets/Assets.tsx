@@ -14,7 +14,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Button, EmptyState, KitStyles, MoneyDisplay, SectionHead, shortKey } from "@opensquadron/ui-web";
-import { Link, navigate, useIdentity, useLocation, useParams } from "../../app/index.ts";
+import { Link, navigate, ReadErrorText, readFailure, useIdentity, useLocation, useParams } from "../../app/index.ts";
 import { useBalances, usePositions, useSquadron } from "../../data/api/index.ts";
 import { Qr } from "./Qr.tsx";
 import { AssetRowView, STAND_IN_ASSET, STAND_IN_VENUE, TotalRow, VenueRowView } from "./Rows.tsx";
@@ -54,10 +54,10 @@ const STAND_IN_VAULTS: VaultOption[] = [
   { index: 1, address: "", label: "Vault 1" },
 ];
 
-function ErrorLine({ onRetry }: { onRetry: () => void }) {
+function ErrorLine({ onRetry, error, retrying = false }: { onRetry: () => void; error?: unknown; retrying?: boolean }) {
   return (
     <div className="s06-state s06-state--error" role="alert" data-testid="s06-error">
-      <p className="os-t-body">Could not read balances from either endpoint.</p>
+      <p className="os-t-body"><ReadErrorText error={error} retrying={retrying} fallback="Could not read balances from either endpoint." /></p>
       <Button small onClick={onRetry} testId="s06-retry">
         Try again
       </Button>
@@ -206,8 +206,13 @@ export function Assets() {
   );
 
   const loading = squadron.isPending || balances.isPending;
-  const failed = !loading && (squadron.isError || balances.isError) && !(squadron.data && balances.data);
-  const refetchFailed = !loading && !failed && (squadron.isError || balances.isError);
+  const squadronFailure = readFailure(squadron);
+  const balancesFailure = readFailure(balances);
+  const shownFailure = squadronFailure.failed ? squadronFailure : balancesFailure;
+  const positionsFailure = readFailure(positions);
+  // A rate-limited first read waiting for its automatic retry shows the wait instead of the skeleton.
+  const failed = (!loading || shownFailure.retrying) && (squadronFailure.failed || balancesFailure.failed) && !(squadron.data && balances.data);
+  const refetchFailed = !loading && !failed && (squadronFailure.failed || balancesFailure.failed);
   const retry = () => {
     void squadron.refetch();
     void balances.refetch();
@@ -275,7 +280,7 @@ export function Assets() {
         )}
 
         {failed ? (
-          <ErrorLine onRetry={retry} />
+          <ErrorLine onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} />
         ) : loading || !held ? (
           <>
             <Group title="In vaults" id="s06-in-vaults-head">
@@ -298,7 +303,7 @@ export function Assets() {
           </>
         ) : (
           <>
-            {refetchFailed ? <ErrorLine onRetry={retry} /> : null}
+            {refetchFailed ? <ErrorLine onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} /> : null}
             {held.rows.length === 0 ? (
               <div className="os-card s06-empty-card">
                 <EmptyState
@@ -326,9 +331,9 @@ export function Assets() {
                 </div>
               </Group>
             )}
-            {positions.isError ? (
+            {positionsFailure.failed ? (
               <Group title="At venues" id="s06-at-venues-head">
-                <ErrorLine onRetry={retry} />
+                <ErrorLine onRetry={retry} error={positionsFailure.error} retrying={positionsFailure.retrying} />
               </Group>
             ) : venues && venues.rows.length > 0 ? (
               <Group title="At venues" count={venues.rows.length} id="s06-at-venues-head">

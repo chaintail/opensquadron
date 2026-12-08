@@ -7,7 +7,7 @@ import type { MouseEvent } from "react";
 import "@opensquadron/ui-tokens/tokens.css";
 import type { ProposalView } from "@opensquadron/contracts";
 import { Button, EmptyState, Glyph, KitStyles, Tabs } from "@opensquadron/ui-web";
-import { navigate, useLocation, useParams } from "../../app/index.ts";
+import { ReadErrorText, navigate, readFailure, useLocation, useParams } from "../../app/index.ts";
 import { useProposals, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { ProposalDetail } from "./Detail.tsx";
@@ -97,11 +97,14 @@ export function ProposalsScreen() {
   const pushed = index !== undefined && !wide;
   const setTab = (t: Tab) => navigate(index !== undefined && wide ? detailHref(multisig, index, t) : proposalsHref(multisig, t), { replace: true });
   const retry = () => void Promise.all([squad.refetch(), list.refetch()]);
+  const squadFailure = readFailure(squad);
+  const listFailure = readFailure(list);
+  const shownFailure = squadFailure.failed ? squadFailure : listFailure;
   const readState = classifyProposalListReads({
     hasSnapshot: Boolean(snapshot),
     hasProposals: Boolean(proposals),
-    squadError: squad.isError ? squad.error : null,
-    listError: list.isError ? list.error : null,
+    squadError: squadFailure.error,
+    listError: listFailure.error,
   });
   useBehindRecheck(readState.autoRecheck, () => {
     const jobs: Promise<unknown>[] = [];
@@ -184,7 +187,7 @@ export function ProposalsScreen() {
           {failed ? (
             <div className="pp-note" role="alert" data-testid="s09-error">
               <Glyph name="bang" />
-              <p className="os-t-body">{W.readError}</p>
+              <p className="os-t-body"><ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} /></p>
               <Button tone="secondary" small onClick={retry}>{W.tryAgain}</Button>
             </div>
           ) : null}

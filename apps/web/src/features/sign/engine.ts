@@ -41,6 +41,7 @@ import {
 } from "@opensquadron/squads";
 import { decodeTransactionAccount, proposalPda, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import type { TransactionAccount } from "@opensquadron/txcheck";
+import { errorMessage } from "../../app/readError.ts";
 
 export const CLOCK_SYSVAR: Address = "SysvarC1ock11111111111111111111111111111111";
 
@@ -194,7 +195,7 @@ function bytes(info: AccountInfo): Uint8Array {
 }
 
 function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return errorMessage(e);
 }
 
 export interface EngineOptions {

@@ -22,6 +22,7 @@
 import type { ReadOptions, Rpc, SendOptions, Sig, SignatureStatus } from "@opensquadron/contracts";
 import { isTransactionExpiredError, RpcError, SolanaRpc } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
+import { errorMessage as personMessage } from "../../app/readError.ts";
 
 /** Bounded interval between re-sends of identical signed transaction bytes (2 s). */
 export const BROADCAST_RESEND_INTERVAL_MS = 2_000;
@@ -200,7 +201,7 @@ export function isDefinitePreflightRefusal(e: unknown): boolean {
 }
 
 function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return personMessage(e);
 }
 
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {

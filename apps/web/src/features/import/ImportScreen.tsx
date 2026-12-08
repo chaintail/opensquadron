@@ -4,7 +4,7 @@
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import { useBalances, useSquadron } from "../../data/api/index.ts";
-import { isAddress, navigate, useIdentity, useParams } from "../../app/index.ts";
+import { isAddress, navigate, ReadErrorText, useIdentity, useParams } from "../../app/index.ts";
 import { Button, Glyph, IconButton, KitStyles, NBSP, Tag, ToneTag, keepUnits, shortKey } from "@opensquadron/ui-web";
 import { describe } from "@opensquadron/decode";
 import "./import.css";
@@ -170,7 +170,7 @@ export function ImportScreen() {
       {failed ? (
         <div className="im-note im-note--stop" role="alert" data-testid="s14-error">
           <p className="os-t-label">{STATES.loadFailed}</p>
-          <p className="os-t-caption">{STATES.loadFailedFix}</p>
+          <p className="os-t-caption"><ReadErrorText error={squadron.error ?? balances.error} fallback={STATES.loadFailedFix} /></p>
           <Button small onClick={retry} testId="s14-retry">{STATES.tryAgain}</Button>
         </div>
       ) : null}

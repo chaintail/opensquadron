@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Button, KeyText, KitStyles, NBSP, SectionHead, shortKey, Tag } from "@opensquadron/ui-web";
-import { Link, navigate, useIdentity } from "../../app/index.ts";
+import { Link, navigate, ReadErrorText, useIdentity } from "../../app/index.ts";
 import { addSquadron, markPendingSquadron, openSquadron, renameSquadron } from "../squadrons/book.ts";
 import { useBook } from "../squadrons/useBook.ts";
 import { useChain } from "./chain.ts";
@@ -144,7 +144,7 @@ export function CreateScreen() {
       {fee.state === "error" ? (
         <div className="s04-note s04-note--stop" role="alert" data-testid="s04-error">
           <p className="os-t-label">{fee.endpoints ? ADDED.endpointsDisagree : ADDED.feeFailed}</p>
-          {fee.endpoints ? null : <p className="os-t-caption">{ADDED.feeFailedFix}</p>}
+          {fee.endpoints ? null : <p className="os-t-caption"><ReadErrorText error={fee.error} fallback={ADDED.feeFailedFix} /></p>}
           <Button small onClick={retry} testId="s04-retry">{WORDS.tryAgain}</Button>
         </div>
       ) : null}

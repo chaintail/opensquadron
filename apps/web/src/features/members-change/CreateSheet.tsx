@@ -10,7 +10,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { describe, describeConfigActions } from "@opensquadron/decode";
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
-import { navigate } from "../../app/index.ts";
+import { navigate, readErrorLine } from "../../app/index.ts";
 import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { payerSigned } from "../sign/intent.ts";
@@ -117,7 +117,7 @@ export function CreateSheet(props: {
       setPhase({ at: "ready", value: made.value });
     } catch (error) {
       if (run.current !== mine) return;
-      setPhase({ at: "stopped", message: error instanceof EndpointMismatchError ? C.endpointsDisagree : error instanceof ChangeStop ? error.message : C.loadFailed });
+      setPhase({ at: "stopped", message: error instanceof EndpointMismatchError ? C.endpointsDisagree : error instanceof ChangeStop ? error.message : readErrorLine(error, C.loadFailed) });
     }
   }, [device, known, input]);
 

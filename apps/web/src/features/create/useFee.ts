@@ -14,7 +14,7 @@ export type FeeState =
   | { state: "loading" }
   | { state: "ready"; fee: Fee }
   | { state: "stale"; fee: Fee }
-  | { state: "error"; endpoints: boolean };
+  | { state: "error"; endpoints: boolean; error?: unknown };
 
 export function useFee(rpc: DeviceRpc | null): { fee: FeeState; retry: () => void } {
   const [fee, setFee] = useState<FeeState>({ state: "loading" });
@@ -37,7 +37,7 @@ export function useFee(rpc: DeviceRpc | null): { fee: FeeState; retry: () => voi
           return;
         }
         setBehind(false);
-        setFee((was) => (was.state === "ready" || was.state === "stale" ? { state: "stale", fee: was.fee } : { state: "error", endpoints: error instanceof EndpointMismatchError }));
+        setFee((was) => (was.state === "ready" || was.state === "stale" ? { state: "stale", fee: was.fee } : { state: "error", endpoints: error instanceof EndpointMismatchError, error }));
       },
     );
     return () => {

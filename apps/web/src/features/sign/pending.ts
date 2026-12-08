@@ -18,6 +18,7 @@ import type { Address, Sig, SignatureStatus, U64 } from "@opensquadron/contracts
 import { decodeBase58, isAddress } from "../../app/address.ts";
 import { SHEET_ACTIONS } from "./engine.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
+import { errorMessage } from "../../app/readError.ts";
 
 export const PENDING_STORAGE_PREFIX = "opensquadron.sign.pending.v1";
 export const PENDING_TOMBSTONE_PREFIX = "opensquadron.sign.settled.v1";
@@ -251,7 +252,7 @@ function isSettlementDecisionKind(value: unknown): value is SettlementDecisionKi
 }
 
 function errorText(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e);
+  const msg = errorMessage(e);
   return msg.length > 140 ? `${msg.slice(0, 137)}…` : msg;
 }
 

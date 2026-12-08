@@ -27,7 +27,7 @@ import {
   usd,
 } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
-import { Link, navigate } from "../../app/index.ts";
+import { Link, ReadErrorText, navigate } from "../../app/index.ts";
 import { ROUND, freshMs } from "./model.ts";
 import type { HeroModel, Metric, MetricsModel, NeedsModel, PositionRow, StripModel, VaultRow } from "./model.ts";
 
@@ -395,7 +395,7 @@ export function NeedsYou({
           <Strip s={STAND_IN} testId="s05-needs-skeleton-0" />
           <Strip s={STAND_IN} testId="s05-needs-skeleton-1" />
         </div>
-      ) : strips.length === 0 && !error ? (
+      ) : model && strips.length === 0 && !error ? (
         <div className="os-card" data-testid="s05-empty">
           <EmptyState
             title="Nothing needs you"
@@ -477,12 +477,12 @@ export function Positions({
 
 // ---- error ----
 
-export function ErrorRow({ at, onRetry, testId = "s05-error" }: { at: string | null; onRetry: () => void; testId?: string }) {
+export function ErrorRow({ at, onRetry, testId = "s05-error", error, retrying = false }: { at: string | null; onRetry: () => void; testId?: string; error?: unknown; retrying?: boolean }) {
   return (
     <div className="s05-error os-banner os-banner--stop" role="alert" data-testid={testId}>
       <Glyph name="bang" />
       <div className="s05-error__text">
-        <p className="os-banner__title">Could not read the squadron from either endpoint.</p>
+        <p className="os-banner__title"><ReadErrorText error={error} retrying={retrying} fallback="Could not read the squadron from either endpoint." /></p>
         {at ? <p className="os-banner__text">{`Showing values from ${at}.`}</p> : null}
       </div>
       <Button small tone="line" onClick={onRetry}>

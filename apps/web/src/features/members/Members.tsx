@@ -9,7 +9,7 @@ import { useMemo } from "react";
 import type { SquadronSnapshot } from "@opensquadron/contracts";
 import { Glyph, KeyText, KitStyles, MemberVic, SectionHead, Tag, ToneTag, clock } from "@opensquadron/ui-web";
 import { useSquadron } from "../../data/api/index.ts";
-import { useIdentity, useParams, useSettings, explorerUrl } from "../../app/index.ts";
+import { useIdentity, useParams, useSettings, explorerUrl, readFailure } from "../../app/index.ts";
 import { ErrorRow, PageHead } from "./shared.tsx";
 import { limitRows, memberRows, settings, vicCaption, vicMembers } from "./model.ts";
 import type { LimitRow, MemberRow, Setting } from "./model.ts";
@@ -154,8 +154,9 @@ export function Members() {
     };
   }, [snapshot, viewerKey]);
 
-  const skeleton = !snapshot && !q.isError;
-  const failed = q.isError;
+  const failure = readFailure(q);
+  const skeleton = !snapshot && !failure.failed;
+  const failed = failure.failed;
   const retry = () => void q.refetch();
   const at = snapshot && q.dataUpdatedAt ? clock(q.dataUpdatedAt, Date.now()) : null;
   const line = snapshot || skeleton ? W.readAt(view.slot) : "";
@@ -164,7 +165,7 @@ export function Members() {
     <div className="sx-page s12" data-testid="s12">
       <KitStyles />
       <PageHead title={W.squadron} line={line} skeleton={skeleton} testId="s12-slot" />
-      {failed ? <ErrorRow message={W.readError} showingFrom={at ? W.showingFrom(at) : null} onRetry={retry} testId="s12-error" /> : null}
+      {failed ? <ErrorRow message={W.readError} error={failure.error} retrying={failure.retrying} showingFrom={at ? W.showingFrom(at) : null} onRetry={retry} testId="s12-error" /> : null}
       {snapshot || skeleton ? (
         <div className={skeleton ? "s12-grid is-skel" : "s12-grid"} aria-busy={skeleton || undefined}>
           {view.vic.length > 0 ? (

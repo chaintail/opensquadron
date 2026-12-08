@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { useSquadron, useBalances, useProposals } from "../../data/api/index.ts";
-import { assetLabel, Link, navigate, useIdentity, useParams } from "../../app/index.ts";
+import { assetLabel, Link, navigate, ReadErrorText, useIdentity, useParams } from "../../app/index.ts";
 import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
 import { Button, IconButton, KitStyles, NBSP, SourceChip, Tag, ToneTag, keepUnits, shortKey, tokenAmount, usd, Sheet } from "@opensquadron/ui-web";
 import { compare, subtract } from "@opensquadron/risk";
@@ -237,7 +237,7 @@ export function SendScreen() {
       {failed ? (
         <div className="s07-note s07-note--stop" role="alert" data-testid="s07-error">
           <p className="os-t-label">{ADDED.loadFailed}</p>
-          <p className="os-t-caption">{ADDED.loadFailedFix}</p>
+          <p className="os-t-caption"><ReadErrorText error={squadron.error ?? balances.error} fallback={ADDED.loadFailedFix} /></p>
           <Button small onClick={retry} testId="s07-retry">{ADDED.tryAgain}</Button>
         </div>
       ) : null}

@@ -48,6 +48,7 @@ export const W = {
   tryAgain: "Try again",
   refresh: "Refresh",
   refreshFailed: "Could not refresh. Showing what was read before.",
+  showingBefore: "Showing what was read before.",
 
   rentTitle: "Rent to reclaim",
   rentLine: (to: string) => `Closed proposals keep a rent deposit. It goes to ${to}.`,

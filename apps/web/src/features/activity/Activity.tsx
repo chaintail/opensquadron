@@ -13,11 +13,12 @@
  * rows as stand-ins), empty, empty under filters, error with retry, stale, watch-only (no Reclaim).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { Address, PricePoint, ProposalView, Settlement } from "@opensquadron/contracts";
 import { Button, Chip, SourceChip, shortKey } from "@opensquadron/ui-web";
-import { explorerUrl, IdentityControl, Link, navigate, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
+import { errorMessage, explorerUrl, IdentityControl, Link, navigate, rateLimit, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposals, useSquadron } from "../../data/api/index.ts";
 import { download } from "./download.ts";
 import { fileName, toCsv, toJson } from "./export.ts";
@@ -87,7 +88,7 @@ function useStack(): { stack: ReclaimStack | null; error: string | null; retry: 
     let alive = true;
     loadReclaimStack(ends).then(
       (stack) => alive && setState({ key, stack, error: null }),
-      (e: unknown) => alive && setState({ key, stack: null, error: e instanceof Error ? e.message : String(e) }),
+      (e: unknown) => alive && setState({ key, stack: null, error: errorMessage(e) }),
     );
     return () => {
       alive = false;
@@ -114,7 +115,7 @@ export function ActivityScreen() {
   return stack?.provider ? <DataProviderRoot provider={stack.provider}>{body}</DataProviderRoot> : body;
 }
 
-function ErrorBlock({ text, onRetry, inline }: { text: string; onRetry: () => void; inline?: boolean }) {
+function ErrorBlock({ text, onRetry, inline }: { text: ReactNode; onRetry: () => void; inline?: boolean }) {
   return (
     <div className={inline ? "s15-state s15-state--error s15-state--inline" : "s15-state s15-state--error"} role="alert" data-testid="s15-error">
       <p className="os-t-body">{text}</p>
@@ -217,8 +218,12 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
 
   // ---- states ----
   const loading = squadron.isPending || proposals.isPending;
-  const failed = !loading && (squadron.isError || proposals.isError) && !(squadron.data && proposals.data);
-  const refetchFailed = !loading && !failed && (squadron.isError || proposals.isError);
+  const squadronFailure = readFailure(squadron);
+  const proposalsFailure = readFailure(proposals);
+  const shownFailure = squadronFailure.failed ? squadronFailure : proposalsFailure;
+  // A rate-limited first read waiting for its automatic retry shows the wait instead of the skeleton.
+  const failed = (!loading || shownFailure.retrying) && (squadronFailure.failed || proposalsFailure.failed) && !(squadron.data && proposals.data);
+  const refetchFailed = !loading && !failed && (squadronFailure.failed || proposalsFailure.failed);
   const retry = () => {
     void squadron.refetch();
     void proposals.refetch();
@@ -288,10 +293,16 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
       ) : null}
 
       {failed ? (
-        <ErrorBlock text={W.readError} onRetry={retry} />
+        <ErrorBlock text={<ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} />} onRetry={retry} />
       ) : (
         <>
-          {refetchFailed ? <ErrorBlock text={W.refreshFailed} onRetry={retry} inline /> : null}
+          {refetchFailed ? <ErrorBlock
+              text={rateLimit(shownFailure.error)
+                ? <><ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.refreshFailed} /> {W.showingBefore}</>
+                : W.refreshFailed}
+              onRetry={retry}
+              inline
+            /> : null}
           {rows.length === 0 ? (
             <div className="s15-state" data-testid="s15-empty">
               <h2 className="os-t-heading">{W.emptyTitle}</h2>

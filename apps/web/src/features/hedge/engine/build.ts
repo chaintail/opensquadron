@@ -31,6 +31,7 @@ import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from ".
 import { buildOpen as jupiterBuildOpen, decode as jupiterDecode, JUPITER_PROGRAM_ID } from "@opensquadron/venue-jupiter";
 import { buildDeposit as phoenixBuildDeposit, buildOpen as phoenixBuildOpen, phoenixTraderAddress } from "@opensquadron/venue-phoenix";
 import { phoenixWebDecode } from "../../../app/venueAdapters.ts";
+import { errorMessage } from "../../../app/readError.ts";
 
 export const HEDGE_VAULT_INDEX = 0;
 
@@ -218,7 +219,7 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
   } catch (e) {
     if (e instanceof PrepareError) throw e;
     if (isEndpointError(e)) throw new PrepareError({ kind: "endpoints", message: (e as Error).message });
-    throw new PrepareError({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    throw new PrepareError({ kind: "error", message: errorMessage(e) });
   }
 }
 

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey } from "@opensquadron/ui-web";
-import { navigate } from "../../app/index.ts";
+import { navigate, readErrorLine } from "../../app/index.ts";
 import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { sameMessage, toBase64, toTransaction } from "../send/engine.ts";
@@ -121,7 +121,7 @@ export function ImportSheet(props: {
       setPhase({ at: "ready", value: made.value, titles: carried.actions.map((a) => describe(a).title) });
     } catch (error) {
       if (run.current !== mine) return;
-      setPhase({ at: "stopped", message: error instanceof EndpointMismatchError ? STATES.endpointsDisagree : error instanceof ImportStop ? error.message : STATES.loadFailed });
+      setPhase({ at: "stopped", message: error instanceof EndpointMismatchError ? STATES.endpointsDisagree : error instanceof ImportStop ? error.message : readErrorLine(error, STATES.loadFailed) });
     }
   }, [rpc, input, planned, alsoApprove]);
 

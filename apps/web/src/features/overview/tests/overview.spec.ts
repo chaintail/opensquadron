@@ -210,6 +210,12 @@ test("error: values stay, the row under the hero says what happened, Try again r
   await expect(row).toBeHidden();
 });
 
+test("unread: a first read that fails shows the error row and never claims nothing needs you", async ({ page }) => {
+  await page.goto(`${HARNESS}?state=unread`);
+  await expect(page.getByTestId("s05-error")).toContainText("Could not read the squadron from either endpoint.");
+  await expect(page.getByTestId("s05-empty")).toHaveCount(0);
+});
+
 test("long values: $12,480,915.27 on one line at this width and at 320 px", async ({ page }) => {
   await open(page, "long");
   const nav = page.getByTestId("s05-nav");

@@ -13,7 +13,7 @@ import {
   Button, DESKTOP, EmptyState, Gauge, Glyph, HoldToConfirm, KeyText, KitStyles, LiveValue, Money, NothingToSign, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { IdentityControl, Link, explorerUrl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
+import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, navigate, readFailure, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { usePositions, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { CloseError, closeFailure } from "./close.ts";
 import type { CloseDraft, CloseFailure, ClosePort, ClosePortDeps, PendingClose } from "./close.ts";
@@ -393,12 +393,14 @@ function Skeleton({ wide }: { wide: boolean }) {
   );
 }
 
-function ErrorNote({ error, onRetry, retrying }: { error: Error; onRetry: () => void; retrying: boolean }) {
-  const lower = error.message.toLowerCase();
+function ErrorNote({ error, onRetry, retrying, scheduled = false }: { error: unknown; onRetry: () => void; retrying: boolean; scheduled?: boolean }) {
+  const lower = error instanceof Error ? error.message.toLowerCase() : "";
   const venue = lower.includes("percolator") ? VENUE_NAMES.percolator : lower.includes("phoenix") ? VENUE_NAMES.phoenix : VENUE_NAMES.jupiter;
+  // A venue is named only when the venue failed; an RPC failure is not the venue's.
+  const line = isRpcFailure(error) ? "Could not read positions from either endpoint." : `Could not read positions from ${venue}.`;
   return (
     <div className="os-card s19-note s19-note--stop" role="alert" data-testid="s19-error">
-      <p className="os-t-body">Could not read positions from {venue}.</p>
+      <p className="os-t-body"><ReadErrorText error={error} retrying={scheduled} fallback={line} /></p>
       <Button onClick={onRetry} disabled={retrying} aria-busy={retrying || undefined}>
         Try again
       </Button>
@@ -583,13 +585,14 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const api: CloseApi = { state: close, start: identity.mode === "watch" || !port || !snapshot ? null : start };
 
   let body: ReactNode;
-  if (positions.isPending) body = <Skeleton wide={wide} />;
-  else if (positions.isError && !venues) body = <ErrorNote error={positions.error} onRetry={() => void positions.refetch()} retrying={positions.isFetching} />;
+  const failure = readFailure(positions);
+  if (positions.isPending && !failure.retrying) body = <Skeleton wide={wide} />;
+  else if (failure.failed && !venues) body = <ErrorNote error={failure.error} onRetry={() => void positions.refetch()} retrying={positions.isFetching} scheduled={failure.retrying} />;
   else if (venues && venues.length === 0) body = <Empty multisig={multisig} />;
   else
     body = (
       <>
-        {positions.isError ? <ErrorNote error={positions.error} onRetry={() => void positions.refetch()} retrying={positions.isFetching} /> : null}
+        {failure.failed ? <ErrorNote error={failure.error} onRetry={() => void positions.refetch()} retrying={positions.isFetching} scheduled={failure.retrying} /> : null}
         {venues?.map((v) => (
           <VenueSection key={v.venue} view={v} api={api} wide={wide} />
         ))}

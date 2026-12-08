@@ -10,6 +10,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import type { Address, CreateSquadronArgs, Rpc, Sig } from "@opensquadron/contracts";
 import { vaultPda } from "@opensquadron/txcheck";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
+import { readErrorLine } from "../../app/index.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
 import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
@@ -149,7 +150,7 @@ export function SignSheet(props: {
         message:
           error instanceof EndpointMismatchError ? ADDED.endpointsDisagree
           : error instanceof CreateStop ? (error.code === "unfunded" ? ADDED.unfunded : error.code === "tooLarge" ? ADDED.tooLarge : ADDED.feeFailedFix)
-          : ADDED.feeFailedFix,
+          : readErrorLine(error, ADDED.feeFailedFix),
       });
     }
   }, [rpc, args, clearPrepareTimer]);
