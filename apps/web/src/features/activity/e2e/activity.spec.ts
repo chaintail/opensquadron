@@ -375,8 +375,13 @@ test.describe("states", () => {
     await expect(page.getByTestId("s15")).toHaveAttribute("aria-busy", "true");
     const standIn = page.getByTestId("s15-loading").locator(".s15-row").first();
     await expect(standIn).toBeVisible();
-    const loadingRow = await standIn.boundingBox();
-    expect(loadingRow, "the stand-in row has a box").not.toBeNull();
+    // The same stand-in layout is mounted up to three times in a row (the route's Suspense fallback,
+    // then the screen while its stack loads, then while its reads are pending; only the last is held
+    // by delayMs). A row found in one can be detached before it is measured, and boundingBox is then
+    // null; the next read finds the row that replaced it, so read the box until there is one.
+    let loadingRow = null as Awaited<ReturnType<typeof standIn.boundingBox>>;
+    await expect.poll(async () => (loadingRow = await standIn.boundingBox()), { message: "the stand-in row has a box" }).not.toBeNull();
+    expect(loadingRow!.height, "the stand-in row has a height").toBeGreaterThan(0);
     await shot(page, info, "loading");
     await page.evaluate(() => void ((globalThis as { __opensquadronActivity?: { delayMs?: number } }).__opensquadronActivity!.delayMs = 0));
     await page.clock.fastForward(60_000);
