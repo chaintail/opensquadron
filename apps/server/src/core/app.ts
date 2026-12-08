@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import type { Request, RequestHandler } from "express";
 import type { Address, HealthResponse } from "@opensquadron/contracts";
-import { normalizeIpLiteral } from "./config.ts";
+import { clientAddress } from "./client-ip.ts";
 import type { ServerConfig } from "./config.ts";
 import { Auth } from "./auth.ts";
 import { errorHandler, HttpError, notFound } from "./errors.ts";
@@ -79,11 +79,6 @@ function purePauseMultisig(req: Request): Address | null {
   if (keys.length !== 1 || keys[0] !== "paused") return null;
   if (req.body.paused !== true) return null;
   return match[1] as Address;
-}
-
-function peerAddress(req: Request): string {
-  const raw = req.socket.remoteAddress ?? "local";
-  return normalizeIpLiteral(raw) ?? raw;
 }
 
 export async function createApp(config: ServerConfig, options: AppOptions = {}) {
@@ -181,17 +176,7 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
       }
     };
 
-    const clientKey = (req: Request): string => {
-      const peer = peerAddress(req);
-      if (config.trustedProxyPeer !== undefined && peer === config.trustedProxyPeer) {
-        const cfHeader = req.get("cf-connecting-ip");
-        if (cfHeader !== undefined) {
-          const cfIp = normalizeIpLiteral(cfHeader);
-          if (cfIp !== null) return cfIp;
-        }
-      }
-      return peer;
-    };
+    const clientKey = (req: Request): string => clientAddress(req, config.trustedProxyPeer);
 
     const verifiedSessionAddress = (req: Request, time: number): Address | null => {
       const match = BEARER_SESSION_RE.exec(req.get("authorization") ?? "");

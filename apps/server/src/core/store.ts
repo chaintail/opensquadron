@@ -85,6 +85,49 @@ export class Store {
     return { allowed: (row.count as number) <= max, resetAt: row.expires_at as number };
   }
 
+  /**
+   * Charges every bucket by its cost in one transaction, or charges none of them when any bucket
+   * would go over its max. A denial leaves every counter as it was and names the earliest time the
+   * denying bucket resets.
+   */
+  reserveRateLimits(
+    buckets: readonly { key: string; max: number; cost: number }[],
+    windowMs: number,
+    now: number,
+  ): { allowed: true } | { allowed: false; resetAt: number } {
+    const merged = new Map<string, { max: number; cost: number }>();
+    for (const { key, max, cost } of buckets) {
+      if (!Number.isSafeInteger(cost) || cost < 0) throw new RangeError("rate limit cost");
+      const seen = merged.get(key);
+      merged.set(key, { max: seen ? Math.min(seen.max, max) : max, cost: (seen?.cost ?? 0) + cost });
+    }
+    const read = this.db.prepare("SELECT count, expires_at FROM rate_limits WHERE key = ?");
+    const write = this.db.prepare(`
+      INSERT INTO rate_limits VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET
+        count = CASE WHEN expires_at <= ? THEN excluded.count ELSE count + excluded.count END,
+        expires_at = CASE WHEN expires_at <= ? THEN excluded.expires_at ELSE expires_at END
+    `);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [key, { max, cost }] of merged) {
+        if (cost === 0) continue;
+        const row = read.get(key);
+        const live = row !== undefined && (row.expires_at as number) > now;
+        const used = live ? (row.count as number) : 0;
+        if (used + cost > max) {
+          this.db.exec("ROLLBACK");
+          return { allowed: false, resetAt: live ? (row.expires_at as number) : now + windowMs };
+        }
+      }
+      for (const [key, { cost }] of merged) {
+        if (cost > 0) write.run(key, cost, now + windowMs, now, now);
+      }
+      this.db.exec("COMMIT");
+      return { allowed: true };
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+  }
+
   prune(now: number): void {
     for (const table of ["sessions", "siws_nonces", "rate_limits"]) {
       this.db.prepare(`DELETE FROM ${table} WHERE expires_at <= ?`).run(now);

@@ -11,7 +11,7 @@ import express from "express";
 import { encodeBase58 } from "../../core/base58.ts";
 import { createApp, loadConfig } from "../../core/index.ts";
 import { errorHandler } from "../../core/errors.ts";
-import { createRpcRouter, isAllowedMethod, providersFromEnv } from "./index.ts";
+import { createRpcRouter, isAllowedMethod, providersFromEnv, READ_METHODS, SEND_METHODS } from "./index.ts";
 import type { Provider } from "./index.ts";
 
 const HELIUS = "https://helius.test/?api-key=SECRET-HELIUS";
@@ -37,9 +37,9 @@ function upstream(handlers: Record<string, Handler>) {
   return { fetcher, calls };
 }
 
-async function serve(t: TestContext, handlers: Record<string, Handler>, extra: { env?: NodeJS.ProcessEnv; now?: () => number } = {}) {
+async function serve(t: TestContext, handlers: Record<string, Handler>, extra: { env?: NodeJS.ProcessEnv; now?: () => number; configEnv?: NodeJS.ProcessEnv } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "srv07-"));
-  const runtime = await createApp(config(), { routesDirectory: join(dir, "none") });
+  const runtime = await createApp(config(extra.configEnv), { routesDirectory: join(dir, "none") });
   const { fetcher, calls } = upstream(handlers);
   const app = express();
   app.use(express.json({ limit: "16kb" }));
@@ -53,8 +53,8 @@ async function serve(t: TestContext, handlers: Record<string, Handler>, extra: {
     runtime.close();
     await rm(dir, { recursive: true, force: true });
   });
-  const post = async (body: unknown) => {
-    const res = await fetch(`http://127.0.0.1:${port}/v1/rpc`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = async (body: unknown, headers: Record<string, string> = {}) => {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/rpc`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
     return { status: res.status, headers: res.headers, body: await res.json() as any };
   };
   return { post, calls };
@@ -131,11 +131,11 @@ test("a batch keeps order and ids, refuses disallowed items and forwards the res
   const s = await serve(t, {
     "helius.test": (b) => json((b as any[]).reverse().map((x) => ({ jsonrpc: "2.0", id: x.id, result: x.method }))),
   });
-  const r = await s.post([req("getSlot", "x"), req("requestAirdrop", "y", ["a", 1]), req("getVersion", "x")]);
+  const r = await s.post([req("getSlot", "x"), req("requestAirdrop", "y", ["a", 1]), req("getEpochInfo", "x")]);
   assert.deepEqual(r.body, [
     { jsonrpc: "2.0", id: "x", result: "getSlot" },
     { jsonrpc: "2.0", id: "y", error: { code: -32601, message: "Method not allowed." } },
-    { jsonrpc: "2.0", id: "x", result: "getVersion" },
+    { jsonrpc: "2.0", id: "x", result: "getEpochInfo" },
   ]);
   assert.equal(s.calls.length, 1);
   assert.equal(s.calls[0]!.body.length, 2);
@@ -162,6 +162,93 @@ test("the rate limit answers 429 with Retry-After, and sends have their own tigh
   assert.equal((await s.post(req("sendTransaction", 1, ["AAAA"]))).status, 200);
   assert.equal((await s.post(req("simulateTransaction", 1, ["AAAA"]))).status, 200);
   assert.equal((await s.post(req("sendTransaction", 1, ["AAAA"]))).status, 429);
+});
+
+test("PUBLIC-RPC review: every read that worked before is still forwarded; writes and admin calls are refused", async (t) => {
+  const restored = ["getBlockTime", "getFeeForMessage", "getGenesisHash", "getHealth", "getMinimumBalanceForRentExemption",
+    "getTokenAccountBalance", "getTokenAccountsByDelegate", "getTokenLargestAccounts", "getTokenSupply", "getVersion"];
+  assert.deepEqual([...READ_METHODS].sort(), [
+    "getAccountInfo", "getBalance", "getBlockHeight", "getBlockTime", "getEpochInfo", "getFeeForMessage", "getGenesisHash",
+    "getHealth", "getLatestBlockhash", "getMinimumBalanceForRentExemption", "getMultipleAccounts", "getProgramAccounts",
+    "getRecentPrioritizationFees", "getSignatureStatuses", "getSignaturesForAddress", "getSlot", "getTokenAccountBalance",
+    "getTokenAccountsByDelegate", "getTokenAccountsByOwner", "getTokenLargestAccounts", "getTokenSupply", "getTransaction",
+    "getVersion", "isBlockhashValid",
+  ]);
+  assert.deepEqual([...SEND_METHODS], ["sendTransaction", "simulateTransaction"]);
+  const s = await serve(t, { "helius.test": answer });
+  // The integration driver asks /v1/rpc for the rent-exempt minimum of a new multisig.
+  const rent = await s.post(req("getMinimumBalanceForRentExemption", 7, [1_024]));
+  assert.equal(rent.status, 200);
+  assert.deepEqual(rent.body, { jsonrpc: "2.0", id: 7, result: "ok" });
+  for (const method of restored) {
+    assert.equal(isAllowedMethod(method), true, method);
+    assert.equal((await s.post(req(method, 9))).body.result, "ok", method);
+  }
+  assert.equal(s.calls.length, restored.length + 1);
+  for (const method of ["requestAirdrop", "setLogFilter", "validatorExit", "minimumLedgerSlot_unknown"]) {
+    assert.equal(isAllowedMethod(method), false, method);
+    assert.equal((await s.post(req(method, 9))).body.error.code, -32601, method);
+  }
+  assert.equal(s.calls.length, restored.length + 1);
+});
+
+test("PUBLIC-RPC: behind the trusted proxy each CF-Connecting-IP has its own budget", async (t) => {
+  const s = await serve(t, { "helius.test": answer }, {
+    env: { RPC_PROXY_RATE_MAX: "2" },
+    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
+  });
+  const a = { "cf-connecting-ip": "203.0.113.7" };
+  const b = { "cf-connecting-ip": "198.51.100.9" };
+  assert.equal((await s.post(req("getSlot"), a)).status, 200);
+  assert.equal((await s.post(req("getSlot"), a)).status, 200);
+  assert.equal((await s.post(req("getSlot"), a)).status, 429);
+  // Another visitor is not starved by the first one.
+  assert.equal((await s.post(req("getSlot"), b)).status, 200);
+  assert.equal((await s.post(req("getSlot"), b)).status, 200);
+  assert.equal((await s.post(req("getSlot"), b)).status, 429);
+  // A batch is charged per item against the visitor's own budget.
+  const c = { "cf-connecting-ip": "192.0.2.44" };
+  assert.equal((await s.post([req("getSlot", 1), req("getSlot", 2), req("getSlot", 3)], c)).status, 429);
+});
+
+test("PUBLIC-RPC: CF-Connecting-IP is ignored unless the direct peer is TRUSTED_PROXY_PEER", async (t) => {
+  for (const configEnv of [{}, { TRUSTED_PROXY_PEER: "10.9.8.7" }]) {
+    const s = await serve(t, { "helius.test": answer }, { env: { RPC_PROXY_RATE_MAX: "2" }, configEnv });
+    assert.equal((await s.post(req("getSlot"), { "cf-connecting-ip": "203.0.113.1" })).status, 200);
+    assert.equal((await s.post(req("getSlot"), { "cf-connecting-ip": "203.0.113.2" })).status, 200);
+    // A forged header cannot buy a fresh budget: both requests came from the same direct peer.
+    assert.equal((await s.post(req("getSlot"), { "cf-connecting-ip": "203.0.113.3" })).status, 429);
+  }
+});
+
+test("PUBLIC-RPC: a global ceiling caps forwarded items across all clients", async (t) => {
+  const s = await serve(t, { "helius.test": answer }, {
+    env: { RPC_PROXY_RATE_MAX: "3", RPC_PROXY_GLOBAL_RATE_MAX: "5" },
+    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
+  });
+  const ip = (n: number) => ({ "cf-connecting-ip": `203.0.113.${n}` });
+  for (let i = 0; i < 3; i++) assert.equal((await s.post(req("getSlot"), ip(1))).status, 200);
+  // Over its own limit: refused, and the refused request does not spend the shared ceiling.
+  for (let i = 0; i < 5; i++) assert.equal((await s.post(req("getSlot"), ip(1))).status, 429);
+  // Methods outside the list never reach a provider and do not spend the shared ceiling either.
+  assert.equal((await s.post(req("requestAirdrop"), ip(2))).body.error.code, -32601);
+  assert.equal((await s.post(req("getSlot"), ip(3))).status, 200);
+  assert.equal((await s.post(req("getSlot"), ip(3))).status, 200);
+  const capped = await s.post(req("getSlot"), ip(4));
+  assert.equal(capped.status, 429);
+  assert.equal(capped.body.error.code, "RATE_LIMITED");
+  assert.ok(Number(capped.headers.get("retry-after")) >= 1);
+  assert.equal(s.calls.length, 5);
+});
+
+test("PUBLIC-RPC: RPC_PROXY_GLOBAL_RATE_MAX is validated and names only the setting", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "srv07-"));
+  const runtime = await createApp(config(), { routesDirectory: join(dir, "none") });
+  t.after(async () => { runtime.close(); await rm(dir, { recursive: true, force: true }); });
+  for (const value of ["0", "-1", "1.5", "abc", "1000001"]) {
+    assert.throws(() => createRpcRouter(runtime.core, { providers, env: { RPC_PROXY_GLOBAL_RATE_MAX: value } }),
+      /Invalid RPC proxy configuration: RPC_PROXY_GLOBAL_RATE_MAX/);
+  }
 });
 
 test("provider order comes from the environment and the public endpoint is last", () => {
@@ -295,4 +382,109 @@ test("FIX-SEND: per-tx re-sends are capped, expire after 150 s, and unsigned tx 
   assert.equal((await s.post(req("sendTransaction", 103, [txB.b64, { encoding: "base64" }]))).status, 200);
   const txC = makeSignedTx(4_000);
   assert.equal((await s.post(req("sendTransaction", 104, [txC.b64, { encoding: "base64" }]))).status, 429);
+});
+
+test("PUBLIC-RPC review: re-sends skip the client's item budget, as on main, but spend the global ceiling", async (t) => {
+  const s = await serve(t, { "helius.test": answer }, {
+    env: { RPC_PROXY_RATE_MAX: "1", RPC_PROXY_GLOBAL_RATE_MAX: "6" },
+  });
+  const tx = makeSignedTx(5_000);
+  const send = (id: number) => s.post(req("sendTransaction", id, [tx.b64, { encoding: "base64", maxRetries: 0 }]));
+  // The client's whole item budget (1) is spent on a read; re-sends of a known transaction still pass.
+  assert.equal((await s.post(req("getSlot"))).status, 200);
+  assert.equal((await s.post(req("getSlot", 2))).status, 429);
+  for (let i = 0; i <= 4; i++) assert.equal((await send(10 + i)).status, 200, `attempt ${i}`);
+  // 1 read + 1 send + 4 re-sends reached a provider: the global ceiling of 6 is full.
+  const over = await send(20);
+  assert.equal(over.status, 429);
+  assert.equal(over.body.error.code, "RATE_LIMITED");
+  assert.equal(s.calls.length, 6);
+});
+
+test("PUBLIC-RPC review: a batch the global ceiling refuses spends none of it", async (t) => {
+  const s = await serve(t, { "helius.test": (b) => json(Array.isArray(b) ? b.map((x: any) => ({ jsonrpc: "2.0", id: x.id, result: 1 })) : { jsonrpc: "2.0", id: b.id, result: 1 }) }, {
+    env: { RPC_PROXY_GLOBAL_RATE_MAX: "5" },
+    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
+  });
+  const ip = (n: number) => ({ "cf-connecting-ip": `203.0.113.${n}` });
+  for (let i = 0; i < 4; i++) assert.equal((await s.post(req("getSlot"), ip(1))).status, 200);
+  // Three items do not fit in the one slot left: the whole batch is refused and the slot stays.
+  const batch = await s.post([req("getSlot", 1), req("getSlot", 2), req("getSlot", 3)], ip(2));
+  assert.equal(batch.status, 429);
+  assert.ok(Number(batch.headers.get("retry-after")) >= 1);
+  assert.equal((await s.post(req("getSlot"), ip(3))).status, 200);
+  assert.equal((await s.post(req("getSlot"), ip(3))).status, 429);
+  assert.equal(s.calls.length, 5);
+});
+
+test("PUBLIC-RPC review: only valid, allowed items spend the global ceiling", async (t) => {
+  const s = await serve(t, { "helius.test": answer }, {
+    env: { RPC_PROXY_GLOBAL_RATE_MAX: "2" },
+    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
+  });
+  const ip = (n: number) => ({ "cf-connecting-ip": `203.0.113.${n}` });
+  for (let n = 1; n <= 4; n++) {
+    // No jsonrpc and no id: answered locally as invalid, never forwarded.
+    const bad = await s.post([{ method: "getSlot" }, { jsonrpc: "2.0", method: "getSlot" }, req("requestAirdrop")], ip(n));
+    assert.equal(bad.status, 200);
+    assert.equal(bad.body[0].error.code, -32600);
+    assert.equal(bad.body[2].error.code, -32601);
+  }
+  assert.equal((await s.post(req("getSlot"), ip(9))).status, 200);
+  assert.equal((await s.post(req("getSlot"), ip(9))).status, 200);
+  assert.equal((await s.post(req("getSlot"), ip(9))).status, 429);
+  assert.equal(s.calls.length, 2);
+});
+
+test("PUBLIC-RPC review: a request the client's own budget refuses charges nothing", async (t) => {
+  const s = await serve(t, { "helius.test": (b) => json(Array.isArray(b) ? b.map((x: any) => ({ jsonrpc: "2.0", id: x.id, result: 1 })) : { jsonrpc: "2.0", id: b.id, result: 1 }) }, {
+    env: { RPC_PROXY_RATE_MAX: "3", RPC_PROXY_GLOBAL_RATE_MAX: "3" },
+    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
+  });
+  const a = { "cf-connecting-ip": "203.0.113.1" };
+  // Four items exceed the client's three: refused whole, and neither its budget nor the ceiling moves.
+  assert.equal((await s.post([req("getSlot", 1), req("getSlot", 2), req("getSlot", 3), req("getSlot", 4)], a)).status, 429);
+  assert.equal((await s.post([req("getSlot", 1), req("getSlot", 2), req("getSlot", 3)], a)).status, 200);
+  assert.equal((await s.post(req("getSlot"), a)).status, 429);
+  assert.equal(s.calls.length, 1);
+});
+
+test("PUBLIC-RPC review: a request the global ceiling refuses leaves the client's own budgets untouched", async (t) => {
+  let time = 40_000_000;
+  const s = await serve(t, { "helius.test": answer }, {
+    env: { RPC_PROXY_RATE_MAX: "2", RPC_PROXY_SEND_RATE_MAX: "1", RPC_PROXY_GLOBAL_RATE_MAX: "3" },
+    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
+    now: () => time,
+  });
+  const ip = (n: number) => ({ "cf-connecting-ip": `203.0.113.${n}` });
+  for (let i = 0; i < 3; i++) assert.equal((await s.post(req(i === 0 ? "getSlot" : "getHealth", i), { "cf-connecting-ip": `198.51.100.${i}` })).status, 200);
+  // Half a window later another visitor keeps hitting the exhausted ceiling with reads and one signed send.
+  time += 30_000;
+  const tx = makeSignedTx(6_000);
+  const send = () => s.post(req("sendTransaction", 1, [tx.b64, { encoding: "base64", maxRetries: 0 }]), ip(2));
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await s.post(req("getSlot"), ip(2))).status, 429);
+    assert.equal((await send()).status, 429);
+  }
+  assert.equal(s.calls.length, 3);
+  // The ceiling resets with its own window; the visitor's budgets were never charged and are whole:
+  // one new send and two reads.
+  time += 31_000;
+  assert.equal((await send()).status, 200);
+  assert.equal((await s.post(req("getSlot"), ip(2))).status, 200);
+  assert.equal((await s.post(req("getSlot"), ip(2))).status, 200);
+  assert.equal(s.calls.length, 6);
+});
+
+test("PUBLIC-RPC review: the default ceiling keeps one measured web visitor (154 items a minute) under 10% of it", async (t) => {
+  const s = await serve(t, { "helius.test": (b) => json((b as any[]).map((x) => ({ jsonrpc: "2.0", id: x.id, result: 1 }))) }, {
+    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
+  });
+  const batch = Array.from({ length: 10 }, (_, i) => req("getSlot", i));
+  // 160 visitors, each well inside its own budget, forward 1600 items before the ceiling refuses.
+  for (let n = 0; n < 160; n++) {
+    const r = await s.post(batch, { "cf-connecting-ip": `10.1.${n >> 8}.${n & 255}` });
+    assert.equal(r.status, 200, `visitor ${n}`);
+  }
+  assert.equal((await s.post(req("getSlot"), { "cf-connecting-ip": "10.2.0.1" })).status, 429);
 });
