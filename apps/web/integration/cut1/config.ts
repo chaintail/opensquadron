@@ -11,7 +11,8 @@ import type { Address, Exact, U64 } from "@opensquadron/contracts";
 import { compare, normalize } from "@opensquadron/risk";
 import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
 
-export type DriverMode = "read" | "dry" | "live" | "create-dry" | "create-live";
+/** `list-check` is read-only: no key file, no wallet signature, no transaction sent. */
+export type DriverMode = "read" | "dry" | "live" | "create-dry" | "create-live" | "list-check";
 
 export const USDC_MINT: Address = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const DEFAULT_BASE_URL = "https://app.opensquadron.com";
@@ -130,6 +131,10 @@ export interface DriverConfig {
   readonly createMember: Address | null;
   readonly createCreator: Address | null;
   readonly createName: string;
+  /** `list-check`: the member whose wallet identity opens S03 (discovery by member key). */
+  readonly listMember: Address | null;
+  /** `list-check`: the landing signature recorded with a newly created squadron, if known. */
+  readonly listSignature: string | null;
 }
 
 export class ConfigError extends Error {
@@ -312,6 +317,8 @@ export function parseArgs(
   let createMemberRaw: string | null = null;
   let createCreatorRaw: string | null = null;
   let createName = "";
+  let listMemberRaw: string | null = null;
+  let listSignatureRaw: string | null = null;
 
   const takeValue = (flag: string, idx: number): [string, number] => {
     const next = argv[idx + 1];
@@ -363,6 +370,10 @@ export function parseArgs(
       [createCreatorRaw, i] = takeValue(arg, i);
     } else if (arg === "--create-name") {
       [createName, i] = takeValue(arg, i);
+    } else if (arg === "--member") {
+      [listMemberRaw, i] = takeValue(arg, i);
+    } else if (arg === "--signature") {
+      [listSignatureRaw, i] = takeValue(arg, i);
     } else {
       throw new ConfigError("UNKNOWN_ARG", `Unknown argument: ${arg}`);
     }
@@ -373,11 +384,12 @@ export function parseArgs(
     modeRaw !== "dry" &&
     modeRaw !== "live" &&
     modeRaw !== "create-dry" &&
-    modeRaw !== "create-live"
+    modeRaw !== "create-live" &&
+    modeRaw !== "list-check"
   ) {
     throw new ConfigError(
       "INVALID_MODE",
-      `Required --mode must be read, dry, live, create-dry, or create-live (got ${String(modeRaw)})`,
+      `Required --mode must be read, dry, live, create-dry, create-live, or list-check (got ${String(modeRaw)})`,
     );
   }
   const mode: DriverMode = modeRaw;
@@ -526,6 +538,18 @@ export function parseArgs(
     throw new ConfigError("DUPLICATE_MEMBERS", "Member 1 and Member 2 public keys must be distinct");
   }
 
+  if (mode !== "list-check" && (listMemberRaw !== null || listSignatureRaw !== null)) {
+    throw new ConfigError("UNKNOWN_ARG", "--member and --signature apply to --mode list-check only");
+  }
+  if (mode === "list-check" && understandRealFunds) {
+    throw new ConfigError("LIST_CHECK_READ_ONLY", "--mode list-check is read-only and takes no --i-understand-real-funds");
+  }
+  const listMember = listMemberRaw ? validateAddress(listMemberRaw, "member") : null;
+  const listSignature = listSignatureRaw === null ? null : listSignatureRaw.trim();
+  if (listSignature !== null && !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(listSignature)) {
+    throw new ConfigError("INVALID_SIGNATURE", "--signature must be a base58 transaction signature");
+  }
+
   const createMember = createMemberRaw ? validateAddress(createMemberRaw, "create-member") : null;
   const createCreator = createCreatorRaw ? validateAddress(createCreatorRaw, "create-creator") : null;
   if (createCreator && createMember && createCreator === createMember) {
@@ -577,5 +601,7 @@ export function parseArgs(
     createMember,
     createCreator,
     createName: createName.trim(),
+    listMember,
+    listSignature,
   };
 }
