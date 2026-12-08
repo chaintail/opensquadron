@@ -32,7 +32,7 @@ function zip(files) {
 }
 
 const markers = fixtureMarkers();
-const forbidden = ['tryfolio', 'privy'];
+const forbidden = ['otherbrand', 'privy'];
 const address = markers[0];
 
 test('reads stored and deflated entries', () => {
@@ -63,7 +63,7 @@ test('a release with fixture code, assets or data fails', () => {
 });
 
 test('a foreign product name fails in any case and encoding', () => {
-  for (const text of ['https://TryFolio.example', Buffer.from('privy', 'utf16le')]) {
+  for (const text of ['https://OtherBrand.example', Buffer.from('privy', 'utf16le')]) {
     const { findings } = checkApk(zip({ 'classes.dex': text }), 'release', forbidden, markers);
     assert.equal(findings.filter((f) => f.startsWith('FOREIGN_NAME')).length, 1);
   }
