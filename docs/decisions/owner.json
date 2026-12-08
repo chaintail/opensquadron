@@ -1,7 +1,7 @@
 {
  "version": 1,
  "updated": "2026-12-05",
- "rule": "Builders work on each decision's default until the owner answers. An answer replaces the default and sets answered to true. Nothing from Folio, tx-guard or the partner connector is copied into this repository unless reuse.signedOff is true.",
+ "rule": "Builders work on each decision's default until the owner answers. An answer replaces the default and sets answered to true. Nothing from an earlier internal app, tx-guard or the partner connector is copied into this repository unless reuse.signedOff is true.",
  "decisions": [
   {
    "id": 1,
@@ -16,14 +16,14 @@
     "reuse": {
      "signedOff": true,
      "scope": [
-      "Folio Android shell: wallet bridge, components, biometric, push client, release workflow",
+      "Earlier internal Android app shell: wallet bridge, components, biometric, push client, release workflow",
       "tx-guard wire and guard modules",
       "partner connector and widget build files"
      ],
-     "condition": "Scrubbed of Folio and partner names and endpoints; published under Apache-2.0"
+     "condition": "Scrubbed of the source projects' names and endpoints; published under Apache-2.0"
     }
    },
-   "recommendation": "Public chaintail/opensquadron from the first commit, Apache-2.0. Sign off the reuse, under that licence, of the generic Folio Android shell files, the tx-guard wire and guard modules, and the partner connector and widget build files, all scrubbed of Folio and partner names and endpoints.",
+   "recommendation": "Public chaintail/opensquadron from the first commit, Apache-2.0. Sign off the reuse, under that licence, of the generic Android shell files from an earlier internal app, the tx-guard wire and guard modules, and the partner connector and widget build files, all scrubbed of the source projects' names and endpoints.",
    "answered": true,
    "answer": {
     "repo": "chaintail/opensquadron",
@@ -31,8 +31,8 @@
     "license": "Apache-2.0",
     "reuse": {
      "signedOff": true,
-     "scope": "as much as needed from Folio",
-     "condition": "Every copied file is cleaned of Folio names, addresses and endpoints before it is committed"
+     "scope": "as much as needed from the earlier internal app",
+     "condition": "Every copied file is cleaned of the source project's names, addresses and endpoints before it is committed"
     }
    }
   },

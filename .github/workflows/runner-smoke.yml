@@ -1,9 +1,9 @@
 # Smoke test for the run-box GARM runners of this repository (ops/run-box/ci/README.md).
 #
-# One job per runner set. The runner images are stock-app's dated images on run-box: Node 24,
+# One job per runner set. The runner images are the owner's shared dated runner images on run-box: Node 24,
 # Python, gh, JDK 21 and the Android SDK (platforms;android-35, build-tools;35.0.0) are already
 # installed and on PATH through the runner's .env, so there are no setup-node/setup-java steps
-# (same as stock-app's fast.yml and gate.yml). The repository has no gradlew script, so the
+# (same as the owner's other repositories on these runners). The repository has no gradlew script, so the
 # Android job fetches the Gradle distribution named in gradle-wrapper.properties and checks its
 # sha256, as ops/run-box/android-gate-remote.sh does. GitHub-hosted runners are never used.
 name: runner-smoke
@@ -38,7 +38,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # The web workspace tests launch Chromium through @playwright/test. The image has the
       # browser's system libraries and Playwright 1.63's Chromium; the lockfile's Playwright
-      # wants its own build, which this downloads (as stock-app's gate.yml does).
+      # wants its own build, which this downloads (as the owner's other gates on these runners do).
       - name: Playwright Chromium for the lockfile's Playwright
         run: npx playwright install chromium
       - run: npm run typecheck

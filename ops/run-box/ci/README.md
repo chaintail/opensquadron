@@ -2,7 +2,7 @@
 
 GitHub Actions jobs of `chaintail/opensquadron` run on run-box, in one fresh, unprivileged Incus
 container per job, made by GARM (GitHub Actions Runner Manager). The set-up copies the owner's
-`chaintail/stock-app` runners (see that repository's `ops/run-box/garm/README.md` and `pools.md`).
+existing GARM runners for another repository on the same box.
 GitHub-hosted runners are never used: they are blocked by billing for the organisation's private
 repositories. Every `runs-on` in this repository names one of the labels below.
 
@@ -28,7 +28,7 @@ GARM runs as `garm.service` on run-box; its API is only on the Incus bridge
 `garm-cli profile login -u admin -p "$(tr -d '\n' < /home/ops/garm-secrets/admin.pass)"`.
 
 - GARM repository entity: `chaintail/opensquadron`, id `829f0292-a584-4663-a0cb-fa13d4cb5f1a`,
-  credentials `chaintail` (the `claude-do-runner-manager` GitHub App, shared with stock-app). No
+  credentials `chaintail` (the `claude-do-runner-manager` GitHub App, shared with the owner's other repository). No
   webhook: scale sets long-poll GitHub, so run-box needs no inbound port.
 - Scale sets (the jobs' labels pick the set):
 
@@ -39,7 +39,7 @@ GARM runs as `garm.service` on run-box; its API is only on the Incus bridge
 
 **Status 2026-12-04:** both scale sets exist and take jobs: `osq-ci-garm` (GARM id 12) and
 `osq-android-garm` (GARM id 13), on the repository entity above. To make them again (as `ops` on
-run-box; `/home/ops/osq-extra-specs.json` is a copy of stock-app set 7's extra specs):
+run-box; `/home/ops/osq-extra-specs.json` is a copy of the owner's existing scale set's extra specs):
 
 ```bash
 R=829f0292-a584-4663-a0cb-fa13d4cb5f1a
@@ -55,16 +55,16 @@ garm-cli scaleset add --repo $R --name osq-android-garm --provider-name incus \
   --runner-bootstrap-timeout 20 --extra-specs-file /home/ops/osq-extra-specs.json --enabled
 ```
 
-Both sets use stock-app's extra specs: `disable_updates` (no `apt upgrade` at boot; the image is
+Both sets use the owner's existing extra specs: `disable_updates` (no `apt upgrade` at boot; the image is
 the update mechanism) and the `10-runner-guard.sh` pre-install script, which lets a job run only
 when the GitHub actor is on the runner allow-list (the owner and the `claude-do` bot).
 
 Min idle 0 means a container boots when a job arrives (about 30 to 60 seconds). CPU priority 3 is
-below stock-app's sets (5 to 8), so under load the kernel favours stock-app. Worst case memory for
+below the other repository's sets (5 to 8), so under load the kernel favours those. Worst case memory for
 this repository: 4 x 4 + 2 x 6 = 28 GiB of hard caps (caps, not reservations; the host has 32
-GiB). Raise `max` only after checking the host's memory with stock-app's sets busy.
+GiB). Raise `max` only after checking the host's memory with the other repository's sets busy.
 
-The images belong to stock-app. If they are rebuilt under a new dated alias, point these sets at
+The images belong to the owner's other repository. If they are rebuilt under a new dated alias, point these sets at
 it: `garm-cli scaleset update <id> --image <alias>`, then `sudo systemctl restart garm.service`.
 
 ## What every job that runs the repository checks needs
@@ -79,7 +79,7 @@ Two things the runner smoke (`.github/workflows/runner-smoke.yml`) found; `fast.
 2. **The lockfile's Playwright Chromium.** Web workspace tests launch Chromium through
    `@playwright/test` (1.65 in the lockfile); the runner image carries Playwright 1.63's browser.
    Run `npx playwright install chromium` after `npm ci` and before any step that runs those
-   tests, as stock-app's `gate.yml` does.
+   tests, as the owner's other gates on these runners do.
 
 ## Known failure modes and their fixes
 

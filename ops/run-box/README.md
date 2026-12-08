@@ -30,8 +30,8 @@ not carry `ops/run-box` can be gated too. Commands and the versions that built a
   `/home/ops/clanworld-ci/tools/{jdk21,android-sdk}` (Temurin 21, `platforms;android-35`,
   `build-tools;35.0.0`). The box has no system JDK. Override with `OSQ_JAVA_HOME`,
   `OSQ_SDK_SOURCE` or `OSQ_BOX_TOOLS`.
-- Lock: `/var/lib/folio-gate/gate-chain.lock`, the box-wide heavy-job lock the owner's
-  `gate-remote.sh` chain takes, held for both Gradle steps. Opened read-only (flock needs no
+- Lock: the box-wide heavy-job lock the owner's other gate chain takes (path: the
+  `OSQ_GATE_LOCK` default in `android-gate-remote.sh`), held for both Gradle steps. Opened read-only (flock needs no
   write access). Waits up to `OSQ_LOCK_WAIT` seconds (default 1800), then reports
   `not-run:lock-held`.
 - Disk: stops with `not-run:disk-<n>GiB` below `OSQ_MIN_FREE_GIB` (default 20) GiB free.
@@ -111,7 +111,7 @@ WEB-GATE PASS|FAIL suites=<passed>/<total> tests=<passed>/<total> failed=<names>
 - Ports are fixed per suite in the configs. Each step holds `locks/web-port-<port>.lock` and waits
   (up to 300 s) until nothing listens on the port, so two gates never share a dev server.
 - Each step is killed after `OSQ_WEB_SUITE_TIMEOUT` seconds (default 900), with its process group.
-- The Android gate's lock (`/var/lib/folio-gate/gate-chain.lock`) is not taken.
+- The Android gate's lock (`OSQ_GATE_LOCK`) is not taken.
 
 ## Running it
 

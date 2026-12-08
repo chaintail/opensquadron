@@ -2,8 +2,8 @@ Test harness provenance
 
 The native bytes adapter, Squads lifecycle, invocation parser and Jupiter request
 test encoding are adapted from opensquadron-spikes/perps-sim, explicitly named as
-the seed for task F-07. That package declares the ISC license. No Folio,
-tx-guard, partner connector or public-v4-client source is included here.
+the seed for task F-07. That package declares the ISC license. No code from an
+earlier internal app, tx-guard, partner connector or public-v4-client source is included here.
 
 ISC license text for the adapted harness code:
 

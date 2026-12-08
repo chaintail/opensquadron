@@ -13,8 +13,8 @@
 # sha256 of apps/android/gradle/wrapper/gradle-wrapper.properties, and a Gradle user home of
 # our own. The SDK is a folder of our own whose packages link to the box's SDK, so nothing
 # Gradle or AGP writes lands outside ~/opensquadron-ci.
-# Lock: the box-wide heavy-job lock /var/lib/folio-gate/gate-chain.lock, the one the owner's
-# gate-remote.sh chain takes, held for all Gradle steps. It is opened read-only (flock does
+# Lock: the box-wide heavy-job lock (LOCK below), the one the owner's other gate chain
+# takes, held for all Gradle steps. It is opened read-only (flock does
 # not need write access), so no group change is needed.
 set -uo pipefail
 
