@@ -66,7 +66,7 @@ other package. Styles ship as one string: render `<KitStyles />` once near the r
 | Toast | radius, padding, place | 10 px, 12 px 16 px, 16 px above the tab bar (24 px from the bottom on desktop) | 0 | `radius.toast`, `layout.tabbarHeight` |
 | Toast | enter, stay, exit | opacity 210 ms, 8 px rise over 250 ms after 40 ms; 1600 ms; fade 250 ms | 1 frame | `motion.normalMs`, `motion.exitMs` |
 | Skeleton | size, motion | the stand-in text's own box on `color.surface.inset`; no shimmer | 0.5 px | `radius.sm` |
-| Dialog | width | 520 px from 900 px | 0 | `layout.dialogWidth` (new) |
+| Dialog | width | 560 px from 900 px | 0 | `layout.readingMax` |
 | Detail column | maximum width | 780 px | 0 | `layout.detailMax` |
 
 ## Parts
@@ -110,26 +110,26 @@ without a fallback is missing from the token file.
 
 `color.surface.sunken`, `color.you.wash`, `color.machine.wash`, `color.verdict.passWash`,
 `color.verdict.reviewWash`, `color.verdict.stopWash`, `layout.gutter`, `layout.gutterWide`,
-`layout.readingMax`, `layout.dialogWidth`, `layout.detailMax`, `layout.stripEdge`, `motion.sheetMs`, `motion.exitMs`, `motion.highlightMs`,
+`layout.readingMax`, `layout.detailMax`, `layout.stripEdge`, `motion.sheetMs`, `motion.exitMs`, `motion.highlightMs`,
 `motion.holdToConfirmLongMs`, `motion.ease.out`, `motion.ease.inOut`, `type.title`, `type.mono`.
 
 ## Dialog width and detail column
 
 The Cut 1 spec names one role, `layout.readingMax`, for two widths. They are two names now:
 
-- `layout.dialogWidth`, 520 px: the centred dialog from 900 px (every `Sheet`, the S11 sign sheet).
+- `layout.readingMax`, 560 px: the centred dialog from 900 px (every `Sheet`, the S11 sign sheet).
+  Onyx's tokens dropped the earlier `layout.dialogWidth` (520 px); the design profile sizes dialogs
+  with `layout.readingMax`.
 - `layout.detailMax`, 780 px: the maximum width of a detail column (S10, the S11 page), the entry's `.qdetail .dwrap`.
 
-The kit reads both through their CSS variables with these fallbacks. `layout.detailMax` is in
-tokens.json already; `layout.dialogWidth` is not.
+The kit reads both through their CSS variables with these fallbacks; both are in tokens.json.
 
 ## Change requests
 
-- D-01 (`packages/ui-tokens/tokens.json`, frozen): add `layout.dialogWidth` = 520. Retire
-  `layout.readingMax` once its two readers move: proposals `.pp-board` (the detail beside the list)
-  and connect `bridge/bridge.css` (the page width).
-- Spec owner (`docs/design/screens/cut1/README.md`): split the `layout.readingMax` row into the two
-  roles above; open decision 3 then reads "a centred dialog of `layout.dialogWidth`".
+- D-01 (`packages/ui-tokens/tokens.json`, frozen): withdrawn with the Onyx tokens; dialogs use
+  `layout.readingMax`.
+- Spec owner (`docs/design/screens/cut1/README.md`): open decision 3 reads "a centred dialog of
+  `layout.readingMax`".
 - Still open from batch 5, not part of this change: Switch, Field, ListRow, QR, Tile, ScanView
   (WEB-03); text link and strip heads that wrap at 320 px (WEB-04); Segmented (WEB-05); a `create`
   hold verb, input, select, menu (WEB-08); metric row and position card (WEB-10).

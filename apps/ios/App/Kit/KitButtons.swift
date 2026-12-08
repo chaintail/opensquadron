@@ -4,11 +4,8 @@ public enum KitButtonTone: Sendable {
     case primary, secondary, danger, pass
 }
 
-/// Opacity of a disabled control (docs/design/screens/cut1/README.md, acknowledgement gate: 40%).
-let kitDisabledOpacity = 0.4
-
-/// A button. Labels start with the verb ("Approve 12,500 USDC"). 52 pt tall (`layout.controlHeight`);
-/// small is 38 pt visible inside a 44 pt hit area. Press: `KitPressStyle`.
+/// Stock SwiftUI button styled by tone with `.borderedProminent` and `.bordered`, `.controlSize(.large)`
+/// for primary actions, and touch targets of at least 44 pt.
 public struct KitButton: View {
     let title: String
     let tone: KitButtonTone
@@ -29,70 +26,47 @@ public struct KitButton: View {
     }
 
     public var body: some View {
-        Button(action: action) {
-            HStack(spacing: OSSpace.step2) {
-                if let glyph { KitGlyphView(glyph, size: OSLayout.iconSmall) }
-                Text(KitNumber.keepUnits(title))
-                    .kitText(small ? OSType.buttonSmall : OSType.button, numeric: true)
-                    .lineLimit(1)
-            }
-        }
-        .buttonStyle(KitButtonStyle(tone: tone, small: small, wide: wide))
-        .kitTestId(testId)
+        styledButton
+            .controlSize(small ? .regular : .large)
+            .frame(minHeight: 44)
+            .kitTestId(testId)
     }
-}
 
-struct KitButtonStyle: ButtonStyle {
-    let tone: KitButtonTone
-    let small: Bool
-    let wide: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        KitButtonBody(configuration: configuration, tone: tone, small: small, wide: wide)
-    }
-}
-
-private struct KitButtonBody: View {
-    let configuration: ButtonStyleConfiguration
-    let tone: KitButtonTone
-    let small: Bool
-    let wide: Bool
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var fill: Color {
+    @ViewBuilder
+    private var styledButton: some View {
         switch tone {
-        case .primary: return OSColor.Text.primary
-        case .secondary: return OSColor.Surface.raised
-        case .danger: return OSColor.Verdict.stop
-        case .pass: return OSColor.Verdict.pass
+        case .primary:
+            Button(action: action, label: buttonLabel)
+                .buttonStyle(.borderedProminent)
+        case .secondary:
+            Button(action: action, label: buttonLabel)
+                .buttonStyle(.bordered)
+        case .danger:
+            Button(role: .destructive, action: action, label: buttonLabel)
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+        case .pass:
+            Button(action: action, label: buttonLabel)
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
         }
     }
 
-    private var ink: Color {
-        tone == .secondary ? OSColor.Text.primary : OSColor.Text.inverse
-    }
-
-    var body: some View {
-        let height = small ? OSLayout.controlHeightSmall : OSLayout.controlHeight
-        let shape = RoundedRectangle(cornerRadius: OSRadius.sm, style: .continuous)
-        configuration.label
-            .foregroundColor(ink)
-            .padding(.horizontal, small ? OSSpace.step3 : OSSpace.step4)
-            .frame(maxWidth: wide ? .infinity : nil)
-            .frame(height: height)
-            .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(tone == .secondary ? OSColor.Line.strong : Color.clear, lineWidth: OSStroke.hairline))
-            .contentShape(shape)
-            .opacity(isEnabled ? 1 : kitDisabledOpacity)
-            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? OSMotion.pressScale : 1)
-            .animation(KitMotion.press, value: configuration.isPressed)
-            .padding(.vertical, max(0, (OSLayout.touchTargetIos - height) / 2))
-            .contentShape(Rectangle())
+    private func buttonLabel() -> some View {
+        HStack(spacing: 6) {
+            if let glyph, !glyph.isArrow {
+                Image(systemName: glyph.systemName)
+            }
+            Text(KitNumber.keepUnits(title))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: wide ? .infinity : nil)
     }
 }
 
-/// A round 40 pt icon button inside a 44 pt hit area. `label` names the action ("Close", "Copy").
+/// Plain SF Symbol icon button inside a 44 × 44 pt touch target. `label` names the action ("Close", "Copy").
 public struct KitIconButton: View {
     let glyph: KitGlyph
     let label: String
@@ -108,34 +82,14 @@ public struct KitIconButton: View {
 
     public var body: some View {
         Button(action: action) {
-            KitGlyphView(glyph, size: OSLayout.icon)
+            Image(systemName: glyph.systemName)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(KitIconButtonStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel(label)
         .kitTestId(testId)
-    }
-}
-
-private struct KitIconButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        KitIconButtonBody(configuration: configuration)
-    }
-}
-
-private struct KitIconButtonBody: View {
-    let configuration: ButtonStyleConfiguration
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        configuration.label
-            .foregroundColor(configuration.isPressed ? OSColor.Icon.primary : OSColor.Icon.secondary)
-            .frame(width: OSLayout.iconButton, height: OSLayout.iconButton)
-            .background(Circle().fill(configuration.isPressed ? OSColor.Surface.sunken : Color.clear))
-            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? OSMotion.pressScale : 1)
-            .animation(KitMotion.press, value: configuration.isPressed)
-            .opacity(isEnabled ? 1 : kitDisabledOpacity)
-            .frame(width: OSLayout.touchTargetIos, height: OSLayout.touchTargetIos)
-            .contentShape(Rectangle())
     }
 }

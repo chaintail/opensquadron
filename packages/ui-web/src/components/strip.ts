@@ -1,53 +1,55 @@
 /**
- * The flight strip (a proposal row) and the formation glyph, lifted from the reference entry.
- * Row 1 items are separated by space, never by a dot. Finished strips lose their fill and shadow.
+ * A proposal row (Onyx `.prow`) and the approvals it carries (Onyx `.pipwrap`, `.quorum`).
+ *
+ * The row is a card: a 40 px tile with the kind's icon (hatched when an agent proposed it), the
+ * title in 600 16 px on at most two lines, the amount at the end, a 13 px meta line whose parts sit
+ * 12 px apart (never a separator dot), then the approvals and tags. The row whose detail is open
+ * beside the list takes the accent wash. Finished rows carry their status tag.
  */
 import { createElement as h, type ReactElement, type ReactNode } from "react";
+import { tokens } from "@opensquadron/ui-tokens";
 import { formation, type FormationInput } from "../logic.ts";
 import { keepUnits } from "../format/number.ts";
-import { Glyph } from "./glyph.ts";
-
-const DART = "M6 .8 11.6 13.6 6 10.4 .4 13.6Z";
-const CELL = 12;
-const GAP = 4;
-const GATE_GAP = 7;
+import { Glyph, type GlyphName } from "./glyph.ts";
+import { Arrows, type ArrowState } from "./brand.ts";
 
 export interface FormationProps extends FormationInput {
-  /** Index of a dart that just filled; it rises 8 px and fades in. */
+  /** Index of a pip that just filled; it stamps in. */
   freshIndex?: number;
+  /** Pips at twice the size, for a figure beside a heading. */
   large?: boolean;
   testId?: string;
 }
 
-/** One dart per voter, a gate line after the threshold-th dart, and the count beside it. */
+/** One pip per voter (`signer.dart`), the accent once signed, then "1 of 2". */
 export function Formation({ freshIndex, large, testId, ...input }: FormationProps): ReactElement {
   const m = formation(input);
-  const parts: ReactElement[] = [];
-  let x = 0;
-  m.darts.forEach((state, i) => {
-    if (i === m.gateAfter && i < m.darts.length) {
-      const gx = x + GATE_GAP / 2 - 2;
-      parts.push(h("line", { key: "gate", className: "os-form__gate", x1: gx, y1: -1.5, x2: gx, y2: 15.5 }));
-      x += GATE_GAP;
-    }
-    const cls = `os-dart--${state}${i === freshIndex && state === "approved" ? " os-dart--new" : ""}`;
-    // The group places the dart; the path alone animates, so the two transforms never fight.
-    parts.push(h("g", { key: i, transform: `translate(${x} 0)` }, h("path", { className: cls, d: DART })));
-    x += CELL + GAP;
-  });
-  if (m.gateAfter === m.darts.length && m.darts.length > 0) {
-    // Every voter is needed: the gate closes the row.
-    const gx = x - GAP + GATE_GAP / 2;
-    parts.push(h("line", { key: "gate", className: "os-form__gate", x1: gx, y1: -1.5, x2: gx, y2: 15.5 }));
-    x += GATE_GAP / 2 + 1;
-  }
-  const w = Math.max(0, x - GAP);
-  const scale = large ? 26 / 15 : 1;
+  const pips = m.darts.map((state, i) =>
+    h(
+      "svg",
+      { key: i, className: `os-pip os-pip--${state}${i === freshIndex && state === "approved" ? " os-pip--new" : ""}`, viewBox: "0 0 12 13", "aria-hidden": true, focusable: "false" },
+      h("path", { d: tokens.signer.dart }),
+    ),
+  );
   return h(
     "span",
-    { className: m.met ? "os-form is-met" : "os-form", "data-testid": testId, role: "img", "aria-label": m.accessible },
-    h("svg", { viewBox: `-1 -2 ${w + 2} 18`, width: Math.round((w + 2) * scale), height: large ? 26 : 15, "aria-hidden": true }, ...parts),
+    { className: ["os-form", m.met && "is-met", large && "os-form--large"].filter(Boolean).join(" "), "data-testid": testId, role: "img", "aria-label": m.accessible },
+    h("span", { className: "os-pips", "aria-hidden": true }, ...pips),
     h("span", { className: "os-form__cnt", "aria-hidden": true }, h("b", null, m.count.strong), m.count.rest),
+  );
+}
+
+/** Onyx's quorum: the formation at 64 px, the count, and how many approvals remain. */
+export function Quorum({ voters, threshold, approved, testId }: { voters: number; threshold: number; approved: number; testId?: string }): ReactElement {
+  const n = Math.max(1, voters);
+  const states: ArrowState[] = Array.from({ length: n }, (_, i) => (i < approved ? "on" : "off"));
+  const left = Math.max(0, threshold - approved);
+  const note = left === 0 ? "Approved" : `Needs ${left} more approval${left === 1 ? "" : "s"}`;
+  return h(
+    "div",
+    { className: "os-quorum", "data-testid": testId },
+    h(Arrows, { n, size: 64, states }),
+    h("div", null, h("div", { className: "os-quorum__q" }, `${approved} of ${threshold}`), h("div", { className: "os-quorum__d" }, note)),
   );
 }
 
@@ -68,16 +70,16 @@ export interface FlightStripProps {
   /** From the wording table; at most 2 lines. */
   title: string;
   amount?: ReactNode;
-  /** At most 3 check chips. */
+  /** At most 3 checks, drawn as tags. */
   checks?: ReactNode[];
-  /** Formation, countdown chip or final status. */
+  /** Approvals, countdown chip or final status. */
   end?: ReactNode;
   href?: string;
   onSelect?: () => void;
-  /** The strip whose detail is open beside the list: ink outline and lift, `aria-current`. */
+  /** The row whose detail is open beside the list: the accent wash and `aria-current`. */
   selected?: boolean;
   testId?: string;
-  /** Test ids for the strip's own parts, for screens whose spec names them. */
+  /** Test ids for the row's own parts, for screens whose spec names them. */
   slotTestIds?: StripSlotTestIds;
 }
 
@@ -90,33 +92,43 @@ export interface StripSlotTestIds {
   end?: string;
 }
 
+/** The kind's icon on the row tile, from Onyx's set. */
+function kindGlyph(kind: string): GlyphName {
+  const k = kind.toLowerCase();
+  if (k.includes("hedge") || k.includes("open") || k.includes("short")) return "hedge";
+  if (k.includes("close") || k.includes("position") || k.includes("perp")) return "positions";
+  if (k.includes("send") || k.includes("transfer") || k.includes("pay")) return "wallet";
+  if (k.includes("swap") || k.includes("token") || k.includes("asset")) return "assets";
+  if (k.includes("member") || k.includes("setting") || k.includes("config") || k.includes("threshold")) return "members";
+  if (k.includes("policy") || k.includes("limit")) return "sliders";
+  return "doc";
+}
+
 export function FlightStrip({ state, index, kind, vault, agent, age, title, amount, checks, end, href, onSelect, selected, testId, slotTestIds: t = {} }: FlightStripProps): ReactElement {
-  const body = h(
-    "span",
-    { className: "os-strip__body", style: { display: "block" } },
+  const kids = [
+    h("span", { key: "ik", className: "os-strip__ik", "aria-hidden": true }, h(Glyph, { name: kindGlyph(kind) })),
+    h("span", { key: "ti", className: "os-strip__title", "data-testid": t.title }, keepUnits(title)),
+    amount ? h("span", { key: "am", className: "os-strip__amt", "data-testid": t.amount }, amount) : h("span", { key: "am" }),
     h(
       "span",
-      { className: "os-strip__top" },
+      { key: "me", className: "os-strip__me" },
       h("span", { className: "os-strip__idx", "data-testid": t.index }, index),
-      h("span", { className: "os-t-placard" }, kind),
-      vault ? h("span", { className: "os-t-placard" }, vault) : null,
-      agent ? h("span", { className: "os-strip__by" }, h(Glyph, { name: "dartOpen" }), agent) : null,
+      h("span", null, kind),
+      vault ? h("span", null, vault) : null,
+      agent ? h("span", { className: "os-strip__by" }, agent) : null,
       age ? h("time", { className: "os-strip__age", "data-testid": t.age }, age) : null,
     ),
-    h("span", { className: "os-strip__title", style: { display: "-webkit-box" }, "data-testid": t.title }, keepUnits(title)),
-    amount || (checks && checks.length) || end
+    end || (checks && checks.length)
       ? h(
           "span",
-          { className: "os-strip__foot" },
-          amount ? h("span", { className: "os-strip__amt", "data-testid": t.amount }, amount) : null,
-          h("span", { className: "os-strip__chks", "data-testid": t.checks }, ...(checks ?? []).slice(0, 3)),
+          { key: "tg", className: "os-strip__tg" },
           end ? h("span", { className: "os-strip__end", "data-testid": t.end }, end) : null,
+          h("span", { className: "os-strip__chks", "data-testid": t.checks }, ...(checks ?? []).slice(0, 3)),
         )
       : null,
-  );
-  const cls = selected ? `os-strip os-strip--${state} is-selected` : `os-strip os-strip--${state}`;
+  ];
+  const cls = ["os-strip", `os-strip--${state}`, agent && "os-strip--agent", selected && "is-selected"].filter(Boolean).join(" ");
   const current = selected ? "true" : undefined;
-  const kids = [h("span", { key: "e", className: "os-strip__edge", "aria-hidden": true }), h("span", { key: "b", style: { minWidth: 0 } }, body)];
   if (href) return h("a", { className: cls, href, "aria-current": current, "data-testid": testId, "data-state": state }, ...kids);
   if (onSelect) return h("button", { type: "button", className: cls, onClick: onSelect, "aria-current": current, "data-testid": testId, "data-state": state }, ...kids);
   return h("article", { className: cls, "aria-current": current, "data-testid": testId, "data-state": state }, ...kids);

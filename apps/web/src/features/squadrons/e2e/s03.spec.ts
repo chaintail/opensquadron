@@ -1,6 +1,7 @@
 /** S03 Squadrons at 1280 and 390 px, on the fixture data of a development build. */
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
 import { connectWallet, fraction, lines, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
 import { SECOND_MULTISIG } from "../../connect/e2e/harness/scenarios.ts";
@@ -28,15 +29,17 @@ test.describe("S03 squadrons", () => {
       expect(Math.round(tile!.width)).toBe(34);
       expect(Math.round(tile!.height)).toBe(34);
     }
-    // The list column is no wider than the reading column (520 px) on desktop and fills the phone.
+    // The list column is no wider than layout.readingMax (560 px) on desktop and fills the phone inside layout.gutterPhone (20 px).
     const list = await page.getByTestId("s03-list").boundingBox();
-    if (phone(info)) expect(Math.round(list!.width)).toBe(390 - 32);
-    else expect(list!.width).toBeLessThanOrEqual(520);
-    // Facts take one line; no separator dots between items.
+    if (phone(info)) expect(Math.round(list!.width)).toBe(tokens.layout.phoneWidth - tokens.layout.gutterPhone * 2);
+    else expect(list!.width).toBeLessThanOrEqual(tokens.layout.readingMax);
+    // Facts take one line without clipping; no separator dots between items.
     const facts = row(page, SECOND_MULTISIG).locator(".ob-row__facts");
     expect(await facts.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))).toBe(1);
+    expect(await facts.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(facts).toHaveText("2 of 3$4,210.55");
     expect(await facts.innerText()).not.toMatch(/[·•|]/);
+    expect(await page.getByTestId(`s03-row-${SECOND_MULTISIG}-name`).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     // Pending badge: at least 18 px wide, in the "you" colour; names are not cut.
     const badge = page.getByTestId(`s03-row-${SECOND_MULTISIG}-pending`);
     await expect(badge).toHaveText("1 pending");
@@ -158,6 +161,7 @@ test.describe("S03 squadrons", () => {
     await expect(page.getByTestId(`s03-row-${SECOND_MULTISIG}-pending`)).toHaveText("1 pending");
     // It stays after a reload.
     await page.reload();
+    await page.locator("main").waitFor();
     await expect(row(page, SECOND_MULTISIG)).toBeVisible();
   });
 

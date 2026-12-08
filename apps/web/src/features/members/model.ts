@@ -55,6 +55,28 @@ export function memberRows(snapshot: SquadronSnapshot, viewerKey: string | null)
   });
 }
 
+export interface VicEntry {
+  key: Address;
+  label: string;
+  you: boolean;
+}
+
+/** Voting members for Garnet's formation at the top of the Squadron screen. */
+export function vicMembers(snapshot: SquadronSnapshot, viewerKey: string | null): VicEntry[] {
+  return snapshot.members
+    .filter((m) => m.vote)
+    .map((m) => {
+      const label = m.label?.trim();
+      const you = viewerKey !== null && viewerKey === m.key;
+      return { key: m.key, label: you ? W.you : (label || shortKey(m.key)), you };
+    });
+}
+
+/** Caption under the formation's threshold count when a time lock is set. */
+export function vicCaption(timeLockSec: number): string | undefined {
+  return timeLockSec > 0 ? W.afterApproval(timeLockText(timeLockSec)) : undefined;
+}
+
 /** "60 s", "10 min", "2 h": the same units as an age elsewhere in the app. */
 export function timeLockText(sec: number): string {
   if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600}${NBSP}h`;

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { PACKAGE_ROOT, PROFILE_PATH, brandOutputs, profileText, readTokens, sameOutput, tokenOutputs } from "../src/outputs.ts";
 import { cssName, cssValue, toCss } from "../src/generate/css.ts";
-import { at, kebab, leaves, type TokenTree } from "../src/model.ts";
+import { DAY, at, dayLeaves, faces, kebab, leaves, themed, type TokenTree } from "../src/model.ts";
 
 const tokens = readTokens();
 
@@ -44,14 +44,17 @@ test("every token leaf becomes one CSS variable, named as the web shell names it
   const css = toCss(tokens);
   const names = new Set<string>();
   for (const { path, value } of leaves(tokens)) {
-    if (path.length === 1) continue;
+    if (path.length === 1 || path[0] === DAY) continue;
+    if (path[0] === "font" && path[1] === "face") continue; // written as @font-face rules
     const name = cssName(path);
     assert.ok(!names.has(name), `${name} written twice`);
     names.add(name);
     assert.ok(css.includes(`  ${name}: ${cssValue(path, value)};\n`), `${path.join(".")} missing`);
   }
+  // Every custom property name is a valid dashed ident (no spaces or other separators).
+  for (const m of css.matchAll(/^\s*(--[^:]+):/gm)) assert.match(m[1] ?? "", /^--[A-Za-z0-9_-]+$/, `${m[1]} is not a valid custom property name`);
   // Names the web shell reads today.
-  for (const name of ["--color-surface-base", "--color-text-primary", "--color-line-subtle", "--color-verdict-stop", "--color-focus", "--font-sans", "--font-mono", "--font-numeric", "--text-md", "--leading-normal", "--spacing-3", "--spacing-5", "--radius-lg", "--layout-touch-target", "--motion-fast", "--motion-normal"]) {
+  for (const name of ["--color-surface-base", "--color-text-primary", "--color-line-subtle", "--color-verdict-stop", "--color-focus", "--font-sans", "--font-mono", "--font-brand", "--font-numeric", "--text-md", "--leading-normal", "--spacing-3", "--spacing-5", "--radius-lg", "--layout-touch-target", "--motion-fast", "--motion-normal"]) {
     assert.ok(names.has(name), `${name} is read by apps/web`);
   }
 });
@@ -66,11 +69,47 @@ test("CSS units follow the path rule", () => {
   assert.equal(cssValue(["type", "placard", "case"], "upper"), "uppercase");
 });
 
-test("colour-scheme follows the page surface", () => {
-  assert.match(toCss(tokens), /color-scheme: light;/);
-  const night = JSON.parse(JSON.stringify(tokens)) as { color: { surface: { base: string } } };
-  night.color.surface.base = "#0B1019";
-  assert.match(toCss(night as unknown as TokenTree), /color-scheme: dark;/);
+/** The CSS text of one rule block, found by its exact opening line. */
+function block(css: string, opening: string): string {
+  const i = css.indexOf(`${opening}\n`);
+  assert.ok(i >= 0, `${opening} missing`);
+  return css.slice(i, css.indexOf("\n}", i));
+}
+
+test("night is the :root palette; day follows the system setting or data-theme, under the same names", () => {
+  const css = toCss(tokens);
+  const root = block(css, ":root {");
+  const system = block(css, '  :root:not([data-theme="night"]) {');
+  const forced = block(css, ':root[data-theme="day"] {');
+  assert.match(root, /color-scheme: dark;/);
+  assert.match(system, /color-scheme: light;/);
+  assert.match(forced, /color-scheme: light;/);
+  assert.ok(css.indexOf("@media (prefers-color-scheme: light) {\n  :root:not([data-theme=\"night\"]) {") > 0);
+  for (const { path, value } of dayLeaves(tokens)) {
+    const line = `${cssName(path)}: ${cssValue(path, value)};`;
+    assert.ok(root.includes(`  ${cssName(path)}: `), `${path.join(".")} has no night value`);
+    assert.ok(system.includes(`    ${line}\n`) || system.endsWith(`    ${line}`), `${path.join(".")} missing from the system day block`);
+    assert.ok(forced.includes(`  ${line}\n`) || forced.endsWith(`  ${line}`), `${path.join(".")} missing from data-theme="day"`);
+  }
+});
+
+test("every colour role exists in both palettes, and the day palette names nothing else", () => {
+  const night = leaves(tokens).filter((l) => l.path[0] === "color").map((l) => l.path.join("."));
+  const day = dayLeaves(tokens).filter((l) => l.path[0] === "color").map((l) => l.path.join("."));
+  assert.deepEqual([...day].sort(), [...night].sort());
+  for (const { path } of dayLeaves(tokens)) assert.ok(path[0] === "color" || path[0] === "elevation", `day.${path.join(".")}`);
+  for (const { path } of dayLeaves(tokens)) assert.notEqual(at(tokens, path), undefined, `day.${path.join(".")} has no night role`);
+  assert.equal(at(themed(tokens, "day"), ["color", "surface", "base"]), at(tokens, [DAY, "color", "surface", "base"]));
+});
+
+test("one @font-face per font file, each file shipped", () => {
+  const css = toCss(tokens);
+  for (const f of faces(tokens)) {
+    for (const file of f.files) {
+      assert.ok(css.includes(`  font-family: "${f.name}";\n  src: url("../fonts/${file.base}.woff2") format("woff2");`), file.base);
+      for (const ext of ["woff2", "ttf"]) assert.ok(existsSync(`${PACKAGE_ROOT}fonts/${file.base}.${ext}`), `${file.base}.${ext}`);
+    }
+  }
 });
 
 /** Every role the Cut 1 screen specs name (docs/design/screens/cut1/README.md, "Token roles"). */
@@ -109,7 +148,7 @@ test("spec role names carry the same value as the older role they share an entry
     ["color.surface.sunken", "color.surface.secondary"],
     ["color.you.wash", "color.you.surface"],
     ["color.machine.wash", "color.machine.surface"],
-    ["color.verdict.pass", "color.cleared.base"],
+    ["color.verdict.pass", "color.cleared.text"],
     ["color.verdict.passWash", "color.cleared.surface"],
     ["color.verdict.reviewWash", "color.caution.surface"],
     ["color.verdict.stopWash", "color.stop.surface"],
@@ -124,11 +163,16 @@ test("spec role names carry the same value as the older role they share an entry
     ["layout.tabbarHeight", "layout.tabBar"],
     ["layout.stripEdge", "stroke.stripEdge"],
     ["motion.sheetMs", "motion.enterMs"],
-    ["motion.exitMs", "motion.holdReleaseMs"],
     ["motion.holdToConfirmLongMs", "motion.holdToConfirmFlaggedMs"],
     ["motion.ease.out", "motion.easing.standard"],
+    ["layout.queueMin", "layout.queueMax"],
   ];
-  for (const [spec, older] of same) assert.deepEqual(at(tokens, spec.split(".")), at(tokens, older.split(".")), `${spec} differs from ${older}`);
+  for (const theme of ["night", "day"] as const) {
+    const t = themed(tokens, theme);
+    for (const [spec, older] of same) assert.deepEqual(at(t, spec.split(".")), at(t, older.split(".")), `${theme}: ${spec} differs from ${older}`);
+  }
+  // Onyx's hold drains from full in a third of its fill time; exits stay shorter than enters.
+  assert.equal(Number(at(tokens, ["motion", "holdReleaseMs"])), Math.round(Number(at(tokens, ["motion", "holdToConfirmMs"])) / 3.2));
   assert.ok(Number(at(tokens, ["motion", "exitMs"])) < Number(at(tokens, ["motion", "sheetMs"])), "exits are shorter than enters");
   assert.ok(Number(at(tokens, ["motion", "highlightMs"])) <= 1000, "a value tint fades within 1000 ms");
 });

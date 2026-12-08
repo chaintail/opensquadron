@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import type { MouseEvent } from "react";
 import "@opensquadron/ui-tokens/tokens.css";
 import type { ProposalView } from "@opensquadron/contracts";
-import { Button, Glyph, KitStyles } from "@opensquadron/ui-web";
+import { Button, EmptyState, Glyph, KitStyles, Tabs } from "@opensquadron/ui-web";
 import { navigate, useLocation, useParams } from "../../app/index.ts";
 import { useProposals, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
@@ -34,24 +34,29 @@ function followStripLinks(e: MouseEvent<HTMLElement>): void {
 function Empty({ tab, onActive }: { tab: Tab; onActive: () => void }) {
   if (tab === "needs") {
     return (
-      <div className="pp-empty" data-testid="s09-empty">
-        <p className="os-t-heading">{W.emptyNeedsTitle}</p>
-        <p className="os-t-body os-muted">{W.emptyNeedsLine}</p>
-        <Button tone="secondary" small onClick={onActive}>{W.emptyNeedsAction}</Button>
+      <div className="os-card">
+        <EmptyState
+          title={W.emptyNeedsTitle}
+          action={<Button tone="secondary" small onClick={onActive}>{W.emptyNeedsAction}</Button>}
+          testId="s09-empty"
+        >
+          {W.emptyNeedsLine}
+        </EmptyState>
       </div>
     );
   }
   if (tab === "active") {
     return (
-      <div className="pp-empty" data-testid="s09-empty">
-        <p className="os-t-heading">{W.emptyActiveTitle}</p>
-        <p className="os-t-body os-muted">{W.emptyActiveLine}</p>
+      <div className="os-card">
+        <EmptyState title={W.emptyActiveTitle} testId="s09-empty">
+          {W.emptyActiveLine}
+        </EmptyState>
       </div>
     );
   }
   return (
-    <div className="pp-empty" data-testid="s09-empty">
-      <p className="os-t-heading">{W.emptyHistoryTitle}</p>
+    <div className="os-card">
+      <EmptyState title={W.emptyHistoryTitle} testId="s09-empty" />
     </div>
   );
 }
@@ -143,14 +148,17 @@ export function ProposalsScreen() {
         {desk && snapshot ? <p className="pp-sub os-t-body">{W.threshold(snapshot.threshold, voters(snapshot).length)}</p> : null}
       </div>
       <div className="pp-tabrow">
-        <div className="pp-seg pp-tabs" role="tablist" aria-label={W.proposals}>
-          {tabs.map((t) => (
-            <button key={t} type="button" role="tab" className="os-t-label" aria-selected={t === tab} data-testid={`s09-tab-${t}`} onClick={() => setTab(t)}>
-              {TAB_WORD[t]}
-              {loading ? null : <span className="pp-n os-t-mono-small">{byTab[t].length}</span>}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label={W.proposals}
+          value={tab}
+          onChange={setTab}
+          options={tabs.map((t) => ({
+            value: t,
+            label: TAB_WORD[t],
+            count: loading ? undefined : byTab[t].length,
+            testId: `s09-tab-${t}`,
+          }))}
+        />
         {filtering && !loading ? (
           <div className="pp-filters">
             <select className="os-chip" aria-label={W.allVaults} value={vault} onChange={(e) => setVault(e.target.value)} data-testid="s09-filter-vault">
@@ -182,15 +190,23 @@ export function ProposalsScreen() {
           ) : shown.length === 0 ? (
             <Empty tab={tab} onActive={() => setTab("active")} />
           ) : (
-            <div className="pp-list" onClick={followStripLinks}>
+            <div className="pp-groups" onClick={followStripLinks}>
               {groups.map((g, gi) => (
-                <div key={g.head ?? gi} className="pp-list" role={g.head ? "group" : undefined} aria-label={g.head}>
+                <div key={g.head ?? gi} className="pp-group" role={g.head ? "group" : undefined} aria-label={g.head}>
                   {g.head ? <h2 className="pp-day os-t-placard">{g.head}</h2> : null}
-                  {g.items.map((p) => (
-                    <div key={p.index} className={p.index === selected && wide ? "pp-sel" : undefined} aria-current={p.index === selected && wide ? "true" : undefined}>
-                      <ProposalStrip p={p} snapshot={snapshot} needs={needsYou(p, snapshot, viewer, now)} now={now} href={detailHref(multisig, p.index, tab)} />
-                    </div>
-                  ))}
+                  <div className="os-strips">
+                    {g.items.map((p) => (
+                      <ProposalStrip
+                        key={p.index}
+                        p={p}
+                        snapshot={snapshot}
+                        needs={needsYou(p, snapshot, viewer, now)}
+                        now={now}
+                        href={detailHref(multisig, p.index, tab)}
+                        selected={p.index === selected && wide}
+                      />
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>

@@ -9,7 +9,7 @@ import type { DecodedAction, Exact, Member, ProposalView, RiskFlag, SquadronSnap
 import { compare, divide, fromRaw, multiply, subtract } from "@opensquadron/risk";
 import { age, clock, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
-import { parseStoredMessage } from "@opensquadron/decode";
+import { describe, parseStoredMessage } from "@opensquadron/decode";
 import { assetLabel } from "../../app/address.ts";
 import { isEndpointBehindError } from "../../data/live/index.ts";
 import { isExecuteCheckBehind } from "./executeCheck.ts";
@@ -53,6 +53,22 @@ export function hasVoted(p: ProposalView, key: string): boolean {
 
 export function unlocked(p: ProposalView, now: UnixMs): boolean {
   return p.status === "approved" && (p.executableAt === undefined || p.executableAt <= now);
+}
+
+/** True when the proposal holds any undecoded instruction or an unknown-program flag. */
+export function hasUnknownInstruction(p: ProposalView): boolean {
+  return p.actions.some((a) => a.kind === "unknown") || p.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
+}
+
+/**
+ * The lines the instruction list shows for one action. On a proposal the unknown-instruction block
+ * stops, the unknown action's advice about approving becomes the block's own word, so the list and
+ * the dock agree; every other line stays as the wording table has it.
+ */
+export function actionLines(p: ProposalView, a: DecodedAction): readonly string[] {
+  const lines = describe(a).lines;
+  if (a.kind !== "unknown" || !hasUnknownInstruction(p)) return lines;
+  return lines.map((l) => (/\bapprove\b/i.test(l) ? W.unknownBlockedLine : l));
 }
 
 /** A stop flag, a contradicted simulation, a governance change or an agent's settings proposal. */
@@ -373,6 +389,7 @@ export type SignAction = "approve" | "reject" | "approve-anyway" | "approve-exec
 export type DockState =
   | { kind: "none" }
   | { kind: "vote"; flagged: boolean; approveExecute: boolean }
+  | { kind: "unknown"; canReject: boolean; canCancel: boolean }
   | { kind: "mismatch" }
   | { kind: "waiting"; more: number }
   | { kind: "locked"; executableAt: UnixMs; canCancel: boolean }
@@ -391,6 +408,10 @@ export function dockState(p: ProposalView, snapshot: SquadronSnapshot, viewer: V
   if (isWatchOnly(viewer)) return { kind: "watch" };
   const me = memberOf(snapshot, viewer.key);
   if (!me) return { kind: "none" };
+  if (hasUnknownInstruction(p)) {
+    if (p.status === "active") return { kind: "unknown", canReject: me.vote && !hasVoted(p, me.key), canCancel: false };
+    return { kind: "unknown", canReject: false, canCancel: me.vote && !p.cancelled.includes(me.key) };
+  }
   if (p.status === "active") {
     if (me.vote && !hasVoted(p, me.key)) {
       const meets = p.approved.length + 1 >= p.threshold;

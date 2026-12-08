@@ -21,7 +21,9 @@ function proposal(data: FixtureData, index: string) {
   return p;
 }
 
-function edit(scenario: Scenario): FixtureData {
+type HarnessScenario = Scenario | "flaggedKnown" | "unknownApproved";
+
+function edit(scenario: HarnessScenario): FixtureData {
   const data = createFixtureData();
   switch (scenario) {
     case "needs4": {
@@ -74,13 +76,26 @@ function edit(scenario: Scenario): FixtureData {
     case "staleStrip":
       proposal(data, "6").stale = true;
       break;
+    case "flaggedKnown": {
+      const seven = proposal(data, "7");
+      seven.actions = seven.actions.filter((a) => a.kind !== "unknown");
+      seven.flags = seven.flags.filter((f) => f.code !== "UNKNOWN_PROGRAM");
+      break;
+    }
+    case "unknownApproved": {
+      const five = proposal(data, "5");
+      five.executableAt = OBSERVED_AT - 1000;
+      five.executeCheck = { scope: "execute", verdict: "confirmed", unitsConsumed: 187340, diffs: [] };
+      five.flags = [...five.flags, { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory", evidence: {} }];
+      break;
+    }
     default:
       break;
   }
   return data;
 }
 
-function provider(scenario: Scenario): DataProvider {
+function provider(scenario: HarnessScenario): DataProvider {
   const inner = createFixtureProvider(edit(scenario));
   if (scenario === "loading") return { read: () => new Promise(() => undefined) };
   if (scenario === "error") {
@@ -104,7 +119,7 @@ function provider(scenario: Scenario): DataProvider {
 }
 
 const q = new URLSearchParams(window.location.search);
-const scenario = (q.get("scenario") ?? "default") as Scenario;
+const scenario = (q.get("scenario") ?? "default") as HarnessScenario;
 window.history.replaceState(null, "", q.get("at") ?? "/");
 const root = document.getElementById("root");
 if (!root) throw new Error("harness.html has no #root element");

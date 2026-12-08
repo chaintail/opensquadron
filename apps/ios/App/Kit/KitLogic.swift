@@ -19,6 +19,11 @@ public enum HoldPhase: Sendable {
 
 /// Pure rules behind the components, lifted from packages/ui-web `logic.ts`, tested without a view.
 public enum KitLogic {
+    /// Standard hold-to-confirm duration in milliseconds.
+    public static let holdDurationMs = 1150
+    /// Extended hold duration for reject and after an acknowledged warning.
+    public static let holdLongDurationMs = 2300
+
     /// Labels for a hold button. `anyway` is the acknowledged form, "Hold to approve anyway".
     /// `done` names the hand-off: "Opening wallet", or the wallet's name on iOS ("Opening Phantom").
     public static func holdLabels(_ verb: HoldVerb, object: String, anyway: Bool = false, done: String = "Opening wallet") -> HoldLabels {
@@ -33,10 +38,9 @@ public enum KitLogic {
         return min(1, max(0, elapsed / duration))
     }
 
-    /// Hold length in ms: `motion.holdToConfirmLongMs` after an acknowledgement and always for
-    /// reject, `motion.holdToConfirmMs` otherwise.
+    /// Hold length in ms: extended after an acknowledgement and always for reject.
     public static func holdMs(_ verb: HoldVerb, long: Bool?) -> Int {
-        (long ?? (verb == .reject)) ? OSMotion.holdToConfirmLongMs : OSMotion.holdToConfirmMs
+        (long ?? (verb == .reject)) ? holdLongDurationMs : holdDurationMs
     }
 
     /// One dart per voter, left to right: approvals, your open slot, the rest, rejections last.

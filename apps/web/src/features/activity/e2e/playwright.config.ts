@@ -13,6 +13,7 @@ const SHOTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-21";
 export default defineConfig({
   testDir: ".",
   testMatch: /.*\.spec\.ts$/,
+  globalSetup: "./warm.ts",
   outputDir: `${SHOTS}/results`,
   timeout: 90_000,
   fullyParallel: false,

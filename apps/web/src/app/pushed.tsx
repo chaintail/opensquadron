@@ -1,22 +1,22 @@
 /**
  * Pushed screens on phones: a detail opened over a list (a proposal over the queue, Send over
- * Assets). Below layout.desktopMin the shell replaces its app bar with a back bar and hides the tab
- * bar while a screen asks for it; at desktop width nothing changes and the screen keeps its columns.
+ * Assets). Below layout.desktopMin the shell puts a back link where the squadron button sits and
+ * hides the tab bar while a screen asks for it; at desktop width nothing changes and the screen keeps
+ * its columns.
  *
  *   const shown = usePushedScreen(index ? { title: `#${index}`, mono: true, back: listHref, backLabel: "Proposals" } : null);
  *   // `shown` is true while the shell draws the back bar, so the screen leaves out its own.
  *
- * Motion: entering a pushed screen fades in first, then slides 12 px from the trailing side over
- * motion.sheetMs; the back button reverses it over motion.exitMs. Browser history gestures and
- * reduced motion get no slide (reduced motion keeps the fade). Done with view transitions, so no
- * ancestor of the page is transformed and fixed docks stay where they are.
+ * Motion (Onyx): a pushed screen enters from 14 px to the right over motion.viewInMs (260 ms); the
+ * back link returns the list from 10 px to the left over motion.viewOutMs (200 ms). Browser history
+ * gestures and reduced motion get no animation. Done with view transitions (see shell.css), so no
+ * ancestor of the page is transformed and fixed bars stay where they are.
  */
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { tokens } from "@opensquadron/ui-tokens";
 import { navigate } from "./router.tsx";
-import { BackGlyph } from "./glyphs.tsx";
 
 export interface PushedScreen {
   /** Shown in the back bar: the proposal index "#3", or a short screen name. */
@@ -87,7 +87,7 @@ function transition(kind: "push" | "pop", update: () => void | Promise<void>): v
 }
 
 /** Goes back to the list: one history step when the list is the entry before, otherwise a replace. */
-function goBack(to: string): void {
+export function goBack(to: string): void {
   const prev = (window.history.state as { osPrev?: unknown } | null)?.osPrev;
   transition("pop", () => {
     if (prev !== to) {
@@ -143,24 +143,4 @@ export function usePushArrival(active: boolean, pathname: string): void {
     }
     return undefined;
   }, [active, pathname]);
-}
-
-export function BackBar({ screen }: { screen: PushedScreen }) {
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => goBack(screen.back)}
-        aria-label={`Back to ${screen.backLabel}`}
-        className="os-press os-target -ms-3 inline-flex shrink-0 items-center justify-center rounded-md text-text-primary"
-      >
-        <BackGlyph className="h-6 w-6" />
-      </button>
-      <span className={`min-w-0 truncate ${screen.mono ? "os-t-mono" : "os-t-label"} text-text-primary`} data-testid="back-title">
-        {screen.title}
-      </span>
-      <span className="flex-1" />
-      {screen.trailing ?? null}
-    </>
-  );
 }

@@ -63,6 +63,10 @@ public final class URLSessionRpcTransport: RpcTransport, @unchecked Sendable {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request, delegate: delegate)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
         } catch {
             throw RpcError.transport("Network request failed")
         }

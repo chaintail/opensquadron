@@ -190,7 +190,7 @@ export function ImportSheet(props: {
           <p className="im-tags"><Tag id="simulatedAsVault" /></p>
         </>
       ) : null}
-      {phase.at === "ready" ? <HoldCreate label={holdLabel} accessible={holdLabel} onConfirm={() => void sign(phase.value, phase.titles)} testId="s14-hold" /> : null}
+      {phase.at === "ready" ? <HoldCreate label={holdLabel} accessible={holdLabel} onConfirm={() => void sign(phase.value, phase.titles)} waitForSheet testId="s14-hold" /> : null}
       {phase.at === "wallet" ? <div className="os-block" role="status" data-testid="s14-sign-wallet">{STATES.confirmInWallet(walletName)}</div> : null}
       {phase.at === "sending" ? <div className="os-block" role="status" data-testid="s14-sign-sending">{STATES.sending}</div> : null}
       {phase.at === "failed" ? (

@@ -35,7 +35,7 @@ export function AssetRowView({ row, now, skeleton }: { row: AssetRow; now: UnixM
         <span className="s06-sym os-t-label">{row.symbol}</span>
         {row.name ? <span className="s06-name os-t-caption os-faint">{row.name}</span> : null}
       </div>
-      <span className="s06-value os-t-body" data-testid={skeleton ? undefined : `${id}-value`}>
+      <span className="s06-value os-t-value" data-testid={skeleton ? undefined : `${id}-value`}>
         {row.valueUsd === undefined ? row.valueText : <LiveValue value={row.valueUsd}>{row.valueText}</LiveValue>}
       </span>
       <div className="s06-detail">
@@ -47,7 +47,7 @@ export function AssetRowView({ row, now, skeleton }: { row: AssetRow; now: UnixM
           {row.reading && row.priceText ? (
             <>
               <span className="s06-price__fig os-t-caption">{row.priceText}</span>
-              <SourceChip reading={row.reading} now={now} freshMs={FRESH_MS[row.reading.source]} />
+              <SourceChip reading={skeleton ? { ...row.reading, observedAt: now, sourceAt: now, stale: false } : row.reading} now={now} freshMs={FRESH_MS[row.reading.source]} />
             </>
           ) : (
             <span className="os-t-caption os-faint">No price</span>

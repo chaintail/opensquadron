@@ -9,6 +9,7 @@ import { isEndpointBehindError, useBehindRecheck } from "../../data/live/index.t
 import { Chevron, Dots, HealthDot, MoreButton } from "../connect/bridge/ui.tsx";
 import type { PendingCreated } from "./book.ts";
 import { classifyExtraRow } from "./state.ts";
+import "./squadrons.css";
 
 export function initials(name: string | undefined, multisig: string): string {
   const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
@@ -73,7 +74,7 @@ export function RowBody({ row, current }: { row: RowModel; current: boolean }) {
 
 export function Row({ row, current, archived, onOpen, onMenu }: { row: RowModel; current: boolean; archived?: boolean; onOpen: (multisig: string) => void; onMenu?: (multisig: string) => void }) {
   return (
-    <li className="ob-item" data-testid={`s03-row-${row.multisig}`} data-archived={archived ? "" : undefined}>
+    <li className="ob-item s03-item" data-testid={`s03-row-${row.multisig}`} data-archived={archived ? "" : undefined}>
       <Link to={`/s/${row.multisig}`} className="ob-row ob-row--roster" onClick={() => onOpen(row.multisig)}>
         <RowBody row={row} current={current} />
       </Link>
@@ -112,7 +113,7 @@ export function ExtraRow(props: {
     const checking = state.kind === "confirming" || state.kind === "checking";
     return (
       <li
-        className="ob-item"
+        className="ob-item s03-item"
         data-testid={`s03-row-${multisig}`}
         data-state={state.kind === "confirming" ? "confirming" : undefined}
         data-signature={state.kind === "confirming" ? pending?.signature : undefined}

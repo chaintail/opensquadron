@@ -134,7 +134,7 @@ export function Health() {
       {rows || skeleton ? (
         <div className={skeleton ? "s13-body is-skel" : "s13-body"} aria-busy={skeleton || undefined}>
           <SummaryBar s={sum} line={slot === undefined && !skeleton ? "" : line} skeleton={skeleton} />
-          <ol className="sx-card s13-checks" aria-label="Checks">
+          <ol className="os-card s13-checks" aria-label="Checks">
             {shown.map((row) => (
               <CheckItem key={row.id} row={row} />
             ))}

@@ -53,9 +53,7 @@ Versions that built on 2026-12-04:
 | Input | Used for |
 |---|---|
 | `docs/decisions/owner.json` | application id (`appId`) and the https link host (`domain`); an answered decision replaces its default |
-| `packages/ui-tokens/out/Tokens.kt` | colours, type roles, space, radii, motion; compiled as a source folder, never copied |
-| `packages/ui-tokens/fonts/*.ttf` | Archivo and Martian Mono, copied at build time into `res/font` under the names `Tokens.kt` gives |
-| `packages/ui-tokens/brand/android/` | launcher icon, as a resource folder |
+| `packages/ui-tokens/brand/android/` | launcher icon, as a resource folder (the app otherwise draws in stock Material 3: `shell/theme/OsTheme.kt`) |
 | `packages/contracts/schema/core/DetailPanelId.json` | the panel ids and their order on S10 |
 | `packages/contracts/fixtures/` | debug build only: assets served by the fixture server |
 | `packages/vectors/out/`, `tools/proof/diff/` | chaincore tests: the decode vectors, and the QA-02 differential suite with its 500-message corpus |

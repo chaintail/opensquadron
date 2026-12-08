@@ -7,13 +7,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { DecodedAction, ProposalView, RiskFlag, Settlement, Sig } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
 import {
-  Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyText, NothingToSign, SettlementChip, Sheet, shortKey, Tag, countdown,
+  Arrows, Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyLine, KeyText, NothingToSign, ResultHead, Seal, SendingDots, Sheet, SignatureRow, StatusBlock, Step, Steps, Tag, countdown, shortKey,
 } from "@opensquadron/ui-web";
+import type { ArrowState, HoldTone } from "@opensquadron/ui-web";
 import { evidenceLabel } from "../proposals/model.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
-import { amountOf, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, summaryOf, VERB_PLACARD } from "./model.ts";
-import { KeyLine, KvRows, ResultHead, SendingDots, SigRow, Skeleton, StatusBlock, Step, Steps } from "./parts.tsx";
+import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
+import { KvRows, Skeleton } from "./parts.tsx";
 import type { Phase } from "./useSignFlow.ts";
 
 export interface SignSheetProps {
@@ -58,19 +59,32 @@ function SimulationTags({ projection, action, executeChecked }: { projection?: P
   );
 }
 
-function Hold({ action, index, acknowledged, needs, onConfirm, disabled }: { action: SheetAction; index: string; acknowledged: boolean; needs: boolean; onConfirm: () => void; disabled?: boolean }) {
+function Hold({ action, index, acknowledged, needs, onConfirm, disabled, checking }: {
+  action: SheetAction; index: string; acknowledged: boolean; needs: boolean; onConfirm: () => void; disabled?: boolean; checking?: boolean;
+}) {
   const verb = HOLD_VERB[action];
-  const wrap = action === "execute" ? "sg-holdwrap sg-holdwrap--execute" : action === "cancel" ? "sg-holdwrap sg-holdwrap--cancel" : "sg-holdwrap";
+  const isLong = longHold(action, needs);
+  const tone: HoldTone =
+    action === "execute" ? "pass"
+      : action === "cancel" ? "outlineStop"
+        : action === "reject" || (needs && verb === "approve") ? "danger"
+          : "ink";
+  const hint = checking
+    ? "Checking both endpoints before you sign."
+    : isLong
+      ? "Hold for two seconds. Your wallet signs next."
+      : "Hold for one second. Your wallet signs next.";
   return (
-    <div className={wrap}>
+    <div className="sg-holdwrap">
       <HoldToConfirm
         verb={verb}
         object={`proposal ${index}`}
         onConfirm={onConfirm}
-        long={longHold(action, needs)}
-        danger={action === "reject" || (needs && verb === "approve")}
+        long={isLong}
+        tone={tone}
         disabled={disabled || (needs && !acknowledged)}
         anyway={needs}
+        hint={hint}
         testId="s11-hold"
       />
     </div>
@@ -111,19 +125,19 @@ function RawAction({ a }: { a: Extract<DecodedAction, { kind: "unknown" }> }) {
 }
 
 /** Every action the payload decodes to, in order, each with every line of its wording. */
-function ActionList({ actions }: { actions: readonly DecodedAction[] }) {
+function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; blocked?: boolean }) {
   if (actions.length === 0) return null;
-  const words = actions.map((a) => describe(a));
+  const words = actions.map((a) => (blocked ? describe(a, BLOCKED_WORDING) : describe(a)));
   const many = actions.length > 1;
   return (
     <section className="sg-acts" aria-label="What this proposal does" data-testid="s11-actions">
       {many ? <h3 className="os-t-placard sg-acts__head">{`All ${actions.length} actions`}</h3> : null}
-      <ol className="sg-acts__list">
+      <ol className="os-card sg-acts__list">
         {words.map((d, i) => (
           <li key={i} className="sg-act" data-testid={`s11-action-${i}`} data-kind={actions[i]!.kind}>
             {many ? <span className="os-t-label sg-act__title">{d.title}</span> : null}
             {d.lines.filter((l) => l.trim() !== "").length > 0 ? (
-              <ul className="sg-act__lines os-t-body">
+              <ul className="sg-act__lines os-t-body-small">
                 {d.lines.filter((l) => l.trim() !== "").map((l, k) => (
                   <li key={k}>{l}</li>
                 ))}
@@ -293,24 +307,44 @@ function SettlementSteps({ settlement, signature, at }: { settlement: Settlement
   const request = s && (s.state === "pending" || s.state === "refundPending") ? s.request : undefined;
   return (
     <Steps testId="s11-settlement">
-      <Step state="done" word="Request sent" end={clock(at)} detail={`execute ${shortKey(signature)}`} testId="s11-step-request" />
       <Step
+        n={1}
+        state="done"
+        word="Request sent"
+        end={clock(at)}
+        detail={<span>execute <span className="os-key__text">{shortKey(signature)}</span></span>}
+        testId="s11-step-request"
+      />
+      <Step
+        n={2}
         state={keeperState}
         word="Waiting for keeper"
         end={pending ? `expires in ${countdown(Math.max(0, pending.expiresAt - now))}` : undefined}
-        detail={request ? `request ${shortKey(request)}` : undefined}
+        detail={request ? <span>request <span className="os-key__text">{shortKey(request)}</span></span> : undefined}
         testId="s11-step-keeper"
       />
       {!s || s.state === "pending" ? (
-        <Step state="todo" word="Filled" detail="The position changes when a keeper fills the request." testId="s11-step-fill" />
+        <Step n={3} state="todo" word="Filled" detail="The position changes when a keeper fills the request." testId="s11-step-fill" />
       ) : s.state === "filled" ? (
-        <Step state="done" word="Filled" detail={s.fillSig ? `fill ${shortKey(s.fillSig)}` : undefined} testId="s11-step-fill" />
+        <Step
+          n={3}
+          state="done"
+          word="Filled"
+          detail={s.fillSig ? <span>fill <span className="os-key__text">{shortKey(s.fillSig)}</span></span> : undefined}
+          testId="s11-step-fill"
+        />
       ) : s.state === "refundPending" ? (
-        <Step state="now" word="Refund pending" testId="s11-step-fill" />
+        <Step n={3} state="now" word="Refund pending" testId="s11-step-fill" />
       ) : s.state === "refunded" ? (
-        <Step state="done" word="Refunded" detail={s.refundSig ? <>{s.reason} {`refund ${shortKey(s.refundSig)}`}</> : s.reason} testId="s11-step-fill" />
+        <Step
+          n={3}
+          state="done"
+          word="Refunded"
+          detail={s.refundSig ? <>{s.reason} <span>refund <span className="os-key__text">{shortKey(s.refundSig)}</span></span></> : s.reason}
+          testId="s11-step-fill"
+        />
       ) : (
-        <Step state="stop" word="Failed" detail={s.code} testId="s11-step-fill" />
+        <Step n={3} state="stop" word="Failed" detail={s.code} testId="s11-step-fill" />
       )}
     </Steps>
   );
@@ -330,6 +364,7 @@ export function SignSheet(props: SignSheetProps) {
   const busy = phase.p === "wallet" || phase.p === "sending";
   const isResult = phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
   const changed = phase.p === "ready" && phase.changed === true;
+  const unknownBlock = phase.p === "blocked" && phase.block.kind === "unknown" ? phase.block : undefined;
   const lastAck = useRef(needs);
   useEffect(() => {
     if (lastAck.current !== needs) setAcknowledged(false);
@@ -351,10 +386,31 @@ export function SignSheet(props: SignSheetProps) {
   const flags: RiskFlag[] = read ? [...read.flags, ...(projection?.flags ?? []).filter((f) => !read.flags.some((g) => g.code === f.code))] : [];
   const contradicted = projection?.simulation?.verdict === "contradicted";
 
-  const keyLine = signer ? <KeyLine wallet={signer.wallet} keyText={signer.key} coarse={coarse} /> : null;
+  const keyLine = signer ? <KeyLine wallet={signer.wallet} keyText={signer.key} device={coarse ? "phone" : "key"} testId="s11-key" /> : null;
+  const approved = read?.approved ?? projection?.approved;
+  const rejected = read?.rejected ?? projection?.rejected;
+  const cancelled = read?.cancelled ?? projection?.cancelled;
+  const threshold = read?.threshold ?? projection?.threshold;
+  const rejectCutoff = read?.rejectCutoff ?? projection?.rejectCutoff;
+  let afterText: string | null = null;
+  if (signer && phase.p !== "blocked") {
+    if ((action === "approve" || action === "approveAndExecute") && approved !== undefined && threshold !== undefined) {
+      const next = approved.includes(signer.key) ? approved.length : approved.length + 1;
+      afterText = `${next} of ${threshold} ${threshold === 1 ? "approval" : "approvals"}`;
+    } else if (action === "reject" && rejected !== undefined && rejectCutoff !== undefined) {
+      const next = rejected.includes(signer.key) ? rejected.length : rejected.length + 1;
+      afterText = next >= rejectCutoff ? "Proposal rejected" : `${next} of ${rejectCutoff} ${rejectCutoff === 1 ? "rejection" : "rejections"}`;
+    } else if (action === "cancel" && cancelled !== undefined && threshold !== undefined) {
+      const next = cancelled.includes(signer.key) ? cancelled.length : cancelled.length + 1;
+      afterText = next >= threshold ? "Proposal cancelled" : `${next} of ${threshold} ${threshold === 1 ? "cancellation" : "cancellations"}`;
+    } else if (action === "execute") {
+      afterText = settlesByKeeper(actions) ? "Request sent to keeper" : "Executes on chain";
+    }
+  }
   const rows: [string, React.ReactNode][] = [];
   if (amount) rows.push(["Amount", amount]);
   if (vault !== null) rows.push(["From", `Vault ${vault}`]);
+  if (afterText) rows.push(["After your signature", afterText]);
 
   let body: React.ReactNode;
   if (!signer) {
@@ -374,7 +430,7 @@ export function SignSheet(props: SignSheetProps) {
           </StatusBlock>
         ) : null}
         {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
-        {read ? <ActionList actions={read.actions} /> : null}
+        {read ? <ActionList actions={read.actions} blocked={unknownBlock !== undefined} /> : null}
         <SimulationTags projection={projection} action={action} executeChecked={phase.p === "ready"} />
         {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
         {phase.p === "ready" && phase.storageNotice ? (
@@ -383,43 +439,42 @@ export function SignSheet(props: SignSheetProps) {
           </StatusBlock>
         ) : null}
         {phase.p === "ready" && needs ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
-        {phase.p === "blocked" ? (
-          <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />
-        ) : phase.p === "error" ? (
-          <div className="sg-error" data-testid="s11-error">
-            <StatusBlock glyph="bang" wrap>
-              {phase.message}
-            </StatusBlock>
-            <Button tone="secondary" wide onClick={onRetry} testId="s11-retry">
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <Hold key={holdKey} action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={onConfirm} disabled={phase.p !== "ready"} />
-        )}
-        {keyLine}
+        <div className="sg-foot">
+          {phase.p === "blocked" ? (
+            <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />
+          ) : phase.p === "error" ? (
+            <div className="sg-error" data-testid="s11-error">
+              <StatusBlock glyph="bang" wrap>
+                {phase.message}
+              </StatusBlock>
+              <Button tone="secondary" wide onClick={onRetry} testId="s11-retry">
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <Hold key={holdKey} action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={onConfirm} disabled={phase.p !== "ready"} checking={phase.p === "checking"} />
+          )}
+          {keyLine}
+        </div>
       </div>
     );
   } else if (phase.p === "wallet") {
     body = (
       <div className="sg-stack">
-        <StatusBlock local="finger" testId="s11-wallet">
+        <StatusBlock glyph="finger" testId="s11-wallet">
           Confirm in {signer.wallet}
         </StatusBlock>
         <Button tone="secondary" small onClick={onRetry} testId="s11-back">
           Back
         </Button>
-        {keyLine}
+        <div className="sg-foot">{keyLine}</div>
       </div>
     );
   } else if (phase.p === "sending") {
     body = (
       <div className="sg-stack">
-        <StatusBlock testId="s11-sending">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--spacing-3)" }}>
-            <SendingDots />
-            {phase.otherSigner ? "Checking another member's execute" : "Sending"}
-          </span>
+        <StatusBlock lead={<SendingDots />} testId="s11-sending">
+          {phase.otherSigner ? "Checking another member's execute" : "Sending"}
         </StatusBlock>
         {phase.otherSigner ? (
           <StatusBlock glyph="bang" wrap testId="s11-other-signer">
@@ -431,7 +486,7 @@ export function SignSheet(props: SignSheetProps) {
             {phase.storageNotice}
           </StatusBlock>
         ) : null}
-        <div className="sg-key os-t-mono-small" data-testid="s11-signature">{shortKey(phase.signature)}</div>
+        <p className="sg-sigkey os-t-mono" data-testid="s11-signature">{shortKey(phase.signature)}</p>
       </div>
     );
   } else if (phase.p === "done") {
@@ -440,27 +495,64 @@ export function SignSheet(props: SignSheetProps) {
     const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(resolvedRead?.actions ?? projection?.actions ?? []);
     const formation = action === "approve" || action === "reject" ? resolvedRead : undefined;
     const executableAt = after && after.status === "approved" && action === "approve" ? after.statusAt + after.timeLockSec * 1000 - after.chainNow + after.readAt : undefined;
+    const sealStates: ArrowState[] | undefined = formation
+      ? Array.from({ length: Math.max(1, formation.voters.length) }, (_, i) => (i < formation.approved.length ? "on" : "off"))
+      : undefined;
+    const refreshing = phase.refreshing === true && !after;
+    const refreshingLine = (
+      <span className="os-t-caption os-faint" role="status" data-testid="s11-refreshing">
+        <Tag id="stale" />
+      </span>
+    );
     body = (
       <div className="sg-stack">
-        <ResultHead tone="pass" word={RESULT_WORD[action]} testId="s11-result">
-          {phase.refreshing && !after ? (
-            <span className="os-t-caption os-faint" role="status" data-testid="s11-refreshing">
-              <Tag id="stale" />
-            </span>
-          ) : formation ? (
-            <Formation voters={formation.voters.length} threshold={formation.threshold} approved={formation.approved.length} rejected={formation.rejected.length} freshIndex={action === "approve" ? formation.approved.length - 1 : undefined} testId="s11-formation" />
-          ) : summary ? (
-            <span className="os-t-caption os-faint">{summary}</span>
-          ) : null}
-        </ResultHead>
-        {keeper ? null : <SigRow signature={phase.signature} explorer={explorer("tx", phase.signature)} testId="s11-signature" />}
-        {executableAt !== undefined && after && after.timeLockSec > 0 ? (
-          <div className="sg-tags">
-            <CountdownChip executableAt={executableAt} testId="s11-countdown" />
-          </div>
-        ) : null}
+        {keeper ? (
+          <ResultHead tone="pass" word={RESULT_WORD[action]} testId="s11-result">
+            {refreshing ? (
+              refreshingLine
+            ) : summary ? (
+              <span className="os-t-caption os-faint">{summary}</span>
+            ) : null}
+          </ResultHead>
+        ) : (
+          <Seal
+            word={RESULT_WORD[action]}
+            tone={action === "reject" || action === "cancel" ? "stop" : undefined}
+            art={!refreshing && formation && action === "approve" ? <Arrows n={Math.max(1, formation.voters.length)} size={64} states={sealStates} /> : undefined}
+            hint={
+              executableAt !== undefined && after && after.timeLockSec > 0 ? (
+                <CountdownChip executableAt={executableAt} testId="s11-countdown" />
+              ) : !refreshing && !formation && summary ? (
+                summary
+              ) : undefined
+            }
+            testId="s11-result"
+          >
+            {refreshing ? (
+              refreshingLine
+            ) : formation ? (
+              <Formation
+                voters={formation.voters.length}
+                threshold={formation.threshold}
+                approved={formation.approved.length}
+                rejected={formation.rejected.length}
+                freshIndex={action === "approve" ? formation.approved.length - 1 : undefined}
+                testId="s11-formation"
+              />
+            ) : null}
+          </Seal>
+        )}
+        {keeper ? null : (
+          <SignatureRow
+            signature={phase.signature}
+            explorer={explorer("tx", phase.signature)}
+            testId="s11-signature"
+            copyTestId="s11-copy"
+            explorerTestId="s11-explorer"
+          />
+        )}
         {keeper ? <SettlementSteps settlement={settlement} signature={phase.signature} at={phase.at} /> : null}
-        <Button tone="secondary" wide onClick={onClose} testId="s11-done">
+        <Button tone={keeper ? "secondary" : "primary"} wide onClick={onClose} testId="s11-done">
           Done
         </Button>
       </div>
@@ -481,7 +573,13 @@ export function SignSheet(props: SignSheetProps) {
             {phase.storageNotice}
           </StatusBlock>
         ) : null}
-        <SigRow signature={phase.signature} explorer={explorer("tx", phase.signature)} testId="s11-signature" />
+        <SignatureRow
+          signature={phase.signature}
+          explorer={explorer("tx", phase.signature)}
+          testId="s11-signature"
+          copyTestId="s11-copy"
+          explorerTestId="s11-explorer"
+        />
         <Button tone="primary" wide onClick={onRetry} testId="s11-check-status">
           Check status
         </Button>
@@ -496,7 +594,15 @@ export function SignSheet(props: SignSheetProps) {
         <ResultHead tone="stop" word={phase.word} testId="s11-result">
           <span className="os-t-caption os-faint" data-testid="s11-error-line">{phase.message}</span>
         </ResultHead>
-        {phase.signature ? <SigRow signature={phase.signature} explorer={explorer("tx", phase.signature)} testId="s11-signature" /> : null}
+        {phase.signature ? (
+          <SignatureRow
+            signature={phase.signature}
+            explorer={explorer("tx", phase.signature)}
+            testId="s11-signature"
+            copyTestId="s11-copy"
+            explorerTestId="s11-explorer"
+          />
+        ) : null}
         <Button tone="primary" wide onClick={onRetry} testId="s11-retry">
           Try again
         </Button>
@@ -513,7 +619,7 @@ export function SignSheet(props: SignSheetProps) {
       onClose={onClose}
       dismissible={!busy}
       label={`Sign proposal ${index}`}
-      title={VERB_PLACARD[action]}
+      title={sheetPlacard(action, unknownBlock)}
       meta={`#${index}`}
       heading={isResult ? undefined : summary}
       testId="s11"

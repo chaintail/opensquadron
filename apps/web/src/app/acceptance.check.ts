@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import type { Page } from "@playwright/test";
 import { decodeBase58, shortAddress } from "./address.ts";
 
@@ -195,7 +196,7 @@ async function main(): Promise<void> {
     const sideLink = desktop.locator("aside nav a", { hasText: "Shell check" });
     check((await sideLink.count()) === 1 && (await sideLink.isVisible()), "the new feature folder appears in the desktop navigation");
     check((await sideLink.getAttribute("aria-current")) === "page", "its entry is marked as the current page");
-    check((await desktop.title()) === "Shell check · OpenSquadron", "the tab title comes from the route");
+    check((await desktop.title()) === "Shell check, OpenSquadron", "the tab title comes from the route");
     if (shots) await desktop.screenshot({ path: join(shots, "shell-1280.png") });
 
     await desktop.getByTestId("identity-button").click();
@@ -280,7 +281,7 @@ async function main(): Promise<void> {
     const backBox = await back.boundingBox();
     check(backBox !== null && backBox.height >= 44 && backBox.width >= 44, `the back button is at least 44 px (${backBox?.width} x ${backBox?.height})`);
     const barBox = await phone.locator("header").boundingBox();
-    check(barBox !== null && Math.abs(barBox.height - 56) <= 1, `the back bar is 56 px tall (${barBox?.height})`);
+    check(barBox !== null && Math.abs(barBox.height - tokens.layout.appBar) <= 1, `the back bar is ${tokens.layout.appBar} px tall (${barBox?.height})`);
     await phone.waitForTimeout(500);
     if (shots) await phone.screenshot({ path: join(shots, "pushed-390.png") });
     await back.click();

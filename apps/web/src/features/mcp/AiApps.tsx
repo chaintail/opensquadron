@@ -92,7 +92,7 @@ function CodeBox({ code }: { code: string }) {
   return (
     <div className="s27-codebox" data-testid="s27-code-box">
       <span className="os-t-mono s27-code" data-testid="s27-code">{code}</span>
-      <Button small glyph={copied ? "check" : "copy"} onClick={copy} aria-label={copied ? "Copied" : "Copy"} testId="s27-code-copy">{copied ? "Copied" : "Copy"}</Button>
+      <Button small glyph={copied ? "check" : "copy"} className="s27-copy" onClick={copy} aria-label={copied ? "Copied" : "Copy"} testId="s27-code-copy">{copied ? "Copied" : "Copy"}</Button>
       <ToneTag tone="review" testId="s27-code-once">Shown once</ToneTag>
     </div>
   );
@@ -141,7 +141,7 @@ function SignIn({ codes, shownCode, loading, signer, busy, failed, onCreate, onR
             codes.map((c) => (
               <div key={c.clientId} className="s27-code-row" data-testid="s27-code-made">
                 <span className="os-t-mono-small s27-code-row__text">Code made {clock(c.pairedAt, now)}</span>
-                <Button small tone="secondary" className="os-btn--stop-outline" onClick={() => onRevoke(c)} disabled={busy} testId="s27-code-revoke">Revoke</Button>
+                <Button small tone="danger" onClick={() => onRevoke(c)} disabled={busy} testId="s27-code-revoke">Revoke</Button>
               </div>
             ))
           ) : (

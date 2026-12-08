@@ -9,9 +9,9 @@
         android:translateY="28.8"
         android:scaleX="0.7875"
         android:scaleY="0.7875">
-        <path android:fillColor="#F1EEE6" android:pathData="M32 5 42 25 32 20 22 25Z"/>
-        <path android:fillColor="#F1EEE6" android:pathData="M16 22 26 42 16 37 6 42Z"/>
-        <path android:fillColor="#F1EEE6" android:pathData="M48 22 58 42 48 37 38 42Z"/>
-        <path android:fillColor="#F1EEE6" android:pathData="M32 39 42 59 32 54 22 59Z"/>
+        <path android:fillColor="#ECE9E0" android:pathData="M32 5 42 25 32 20 22 25Z"/>
+        <path android:fillColor="#ECE9E0" android:pathData="M16 22 26 42 16 37 6 42Z"/>
+        <path android:fillColor="#ECE9E0" android:pathData="M48 22 58 42 48 37 38 42Z"/>
+        <path android:fillColor="#ECE9E0" android:pathData="M32 39 42 59 32 54 22 59Z"/>
     </group>
 </vector>

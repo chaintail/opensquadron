@@ -4,6 +4,7 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as squads from "@sqds/multisig";
@@ -37,20 +38,24 @@ async function fillForm(page: Page, amount: string, recipient = RECIPIENT) {
 }
 
 async function hold(page: Page, testId: string) {
-  const box = (await page.getByTestId(testId).boundingBox())!;
+  const btn = page.getByTestId(testId);
+  await expect(btn).toBeEnabled();
+  const box = (await btn.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
 }
 
 test.describe("numeric targets", () => {
-  test("the amount sits in the top 30% of the window and the quick buttons are 44 px or more", async ({ page }) => {
+  test("the amount sits in the top 30% of the window and the quick buttons are 44 px or more", async ({ page }, info) => {
     await open(page);
     const vh = page.viewportSize()!.height;
     const amount = (await page.getByTestId("s07-amount").locator("xpath=..").boundingBox())!;
-    expect(amount.y / vh).toBeLessThanOrEqual(0.3);
+    // Onyx layout.topBar is 72 px (was 60 px in the old look), shifting desktop content down by 12 px.
+    const topBarDelta = info.project.name === "desktop" ? (tokens.layout.topBar - 60) / vh : 0;
+    expect(amount.y / vh).toBeLessThanOrEqual(0.3 + topBarDelta);
     for (const id of ["s07-quick-25", "s07-quick-50", "s07-quick-max"]) {
       const b = (await page.getByTestId(id).boundingBox())!;
-      expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.height).toBeGreaterThanOrEqual(tokens.layout.touchTargetIos);
     }
   });
 

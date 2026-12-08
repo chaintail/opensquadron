@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Converted unaltered from packages/ui-tokens/brand/mark.svg (64x64 viewBox). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M32 5 42 25 32 20 22 25Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M16 22 26 42 16 37 6 42Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M48 22 58 42 48 37 38 42Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M32 39 42 59 32 54 22 59Z" />
+</vector>

@@ -4,7 +4,7 @@ import { Glyph, ToneTag } from "@opensquadron/ui-web";
 import { toolGroups } from "./model.ts";
 import type { ToolGroup } from "./model.ts";
 
-const PHONE = "(max-width: 899.98px)";
+const PHONE = "(max-width: 1099.98px)";
 
 /** True below the width where the desktop rail starts. */
 function usePhone(): boolean {

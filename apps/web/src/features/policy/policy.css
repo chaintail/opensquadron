@@ -12,8 +12,8 @@
   gap: var(--spacing-4);
   min-width: 0;
   --pl-edge: var(--stroke-strip-edge);
-  --pl-tag-col: calc(var(--spacing-8) + var(--spacing-3));
-  --pl-state-col: calc(var(--spacing-8) + var(--spacing-3));
+  --pl-tag-col: var(--spacing-8);
+  --pl-state-col: calc(var(--spacing-8) + var(--spacing-2));
 }
 
 /* ---------- head ---------- */
@@ -246,9 +246,9 @@
 .pl-prices {
   margin-top: var(--layout-section-head-gap);
   padding: var(--spacing-3) var(--layout-card-padding) var(--spacing-1);
-  border: var(--stroke-hairline) solid var(--color-line-subtle);
   border-radius: var(--radius-md);
   background: var(--color-surface-raised);
+  box-shadow: var(--elevation-card);
 }
 .pl-prices__head {
   margin: 0;
@@ -428,12 +428,12 @@
   height: var(--layout-control-height);
   min-width: 0;
   padding: 0 var(--spacing-3);
-  border: var(--stroke-hairline) solid var(--color-line-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--color-line-emphasis);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-field);
   color: var(--color-text-primary);
-  /* 16 px on phones: the heading size, so a phone browser does not zoom the page on focus */
-  font-size: var(--type-heading-size);
+  /* 16 px (type.body): profile section 5.3 inputs are 16 px so phone browsers do not zoom on focus */
+  font-size: var(--type-body-size);
   text-align: end;
 }
 .pl-input[aria-invalid="true"] {
@@ -510,7 +510,7 @@
   border-radius: var(--radius-toast);
   background: var(--color-text-primary);
   color: var(--color-text-inverse);
-  box-shadow: var(--elevation-lift);
+  box-shadow: var(--elevation-toast);
 }
 .pl-toast .os-glyph {
   flex: none;
@@ -620,10 +620,9 @@
 /* ---------- desktop: rail layout, one content column from 900 px ---------- */
 @media (min-width: 900px) {
   .s23 {
-    padding-inline: calc(var(--layout-gutter-wide) - var(--spacing-6));
     max-width: var(--layout-content-max);
     gap: var(--spacing-5);
-    --pl-tag-col: calc(var(--spacing-8) + var(--spacing-3));
+    --pl-tag-col: var(--spacing-8);
   }
   .pl-head {
     align-items: center;
@@ -633,18 +632,25 @@
     gap: var(--layout-section-gap-desktop);
   }
   .pl-rule {
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, 1.1fr) var(--pl-state-col) var(--pl-tag-col);
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.3fr) minmax(0, 0.95fr) var(--pl-state-col) var(--pl-tag-col);
     grid-template-areas: "name cur lim state tag";
-    column-gap: var(--spacing-3);
+    column-gap: var(--spacing-2);
     row-gap: 0;
     min-height: var(--layout-control-height);
     padding-block: var(--spacing-2);
+  }
+  .pl-rule__cur,
+  .pl-rule__lim {
+    white-space: normal;
   }
   .pl-rule__cur:not(:empty) + .pl-rule__lim {
     margin-inline-start: 0;
   }
   .pl-rule[data-tag="onChain"] {
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.1fr) minmax(0, 1.1fr) var(--pl-state-col) calc(var(--pl-tag-col) + var(--layout-icon-button));
+    grid-template-columns: minmax(0, 1fr) calc(var(--spacing-8) + var(--spacing-7)) minmax(0, 1fr) var(--pl-state-col) auto;
+  }
+  .pl-rule[data-tag="onChain"] .pl-rule__out {
+    margin-inline-end: calc(-1 * var(--spacing-2));
   }
   .pl-rule--edit {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr) var(--pl-tag-col);

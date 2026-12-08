@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { ReactNode } from "react";
 import type { Exact, PerpPosition, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
 import {
-  Button, Gauge, Glyph, HoldToConfirm, KeyText, KitStyles, LiveValue, Money, NothingToSign, SectionHead, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
+  Button, DESKTOP, EmptyState, Gauge, Glyph, HoldToConfirm, KeyText, KitStyles, LiveValue, Money, NothingToSign, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { IdentityControl, Link, explorerUrl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
@@ -37,7 +37,7 @@ function Styles() {
   );
 }
 
-const WIDE = "(min-width: 900px)";
+const WIDE = DESKTOP;
 function subscribeWide(cb: () => void) {
   const m = window.matchMedia(WIDE);
   m.addEventListener("change", cb);
@@ -72,20 +72,19 @@ function V({ children, className }: { children: ReactNode; className?: string })
   return <span className={className ? `s19-v ${className}` : "s19-v"}>{children}</span>;
 }
 
-function ExternalGlyph() {
-  // Bridged until the kit's glyph set has "external" (change request in README.md).
-  return (
-    <svg className="os-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M13.5 4.5h6v6M19.5 4.5 11 13M17.5 13.5v4.4a1.6 1.6 0 0 1-1.6 1.6H6.1a1.6 1.6 0 0 1-1.6-1.6V8.1a1.6 1.6 0 0 1 1.6-1.6h4.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function ExplorerLink({ row }: { row: RowView }) {
+function ExplorerLink({ row, inline }: { row: RowView; inline?: boolean }) {
   const { settings } = useSettings();
+  if (inline) {
+    return (
+      <a className="s19-extlink" href={explorerUrl(settings, "address", row.account)} target="_blank" rel="noreferrer" aria-label="Open on explorer" title="Open on explorer" data-testid={`s19-explorer-${row.account}`}>
+        Explorer
+        <Glyph name="external" />
+      </a>
+    );
+  }
   return (
     <a className="os-iconbtn" href={explorerUrl(settings, "address", row.account)} target="_blank" rel="noreferrer" aria-label="Open on explorer" title="Open on explorer" data-testid={`s19-explorer-${row.account}`}>
-      <ExternalGlyph />
+      <Glyph name="external" />
     </a>
   );
 }
@@ -131,7 +130,7 @@ interface CloseApi {
 }
 
 function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: boolean }) {
-  if (api.skeleton && row.canClose) return <Button small={wide} wide={!wide} disabled tabIndex={-1} className="s19-v">Close</Button>;
+  if (api.skeleton && row.canClose) return <Button tone="line" small={wide} wide={!wide} disabled tabIndex={-1} className="s19-v">Close</Button>;
   if (!row.canClose || !api.start) return null;
   const s = api.state?.account === row.account ? api.state : null;
   const start = api.start;
@@ -139,14 +138,14 @@ function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: b
     return (
       <span className="s19-failed">
         <FailureNote failure={s.failure} testId={`s19-close-${row.account}-failure`} />
-        <Button small={wide} wide={!wide} onClick={() => start(row)} testId={`s19-close-${row.account}`}>
+        <Button tone="line" small={wide} wide={!wide} onClick={() => start(row)} testId={`s19-close-${row.account}`}>
           Try again
         </Button>
       </span>
     );
   }
   return (
-    <Button small={wide} wide={!wide} onClick={() => start(row)} aria-busy={s?.phase === "building" || undefined} disabled={s?.phase === "building"} testId={`s19-close-${row.account}`}>
+    <Button tone="line" small={wide} wide={!wide} onClick={() => start(row)} aria-busy={s?.phase === "building" || undefined} disabled={s?.phase === "building"} testId={`s19-close-${row.account}`}>
       Close
     </Button>
   );
@@ -204,8 +203,8 @@ function MetricCell({ m, venue }: { m: Metric; venue: VenueId }) {
     m.exact === null ? <Dash /> : m.signed ? <LiveValue value={m.exact}>{m.value}</LiveValue> : m.value;
   const tone = m.signed && m.exact !== null ? (m.value.startsWith("+") ? "s19-up" : m.value.startsWith("−") ? "s19-down" : undefined) : undefined;
   return (
-    <div className="os-card s19-metric" data-testid={id}>
-      <dt className="os-t-placard">{m.label}</dt>
+    <div className="s19-metric" data-testid={id}>
+      <dt className="os-t-caption">{m.label}</dt>
       <dd className="os-t-figure">
         <V className={tone}>{value}</V>
       </dd>
@@ -223,31 +222,30 @@ function Health({ row, full }: { row: RowView; full?: boolean }) {
   );
 }
 
-function Owner({ row }: { row: RowView }) {
-  return (
-    <>
-      {row.ownerLabel ? <V>{row.ownerLabel}</V> : null}
-      <small>
-        <KeyText value={row.owner} />
-      </small>
-    </>
-  );
-}
-
 function TableRow({ row, api }: { row: RowView; api: CloseApi }) {
   const val = (s: string | null, live?: Exact | null) => (s === null ? <Dash /> : live ? <LiveValue value={live}>{s}</LiveValue> : <V>{s}</V>);
   return (
     <tr data-testid={`s19-row-${row.account}`}>
       <td>
-        <span className="s19-mkt">
-          <b className="s19-v">{row.market}</b>
-          <ToneTag tone="ink" glyph={null}>{row.side}</ToneTag>
-        </span>
+        <div className="s19-mkt">
+          <span className="s19-mkt__top">
+            <b className="s19-v">{row.market}</b>
+            <ToneTag tone="muted" glyph={null}>{row.side}</ToneTag>
+            <SettlementChip settlement={row.settlement} testId={`s19-row-${row.account}-state`} />
+          </span>
+          <span className="s19-mkt__owner" data-testid={`s19-row-${row.account}-owner`}>
+            {row.ownerLabel ? <V>{row.ownerLabel}</V> : null}
+            <KeyText value={row.owner} />
+            <ExplorerLink row={row} inline />
+          </span>
+        </div>
       </td>
       <td className="os-end">{val(row.size)}</td>
       <td className="os-end">{val(row.notional)}</td>
-      <td className="os-end">{val(row.entry)}</td>
-      <td className="os-end">{val(row.mark, row.markExact)}</td>
+      <td className="os-end">
+        {val(row.entry)}
+        {row.mark !== null ? <small>Mark {val(row.mark, row.markExact)}</small> : null}
+      </td>
       <td className="os-end">
         {val(row.liquidation)}
         {row.liquidationDistance ? <small>{row.liquidationDistance}</small> : null}
@@ -265,16 +263,9 @@ function TableRow({ row, api }: { row: RowView; api: CloseApi }) {
       <td>
         <Health row={row} />
       </td>
-      <td data-testid={`s19-row-${row.account}-owner`}>
-        <Owner row={row} />
-      </td>
-      <td>
-        <SettlementChip settlement={row.settlement} testId={`s19-row-${row.account}-state`} />
-      </td>
-      <td>
+      <td className="os-end">
         <span className="s19-acts">
           <CloseControl row={row} api={api} wide />
-          <ExplorerLink row={row} />
         </span>
       </td>
     </tr>
@@ -297,7 +288,7 @@ function Card({ row, api }: { row: RowView; api: CloseApi }) {
         <span className="s19-card__mkt">
           <span className="os-t-placard s19-v">{row.market}</span>
           <span>
-            <ToneTag tone="ink" glyph={null}>{row.side}</ToneTag>
+            <ToneTag tone="muted" glyph={null}>{row.side}</ToneTag>
           </span>
         </span>
         <span className="s19-card__end">
@@ -334,17 +325,14 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
   const titleId = `s19-h-${view.venue}`;
   return (
     <section className="s19-venue" data-testid={`s19-venue-${view.venue}`} aria-labelledby={titleId}>
-      <SectionHead
-        title={view.name}
-        id={titleId}
-        action={
-          <>
-            {view.markReading ? <SourceAge reading={view.markReading} /> : null}
-            {view.experimental ? <Tag id="experimental" /> : null}
-            <ToneTag tone="ink" glyph={null}>Perpetual</ToneTag>
-          </>
-        }
-      />
+      <div className="s19-vh">
+        <div className="s19-vh__title">
+          <h2 id={titleId} className="os-t-heading s19-v">{view.name}</h2>
+          {view.experimental ? <Tag id="experimental" /> : null}
+          <ToneTag tone="muted" glyph={null}>Perpetual</ToneTag>
+        </div>
+        {view.markReading ? <SourceAge reading={view.markReading} /> : null}
+      </div>
       <dl className="s19-metrics">
         {view.metrics.map((m) => (
           <MetricCell key={m.label} m={m} venue={view.venue} />
@@ -360,13 +348,10 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
                   <th scope="col" className="os-end">Size</th>
                   <th scope="col" className="os-end">Notional</th>
                   <th scope="col" className="os-end">Entry</th>
-                  <th scope="col" className="os-end">Mark</th>
                   <th scope="col" className="os-end">Liquidation</th>
                   <th scope="col" className="os-end">Carry</th>
                   <th scope="col">Health</th>
-                  <th scope="col">Owner</th>
-                  <th scope="col">State</th>
-                  <th scope="col">
+                  <th scope="col" className="os-end">
                     <span className="os-sr">Close</span>
                   </th>
                 </tr>
@@ -423,12 +408,18 @@ function ErrorNote({ error, onRetry, retrying }: { error: Error; onRetry: () => 
 
 function Empty({ multisig }: { multisig: string }) {
   return (
-    <div className="os-card s19-note" data-testid="s19-empty">
-      <h2 className="os-t-heading">No open positions</h2>
-      <p className="os-t-body">Hedges you open from the planner show here.</p>
-      <Link to={`/s/${multisig}/hedge`} className="os-btn os-btn--secondary">
-        Hedge planner
-      </Link>
+    <div className="os-card">
+      <EmptyState
+        title="No open positions"
+        testId="s19-empty"
+        action={
+          <Link to={`/s/${multisig}/hedge`} className="os-btn os-btn--secondary">
+            Hedge planner
+          </Link>
+        }
+      >
+        Hedges you open from the planner show here.
+      </EmptyState>
     </div>
   );
 }

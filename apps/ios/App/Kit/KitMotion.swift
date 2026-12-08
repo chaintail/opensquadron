@@ -1,8 +1,26 @@
 import SwiftUI
 import UIKit
 
-/// Animations built from `OSMotion`. Durations and curves come only from the token file.
+/// Control values of a cubic Bezier timing curve.
+public struct OSCurve: Equatable, Sendable {
+    public let x1: Double
+    public let y1: Double
+    public let x2: Double
+    public let y2: Double
+
+    public init(x1: Double, y1: Double, x2: Double, y2: Double) {
+        self.x1 = x1
+        self.y1 = y1
+        self.x2 = x2
+        self.y2 = y2
+    }
+}
+
+/// Standard SwiftUI animations used by the kit.
 public enum KitMotion {
+    /// Duration of transient value-change highlights and copy confirmations (ms).
+    public static let highlightDurationMs = 1000
+
     public static func seconds(_ ms: Int) -> Double {
         Double(ms) / 1000
     }
@@ -11,22 +29,21 @@ public enum KitMotion {
         .timingCurve(c.x1, c.y1, c.x2, c.y2, duration: seconds(ms))
     }
 
-    /// Press down and release: `motion.pressMs` on the press curve.
-    public static var press: Animation { curve(OSMotion.Easing.press, ms: OSMotion.pressMs) }
+    /// Brief press feedback animation.
+    public static var press: Animation { .easeOut(duration: 0.12) }
 
-    /// Colour changes and a hold released early: `motion.fastMs`, ease out.
-    public static var fast: Animation { curve(OSMotion.Ease.out, ms: OSMotion.fastMs) }
+    /// Quick state return (such as a hold released early).
+    public static var fast: Animation { .easeOut(duration: 0.15) }
 
-    /// Small enters and exits (a new approval dart): `motion.normalMs`, ease out.
-    public static var normal: Animation { curve(OSMotion.Ease.out, ms: OSMotion.normalMs) }
+    /// Standard system transition.
+    public static var normal: Animation { .default }
 
-    /// The value-change tint fading out: `motion.highlightMs`, ease out.
-    public static var highlight: Animation { curve(OSMotion.Ease.out, ms: OSMotion.highlightMs) }
+    /// Value-change highlight fade-out.
+    public static var highlight: Animation { .easeOut(duration: seconds(highlightDurationMs)) }
 }
 
-/// Press feedback for every kit control: scale to `motion.pressScale` over `motion.pressMs` in the
-/// first frame, released from wherever it is. Disabled controls do not scale; with Reduce Motion on
-/// nothing scales.
+/// Subtle stock press feedback for custom-layout buttons. Disabled controls do not animate;
+/// Reduce Motion disables scaling.
 public struct KitPressStyle: ButtonStyle {
     public init() {}
 
@@ -42,13 +59,13 @@ private struct KitPressBody: View {
 
     var body: some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? OSMotion.pressScale : 1)
+            .opacity(configuration.isPressed && isEnabled ? 0.65 : 1)
+            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? 0.97 : 1)
             .animation(KitMotion.press, value: configuration.isPressed)
     }
 }
 
-/// Turns off the scroll view's touch delay (about 150 ms) so a control inside it shows its press in
-/// the first frame. Put it once on the content of each ScrollView or List.
+/// Turns off a scroll view's touch delay so interactive controls respond on the first frame.
 public struct KitImmediateTouches: UIViewRepresentable {
     public init() {}
 
@@ -85,8 +102,7 @@ public extension View {
         background(KitImmediateTouches().allowsHitTesting(false).accessibilityHidden(true))
     }
 
-    /// Sets the identifier tests find this element by (`s05`, `s10-approve`), keeping its children
-    /// reachable when it is a container.
+    /// Sets the accessibility identifier used by UI tests, keeping children reachable.
     @ViewBuilder
     func kitTestId(_ id: String?) -> some View {
         if let id {
@@ -97,7 +113,7 @@ public extension View {
     }
 }
 
-/// Haptics prepared ahead of the moment they fire, so the tick lands with the visual change.
+/// Haptics prepared ahead of the moment they fire so the tick lands with the visual change.
 public enum KitHaptics {
     private static let selection = UISelectionFeedbackGenerator()
 

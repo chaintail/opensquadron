@@ -1,54 +1,67 @@
 package com.opensquadron.app.shell.theme
 
-import androidx.compose.foundation.shape.RoundedCornerShape
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.opensquadron.app.R
-import opensquadron.ui.tokens.OsColor
-import opensquadron.ui.tokens.OsFont
-import opensquadron.ui.tokens.OsFontFamily
-import opensquadron.ui.tokens.OsLayout
-import opensquadron.ui.tokens.OsRadius
-import opensquadron.ui.tokens.OsType
-import opensquadron.ui.tokens.OsTypeRole
 
-/** Which of a type role's three sizes applies, from the window width (`OsLayout` breakpoints). */
+/** Window width bucket for adaptive layouts. */
 enum class SizeClass { Narrow, Phone, Desktop }
 
+private val NARROW_MAX = 359.dp
+private val DESKTOP_MIN = 840.dp
+
+private val StockTypography = Typography()
+private val StockShapes = Shapes()
+
 /**
- * The app theme. Every value comes from `packages/ui-tokens/out/Tokens.kt`; Material components
- * read the same values through the colour scheme, typography and shapes below.
+ * Stock Material 3 app theme. Uses dynamic colour on Android 12+ and the Material 3 baseline
+ * light/dark schemes otherwise, with default Material 3 typography (system font) and shapes.
+ * Light and dark follow the system setting.
  */
 @Composable
-fun OsTheme(content: @Composable () -> Unit) {
+fun OsTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val context = LocalContext.current
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> darkColorScheme()
+        else -> lightColorScheme()
+    }
+    val semantic = if (darkTheme) DarkSemanticColors else LightSemanticColors
     val width = LocalConfiguration.current.screenWidthDp.dp
     val sizeClass = when {
-        width <= OsLayout.narrowMax -> SizeClass.Narrow
-        width >= OsLayout.desktopMin -> SizeClass.Desktop
+        width <= NARROW_MAX -> SizeClass.Narrow
+        width >= DESKTOP_MIN -> SizeClass.Desktop
         else -> SizeClass.Phone
     }
-    val styles = remember(sizeClass) { OsTextStyles(sizeClass) }
-    MaterialTheme(colorScheme = OsColorScheme, typography = styles.material, shapes = OsShapes) {
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = StockTypography,
+        shapes = StockShapes,
+    ) {
         CompositionLocalProvider(
-            LocalOsText provides styles,
-            LocalContentColor provides OsColor.Text.primary,
+            LocalSemanticColors provides semantic,
+            LocalSizeClass provides sizeClass,
+            LocalContentColor provides colorScheme.onSurface,
         ) {
             content()
         }
@@ -56,132 +69,15 @@ fun OsTheme(content: @Composable () -> Unit) {
 }
 
 object OsTheme {
-    /** The text style of a token type role at the current window size. Upper case roles are set by the caller. */
-    @Composable
-    @ReadOnlyComposable
-    fun text(role: OsTypeRole): TextStyle = LocalOsText.current.style(role)
+    /** Semantic colours not covered by Material 3's colour scheme (positive, warning). */
+    val semantic: OsSemanticColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalSemanticColors.current
 
     @Composable
     @ReadOnlyComposable
-    fun sizeClass(): SizeClass = LocalOsText.current.sizeClass
+    fun sizeClass(): SizeClass = LocalSizeClass.current
 }
 
-private val LocalOsText = staticCompositionLocalOf { OsTextStyles(SizeClass.Phone) }
-
-/** Text styles built from `OsType` roles: family with its weight and width axes, size, line height, tracking, tabular figures. */
-class OsTextStyles(val sizeClass: SizeClass) {
-    private val cache = HashMap<OsTypeRole, TextStyle>()
-
-    fun style(role: OsTypeRole): TextStyle = cache.getOrPut(role) {
-        TextStyle(
-            fontFamily = OsFonts.family(role),
-            fontWeight = FontWeight(role.weight),
-            fontSize = when (sizeClass) {
-                SizeClass.Narrow -> role.sizeNarrow
-                SizeClass.Phone -> role.size
-                SizeClass.Desktop -> role.sizeDesktop
-            },
-            lineHeight = role.lineHeight,
-            letterSpacing = role.tracking,
-            fontFeatureSettings = OsFont.numeric,
-            lineHeightStyle = LineHeightStyle(
-                alignment = LineHeightStyle.Alignment.Center,
-                trim = LineHeightStyle.Trim.None,
-            ),
-        )
-    }
-
-    val material: Typography by lazy {
-        Typography(
-            displayLarge = style(OsType.display),
-            displayMedium = style(OsType.display),
-            displaySmall = style(OsType.metric),
-            headlineLarge = style(OsType.pageTitle),
-            headlineMedium = style(OsType.detailTitle),
-            headlineSmall = style(OsType.figure),
-            titleLarge = style(OsType.pageTitle),
-            titleMedium = style(OsType.heading),
-            titleSmall = style(OsType.rowTitle),
-            bodyLarge = style(OsType.body),
-            bodyMedium = style(OsType.bodySmall),
-            bodySmall = style(OsType.caption),
-            labelLarge = style(OsType.button),
-            labelMedium = style(OsType.label),
-            labelSmall = style(OsType.tag),
-        )
-    }
-}
-
-/**
- * Archivo and Martian Mono are variable fonts. Each role gets its own instance at its weight and
- * width; `R.font.*` are generated by the copy<Variant>TokenFonts task under the names in `OsFontFace`.
- */
-object OsFonts {
-    private val cache = HashMap<Triple<OsFontFamily, Int, Float>, FontFamily>()
-
-    @OptIn(ExperimentalTextApi::class)
-    @Synchronized
-    fun family(role: OsTypeRole): FontFamily = cache.getOrPut(Triple(role.family, role.weight, role.width)) {
-        val resource = when (role.family) {
-            OsFontFamily.Sans -> R.font.archivo
-            OsFontFamily.Mono -> R.font.martian_mono
-        }
-        FontFamily(
-            Font(
-                resId = resource,
-                weight = FontWeight(role.weight),
-                variationSettings = FontVariation.Settings(
-                    FontVariation.weight(role.weight),
-                    FontVariation.width(role.width),
-                ),
-            ),
-        )
-    }
-}
-
-val OsColorScheme = lightColorScheme(
-    primary = OsColor.You.base,
-    onPrimary = OsColor.Text.inverse,
-    primaryContainer = OsColor.You.surface,
-    onPrimaryContainer = OsColor.You.strong,
-    inversePrimary = OsColor.You.surface,
-    secondary = OsColor.Text.secondary,
-    onSecondary = OsColor.Text.inverse,
-    secondaryContainer = OsColor.Surface.secondary,
-    onSecondaryContainer = OsColor.Text.primary,
-    tertiary = OsColor.Machine.base,
-    onTertiary = OsColor.Text.inverse,
-    tertiaryContainer = OsColor.Machine.surface,
-    onTertiaryContainer = OsColor.Machine.strong,
-    background = OsColor.Surface.base,
-    onBackground = OsColor.Text.primary,
-    surface = OsColor.Surface.base,
-    onSurface = OsColor.Text.primary,
-    surfaceVariant = OsColor.Surface.secondary,
-    onSurfaceVariant = OsColor.Text.secondary,
-    surfaceTint = OsColor.Surface.base,
-    inverseSurface = OsColor.Text.primary,
-    inverseOnSurface = OsColor.Text.inverse,
-    error = OsColor.Stop.base,
-    onError = OsColor.Text.inverse,
-    errorContainer = OsColor.Stop.surface,
-    onErrorContainer = OsColor.Stop.text,
-    outline = OsColor.Line.strong,
-    outlineVariant = OsColor.Line.subtle,
-    scrim = OsColor.Text.primary,
-    surfaceBright = OsColor.Surface.raised,
-    surfaceDim = OsColor.Surface.inset,
-    surfaceContainerLowest = OsColor.Surface.raised,
-    surfaceContainerLow = OsColor.Surface.raised,
-    surfaceContainer = OsColor.Surface.overlay,
-    surfaceContainerHigh = OsColor.Surface.overlay,
-    surfaceContainerHighest = OsColor.Surface.secondary,
-)
-
-val OsShapes = Shapes(
-    extraSmall = RoundedCornerShape(OsRadius.sm),
-    small = RoundedCornerShape(OsRadius.sm),
-    medium = RoundedCornerShape(OsRadius.md),
-    large = RoundedCornerShape(OsRadius.lg),
-    extraLarge = RoundedCornerShape(OsRadius.lg),
-)
+private val LocalSizeClass = staticCompositionLocalOf { SizeClass.Phone }

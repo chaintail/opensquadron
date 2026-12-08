@@ -1,61 +1,51 @@
 import SwiftUI
 
-/// Draws the layers of an `OSElevation` shadow behind a rounded shape, as CSS draws box-shadow:
-/// the shape grown by the spread, moved by the offset, blurred by half the blur radius.
-struct KitElevationModifier: ViewModifier {
-    let layers: [OSShadowLayer]
-    let radius: CGFloat
+/// Kept for source compatibility with callers referencing shadow layers; stock iOS uses no custom shadows.
+public struct OSShadowLayer: Equatable, Sendable {
+    public let x: CGFloat
+    public let y: CGFloat
+    public let blur: CGFloat
+    public let spread: CGFloat
+    public let color: Color
 
-    func body(content: Content) -> some View {
-        content.background(
-            ZStack {
-                ForEach(Array(layers.enumerated()), id: \.offset) { item in
-                    let layer = item.element
-                    RoundedRectangle(cornerRadius: max(0, radius + layer.spread), style: .continuous)
-                        .fill(layer.color)
-                        .padding(-layer.spread)
-                        .offset(x: layer.x, y: layer.y)
-                        .blur(radius: layer.blur / 2)
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        )
+    public init(x: CGFloat, y: CGFloat, blur: CGFloat, spread: CGFloat, color: Color) {
+        self.x = x
+        self.y = y
+        self.blur = blur
+        self.spread = spread
+        self.color = color
     }
 }
 
 public extension View {
-    /// Shadow for things above the page: `OSElevation.card` at rest, `OSElevation.lift` for a sheet,
-    /// a dock or a toast.
+    /// Kept for API compatibility; stock iOS surfaces rely on system grouping rather than custom shadows.
     func kitElevation(_ layers: [OSShadowLayer], radius: CGFloat) -> some View {
-        modifier(KitElevationModifier(layers: layers, radius: radius))
+        self
     }
 
-    /// A card: raised surface, hairline border, `radius.md`, the resting card shadow, padded by
-    /// `layout.cardPadding`.
-    func kitCard(padding: CGFloat = OSLayout.cardPadding) -> some View {
-        let shape = RoundedRectangle(cornerRadius: OSRadius.md, style: .continuous)
-        return self
+    /// A stock grouped card surface with continuous corners and no custom shadow or border.
+    func kitCard(padding: CGFloat = 16) -> some View {
+        self
             .padding(padding)
-            .background(shape.fill(OSColor.Surface.raised))
-            .overlay(shape.strokeBorder(OSColor.Line.subtle, lineWidth: OSStroke.hairline))
-            .kitElevation(OSElevation.card, radius: OSRadius.md)
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
     }
 
-    /// Stand-in content while data loads: the real component drawn with its own rows, redacted, so
-    /// nothing moves when the values arrive.
+    /// Stand-in content while data loads: the real component redacted so layout does not jump.
     func kitLoading(_ loading: Bool) -> some View {
         redacted(reason: loading ? .placeholder : [])
             .allowsHitTesting(!loading)
     }
 }
 
-/// Lays children out in rows, wrapping to the next row when one is full. Tags and check chips.
+/// Lays children out in rows, wrapping to the next row when one is full.
 public struct KitFlow: Layout {
     let spacing: CGFloat
     let rowSpacing: CGFloat
 
-    public init(spacing: CGFloat = OSSpace.step2, rowSpacing: CGFloat = OSSpace.step2) {
+    public init(spacing: CGFloat = 8, rowSpacing: CGFloat = 8) {
         self.spacing = spacing
         self.rowSpacing = rowSpacing
     }
@@ -81,24 +71,35 @@ public struct KitFlow: Layout {
     }
 
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
+        var rows: [[(LayoutSubview, CGSize)]] = []
+        var current: [(LayoutSubview, CGSize)] = []
+        var x: CGFloat = 0
         for view in subviews {
             let size = view.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + size.width > bounds.maxX {
-                y += rowHeight + rowSpacing
-                x = bounds.minX
-                rowHeight = 0
+            if !current.isEmpty && x + size.width > bounds.width {
+                rows.append(current)
+                current = []
+                x = 0
             }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            current.append((view, size))
             x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
+        }
+        if !current.isEmpty { rows.append(current) }
+
+        var y = bounds.minY
+        for row in rows {
+            let rowHeight = row.map(\.1.height).max() ?? 0
+            var rx = bounds.minX
+            for (view, size) in row {
+                view.place(at: CGPoint(x: rx, y: y + (rowHeight - size.height) / 2), proposal: ProposedViewSize(size))
+                rx += size.width + spacing
+            }
+            y += rowHeight + rowSpacing
         }
     }
 }
 
-/// A placard title with a ruler, an optional number before it and an action after it.
+/// A stock section header with an optional leading number and trailing action.
 public struct SectionHead<Action: View>: View {
     let title: String
     let number: String?
@@ -111,22 +112,19 @@ public struct SectionHead<Action: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: OSSpace.step3) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             if let number {
                 Text(number)
-                    .kitText(OSType.monoMicro, numeric: true)
-                    .foregroundColor(OSColor.Text.muted)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
             Text(title)
-                .kitText(OSType.placard)
-                .foregroundColor(OSColor.Text.secondary)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .fixedSize()
                 .accessibilityAddTraits(.isHeader)
-            KitRuler()
-                .frame(height: OSSpace.step2)
-                .frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
             action
         }
     }
@@ -138,22 +136,12 @@ public extension SectionHead where Action == EmptyView {
     }
 }
 
-/// A hairline across the middle with a tick every `space.2`, in the tick colour.
+/// Stock system divider.
 public struct KitRuler: View {
     public init() {}
 
     public var body: some View {
-        Canvas { ctx, size in
-            let mid = (size.height / 2).rounded()
-            ctx.fill(Path(CGRect(x: 0, y: mid, width: size.width, height: OSStroke.hairline)), with: .color(OSColor.Line.subtle))
-            var x: CGFloat = 0
-            var ticks = Path()
-            while x <= size.width {
-                ticks.addRect(CGRect(x: x, y: 0, width: OSStroke.hairline, height: size.height))
-                x += OSSpace.step2
-            }
-            ctx.fill(ticks, with: .color(OSColor.Line.tick))
-        }
-        .accessibilityHidden(true)
+        Divider()
+            .accessibilityHidden(true)
     }
 }

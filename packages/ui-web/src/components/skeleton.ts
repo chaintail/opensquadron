@@ -29,9 +29,17 @@ export function Skeleton({ loading = true, kind = "text", children, className, t
 
 /**
  * Skeleton mode for a whole area of kit parts: strips, tags, chips, keys, money, key-value rows,
- * gauges and venue cards inside it draw their stand-in text as wells. Marks the area busy.
+ * gauges and venue cards inside it draw their stand-in text as wells. While loading, the stand-in
+ * subtree is hidden from assistive technology and inert (it is geometry, not data), and the area
+ * announces "Loading" (`status`) instead; the area is marked busy.
  */
-export function SkeletonArea({ loading = true, children, className, testId }: { loading?: boolean; children?: ReactNode; className?: string; testId?: string }): ReactElement {
+export function SkeletonArea({ loading = true, status = "Loading", children, className, testId }: { loading?: boolean; status?: string; children?: ReactNode; className?: string; testId?: string }): ReactElement {
   const cls = [loading && "os-skeleton", className].filter(Boolean).join(" ") || undefined;
-  return h("div", { className: cls, "aria-busy": loading || undefined, "data-testid": testId }, children);
+  if (!loading) return h("div", { className: cls, "data-testid": testId }, children);
+  return h(
+    "div",
+    { className: cls, "aria-busy": true, "data-testid": testId },
+    h("span", { className: "os-sr", role: "status" }, status),
+    h("div", { "aria-hidden": true, inert: true }, children),
+  );
 }

@@ -1,10 +1,15 @@
 /** S02 Settings at 1280 and 390 px: endpoints and their test, network, notifications summary. */
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { fraction, lines, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
 
 const phone = (info: TestInfo) => info.project.name === "phone";
 const frame = (info: TestInfo) => (phone(info) ? "390" : "1280");
+const hexRgb = (hex: string) => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+};
 const SETTINGS = "opensquadron.settings.v1";
 const settings = (s: object) => JSON.stringify({ version: 1, network: "mainnet-beta", serverUrl: "", rpcPrimary: null, rpcSecondary: null, explorer: "solscan", ...s });
 const ONE = "api.mainnet-beta.solana.com";
@@ -17,17 +22,17 @@ test.describe("S02 settings", () => {
     await open(page, "/settings", pair);
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
     // Group order: Endpoints, Network, Notifications (Device and Address book are absent; see the pull request).
-    const heads = await page.locator("main h2").allInnerTexts();
+    const heads = await page.locator("main h2:visible").allInnerTexts();
     expect(heads.map((h) => h.toLowerCase())).toEqual(["endpoints", "network", "notifications"]);
     // The endpoints group starts no lower than 0.20 (phone) or 0.22 (desktop) of the window height.
-    const top = (await page.locator("main h2").first().boundingBox())!.y / page.viewportSize()!.height;
+    const top = (await page.locator("main h2:visible").first().boundingBox())!.y / page.viewportSize()!.height;
     expect(top).toBeLessThanOrEqual(phone(info) ? 0.2 : 0.22);
-    // The column is at most 520 px (desktop) and fills the phone.
+    // The column is at most layout.readingMax (desktop) and fills the phone inside layout.gutterPhone.
     const card = await page.getByTestId("s02-rpc-1").locator("xpath=ancestor::ul[1]").boundingBox();
-    if (phone(info)) expect(Math.round(card!.width)).toBe(390 - 32);
-    else expect(card!.width).toBeLessThanOrEqual(520);
+    if (phone(info)) expect(Math.round(card!.width)).toBe(tokens.layout.phoneWidth - 2 * tokens.layout.gutterPhone);
+    else expect(card!.width).toBeLessThanOrEqual(tokens.layout.readingMax);
     for (const id of ["s02-rpc-1", "s02-rpc-2", "s02-server", "s02-network", "s02-explorer", "s02-notifications"]) {
-      expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(48);
+      expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(tokens.layout.touchTarget);
     }
     // Hosts are mono, one line, no cut at this width.
     await expect(page.getByTestId("s02-rpc-1")).toContainText(ONE);
@@ -35,7 +40,7 @@ test.describe("S02 settings", () => {
     expect(await lines(page, '[data-testid="s02-rpc-1"] .ob-row__name')).toBe(1);
     // Group gap: 24 px (phone) or 32 px (desktop) between one card and the next placard.
     const first = await page.locator("main ul").first().boundingBox();
-    const next = await page.locator("main h2").nth(1).boundingBox();
+    const next = await page.locator("main h2:visible").nth(1).boundingBox();
     const gap = next!.y - (first!.y + first!.height);
     expect(gap).toBeGreaterThanOrEqual(24);
     await expect(page.getByTestId("s02-rpc-test")).toHaveText("Test endpoints");
@@ -70,7 +75,7 @@ test.describe("S02 settings", () => {
     expect(during).toEqual(idle);
     expect(after).toEqual(idle);
     await expect(page.getByTestId("s02-rpc-1-dot")).toHaveAttribute("aria-label", "Healthy");
-    expect(await page.getByTestId("s02-rpc-result").evaluate((el) => getComputedStyle(el).color)).toBe("rgb(21, 120, 74)");
+    expect(await page.getByTestId("s02-rpc-result").evaluate((el) => getComputedStyle(el).color)).toBe(hexRgb(tokens.day.color.cleared.text));
     await shot(page, `S02-${frame(info)}-day-pass`);
   });
 

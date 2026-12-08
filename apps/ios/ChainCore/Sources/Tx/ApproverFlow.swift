@@ -51,8 +51,8 @@ public struct VerifiedProposalState: Sendable, Equatable {
 /// 4. Local transaction construction with only allowed instructions.
 /// 5. Real `vault_transaction_execute` simulation gating execute.
 public enum ApproverFlow {
-    public static let clockSysvarAddress = "SysvarC1ock11111111111111111111111111111111"
-    public static let sysvarProgramId = "Sysvar1111111111111111111111111111111111111"
+    public static let clockSysvarAddress = ClockAgreement.clockSysvar
+    public static let sysvarProgramId = ClockAgreement.sysvarOwner
 
     public static func loadVerifiedProposal(
         rpc: SolanaRpcClient,
@@ -177,19 +177,15 @@ public enum ApproverFlow {
             guard !overflow else {
                 throw TransactionBuildError.proposalNotExecutable("Time-lock release timestamp overflow")
             }
-            let verifiedClock = try await rpc.readVerified([clockSysvarAddress], commitment: commitment)
-            guard let clockAccount = verifiedClock.accounts[0],
-                  clockAccount.owner == sysvarProgramId,
-                  !clockAccount.executable
-            else {
-                throw RpcError.protocolViolation("Invalid verified Clock sysvar account")
+            let clockRead = try await rpc.readClock(commitment: commitment)
+            guard clockRead.read.match, let agreedClock = clockRead.clock else {
+                throw VerificationMismatchError(read: RpcVerifiedRead(
+                    accounts: [],
+                    endpoints: clockRead.read.endpoints,
+                    match: false
+                ))
             }
-            let clockBytes = [UInt8](try clockAccount.decodedData())
-            guard clockBytes.count == 40 else {
-                throw RpcError.protocolViolation("Invalid verified Clock sysvar length")
-            }
-            let unixTimestamp = readI64LE(clockBytes, offset: 32)
-            guard unixTimestamp >= releaseTimestamp else {
+            guard agreedClock.unixTimestamp >= releaseTimestamp else {
                 throw TransactionBuildError.timeLockNotReleased(releaseTimestamp: releaseTimestamp)
             }
         }
@@ -215,13 +211,5 @@ public enum ApproverFlow {
             throw TransactionBuildError.simulationFailed(err)
         }
         return (tx, simulation)
-    }
-
-    private static func readI64LE(_ bytes: [UInt8], offset: Int) -> Int64 {
-        var bits: UInt64 = 0
-        for i in 0..<8 {
-            bits |= UInt64(bytes[offset + i]) << UInt64(i * 8)
-        }
-        return Int64(bitPattern: bits)
     }
 }

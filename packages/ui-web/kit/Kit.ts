@@ -6,7 +6,25 @@ import { createElement as h, Fragment, useState, type ReactElement, type ReactNo
 import {
   AckGate,
   AllocationBar,
+  Arrows,
+  Banner,
   Button,
+  Change,
+  Checks,
+  Chevrons,
+  EmptyState,
+  Loader,
+  Mark as KitMark,
+  MemberVic,
+  Quorum,
+  Seal,
+  Segmented,
+  SetRow,
+  Step,
+  Steps,
+  Tabs,
+  WordMark,
+  TABLET,
   CheckChip,
   Chip,
   CountdownChip,
@@ -47,6 +65,7 @@ import {
   type TableProps,
   type TagId,
 } from "../src/index.ts";
+import { typeCss } from "../src/roles.ts";
 
 /** A fixed moment, so every render of the page reads the same: 4 Dec 2026 14:02 UTC. */
 export const NOW = Date.UTC(2026, 11, 4, 14, 2, 0);
@@ -55,34 +74,35 @@ export const KEY = "5Fq2tHnXkJ8wQyZr3vB7mLp4sD9cE6aN1uGhWd8K";
 export const SIG = "3vRk8qZt7LmNw2XpYc5HdJ9sBfE4aGu6TzQo1KrVnMxW8yPeCbL2sDhF7jA3gUiN5tR9wXqZm4kE6vBy";
 
 export const kitPageCss = String.raw`
-html{background:${v("color.surface.base")};color:${v("color.text.primary")}}
-body{margin:0;font-family:${v("font.family.sans")};font-size:15px;line-height:1.45;font-weight:420;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+html{background:${v("color.surface.base")};color:${v("color.text.primary")};color-scheme:dark light}
+body{margin:0;font-family:${v("font.family.sans")};font-size:16px;line-height:1.5;font-weight:${v("font.weight.regular")};font-variant-numeric:${v("font.numeric")};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 *,*::before,*::after{box-sizing:border-box}
-.k-bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;height:56px;padding:0 ${v("layout.gutter")};
-  background:var(--color-surface-glass, rgba(241,238,230,.86));-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid ${v("color.line.subtle")}}
-.k-bar svg{width:26px;height:26px;color:${v("color.text.primary")}}
-.k-word{font-stretch:125%;font-weight:800;font-size:14.5px;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
-.k-word em{font-style:normal;font-weight:340}
-.k-bar .os-t-placard{margin-left:auto;color:${v("color.text.muted")}}
+.k-bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;min-height:60px;padding:0 ${v("layout.gutter")};background:${v("color.surface.base")};box-shadow:0 1px 0 ${v("color.line.subtle")}}
+.k-bar .os-mark{width:28px;height:28px}
+.k-bar .os-t-placard{margin-left:auto;color:${v("color.text.secondary")}}
 .k-main{padding:${v("space.4")} ${v("layout.gutter")} ${v("space.7")};max-width:1240px;margin:0 auto}
 .k-head h1{margin:0}
-.k-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:${v("space.6")};margin-top:${v("space.5")}}
+.k-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;margin-top:20px}
 .k-sec{min-width:0}
-.k-card{padding:${v("space.4")}}
-.k-stack{display:flex;flex-direction:column;gap:${v("space.3")}}
-.k-stack-lg{display:flex;flex-direction:column;gap:${v("space.5")}}
-.k-label{display:block;margin-bottom:${v("space.2")};font-family:${v("font.family.mono")};font-stretch:80%;font-size:11px;line-height:1;color:${v("color.text.muted")}}
-.k-row{display:flex;flex-wrap:wrap;gap:${v("space.3")};align-items:center}
-.k-kv{display:grid;grid-template-columns:auto 1fr;gap:10px ${v("space.4")};margin:0;font-size:14px}
+.k-card{padding:16px}
+.k-stack{display:flex;flex-direction:column;gap:12px}
+.k-stack-lg{display:flex;flex-direction:column;gap:20px}
+.k-label{display:block;margin-bottom:8px;${typeCss("placard")};color:${v("color.text.secondary")}}
+.k-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.k-kv{display:grid;grid-template-columns:auto 1fr;gap:10px 16px;margin:0;font-size:14px}
 .k-kv dt{color:${v("color.text.secondary")};white-space:nowrap}
-.k-kv dd{margin:0;text-align:right;font-weight:560;font-variant-numeric:tabular-nums;min-width:0}
+.k-kv dd{margin:0;text-align:right;font-weight:${v("font.weight.semibold")};font-variant-numeric:${v("font.numeric")};min-width:0}
 .k-p{margin:0;max-width:60ch}
 .k-multi{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 20px}
-.k-dock{padding:${v("space.3")};border:1px solid ${v("color.line.subtle")};border-radius:${v("radius.md")};background:${v("color.surface.base")}}
-@media (min-width:900px){
-  .k-bar{padding:0 ${v("layout.gutterWide")};height:60px}
-  .k-main{padding:${v("space.6")} ${v("layout.gutterWide")} ${v("space.7")}}
-  .k-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:${v("space.6")} ${v("space.5")};align-items:start}
+.k-dock{padding:12px;border-radius:${v("radius.md")};background:${v("color.surface.base")};box-shadow:${v("elevation.card")}}
+.k-list{padding:0;overflow:hidden}
+.k-list>*+*{box-shadow:inset 0 1px 0 ${v("color.line.subtle")}}
+.k-ld{color:${v("color.you.base")}}
+.k-ld .os-loader{width:24px;height:24px}
+@media ${TABLET}{
+  .k-bar{padding:0 ${v("layout.gutterWide")}}
+  .k-main{padding:24px ${v("layout.gutterWide")} ${v("space.7")}}
+  .k-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 20px;align-items:start}
   .k-wide{grid-column:1/-1}
 }
 `;
@@ -104,12 +124,9 @@ export function Label({ children }: { children?: string }): ReactElement {
   return h("span", { className: "k-label" }, children);
 }
 
+/** Topaz's mark from the token file. */
 export function Mark(): ReactElement {
-  return h(
-    "svg",
-    { viewBox: "0 0 64 64", "aria-hidden": true },
-    h("g", { fill: "currentColor" }, ...["M32 5 42 25 32 20 22 25Z", "M16 22 26 42 16 37 6 42Z", "M48 22 58 42 48 37 38 42Z", "M32 39 42 59 32 54 22 59Z"].map((d) => h("path", { key: d, d }))),
-  );
+  return h(KitMark);
 }
 
 const SERIES = ["1201450.12", "1198320.4", "1210004.9", "1206770", "1219880.55", "1224310.2", "1216002.75", "1230118", "1241990.3", "1236502.1", "1248870", "1252433.6", "1246109.9", "1259002.45", "1263880", "1271204.3", "1266990.15", "1275311.8", "1281002", "1278340.5", "1284319.53"];
@@ -141,7 +158,7 @@ export function Kit({ live = true }: { live?: boolean }): ReactElement {
     Fragment,
     null,
     h(KitStyles),
-    h("header", { className: "k-bar" }, h(Mark), h("span", { className: "k-word" }, "Open", h("em", null, "Squadron")), h("span", { className: "os-t-placard" }, "Kit")),
+    h("header", { className: "k-bar" }, h(KitMark), h(WordMark, { label: "OpenSquadron" }), h("span", { className: "os-t-placard" }, "Kit")),
     h(
       "main",
       { className: "k-main", "data-testid": "kit" },
@@ -162,8 +179,9 @@ export function Kit({ live = true }: { live?: boolean }): ReactElement {
               { className: "k-stack" },
               h("div", { className: "k-row" }, h(Button, { tone: "primary" }, "Approve 12,500 USDC"), h(Button, null, "Reject")),
               h("div", { className: "k-row" }, h(Button, { tone: "pass", glyph: "play" }, "Execute now"), h(Button, { tone: "danger" }, "Close position")),
+              h("div", { className: "k-row" }, h(Button, { tone: "line" }, "Review"), h(Button, { tone: "quiet" }, "Explorer"), h(Button, { tone: "primary", loading: true }, "Sending")),
               h("div", { className: "k-row" }, h(Button, { small: true, glyph: "copy" }, "Copy key"), h(Button, { small: true }, "Try again"), h(Button, { tone: "primary", disabled: true }, "Send 0 SOL")),
-              h("div", { className: "k-row" }, h(IconButton, { glyph: "back", label: "Back" }), h(IconButton, { glyph: "close", label: "Close" }), h(IconButton, { glyph: "copy", label: "Copy" })),
+              h("div", { className: "k-row" }, h(IconButton, { glyph: "back", label: "Back" }), h(IconButton, { glyph: "close", label: "Close" }), h(IconButton, { glyph: "copy", label: "Copy" }), h(IconButton, { glyph: "moon", label: "Theme" }), h(IconButton, { glyph: "more", label: "More", disabled: true })),
             ),
           ),
         ),
@@ -466,11 +484,11 @@ export function Kit({ live = true }: { live?: boolean }): ReactElement {
             h(
               "div",
               { className: "k-stack-lg" },
-              h(Sparkline, { values: SERIES, label: "Treasury value over 30 days, from $1,201,450.12 to $1,284,319.53", height: 96, area: true, grid: true, axis: ["30 d", "now"] }),
+              h(Sparkline, { values: SERIES, label: "Treasury value over 30 days, from $1,201,450.12 to $1,284,319.53", height: 96, area: true, grid: true, axis: ["30 d", "now"], tip: (i: number) => usd(SERIES[i] ?? "0", "halfEven"), testId: "kit-spark" }),
               h(
                 "div",
                 { className: "k-row", style: { flexWrap: "nowrap" } },
-                h("div", { style: { flex: 1, minWidth: 0 } }, h(Sparkline, { values: SMALL, label: "SOL price over 10 days", height: 28, tone: "pass" })),
+                h("div", { style: { flex: 1, minWidth: 0 } }, h(Sparkline, { values: SMALL, label: "SOL price over 10 days", height: 28, tone: "pass", probe: false })),
                 h("b", { className: "os-num", style: { whiteSpace: "nowrap" } }, usd("199.6", "halfEven")),
               ),
             ),
@@ -508,8 +526,112 @@ export function Kit({ live = true }: { live?: boolean }): ReactElement {
                 { className: "k-stack" },
                 h(Gauge, { value: "72", tone: "pass", text: "72%", label: "Health 72%" }),
                 h(Gauge, { value: "64", before: "41", text: "41% to 64%", label: "Margin used from 41% to 64%" }),
+                h(Gauge, {
+                  value: "38",
+                  tone: "pass",
+                  text: "38%",
+                  label: "Exposure 38% of the 60% limit",
+                  scale: ["0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100"].map((at) => ({ at, label: Number(at) % 25 === 0 || at === "100" ? `${at}%` : undefined })),
+                  testId: "kit-gauge-scale",
+                }),
               ),
             ),
+          ),
+        ),
+
+        // 12 Brand and member count
+        h(
+          Sec,
+          { no: "12", title: "Mark, loader and member count" },
+          h(
+            Card,
+            null,
+            h(
+              "div",
+              { className: "k-stack-lg" },
+              h("div", { className: "k-row" }, h(KitMark), h(WordMark, { label: "OpenSquadron" }), h("span", { className: "k-ld" }, h(Loader, { label: "Loading", testId: "kit-loader" }))),
+              h("div", { className: "k-row" }, h(Chevrons, { members: 3, approve: 2, testId: "kit-chevrons" }), h("span", { className: "os-t-member-line" }, "2 of 3"), h(Chevrons, { members: 4, approve: 2, you: 4 })),
+              h(MemberVic, {
+                members: [
+                  { key: "a", label: "Desk wallet" },
+                  { key: "b", label: "You", you: true },
+                  { key: "c", label: "Navigator" },
+                ],
+                approve: 2,
+                caption: "10 min time lock",
+                testId: "kit-vic",
+              }),
+              h("div", { className: "k-row" }, h(Arrows, { n: 3, size: 44, states: ["on", "on", "off"] }), h(Arrows, { n: 4, size: 44, states: ["ink", "ink", "off", "off"] }), h(Arrows, { n: 2, size: 44, states: ["on", "dim"] })),
+            ),
+          ),
+        ),
+
+        // 13 Segmented control and tabs
+        h(
+          Sec,
+          { no: "13", title: "Segments and tabs" },
+          h(
+            Card,
+            null,
+            h(
+              "div",
+              { className: "k-stack-lg" },
+              h(Segmented, { label: "Appearance", value: filter === "you" ? "day" : "night", onChange: (x: string) => setFilter(x === "day" ? "you" : "all"), options: [{ value: "night", label: "Night" }, { value: "day", label: "Day" }, { value: "system", label: "System" }], testId: "kit-seg" }),
+              h(Segmented, { compact: true, label: "View", value: "decoded", onChange: () => undefined, options: [{ value: "decoded", label: "Decoded" }, { value: "raw", label: "Raw" }] }),
+              h(Tabs, { label: "Proposals", value: "open", onChange: () => undefined, options: [{ value: "open", label: "Open", count: 3 }, { value: "history", label: "History" }] }),
+            ),
+          ),
+        ),
+
+        // 14 Checks, quorum, steps and the seal
+        h(
+          Sec,
+          { no: "14", title: "Checks, steps and the seal", wide: true },
+          h(
+            "div",
+            { className: "k-stack-lg" },
+            h(Checks, {
+              testId: "kit-checks",
+              items: [
+                { key: "sim", state: "pass", label: "Simulated as vault", detail: "Balances match" },
+                { key: "price", state: "review", label: "Price", detail: "−0.4% from Pyth" },
+                { key: "to", state: "stop", label: "New address", detail: "Never paid before" },
+                { key: "keeper", state: "keeper", label: "Fill by keeper", detail: "Jupiter fills it" },
+              ],
+            }),
+            h(
+              Card,
+              null,
+              h(Quorum, { voters: 3, threshold: 2, approved: 1 }),
+              h(
+                Steps,
+                { label: "Signing" },
+                h(Step, { state: "done", n: 1, word: "Confirm in Solflare", end: "Signed" }),
+                h(Step, { state: "now", n: 2, word: "Sending" }),
+                h(Step, { state: "todo", n: 3, word: "Approved" }),
+              ),
+              h(Seal, { word: "Approved", art: h(Arrows, { n: 2, size: 64, states: ["on", "on"] }), hint: "Executable after the 10 min wait.", stamp: false }, h(Formation, { voters: 2, threshold: 2, approved: 2, rejected: 0 })),
+            ),
+          ),
+        ),
+
+        // 15 Empty, banners and setting rows
+        h(
+          Sec,
+          { no: "15", title: "Empty, banners and rows", wide: true },
+          h(
+            "div",
+            { className: "k-stack-lg" },
+            h(Banner, { tone: "stop", title: "Endpoints disagree" }, "The two endpoints report different balances. Nothing to sign until they agree."),
+            h(Banner, { tone: "review", title: "Price moved" }, "SOL moved 1.9% since this was proposed."),
+            h(Banner, { tone: "pass", title: "Executed" }, "1.00 SOL short is open at Jupiter Perps."),
+            h(
+              "div",
+              { className: "os-card k-list os-setrows" },
+              h(SetRow, { glyph: "positions", label: "Positions", detail: "Open perps and their health", href: "#positions" }),
+              h(SetRow, { glyph: "moon", label: "Appearance", end: "System" }),
+            ),
+            h(Card, null, h(EmptyState, { title: "No open positions", art: h(Arrows, { n: 3, size: 64, states: ["off", "off", "off"] }) }, "Hedges you open from the planner show here."), h("div", { className: "k-row" }, h(Change, { value: "1.2", period: "today" }, "+1.2%"), h(Change, { value: "-0.4" }, "−0.4%"))),
           ),
         ),
       ),

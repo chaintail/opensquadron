@@ -1,0 +1,24 @@
+/*
+ * S03 Squadrons phone layout (below `layout.tabletMin` 720 px). Keeps squadron names and exact
+ * money amounts unclipped alongside the pending badge, health mark and 48 px overflow button
+ * inside `layout.gutterPhone`, using token spacing roles only; shared row styles live in
+ * connect/bridge/bridge.css.
+ */
+@media (width < 720px) {
+  .s03-item > .ob-row--roster {
+    gap: var(--spacing-2);
+    padding-inline: var(--spacing-3) var(--spacing-2);
+  }
+  .s03-item .ob-row__facts {
+    gap: var(--spacing-2);
+  }
+  .s03-item .ob-end {
+    gap: var(--spacing-2);
+  }
+  .s03-item .ob-end .ob-chev {
+    display: none;
+  }
+  .s03-item .ob-more {
+    margin-inline: calc(var(--spacing-2) * -1) var(--spacing-1);
+  }
+}

@@ -9,6 +9,11 @@
 .s13 {
   --s13-mark: 20px;
 }
+@media (min-width: 900px) {
+  .s13 {
+    padding-inline: 0;
+  }
+}
 .s13-body {
   display: flex;
   flex-direction: column;
@@ -39,7 +44,7 @@
 }
 .s13-mark--review {
   background: var(--color-verdict-review);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-tag);
 }
 .s13-mark--stop {
   background: var(--color-verdict-stop);
@@ -124,10 +129,7 @@
   margin-top: var(--spacing-1);
 }
 
-/* ---------- lingering ---------- */
-.s13-lingering .os-strips {
-  gap: var(--spacing-3);
-}
+/* ---------- lingering: Onyx .os-strips renders a continuous rounded list ---------- */
 
 /* ---------- skeleton ---------- */
 .is-skel .s13-mark {

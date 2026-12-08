@@ -7,7 +7,7 @@ import type { CardData, CardId } from "@opensquadron/contracts/agentic";
 import { buildTemplate } from "./template.ts";
 import type { Template } from "./template.ts";
 
-export { CARD_FONT_MAX_BYTES, CARD_MAX_BYTES, CARD_REST_MAX_BYTES, buildTemplate, pruneTokens } from "./template.ts";
+export { CARD_FONT_MAX_BYTES, CARD_MAX_BYTES, CARD_REST_MAX_BYTES, buildTemplate, pruneTokens, usedFaces } from "./template.ts";
 export type { Template } from "./template.ts";
 
 const cache = new Map<CardId, Template>();

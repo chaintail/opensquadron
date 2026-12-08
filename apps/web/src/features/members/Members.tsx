@@ -7,11 +7,11 @@
  */
 import { useMemo } from "react";
 import type { SquadronSnapshot } from "@opensquadron/contracts";
-import { Glyph, KeyText, KitStyles, Tag, ToneTag, clock } from "@opensquadron/ui-web";
+import { Glyph, KeyText, KitStyles, MemberVic, SectionHead, Tag, ToneTag, clock } from "@opensquadron/ui-web";
 import { useSquadron } from "../../data/api/index.ts";
 import { useIdentity, useParams, useSettings, explorerUrl } from "../../app/index.ts";
 import { ErrorRow, PageHead } from "./shared.tsx";
-import { limitRows, memberRows, settings } from "./model.ts";
+import { limitRows, memberRows, settings, vicCaption, vicMembers } from "./model.ts";
 import type { LimitRow, MemberRow, Setting } from "./model.ts";
 import { W } from "./words.ts";
 import "./members.css";
@@ -143,7 +143,15 @@ export function Members() {
 
   const view = useMemo(() => {
     const s = snapshot ?? STAND_IN;
-    return { rows: memberRows(s, viewerKey), settings: settings(s), limits: limitRows(s), slot: s.slot };
+    return {
+      rows: memberRows(s, viewerKey),
+      vic: vicMembers(s, viewerKey),
+      threshold: s.threshold,
+      caption: vicCaption(s.timeLockSec),
+      settings: settings(s),
+      limits: limitRows(s),
+      slot: s.slot,
+    };
   }, [snapshot, viewerKey]);
 
   const skeleton = !snapshot && !q.isError;
@@ -155,46 +163,50 @@ export function Members() {
   return (
     <div className="sx-page s12" data-testid="s12">
       <KitStyles />
-      <PageHead title={W.title} line={line} skeleton={skeleton} testId="s12-slot" />
+      <PageHead title={W.squadron} line={line} skeleton={skeleton} testId="s12-slot" />
       {failed ? <ErrorRow message={W.readError} showingFrom={at ? W.showingFrom(at) : null} onRetry={retry} testId="s12-error" /> : null}
       {snapshot || skeleton ? (
         <div className={skeleton ? "s12-grid is-skel" : "s12-grid"} aria-busy={skeleton || undefined}>
-          <section className="sx-card s12-members" aria-label={W.title}>
-            <ul className="s12-list">
-              {view.rows.map((row) => (
-                <MemberItem key={row.key} row={row} href={explorerUrl(app, "address", row.key)} />
+          {view.vic.length > 0 ? (
+            <div className="s12-formation" aria-hidden={skeleton || undefined}>
+              <MemberVic members={view.vic} approve={view.threshold} caption={view.caption} testId="s12-formation" />
+            </div>
+          ) : null}
+          <section className="os-card s12-settings" data-testid="s12-settings" aria-labelledby="s12-settings-title">
+            <div className="s12-cardhead">
+              <h2 className="os-t-placard s12-sk" id="s12-settings-title">
+                {W.settings}
+              </h2>
+              <Tag id="onChain" testId="s12-on-chain" />
+            </div>
+            <dl className="s12-settings__rows">
+              {view.settings.map((s) => (
+                <SettingRow key={s.id} s={s} />
               ))}
-            </ul>
+            </dl>
           </section>
-          <div className="s12-side">
-            <section className="sx-card s12-settings" data-testid="s12-settings" aria-labelledby="s12-settings-title">
-              <div className="s12-cardhead">
-                <h2 className="os-t-placard s12-sk" id="s12-settings-title">
-                  {W.settings}
-                </h2>
-                <Tag id="onChain" testId="s12-on-chain" />
-              </div>
-              <dl className="s12-settings__rows">
-                {view.settings.map((s) => (
-                  <SettingRow key={s.id} s={s} />
+          <div className="s12-section">
+            <SectionHead variant="list" title={W.title} count={view.rows.length} id="s12-members-title" testId="s12-members-head" />
+            <section className="os-card s12-members" aria-label={W.title}>
+              <ul className="s12-list">
+                {view.rows.map((row) => (
+                  <MemberItem key={row.key} row={row} href={explorerUrl(app, "address", row.key)} />
                 ))}
-              </dl>
+              </ul>
             </section>
-            {!skeleton && view.limits.length > 0 ? (
-              <section className="sx-card s12-limits" data-testid="s12-spending-limits" aria-labelledby="s12-limits-title">
-                <div className="s12-cardhead">
-                  <h2 className="os-t-placard" id="s12-limits-title">
-                    {W.spendingLimits}
-                  </h2>
-                </div>
+          </div>
+          {!skeleton && view.limits.length > 0 ? (
+            <div className="s12-section" data-testid="s12-spending-limits">
+              <SectionHead variant="list" title={W.spendingLimits} count={view.limits.length} id="s12-limits-title" />
+              <section className="os-card s12-limits" aria-labelledby="s12-limits-title">
                 <ul className="s12-limits__list">
                   {view.limits.map((l, i) => (
                     <LimitItem key={l.address} l={l} n={i} />
                   ))}
                 </ul>
               </section>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

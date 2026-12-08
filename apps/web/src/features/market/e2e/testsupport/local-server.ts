@@ -16,11 +16,13 @@ import type { CallLogEntry } from "@opensquadron/contracts";
 
 const SOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const KNOWN_PAIR = "HJPjoWUrhoZzkNfRpHuieeFk9WcZWjwy6PBjZ81ngndJ";
 const FIXTURES = new URL("../../../../../../../packages/market/src/cmc/fixtures/", import.meta.url);
 const read = (name: string): string => readFileSync(new URL(`${name}.json`, FIXTURES), "utf8");
 const BODIES: Record<string, string> = {
   "/v1/cryptocurrency/map": "map",
   "/v2/cryptocurrency/info": "info",
+  "/v3/cryptocurrency/quotes/latest": "quotes-v3",
   "/v2/cryptocurrency/quotes/latest": "quotes",
   "/v1/global-metrics/quotes/latest": "global",
   "/v3/fear-and-greed/latest": "fear",
@@ -44,6 +46,7 @@ const cmc = createCoinMarketCap({
   gate: JSON.parse(read("event-gate")),
   apiKey: "local-check",
   fetch: replay,
+  pairs: [KNOWN_PAIR],
   onCall: log.record,
 });
 await cmc.prices(["SOL", SOL, USDC]);

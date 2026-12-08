@@ -1,6 +1,6 @@
 # Cards C1 to C4
 
-The four ChatGPT cards of `docs/design/screens/cut23/C1-treasury-card.md` to `C4-draft-card.md`, each one self-contained HTML file: tokens, the two fonts, the card sheet and the card script are inlined, and nothing is fetched when it opens. The tool's `structuredContent` is written into the page with text-only DOM calls.
+The four ChatGPT cards of `docs/design/screens/cut23/C1-treasury-card.md` to `C4-draft-card.md`, each one self-contained HTML file: tokens, the card subsets of the fonts (`fonts/`), the card sheet and the card script are inlined, and nothing is fetched when it opens. The tool's `structuredContent` is written into the page with text-only DOM calls.
 
 | Card | Tool results | Template |
 |---|---|---|
@@ -16,7 +16,8 @@ The four ChatGPT cards of `docs/design/screens/cut23/C1-treasury-card.md` to `C4
 | `client/` | The card in typed sources: exact formats, wording port, rules, checks, views (pure functions to node trees), the run-time. Only erasable TypeScript, one `import` per line |
 | `client.generated.js` | The browser script built from `client/` by `build.ts`; committed, and a test fails when it is stale |
 | `styles.ts` | The card sheet, tokens through CSS variables only |
-| `template.ts` | Assembles a template: prunes `tokens.css` to the variables the card reads, inlines the fonts, adds sheet and script |
+| `template.ts` | Assembles a template: prunes `tokens.css` to the variables the card reads, inlines the faces the card uses from `fonts/`, adds sheet and script |
+| `fonts/` | The card subsets of OS Sans and OS Mono, `coverage.json` and `subset.py`, which cuts them from `packages/ui-tokens/fonts` |
 | `server.ts` | `cardTemplate`, `cardResources`, `fixtureCardHtml` (the `./server` export) |
 | `states.ts`, `targets.ts`, `render.ts` | The fixture renderer: every state of the card files, their numeric targets, one headless capture per render |
 | `renders/` | The PNGs named in the "Renders" lines, and `measure.json` with the measured sizes and the verdict of each target |

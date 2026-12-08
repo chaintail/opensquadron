@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { injectWallet } from "./wallet.ts";
 
 const DIR = process.env.S20_SHOTS_DIR;
@@ -20,7 +21,12 @@ test.skip(!DIR, "S20_SHOTS_DIR is not set");
 const fontDir = join(dirname(createRequire(import.meta.url).resolve("@opensquadron/ui-tokens/package.json")), "fonts");
 const face = (family: string, file: string, weight: string, stretch: string) =>
   `@font-face{font-family:"${family}";src:url(data:font/woff2;base64,${readFileSync(join(fontDir, file)).toString("base64")}) format("woff2");font-weight:${weight};font-stretch:${stretch}}`;
-const FONTS = DIR ? face("Archivo", "Archivo.woff2", "100 900", "62% 125%") + face("Martian Mono", "MartianMono.woff2", "100 800", "75% 112.5%") : "";
+// Every face the tokens declare (`font.face`): OS Sans per weight, OS Mono, and Archivo for the word mark.
+const FONTS = DIR
+  ? Object.values(tokens.font.face)
+      .flatMap((f) => Object.entries(f.files).map(([weight, file]) => face(f.name, `${file}.woff2`, weight.replace("-", " "), f.stretch)))
+      .join("")
+  : "";
 
 async function open(page: Page, opts: { kase?: string; wallet?: boolean; holdSign?: boolean; ageMs?: number } = {}) {
   if (opts.wallet !== false) await injectWallet(page, MEMBER, opts.holdSign);

@@ -93,7 +93,15 @@ function SkeletonCells({ count, global }: { count: number; global?: boolean }): 
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className={global ? "s16-cell s16-cell--global s16-sk" : "s16-cell s16-sk"} aria-hidden="true">
           <span className={global ? "s16-sym os-t-caption" : "s16-sym os-t-label"}>{global ? "Market cap" : (STAND_IN_ASSETS[i]?.symbol ?? "SOL")}</span>
-          <span className="s16-val os-t-figure">$0.00</span>
+          <span className="s16-val os-t-figure">
+            {global && i === 0 ? (
+              <button type="button" className="os-term" tabIndex={-1} disabled>
+                $0.00
+              </button>
+            ) : (
+              "$0.00"
+            )}
+          </span>
           {global ? null : <span className="s16-chg os-t-caption">+0.0%</span>}
         </div>
       ))}

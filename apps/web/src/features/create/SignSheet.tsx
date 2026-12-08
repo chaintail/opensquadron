@@ -226,7 +226,7 @@ export function SignSheet(props: {
           <dd data-numeric="">{feeText(fee.sol)}</dd>
         </dl>
       ) : null}
-      {phase.at === "ready" ? <HoldCreate label={ADDED.holdCreate} accessible={`${ADDED.holdCreate} squadron`} onConfirm={() => void sign(phase.value, phase.fee)} testId="s04-hold" /> : null}
+      {phase.at === "ready" ? <HoldCreate label={ADDED.holdCreate} accessible={`${ADDED.holdCreate} squadron`} onConfirm={() => void sign(phase.value, phase.fee)} waitForSheet testId="s04-hold" /> : null}
       {phase.at === "wallet" ? <div className="os-block" role="status" data-testid="s04-sign-wallet">{ADDED.confirmInWallet(walletName)}</div> : null}
       {phase.at === "sending" ? <div className="os-block" role="status" data-testid="s04-sign-sending">{ADDED.sending}</div> : null}
       {phase.at === "failed" ? (

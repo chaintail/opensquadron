@@ -1,6 +1,8 @@
 /**
- * Table, sparkline, bars and the section head, lifted from the reference entry.
- * Figures are end-aligned and tabular; bars use print patterns so colour is never the only signal.
+ * Table, sparkline, bars and the section heads, lifted from Onyx (`.tbl`, `.navchart`, `.bar`,
+ * `.gauge`, `.sh`, `.sec>h3`). Figures are end-aligned and tabular. The allocation bar is Onyx's
+ * 8 px bar split in the accent and `line.strong` (an extension, ONYX-DELTA (e)); a legend names
+ * every part, so colour is never the only signal.
  */
 import { createElement as h, useLayoutEffect, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { Exact } from "@opensquadron/contracts";
@@ -68,7 +70,7 @@ export interface SparklineProps {
   /** What the line shows, read by screen readers: "Treasury value over 30 days, from $1.2M to $1.3M". */
   label: string;
   height?: number;
-  /** Hatched area under the line. */
+  /** The `color.chart.area` fill under the line. */
   area?: boolean;
   /** Dashed rules at a quarter, half and three quarters. */
   grid?: boolean;
@@ -77,6 +79,13 @@ export interface SparklineProps {
   axis?: [string, string];
   /** Width before the first measure. */
   initialWidth?: number;
+  /**
+   * Probing (Onyx `.navchart` scrub): a pointer or a finger on the line, or the arrow keys once it
+   * has focus, draws a dashed crosshair and a value tip on `surface.field`. On by default.
+   */
+  probe?: boolean;
+  /** The tip's words for point `i`; the exact value by default. */
+  tip?: (i: number) => ReactNode;
   testId?: string;
 }
 
@@ -84,10 +93,11 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 let hatchSeq = 0;
 
 /** Drawn to its measured width so the hatch and the end dot keep their shape. */
-export function Sparkline({ values, label, height = 48, area, grid, tone = "ink", axis, initialWidth = 320, testId }: SparklineProps): ReactElement {
+export function Sparkline({ values, label, height = 48, area, grid, tone = "ink", axis, initialWidth = 320, probe = true, tip, testId }: SparklineProps): ReactElement {
   const box = useRef<HTMLDivElement | null>(null);
   const [w, setW] = useState(initialWidth);
   const [hatch] = useState(() => `os-hatch-${++hatchSeq}`);
+  const [at, setAt] = useState<number | null>(null);
   useIsoLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -102,6 +112,36 @@ export function Sparkline({ values, label, height = 48, area, grid, tone = "ink"
     return () => ro.disconnect();
   }, []);
   const g = sparkGeometry(values, w, height, 5);
+  const n = values.length;
+  const live = probe && g !== null && n > 0;
+  const nearest = (clientX: number, target: Element): number => {
+    const r = target.getBoundingClientRect();
+    const k = r.width > 0 ? (clientX - r.left) / r.width : 1;
+    return Math.max(0, Math.min(n - 1, Math.round(k * (n - 1))));
+  };
+  const point = at === null ? null : (g?.points[at] ?? null);
+  const words = at === null ? null : tip ? tip(at) : values[at];
+  const handlers = live
+    ? {
+        tabIndex: 0,
+        onPointerDown: (e: { clientX: number; currentTarget: Element }) => setAt(nearest(e.clientX, e.currentTarget)),
+        onPointerMove: (e: { clientX: number; currentTarget: Element }) => setAt(nearest(e.clientX, e.currentTarget)),
+        onPointerLeave: () => setAt(null),
+        onPointerCancel: () => setAt(null),
+        onPointerUp: (e: { pointerType: string }) => {
+          if (e.pointerType !== "mouse") setAt(null);
+        },
+        onBlur: () => setAt(null),
+        onKeyDown: (e: { key: string; preventDefault(): void }) => {
+          const cur = at ?? n - 1;
+          const next = e.key === "ArrowLeft" ? cur - 1 : e.key === "ArrowRight" ? cur + 1 : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+          if (e.key === "Escape") return setAt(null);
+          if (next === null) return;
+          e.preventDefault();
+          setAt(Math.max(0, Math.min(n - 1, next)));
+        },
+      }
+    : {};
   return h(
     "div",
     { className: tone === "ink" ? "os-spark" : `os-spark os-spark--${tone}`, "data-testid": testId },
@@ -110,16 +150,17 @@ export function Sparkline({ values, label, height = 48, area, grid, tone = "ink"
       { ref: box },
       h(
         "svg",
-        { viewBox: `0 0 ${w} ${height}`, height, role: "img", "aria-label": label },
-        area
-          ? h("defs", null, h("pattern", { id: hatch, width: 5, height: 5, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, h("line", { x1: 0, y1: 0, x2: 0, y2: 5, stroke: "currentColor", strokeWidth: 1, opacity: 0.22 })))
-          : null,
-        grid ? [0.25, 0.5, 0.75].map((f) => h("line", { key: f, x1: 0, x2: w, y1: height * f, y2: height * f, style: { stroke: "var(--color-line-subtle)" }, strokeDasharray: "2 4" })) : null,
-        g && area ? h("path", { d: g.area, fill: `url(#${hatch})` }) : null,
-        g ? h("path", { d: g.line, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round", strokeLinecap: "round" }) : null,
-        g ? h("circle", { cx: g.end.x, cy: g.end.y, r: 3, style: { fill: "var(--color-surface-raised)" }, stroke: "currentColor", strokeWidth: 2 }) : null,
+        { viewBox: `0 0 ${w} ${height}`, height, role: "img", "aria-label": label, "data-hatch": hatch, className: live ? "is-probe" : undefined, ...handlers },
+        grid ? [0.25, 0.5, 0.75].map((f) => h("line", { key: f, className: "os-spark__grid", x1: 0, x2: w, y1: height * f, y2: height * f })) : null,
+        g && area ? h("path", { className: "os-spark__area", d: g.area }) : null,
+        g ? h("path", { className: "os-spark__ln", d: g.line }) : null,
+        g && !point ? h("circle", { className: "os-spark__end", cx: g.end.x, cy: g.end.y, r: 3 }) : null,
+        point ? h("g", { className: "os-spark__cx" }, h("line", { x1: point.x, x2: point.x, y1: 0, y2: height }), h("circle", { cx: point.x, cy: point.y, r: 4 })) : null,
+        g ? null : h("line", { className: "os-spark__grid", x1: 0, x2: w, y1: height / 2, y2: height / 2 }),
       ),
     ),
+    point ? h("div", { className: "os-spark__tip", "aria-hidden": true, style: { left: `${Math.max(60, Math.min(w - 60, point.x))}px`, top: `${point.y - 14}px` } }, words) : null,
+    live ? h("span", { className: "os-sr", "aria-live": "polite" }, words ?? "") : null,
     axis ? h("div", { className: "os-spark__axis", "aria-hidden": true }, h("span", null, axis[0]), h("span", null, axis[1])) : null,
   );
 }
@@ -139,17 +180,17 @@ export interface Segment {
   pattern?: Pattern;
 }
 
-/** Allocation across assets or vaults: one bar, 2 px gaps, a legend with names and shares. */
+/** Allocation across assets or vaults: one 8 px bar, 3 px gaps, a legend with names and shares. */
 export function AllocationBar({ segments, label, legend = true, testId }: { segments: Segment[]; label: string; legend?: boolean; testId?: string }): ReactElement {
   const total = sumExact(segments.map((s) => s.value));
-  const pat = (s: Segment, i: number) => s.pattern ?? PATTERNS[i % PATTERNS.length] ?? "solid";
+  const tone = (i: number) => `os-alloc__s os-alloc__s--${i % 4}`;
   return h(
     "div",
     { "data-testid": testId },
     h(
       "div",
       { className: "os-alloc", role: "img", "aria-label": label },
-      ...segments.map((s, i) => h("i", { key: s.key, className: `os-p-${pat(s, i)}`, style: { flex: `${shareOf(s.value, total)} 1 0` } })),
+      ...segments.map((s, i) => h("i", { key: s.key, className: tone(i), style: { flex: `${shareOf(s.value, total)} 1 0` } })),
     ),
     legend
       ? h(
@@ -159,8 +200,8 @@ export function AllocationBar({ segments, label, legend = true, testId }: { segm
             h(
               "li",
               { key: s.key },
-              h("span", { className: `os-sw os-p-${pat(s, i)}`, "aria-hidden": true }),
-              h("span", { className: "os-legend__name" }, s.label),
+              h("i", { className: tone(i), "aria-hidden": true }),
+              h("b", { className: "os-legend__name" }, s.label),
               s.share ? h("span", { className: "os-legend__pct" }, s.share) : null,
             ),
           ),
@@ -174,7 +215,7 @@ export interface MeterRow {
   label: string;
   /** Fill in percent of the track, "0" to "100". */
   fill: Exact;
-  /** Optional target marker in percent, in the machine colour. */
+  /** Optional target marker in percent: a 2 px ink cap. */
   mark?: Exact;
   /** "6.0 SOL", "42%". */
   value: string;
@@ -194,7 +235,7 @@ export function MeterRows({ rows, testId }: { rows: MeterRow[]; testId?: string 
         h(
           "span",
           { className: "os-meter__track", "aria-hidden": true },
-          h("i", { className: `os-p-${r.pattern ?? "solid"}`, style: { width: `${clampPercent(r.fill)}%` } }),
+          h("i", { className: "os-meter__fill", style: { width: `${clampPercent(r.fill)}%` } }),
           r.mark ? h("i", { className: "os-meter__mark", style: { left: `${clampPercent(r.mark)}%` } }) : null,
         ),
         h("b", { className: "os-meter__val" }, r.value),
@@ -203,11 +244,19 @@ export function MeterRows({ rows, testId }: { rows: MeterRow[]; testId?: string 
   );
 }
 
+export interface GaugeTick {
+  /** Where, in percent of the track. */
+  at: Exact;
+  /** "30%"; a tick with a label is a major tick. */
+  label?: string;
+}
+
 /**
  * A thin gauge: health, margin used, or a before and after pair. With `before`, the change between
- * the two is hatched (in the pass colour when it grew).
+ * the two is hatched (in the pass colour when it grew). With `scale`, it is graduated as Onyx's
+ * `.gauge .scale`: minor ticks in `line.strong`, labelled major ticks in `line.marker`.
  */
-export function Gauge({ value, before, tone = "ink", text, label, testId }: { value: Exact; before?: Exact; tone?: "ink" | "pass" | "review" | "stop"; text?: string; label: string; testId?: string }): ReactElement {
+export function Gauge({ value, before, tone = "ink", text, label, scale, testId }: { value: Exact; before?: Exact; tone?: "ink" | "pass" | "review" | "stop"; text?: string; label: string; scale?: GaugeTick[]; testId?: string }): ReactElement {
   const now = clampPercent(value);
   const parts: ReactElement[] = [];
   if (before === undefined) {
@@ -223,21 +272,43 @@ export function Gauge({ value, before, tone = "ink", text, label, testId }: { va
   return h(
     "span",
     { className: tone === "ink" ? "os-gauge" : `os-gauge os-gauge--${tone}`, "data-testid": testId, role: "img", "aria-label": label },
-    h("span", { className: "os-gauge__track" }, ...parts),
+    scale && scale.length > 0
+      ? h(
+          "span",
+          { className: "os-gauge__col" },
+          h("span", { className: "os-gauge__track" }, ...parts),
+          h(
+            "span",
+            { className: "os-gauge__scale", "aria-hidden": true },
+            ...scale.flatMap((t) => {
+              const left = `${clampPercent(t.at)}%`;
+              const tick = h("i", { key: `i${t.at}`, className: t.label ? "is-major" : undefined, style: { left } });
+              return t.label ? [tick, h("span", { key: `s${t.at}`, style: { left } }, t.label)] : [tick];
+            }),
+          ),
+        )
+      : h("span", { className: "os-gauge__track" }, ...parts),
     text ? h("span", { className: "os-gauge__val", "aria-hidden": true }, text) : null,
   );
 }
 
-// ---- section head ----
+// ---- section heads ----
 
-/** A placard title with a ruler, an optional number before it and an action after it. */
-export function SectionHead({ title, no, action, level = 2, id }: { title: string; no?: string; action?: ReactNode; level?: 2 | 3; id?: string }): ReactElement {
-  return h(
-    "div",
-    { className: "os-sec" },
-    no ? h("span", { className: "os-sec__no", "aria-hidden": true }, no) : null,
-    h(level === 2 ? "h2" : "h3", { className: "os-t-placard", id }, title),
-    h("span", { className: "os-sec__ruler", "aria-hidden": true }),
-    action ? h("span", { className: "os-sec__act" }, action) : null,
-  );
+/**
+ * Two heads. `detail` (the default): Onyx's detail section head (`.sec>h3`), a 12 px 700 eyebrow in
+ * `text.secondary` with the action beside it. `list`: Onyx's list section head (`.sh`), an 18 px
+ * 600 heading with an optional count pill (`countTone: "you"` on the accent) and a link on the
+ * right. `no` is kept for callers and no longer drawn.
+ */
+export function SectionHead({ title, no: _no, action, level = 2, id, variant = "detail", count, countTone, testId }: { title: string; no?: string; action?: ReactNode; level?: 2 | 3; id?: string; variant?: "detail" | "list"; count?: number; countTone?: "you"; testId?: string }): ReactElement {
+  const tag = level === 2 ? "h2" : "h3";
+  if (variant === "list") {
+    return h(
+      "div",
+      { className: "os-sh", "data-testid": testId },
+      h(tag, { className: "os-sh__title", id }, title, count === undefined ? null : h("span", { className: countTone === "you" ? "os-sh__cnt is-you" : "os-sh__cnt" }, String(count))),
+      action ? h("span", { className: "os-sh__act" }, action) : null,
+    );
+  }
+  return h("div", { className: "os-sec", "data-testid": testId }, h(tag, { className: "os-t-placard", id }, title), action ? h("span", { className: "os-sec__act" }, action) : null);
 }

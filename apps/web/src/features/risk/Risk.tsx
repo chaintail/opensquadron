@@ -51,7 +51,7 @@ export function Risk() {
   const solPrice = prices.data?.SOL?.value ?? null;
 
   const metricModel = useMemo(() => metrics(report, loading ? undefined : spend), [report, loading, spend]);
-  const exposure = useMemo(() => exposureRows(report.exposure, hedgeable, solPrice), [report.exposure, hedgeable, solPrice]);
+  const exposure = useMemo(() => exposureRows(report.exposure, hedgeable, solPrice, report.navUsd), [report.exposure, hedgeable, solPrice, report.navUsd]);
   const concentration = useMemo(() => concentrationRows(report, symbols), [report, symbols]);
   const review = useMemo(() => (loading ? [] : highConcentration(report, hedgeable, symbols)), [loading, report, hedgeable, symbols]);
   const stress = useMemo(() => stressRows(report), [report]);
@@ -80,7 +80,7 @@ export function Risk() {
           <Concentration rows={concentration} skeleton={loading} review={review} />
         </div>
         <div className="s21-col s21-col--stress">
-          <Margin marginUsePct={report.marginUsePct} skeleton={loading} />
+          <Margin leverage={metricModel.leverage} marginUsePct={report.marginUsePct} skeleton={loading} />
           <Stress rows={stress} desktop={desktop} skeleton={loading} />
         </div>
       </div>

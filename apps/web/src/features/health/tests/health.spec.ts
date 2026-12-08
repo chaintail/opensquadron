@@ -8,10 +8,11 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 
 const HARNESS = "/src/features/health/tests/harness.html";
-const APP_BAR = 56;
-const READING_MAX = 520;
+const APP_BAR = tokens.layout.appBar;
+const READING_MAX = tokens.layout.readingMax;
 
 type Box = { x: number; y: number; width: number; height: number };
 const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedAction, RiskFlag } from "@opensquadron/contracts";
 import type { SigningRead } from "./engine.ts";
-import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, CLOSED, mainAction, needsAck, pendingPersistBlock, sameShown, signingInOtherTabBlock, summaryOf } from "./model.ts";
+import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, BLOCKED_WORDING, CLOSED, mainAction, needsAck, pendingPersistBlock, sameShown, sheetPlacard, signingInOtherTabBlock, summaryOf, unknownInstructionBlock } from "./model.ts";
+import { describe } from "@opensquadron/decode";
 import { SHEET_ACTIONS as SHEET_ACTIONS_FOR_TEST } from "./engine.ts";
 
 const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
@@ -190,4 +191,22 @@ test("pendingPersist and signingInOtherTab blocks carry clear wording (FIX-WEBSI
   assert.equal(otherTab.kind, "signingInOtherTab");
   assert.equal(otherTab.title, "Signing in another tab");
   assert.doesNotMatch(`${otherTab.title} ${otherTab.detail}`, /[·•→←]/);
+});
+
+test("a sheet the unknown-instruction block stopped names the block and drops the advice to approve", () => {
+  const block = unknownInstructionBlock();
+  assert.equal(block.title, "Unknown instruction. Cannot approve or execute.");
+  assert.equal(sheetPlacard("approve", block), "Cannot approve");
+  assert.equal(sheetPlacard("execute", block), "Cannot execute");
+  assert.equal(sheetPlacard("approveAndExecute", block), "Cannot approve or execute");
+  assert.equal(sheetPlacard("reject", block), "Reject");
+  assert.equal(sheetPlacard("cancel", block), "Cancel");
+  assert.equal(sheetPlacard("approve"), "Approve");
+  assert.equal(sheetPlacard("approve", { kind: "endpoints" }), "Approve");
+  const unknown = { kind: "unknown", programId: "11111111111111111111111111111111", accounts: [], dataHex: "00" } as unknown as DecodedAction;
+  const open = describe(unknown).lines;
+  const stopped = describe(unknown, BLOCKED_WORDING).lines;
+  assert.ok(open.includes("Do not approve unless you know what it does."));
+  assert.ok(!stopped.some((l) => /approve/i.test(l)));
+  assert.equal(stopped.length, open.length - 1);
 });

@@ -22,7 +22,7 @@ import { COINGECKO_ATTRIBUTION, DRAFT_IDLE, FLAG_TITLES, LINES_SHOWN, allocation
 import type { CardEnv } from "./client/views.ts";
 import { readSubmitResult, restoreUi } from "./client/app.ts";
 import { RENDERS, STATES, STATE_NOW } from "./states.ts";
-import { CARD_FONT_MAX_BYTES, CARD_REST_MAX_BYTES, cardResources, cardTemplate, cardTemplateInfo, fixtureCardHtml, pruneTokens } from "./server.ts";
+import { CARD_FONT_MAX_BYTES, CARD_REST_MAX_BYTES, cardResources, cardTemplate, cardTemplateInfo, fixtureCardHtml, pruneTokens, usedFaces } from "./server.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, root), "utf8");
@@ -63,6 +63,31 @@ test("each template is one self-contained file under the size limits", () => {
     assert.ok(t.restBytes <= CARD_REST_MAX_BYTES, `${id} rest ${t.restBytes} bytes`);
     assert.equal(t.bytes, Buffer.byteLength(cardTemplate(id)));
   }
+});
+
+test("a template inlines only the faces its type sets, from the card subsets", () => {
+  const coverage: { faces: string[]; codePoints: number[] } = JSON.parse(readFileSync(new URL("./fonts/coverage.json", import.meta.url), "utf8"));
+  for (const id of CARD_IDS) {
+    const t = cardTemplateInfo(id);
+    assert.deepEqual(t.faces, ["OSSans-Light", "OSSans-Regular", "OSSans-Semibold", "OSSans-Bold", "OSMono-Regular"], id);
+    for (const face of t.faces) assert.ok(coverage.faces.includes(face), `${face} has no card subset`);
+    const css = /<style>([\s\S]*?)<\/style>/.exec(t.html)?.[1] ?? "";
+    assert.equal(css.match(/@font-face/g)?.length, t.faces.length, `${id}: an @font-face without its font`);
+  }
+  const faces = usedFaces(":root{--f:\"A\", serif;--m:\"M\", monospace;--w:600}\n.type-x{font-family: var(--f); font-weight: var(--w)}", "html{font-family:var(--f)}\n.c b{font-weight:700}\n.k{font-family:var(--m)}");
+  assert.deepEqual([...faces].sort(), ["A 400", "A 600", "A 700", "M 400"]);
+});
+
+test("every character the fixture states render is in the card fonts", () => {
+  const { codePoints }: { codePoints: number[] } = JSON.parse(readFileSync(new URL("./fonts/coverage.json", import.meta.url), "utf8"));
+  const covered = new Set(codePoints);
+  const missing = new Set<string>();
+  const check = (name: string, n: VNode): void => {
+    for (const ch of textOf(n)) if (!/\s/.test(ch) || ch === NBSP) if (!covered.has(ch.codePointAt(0)!)) missing.add(`${name}: U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`);
+  };
+  for (const [name, s] of Object.entries(STATES)) check(name, cardView(s.data, env, s.ui));
+  for (const n of ["treasury", "proposal", "risk", "draft"]) check(`fixture ${n}`, cardView(fixture(n), env));
+  assert.deepEqual([...missing], []);
 });
 
 test("a template makes no outside request and writes no markup", () => {

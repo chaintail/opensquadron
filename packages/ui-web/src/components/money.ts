@@ -3,7 +3,7 @@
  * A changed value never moves: its digits take the up or down colour with a soft wash that fades
  * over `motion.highlightMs`, readable throughout. Nothing tints on first render.
  */
-import { createElement as h, useEffect, useRef, useState, type ReactElement } from "react";
+import { createElement as h, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { Address, Exact } from "@opensquadron/contracts";
 import { compareExact, usd, usdParts, type Rounding, type SignStyle } from "../format/number.ts";
 import { shortKey } from "../format/time.ts";
@@ -76,5 +76,21 @@ export function KeyText({ value, full, testId }: { value: Address; full?: boolea
       { type: "button", className: copied ? "os-copy is-copied" : "os-copy", onClick: copy, "aria-label": copied ? "Copied" : "Copy" },
       h(Glyph, { name: copied ? "check" : "copy" }),
     ),
+  );
+}
+
+/**
+ * A change with its triangle cue (Onyx `.chg`): up in the cleared hue, down in the stop hue, the
+ * period after it in `text.secondary` ("today"). `value` is the exact change that picks the cue.
+ */
+export function Change({ value, children, period, testId }: { value: Exact; children?: ReactNode; period?: string; testId?: string }): ReactElement {
+  const dir = compareExact(value, "0");
+  const cls = dir > 0 ? "os-chg os-chg--up" : dir < 0 ? "os-chg os-chg--down" : "os-chg";
+  return h(
+    "span",
+    { className: cls, "data-testid": testId, "data-numeric": "" },
+    dir === 0 ? null : h(Glyph, { name: dir > 0 ? "up" : "down" }),
+    children,
+    period ? h("span", { className: "os-chg__sub" }, period) : null,
   );
 }

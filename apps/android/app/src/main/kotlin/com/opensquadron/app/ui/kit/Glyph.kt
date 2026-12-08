@@ -1,84 +1,203 @@
 package com.opensquadron.app.ui.kit
 
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import opensquadron.ui.tokens.OsGlyph
-
-/** One stroke or fill of a glyph, in its own view box. Stroke widths belong to the glyph as drawn. */
-internal class GlyphPart(val d: String, val fill: Boolean = false, val width: Float = 1.6f)
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
 
 /**
- * The kit's glyph set, from the reference entry's symbols (the web kit's `glyph.ts`). Hints are
- * glyphs: check passed, bang look twice, x stop, right before to after, up and down against a
- * reference, copy, clock, dart for a signature, dart outline for the agent.
+ * Kit icons backed by the stock Material icons already in the build, with 24 dp Material-grid
+ * vectors for the few symbols not included in `material-icons-core`.
  */
-enum class Glyph(internal val box: Float, internal val parts: List<GlyphPart>, internal val directional: Boolean = false) {
-    Check(24f, listOf(GlyphPart("M5 12.5 10 17.2 19 7", width = 3f))),
-    X(24f, listOf(GlyphPart("M6.5 6.5l11 11M17.5 6.5l-11 11", width = 3f))),
-    Close(24f, listOf(GlyphPart("M6.5 6.5l11 11M17.5 6.5l-11 11", width = 1.8f))),
-    Bang(24f, listOf(GlyphPart("M12 5.5v8.5M12 18.2v.3", width = 3.2f))),
-    Dash(24f, listOf(GlyphPart("M7 12h10", width = 3f))),
-    Dart(16f, listOf(GlyphPart(OsGlyph.dart, fill = true))),
-    DartOpen(16f, listOf(GlyphPart(OsGlyph.dartOpen, width = 1.5f))),
-    Play(24f, listOf(GlyphPart("M7.5 4.8v14.4L19 12Z", fill = true))),
-    Back(24f, listOf(GlyphPart("M15 5 8 12l7 7", width = 1.8f)), directional = true),
-    Right(24f, listOf(GlyphPart("M9 5l7 7-7 7", width = 1.8f)), directional = true),
-    Up(24f, listOf(GlyphPart("M12 19V5.5M6 11.5l6-6 6 6", width = 2.4f))),
-    Down(24f, listOf(GlyphPart("M12 5v13.5M6 12.5l6 6 6-6", width = 2.4f))),
-    Copy(
-        24f,
-        listOf(
-            GlyphPart(
-                "M8.5 10.1a1.6 1.6 0 0 1 1.6-1.6h8.3a1.6 1.6 0 0 1 1.6 1.6v8.3a1.6 1.6 0 0 1-1.6 1.6h-8.3a1.6 1.6 0 0 1-1.6-1.6Z" +
-                    "M15.5 8.5V5.6A1.6 1.6 0 0 0 13.9 4H5.6A1.6 1.6 0 0 0 4 5.6v8.3a1.6 1.6 0 0 0 1.6 1.6h2.9",
-                width = 1.6f,
-            ),
-        ),
-    ),
-    Clock(24f, listOf(GlyphPart("M12 3.8a8.2 8.2 0 1 0 0 16.4 8.2 8.2 0 0 0 0-16.4ZM12 7.5V12l3 2", width = 1.8f))),
-    Spark(24f, listOf(GlyphPart("M12 3.5 13.9 10.1 20.5 12 13.9 13.9 12 20.5 10.1 13.9 3.5 12 10.1 10.1Z", fill = true))),
-    ;
+enum class Glyph {
+    Check,
+    X,
+    Close,
+    Bang,
+    Dash,
+    Dart,
+    DartOpen,
+    Play,
+    Back,
+    Right,
+    Up,
+    Down,
+    Copy,
+    Clock,
+    Spark,
+}
 
-    internal val paths: List<Path> by lazy { parts.map { PathParser().parsePathString(it.d).toPath() } }
+private object ExtraVectors {
+    private val mask = SolidColor(Color.Black)
+
+    val Dash: ImageVector = ImageVector.Builder(
+        name = "dash",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = mask) {
+            moveTo(19f, 13f)
+            horizontalLineTo(5f)
+            verticalLineTo(11f)
+            horizontalLineTo(19f)
+            verticalLineTo(13f)
+            close()
+        }
+    }.build()
+
+    val Copy: ImageVector = ImageVector.Builder(
+        name = "copy",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = mask) {
+            moveTo(16f, 1f)
+            horizontalLineTo(4f)
+            curveTo(2.9f, 1f, 2f, 1.9f, 2f, 3f)
+            verticalLineTo(17f)
+            horizontalLineTo(4f)
+            verticalLineTo(3f)
+            horizontalLineTo(16f)
+            verticalLineTo(1f)
+            close()
+            moveTo(19f, 5f)
+            horizontalLineTo(8f)
+            curveTo(6.9f, 5f, 6f, 5.9f, 6f, 7f)
+            verticalLineTo(21f)
+            curveTo(6f, 22.1f, 6.9f, 23f, 8f, 23f)
+            horizontalLineTo(19f)
+            curveTo(20.1f, 23f, 21f, 22.1f, 21f, 21f)
+            verticalLineTo(7f)
+            curveTo(21f, 5.9f, 20.1f, 5f, 19f, 5f)
+            close()
+            moveTo(19f, 21f)
+            horizontalLineTo(8f)
+            verticalLineTo(7f)
+            horizontalLineTo(19f)
+            verticalLineTo(21f)
+            close()
+        }
+    }.build()
+
+    val Clock: ImageVector = ImageVector.Builder(
+        name = "clock",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = mask) {
+            moveTo(11.99f, 2f)
+            curveTo(6.47f, 2f, 2f, 6.48f, 2f, 12f)
+            reflectiveCurveTo(6.47f, 22f, 11.99f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+            reflectiveCurveTo(17.52f, 2f, 11.99f, 2f)
+            close()
+            moveTo(12f, 20f)
+            curveTo(7.58f, 20f, 4f, 16.42f, 4f, 12f)
+            reflectiveCurveTo(7.58f, 4f, 12f, 4f)
+            reflectiveCurveTo(20f, 7.58f, 20f, 12f)
+            reflectiveCurveTo(16.42f, 20f, 12f, 20f)
+            close()
+            moveTo(12.5f, 7f)
+            horizontalLineTo(11f)
+            verticalLineTo(13f)
+            lineTo(16.25f, 16.15f)
+            lineTo(17f, 14.92f)
+            lineTo(12.5f, 12.25f)
+            verticalLineTo(7f)
+            close()
+        }
+    }.build()
+
+    // Signer chevron from packages/ui-tokens/brand/signer.svg scaled onto a 24 dp grid.
+    val Dart: ImageVector = ImageVector.Builder(
+        name = "dart",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = mask) {
+            moveTo(12f, 3f)
+            lineTo(20f, 19.5f)
+            lineTo(12f, 15f)
+            lineTo(4f, 19.5f)
+            close()
+        }
+    }.build()
+
+    val DartOpen: ImageVector = ImageVector.Builder(
+        name = "dart-open",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = mask,
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 4f)
+            lineTo(19f, 18.5f)
+            lineTo(12f, 14.5f)
+            lineTo(5f, 18.5f)
+            close()
+        }
+    }.build()
+}
+
+private fun Glyph.vector(): ImageVector = when (this) {
+    Glyph.Check -> Icons.Filled.Check
+    Glyph.X -> Icons.Filled.Close
+    Glyph.Close -> Icons.Filled.Close
+    Glyph.Bang -> Icons.Filled.Warning
+    Glyph.Dash -> ExtraVectors.Dash
+    Glyph.Dart -> ExtraVectors.Dart
+    Glyph.DartOpen -> ExtraVectors.DartOpen
+    Glyph.Play -> Icons.Filled.PlayArrow
+    Glyph.Back -> Icons.AutoMirrored.Filled.ArrowBack
+    Glyph.Right -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+    Glyph.Up -> Icons.Filled.KeyboardArrowUp
+    Glyph.Down -> Icons.Filled.KeyboardArrowDown
+    Glyph.Copy -> ExtraVectors.Copy
+    Glyph.Clock -> ExtraVectors.Clock
+    Glyph.Spark -> Icons.Filled.Star
 }
 
 /**
- * Draws a glyph centred in its box, tinted. Decorative: the control around it carries the
- * accessible name. Directional glyphs mirror in right-to-left layouts.
+ * Draws a decorative icon tinted with [tint]; the enclosing control provides the accessible name.
+ * Directional icons mirror automatically in right-to-left layouts.
  */
 @Composable
 fun KitGlyph(glyph: Glyph, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
-    val mirror = glyph.directional && LocalLayoutDirection.current == LayoutDirection.Rtl
-    Spacer(
-        modifier.drawWithCache {
-            val side = size.minDimension
-            val k = side / glyph.box
-            val strokes = glyph.parts.map { Stroke(width = it.width, cap = StrokeCap.Round, join = StrokeJoin.Round) }
-            onDrawBehind {
-                translate(left = (size.width - side) / 2f, top = (size.height - side) / 2f) {
-                    scale(scaleX = if (mirror) -1f else 1f, scaleY = 1f, pivot = Offset(side / 2f, side / 2f)) {
-                        scale(scale = k, pivot = Offset.Zero) {
-                            glyph.parts.forEachIndexed { i, part ->
-                                if (part.fill) drawPath(glyph.paths[i], tint) else drawPath(glyph.paths[i], tint, style = strokes[i])
-                            }
-                        }
-                    }
-                }
-            }
-        },
+    Icon(
+        imageVector = glyph.vector(),
+        contentDescription = null,
+        modifier = modifier,
+        tint = tint,
     )
 }

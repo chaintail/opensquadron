@@ -117,13 +117,15 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s10-panel-venue")).toBeVisible();
     await expect(page.getByTestId("s10-panel-why")).toBeVisible();
 
-    // Proposal #7 renders the danger flag, intel panel, raw view, and acknowledgement gate.
+    // Proposal #7 renders the danger flag, intel panel and raw view; its unknown instruction blocks
+    // approval in the dock, which offers reject only.
     await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7`);
     await expect(page.getByTestId("s10-flag-VAULT_TAKEOVER")).toBeVisible();
     await expect(page.getByTestId("s10-panel-intel")).toBeVisible();
-    await expect(page.getByTestId("s10-approve")).toBeDisabled();
-    await page.getByTestId("s10-ack").check();
-    await expect(page.getByTestId("s10-approve")).toBeEnabled();
+    await expect(page.getByTestId("s10-unknown")).toContainText("Unknown instruction. Cannot approve or execute.");
+    await expect(page.getByTestId("s10-reject")).toBeEnabled();
+    await expect(page.getByTestId("s10-approve")).toHaveCount(0);
+    await expect(page.getByTestId("s10-ack")).toHaveCount(0);
     await page.getByTestId("s10-raw-toggle").getByRole("button", { name: "Raw" }).click();
     await expect(page.getByTestId("s10-raw")).toContainText("e445a52e51cb9a1d40420f0000000000");
 
@@ -171,12 +173,75 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s13")).toBeVisible();
     await expect(page.getByTestId("s13-summary")).toBeVisible();
 
-    // S23 Policy
+    // S23 Policy. The offline data set holds no member-signed policy (and no member key to sign
+    // one), so the screen shows its no-policy state; a member starts one and edits the policy
+    // group. The signed-policy view, with the on-chain group, is the policy suite's (it seeds a
+    // policy signed by a member of its own data set).
     await page.goto(`/s/${FIXTURE_MULTISIG}/policy`);
     await expect(page.getByTestId("s23")).toBeVisible();
+    await expect(page.getByTestId("s23-empty")).toBeVisible();
+    await page.getByTestId("s23-edit").click();
+    await expect(page.getByTestId("s23")).toHaveAttribute("data-mode", "edit");
     await expect(page.getByTestId("s23-group-policy")).toBeVisible();
-    await expect(page.getByTestId("s23-group-onchain")).toBeVisible();
+    await expect(page.getByTestId("s23-sign")).toBeVisible();
     await assertNoHorizontalOverflow(page);
+    harness.assertClean();
+  });
+
+  for (const identity of ["none", "wallet", "watch"] as const) {
+    test(`320 px top bar with no squadron open: the word mark never meets the identity control (${identity})`, async ({ page }, info) => {
+      test.skip(!isPhone(info), "Phone-width layout check");
+      await page.setViewportSize({ width: 320, height: 640 });
+      const harness = await bootFixturePage(page, { identity });
+      const header = page.getByTestId("app-header");
+      for (const path of ["/", "/create"]) {
+        await page.goto(path);
+        const start = header.locator(".os-top__start.os-only-p > *").first();
+        const end = header.locator(".os-top__end > *").first();
+        await expect(start).toBeVisible();
+        await expect(end).toBeVisible();
+        if (identity === "none") await expect(end).toHaveText("Connect");
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        const a = (await start.boundingBox())!;
+        const b = (await end.boundingBox())!;
+        const apart = a.x + a.width <= b.x + 0.5 || a.y + a.height <= b.y + 0.5;
+        expect(apart, `${path}: start ${JSON.stringify(a)} meets end ${JSON.stringify(b)}`).toBe(true);
+        for (const box of [a, b]) expect(box.x + box.width, `${path}: inside 320 px`).toBeLessThanOrEqual(320.5);
+        // The whole word mark stays: no mark-only header.
+        if (path === "/") {
+          const word = header.locator(".os-top__start.os-only-p .os-wordmark");
+          await expect(word).toBeVisible();
+          expect((await word.boundingBox())!.width).toBeGreaterThan(100);
+        }
+        await assertNoHorizontalOverflow(page);
+      }
+      harness.assertClean();
+    });
+  }
+
+  test("the header member count line shows under the squadron name", async ({ page }, info) => {
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+    await page.goto(`/s/${FIXTURE_MULTISIG}`);
+    const line = page.getByTestId("shell-member-line").filter({ visible: true }).first();
+    await expect(line).toBeVisible();
+    await expect(line).toContainText(/\d+ of \d+/);
+    await expect(line.locator("svg").first()).toBeVisible();
+    if (isPhone(info)) await expect(page.getByTestId("shell-squadron-phone").getByTestId("shell-member-line")).toBeVisible();
+    harness.assertClean();
+  });
+
+  test("the header over the sign sheet names the proposal's squadron with its member count line", async ({ page }, info) => {
+    const harness = await bootFixturePage(page, { identity: "wallet" });
+    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+    await expect(page.getByTestId("s11-hold")).toBeVisible();
+    // Development builds sign for the squadron at its derived address; the header follows the page there.
+    const multisig = new URL(page.url()).pathname.split("/")[2]!;
+    const line = page.getByTestId("shell-member-line").filter({ visible: true }).first();
+    await expect(line).toBeVisible();
+    await expect(line).toContainText(/\d+ of \d+/);
+    const name = isPhone(info) ? page.getByTestId("shell-squadron-phone") : page.getByTestId("shell-squadron");
+    await expect(name).toContainText(multisig.slice(0, 4));
+    if (isPhone(info)) await expect(page.getByTestId("shell-squadron-phone").getByTestId("shell-member-line")).toBeVisible();
     harness.assertClean();
   });
 

@@ -44,8 +44,17 @@ async function serve(): Promise<() => void> {
   throw new Error("vite did not start");
 }
 
-async function page(browser: Browser, f: Frame): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: f.width, height: f.height }, deviceScaleFactor: f.scale, isMobile: f.width < 900, hasTouch: f.width < 900 });
+type Theme = "day" | "night";
+
+async function page(browser: Browser, f: Frame, theme: Theme = "day", reducedMotion?: "reduce"): Promise<Page> {
+  const context = await browser.newContext({
+    viewport: { width: f.width, height: f.height },
+    deviceScaleFactor: f.scale,
+    isMobile: f.width < 1100,
+    hasTouch: f.width < 1100,
+    colorScheme: theme === "day" ? "light" : "dark",
+    reducedMotion,
+  });
   return context.newPage();
 }
 
@@ -61,8 +70,8 @@ async function settle(p: Page, state: string): Promise<void> {
 }
 
 /** One state at one frame. `after` runs once the state has settled. */
-async function shot(browser: Browser, f: Frame, state: string, files: string[], after?: (p: Page) => Promise<void>): Promise<void> {
-  const p = await page(browser, f);
+async function shot(browser: Browser, f: Frame, state: string, files: string[], after?: (p: Page) => Promise<void>, theme: Theme = "day"): Promise<void> {
+  const p = await page(browser, f, theme);
   await p.goto(`${BASE}?state=${state}`);
   await settle(p, state);
   if (after) await after(p);
@@ -70,10 +79,11 @@ async function shot(browser: Browser, f: Frame, state: string, files: string[], 
   await p.context().close();
 }
 
-async function reference(browser: Browser, f: Frame, file: string): Promise<void> {
-  const p = await page(browser, f);
-  await p.goto(`${pathToFileURL(REFERENCE).href}?frame=s05&theme=day&w=${f.width}`);
-  await p.waitForTimeout(500);
+async function reference(browser: Browser, f: Frame, file: string, theme: Theme = "day"): Promise<void> {
+  const p = await page(browser, f, theme, "reduce");
+  await p.goto(`${pathToFileURL(REFERENCE).href}?frame=s05&theme=${theme}&w=${f.width}`);
+  await p.evaluate(() => document.fonts.ready.then(() => undefined));
+  await p.waitForTimeout(300);
   await p.screenshot({ path: file });
   await p.context().close();
 }
@@ -116,21 +126,25 @@ async function main(): Promise<void> {
   try {
     const r = (name: string) => join(RENDERS, name);
     const a = (name: string) => join(ALL, name);
-    await reference(browser, DESKTOP, r("ref-S05-1280-day.png"));
-    await reference(browser, PHONE, r("ref-S05-390-day.png"));
-    await shot(browser, DESKTOP, "default", [r("S05-1280-day-default.png"), a("S05-1280-day-default.png")]);
-    await shot(browser, PHONE, "default", [r("S05-390-day-default.png"), a("S05-390-day-default.png")]);
+    await reference(browser, DESKTOP, r("ref-S05-1280-day.png"), "day");
+    await reference(browser, PHONE, r("ref-S05-390-day.png"), "day");
+    await shot(browser, DESKTOP, "default", [r("S05-1280-day-default.png"), a("S05-1280-day-default.png")], undefined, "day");
+    await shot(browser, DESKTOP, "default", [r("S05-1280-night-default.png"), a("S05-1280-night-default.png")], undefined, "night");
+    await shot(browser, PHONE, "default", [r("S05-390-day-default.png"), a("S05-390-day-default.png")], undefined, "day");
+    await shot(browser, PHONE, "default", [r("S05-390-night-default.png"), a("S05-390-night-default.png")], undefined, "night");
     for (const state of ["loading", "cached", "empty", "watch", "health", "many"]) {
       await shot(browser, PHONE, state, [state === "health" || state === "many" ? a(`S05-390-day-${state}.png`) : r(`S05-390-day-${state}.png`), a(`S05-390-day-${state}.png`)]);
       await shot(browser, DESKTOP, state, [a(`S05-1280-day-${state}.png`)]);
     }
     await shot(browser, PHONE, "default", [r("S05-390-day-error.png"), a("S05-390-day-error.png")], fail);
     await shot(browser, DESKTOP, "default", [a("S05-1280-day-error.png")], fail);
-    await shot(browser, NARROW, "long", [r("S05-320-day-long.png"), a("S05-320-day-long.png")]);
+    await shot(browser, NARROW, "long", [r("S05-320-day-long.png"), a("S05-320-day-long.png")], undefined, "day");
+    await shot(browser, NARROW, "long", [a("S05-320-night-long.png")], undefined, "night");
     await shot(browser, PHONE, "long", [a("S05-390-day-long.png")]);
     await shot(browser, DESKTOP, "long", [a("S05-1280-day-long.png")]);
     await shot(browser, PHONE, "default", [r("S05-390-day-scale130.png"), a("S05-390-day-scale130.png")], zoom);
-    await shot(browser, A360, "default", [r("S05-a360-day-default.png"), a("S05-a360-day-default.png")]);
+    await shot(browser, A360, "default", [r("S05-a360-day-default.png"), a("S05-a360-day-default.png")], undefined, "day");
+    await shot(browser, A360, "default", [r("S05-a360-night-default.png"), a("S05-a360-night-default.png")], undefined, "night");
     await shot(browser, A412, "default", [r("S05-a412-day-default.png"), a("S05-a412-day-default.png")]);
     await shot(browser, A360, "default", [r("S05-a360-day-scale130.png"), a("S05-a360-day-scale130.png")], zoom);
     await shot(browser, PHONE, "default", [a("S05-390-day-vault-sheet.png")], async (p) => {

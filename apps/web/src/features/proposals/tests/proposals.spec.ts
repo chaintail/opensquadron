@@ -6,16 +6,25 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { tokens } from "@opensquadron/ui-tokens";
 import { KEYS, PINNED_NOW, WALLET_NAME, detailPath, injectWallet, injectWatch, listPath, urlFor } from "./support.ts";
 import type { Scenario } from "./support.ts";
 
+type TestScenario = Scenario | "flaggedKnown" | "unknownApproved";
 type Who = keyof typeof KEYS | "watch";
 
-async function open(page: Page, at: string, opts: { scenario?: Scenario; who?: Who } = {}): Promise<void> {
+function harnessUrl(scenario: TestScenario, at: string): string {
+  if (scenario === "flaggedKnown" || scenario === "unknownApproved") {
+    return `/src/features/proposals/tests/harness.html?scenario=${scenario}&at=${encodeURIComponent(at)}`;
+  }
+  return urlFor(scenario, at);
+}
+
+async function open(page: Page, at: string, opts: { scenario?: TestScenario; who?: Who } = {}): Promise<void> {
   await page.clock.setFixedTime(PINNED_NOW);
   if (opts.who === "watch") await page.addInitScript(injectWatch, KEYS.director);
   else await page.addInitScript(injectWallet, { key: KEYS[opts.who ?? "controller"], name: WALLET_NAME });
-  await page.goto(urlFor(opts.scenario ?? "default", at));
+  await page.goto(harnessUrl(opts.scenario ?? "default", at));
 }
 
 const isDesk = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
@@ -35,7 +44,7 @@ const EXPECTED: Record<string, { tabs: ("needs" | "active" | "history")[]; dock:
   "4": { tabs: ["history"], dock: "settlement", status: "Executed" },
   "5": { tabs: ["active"], dock: "locked", status: "Approved" },
   "6": { tabs: ["needs", "active"], dock: "vote", status: "Voting" },
-  "7": { tabs: ["needs", "active"], dock: "vote", status: "Voting" },
+  "7": { tabs: ["needs", "active"], dock: "unknown", status: "Voting" },
   "8": { tabs: [], dock: null, status: null },
 };
 
@@ -80,16 +89,19 @@ test.describe("S09 proposals", () => {
     const a = (await page.getByTestId("s09-row-7").boundingBox())!;
     const b = (await page.getByTestId("s09-row-6").boundingBox())!;
     expect(a.height).toBeGreaterThanOrEqual(44);
-    expect(Math.round(b.y - (a.y + a.height))).toBe(8);
+    // Continuous Onyx list (.os-strips): rows share hairline dividers with space.0 (0 px) between them.
+    expect(Math.round(b.y - (a.y + a.height))).toBe(tokens.space[0]);
     if (desk) {
       expect(a.width).toBeGreaterThanOrEqual(358);
       expect(a.width).toBeLessThanOrEqual(442);
       const detail = (await page.getByTestId("s10").boundingBox())!;
-      expect(detail.width).toBeLessThanOrEqual(522);
+      expect(detail.width).toBeLessThanOrEqual(tokens.layout.readingMax + 2);
       expect(detail.x - (a.x + a.width)).toBeGreaterThanOrEqual(30);
+      await expect(page.getByTestId("s09-row-7")).toHaveAttribute("aria-current", "true");
       await expect(page.getByTestId("s10-title")).toContainText("Hand an account");
     } else {
-      expect(Math.abs(a.width - (390 - 32))).toBeLessThanOrEqual(2);
+      // Onyx layout.gutterPhone is 20 px each side on 390 px phoneWidth.
+      expect(Math.abs(a.width - (tokens.layout.phoneWidth - 2 * tokens.layout.gutterPhone))).toBeLessThanOrEqual(2);
       await expect(page.getByTestId("s10")).toHaveCount(0);
     }
   });
@@ -160,7 +172,7 @@ test.describe("S10 proposal detail", () => {
       if (await dock.count()) {
         const filled = dock.locator(".os-btn--primary, .os-btn--danger, .os-btn--pass");
         expect(await filled.count()).toBeLessThanOrEqual(1);
-        for (const b of await dock.locator(".os-btn").all()) expect(Math.round((await b.boundingBox())!.height)).toBe(52);
+        for (const b of await dock.locator(".os-btn").all()) expect(Math.round((await b.boundingBox())!.height)).toBe(tokens.layout.controlHeight);
       }
     });
   }
@@ -174,13 +186,33 @@ test.describe("S10 proposal detail", () => {
     expect((await top(page, "s10-sim-tag")) / h).toBeLessThanOrEqual((desk ? 0.62 : 0.48) + 0.01);
     const reject = (await page.getByTestId("s10-reject").boundingBox())!;
     const approve = (await page.getByTestId("s10-approve").boundingBox())!;
-    expect(Math.round(approve.x - (reject.x + reject.width))).toBe(8);
+    // Kit .os-row uses space.3 (12 px) between buttons in Onyx.
+    expect(Math.round(approve.x - (reject.x + reject.width))).toBe(tokens.space[3]);
     expect(approve.y + approve.height).toBeLessThanOrEqual(h);
     await expect(page.getByTestId("s10-dock")).toContainText(`Signs with ${WALLET_NAME}, key 4KDr…4HHf`);
   });
 
-  test("a flag keeps approve locked until acknowledged", async ({ page }) => {
+  test("an unknown instruction blocks approve and offers only reject", async ({ page }) => {
     await open(page, detailPath("7"));
+    await expect(page.getByTestId("s10-flags")).toBeVisible();
+    await expect(page.getByTestId("s10-flag-VAULT_TAKEOVER")).toBeVisible();
+    await expect(page.getByTestId("s10-sim-tag")).toHaveAttribute("data-verdict", "stop");
+    await expect(page.getByTestId("s10-dock")).toHaveAttribute("data-dock", "unknown");
+    await expect(page.getByTestId("s10-unknown")).toContainText("Unknown instruction. Cannot approve or execute.");
+    // The instruction list agrees with the block.
+    await expect(page.getByTestId("s10-actions")).toContainText("Cannot approve or execute.");
+    await expect(page.getByTestId("s10-actions")).not.toContainText("Do not approve unless you know what it does.");
+    await expect(page.getByTestId("s10-reject")).toBeVisible();
+    await expect(page.getByTestId("s10-approve")).toHaveCount(0);
+    await expect(page.getByTestId("s10-ack")).toHaveCount(0);
+    await expect(page.getByTestId("s10-execute")).toHaveCount(0);
+    const flags = (await page.getByTestId("s10-flags").boundingBox())!;
+    const dock = (await page.getByTestId("s10-dock").boundingBox())!;
+    expect(flags.y).toBeLessThan(dock.y);
+  });
+
+  test("a known danger flag keeps approve locked until acknowledged", async ({ page }) => {
+    await open(page, detailPath("7"), { scenario: "flaggedKnown" });
     await expect(page.getByTestId("s10-flags")).toBeVisible();
     await expect(page.getByTestId("s10-flag-VAULT_TAKEOVER")).toBeVisible();
     await expect(page.getByTestId("s10-sim-tag")).toHaveAttribute("data-verdict", "stop");
@@ -203,8 +235,10 @@ test.describe("S10 proposal detail", () => {
   });
 
   test("dock states", async ({ page }) => {
-    const cases: [Scenario, string, Who, string, string][] = [
+    const cases: [TestScenario, string, Who, string, string][] = [
       ["mismatch", "6", "controller", "mismatch", "Endpoints disagree. Nothing to sign."],
+      ["default", "7", "controller", "unknown", "Unknown instruction. Cannot approve or execute."],
+      ["unknownApproved", "5", "controller", "unknown", "Unknown instruction. Cannot approve or execute."],
       ["default", "6", "treasurer", "waiting", "You approved. Waiting on 1 more."],
       ["default", "5", "controller", "locked", "Unlocks in"],
       ["ready", "5", "controller", "ready", "Execute check passed"],
@@ -221,7 +255,18 @@ test.describe("S10 proposal detail", () => {
       await open(p, detailPath(index), { scenario, who });
       await expect(p.getByTestId("s10-dock"), `${scenario} #${index}`).toHaveAttribute("data-dock", dock);
       await expect(p.getByTestId("s10-dock")).toContainText(words);
-      if (dock === "mismatch" || dock === "execFailed") await expect(p.getByTestId("s10-approve")).toHaveCount(0);
+      if (dock === "mismatch" || dock === "execFailed" || dock === "unknown") {
+        await expect(p.getByTestId("s10-approve")).toHaveCount(0);
+        await expect(p.getByTestId("s10-execute")).toHaveCount(0);
+      }
+      if (scenario === "default" && index === "7") {
+        await expect(p.getByTestId("s10-reject")).toHaveCount(1);
+        await expect(p.getByTestId("s10-cancel")).toHaveCount(0);
+      }
+      if (scenario === "unknownApproved") {
+        await expect(p.getByTestId("s10-cancel")).toHaveCount(1);
+        await expect(p.getByTestId("s10-reject")).toHaveCount(0);
+      }
       await p.close();
     }
   });

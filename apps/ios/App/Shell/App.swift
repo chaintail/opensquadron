@@ -13,7 +13,6 @@ struct OpenSquadronApp: App {
     var body: some Scene {
         WindowGroup {
             ShellView(layout: layout)
-                .preferredColorScheme(.light)
         }
     }
 }

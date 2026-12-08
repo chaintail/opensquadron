@@ -8,20 +8,33 @@
 @source "../";
 
 @layer base {
+  /* The palette: night on :root, day by the system or data-theme="day" (tokens.ts writes both). */
   html {
-    color-scheme: light;
     background-color: var(--color-surface-base);
     color: var(--color-text-primary);
     font-family: var(--font-sans);
     font-size: var(--text-md);
     line-height: var(--leading-normal);
+    font-variant-numeric: var(--font-numeric);
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-padding-top: var(--layout-top-bar);
+    overflow-x: clip;
   }
 
   body {
     margin: 0;
     min-height: 100dvh;
+    background-color: var(--color-surface-base);
+    overscroll-behavior-y: none;
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background: var(--color-you-wash);
   }
 
   /* Numbers line up and do not shift as values change. */
@@ -32,8 +45,8 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-focus);
-    outline-offset: 2px;
+    outline: var(--stroke-focus) solid var(--color-focus);
+    outline-offset: var(--stroke-focus-offset);
   }
 
   main:focus,
@@ -54,28 +67,18 @@
     touch-action: manipulation;
     transition-property: scale, background-color, color;
     transition-duration: var(--motion-press);
-    transition-timing-function: var(--motion-easing-press);
+    transition-timing-function: var(--motion-ease-out);
   }
   .os-press:active:not(:disabled) {
     scale: var(--motion-press-scale);
   }
+  @media (prefers-reduced-motion: reduce) {
+    .os-press:active:not(:disabled) {
+      scale: none;
+    }
+  }
   .os-press:disabled {
     cursor: default;
-  }
-
-  /* The word mark: type.wordmark, with "Open" in type.wordmarkLight. */
-  .os-wordmark,
-  .os-wordmark-light {
-    font-family: var(--type-wordmark-family);
-    font-size: var(--type-wordmark-size);
-    font-weight: var(--type-wordmark-weight);
-    font-stretch: var(--type-wordmark-width);
-    line-height: var(--type-wordmark-line-height);
-    letter-spacing: var(--type-wordmark-tracking);
-    text-transform: var(--type-wordmark-case);
-  }
-  .os-wordmark-light {
-    font-weight: var(--type-wordmark-light-weight);
   }
 
   .os-target {
@@ -83,107 +86,747 @@
     min-width: var(--layout-touch-target);
   }
 
-  /* Dialogs: a sheet from the bottom edge on phones, centred on wider screens. */
-  .os-dialog {
-    margin: auto auto 0;
-    width: 100%;
-    max-width: none;
-    max-height: 85dvh;
-    padding: 0;
-    border: 1px solid var(--color-line-subtle);
-    border-bottom: 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: var(--color-surface-overlay);
-    color: var(--color-text-primary);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  @variant md {
-    .os-dialog {
-      margin: auto;
-      width: min(100% - 2 * var(--spacing-5), var(--container-md));
-      border-bottom: 1px solid var(--color-line-subtle);
-      border-radius: var(--radius-lg);
-      padding-bottom: 0;
-    }
-  }
-  .os-dialog::backdrop {
-    background: color-mix(in srgb, var(--color-surface-inset) 70%, transparent);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    /* Enter: opacity leads, the small rise follows over a longer span. Exit is instant. */
-    .os-dialog[open] {
-      transition-property: opacity, translate;
-      transition-duration: var(--motion-fast), var(--motion-normal);
-      transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    @starting-style {
-      .os-dialog[open] {
-        opacity: 0;
-        translate: 0 var(--spacing-3);
-      }
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .os-dialog[open] {
-      transition-property: opacity;
-      transition-duration: var(--motion-fast);
-    }
-    @starting-style {
-      .os-dialog[open] {
-        opacity: 0;
-      }
-    }
-  }
+  /* Dialogs are the kit's Sheet (Dialog.tsx). */
 }
 
 /*
- * Pushed screens on phones (pushed.tsx). A view transition, so no ancestor of the page is
- * transformed and fixed docks stay put. Push: opacity leads by 40 ms, then a 12 px slide from the
- * trailing side over motion.sheetMs. Back: the detail fades and slides 12 px away over
- * motion.exitMs while the list fades in. Reduced motion keeps the fades and drops the slides.
+ * Pushed screens on phones (pushed.tsx), as Onyx's #view.vin and #view.vout: a detail enters from
+ * motion.viewInShift (14 px) to the right over motion.viewInMs (260 ms); going back, the list
+ * returns from motion.viewOutShift (10 px to the left) over motion.viewOutMs (200 ms). Both fade
+ * in on motion.ease.out. A view transition, so no ancestor of the page is transformed and fixed
+ * bars stay put. Reduced motion: no animation.
  */
-:root {
-  --os-push-lead: 40ms;
-  --os-push-shift: var(--spacing-3);
+@keyframes os-view-in {
+  from { opacity: 0; translate: var(--motion-view-in-shift) 0; }
+}
+@keyframes os-view-out {
+  from { opacity: 0; translate: var(--motion-view-out-shift) 0; }
 }
 
-@keyframes os-fade-in {
-  from { opacity: 0; }
-}
-@keyframes os-fade-out {
-  to { opacity: 0; }
-}
-@keyframes os-from-end {
-  from { translate: var(--os-push-shift) 0; }
-}
-@keyframes os-to-end {
-  to { translate: var(--os-push-shift) 0; }
-}
-
-:root[data-os-nav="push"]::view-transition-old(root) {
+:root[data-os-nav]::view-transition-old(root) {
   animation: none;
   opacity: 0;
 }
 :root[data-os-nav="push"]::view-transition-new(root) {
-  animation:
-    os-fade-in var(--motion-normal) var(--motion-ease-out) both,
-    os-from-end var(--motion-sheet) var(--motion-ease-out) var(--os-push-lead) both;
-}
-:root[data-os-nav="pop"]::view-transition-old(root) {
-  animation:
-    os-fade-out calc(var(--motion-exit) - var(--os-push-lead)) var(--motion-ease-out) both,
-    os-to-end var(--motion-exit) var(--motion-ease-out) both;
+  animation: os-view-in var(--motion-view-in) var(--motion-ease-out) both;
 }
 :root[data-os-nav="pop"]::view-transition-new(root) {
-  animation: os-fade-in var(--motion-normal) var(--motion-ease-out) var(--os-push-lead) both;
+  animation: os-view-out var(--motion-view-out) var(--motion-ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-os-nav="push"]::view-transition-new(root) {
-    animation: os-fade-in var(--motion-normal) var(--motion-ease-out) both;
+  :root[data-os-nav]::view-transition-new(root) {
+    animation: none;
   }
-  :root[data-os-nav="pop"]::view-transition-old(root) {
-    animation: os-fade-out calc(var(--motion-exit) - var(--os-push-lead)) var(--motion-ease-out) both;
+}
+
+/* ---------- Topaz's splash (index.html, public/boot.js) ---------- */
+.os-splash {
+  display: none;
+}
+.os-splash-on .os-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+  animation: os-splash-out var(--splash-exit) var(--splash-ease-exit) var(--splash-exit-delay) forwards;
+}
+.os-splash__in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--splash-gap);
+}
+.os-splash__mark {
+  display: block;
+  width: var(--splash-mark-size);
+  height: var(--splash-mark-size);
+}
+.os-splash__mark path {
+  opacity: 0;
+  animation: os-splash-fly var(--splash-dart-fly) var(--splash-ease-fly) forwards;
+}
+.os-splash__mark path:nth-child(1) { animation-delay: var(--splash-dart1-delay); }
+.os-splash__mark path:nth-child(2) { animation-delay: var(--splash-dart2-delay); }
+.os-splash__mark path:nth-child(3) { animation-delay: var(--splash-dart3-delay); }
+.os-splash__mark path:nth-child(4) { animation-delay: var(--splash-dart4-delay); }
+/*
+ * The word mark sits in Topaz's line box: 20 px (type.wordmarkSplash) at Topaz's line height 1.45
+ * (docs/design/reference.html `.splash .wm`), so the stack is 84 + 22 + 29 px. The token's line
+ * height is 1 (a change request asks for 1.45); the outlined asset is drawn centred in the box.
+ */
+.os-splash__wm {
+  --os-splash-leading: 1.45;
+  display: flex;
+  align-items: center;
+  height: calc(var(--type-wordmark-splash-size) * var(--os-splash-leading));
+  font-size: var(--type-wordmark-splash-size);
+  opacity: 0;
+  animation: os-splash-fade var(--splash-wordmark-fade) var(--splash-ease-fade) var(--splash-wordmark-delay) forwards;
+}
+.os-splash__wm svg {
+  display: block;
+  width: 11.4685em;
+  height: 0.8301em;
+}
+@keyframes os-splash-fly {
+  from { opacity: 0; transform: translateY(var(--splash-dart-rise)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes os-splash-fade {
+  to { opacity: 1; }
+}
+@keyframes os-splash-out {
+  to { opacity: 0; visibility: hidden; transform: translateY(calc(-1 * var(--splash-exit-rise))); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-splash-on .os-splash { display: none; }
+}
+
+/* ---------- the frame (Onyx .app, .side, .top, .tabbar) ---------- */
+/* The page gutter grows with the width, as Onyx's --gut: 20, then 32 from 720 px, 40 from 1100 px. */
+@media (width >= 720px) {
+  :root:root { --layout-gutter: var(--layout-gutter-tablet); }
+}
+@media (width >= 1100px) {
+  :root:root { --layout-gutter: var(--layout-gutter-wide); }
+}
+.os-app {
+  min-height: 100dvh;
+  display: block;
+}
+.os-side {
+  display: none;
+}
+.os-col {
+  min-width: 0;
+}
+/* The bars stack at 10, under a screen's own dock (20) and its sheets, as the frame did before. */
+.os-top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: calc(var(--layout-app-bar) + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 12px 0 var(--layout-gutter);
+  background: var(--color-surface-base);
+}
+.os-top__start {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* With no squadron open the start is the mark and the whole word mark, which never shrink: where
+   the identity control does not fit beside them (320 px), it moves to a row of its own. */
+@media (width < 1100px) {
+  .os-top--brand {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+}
+.os-top__end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+.os-only-d {
+  display: none !important;
+}
+.os-main {
+  display: block;
+  box-sizing: border-box;
+  max-width: var(--layout-content-max);
+  margin: 0 auto;
+  padding: 4px var(--layout-gutter) calc(var(--layout-tab-bar) + 40px + env(safe-area-inset-bottom, 0px));
+  outline: none;
+}
+.os-app[data-pushed] .os-main {
+  padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Tab bar: up to five items, Overview, Assets, Proposals, Risk and More. */
+.os-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  background: var(--color-surface-raised);
+  box-shadow: 0 -1px 0 var(--color-line-subtle);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.os-tabbar[hidden] {
+  display: none;
+}
+.os-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: var(--layout-tab-bar);
+  padding: 6px 0 8px;
+  color: var(--color-text-secondary);
+  font-family: var(--type-tab-label-family);
+  font-size: var(--type-tab-label-size);
+  font-weight: var(--type-tab-label-weight);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.os-tab > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.os-tab__pill {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 32px;
+  border-radius: 16px;
+  transition: transform var(--motion-press) var(--motion-ease-out), background-color var(--motion-fast) var(--motion-ease-out);
+}
+.os-tab .os-glyph {
+  width: var(--layout-icon);
+  height: var(--layout-icon);
+}
+.os-tab[aria-current="page"] {
+  color: var(--color-text-primary);
+}
+.os-tab[aria-current="page"] .os-tab__pill {
+  background: var(--color-you-wash);
+  color: var(--color-you-base);
+}
+.os-tab[aria-current="page"] .os-glyph {
+  fill: var(--color-you-wash);
+}
+/* Press a tab: scale 0.94 and the pressed tint (profile section 8); the current tab keeps its wash. */
+.os-tab:active .os-tab__pill {
+  transform: scale(var(--motion-press-scale-icon));
+}
+.os-tab:not([aria-current="page"]):active .os-tab__pill {
+  background: var(--color-pressed);
+}
+.os-tab__badge,
+.os-nav__badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--color-you-base);
+  color: var(--color-text-inverse);
+  font-family: var(--type-badge-family);
+  font-size: var(--type-badge-size);
+  font-weight: var(--type-badge-weight);
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: var(--font-numeric);
+}
+.os-tab__badge {
+  position: absolute;
+  top: 6px;
+  left: calc(50% + 6px);
+  box-shadow: 0 0 0 2px var(--color-surface-raised);
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-tab:active .os-tab__pill { transform: none; }
+}
+
+/* The squadron button (Garnet's header): mark, name, and the member count under it. */
+.os-sqbtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  min-width: 0;
+  margin-left: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-primary);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--motion-press) var(--motion-ease-out), background-color var(--motion-fast) var(--motion-ease-out);
+}
+.os-sqbtn:active {
+  background: var(--color-pressed);
+  transform: scale(var(--motion-press-scale-chip));
+}
+.os-sqbtn .os-mark {
+  width: 30px;
+  height: 30px;
+}
+.os-sqbtn__nm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.2;
+}
+.os-sqbtn__nm b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--type-squad-name-family);
+  font-size: var(--type-squad-name-size);
+  font-weight: var(--type-squad-name-weight);
+  white-space: nowrap;
+}
+.os-memberline {
+  display: flex;
+  align-items: center;
+  gap: var(--formation-line-gap);
+  font-family: var(--type-member-line-family);
+  font-size: var(--type-member-line-size);
+  font-weight: var(--type-member-line-weight);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: var(--font-numeric);
+}
+.os-memberline__gp {
+  display: inline-flex;
+  gap: 6px;
+}
+/*
+ * In the phone header the member line takes only the width left beside the identity: with larger
+ * text it wraps (the chevrons, the count and the wait each stay whole) instead of running under the
+ * key chip. The bar grows with it (min-height).
+ */
+.os-sqbtn__nm > .os-memberline {
+  display: block;
+  align-self: stretch;
+  min-width: 0;
+  white-space: normal;
+  line-height: var(--type-member-line-line-height);
+}
+.os-sqbtn__nm > .os-memberline > .os-chevs {
+  margin-right: var(--formation-line-gap);
+}
+.os-sqbtn__nm .os-memberline__gp {
+  display: inline;
+}
+.os-sqbtn__nm .os-memberline__gp > span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.os-sqbtn__nm .os-memberline__gp > span + span {
+  margin-left: 6px;
+}
+.os-sqbtn > .os-glyph {
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-muted);
+  flex: none;
+}
+
+/* Back link on a phone detail (Onyx .back). */
+.os-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  margin-left: -10px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-primary);
+  font-family: var(--type-button-family);
+  font-size: 16px;
+  font-weight: var(--type-button-weight);
+  cursor: pointer;
+  transition: background-color var(--motion-fast);
+}
+.os-back:active {
+  background: var(--color-pressed);
+}
+.os-back .os-glyph {
+  width: var(--layout-icon);
+  height: var(--layout-icon);
+}
+.os-back__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The key chip (Onyx .keychip) and Connect. */
+.os-keychip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: transform var(--motion-press) var(--motion-ease-out), background-color var(--motion-fast) var(--motion-ease-out);
+}
+.os-keychip:active {
+  transform: scale(var(--motion-press-scale-chip));
+  background: var(--color-pressed);
+}
+@media (hover: hover) and (pointer: fine) {
+  .os-keychip:hover,
+  .os-sqbtn:hover {
+    background: var(--color-pressed);
+  }
+}
+.os-keychip__key {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: normal;
+}
+.os-av {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--color-you-base);
+  color: var(--color-text-inverse);
+  font-family: var(--type-badge-family);
+  font-size: 12px;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.02em;
+}
+.os-av--watch {
+  background: var(--color-surface-inset);
+  color: var(--color-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--color-line-emphasis);
+}
+.os-av img,
+.os-av .os-glyph {
+  width: 18px;
+  height: 18px;
+}
+.os-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.os-connect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-you-base);
+  color: var(--color-text-inverse);
+  font-family: var(--type-button-family);
+  font-size: 15px;
+  font-weight: var(--type-button-weight);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--motion-press) var(--motion-ease-out), background-color var(--motion-fast);
+}
+.os-connect:active {
+  transform: scale(var(--motion-press-scale));
+}
+@media (hover: hover) and (pointer: fine) {
+  .os-connect:hover {
+    background: var(--color-you-strong);
+  }
+}
+
+/* Desktop top bar pieces: breadcrumb, price, theme. */
+.os-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--type-label-family);
+  font-size: 15px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.os-crumb b {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+.os-crumb__sep {
+  color: var(--color-text-muted);
+}
+.os-price {
+  display: inline-flex;
+  align-items: center;
+  column-gap: 12px;
+  font-family: var(--type-label-family);
+  font-size: 14px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+.os-price b {
+  color: var(--color-text-primary);
+}
+
+/* Sidebar (from 1100 px). */
+.os-side__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px 20px;
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+.os-side__brand .os-mark {
+  width: 28px;
+  height: 28px;
+}
+.os-sqcard {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--radius-segment);
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--color-line-subtle);
+  color: var(--color-text-primary);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast);
+}
+.os-sqcard:hover {
+  background: var(--color-surface-field);
+}
+.os-sqcard__r1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.os-sqcard__r1 b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14.5px;
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+.os-sqcard__r1 .os-glyph {
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-muted);
+  flex: none;
+}
+.os-sqcard .os-memberline {
+  gap: var(--formation-rail-line-gap);
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.os-sqcard .os-memberline__gp {
+  gap: 8px;
+}
+.os-side__grp {
+  margin: 12px 0 0;
+  padding: 0 12px 6px;
+  font-family: var(--type-placard-family);
+  font-size: var(--type-placard-size);
+  font-weight: var(--type-placard-weight);
+  line-height: var(--type-placard-line-height);
+  letter-spacing: var(--type-placard-tracking);
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+.os-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-nav);
+  color: var(--color-text-secondary);
+  font-family: var(--type-label-family);
+  font-size: 15px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+.os-nav .os-glyph {
+  width: 22px;
+  height: 22px;
+}
+.os-nav:hover {
+  background: var(--color-pressed);
+  color: var(--color-text-primary);
+}
+.os-nav[aria-current="page"] {
+  background: var(--color-you-wash);
+  color: var(--color-text-primary);
+}
+.os-nav[aria-current="page"] .os-glyph {
+  color: var(--color-you-base);
+  fill: var(--color-you-wash);
+}
+.os-nav:active {
+  transform: scale(0.98);
+}
+.os-nav__badge {
+  margin-left: auto;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  line-height: 22px;
+}
+.os-side__foot {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 16px;
+}
+.os-netline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  font-family: var(--type-caption-family);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.os-netline b {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+.os-hs {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-cleared-base);
+}
+.os-hs--open {
+  background: none;
+  box-shadow: inset 0 0 0 var(--stroke-emphasis) var(--color-line-strong);
+}
+.os-hs--warn {
+  border-radius: 0;
+  background: var(--color-caution-base);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+/* The More page (Onyx frame "more"). */
+.os-ph {
+  padding: 12px 0 20px;
+}
+.os-ph h1 {
+  margin: 0;
+}
+.os-ph__sub {
+  margin: 6px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+}
+.os-more .os-sh {
+  margin-top: 36px;
+}
+.os-more .os-ph + .os-sh {
+  margin-top: 8px;
+}
+.os-more__list {
+  overflow: hidden;
+}
+.os-more__list > * + * {
+  box-shadow: inset 0 1px 0 var(--color-line-subtle);
+}
+.os-more .os-seg {
+  max-width: 460px;
+}
+
+@media (width >= 720px) and (width < 1100px) {
+  .os-tabbar {
+    max-width: 560px;
+    left: 50%;
+    right: auto;
+    width: 100%;
+    transform: translateX(-50%);
+    border-radius: 20px 20px 0 0;
+  }
+}
+
+@media (width >= 1100px) {
+  .os-app {
+    display: grid;
+    grid-template-columns: var(--layout-sidebar) minmax(0, 1fr);
+  }
+  .os-side {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    height: 100dvh;
+    box-sizing: border-box;
+    padding: 24px 16px 16px;
+    background: var(--color-surface-base);
+    box-shadow: 1px 0 0 var(--color-line-subtle);
+    overflow: auto;
+  }
+  .os-tabbar {
+    display: none;
+  }
+  .os-top {
+    min-height: var(--layout-top-bar);
+    padding: 0 var(--layout-gutter);
+  }
+  .os-only-p {
+    display: none !important;
+  }
+  .os-only-d {
+    display: flex !important;
+  }
+  .os-main,
+  .os-app[data-pushed] .os-main {
+    padding: 8px var(--layout-gutter) 72px;
+  }
+}
+@media (width >= 1100px) and (hover: hover) and (pointer: fine) {
+  .os-keychip,
+  .os-top .os-iconbtn {
+    min-height: 44px;
+  }
+  .os-top .os-iconbtn {
+    width: 44px;
+    height: 44px;
   }
 }

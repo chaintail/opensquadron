@@ -2,8 +2,8 @@
  * What the sheet may offer and how it reads, as pure rules over the device's two-endpoint read.
  * No DOM and no network here, so every rule runs under `node --test`.
  */
-import type { Address, DecodedAction, ProposalView, RiskFlag, Sig } from "@opensquadron/contracts";
-import { describe } from "@opensquadron/decode";
+import type { Address, DecodedAction, ProposalView, RiskFlag, Sig, WordingTable } from "@opensquadron/contracts";
+import { describe, WORDING } from "@opensquadron/decode";
 import { decimalParts, MINUS, NBSP, tokenPlaces } from "@opensquadron/ui-web";
 import { assetLabel } from "../../app/address.ts";
 import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
@@ -103,6 +103,31 @@ export function isApprovalOrExecute(action: SheetAction): boolean {
 export function unknownInstructionBlock(): Extract<Block, { kind: "unknown" }> {
   return { kind: "unknown", title: CLOSED.unknownTitle, detail: CLOSED.unknownDetail };
 }
+
+/**
+ * The sheet's placard. A sheet the unknown-instruction block stopped names the block, not the verb
+ * it cannot sign ("Cannot approve", not "Approve"); reject and cancel keep their own placards.
+ */
+export const BLOCKED_PLACARD: Record<SheetAction, string> = {
+  approve: "Cannot approve",
+  reject: VERB_PLACARD.reject,
+  cancel: VERB_PLACARD.cancel,
+  execute: "Cannot execute",
+  approveAndExecute: "Cannot approve or execute",
+};
+
+export function sheetPlacard(action: SheetAction, block?: Block): string {
+  return block?.kind === "unknown" ? BLOCKED_PLACARD[action] : VERB_PLACARD[action];
+}
+
+/**
+ * The wording table for a sheet the unknown-instruction block stopped: the unknown action keeps
+ * every line but its advice about approving, which the block has already settled.
+ */
+export const BLOCKED_WORDING: WordingTable = {
+  ...WORDING,
+  unknown: { ...WORDING.unknown, lines: WORDING.unknown.lines.filter((l) => !/\bapprove\b/i.test(l)) },
+};
 
 export function unsupportedWalletBlock(action: SheetAction): Extract<Block, { kind: "unsupportedWallet" }> {
   return {

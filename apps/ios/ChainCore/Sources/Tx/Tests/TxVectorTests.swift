@@ -546,4 +546,210 @@ final class TxVectorTests: XCTestCase {
             // Expected non-acknowledgeable stop.
         }
     }
+
+    func testApproverFlowTimeLockUsesClockAgreement() async throws {
+        let loader = try VectorLoader()
+        let accDoc = try loader.decode("squads/accounts.json", as: AccountVectorDocument.self)
+        let txDoc = try loader.decode("squads/tx.json", as: TxVectorDocument.self)
+
+        let msVec = try XCTUnwrap(accDoc.cases.first { $0.name == "multisig_rent_none" })
+        let propVec = try XCTUnwrap(accDoc.cases.first { $0.name == "proposal_approved" })
+        let execVec = try XCTUnwrap(txDoc.cases.first { $0.name == "execute_v0_2_tables" })
+
+        let multisigAddr = try XCTUnwrap(execVec.input.multisig)
+        let txIndex = try XCTUnwrap(execVec.input.transactionIndex)
+        let memberAddr = try XCTUnwrap(execVec.input.member)
+        let txPda = try SquadsPda.transaction(multisig: multisigAddr, index: txIndex).address
+        let propPda = try SquadsPda.proposal(multisig: multisigAddr, index: txIndex).address
+
+        let msData = try ByteCodec.hexDecode(msVec.input.dataHex)
+        let propData = try ByteCodec.hexDecode(propVec.input.dataHex)
+        let vtData = try ByteCodec.hexDecode(try XCTUnwrap(execVec.input.vaultTransactionDataHex))
+        let vecTables = try XCTUnwrap(execVec.input.lookupTables)
+
+        func encodeClock(slot: UInt64, unix: Int64, epoch: UInt64 = 700) -> Data {
+            var data = Data(count: 40)
+            var s = slot.littleEndian
+            var epochStart = (unix &- 100).littleEndian
+            var ep = epoch.littleEndian
+            var leaderEp = (epoch &+ 1).littleEndian
+            var ts = unix.littleEndian
+            withUnsafeBytes(of: &s) { data.replaceSubrange(0..<8, with: $0) }
+            withUnsafeBytes(of: &epochStart) { data.replaceSubrange(8..<16, with: $0) }
+            withUnsafeBytes(of: &ep) { data.replaceSubrange(16..<24, with: $0) }
+            withUnsafeBytes(of: &leaderEp) { data.replaceSubrange(24..<32, with: $0) }
+            withUnsafeBytes(of: &ts) { data.replaceSubrange(32..<40, with: $0) }
+            return data
+        }
+
+        let decodedMs = try SquadsAccounts.decodeVerifiedMultisig(
+            RpcAccountInfo(
+                address: multisigAddr,
+                owner: SquadsPda.programId,
+                lamports: "2000000",
+                executable: false,
+                dataB64: msData.base64EncodedString(),
+                slot: 700
+            )
+        )
+        let decodedProp = try SquadsAccounts.decodeVerifiedProposal(
+            RpcAccountInfo(
+                address: propPda,
+                owner: SquadsPda.programId,
+                lamports: "2000000",
+                executable: false,
+                dataB64: propData.base64EncodedString(),
+                slot: 700
+            ),
+            multisig: multisigAddr,
+            index: txIndex
+        )
+        let decodedVt = try SquadsAccounts.decodeVerifiedVaultTransaction(
+            RpcAccountInfo(
+                address: txPda,
+                owner: SquadsPda.programId,
+                lamports: "2000000",
+                executable: false,
+                dataB64: vtData.base64EncodedString(),
+                slot: 700
+            ),
+            multisig: multisigAddr,
+            index: txIndex
+        )
+
+        guard case .approved(let approvedTsStr) = decodedProp.status,
+              let approvedTs = Int64(approvedTsStr)
+        else {
+            return XCTFail("Expected approved proposal vector")
+        }
+        let timeLock: UInt32 = 600
+        let releaseTs = approvedTs + Int64(timeLock)
+
+        let timeLockedMs = MultisigAccount(
+            createKey: decodedMs.createKey,
+            configAuthority: decodedMs.configAuthority,
+            threshold: decodedMs.threshold,
+            timeLock: timeLock,
+            transactionIndex: decodedMs.transactionIndex,
+            staleTransactionIndex: decodedMs.staleTransactionIndex,
+            rentCollector: decodedMs.rentCollector,
+            bump: decodedMs.bump,
+            members: decodedMs.members
+        )
+        let tables = vecTables.map { $0.toLookupTableAccount() }
+        let resolved = try StoredMessageCodec.decompile(decodedVt.message, lookupTables: tables)
+        let state = VerifiedProposalState(
+            multisigAddress: multisigAddr,
+            transactionIndex: txIndex,
+            transactionPda: txPda,
+            proposalPda: propPda,
+            multisig: timeLockedMs,
+            proposal: decodedProp,
+            vaultTransaction: decodedVt,
+            vaultTransactionData: vtData,
+            lookupTables: tables,
+            resolvedInstructions: resolved,
+            accountRead: RpcVerifiedRead(accounts: [], endpoints: ["https://rpc.primary.example/rpc", "https://rpc.secondary.test/rpc"], match: true),
+            lookupTableRead: nil
+        )
+
+        func makeClockTransport(
+            primaryClock: (slot: UInt64, unix: Int64),
+            secondaryClock: (slot: UInt64, unix: Int64)
+        ) -> FlowStubTransport {
+            FlowStubTransport { endpoint, body in
+                let id = body["id"] ?? .null
+                let method = body["method"]?.stringValue ?? ""
+                if method == "getMultipleAccounts" {
+                    let leg = endpoint.host == "rpc.primary.example" ? primaryClock : secondaryClock
+                    let row: JSONValue = .object([
+                        "data": .array([.string(encodeClock(slot: leg.slot, unix: leg.unix).base64EncodedString()), .string("base64")]),
+                        "owner": .string(ApproverFlow.sysvarProgramId),
+                        "lamports": .number("1169280"),
+                        "executable": .bool(false),
+                        "rentEpoch": .number("0"),
+                    ])
+                    return StrictJSON.encodeData(.object([
+                        "jsonrpc": .string("2.0"),
+                        "id": id,
+                        "result": .object([
+                            "context": .object(["slot": .uint64(leg.slot)]),
+                            "value": .array([row]),
+                        ]),
+                    ]), sortedKeys: false)
+                }
+                if method == "simulateTransaction" {
+                    return StrictJSON.encodeData(.object([
+                        "jsonrpc": .string("2.0"),
+                        "id": id,
+                        "result": .object([
+                            "context": .object(["slot": .number("1005")]),
+                            "value": .object([
+                                "err": .null,
+                                "logs": .array([]),
+                                "unitsConsumed": .number("48000"),
+                            ]),
+                        ]),
+                    ]), sortedKeys: false)
+                }
+                throw RpcError.protocolViolation("Unexpected method \(method)")
+            }
+        }
+
+        // 1. Two honest endpoints 1 slot / 1 s apart (both orders) past release -> succeeds.
+        for (a, b) in [((UInt64(1000), releaseTs), (UInt64(1001), releaseTs + 1)), ((UInt64(1001), releaseTs + 1), (UInt64(1000), releaseTs))] {
+            let rpc = try SolanaRpcClient(
+                endpoint: "https://rpc.primary.example/rpc",
+                verificationEndpoint: "https://rpc.secondary.test/rpc",
+                transport: makeClockTransport(primaryClock: a, secondaryClock: b)
+            )
+            let (tx, sim) = try await ApproverFlow.buildAndSimulateExecute(
+                rpc: rpc,
+                state: state,
+                member: memberAddr,
+                blockhash: execVec.input.blockhash
+            )
+            XCTAssertEqual(tx.wireHex, execVec.expected.wireHex)
+            XCTAssertNil(sim.err)
+        }
+
+        // 2. Straddling the release boundary (both orders) -> picks earlier timestamp and refuses early unlock.
+        for (a, b) in [((UInt64(1000), releaseTs - 1), (UInt64(1001), releaseTs + 2)), ((UInt64(1001), releaseTs + 2), (UInt64(1000), releaseTs - 1))] {
+            let rpc = try SolanaRpcClient(
+                endpoint: "https://rpc.primary.example/rpc",
+                verificationEndpoint: "https://rpc.secondary.test/rpc",
+                transport: makeClockTransport(primaryClock: a, secondaryClock: b)
+            )
+            do {
+                _ = try await ApproverFlow.buildAndSimulateExecute(
+                    rpc: rpc,
+                    state: state,
+                    member: memberAddr,
+                    blockhash: execVec.input.blockhash
+                )
+                XCTFail("Expected timeLockNotReleased when earlier endpoint is before release")
+            } catch TransactionBuildError.timeLockNotReleased(let expectedRelease) {
+                XCTAssertEqual(expectedRelease, releaseTs)
+            }
+        }
+
+        // 3. Clock gap beyond tolerance (>150 s) -> stops with VerificationMismatchError.
+        let skewRpc = try SolanaRpcClient(
+            endpoint: "https://rpc.primary.example/rpc",
+            verificationEndpoint: "https://rpc.secondary.test/rpc",
+            transport: makeClockTransport(primaryClock: (1000, releaseTs), secondaryClock: (1001, releaseTs + 151))
+        )
+        do {
+            _ = try await ApproverFlow.buildAndSimulateExecute(
+                rpc: skewRpc,
+                state: state,
+                member: memberAddr,
+                blockhash: execVec.input.blockhash
+            )
+            XCTFail("Expected VerificationMismatchError when Clock skew exceeds 150 s")
+        } catch let mismatch as VerificationMismatchError {
+            XCTAssertFalse(mismatch.read.match)
+            XCTAssertEqual(mismatch.read.endpoints, ["https://rpc.primary.example/rpc", "https://rpc.secondary.test/rpc"])
+        }
+    }
 }

@@ -11,7 +11,7 @@ const SERVER = "http://127.0.0.1:4191";
 const ENDPOINTS = [
   "/v1/global-metrics/quotes/latest",
   "/v2/cryptocurrency/info",
-  "/v2/cryptocurrency/quotes/latest",
+  "/v3/cryptocurrency/quotes/latest",
   "/v3/fear-and-greed/latest",
   "/v4/dex/pairs/quotes/latest",
   "/v4/dex/spot-pairs/latest",

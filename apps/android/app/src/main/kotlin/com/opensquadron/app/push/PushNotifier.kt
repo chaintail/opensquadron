@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -15,7 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import com.opensquadron.app.R
 import opensquadron.chaincore.model.PushType
 import com.opensquadron.app.feature.links.AppLink
-import opensquadron.ui.tokens.OsColor
 
 /**
  * Posts and clears OpenSquadron notifications on the single `opensquadron` channel.
@@ -115,7 +113,6 @@ class PushNotifier(private val context: Context) {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(SMALL_ICON)
-            .setColor(ACCENT_COLOR)
             .setContentTitle(message.title)
             .setContentText(message.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message.body))
@@ -137,9 +134,6 @@ class PushNotifier(private val context: Context) {
 
         /** Monochrome vector mark from ui-tokens brand resources, tinted by Android. */
         val SMALL_ICON: Int = R.drawable.ic_launcher_monochrome
-
-        /** Token accent color (`OsColor.You.base`). */
-        val ACCENT_COLOR: Int = OsColor.You.base.toArgb()
 
         private val FOREGROUND_TYPES: Set<PushType> = setOf(
             PushType.V_proposal_new,

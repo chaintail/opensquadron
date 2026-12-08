@@ -1,10 +1,11 @@
 /**
  * Dotted-explain: a term with a dotted underline. Explanations live behind it, never on the
- * screen. Tap or click opens a card beside the term on desktop (light dismiss, Escape closes) and
- * a sheet on phones.
+ * screen (Onyx `.term` and `.pop`). Tap or click opens a popover beside the term from 720 px
+ * (light dismiss, Escape closes) and a sheet on phones.
  */
 import { createElement as h, Fragment, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { tokens } from "@opensquadron/ui-tokens";
 import { Sheet } from "./sheet.ts";
 
 /** The card as drawn: a placard head and one or two short lines. */
@@ -25,7 +26,7 @@ export interface ExplainProps {
 }
 
 function wide(): boolean {
-  return typeof matchMedia === "function" && matchMedia("(min-width: 900px)").matches;
+  return typeof matchMedia === "function" && matchMedia(`(min-width: ${tokens.layout.tabletMin}px)`).matches;
 }
 
 export function Explain({ term, title, children, testId }: ExplainProps): ReactElement {

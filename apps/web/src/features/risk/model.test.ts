@@ -69,10 +69,12 @@ test("a perp leg on the same side stacks after the spot leg", () => {
 });
 
 test("net is shown with gross; only assets with a market and spot can be hedged", () => {
-  const rows = exposureRows(risk.exposure, new Set(["SOL"]), "138.20");
+  const rows = exposureRows(risk.exposure, new Set(["SOL"]), "138.20", risk.navUsd);
   assert.equal(rows[0]?.net, "+$474.03");
   assert.equal(rows[0]?.gross, "$1,460.77");
   assert.equal(rows[0]?.units, "3.4300 SOL");
+  assert.equal(rows[0]?.netSharePct, "2.86");
+  assert.equal(rows[0]?.spotSharePct, "5.83");
   assert.equal(rows[0]?.canHedge, true);
   assert.equal(exposureRows(risk.exposure, new Set(), "138.20")[0]?.canHedge, false);
   assert.equal(exposureRows(risk.exposure, new Set(["SOL"]), null)[0]?.units, undefined);

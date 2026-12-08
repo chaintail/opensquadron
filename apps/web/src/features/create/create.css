@@ -142,9 +142,9 @@
   color: var(--color-text-primary);
   text-overflow: ellipsis;
 }
-/* Inputs read at the heading size, 16 px: a phone does not zoom into a smaller field. Change request: an input role. */
+/* Inputs read at the body size, 16 px (profile section 5.3): a phone does not zoom into a smaller field. */
 .s04 .s04-input {
-  font-size: var(--type-heading-size);
+  font-size: var(--type-body-size);
 }
 .s04-address {
   resize: none;
@@ -332,6 +332,12 @@
   outline: var(--stroke-focus) solid var(--color-focus);
   outline-offset: var(--stroke-focus-offset);
 }
+@media (max-width: 359px) {
+  .s04-seg__item {
+    flex: 1 1 auto;
+    padding: 0 var(--spacing-1);
+  }
+}
 
 /* ---------- a line of consequence, and the verdict marks ---------- */
 .s04-line {
@@ -352,17 +358,21 @@
 }
 .s04-mark--review {
   background: var(--color-verdict-review);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-tag);
 }
 .s04-mark--stop {
   background: var(--color-verdict-stop);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-tag);
   transform: rotate(45deg) scale(0.72);
 }
 .s04-line .s04-mark {
   width: var(--layout-icon-small);
   height: var(--layout-icon-small);
   margin-top: var(--spacing-1);
+}
+.s04-line .s04-mark--review,
+.s04-line .s04-mark--stop {
+  border-radius: calc(var(--radius-tag) / 2);
 }
 
 /* ---------- the creation fee: one line at 1280, two at 390 ---------- */
@@ -483,6 +493,9 @@
   margin: 0;
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
+}
+.os-sheet .s04-keyline {
+  margin-top: var(--spacing-3);
 }
 
 /* ---------- sign sheet ---------- */

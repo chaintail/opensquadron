@@ -8,9 +8,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Exact, Reading, SquadronOverview } from "@opensquadron/contracts";
 import { KitStyles, clock } from "@opensquadron/ui-web";
-import { useHealth, useOverview, usePositions, usePrices, useProposals, useSquadrons } from "../../data/api/index.ts";
+import { useHealth, useOverview, usePositions, usePrices, useProposals } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
-import { shortAddress, useIdentity, useParams } from "../../app/index.ts";
+import { useIdentity, useParams } from "../../app/index.ts";
 import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts";
 import { useBook } from "../squadrons/useBook.ts";
 import { STRIPS_PHONE, classifyOverviewReads, hero, links, metrics, needs, positionRows, vaultRows } from "./model.ts";
@@ -54,7 +54,6 @@ export function Overview() {
   const health = useHealth({ multisig });
   const positions = usePositions({ multisig });
   const prices = usePrices({ mints: ["SOL"] });
-  const squadrons = useSquadrons();
   const { book, change } = useBook();
   const pendingCreated = pendingSquadronOf(book, multisig) !== null;
 
@@ -94,22 +93,15 @@ export function Overview() {
   const at = ov ? clock(ov.observedAt, Date.now()) : null;
   const errorRow = readState.overviewError || readState.proposalsError ? <ErrorRow at={at} onRetry={retry} /> : null;
 
-  const name = squadrons.data?.find((s) => s.multisig === multisig)?.name;
   const vaultLabel = vault === null ? "All vaults" : `Vault ${vault}`;
+  const voters = ov ? ov.snapshot.members.filter((m) => m.vote).length : 2;
   const loading = !ov;
   const needsLoading = !needsModel && readState.needsLoading;
 
   return (
     <div className="s05" data-testid="s05">
       <KitStyles />
-      <header className="s05-head">
-        <div className="s05-crumb">
-          {name ? <span className="os-t-placard">{name}</span> : null}
-          <span className="os-t-placard">Squads v4</span>
-          <span className="s05-crumb__key">{shortAddress(multisig)}</span>
-        </div>
-        <h1 className="os-t-title s05-title">Overview</h1>
-      </header>
+      <h1 className="os-sr">Overview</h1>
 
       <div className="s05-grid" data-phone-strips={STRIPS_PHONE}>
         <div className="s05-cover">
@@ -126,7 +118,7 @@ export function Overview() {
           error={!readState.overviewError && readState.proposalsError ? errorRow : undefined}
         />
 
-        <Positions rows={posRows} href={links.positions(multisig)} skeleton={readState.positionsLoading} />
+        <Positions rows={posRows} voters={voters} href={links.positions(multisig)} skeleton={readState.positionsLoading} />
       </div>
 
       {ov ? (
