@@ -1,9 +1,9 @@
 /**
  * Providers, outermost first: settings (endpoints) > data cache > wallets and identity > router > shell.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { SettingsProvider, useSettings } from "./SettingsProvider.tsx";
 import { IdentityProvider, useIdentity } from "./identity.tsx";
 import { RouterProvider } from "./router.tsx";
@@ -31,11 +31,29 @@ function AppData({ dataProvider, children }: { dataProvider?: DataProvider; chil
   const { settings } = useSettings();
   const { identity } = useIdentity();
   const watching = identity.mode === "watch" ? identity.key : null;
+  const member = identity.mode === "wallet" ? identity.key : null;
+  const memberRef = useRef(member);
+  memberRef.current = member;
   const key = JSON.stringify([settings.network, settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl, watching]);
-  const provider = useMemo(() => dataProvider ?? createStartupProvider(settings, watching),
+  const provider = useMemo(() => dataProvider ?? createStartupProvider(settings, watching, () => memberRef.current),
     [dataProvider, settings.network, settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl, watching]);
   // Remount atomically: neither cached data nor a late response survives a connection change.
-  return <DataCache key={key}><DataProviderRoot provider={provider}>{children}</DataProviderRoot></DataCache>;
+  return <DataCache key={key}><MemberLists member={member} /><DataProviderRoot provider={provider}>{children}</DataProviderRoot></DataCache>;
+}
+
+/**
+ * A wallet that connects, changes or disconnects changes which squadrons are found by member key:
+ * only the squadron lists are read again, so no screen remounts and no form is lost.
+ */
+function MemberLists({ member }: { member: string | null }) {
+  const client = useQueryClient();
+  const seen = useRef(member);
+  useEffect(() => {
+    if (seen.current === member) return;
+    seen.current = member;
+    void client.resetQueries({ predicate: (q) => q.queryKey[0] === "opensquadron" && q.queryKey[3] === "useSquadrons" });
+  }, [client, member]);
+  return null;
 }
 
 /** Release reads follow settings and watch identity; a development provider can be supplied. */

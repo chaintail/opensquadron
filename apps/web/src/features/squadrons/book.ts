@@ -18,7 +18,7 @@ const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 
 export interface Book {
   version: 1;
-  /** False until the first list arrives; the first list is taken over whole. */
+  /** False until a list that found something has joined the roster (see `seedBook`). */
   seeded: boolean;
   added: string[];
   archived: string[];
@@ -77,8 +77,9 @@ export function serializeBook(b: Book): string {
 
 const without = (list: readonly string[], key: string) => list.filter((k) => k !== key);
 
+/** Adding does not fix the roster: squadrons later found for the key still join it (see `seedBook`). */
 export function addSquadron(b: Book, multisig: string): Book {
-  return { ...b, seeded: true, added: b.added.includes(multisig) ? b.added : [...b.added, multisig], archived: without(b.archived, multisig) };
+  return { ...b, added: b.added.includes(multisig) ? b.added : [...b.added, multisig], archived: without(b.archived, multisig) };
 }
 
 /** Records a newly created squadron with its landing signature until both endpoints serve it. */
@@ -134,15 +135,26 @@ export function openSquadron(b: Book, multisig: string): Book {
   return b.current === multisig ? b : { ...b, current: multisig };
 }
 
-/** The first list a provider returns becomes the roster; later lists only feed discovery. */
+/**
+ * True once a list that found something has been taken into the roster. A book an earlier build
+ * marked from an empty list, with nothing in it, is not fixed yet.
+ */
+function fixed(b: Book): boolean {
+  return b.seeded && (b.added.length > 0 || b.archived.length > 0);
+}
+
+/**
+ * The first list that finds something joins the roster, merged with what this device added; later
+ * lists only feed "Find with my key". An empty list (no key yet, or none found) fixes nothing.
+ */
 export function seedBook(b: Book, listed: readonly string[]): Book {
-  if (b.seeded) return b;
+  if (fixed(b) || listed.length === 0) return b;
   return { ...b, seeded: true, added: [...new Set([...b.added, ...listed])] };
 }
 
 /** Squadrons on the roster, in the order they were added; archived ones are kept apart. */
 export function roster(b: Book, listed: readonly string[]): { active: string[]; archived: string[] } {
-  const all = b.seeded ? b.added : [...new Set([...b.added, ...listed])];
+  const all = fixed(b) ? b.added : [...new Set([...b.added, ...listed])];
   return { active: all.filter((k) => !b.archived.includes(k)), archived: all.filter((k) => b.archived.includes(k)) };
 }
 
