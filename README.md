@@ -6,13 +6,30 @@
 <p align="center">Desktop and mobile. A public good by <a href="https://tryfolio.io">Folio</a>.</p>
 
 <p align="center">
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat"></a>
+  <a href="#mainnet-proof"><img alt="Solana mainnet" src="https://img.shields.io/badge/Solana-mainnet-9945FF?style=flat&logo=solana&logoColor=white"></a>
+  <a href="#architecture"><img alt="Squads v4" src="https://img.shields.io/badge/Squads-v4-111111?style=flat"></a>
+</p>
+
+<p align="center">
   <a href="https://app.opensquadron.com"><b>Open the app</b></a> ·
   <a href="https://shared.claude.do/public/opensquadron-pitch.mp4">Watch the video (3 min)</a> ·
   <a href="https://shared.claude.do/public/opensquadron-technical-walkthrough.mp4">Product walkthrough</a> ·
-  <a href="https://opensquadron.com">opensquadron.com</a>
+  <a href="https://opensquadron.com">opensquadron.com</a> ·
+  <a href="#mainnet-proof">Proof on mainnet</a> ·
+  <a href="#technical-reference">Technical reference</a>
 </p>
 
 ---
+
+## What works today
+
+- We have opened and closed real positions on mainnet from a Squads vault.
+- Every proposal is decoded on your device in plain words: who gets paid, how much, from which vault.
+- Duplicate payments, depegged stablecoins, and trades too big for the pool are flagged before anyone votes.
+- Before you sign, OpenSquadron reads the transaction from two independent RPCs and compares them byte-for-byte. If one byte differs, you cannot sign.
+- Squads V4 members, permissions, thresholds, and time locks are enforced on-chain and managed in one place.
+- AI agents can watch the treasury and draft proposals for you. Their key can propose and nothing else.
 
 ## Boring is good for a corporate treasury
 
@@ -24,7 +41,8 @@ OpenSquadron is an interface for Squads V4 vaults on Solana, live at https://app
 
 A treasury that holds SOL carries SOL risk. The hedge planner shows your exposure and what a short does to it. Pick a ratio to see collateral, leverage, liquidation price, and a 20% SOL drop, then turn it into a proposal. Signers approve, and the vault opens the position on Jupiter Perps or Phoenix. We have opened and closed real positions on mainnet from a Squads vault.
 
-![OpenSquadron hedge planner](docs/readme/hedge-planner.jpg)
+<img src="docs/readme/hedge-planner.jpg" alt="OpenSquadron hedge planner" width="720">
+
 *The hedge planner: pick a hedge ratio, see the collateral, leverage, liquidation price and what a SOL drop does.*
 
 ## Built to stop blind signing
@@ -34,20 +52,27 @@ Until six weeks ago, the largest hack in crypto history was Bybit. $1.5 billion 
 - **On-device decoding:** Every proposal is decoded on your device in plain words: who gets paid, how much, from which vault.
 - **Pre-vote checks:** Duplicate payments, depegged stablecoins, and trades too big for the pool are flagged before anyone votes. Every price shows its source and age from CoinGecko and CoinMarketCap.
 
-![A decoded proposal with approvals and the two-RPC check](docs/readme/proposal-decoded.jpg)
+<img src="docs/readme/proposal-decoded.jpg" alt="A decoded proposal with approvals and the two-RPC check" width="720">
+
 *Real Jupiter Perps hedges executed from the vault, with both signers' approvals and two RPCs agreeing on the accounts.*
 
 Squads V4 members, permissions, thresholds, and time locks are enforced on-chain and managed in one place.
 
-![Squad members and on-chain settings](docs/readme/members.jpg)
+<img src="docs/readme/members.jpg" alt="Squad members and on-chain settings" width="720">
+
 *Members, threshold, time lock and config authority, read from chain.*
 
 Before you sign, OpenSquadron reads the transaction from two independent RPCs and compares them byte-for-byte. If one byte differs, you cannot sign. Every approval goes through a review sheet with "Hold to approve".
 
-![Review sheet with Hold to approve](docs/readme/review-sheet.jpg)
+<img src="docs/readme/review-sheet.jpg" alt="Review sheet with Hold to approve" width="720">
+
 *The review sheet: the decoded transaction, checked on this device, then hold to approve.*
 
 AI agents can watch the treasury and draft proposals for you. Their key can propose and nothing else. Humans vote, humans execute.
+
+## Proof on mainnet
+
+Every transaction in [Mainnet proof](#mainnet-proof) is on Solana mainnet and recorded in a file under [`proof/`](proof), with links to Solscan. `npm run verify` re-checks the annotated signatures under `proof/` against mainnet.
 
 ## Hackathon progress and what is next
 
@@ -59,6 +84,8 @@ OpenSquadron is an independent project. It is not affiliated with Squads Labs. B
 ---
 
 # Technical reference
+
+[The problem](#the-problem) · [How a hedge goes through the squadron](#how-a-hedge-goes-through-the-squadron) · [Screens](#screens) · [Architecture](#architecture) · [Mainnet proof](#mainnet-proof) · [Why Solana](#why-solana) · [Run it locally](#run-it-locally) · [Tests and gates](#tests-and-gates) · [Built during the hackathon](#built-during-the-hackathon) · [Limits](#limits) · [License](#license)
 
 ## The problem
 
