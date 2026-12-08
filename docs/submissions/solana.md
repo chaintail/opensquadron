@@ -1,43 +1,48 @@
 # Solana Perps and Prediction Markets: submission text
 
-Internal working document for the listing's form. One section per field, in the order of plan section 10.1. Lines starting `OPEN:` name the task or owner step that supplies a value that does not exist yet. The plan gives no length limit for any field. Every claim below has its source in [docs/readme/cut1.md](../readme/cut1.md).
+Working document for the listing's form, one section per field. Lines starting `OPEN:` name an owner step that supplies a value that does not exist yet. Every claim below has its source in the [README](../../README.md), in [docs/readme/cut1.md](../readme/cut1.md) or in a file under [proof/](../../proof).
+
+## Project
+
+OpenSquadron, "A Squads multisig that owns its hedge".
+
+A company treasury in a Squads v4 multisig hedges its SOL exposure with a Jupiter Perps short opened from the vault itself: proposed, decoded in plain words on every member's device, approved, time-locked, executed, then closed the same way. No single person signs for the treasury and no server decides what a signature means. The loop ran twice on Solana mainnet through the deployed web app (16 signatures), and the vault also traded on Phoenix and Percolator through the same packages.
 
 ## Registration and team
 
-The team is registered on the hackathon page. One submission is made for the team: OpenSquadron, Cut 1, "A Squads multisig that owns its hedge".
-
-OPEN: O-11 invites the teammates from the submit form.
+The team is registered on the hackathon page. One submission is made for the team.
 
 ## Links
 
 ### Repository
 
-OPEN: F-01 with O-01a makes `chaintail/opensquadron` public (planned before the first submission on 2026-12-08); the link is the repository root.
+https://github.com/chaintail/opensquadron (Apache-2.0).
+
+OPEN: the owner makes the repository public before the link is submitted.
 
 ### Live link
 
-OPEN: L-10a supplies the cut's own web URL, serving tag `v0.1.0-solana-perps`.
+OPEN: the owner supplies the public web app link.
 
 ### APK
 
-OPEN: A-13 supplies the GitHub Releases link of the signed APK and its checksum, readable once the repository is public.
+Not part of this submission. The Android chain core, wallet bridge, sign logic and signed release pipeline (`apps/android/release`) are built; the app's screens use the platform's default components and are held for the design pass.
 
 ### Video
 
-OPEN: L-03a supplies the public link of the Cut 1 video.
+OPEN: the owner supplies the public video link.
 
 ## Work built during the hackathon
 
 OpenSquadron is new in this hackathon. The repository's first commit is dated 2026-12-04 and every commit since is dated on or after that day; `git log --reverse` shows the history. What was added, by layer:
 
-- Shared TypeScript core: contracts; a Solana RPC client whose `readVerified` reads the same accounts from two endpoints and compares the bytes; Squads read, write, config, health, discovery, create and close; `txcheck`, the last check before a key signs; decoders for System, SPL Token, Token-2022, ATA, ComputeBudget, Memo and Squads config actions; simulation as the vault and of the real execute; one wording table for all clients; exact-decimal risk maths (NAV, exposure, hedge sizing, liquidation distance, carry, stress, runway); CoinGecko, composite and keyless prices.
-- Venues behind one registry: Jupiter Perps read and write with a keeper settlement tracker; Percolator read and write; Phoenix read and write. A venue trades only when its mainnet gate file records a pass.
-- Web app: wallet-standard and mobile wallet adapter connection, watch-only mode, two-endpoint settings, squadron discovery, import and QR hand-off, Overview, Assets, Proposals with decoded detail and the venue panel, approve, reject, cancel and execute with hold-to-confirm, Send SOL and SPL, the hedge planner that ends in a hedge proposal, Positions with close, Risk, Members and Health, a landing page on a watch-only squadron, and the Proof page.
-- Android app (Seeker first): a Kotlin chaincore library with the two-endpoint RPC check, Squads account decoders, approve, reject, cancel, execute and create builders, and decoders for Jupiter Perps, Percolator and Phoenix; the app shell, Compose kit, a Mobile Wallet Adapter bridge with Seed Vault Wallet first and a biometric app lock, the data layer, the sign flow logic, and a release pipeline that signs the APK.
-- Server (self-hostable): Sign In With Solana sessions with an on-chain member check, market routes, read routes for phones, an RPC proxy with a method allow-list, a proposal watcher with Telegram, FCM and webhook notifications, and Docker Compose deployment files.
+- Shared TypeScript core: contracts; a Solana RPC client whose `readVerified` reads the same accounts from two endpoints and compares the bytes; Squads read, write, config, health, discovery, create and close; `txcheck`, the last check before a key signs; decoders for System, SPL Token, Token-2022, ATA, ComputeBudget, Memo and Squads config actions; simulation as the vault and of the real execute; one wording table for all clients; exact-decimal risk maths (NAV, exposure, hedge sizing, liquidation distance, carry, stress, runway); CoinGecko, CoinMarketCap, composite and keyless prices.
+- Venues behind one registry: Jupiter Perps read and write with a keeper settlement tracker; Phoenix read and write; Percolator read and write. A venue trades only when its mainnet gate file records a pass.
+- Web app: Wallet Standard and Mobile Wallet Adapter connection, watch-only mode, two-endpoint settings, squadron discovery and creation, import and QR hand-off, Overview, Assets, Send SOL and SPL, Proposals with decoded detail and the venue panel, approve, reject, cancel and execute with hold-to-confirm, the hedge planner that ends in a hedge proposal, Positions with close, Risk, Market, Members and member changes, Health, Activity with export and rent reclaim, Address book, Policy, Notifications, AI apps, a landing page on a featured squadron, and the Proof page.
+- Android app (Seeker first): a Kotlin chaincore library with the two-endpoint RPC check, Squads account decoders, approve, reject, cancel, execute and create builders, and decoders for Jupiter Perps, Percolator and Phoenix; the app shell, a Mobile Wallet Adapter bridge with Seed Vault Wallet first and a biometric app lock, the data layer, the sign flow logic, and a release pipeline that signs the APK.
+- iPhone app: the Swift ChainCore with the same two-endpoint reads and decoders, the shell, wallet hand-off and sign logic.
+- Server (self-hostable): Sign In With Solana sessions with an on-chain member check, market routes, read routes for phones, an RPC proxy with a method allow-list, a proposal watcher with Telegram, FCM and webhook notifications, the propose-only agent host, the MCP host, and Docker Compose deployment files.
 - Proof and test tooling: Squads golden vectors generated by `@sqds/multisig`, decode vectors for every venue, an in-process LiteSVM harness, differential decode across TypeScript, Kotlin and Swift (783 cases, zero differences), mainnet gate tools and live venue runs, and `npm run verify`.
-
-Also built in the same window and not part of this submission: the CoinMarketCap adapter, intelligence checks, swap builder, policy engine, the propose-only agent, the MCP surface and the iOS shell and ChainCore. They belong to later cuts.
 
 ## Open-source components declared
 
@@ -51,35 +56,59 @@ Also built in the same window and not part of this submission: the CoinMarketCap
 - `@ellipsis-labs/rise` is not a dependency; the Phoenix adapter builds its instructions in this repository.
 - No code from the author's earlier products is included.
 
+
 ## Real user and problem
 
 A company that keeps its treasury in a Squads multisig holds SOL it may not want full exposure to. A Squads approval does not commit to the content of the proposal, so whoever serves the transaction account decides what a signer sees; a hedge built in some other tool asks the other members to approve bytes their client did not decode. OpenSquadron lets the vault itself hold the short: one member writes a hedge proposal from the planner, and every other member's device reads the proposal from two independent RPC endpoints, decodes it, simulates it as the vault and refuses to approve anything it cannot decode. A time lock gives the members time to look before execute, and a health check flags durable nonces, which keep a signed transaction valid indefinitely.
 
 The first user is the owner's company, whose founders set up its Squads multisig themselves; the one cited is a company multisig with a small operating balance (`docs/decisions/owner.json`, decisions 3 and 4).
 
-OPEN: L-12 with owner step O-13a supplies the company squadron's address, its watch-only link and the signatures of its first hedge.
+OPEN: the owner supplies the company squadron's address, its watch-only link and the signatures of its first hedge.
 
 ## Working end-to-end demo
 
-The loop runs on mainnet today through the project's own packages. On a test squadron with 3 members, threshold 2 and a 60 s time lock, a member key that holds only the Initiate permission created a Jupiter Perps open-short proposal, two voters approved it, a member executed it after the time lock, and a Jupiter keeper filled the vault's request; a close proposal then went through the same steps:
+The full loop ran twice on mainnet on 2026-12-05 through the deployed web app, on rehearsal squadron `87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt` (threshold 2, 60 s time lock). Each run opened a SOL short on Jupiter Perps from the vault and closed it: create with the first approval, second approval, execute after the time lock, keeper fill, for the open and for the close. Two runs, 28 of 28 steps, 16 signatures: 12 signed by members through the web app, 4 Jupiter keeper fills. Across the second run the vault's SOL balance was unchanged and its USDC balance rose by 0.004778 USDC.
 
-- create: https://solscan.io/tx/4sb1Ezwczk8bpk6jc4aVbhSH2KHyP4CcLSeAwYurHeJhiaQEgjDFMvTEATj1fsLBNDnZFXt7Ke3J9gW5evuJPhp5
-- approve 1: https://solscan.io/tx/2YHQh2rcBF5xuP3pPJGLajP378DbgEamWeZwdNSAuSKC3kAf3dhSqc4H4yQ4Jyn3tZmW9dWapeGHauhXij5W9CT4
-- approve 2: https://solscan.io/tx/3j9A3c4KR2Vce8t8QU5q7fMh6gGZwUMuZhAzctUq4vYq8w4riRMNr6xeN4FD3t9P9avpo7NKbNXcpKgd4uZ83SQM
-- execute: https://solscan.io/tx/3brpFT636g4UKSbksfWNXvNyxU9rFjJ4ud4goWugBwuFnuPVywUig1xj4eKRmtF9EeHAwg3XufPEw2CS8UadJLW5
-- keeper fill: https://solscan.io/tx/4kEYaN95zDFLLxAfKjd4hDPq3Cpbq9gPzR6p1yNuqoHBi7H3Z9NCcW5W2SGXhWvKUYCiW34ptv3mwYUuaxGpCNfs
-- close execute: https://solscan.io/tx/CTPARkRZ8d2uVqqoEF65ZWZAfKctAkG6XgZFAK2Q1RMpx96zjvyAt4rYTwWV8dWDQ8PpR9ZjUGbmhgZgSsYrnAB
-- keeper close fill: https://solscan.io/tx/3TaCZzcApUejFHJJRf4Tt24e3tWqGuYCLNcHn2NfqDoTrJhrXedkU3sWfTZkcc9Wasg4QBCYgLYBVSzpDajNSDam
-
-The same vault-owned open and close also ran on Phoenix and Percolator; every signature is in the README's Proof section and in `proof/`, and `npm run verify` re-checks each one against the chain. The web app's Proof page lists the signatures of the Cut 1 proof run.
+The members signed through a Wallet Standard signer that the run driver injects into the browser; Phantom, Solflare and Backpack have not yet been driven through the full loop.
 
 ### Proof-run signatures
 
-OPEN: QA-04 supplies `proof/cut1/signatures.json` (create, approvals, execute, keeper fill and close per live venue) and QA-12 supplies `proof/cut1/demo.json` from the owner's sitting O-09b.
+The second run, recorded in `proof/cut1/signatures.json`:
+
+| Step | Transaction | What happened |
+|---|---|---|
+| Open create | [5ZdE7Umf...Lkzwhhkr](https://solscan.io/tx/5ZdE7UmfqD5FCEQHYijv7YY77h9qmeXEoh6KdLN3Mz7con5CrWjjGRtFJnkYG1U9WhbexE1p8MB2DAhKLkzwhhkr) | Member 1 creates the open-short vault transaction and its proposal, with the first approval in the same transaction. |
+| Open approve 2 | [s1iZ5r3u...6CGJ7d73](https://solscan.io/tx/s1iZ5r3uPQRG7Cz1FyAxQrJQPnoA7op4hBML5tYihb1XrWccCgwEUPC46xYmDDcjrhFF9TbRHnvAf5G6CGJ7d73) | Member 2 approves; the proposal reaches the 2-of-2 threshold and the 60 s time lock starts. |
+| Open execute | [5mLPE48s...AcEMYnre](https://solscan.io/tx/5mLPE48siSQ8tFrYEGX8dMHMqcqjYVPKXfmLzzBEwnooZo1bmPKSs2KNRzKozUmkMKNeMFyAEvRud1EmAcEMYnre) | Member 1 executes after the time lock; the vault places the Jupiter Perps increase request by CPI. |
+| Open keeper fill | [4UZgvnrh...1Aft7fjA](https://solscan.io/tx/4UZgvnrhc6e5MafBTaWhY24Tz6Bc74WGUphbG2oiA45amqNzz3kP8BCTiGR9Fd7sTSZZd4DdRWPy79mL1Aft7fjA) | A Jupiter keeper fills the request; the short position belongs to the vault. |
+| Close create | [2pQokABn...kqgyBMUh](https://solscan.io/tx/2pQokABnYiHWiNepV41AHFXyDmrkQyx6TX52NYFp7tRXDEKcaGf94YgjFAuqbzzgnXqpVPBHDRbo5NtQkqgyBMUh) | Member 1 creates the close proposal, with the first approval bundled. |
+| Close approve 2 | [mtNgekZh...StkgVMdY](https://solscan.io/tx/mtNgekZhEDkqvRPRHK7pkAwdQeSfcD7HzAYYsw8z5kfbXrmcQo6dP9qkFDdnsL54mBiZmf4eyKePYK9StkgVMdY) | Member 2 approves the close. |
+| Close execute | [39RpyB7B...6CMYM8Kn](https://solscan.io/tx/39RpyB7Bz1rduvGiAwC1nCvaQBZYc4avEWX68oSt65UvbK3WMBckyHm1txTnxpeCHM28Cp8388FJcEV76CMYM8Kn) | Member 1 executes the close after the time lock. |
+| Close keeper fill | [26jYhfvS...yTHpcHbj](https://solscan.io/tx/26jYhfvSGzYDMQXzfRhnXNHfzg4vjjix7mgsoySpe2QaR8erJvGQVTj5xXPNHMidE8ywD9j6r9aRCh9fyTHpcHbj) | A Jupiter keeper fills the close; the vault holds no position. |
+
+The first run's eight signatures are kept in its run journal and are not committed.
+
+The same hedge through the project's packages, with an agent key that holds only the Initiate permission as proposer (`proof/ven02.json`):
+
+| Step | Transaction | What happened |
+|---|---|---|
+| `fund-agent` | [38mi2GZb...C2doRjnD](https://solscan.io/tx/38mi2GZbgSadfSVC76vasth2U6nDb1rxE8ag4XrzgsVRPMYPALqG4TcPhoQA8mbfMycZU7nNxeSnnS7eC2doRjnD) | The rig funds the agent key so it can pay for its proposal. |
+| `open-create` | [4sb1Ezwc...evuJPhp5](https://solscan.io/tx/4sb1Ezwczk8bpk6jc4aVbhSH2KHyP4CcLSeAwYurHeJhiaQEgjDFMvTEATj1fsLBNDnZFXt7Ke3J9gW5evuJPhp5) | The Initiate-only agent key creates the open-short vault transaction and proposal. |
+| `open-approve-1` | [2YHQh2rc...ij5W9CT4](https://solscan.io/tx/2YHQh2rcBF5xuP3pPJGLajP378DbgEamWeZwdNSAuSKC3kAf3dhSqc4H4yQ4Jyn3tZmW9dWapeGHauhXij5W9CT4) | Voter 1 approves. |
+| `open-approve-2` | [3j9A3c4K...4uZ83SQM](https://solscan.io/tx/3j9A3c4KR2Vce8t8QU5q7fMh6gGZwUMuZhAzctUq4vYq8w4riRMNr6xeN4FD3t9P9avpo7NKbNXcpKgd4uZ83SQM) | Voter 2 approves, reaching threshold 2. |
+| `open-execute` | [3brpFT63...8UadJLW5](https://solscan.io/tx/3brpFT636g4UKSbksfWNXvNyxU9rFjJ4ud4goWugBwuFnuPVywUig1xj4eKRmtF9EeHAwg3XufPEw2CS8UadJLW5) | Voter 1 executes after the 60 s time lock; the vault places the Jupiter request by CPI. |
+| `close-create` | [29Mj5Q8P...9LHZQv27](https://solscan.io/tx/29Mj5Q8PfUVGpvLRbPbrfkhE1moZf3xhQdfQm5cbu1z2suqdq6VjT6ne6ThHsX5VSu4kNLxaerPmY1FZ9LHZQv27) | The agent key creates the close proposal. |
+| `close-approve-1` | [5akLTsaS...3L5yTFB3](https://solscan.io/tx/5akLTsaSCotGL6xewLeteXS28ERr8PxXsyLH7a1dg5yy2U81Ew7Jj3pg8cfkpyCki4MQjcPLvgh1Q1Ev3L5yTFB3) | Voter 1 approves the close. |
+| `close-approve-2` | [5M6uYTa8...qkw1UQzb](https://solscan.io/tx/5M6uYTa8SB5tMGzj163hf4RtZFse45SWCi31KchPTHwKaAoSWhn3jatqqkEExFVSkXNx83bgWczkkiNqqkw1UQzb) | Voter 2 approves the close. |
+| `close-execute` | [CTPARkRZ...gSsYrnAB](https://solscan.io/tx/CTPARkRZ8d2uVqqoEF65ZWZAfKctAkG6XgZFAK2Q1RMpx96zjvyAt4rYTwWV8dWDQ8PpR9ZjUGbmhgZgSsYrnAB) | Voter 1 executes the close after the time lock. |
+| `open-keeper-fill` | [4kEYaN95...axGpCNfs](https://solscan.io/tx/4kEYaN95zDFLLxAfKjd4hDPq3Cpbq9gPzR6p1yNuqoHBi7H3Z9NCcW5W2SGXhWvKUYCiW34ptv3mwYUuaxGpCNfs) | A Jupiter keeper fills the open request. |
+| `close-keeper-fill` | [3TaCZzcA...DajNSDam](https://solscan.io/tx/3TaCZzcApUejFHJJRf4Tt24e3tWqGuYCLNcHn2NfqDoTrJhrXedkU3sWfTZkcc9Wasg4QBCYgLYBVSzpDajNSDam) | A Jupiter keeper fills the close request. |
+
+The vault also opened and closed positions on Phoenix (`proof/ven07.json`, 23 signatures) and Percolator (`proof/ven04.json`, 24 signatures) through the packages. The README's Mainnet proof section links every signature under `proof/`, and `npm run verify` re-checks the annotated signatures against mainnet.
 
 ## Why Solana
 
-A Squads v4 multisig keeps its proposals, approvals and time lock in on-chain accounts, so the members coordinate through the chain with nothing but an RPC endpoint, and the web app runs with no server at all. The Squads program enforces member permissions itself: in the run above, a key with only the Initiate permission created the proposal and could not have approved it. The vault reaches Jupiter Perps, Phoenix and Percolator by CPI from `vault_transaction_execute`, so the position's owner is the vault PDA, not a trader's wallet. Creating the 945-byte open-short proposal cost its creator 0.00642204 SOL in fee and account rent. A member key can live in the Seeker's Seed Vault and sign through Mobile Wallet Adapter.
+A Squads v4 multisig keeps its proposals, approvals and time lock in on-chain accounts, so the members coordinate through the chain with nothing but an RPC endpoint, and the web app runs with no server at all. The Squads program enforces member permissions itself: an Initiate-only key created the proposal above, and in `proof/gates/ag1.json` the program refuses that kind of key's approve, reject, cancel and execute on mainnet. The vault reaches Jupiter Perps, Phoenix and Percolator by CPI from `vault_transaction_execute`, so the position's owner is the vault PDA, not a trader's wallet. In the packages run, creating the 945-byte open-short proposal cost its creator 0.00642204 SOL in fee and account rent. A member key can live in the Seeker's Seed Vault and sign through Mobile Wallet Adapter.
 
 ## Execution quality
 
@@ -89,7 +118,11 @@ A Squads v4 multisig keeps its proposals, approvals and time lock in on-chain ac
 - Squads instruction bytes pinned against vectors generated by `@sqds/multisig` itself; every venue adapter trades only after its own mainnet gate passed.
 - A signed Android release pipeline with a certificate check (`apps/android/release`).
 
-OPEN: D-06a and D-06b supply the design sweeps, and O-15b the dApp Store filing if it is made.
+## Limits stated in the submission
+
+- The Percolator market-maker close is refused; the Percolator runs use a direct bilateral trade against the project's own counterparty, and the planner proposes on Jupiter Perps only.
+- The hosted agent is off by default and has no web screens yet.
+- The Android and iPhone screens use platform default components and are held for the design pass.
 
 ## Category fit
 
@@ -98,7 +131,3 @@ Perpetuals (risk dashboards), Trading (mobile trading), Infrastructure (risk das
 ## pm-AMM bounty
 
 Not entered.
-
-## Before submitting
-
-OPEN: QA-11a re-reads the listing for new bounties, checks every claim in this file against its source, and adds the RPC perk credit if a perk was used.
