@@ -7,6 +7,7 @@ import { computePlan, liquidationOf, shownPlan, stepLeverage, LIMITS } from "./p
 import type { PlanInput } from "./plan.ts";
 import { capText, carryText, feeText, plannedVenue, statusText, statusWord, venueRows, VENUE_ORDER } from "./venues.ts";
 import { createVenueRegistry } from "@opensquadron/venues";
+import { PERCOLATOR_MARKETS_CLOSED } from "@opensquadron/venue-percolator";
 import { ledgerData, LEDGER } from "./ledger.ts";
 import { createFixtureChain, encodeMultisigAccount, fixtureQuote } from "./engine/fixture.ts";
 import { decodeVaultMessage, HedgeSubmitError, PrepareError, prepareHedgeProposal, submitHedgeProposal, watchHedgeProposal } from "./engine/build.ts";
@@ -120,7 +121,7 @@ test("leverage steps by 0.5x inside the cap", () => {
 test("venue rows follow the registry flags", () => {
   const rows = venueRows(data.markets, data.venueStatus);
   assert.deepEqual(rows.map((r) => [r.venue, r.word, r.choosable, r.experimental]), [
-    ["jupiter", "ready", true, false], ["phoenix", "dataOnly", false, false], ["percolator", "noClosePath", false, true],
+    ["jupiter", "ready", true, false], ["phoenix", "dataOnly", false, false], ["percolator", "marketsClosed", false, true],
   ]);
   assert.equal(statusWord({ ok: true, tradable: true, closePath: false, reasons: [], pins: {} }), "noClosePath");
   assert.equal(feeText(6), "0.06%");
@@ -136,14 +137,26 @@ test("venue status words blame the app, not the venue, for a close the app does 
   const unregistered = await registry.status({} as never, "phoenix");
   assert.equal(statusWord(unregistered), "notInApp");
   assert.deepEqual(statusText("notInApp", "phoenix"), { text: "Not in the app yet", why: "The web app does not build trades here yet" });
-  // Percolator: its market maker refuses the close; the direct close works but the web app does not build it.
+  // Percolator on mainnet: its Round 4 markets are resolved, and its own status says so.
   const percolator = data.venueStatus.percolator!;
-  assert.equal(statusWord(percolator), "noClosePath");
-  assert.deepEqual(statusText("noClosePath", "percolator"), { text: "No close path", why: "Its market maker refuses the close. A direct close works but is not in the web app yet." });
+  assert.deepEqual(percolator.reasons, [PERCOLATOR_MARKETS_CLOSED]);
+  assert.equal(statusWord(percolator), "marketsClosed");
+  assert.equal(statusWord({ ok: false, tradable: false, closePath: false, reasons: [PERCOLATOR_MARKETS_CLOSED], pins: {} }), "marketsClosed");
+  assert.deepEqual(statusText("marketsClosed", "percolator"), { text: "Markets closed", why: "Percolator settled its Round 4 markets. The app does not read Round 5 yet." });
+  // Live markets with the market maker refusing: no close path, and no claim of a close the app could reach.
+  assert.equal(statusWord({ ok: true, tradable: false, closePath: false, reasons: ["AMM has no verified round-trip close path"], pins: {} }), "noClosePath");
+  assert.deepEqual(statusText("noClosePath", "percolator"), { text: "No close path", why: "Its market maker refuses the close. A direct close needs a second trader to sign it, which the web app cannot arrange." });
   assert.deepEqual(statusText("noClosePath", "jupiter"), { text: "No close path", why: "The app cannot build a close here right now" });
-  for (const venue of VENUE_ORDER) for (const word of ["ready", "needsSetup", "dataOnly", "noClosePath", "notInApp"] as const) {
-    assert.doesNotMatch(statusText(word, venue).why ?? "", /venue refuses/);
+  for (const venue of VENUE_ORDER) for (const word of ["ready", "needsSetup", "dataOnly", "noClosePath", "notInApp", "marketsClosed"] as const) {
+    assert.doesNotMatch(statusText(word, venue).why ?? "", /venue refuses|direct close works|demo|mock|sample|placeholder/i);
   }
+  // Jupiter and Phoenix rows do not change.
+  const rows = venueRows(data.markets, data.venueStatus);
+  assert.deepEqual(rows.filter((r) => r.venue !== "percolator").map((r) => [r.venue, r.word, statusText(r.word!, r.venue)]), [
+    ["jupiter", "ready", { text: "Ready", why: null }],
+    ["phoenix", "dataOnly", { text: "Data only", why: "Vault trading opens when its check passes" }],
+  ]);
+  assert.equal(rows.find((r) => r.venue === "percolator")!.market, null);
 });
 
 test("Phoenix registered: setup, ready and choosable, data only, by its status", () => {
@@ -159,7 +172,7 @@ test("Phoenix registered: setup, ready and choosable, data only, by its status",
   const ready = { ok: true, tradable: true, closePath: true, onboarded: true, pins, reasons: [] };
   const rows = venueRows(data.markets, { ...data.venueStatus, phoenix: ready });
   assert.deepEqual(rows.map((r) => [r.venue, r.word, r.choosable, r.selected]), [
-    ["jupiter", "ready", true, true], ["phoenix", "ready", true, false], ["percolator", "noClosePath", false, false],
+    ["jupiter", "ready", true, true], ["phoenix", "ready", true, false], ["percolator", "marketsClosed", false, false],
   ]);
   assert.equal(plannedVenue(rows, "jupiter"), "jupiter");
   const chosen = venueRows(data.markets, { ...data.venueStatus, phoenix: ready }, "phoenix");

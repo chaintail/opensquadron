@@ -10,6 +10,6 @@ export {
   PERCOLATOR_PORTFOLIO_MAGIC,
 } from './decode.ts';
 export type { PercolatorDecodeContext, PercolatorDecodeResult, PercolatorRefresh } from './decode.ts';
-export { status } from './status.ts';
+export { status, PERCOLATOR_MARKETS_CLOSED } from './status.ts';
 export { PercolatorWriteError } from './state.ts';
 export { slippageLimitAtoms, isWithinSlippageBand } from '../read/math.ts';

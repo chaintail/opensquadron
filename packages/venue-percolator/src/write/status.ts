@@ -2,6 +2,10 @@ import type { AccountInfo, PerpsVenue } from '@opensquadron/contracts';
 import pinnedRound from './round.json' with { type: 'json' };
 import { ADAPTER, AMM_CTX, CORE, DEX, DEX_VAULT, LOADER, LP, MARKETS, MATCHER, PROGRAM_SLOTS, PYTH, SYSTEM, TOKEN, USDC, addressAt } from './wire.ts';
 import { bytes, market, portfolio, programData } from './state.ts';
+import { STATUS } from '../../vendor/constants.ts';
+
+/** The reason when every pinned Round 4 market is resolved: nothing opens or closes there. */
+export const PERCOLATOR_MARKETS_CLOSED = 'Percolator markets are resolved';
 
 export interface StatusOptions {
   bilateral?: { portfolio: string; owner: string };
@@ -72,6 +76,8 @@ export function createStatus(round: unknown = pinnedRound, options: StatusOption
       const accounts = await c.rpc.getAccounts(addresses);
       if (accounts.length !== addresses.length || accounts.some((a, i) => a && a.address !== addresses[i])) throw new Error('Account order mismatch');
       const [dex, vault, lp, ctx, btc, eth] = accounts;
+      // Settled markets come first: the market maker's portfolio may already be closed, and nothing trades either way.
+      if ([btc, eth].every(a => market(a).status === STATUS.RESOLVED)) throw new Error(PERCOLATOR_MARKETS_CLOSED);
       const d = bytes(dex, CORE, 208, 0x58454450);
       if (addressAt(d, 40) !== USDC || addressAt(d, 72) !== DEX_VAULT) throw new Error('DEX pins differ');
       const token = bytes(vault, TOKEN, 165);

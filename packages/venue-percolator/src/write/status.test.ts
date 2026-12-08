@@ -5,10 +5,10 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import type { AccountInfo } from '@opensquadron/contracts';
 import { advance, requireSuccess, sendV0 } from '@opensquadron/testkit';
 import round from './round.json' with { type: 'json' };
-import { createStatus } from './status.ts';
+import { createStatus, PERCOLATOR_MARKETS_CLOSED } from './status.ts';
 import { createPercolatorWrite } from './builders.ts';
 import { programData } from './state.ts';
-import { LOADER, MARKETS, PROGRAM_SLOTS, createAccount, init, u64 } from './wire.ts';
+import { LOADER, LP, MARKETS, PROGRAM_SLOTS, createAccount, init, u64 } from './wire.ts';
 import { rig, toSdk } from './test-support.ts';
 
 function statusRig() {
@@ -106,4 +106,26 @@ test('missing deployment and RPC failures fail closed', async () => {
   r.c.rpc.getAccounts = async () => { throw new Error('RPC unavailable'); };
   assert.deepEqual((await createStatus()(r.c)).reasons, ['RPC unavailable']);
   assert.equal((await createPercolatorWrite({ bilateral: { portfolio: round.ammVault.lpPortfolio, owner: round.dex } }).status(r.c)).closePath, false);
+});
+test('resolved markets and a closed market maker portfolio report the markets as closed (mainnet after Round 4)', async () => {
+  const r = statusRig(); r.healthy();
+  const resolve = (address: string) => {
+    const account = r.svm.getAccount(new PublicKey(address))!;
+    account.data[4] = 2; r.svm.setAccount(new PublicKey(address), account);
+  };
+  const getAccounts = r.c.rpc.getAccounts;
+  r.c.rpc.getAccounts = async addresses => (await getAccounts(addresses)).map((a, i) => addresses[i] === LP ? null : a);
+  // One market resolved: no new reason; the closed portfolio still reports what it did before.
+  resolve(MARKETS.BTC.address);
+  const one = await createStatus()(r.c);
+  assert.equal(one.closePath, false); assert.equal(one.tradable, false);
+  assert.ok(!one.reasons.includes(PERCOLATOR_MARKETS_CLOSED));
+  assert.deepEqual(one.reasons, ['Account owner mismatch']);
+  // Every market resolved: the status says so, and still refuses.
+  resolve(MARKETS.ETH.address);
+  const closed = await createStatus()(r.c);
+  assert.equal(closed.ok, false); assert.equal(closed.closePath, false); assert.equal(closed.tradable, false);
+  assert.deepEqual(closed.reasons, [PERCOLATOR_MARKETS_CLOSED]);
+  const bilateral = await createPercolatorWrite({ bilateral: { portfolio: round.ammVault.lpPortfolio, owner: round.dex } }).status(r.c);
+  assert.equal(bilateral.closePath, false); assert.deepEqual(bilateral.reasons, [PERCOLATOR_MARKETS_CLOSED]);
 });

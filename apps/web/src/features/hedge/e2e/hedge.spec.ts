@@ -61,7 +61,7 @@ test("only a venue that can close looks ready", async ({ page }) => {
   await page.goto(HARNESS);
   await expect(page.getByTestId("s20-venue-jupiter-status")).toHaveText("Ready");
   await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Data only");
-  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("No close path");
+  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("Markets closed");
   await expect(page.getByTestId("s20-watch")).toBeVisible();
 });
 
@@ -138,14 +138,20 @@ test("FIX-S20: a venue whose market read failed and an unpriced token never bloc
   const scope = (await row.count()) > 0 ? row : percolator;
   await expect(scope).toContainText("—");
   await expect(scope.locator("[aria-busy=true]")).toHaveCount(0);
-  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("No close path");
+  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("Markets closed");
   await expect(page.locator('[data-testid="s20-scenario"] [aria-busy=true]')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath(`S20-${page.viewportSize()!.width}-venue-down.png`), fullPage: true });
 });
 
 test("FIX-S20: each venue's status word and reason fit inside the venues card", async ({ page }) => {
   await page.goto(HARNESS);
-  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("No close path");
+  await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("Markets closed");
+  // Percolator's settled Round 4 markets: the plain reason sits inside its row, and the old close claim is gone.
+  const percRow = page.locator("tr", { has: page.getByTestId("s20-venue-percolator") });
+  const percScope = (await percRow.count()) > 0 ? percRow : page.getByTestId("s20-venue-percolator");
+  await expect(percScope).toContainText("Percolator settled its Round 4 markets. The app does not read Round 5 yet.");
+  await expect(percScope).toContainText("Experimental");
+  await expect(percScope).not.toContainText("A direct close works");
   await expect(page.getByTestId("s20-venue-jupiter")).toContainText("Jupiter Perps");
   await expect(page.locator("[data-testid^=s20-venue-] [aria-busy=true]")).toHaveCount(0);
   const desktop = (await page.locator(".s20-vtable").count()) > 0;

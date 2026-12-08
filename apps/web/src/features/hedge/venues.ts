@@ -5,6 +5,7 @@
 import type { Exact, PerpMarket, VenueCapabilities, VenueId, VenueStatus } from "@opensquadron/contracts";
 import { decimalParts, percent, MINUS } from "@opensquadron/ui-web";
 import { compare, divide } from "@opensquadron/risk";
+import { PERCOLATOR_MARKETS_CLOSED } from "@opensquadron/venue-percolator";
 import { W } from "./words.ts";
 
 /** Table order. */
@@ -33,7 +34,7 @@ export const DEFAULT_VENUE: VenueId = "jupiter";
 /** Short names inside sentences ("Open a short SOL position on Phoenix"). */
 export const VENUE_SHORT: Record<VenueId, string> = { jupiter: "Jupiter", phoenix: "Phoenix", percolator: "Percolator" };
 
-export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp";
+export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp" | "marketsClosed";
 
 /** The registry's answer for a venue this app registers no adapter for (packages/venues registry.ts). */
 const NOT_REGISTERED = /: venue adapter is not registered$/;
@@ -50,6 +51,8 @@ const ONBOARDING_REASONS = new Set(["Vault Phoenix trader account is not onboard
  */
 export function statusWord(s: VenueStatus): StatusWord {
   if (s.reasons.some((r) => NOT_REGISTERED.test(r))) return "notInApp";
+  // Percolator's own status: every market the app reads is settled (exact reason from the package).
+  if (s.reasons.includes(PERCOLATOR_MARKETS_CLOSED)) return "marketsClosed";
   if (s.tradable && s.closePath) return "ready";
   if (s.ok && s.closePath && s.onboarded === false && s.reasons.length > 0 && s.reasons.every((r) => ONBOARDING_REASONS.has(r))) return "needsSetup";
   if (!s.closePath && s.onboarded !== false) return "noClosePath";
@@ -61,6 +64,7 @@ export function statusText(word: StatusWord, venue?: VenueId): { text: string; w
   if (word === "ready") return { text: W.ready, why: null };
   if (word === "notInApp") return { text: W.notInApp, why: W.whyNotInApp };
   if (word === "needsSetup") return { text: W.needsSetup, why: W.whyNeedsSetup };
+  if (word === "marketsClosed") return { text: W.marketsClosed, why: W.whyMarketsClosed };
   if (word === "noClosePath") return { text: W.noClosePath, why: venue === "percolator" ? W.whyPercolatorNoClose : W.whyNoClose };
   return { text: W.dataOnly, why: W.whyDataOnly };
 }

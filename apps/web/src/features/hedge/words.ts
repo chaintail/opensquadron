@@ -41,8 +41,11 @@ export const W = {
   whyDataOnly: "Vault trading opens when its check passes",
   notInApp: "Not in the app yet",
   whyNoClose: "The app cannot build a close here right now",
-  // proof/gates/p1.json, proof/ven04.json: the AMM refuses; a direct (bilateral) close ran on mainnet
-  whyPercolatorNoClose: "Its market maker refuses the close. A direct close works but is not in the web app yet.",
+  // proof/gates/p1.json: the AMM refuses. proof/ven04.json: a direct (bilateral) close needs the other portfolio's owner to co-sign.
+  whyPercolatorNoClose: "Its market maker refuses the close. A direct close needs a second trader to sign it, which the web app cannot arrange.",
+  // packages/venue-percolator status: both Round 4 markets (BTC, ETH) are resolved on mainnet; Round 5 is a new deployment.
+  marketsClosed: "Markets closed",
+  whyMarketsClosed: "Percolator settled its Round 4 markets. The app does not read Round 5 yet.",
   whyNotInApp: "The web app does not build trades here yet",
   needsSetup: "Needs setup",
   // packages/venue-phoenix onboarding: the member's wallet pays the trader account rent (proof/gates/x1a.json)

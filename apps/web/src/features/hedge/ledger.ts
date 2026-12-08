@@ -1,10 +1,12 @@
 /**
  * The planner's offline data set at the numbers of docs/video/demo-ledger.md (the
  * squadron after row D-03): vault 0 holds 1.9976 SOL and 59.844 USDC, SOL at 130 USDC, time lock 60 s,
- * proposals #1 and #2 used. Jupiter Perps is ready, Phoenix reads data only, Percolator has no close
- * path. Used by the planner's checks and its offline page; never by a release build.
+ * proposals #1 and #2 used. Jupiter Perps is ready, Phoenix reads data only. Percolator mirrors mainnet:
+ * its Round 4 markets are resolved, so its reader returns no market and its status says the markets are
+ * closed. Used by the planner's checks and its offline page; never by a release build.
  */
 import type { Exact, Reading } from "@opensquadron/contracts";
+import { PERCOLATOR_MARKETS_CLOSED } from "@opensquadron/venue-percolator";
 import { createFixtureData, FIXTURE_USDC } from "../../data/fixture/data.ts";
 import type { FixtureData } from "../../data/fixture/data.ts";
 
@@ -42,12 +44,11 @@ export function ledgerData(): FixtureData {
     markets: [
       { venue: "jupiter", symbol: "SOL", mark: reading(LEDGER.price, "jupiter"), feeBps: 6, carryAprPct: reading("-10.4", "jupiter"), maxSizeUsd: "50000000", minCollateralUsd: "10", maxLeverage: "100", active: true },
       { venue: "phoenix", symbol: "SOL", mark: reading(LEDGER.price, "phoenix"), feeBps: 2, carryAprPct: reading("3.1", "phoenix"), maxSizeUsd: "1200000", minCollateralUsd: "5", maxLeverage: "25", active: true },
-      { venue: "percolator", symbol: "BTC", mark: reading("96500", "percolator"), feeBps: 10, carryAprPct: reading("0", "percolator"), maxSizeUsd: "5000", minCollateralUsd: "3", maxLeverage: "10", active: true },
     ],
     venueStatus: {
       jupiter: { ok: true, tradable: true, closePath: true, reasons: [], pins: data.venueStatus.jupiter.pins },
       phoenix: { ok: true, tradable: false, closePath: true, onboarded: false, reasons: ["G-X1b (proof/gates/x1b.json): gate evidence is missing"], pins: data.venueStatus.phoenix.pins },
-      percolator: { ok: true, tradable: false, closePath: false, reasons: ["The deployed AMM refuses the close path"], pins: data.venueStatus.percolator.pins },
+      percolator: { ok: false, tradable: false, closePath: false, reasons: [PERCOLATOR_MARKETS_CLOSED], pins: data.venueStatus.percolator.pins },
     },
     prices: { SOL: reading(LEDGER.price, "pyth"), [FIXTURE_USDC]: reading("1", "pyth") },
   };
