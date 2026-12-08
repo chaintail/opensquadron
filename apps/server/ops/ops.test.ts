@@ -617,7 +617,7 @@ test("deploy.sh --apply removes an old-project container, passes --access-env an
   }
 });
 
-test("compose, Caddy snippet, tunnel ingress, Dockerfile and deploy workflow meet SRV-06 constraints", () => {
+test("compose, Caddy snippet, tunnel ingress and Dockerfile meet SRV-06 constraints", () => {
   const t0 = JSON.parse(readFileSync(join(REPO_ROOT, "proof/gates/t0.json"), "utf8")) as {
     hostname: string;
     tunnel: { id: string };
@@ -683,29 +683,6 @@ test("compose, Caddy snippet, tunnel ingress, Dockerfile and deploy workflow mee
   assert.match(dockerfile, /^USER node$/m);
   assert.match(dockerfile, /^HEALTHCHECK /m);
   assert.match(dockerfile, /proof\/gates\//);
-
-  // .github/workflows/server-deploy.yml
-  const wfPath = join(REPO_ROOT, ".github/workflows/server-deploy.yml");
-  const wfRaw = readFileSync(wfPath, "utf8");
-  const wf = parseYaml(wfPath) as {
-    on?: Record<string, unknown>;
-    true?: Record<string, unknown>;
-    jobs: Record<string, { "runs-on": unknown; steps: Array<{ run?: string; uses?: string }> }>;
-  };
-  const triggers = wf.on ?? wf.true;
-  assert.ok(triggers && typeof triggers === "object");
-  assert.deepEqual(Object.keys(triggers), ["workflow_dispatch"]);
-  assert.ok(!/\bsecrets\./.test(wfRaw), "server-deploy.yml must use no secret");
-  assert.ok(!/\brm\s+[^\n;#]*(?:\$|`)/.test(wfRaw), "server-deploy.yml must not run rm with a shell variable or substitution");
-
-  const jobs = Object.values(wf.jobs);
-  assert.ok(jobs.length >= 1);
-  for (const job of jobs) {
-    assert.deepEqual(job["runs-on"], ["self-hosted", "linux", "x64", "opensquadron-ci"]);
-  }
-  const allRuns = jobs.flatMap((j) => j.steps.map((s) => s.run ?? "")).join("\n");
-  assert.match(allRuns, /npm -w @opensquadron\/server test/);
-  assert.match(allRuns, /docker build[\s\S]*apps\/server\/ops\/Dockerfile/);
 });
 
 test("deploy.sh state volume migration covers copied, skipped, resumable and refused cases in --check and --apply with stubbed docker", async () => {

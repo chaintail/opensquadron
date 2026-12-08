@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { PublicKey, Transaction } from '@solana/web3.js';
 import type { VersionedTransaction } from '@solana/web3.js';
 import type { LiteSvm } from 'litesvm/dist/internal.js';
-import { loadFeatures, loadSnapshot, readFixture } from './fixtures.ts';
+import { JUPITER_PROGRAM_FIXTURE, fixtureAvailable, loadFeatures, loadSnapshot, readFixture } from './fixtures.ts';
 import type { Snapshot, SnapshotName } from './fixtures.ts';
 import { JUP, PERC, SQUADS } from './addresses.ts';
 
@@ -74,7 +74,10 @@ export class Svm {
 export function makeSvm(options: { snapshot?: Snapshot | SnapshotName; programs?: readonly PublicKey[]; clockSkewSec?: number } = {}): Svm {
   const name = typeof options.snapshot === 'string' ? options.snapshot : 'jupiter';
   const snapshot = typeof options.snapshot === 'object' ? options.snapshot : loadSnapshot(name);
-  const programs = options.programs ?? (name === 'jupiter' ? [SQUADS.program, JUP.program] : [SQUADS.program, PERC.core, PERC.matcher]);
+  // The Jupiter program is not redistributed: load it when fetched, otherwise Squads-only tests still run and
+  // tests that execute Jupiter skip through skipWithoutJupiter. An explicit `programs` list still fails if absent.
+  const jupiter = fixtureAvailable(JUPITER_PROGRAM_FIXTURE) ? [JUP.program] : [];
+  const programs = options.programs ?? (name === 'jupiter' ? [SQUADS.program, ...jupiter] : [SQUADS.program, PERC.core, PERC.matcher]);
   const svm = new Svm();
   for (const program of programs) svm.addProgram(program);
   for (const [address, account] of Object.entries(snapshot.accounts)) {

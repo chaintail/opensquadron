@@ -70,7 +70,7 @@ The repository starts with its first commit on 2026-12-04, and every commit sinc
 - Wallet bridge over Mobile Wallet Adapter 2.0.8 with Seed Vault Wallet first in the picker, and a biometric app lock ([apps/android/app/src/main/kotlin/com/opensquadron/app/wallet](/apps/android/app/src/main/kotlin/com/opensquadron/app/wallet), [apps/android/app/src/main/kotlin/com/opensquadron/app/auth](/apps/android/app/src/main/kotlin/com/opensquadron/app/auth)).
 - Data layer: chain reads through chaincore with the two-endpoint check, and read models from the server ([apps/android/app/src/main/kotlin/com/opensquadron/app/data](/apps/android/app/src/main/kotlin/com/opensquadron/app/data)).
 - Sign flow logic: approve, reject, cancel, execute after the countdown with the execute simulation as a gate, one transaction per wallet session ([apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign](/apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign)).
-- Release pipeline that signs the APK and publishes it with a checksum ([apps/android/release](/apps/android/release), [.github/workflows/android-release.yml](/.github/workflows/android-release.yml)).
+- Release pipeline that signs the APK and publishes it with a checksum ([apps/android/release](/apps/android/release)).
 
 **Server** ([apps/server](/apps/server))
 

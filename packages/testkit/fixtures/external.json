@@ -1,0 +1,7 @@
+{
+  "programs/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu.so": {
+    "name": "Jupiter Perpetuals program (mainnet-beta)",
+    "reason": "Closed-source third-party program binary; redistribution permission is not verified, so the bytes are not in this repository.",
+    "fetch": "npm -w @opensquadron/testkit run fetch-programs"
+  }
+}

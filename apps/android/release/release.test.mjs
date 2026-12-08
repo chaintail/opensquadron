@@ -839,34 +839,6 @@ test('SigV4 signer produces deterministic signature and RFC 3986 path encoding',
   assert.equal(first.signedHeaders, 'cache-control;content-type;host;x-amz-content-sha256;x-amz-date');
 });
 
-test('android-release workflow names its runner in one place and references existing scripts safely', () => {
-  const workflowPath = join(REPO_ROOT, '.github/workflows/android-release.yml');
-  const text = readFileSync(workflowPath, 'utf8');
-
-  // Exactly one runs-on line, defaulting to the self-hosted Android labels and overridable via vars.ANDROID_RELEASE_RUNNER
-  const runsOnLines = text.split('\n').filter((l) => /^\s*runs-on:/.test(l));
-  assert.equal(runsOnLines.length, 1, 'runner must be named in exactly one place');
-  assert.match(runsOnLines[0], /\["self-hosted","linux","x64","opensquadron-android"\]/);
-  assert.doesNotMatch(text, /\b(ubuntu|windows|macos)-[A-Za-z0-9.-]+/);
-  assert.match(runsOnLines[0], /vars\.ANDROID_RELEASE_RUNNER/);
-
-  // Tag trigger covers android-0.1.0-rc1
-  assert.match(text, /"android-\*"/);
-
-  // Every referenced node script exists on disk
-  const scriptMatches = [...text.matchAll(/\bnode\s+(?:--test\s+)?((?:apps\/android\/[^\s\\"]+))/g)];
-  assert.ok(scriptMatches.length >= 6);
-  for (const [, relPath] of scriptMatches) {
-    assert.equal(existsSync(join(REPO_ROOT, relPath)), true, `workflow references missing file ${relPath}`);
-  }
-
-  // No shell injection of inputs or github.ref_name directly inside run blocks
-  const runBlocks = [...text.matchAll(/^\s*run:\s*(?:\|[\s\S]*?(?=\n\s{6}-|\n\s{4}\w|$)|.+)$/gm)];
-  for (const [block] of runBlocks) {
-    assert.doesNotMatch(block, /\$\{\{\s*(?:inputs\.|github\.ref_name)/);
-  }
-});
-
 test('CLI entrypoints execute the full release pipeline end to end with chained GITHUB_OUTPUT', async () => {
   const dir = makeTempDir('osq-cli-e2e-');
   const received = new Map();

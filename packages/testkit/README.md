@@ -79,6 +79,23 @@ account storage and SPL token balances retain full u64 precision.
 `fixtures/manifest.json` pins SHA-256, byte length, program addresses and deploy
 slots for four binaries, plus two account snapshots and the feature map.
 Every artifact is verified before use; missing or changed files fail locally.
+
+The Jupiter Perpetuals binary is pinned but not distributed: it is closed source
+(see `NOTICE`). `makeSvm()` loads it only when present; the four tests that
+execute it skip with a message naming the fetch step. To run them, fetch it from
+mainnet with read-only RPC; the script writes the file only if its SHA-256 and
+length match the pin:
+
+```sh
+npm -w @opensquadron/testkit run fetch-programs            # RPC_URL overrides the public endpoint
+npm -w @opensquadron/testkit run fetch-programs -- --from <copy.so>   # install a copy you hold
+```
+
+`solana program dump -u m PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu <file>`
+produces the same bytes; compare `sha256sum <file>` with the pin. Jupiter has
+upgraded the program since the pinned deploy slot 465131236 (mainnet reported
+deploy slot 477642367 on 2026-12-08), so a fetch from current state is refused
+until the pin and the Jupiter snapshot are recaptured together.
 Snapshots preserve public account data and convert the original JSON lamports
 to decimal strings without changing account bytes. There is no refresh during
 tests. Updating any input requires an explicit new recorded fixture and pin.

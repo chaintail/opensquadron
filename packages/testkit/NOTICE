@@ -25,5 +25,20 @@ fixtures/programs contains deployed Solana executable bytes originally read
 from mainnet-beta ProgramData accounts by perps-sim. Each file omits the
 45-byte ProgramData metadata header. The manifest identifies each deployment
 and pins the artifact bytes. These are test inputs; the repository's Apache-2.0
-license does not relicense third-party program binaries. The Jupiter deployed
-program is closed source; no claim about its source license is made here.
+license does not relicense third-party program binaries. Each one stays under
+its own upstream license:
+
+- SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf.so: Squads Protocol v4, source
+  at https://github.com/Squads-Protocol/v4 (AGPL-3.0).
+- EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB.so (Percolator core, round 4) and
+  D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7.so (Percolator oracle AMM
+  matcher): source at https://github.com/aeyakovenko/percolator-lean
+  (Apache-2.0); program ids as listed by
+  https://github.com/aeyakovenko/percolator-cli.
+
+Not included: PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu.so, the Jupiter
+Perpetuals deployed program. It is closed source and its redistribution
+permission is not verified, so it is absent from this repository and its
+history. Its pin (sha256, length, deploy slot) remains in fixtures/manifest.json
+and fixtures/external.json names the fetch step; tests that execute it skip
+with that message until it is fetched.

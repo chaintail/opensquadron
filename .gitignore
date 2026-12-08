@@ -17,3 +17,6 @@ google-services.json
 *.jks
 *.p12
 state/
+# Closed-source program binaries are fetched on demand, never committed (packages/testkit/fixtures/external.json)
+packages/testkit/fixtures/programs/PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu.so
+packages/testkit/fixtures/programs/*.partial

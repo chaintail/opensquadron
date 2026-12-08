@@ -5,7 +5,7 @@ const { BN } = anchor;
 import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import type { Ix, VaultTxRef } from '@opensquadron/contracts';
 import { InnerPlanSchema, SettlementSchema } from '@opensquadron/contracts';
-import { approve, createVaultTransaction, execute, fundVaultUsdc, makeSvm, propose, requireSuccess, runVaultTx, setupMultisig, tokenAmount } from '@opensquadron/testkit';
+import { approve, createVaultTransaction, execute, fundVaultUsdc, makeSvm, propose, requireSuccess, runVaultTx, setupMultisig, skipWithoutJupiter, tokenAmount } from '@opensquadron/testkit';
 import { buildClose, buildOpen, buildOuterPrelude, decode, explainError, settlement } from './index.ts';
 import { CUSTODIES, CUSTODY_MINTS, DECREASE, INCREASE, POOL, PROGRAM, USDC, USDC_CUSTODY, counter, positionAddress, requestAddress, requestIx, u64 } from './wire.ts';
 import { custodyMetadata } from './accounts.ts';
@@ -102,7 +102,7 @@ test('builders reject lossy precision, invalid bounds, and endpoint mismatches w
   await assert.rejects(buildOpen(c, long, e), /Endpoint mismatch/);
 });
 
-test('production open runs through Squads; unfilled close returns real 6015 and preserves escrow', async () => {
+test('production open runs through Squads; unfilled close returns real 6015 and preserves escrow', { skip: skipWithoutJupiter }, async () => {
   const svm = makeSvm(), squad = setupMultisig(svm);
   const ata = fundVaultUsdc(svm, squad, 11000000n);
   const e = environment(squad.vaultPda.toBase58()), c = context();

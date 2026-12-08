@@ -117,8 +117,7 @@ Before starting the new container, `deploy.sh --apply` checks both volumes:
 - Offline tests and validation (`npm -w @opensquadron/server test`, `npm run typecheck`,
   `apps/server/ops/deploy.sh --check`) run in the worktree with no open TCP port, no
   running container and no external network call.
-- Clean-container build and container smoke test are defined in
-  `.github/workflows/server-deploy.yml` (`workflow_dispatch` only, self-hosted
-  `[self-hosted, linux, x64, opensquadron-ci]`, zero secrets, no deployment).
+- The clean-container build and container smoke test ran from a private CI workflow;
+  the public repository has no deploy workflow.
 - Public HTTPS `GET /v1/health` verification runs on the host after the Director
   applies the steps above.

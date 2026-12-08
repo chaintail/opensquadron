@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { AddressLookupTableProgram, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction } from '@solana/web3.js';
 import { accounts } from '@sqds/multisig';
 import { ATA, JUP, PERC, SQUADS, TOKEN, USDC, advance, approve, associatedTokenAddress, createVaultTransaction,
-  execute, fundVaultUsdc, makeSvm, propose, requireSuccess, setupMultisig, systemTransferData } from '@opensquadron/testkit';
+  execute, fundVaultUsdc, makeSvm, propose, requireSuccess, setupMultisig, skipWithoutJupiter, systemTransferData } from '@opensquadron/testkit';
 import { SimulationCheckSchema } from '@opensquadron/contracts';
 import type { AccountInfo, AssetRef, DecodedAction, SimulationResult } from '@opensquadron/contracts';
 import { buildSimulationEnvelope, EndpointMismatchError, simulateExecute, simulateInnerAsVault, simulationReason } from './index.ts';
@@ -110,7 +110,7 @@ function jupiterRequest(owner: PublicKey, funding: PublicKey, increase = true) {
   return { instruction, escrow, request, position };
 }
 
-test('Jupiter open reports exact collateral in request escrow, never a filled position', async () => {
+test('Jupiter open reports exact collateral in request escrow, never a filled position', { skip: skipWithoutJupiter }, async () => {
   const svm = makeSvm(), squad = setupMultisig(svm), funding = fundVaultUsdc(svm, squad, 11_000_000n);
   const request = jupiterRequest(squad.vaultPda, funding);
   const transaction = createVaultTransaction(svm, squad, [request.instruction]);

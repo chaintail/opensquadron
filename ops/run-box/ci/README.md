@@ -1,5 +1,11 @@
 # run-box CI runners for this repository (GARM)
 
+> **Public repository note.** This page records the self-hosted runners of the private development
+> repository. The public repository's workflows run only on GitHub-hosted `ubuntu-latest`
+> runners (`.github/actions/validate/validate-workflows.mjs` rejects self-hosted labels, secrets
+> other than `GITHUB_TOKEN`, and `pull_request_target`), so fork pull requests never reach run-box.
+> `runner-smoke.yml` is not part of the public repository.
+
 GitHub Actions jobs of `chaintail/opensquadron` run on run-box, in one fresh, unprivileged Incus
 container per job, made by GARM (GitHub Actions Runner Manager). The set-up copies the owner's
 existing GARM runners for another repository on the same box.

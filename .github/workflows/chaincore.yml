@@ -28,7 +28,8 @@ concurrency:
 
 jobs:
   chaincore:
-    runs-on: [self-hosted, linux, x64, opensquadron-ci]
+    # GitHub-hosted: the repository is public, so fork pull requests must not reach a self-hosted runner.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

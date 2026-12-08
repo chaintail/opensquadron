@@ -1,25 +1,14 @@
-# Fast gate and merge-queue auto-merge for OpenSquadron.
+# Fast gate for OpenSquadron.
 #
-# Runs repository guards, affected-workspace typecheck and tests on pull requests,
-# merge queue batches, and pushes to main/release branches. Off-loop pull requests
-# targeting main that touch no frozen file automatically enable auto-merge and enter
-# the merge queue once the fast gate passes.
+# Runs repository guards, affected-workspace typecheck and tests on pull requests (including
+# pull requests from forks), merge queue batches, and pushes to main/release branches.
 #
-# Runner selection (named in one place in this workflow):
-#   Default: the self-hosted labels [self-hosted, linux, x64, opensquadron-ci]. The repository
-#   is private and never uses GitHub-hosted runners. Override: set repository variable
-#   vars.CI_RUNNER to another self-hosted label or JSON array of labels.
+# Runner: GitHub-hosted ubuntu-latest, named in one place and not overridable by a repository
+# variable. This repository is public, so no job may run on a self-hosted runner: a fork pull
+# request would otherwise execute arbitrary code on the maintainers' machines. GitHub-hosted
+# runners are fresh VMs, and fork pull requests get a read-only GITHUB_TOKEN and no secrets.
 #
-# Expected secrets (never commit secret values):
-#   secrets.GITHUB_TOKEN        Built-in token provided automatically by GitHub Actions.
-#   secrets.MERGE_QUEUE_TOKEN   Optional PAT or GitHub App token (contents:write,
-#                               pull-requests:write) if repo/org settings require a
-#                               non-GITHUB_TOKEN actor to trigger merge_group runs.
-#
-# Optional repository variables:
-#   vars.CI_RUNNER              Runner label or JSON array of runner labels.
-#   vars.AUTO_MERGE_PAUSED      Set to "true" to pause automatic merge-queue enqueueing.
-#   vars.CI_MERGE_METHOD        MERGE (default), SQUASH, or REBASE.
+# Secrets: only the built-in secrets.GITHUB_TOKEN (read-only permissions below).
 name: fast
 
 on:
@@ -59,13 +48,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    # Runner is named in this single place; auto-merge inherits needs.fast.outputs.runner.
-    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || fromJSON('["self-hosted","linux","x64","opensquadron-ci"]') }}
-    timeout-minutes: 20
-    outputs:
-      runner: ${{ steps.plan.outputs.runner }}
-      auto_merge_eligible: ${{ steps.plan.outputs.auto_merge_eligible }}
-      auto_merge_reason: ${{ steps.plan.outputs.auto_merge_reason }}
+    # Runner is named in this single place.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,8 +65,6 @@ jobs:
         id: plan
         uses: ./.github/actions/fast-gate
         with:
-          runner: ${{ vars.CI_RUNNER }}
-          auto_merge_paused: ${{ vars.AUTO_MERGE_PAUSED }}
           run_all: ${{ inputs.run_all }}
 
       # The guards take a merge-base with main: the checkout above keeps full history
@@ -99,11 +82,11 @@ jobs:
         if: steps.plan.outputs.needs_npm == 'true'
         run: npm ci
 
-      # Web workspace tests launch Chromium through @playwright/test; the runner image carries an
-      # older Playwright's browser, so install the build the lockfile's Playwright wants.
+      # Web workspace tests launch Chromium through @playwright/test; install the build the
+      # lockfile's Playwright wants, with its system libraries.
       - name: Playwright Chromium for the lockfile's Playwright
         if: steps.plan.outputs.needs_npm == 'true'
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Typecheck and test affected workspaces
         if: >-
@@ -119,42 +102,3 @@ jobs:
           RUN_CI_TESTS: ${{ steps.plan.outputs.run_ci_tests }}
         run: node .github/actions/fast-gate/run-affected.mjs
 
-  auto-merge:
-    name: auto-merge
-    needs:
-      - fast
-    if: >-
-      github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && !github.event.pull_request.draft
-      && (needs.fast.outputs.auto_merge_eligible == 'true' || github.event.pull_request.auto_merge != null)
-    permissions:
-      contents: write
-      pull-requests: write
-    runs-on: ${{ fromJSON(needs.fast.outputs.runner) }}
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.base_ref }}
-          fetch-depth: 1
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-
-      - name: Update pull request auto-merge state
-        env:
-          GITHUB_TOKEN: ${{ secrets.MERGE_QUEUE_TOKEN || secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          AUTO_MERGE_ELIGIBLE: ${{ needs.fast.outputs.auto_merge_eligible }}
-          AUTO_MERGE_REASON: ${{ needs.fast.outputs.auto_merge_reason }}
-          AUTO_MERGE_PAUSED: ${{ vars.AUTO_MERGE_PAUSED }}
-          CI_MERGE_METHOD: ${{ vars.CI_MERGE_METHOD || 'MERGE' }}
-        run: |
-          if [ ! -f .github/actions/merge-queue/auto-merge.mjs ]; then
-            echo "::notice::merge-queue helper is not on base branch ${GITHUB_BASE_REF} yet; skipping until F-04 merges."
-            exit 0
-          fi
-          node .github/actions/merge-queue/auto-merge.mjs

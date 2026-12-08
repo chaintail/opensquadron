@@ -16,8 +16,7 @@ harness backed by `proof/rig.json` and proven offline against `@opensquadron/tes
 | `rehearsal/rig.ts` | Loads the `proof/rig.json` rehearsal squadron, parses `OSQ_REHEARSAL_VOTER_KEY` from CI secret without leaking material, and writes approval receipts |
 | `rehearsal/flow.ts` | Shared live-engine approve helper used by offline Node verification and scheduled rehearsal discovery |
 | `rehearsal/rehearsal.test.ts` | Offline `node --test` proof of `createLiveProvider` + `createLiveEngine` + `verifyPrepared` + Ed25519 sign + Squads v4 execution + mismatch fail-closed |
-| `suite.test.ts` | Offline checks for route coverage, selector integrity, and self-hosted CI workflow compliance |
-| `.github/workflows/web-e2e.yml` (repository root) | Self-hosted GitHub Actions workflow (`[self-hosted, linux, x64, opensquadron-ci]`) for fixture E2E, offline testkit rehearsal, and scheduled mainnet rehearsal approve |
+| `suite.test.ts` | Offline checks for route coverage and selector integrity |
 
 ## Commands
 
@@ -37,5 +36,5 @@ npx --workspace @opensquadron/web playwright test -c e2e/playwright.rehearsal.co
 ## Wiring outside `apps/web/e2e`
 
 - `apps/web/package.json`: `e2e` runs `playwright test -c e2e/playwright.config.ts`; `@opensquadron/testkit` is a devDependency.
-- The workflow is `.github/workflows/web-e2e.yml`.
+- The public repository has no E2E workflow; the scheduled mainnet rehearsal needs a voter key secret and runs only from a private CI.
 - `ops/run-box/web-gate-remote.sh` runs `e2e/playwright.config.ts` as suite `e2e`.

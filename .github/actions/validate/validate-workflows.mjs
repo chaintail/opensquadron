@@ -7,10 +7,10 @@
  * shell safety, and optionally invokes actionlint if installed on PATH.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_RUNNER, RUNNER_VAR_NAME } from '../fast-gate/runner.mjs';
+import { DEFAULT_RUNNER } from '../fast-gate/runner.mjs';
 
 export const OWNED_WORKFLOWS = [
   '.github/workflows/fast.yml',
@@ -125,20 +125,22 @@ export function validateWorkflowDocument(root, relPath, doc, rawText) {
       errors.push(`${scope}: missing runs-on`);
     } else {
       const runsOnStr = typeof job['runs-on'] === 'string' ? job['runs-on'] : JSON.stringify(job['runs-on']);
-      if (/\b(ubuntu|windows|macos)-[A-Za-z0-9.-]+/.test(runsOnStr)) {
-        errors.push(`${scope}: runs-on names a GitHub-hosted runner; the repository uses self-hosted runners only`);
+      // Public repository: fork pull requests must never reach a self-hosted runner, and a repository
+      // variable must not be able to move a job onto one.
+      if (/self-hosted|opensquadron-(ci|android)/i.test(runsOnStr)) {
+        errors.push(`${scope}: runs-on names a self-hosted runner; the public repository uses GitHub-hosted runners only`);
       }
       if (/\benv\./.test(runsOnStr)) {
         errors.push(`${scope}: runs-on must not reference env context`);
       }
+      if (/\bvars\./.test(runsOnStr)) {
+        errors.push(`${scope}: runs-on must not be overridable by repository variables`);
+      }
       const inheritsFromNeeds = /\bneeds\.[A-Za-z0-9_-]+\.outputs\./.test(runsOnStr);
       if (!inheritsFromNeeds) {
         hardcodedRunnerPlaces++;
-        if (!runsOnStr.includes(`vars.${RUNNER_VAR_NAME}`)) {
-          errors.push(`${scope}: runs-on must allow override via vars.${RUNNER_VAR_NAME}`);
-        }
-        if (!runsOnStr.includes(`fromJSON('${JSON.stringify(DEFAULT_RUNNER)}')`)) {
-          errors.push(`${scope}: runs-on must default to ${JSON.stringify(DEFAULT_RUNNER)}`);
+        if (runsOnStr !== DEFAULT_RUNNER) {
+          errors.push(`${scope}: runs-on must be ${DEFAULT_RUNNER}`);
         }
       }
     }
@@ -209,9 +211,41 @@ export function validateActionDocument(relPath, doc) {
   return errors;
 }
 
+/**
+ * Every workflow in the repository (not only the F-04 ones) must be safe to run from a public repository:
+ * no self-hosted runner labels, no pull_request_target, and no secret other than the built-in GITHUB_TOKEN.
+ */
+export function validatePublicWorkflowText(relPath, rawText) {
+  const errors = [];
+  const code = rawText.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
+  if (/self-hosted|opensquadron-(ci|android)\b/i.test(code)) {
+    errors.push(`${relPath}: names a self-hosted runner; public workflows use GitHub-hosted runners only`);
+  }
+  if (/\bpull_request_target\b/.test(code)) {
+    errors.push(`${relPath}: pull_request_target runs fork code with base-repository privileges`);
+  }
+  for (const match of code.matchAll(/\bsecrets\.([A-Za-z0-9_]+)/g)) {
+    if (match[1] !== 'GITHUB_TOKEN') errors.push(`${relPath}: uses secrets.${match[1]}; public workflows use no repository secret`);
+  }
+  return errors;
+}
+
+export function listWorkflowFiles(root) {
+  const dir = join(root, '.github/workflows');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()
+    .map((name) => `.github/workflows/${name}`);
+}
+
 export function validateAll(root) {
   const errors = [];
   const checked = [];
+
+  for (const relPath of listWorkflowFiles(root)) {
+    errors.push(...validatePublicWorkflowText(relPath, readFileSync(join(root, relPath), 'utf8')));
+  }
 
   for (const relPath of OWNED_WORKFLOWS) {
     const abs = join(root, relPath);

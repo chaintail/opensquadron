@@ -11,7 +11,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "test": "node --test",
+    "fetch-programs": "node scripts/fetch-programs.mjs"
   },
   "dependencies": {
     "@solana/web3.js": "^1.99.0",

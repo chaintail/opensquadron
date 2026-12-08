@@ -5,9 +5,8 @@
 # batch is destroyed. Fork pull requests skip this workflow (their tokens are read-only;
 # per-workflow concurrency still cancels superseded fast-gate runs).
 #
-# Runner selection (named in one place in this workflow):
-#   Default: the self-hosted labels [self-hosted, linux, x64, opensquadron-ci]; never a
-#   GitHub-hosted runner. Override: vars.CI_RUNNER, a self-hosted label or JSON array of labels.
+# Runner: GitHub-hosted ubuntu-latest, named in one place and not overridable by a repository
+# variable. The repository is public, so no job runs on a self-hosted runner.
 #
 # Expected secrets (never commit secret values):
 #   secrets.GITHUB_TOKEN        Built-in token provided automatically by GitHub Actions.
@@ -38,7 +37,7 @@ jobs:
       actions: write
       contents: read
       pull-requests: read
-    runs-on: ${{ startsWith(vars.CI_RUNNER, '[') && fromJSON(vars.CI_RUNNER) || vars.CI_RUNNER || fromJSON('["self-hosted","linux","x64","opensquadron-ci"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

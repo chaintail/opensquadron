@@ -19,19 +19,23 @@ import { DEFAULT_RUNNER, formatRunnerJson, resolveRunner } from './runner.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-test('runner resolution defaults to the self-hosted labels and accepts single or JSON self-hosted labels', () => {
+test('runner resolution defaults to the GitHub-hosted runner and refuses self-hosted labels', () => {
+  assert.equal(DEFAULT_RUNNER, 'ubuntu-latest');
   assert.equal(resolveRunner(undefined), DEFAULT_RUNNER);
-  assert.deepEqual(resolveRunner(''), ['self-hosted', 'linux', 'x64', 'opensquadron-ci']);
+  assert.equal(resolveRunner(''), 'ubuntu-latest');
   assert.deepEqual(resolveRunner('   '), DEFAULT_RUNNER);
-  assert.equal(resolveRunner('self-hosted'), 'self-hosted');
-  assert.deepEqual(resolveRunner('["self-hosted", "linux", "x64"]'), ['self-hosted', 'linux', 'x64']);
-  assert.equal(formatRunnerJson(''), '["self-hosted","linux","x64","opensquadron-ci"]');
-  assert.equal(formatRunnerJson('["self-hosted","linux"]'), '["self-hosted","linux"]');
+  assert.equal(resolveRunner('ubuntu-24.04'), 'ubuntu-24.04');
+  assert.deepEqual(resolveRunner('["ubuntu-24.04"]'), ['ubuntu-24.04']);
+  assert.equal(formatRunnerJson(''), '"ubuntu-latest"');
+  assert.equal(formatRunnerJson('["ubuntu-24.04"]'), '["ubuntu-24.04"]');
 
+  assert.throws(() => resolveRunner('self-hosted'), /GitHub-hosted runners only/);
+  assert.throws(() => resolveRunner('["self-hosted", "linux", "x64"]'), /GitHub-hosted runners only/);
+  assert.throws(() => resolveRunner('["linux", "opensquadron-ci"]'), /GitHub-hosted runners only/);
   assert.throws(() => resolveRunner('[]'), /at least one/);
   assert.throws(() => resolveRunner('[not-json'), /invalid CI_RUNNER/);
-  assert.throws(() => resolveRunner('["self-hosted", ""]'), /non-empty/);
-  assert.throws(() => resolveRunner('self-hosted\nextra'), /newlines/);
+  assert.throws(() => resolveRunner('["ubuntu-latest", ""]'), /non-empty/);
+  assert.throws(() => resolveRunner('ubuntu-latest\nextra'), /newlines/);
 });
 
 test('workspace discovery finds all repository workspaces and reverse dependency graph', () => {

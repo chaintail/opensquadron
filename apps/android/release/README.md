@@ -1,6 +1,6 @@
 # Android Release Pipeline
 
-Builds, signs, verifies, and publishes signed Android APKs via `.github/workflows/android-release.yml`.
+Builds, signs, verifies, and publishes signed Android APKs. The public repository has no release workflow (signing and publishing need secrets); maintainers run these scripts from a private CI.
 
 ## Tags and versioning
 

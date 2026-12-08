@@ -2,9 +2,8 @@
  * Offline structural verification for QA-01:
  * - Every route in `FIXTURE_ROUTES` points to a real `apps/web/src/features/<name>/route.tsx`
  *   and its `rootTestId` exists in that feature's source tree.
- * - The CI workflow `.github/workflows/web-e2e.yml` uses only self-hosted runners
- *   `[self-hosted, linux, x64, opensquadron-ci]`, runs `npm -w @opensquadron/web run e2e`,
- *   schedules the rehearsal approve job, and loads its voter key exclusively from a CI secret.
+ * - The browser suite runs locally with `npm -w @opensquadron/web run e2e`; the public repository
+ *   has no E2E or rehearsal workflow (the rehearsal needs a voter key secret).
  */
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -47,24 +46,6 @@ test("FIXTURE_ROUTES maps every entry to a real feature route.tsx and rootTestId
     assert.ok(hasExact || hasTemplate, `Expected rootTestId "${route.rootTestId}" in apps/web/src/features/${route.feature}`);
   }
   assert.ok(FIXTURE_ROUTES.length >= 18, `Expected at least 18 merged feature routes, got ${FIXTURE_ROUTES.length}`);
-});
-
-test("CI workflow targets self-hosted runners only and wires fixture e2e plus scheduled rehearsal secret", () => {
-  const workflowPath = join(WEB_ROOT, "../../.github/workflows/web-e2e.yml");
-  const yaml = readFileSync(workflowPath, "utf8");
-
-  const runsOnLines = [...yaml.matchAll(/^\s*runs-on:\s*(.+)$/gm)].map((m) => m[1]!.trim());
-  assert.equal(runsOnLines.length, 3, "Expected three CI jobs (fixtures, testkit rehearsal, scheduled mainnet rehearsal)");
-  for (const line of runsOnLines) {
-    assert.equal(line, "[self-hosted, linux, x64, opensquadron-ci]");
-  }
-  assert.doesNotMatch(yaml, /ubuntu-latest|ubuntu-24\.04|ubuntu-22\.04|macos-|windows-/i);
-  assert.match(yaml, /npm -w @opensquadron\/web run e2e/);
-  assert.match(yaml, /^\s*schedule:\s*$/m);
-  assert.match(yaml, /cron:/);
-  assert.match(yaml, /OSQ_REHEARSAL_VOTER_KEY:\s*\$\{\{\s*secrets\.REHEARSAL_VOTER_KEY\s*\}\}/);
-  assert.match(yaml, /playwright\.rehearsal\.config\.ts/);
-  assert.doesNotMatch(yaml, /fast\.yml|cancel-stale\.yml|android-release\.yml/);
 });
 
 test("Playwright configs pass --bypass-lock and select isolated ports", () => {

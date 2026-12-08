@@ -243,14 +243,14 @@ function writeStepSummary(summaryPath, plan) {
     plan.isPrivate === false
       ? 'public (GitHub-hosted runner minutes are free)'
       : plan.isPrivate === true
-        ? 'private (GitHub-hosted runs draw on included minutes; run `.github/actions/runner-budget/check-billing.mjs` or set `vars.CI_RUNNER` to self-hosted labels)'
+        ? 'private (GitHub-hosted runs draw on included minutes; run `.github/actions/runner-budget/check-billing.mjs`)'
         : 'unknown (local or non-GitHub run)';
 
   const lines = [
     '### Fast Gate Plan',
     '',
     `- **Event:** \`${plan.eventName}\``,
-    `- **Runner:** \`${runnerDisplay}\` (configured via \`vars.CI_RUNNER\`, default \`${DEFAULT_RUNNER}\`)`,
+    `- **Runner:** \`${runnerDisplay}\` (GitHub-hosted only, default \`${DEFAULT_RUNNER}\`)`,
     `- **Repository visibility:** ${visibilityLine}`,
     `- **Changed files:** ${plan.changedFiles.length}`,
     `- **Affected workspaces (${plan.affected.affected.length}):** ${plan.affected.affected.length ? plan.affected.affected.map((w) => `\`${w}\``).join(', ') : 'none'}`,

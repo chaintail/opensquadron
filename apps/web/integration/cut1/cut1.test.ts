@@ -30,7 +30,7 @@ import type {
   SquadronSnapshot,
 } from "@opensquadron/contracts";
 import { createSquadsWriteBuilders } from "@opensquadron/squads";
-import { advance, fundVaultUsdc, makeSvm, setupMultisig } from "@opensquadron/testkit";
+import { advance, fundVaultUsdc, makeSvm, setupMultisig, skipWithoutJupiter } from "@opensquadron/testkit";
 import { proposalPda, SQUADS_PROGRAM_ID, SQUADS_DISCRIMINATORS, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import { buildClose, buildOpen } from "@opensquadron/venue-jupiter";
 import { encodeBase58 } from "../../e2e/support/wallet.ts";
@@ -523,7 +523,7 @@ function svmRpcAdapter(svm: ReturnType<typeof makeSvm>): Rpc {
   };
 }
 
-test("wallet guard accepts verified Jupiter open/close, dry-refuse refuses after verify, and rejects tampering", async () => {
+test("wallet guard accepts verified Jupiter open/close, dry-refuse refuses after verify, and rejects tampering", { skip: skipWithoutJupiter }, async () => {
   const svm = makeSvm();
   const member1 = Keypair.generate();
   const member2 = Keypair.generate();

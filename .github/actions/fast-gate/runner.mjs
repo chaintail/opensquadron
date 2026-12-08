@@ -1,11 +1,21 @@
-// The repository is private: jobs run only on its self-hosted runners, never on GitHub-hosted ones.
-export const DEFAULT_RUNNER = ['self-hosted', 'linux', 'x64', 'opensquadron-ci'];
+// Public repository: jobs run on GitHub-hosted runners only. A self-hosted runner would let a fork
+// pull request execute code on the maintainers' own machines, so self-hosted labels are refused.
+export const DEFAULT_RUNNER = 'ubuntu-latest';
 export const RUNNER_VAR_NAME = 'CI_RUNNER';
+
+function refuseSelfHosted(labels) {
+  for (const label of [labels].flat()) {
+    if (/^self-hosted$/i.test(label) || /^opensquadron-/i.test(label)) {
+      throw new Error(`${RUNNER_VAR_NAME} names a self-hosted runner label (${label}); this public repository uses GitHub-hosted runners only`);
+    }
+  }
+  return labels;
+}
 
 /**
  * Parse a runner configuration string (from vars.CI_RUNNER) into a GitHub Actions
  * runs-on value: either a single label string or a non-empty array of label strings.
- * Defaults to the self-hosted label array DEFAULT_RUNNER.
+ * Defaults to the GitHub-hosted DEFAULT_RUNNER; self-hosted labels are refused.
  */
 export function resolveRunner(raw, fallback = DEFAULT_RUNNER) {
   if (raw === undefined || raw === null) return fallback;
@@ -27,12 +37,12 @@ export function resolveRunner(raw, fallback = DEFAULT_RUNNER) {
       }
       return item.trim();
     });
-    return labels;
+    return refuseSelfHosted(labels);
   }
   if (/[\r\n]/.test(trimmed)) {
     throw new Error(`${RUNNER_VAR_NAME} label must not contain newlines`);
   }
-  return trimmed;
+  return refuseSelfHosted(trimmed);
 }
 
 export function formatRunnerJson(raw, fallback = DEFAULT_RUNNER) {

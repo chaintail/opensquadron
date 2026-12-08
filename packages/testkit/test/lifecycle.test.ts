@@ -5,7 +5,7 @@ import * as multisig from '@sqds/multisig';
 import {
   ATA, JUP, PERC, SQUADS, TOKEN, advance, approve, createVaultTransaction, execute, fixtureManifest,
   fundVaultUsdc, loadSnapshot, makeSvm, propose, readFixture, requireSuccess, runVaultTx, sendV0,
-  setupMultisig, systemTransferData, tokenAmount, verifyFixtures,
+  setupMultisig, skipWithoutJupiter, systemTransferData, tokenAmount, verifyFixtures,
 } from '../src/index.ts';
 import { jupiterRequest } from '../support/jupiter.ts';
 
@@ -54,7 +54,7 @@ test('create, propose, approve and execute persist the real Squads lifecycle', a
   assert.ok(result.logs.includes('Program log: Instruction: VaultTransactionExecute'));
 });
 
-test('Jupiter increase executes through Squads at invoke depth 4 and escrows exact USDC', async context => {
+test('Jupiter increase executes through Squads at invoke depth 4 and escrows exact USDC', { skip: skipWithoutJupiter }, async context => {
   const svm = makeSvm();
   const squad = setupMultisig(svm);
   const vaultAta = fundVaultUsdc(svm, squad, 11_000_000n);

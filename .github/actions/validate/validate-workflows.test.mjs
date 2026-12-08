@@ -7,6 +7,7 @@ import {
   OWNED_WORKFLOWS,
   validateActionDocument,
   validateAll,
+  validatePublicWorkflowText,
   validateWorkflowDocument,
 } from './validate-workflows.mjs';
 
@@ -19,7 +20,7 @@ test('all F-04 workflows and composite actions parse and satisfy structure and r
   assert.equal(result.checked.length, OWNED_WORKFLOWS.length + OWNED_ACTIONS.length);
 });
 
-test('validator rejects env in runs-on, duplicated runner defaults, missing local actions, and unsafe rm', () => {
+test('validator rejects env in runs-on, self-hosted runners, duplicated runner defaults, missing local actions, and unsafe rm', () => {
   const badDoc = {
     name: 'bad',
     on: { pull_request: {} },
@@ -35,7 +36,7 @@ test('validator rejects env in runs-on, duplicated runner defaults, missing loca
         ],
       },
       two: {
-        'runs-on': "ubuntu-latest",
+        'runs-on': "${{ vars.CI_RUNNER || fromJSON('[\"self-hosted\",\"linux\"]') }}",
         'timeout-minutes': 5,
         steps: [{ run: 'echo ok' }],
       },
@@ -48,7 +49,8 @@ test('validator rejects env in runs-on, duplicated runner defaults, missing loca
   assert.ok(errors.some((e) => /local action not found/i.test(e)));
   assert.ok(errors.some((e) => /prohibited rm/i.test(e)));
   assert.ok(errors.some((e) => /exactly 1 job runs-on/i.test(e)));
-  assert.ok(errors.some((e) => /GitHub-hosted runner/i.test(e)));
+  assert.ok(errors.some((e) => /names a self-hosted runner/i.test(e)));
+  assert.ok(errors.some((e) => /overridable by repository variables/i.test(e)));
 
   const badActionErrors = validateActionDocument('.github/actions/bad/action.yml', {
     name: 'bad',
@@ -56,4 +58,27 @@ test('validator rejects env in runs-on, duplicated runner defaults, missing loca
     runs: { using: 'composite', steps: [{ run: 'echo hi' }] },
   });
   assert.ok(badActionErrors.some((e) => /must specify shell/i.test(e)));
+});
+
+test('every workflow is safe for a public repository: no self-hosted runner, pull_request_target or secret', () => {
+  assert.deepEqual(validatePublicWorkflowText('ok.yml', [
+    '# Comments may mention self-hosted runners.',
+    'jobs:',
+    '  a:',
+    '    runs-on: ubuntu-latest',
+    '    env:',
+    '      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+  ].join('\n')), []);
+  const errors = validatePublicWorkflowText('bad.yml', [
+    'on:',
+    '  pull_request_target:',
+    'jobs:',
+    '  a:',
+    '    runs-on: [self-hosted, linux, x64, opensquadron-ci]',
+    '    env:',
+    '      KEY: ${{ secrets.DEPLOY_KEY }}',
+  ].join('\n'));
+  assert.ok(errors.some((e) => /self-hosted/.test(e)));
+  assert.ok(errors.some((e) => /pull_request_target/.test(e)));
+  assert.ok(errors.some((e) => /secrets\.DEPLOY_KEY/.test(e)));
 });

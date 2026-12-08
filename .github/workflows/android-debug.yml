@@ -1,4 +1,5 @@
-# Android debug build on the self-hosted Android runner.
+# Android debug build on a GitHub-hosted runner (ubuntu-latest carries the Android SDK and
+# ANDROID_HOME). The repository is public, so fork pull requests must not reach a self-hosted runner.
 #
 # Builds the debug and the release APK, checks both (no foreign product names; fixtures only in
 # debug), uploads the debug APK, then shows that a new feature folder joins navigation with no
@@ -59,7 +60,7 @@ env:
 
 jobs:
   debug:
-    runs-on: [self-hosted, linux, x64, opensquadron-android]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
