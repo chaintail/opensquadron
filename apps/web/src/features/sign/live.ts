@@ -7,6 +7,8 @@ import { decodeConfigTransaction, decompileStoredMessage } from "@opensquadron/d
 import { SolanaRpc } from "@opensquadron/solana";
 import { buildOuterPrelude as jupiterPrelude, decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { buildOuterPrelude as percolatorPrelude, decode as decodePercolator } from "@opensquadron/venue-percolator";
+import { buildOuterPrelude as phoenixPrelude } from "@opensquadron/venue-phoenix";
+import { phoenixWebDecode } from "../../app/venueAdapters.ts";
 import { createBroadcastPair } from "../../data/live/broadcast.ts";
 import { tokenMetadata } from "../../data/live/metadata.ts";
 import { verifiedRpc } from "../../data/live/verified.ts";
@@ -29,10 +31,16 @@ export interface SigningVenue {
   prelude: PerpsVenue["buildOuterPrelude"];
 }
 
-const VENUES: readonly SigningVenue[] = [
+/**
+ * Phoenix decodes through its own programs only (Eternal and Ember), so token instructions keep the
+ * general registry's words and flags. Its prelude is empty.
+ */
+export const SIGNING_VENUES: readonly SigningVenue[] = [
   { id: "jupiter", decode: decodeJupiter, prelude: jupiterPrelude },
   { id: "percolator", decode: decodePercolator, prelude: percolatorPrelude },
+  { id: "phoenix", decode: phoenixWebDecode, prelude: phoenixPrelude },
 ];
+const VENUES = SIGNING_VENUES;
 const VENUE_DECODERS = VENUES.map((v) => v.decode);
 
 /**

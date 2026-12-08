@@ -12,7 +12,7 @@
  * 5. collateral is rounded up to the next 0.50 USDC, so leverage only falls;
  * 6. carry, stress and leverage come from `calculateCarry`, `calculateStress` and `calculateLeverage`.
  */
-import type { Exact, ExposureLine, HedgeRequest, PerpMarket, PerpQuote, Reading, VenueCapabilities } from "@opensquadron/contracts";
+import type { Exact, ExposureLine, HedgeRequest, PerpMarket, PerpQuote, Reading, VenueCapabilities, VenueId } from "@opensquadron/contracts";
 import {
   add, abs, calculateCarry, calculateHedgeNotional, calculateLeverage, calculateStress, compare, divide,
   liquidationDistancePct, multiply, planHedge, subtract,
@@ -140,14 +140,44 @@ export function computePlan(input: PlanInput): Plan {
     leverage = calculateLeverage(notionalUsd, collateralUsd, { places: 2, rounding: "halfEven" });
     carryYearUsd = calculateCarry(notionalUsd, input.market.carryAprPct, LIMITS.carryDays, "short", input.carryModel, { places: 2, rounding: "halfEven" });
   }
+  return { exposureUsd, theoreticalUsd, sizeSol, notionalUsd, request, collateralUsd, leverage, carryYearUsd, ...outcome(input, now, notionalUsd) };
+}
+
+/** Remaining exposure and stress once a short of `notionalUsd` fills. */
+function outcome(input: PlanInput, now: ExposureLine, notionalUsd: Exact): Pick<Plan, "nowSol" | "afterSol" | "scenarios" | "atMove"> {
   const after = exposureAfter(now, notionalUsd);
   const solOf = (usd: Exact) => divide(usd, input.price, { places: 4, rounding: "halfEven" });
   const scenarios = stress(input.navUsd, now, after, SCENARIO_MOVES);
   const atMove = stress(input.navUsd, now, after, [input.movePct])[0]!;
+  return { nowSol: solOf(now.netUsd), afterSol: solOf(after.netUsd), scenarios, atMove };
+}
+
+/**
+ * The plan at the size the order fills. The request and its collateral stay the ones quoted; the
+ * notional (size x mark), leverage, carry, remaining exposure and stress follow the size.
+ */
+export function planAtSize(input: PlanInput, plan: Plan, sizeSol: Exact): Plan {
+  if (plan.request === null || compare(sizeSol, plan.sizeSol) === 0) return plan;
+  const now = exposureNow(input);
+  const notionalUsd = divide(multiply(sizeSol, input.market.mark.value), "1", { places: LIMITS.notionalPlaces, rounding: "halfEven" });
   return {
-    exposureUsd, theoreticalUsd, sizeSol, notionalUsd, request, collateralUsd, leverage, carryYearUsd,
-    nowSol: solOf(now.netUsd), afterSol: solOf(after.netUsd), scenarios, atMove,
+    ...plan,
+    sizeSol,
+    notionalUsd,
+    leverage: calculateLeverage(notionalUsd, plan.collateralUsd, { places: 2, rounding: "halfEven" }),
+    carryYearUsd: calculateCarry(notionalUsd, input.market.carryAprPct, LIMITS.carryDays, "short", input.carryModel, { places: 2, rounding: "halfEven" }),
+    ...outcome(input, now, notionalUsd),
   };
+}
+
+/**
+ * The figures the result panel shows. Phoenix fills whole 0.01 SOL lots, so once a current Phoenix
+ * quote is in, every figure follows the quote's size; while it loads, and on any other venue, the plan.
+ */
+export function shownPlan(args: { venue: VenueId; input: PlanInput | null; plan: Plan | null; quote: PerpQuote | undefined; quoteFresh: boolean }): Plan | null {
+  const { venue, input, plan, quote, quoteFresh } = args;
+  if (venue !== "phoenix" || !input || !plan || !quoteFresh || quote?.venue !== "phoenix") return plan;
+  return planAtSize(input, plan, quote.sizeBase);
 }
 
 function stress(navUsd: Exact, now: ExposureLine, after: ExposureLine, moves: readonly number[]): ScenarioCell[] {

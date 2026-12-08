@@ -1,0 +1,94 @@
+{
+  "format": "opensquadron-phx-web-dryrun-v1",
+  "startedAt": "2026-12-08T15:18:37.968Z",
+  "endpoints": [
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  ],
+  "request": {
+    "symbol": "SOL",
+    "side": "short",
+    "notionalUsd": "6",
+    "collateralUsd": "10",
+    "maxSlippageBps": 50
+  },
+  "r1Preflight": {
+    "multisig": "3Mxmq5L2bCnc5vfCSiBXVjZGUpsGHVnKvg7Twm5eGDXi",
+    "vault": "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
+    "traderPda": "BQCEyREG3E5igaCf9uSqhBVDAg3q5gfpc26ZuNnwLNts",
+    "traderExists": true,
+    "traderCapabilities": 62,
+    "phoenixCollateralUsd": "0.000000",
+    "vaultUsdc": "0.000000",
+    "usdcAta": "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS",
+    "vaultSol": "0.011617960",
+    "oneLotUsd": "0.5901",
+    "members": [
+      "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    ],
+    "transactionIndex": "28",
+    "status": {
+      "ok": true,
+      "tradable": true,
+      "closePath": true,
+      "onboarded": true,
+      "reasons": []
+    }
+  },
+  "demoPreflight": {
+    "multisig": "GMfYSHQnoznibMDudHHGCu15adbJUYKor2ehjqhfZmcc",
+    "vault": "5RFD3sJ1DoYapZEq51p37U58ypRT5H9PZtmUaLq88mPm",
+    "traderPda": "onELDFwyqv36YXUt2HEvKNPPurphDJy7xYJxcqojSmE",
+    "traderExists": false,
+    "traderCapabilities": null,
+    "phoenixCollateralUsd": null,
+    "vaultUsdc": "0.000000",
+    "usdcAta": "HNXj74ReisHz3z4SR3YjXRDEnQ2VJwPavV57kZCg3Bu4",
+    "vaultSol": "0",
+    "oneLotUsd": "0.5901",
+    "members": [
+      "33p7BX4Z4egCjQX3PLK6mgxbjP6wtPVkpTuNoK3ybvHS",
+      "J7Cr5aBJ91sYx9HsBVP9omHdeWw5DmjaGixzrQj9fQcY"
+    ],
+    "transactionIndex": "5",
+    "status": {
+      "ok": true,
+      "tradable": false,
+      "closePath": true,
+      "onboarded": false,
+      "reasons": [
+        "Vault Phoenix trader account is not onboarded",
+        "Vault onboarding is required"
+      ]
+    }
+  },
+  "r1": {
+    "quote": {
+      "sizeBase": "0.1",
+      "limitPrice": "58.72",
+      "expectedPrice": "59.01",
+      "liquidationPrice": "155.88",
+      "feeUsd": "0.002066"
+    },
+    "depositOnly": {
+      "step": "deposit",
+      "createTxBytes": 1063,
+      "checked": true,
+      "title": "Add 10 USDC to the Phoenix account",
+      "instructions": 3
+    },
+    "orderOnly": {
+      "step": "open",
+      "createTxBytes": 817,
+      "checked": true,
+      "title": "Open a short SOL position on Phoenix",
+      "instructions": 1
+    },
+    "combined": {
+      "instructions": 4,
+      "transactions": 2,
+      "createTxBytes": null
+    }
+  },
+  "durationMs": 7663
+}

@@ -169,3 +169,50 @@ test("FIX-S20: each venue's status word and reason fit inside the venues card", 
   await page.locator('[data-testid="s20-h-venues"], #s20-h-venues').first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath(`S20-${page.viewportSize()!.width}-venues.png`), fullPage: true });
 });
+
+test("Phoenix ready: its row can be chosen and the result follows it", async ({ page }) => {
+  await injectWallet(page, MEMBER);
+  await page.goto(`${HARNESS}?case=phoenix-ready`);
+  await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Ready");
+  await setRatio(page, 50);
+  const line = page.getByTestId("s20-result-venue");
+  await expect(line).toContainText("at Jupiter Perps");
+  await expect(page.getByTestId("s20-venue-jupiter-in-use")).toBeVisible();
+  await page.getByTestId("s20-venue-phoenix-use").click();
+  await expect(line).toContainText("at Phoenix");
+  await expect(page.getByTestId("s20-venue-phoenix-in-use")).toBeVisible();
+  await expect(page.getByTestId("s20-venue-jupiter-use")).toBeVisible();
+  await expect(page.getByTestId("s20-create")).toBeEnabled();
+  await page.getByTestId("s20-venue-jupiter-use").click();
+  await expect(line).toContainText("at Jupiter Perps");
+});
+
+test("Phoenix registered without a trader account: a member can set it up", async ({ page }) => {
+  await injectWallet(page, MEMBER);
+  await page.goto(`${HARNESS}?case=phoenix-setup`);
+  await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Needs setup");
+  await expect(page.getByTestId("s20-venue-phoenix-use")).toHaveCount(0);
+  await expect(page.getByTestId("s20-result-venue")).toContainText("at Jupiter Perps");
+  const setup = page.getByTestId("s20-venue-phoenix-setup");
+  await expect(setup).toHaveText("Set up Phoenix");
+  await setup.click();
+  await expect(page.getByTestId("s20-setup")).toContainText("Register Vault 0 as a Phoenix trader");
+  await expect(page.getByTestId("s20-setup-start")).toBeEnabled();
+});
+
+test("Phoenix setup is offered to a member who can only vote, with no proposal to create", async ({ page }) => {
+  // The fixture's third member votes and executes but cannot initiate; the registration needs no proposal.
+  await injectWallet(page, "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58");
+  await page.goto(`${HARNESS}?case=phoenix-setup`);
+  await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Needs setup");
+  await expect(page.getByTestId("s20-create")).toHaveCount(0);
+  await page.getByTestId("s20-venue-phoenix-setup").click();
+  await expect(page.getByTestId("s20-setup-start")).toBeEnabled();
+});
+
+test("Phoenix setup is not offered to watch-only", async ({ page }) => {
+  await page.goto(`${HARNESS}?case=phoenix-setup`);
+  await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Needs setup");
+  await expect(page.getByTestId("s20").getByText("Phoenix opens a trading account for Vault 0 first.", { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId("s20-venue-phoenix-setup")).toHaveCount(0);
+});

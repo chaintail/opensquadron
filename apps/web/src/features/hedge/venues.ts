@@ -26,13 +26,23 @@ export const VENUE_CAPABILITIES: Record<VenueId, Pick<VenueCapabilities, "maturi
   percolator: { maturity: "experimental", settle: "sync", carryModel: "funding" },
 };
 
-/** Jupiter Perps is the venue the planner proposes on. */
-export const PLANNED_VENUE: VenueId = "jupiter";
+/** The venues the planner can build an open at. Jupiter Perps is the default choice. */
+export const PLANNABLE: readonly VenueId[] = ["jupiter", "phoenix"];
+export const DEFAULT_VENUE: VenueId = "jupiter";
 
-export type StatusWord = "ready" | "dataOnly" | "noClosePath" | "notInApp";
+/** Short names inside sentences ("Open a short SOL position on Phoenix"). */
+export const VENUE_SHORT: Record<VenueId, string> = { jupiter: "Jupiter", phoenix: "Phoenix", percolator: "Percolator" };
+
+export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp";
 
 /** The registry's answer for a venue this app registers no adapter for (packages/venues registry.ts). */
 const NOT_REGISTERED = /: venue adapter is not registered$/;
+
+/**
+ * Reasons a member clears by registering the vault with the venue: Phoenix's own status
+ * (packages/venue-phoenix builders.ts `status`) and the registry's onboarding line (packages/venues registry.ts).
+ */
+const ONBOARDING_REASONS = new Set(["Vault Phoenix trader account is not onboarded", "Vault onboarding is required"]);
 
 /**
  * Ready only when the registry says tradable. A venue that cannot close never looks ready. A venue the
@@ -41,6 +51,7 @@ const NOT_REGISTERED = /: venue adapter is not registered$/;
 export function statusWord(s: VenueStatus): StatusWord {
   if (s.reasons.some((r) => NOT_REGISTERED.test(r))) return "notInApp";
   if (s.tradable && s.closePath) return "ready";
+  if (s.ok && s.closePath && s.onboarded === false && s.reasons.length > 0 && s.reasons.every((r) => ONBOARDING_REASONS.has(r))) return "needsSetup";
   if (!s.closePath && s.onboarded !== false) return "noClosePath";
   return "dataOnly";
 }
@@ -48,7 +59,8 @@ export function statusWord(s: VenueStatus): StatusWord {
 /** The reason under a status word. Venue facts come from mainnet proof (proof/ven07.json, proof/gates/p1.json). */
 export function statusText(word: StatusWord, venue?: VenueId): { text: string; why: string | null } {
   if (word === "ready") return { text: W.ready, why: null };
-  if (word === "notInApp") return { text: W.notInApp, why: venue === "phoenix" ? W.whyPhoenixNotInApp : W.whyNotInApp };
+  if (word === "notInApp") return { text: W.notInApp, why: W.whyNotInApp };
+  if (word === "needsSetup") return { text: W.needsSetup, why: W.whyNeedsSetup };
   if (word === "noClosePath") return { text: W.noClosePath, why: venue === "percolator" ? W.whyPercolatorNoClose : W.whyNoClose };
   return { text: W.dataOnly, why: W.whyDataOnly };
 }
@@ -80,7 +92,10 @@ export interface VenueRow {
   status: VenueStatus | null;
   word: StatusWord | null;
   experimental: boolean;
+  /** The planner can open here now: a plannable venue, ready, with an active SOL market. */
   choosable: boolean;
+  /** The venue the planner plans on. */
+  selected: boolean;
 }
 
 /** The SOL market of a venue, or its first market when it lists no SOL market. */
@@ -89,16 +104,30 @@ export function marketFor(markets: readonly PerpMarket[], venue: VenueId): PerpM
   return own.find((m) => m.symbol === "SOL") ?? own[0] ?? null;
 }
 
-export function venueRows(markets: readonly PerpMarket[], statuses: Partial<Record<VenueId, VenueStatus>>): VenueRow[] {
+export function venueRows(
+  markets: readonly PerpMarket[], statuses: Partial<Record<VenueId, VenueStatus>>, selected: VenueId = DEFAULT_VENUE,
+): VenueRow[] {
   return VENUE_ORDER.map((venue) => {
     const status = statuses[venue] ?? null;
     const word = status ? statusWord(status) : null;
     const market = marketFor(markets, venue);
+    const choosable = PLANNABLE.includes(venue) && word === "ready" && market !== null && market.symbol === "SOL" && market.active;
     return {
       venue, name: VENUE_NAMES[venue], market, status, word,
       experimental: VENUE_CAPABILITIES[venue].maturity === "experimental",
-      choosable: venue === PLANNED_VENUE && word === "ready" && market !== null && market.symbol === "SOL" && market.active,
+      choosable,
+      selected: venue === selected && choosable,
     };
   });
+}
+
+/**
+ * The venue the planner plans on: the person's choice while its row can be chosen, otherwise the
+ * default. The choice itself is kept, so the plan returns to it once its row can be chosen again.
+ */
+export function plannedVenue(rows: readonly VenueRow[], chosen: VenueId): VenueId {
+  if (chosen === DEFAULT_VENUE) return DEFAULT_VENUE;
+  const row = rows.find((r) => r.venue === chosen);
+  return row && row.choosable ? chosen : DEFAULT_VENUE;
 }
 

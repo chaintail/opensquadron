@@ -6,7 +6,9 @@
  * `?case=` picks a data case for a state render: `empty` (no SOL in the vaults), `stale` (the venue's
  * oracle price is stale, so Jupiter returns no quote), `error` (the squadron read fails), `loading`
  * (no read answers), `venue-down` (one venue's market read failed, so only the other venues' markets
- * arrive, and the vault also holds an unlisted token without a price: the rehearsal squadron of FIX-S20).
+ * arrive, and the vault also holds an unlisted token without a price: the rehearsal squadron of FIX-S20),
+ * `phoenix-ready` (vault 0 is a Phoenix trader and Phoenix is tradable), `phoenix-setup` (Phoenix is
+ * registered but vault 0 has no trader account yet).
  */
 // Buffer and process before any module of the app (main.tsx does the same before mounting).
 import "../../../data/live/runtime.ts";
@@ -34,6 +36,15 @@ if (kase === "venue-down") {
     ...data.overview.balances,
     { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: "79cu2QNvp92chEmBhBgcUfERDT9KHnUcr8eiJb5WzKML", decimals: 9 }, amount: "10366566968542" },
   ];
+}
+if (kase === "phoenix-ready") {
+  data.venueStatus.phoenix = { ...data.venueStatus.phoenix, ok: true, tradable: true, closePath: true, onboarded: true, reasons: [] };
+}
+if (kase === "phoenix-setup") {
+  data.venueStatus.phoenix = {
+    ...data.venueStatus.phoenix, ok: true, tradable: false, closePath: true, onboarded: false,
+    reasons: ["Vault Phoenix trader account is not onboarded", "Vault onboarding is required"],
+  };
 }
 const base = createFixtureProvider(data);
 const provider: DataProvider = {

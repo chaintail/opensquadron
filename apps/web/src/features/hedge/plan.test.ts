@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import { calculateHedgeNotional, divide, multiply } from "@opensquadron/risk";
 import { decodeSquadsAccount } from "@opensquadron/squads";
 import { usd, leverage, percent, tokenAmount } from "@opensquadron/ui-web";
-import { computePlan, liquidationOf, stepLeverage, LIMITS } from "./plan.ts";
-import { capText, carryText, feeText, statusText, statusWord, venueRows, VENUE_ORDER } from "./venues.ts";
+import { computePlan, liquidationOf, shownPlan, stepLeverage, LIMITS } from "./plan.ts";
+import type { PlanInput } from "./plan.ts";
+import { capText, carryText, feeText, plannedVenue, statusText, statusWord, venueRows, VENUE_ORDER } from "./venues.ts";
 import { createVenueRegistry } from "@opensquadron/venues";
 import { ledgerData, LEDGER } from "./ledger.ts";
 import { createFixtureChain, encodeMultisigAccount, fixtureQuote } from "./engine/fixture.ts";
 import { decodeVaultMessage, HedgeSubmitError, PrepareError, prepareHedgeProposal, submitHedgeProposal, watchHedgeProposal } from "./engine/build.ts";
 import { Keypair } from "@solana/web3.js";
-import type { Rpc } from "@opensquadron/contracts";
+import type { PerpQuote, Rpc } from "@opensquadron/contracts";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 
@@ -61,6 +62,47 @@ test("ratio 50% sizes the ledger's short from risk's notional", () => {
   assert.equal(p.scenarios.length, 11);
 });
 
+test("Phoenix: once its quote is in, every result figure follows the quote's floored size; Jupiter's do not", () => {
+  const phoenix = data.markets.find((m) => m.venue === "phoenix")!;
+  const input = (market = phoenix, carryModel: PlanInput["carryModel"] = "funding"): PlanInput => ({
+    heldSol: LEDGER.heldSol, price: LEDGER.price, exposure: data.overview.exposure[0]!, navUsd: data.overview.navUsd,
+    ratioPct: 50, leverage: LIMITS.leverageCap, market, carryModel, movePct: -20,
+  });
+  const planned = computePlan(input());
+  assert.equal(planned.sizeSol, "1", "the plan rounds 0.9988 SOL half-even to 1.00");
+  const quoteOf = (venue: "phoenix" | "jupiter", sizeBase: string): PerpQuote => ({
+    venue, request: planned.request!, sizeBase, expectedPrice: "130", limitPrice: "129.35", feeUsd: "0.05",
+    carryAprPct: phoenix.carryAprPct.value, liquidationPrice: "170", warnings: [], observedAt: phoenix.mark.observedAt,
+  });
+  // Phoenix floors to whole 0.01 SOL lots: 0.99 SOL fills.
+  const shown = shownPlan({ venue: "phoenix", input: input(), plan: planned, quote: quoteOf("phoenix", "0.99"), quoteFresh: true })!;
+  assert.equal(shown.sizeSol, "0.99");
+  assert.equal(usd(shown.notionalUsd, "halfEven"), "$128.70");
+  // A plan that sizes 0.99 SOL itself gives every figure the floored order gives.
+  const at99 = computePlan({ ...input(), heldSol: "1.98" });
+  assert.equal(at99.sizeSol, "0.99");
+  assert.equal(shown.notionalUsd, at99.notionalUsd);
+  assert.equal(shown.carryYearUsd?.value, at99.carryYearUsd?.value);
+  assert.equal(shown.afterSol, "1.0076", "remaining exposure is held minus the floored short");
+  assert.notEqual(shown.afterSol, planned.afterSol);
+  assert.notDeepEqual(shown.scenarios, planned.scenarios);
+  const at = (p: typeof shown, m: number) => p.scenarios.find((c) => c.move === m)!;
+  assert.equal(usd(at(shown, -50).hedgedUsd, "halfEven"), "−$65.49");
+  assert.equal(at(shown, -50).unhedgedUsd, at(planned, -50).unhedgedUsd);
+  assert.equal(usd(shown.atMove.hedgedUsd, "halfEven"), "−$26.20");
+  // The order keeps the quoted request and collateral; leverage is the order's.
+  assert.equal(shown.request, planned.request);
+  assert.equal(shown.collateralUsd, planned.collateralUsd);
+  assert.equal(shown.leverage, divide(shown.notionalUsd, shown.collateralUsd, { places: 2, rounding: "halfEven" }));
+
+  // While the quote loads, and for a quote of another plan, the plan's own figures.
+  assert.equal(shownPlan({ venue: "phoenix", input: input(), plan: planned, quote: quoteOf("phoenix", "0.99"), quoteFresh: false }), planned);
+  assert.equal(shownPlan({ venue: "phoenix", input: input(), plan: planned, quote: undefined, quoteFresh: false }), planned);
+  // Jupiter's figures never change, whatever its quote says.
+  const jup = computePlan(input(jupiter, "borrow"));
+  assert.equal(shownPlan({ venue: "jupiter", input: input(jupiter, "borrow"), plan: jup, quote: quoteOf("jupiter", "0.99"), quoteFresh: true }), jup);
+});
+
 test("ratio 0% proposes nothing", () => {
   const p = plan(0);
   assert.equal(p.request, null);
@@ -89,19 +131,51 @@ test("venue rows follow the registry flags", () => {
 });
 
 test("venue status words blame the app, not the venue, for a close the app does not build", async () => {
-  // The web app registers no Phoenix adapter; the registry answers for it as "not registered".
+  // A venue the app registers no adapter for: the registry answers "not registered".
   const registry = createVenueRegistry({ venues: [], readGateFile: async () => null });
-  const phoenix = await registry.status({} as never, "phoenix");
-  assert.equal(statusWord(phoenix), "notInApp");
-  assert.deepEqual(statusText("notInApp", "phoenix"), { text: "Not in the app yet", why: "Vault trading and closing work on mainnet. The web app does not build them yet." });
+  const unregistered = await registry.status({} as never, "phoenix");
+  assert.equal(statusWord(unregistered), "notInApp");
+  assert.deepEqual(statusText("notInApp", "phoenix"), { text: "Not in the app yet", why: "The web app does not build trades here yet" });
   // Percolator: its market maker refuses the close; the direct close works but the web app does not build it.
   const percolator = data.venueStatus.percolator!;
   assert.equal(statusWord(percolator), "noClosePath");
   assert.deepEqual(statusText("noClosePath", "percolator"), { text: "No close path", why: "Its market maker refuses the close. A direct close works but is not in the web app yet." });
   assert.deepEqual(statusText("noClosePath", "jupiter"), { text: "No close path", why: "The app cannot build a close here right now" });
-  for (const venue of VENUE_ORDER) for (const word of ["ready", "dataOnly", "noClosePath", "notInApp"] as const) {
+  for (const venue of VENUE_ORDER) for (const word of ["ready", "needsSetup", "dataOnly", "noClosePath", "notInApp"] as const) {
     assert.doesNotMatch(statusText(word, venue).why ?? "", /venue refuses/);
   }
+});
+
+test("Phoenix registered: setup, ready and choosable, data only, by its status", () => {
+  const pins = data.venueStatus.phoenix!.pins;
+  // Registered, vault not onboarded, nothing else wrong: the member can set it up.
+  const notOnboarded = { ok: true, tradable: false, closePath: true, onboarded: false, pins,
+    reasons: ["Vault Phoenix trader account is not onboarded", "Vault onboarding is required"] };
+  assert.equal(statusWord(notOnboarded), "needsSetup");
+  assert.deepEqual(statusText("needsSetup", "phoenix"), {
+    text: "Needs setup", why: "Phoenix opens a trading account for Vault 0 first. Your wallet pays about 0.0084 SOL of account rent; no vault funds move.",
+  });
+  // Onboarded and tradable: ready and choosable; Jupiter stays the default choice.
+  const ready = { ok: true, tradable: true, closePath: true, onboarded: true, pins, reasons: [] };
+  const rows = venueRows(data.markets, { ...data.venueStatus, phoenix: ready });
+  assert.deepEqual(rows.map((r) => [r.venue, r.word, r.choosable, r.selected]), [
+    ["jupiter", "ready", true, true], ["phoenix", "ready", true, false], ["percolator", "noClosePath", false, false],
+  ]);
+  assert.equal(plannedVenue(rows, "jupiter"), "jupiter");
+  const chosen = venueRows(data.markets, { ...data.venueStatus, phoenix: ready }, "phoenix");
+  assert.deepEqual(chosen.map((r) => r.selected), [false, true, false]);
+  assert.equal(plannedVenue(chosen, "phoenix"), "phoenix");
+  // A gate that is missing keeps it data only, onboarded or not, and the choice falls back to Jupiter.
+  const gateMissing = { ...notOnboarded, reasons: [...notOnboarded.reasons, "G-X1b (proof/gates/x1b.json): gate evidence is missing"] };
+  assert.equal(statusWord(gateMissing), "dataOnly");
+  const off = venueRows(data.markets, { ...data.venueStatus, phoenix: gateMissing }, "phoenix");
+  assert.equal(plannedVenue(off, "phoenix"), "jupiter");
+  assert.deepEqual(off.map((r) => r.selected), [false, false, false]);
+  // A trader account without trading capabilities is not something setup fixes.
+  assert.equal(statusWord({ ...notOnboarded, reasons: ["Vault Phoenix trader account lacks required trading capabilities", "Vault onboarding is required"] }), "dataOnly");
+  // Percolator stays out of the planner even when ready.
+  const percReady = venueRows(data.markets, { ...data.venueStatus, percolator: ready });
+  assert.equal(percReady.find((r) => r.venue === "percolator")!.choosable, false);
 });
 
 test("the fixture multisig account decodes to the snapshot", () => {

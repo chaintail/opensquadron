@@ -14,8 +14,8 @@
  *
  * No server is in this path; the RPC is the device's own pair. A refusal is always shown.
  */
-import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, PerpPosition, PerpsVenue, Rpc, Sig, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
-import { createDecoderRegistry, decodeInstructions, decodeStoredMessage, describe } from "@opensquadron/decode";
+import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, Ix, PerpPosition, PerpsVenue, Rpc, Sig, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
+import { createDecoderRegistry, decodeInstructions, decompileStoredMessage, describe } from "@opensquadron/decode";
 import { transactionPda } from "@opensquadron/squads";
 import type { VersionedTransaction } from "@solana/web3.js";
 import type { BroadcastPairClients, BroadcasterConfig } from "../../data/live/broadcast.ts";
@@ -59,16 +59,22 @@ export function closeEnv(snapshot: Pick<SquadronSnapshot, "multisig" | "vaults" 
   };
 }
 
-function registryFor(venue: Pick<CloseVenue, "programId" | "decode">) {
-  return createDecoderRegistry().register(venue.programId, (ix) => {
-    const action = venue.decode(ix);
-    return action ? { actions: [action], flags: [] } : null;
+/**
+ * The venue's decoder first for its own program, then the base registry. The base registry already
+ * has a decoder for some venue programs (Phoenix); the venue's own one reads a stored vault message,
+ * where the vault is the writable fee payer.
+ */
+function decodeWithVenue(instructions: readonly Ix[], venue: Pick<CloseVenue, "programId" | "decode">): DecodedAction[] {
+  const registry = createDecoderRegistry();
+  return instructions.flatMap((ix) => {
+    const action = ix.programId === venue.programId ? venue.decode(ix) : null;
+    return action ? [action] : decodeInstructions([ix], {}, registry).actions;
   });
 }
 
 /** Decodes a plan's instructions with the base registry plus the venue's decoder. */
 export function decodePlan(plan: Pick<InnerPlan, "instructions">, venue: Pick<CloseVenue, "programId" | "decode">): DecodedAction[] {
-  return decodeInstructions(plan.instructions, {}, registryFor(venue)).actions;
+  return decodeWithVenue(plan.instructions, venue);
 }
 
 /** An already-signed close proposal held until confirmed, failed, or proven expired on both endpoints. */
@@ -114,7 +120,7 @@ export function closeFailure(e: unknown): CloseFailure {
 export function checkCarriedClose(message: Uint8Array, draft: CloseDraft, venue: Pick<CloseVenue, "programId" | "decode">): void {
   let close: DecodedAction & { kind: "perp.close" };
   try {
-    close = checkCloseActions(decodeStoredMessage(message, { encoding: "compact", registry: registryFor(venue) }).actions, draft.position);
+    close = checkCloseActions(decodeWithVenue(decompileStoredMessage(message, { encoding: "compact" }), venue), draft.position);
   } catch (e) {
     throw new CloseError({ kind: "refused", message: e instanceof Error ? e.message : String(e) });
   }

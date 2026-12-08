@@ -13,11 +13,13 @@
  * chain, or proven expired on both endpoints.
  */
 import "./nodeGlobals.ts";
-import type { Address, Ctx, PerpPosition, Rpc, SignIntent, SquadronSnapshot } from "@opensquadron/contracts";
+import type { Address, Ctx, PerpPosition, Rpc, SignIntent, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
 import { createSquadsWriteBuilders, squadronSnapshot } from "@opensquadron/squads";
 import { SolanaRpc } from "@opensquadron/solana";
 import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import { JUPITER_PROGRAM_ID, buildClose, decode } from "@opensquadron/venue-jupiter";
+import { PHOENIX_ETERNAL_PROGRAM_ID, buildClose as phoenixBuildClose } from "@opensquadron/venue-phoenix";
+import { phoenixWebDecode } from "../../app/venueAdapters.ts";
 import { VersionedTransaction } from "@solana/web3.js";
 import {
   BROADCAST_EXPIRED_MESSAGE,
@@ -33,6 +35,16 @@ import { buildCloseDraft, checkCarriedClose, checkDraftUnchanged, CloseError, cl
 import type { CloseDraft, ClosePort, ClosePortDeps, CloseSubmitOptions, CloseVenue, PendingClose } from "./close.ts";
 
 const JUPITER: CloseVenue = { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode };
+/** Phoenix closes with a reduce-only order on its Eternal program (proof/ven07.json, proof/gates/x1b.json). */
+const PHOENIX: CloseVenue = { id: "phoenix", programId: PHOENIX_ETERNAL_PROGRAM_ID, buildClose: phoenixBuildClose, decode: phoenixWebDecode };
+const CLOSE_VENUES: Partial<Record<VenueId, CloseVenue>> = { jupiter: JUPITER, phoenix: PHOENIX };
+
+/** The close builder for a position's venue. */
+export function closeVenueFor(venue: VenueId): CloseVenue {
+  const v = CLOSE_VENUES[venue];
+  if (!v) throw new CloseError({ kind: "error", message: "No close builder for this venue" });
+  return v;
+}
 
 function rpcFor(deps: ClosePortDeps): Rpc {
   if (deps.rpc) return deps.rpc;
@@ -115,6 +127,7 @@ export async function submitClose(
   const rpc = rpcFor(deps);
   const broadcastPair = broadcastPairFor(deps);
   const ctx: Ctx = { rpc, now: Date.now() };
+  const venue = closeVenueFor(draft.position.venue);
   // The intent comes from the draft on screen, never from the prepared transaction.
   const intent: SignIntent = {
     action: "vault.createAndApprove",
@@ -129,8 +142,8 @@ export async function submitClose(
     // After an index collision the request address moves with the index; the rebuilt plan must
     // decode to the same close. The check below still refuses any index but the one shown.
     const builders = createSquadsWriteBuilders(rpc, async (env) => {
-      const plan = await JUPITER.buildClose(ctx, draft.position, CLOSE_FRACTION, CLOSE_SLIPPAGE_BPS, env);
-      checkDraftUnchanged(plan, draft, JUPITER);
+      const plan = await venue.buildClose(ctx, draft.position, CLOSE_FRACTION, CLOSE_SLIPPAGE_BPS, env);
+      checkDraftUnchanged(plan, draft, venue);
       return plan;
     });
     const txs = await builders.createProposal({ multisig: draft.env.multisig, creator, plan: draft.plan, alsoApprove: true });
@@ -141,7 +154,7 @@ export async function submitClose(
     const create = result.tx.squads.find((s) => s.name === "vault_transaction_create");
     const message = create?.decoded.name === "vault_transaction_create" ? create.decoded.args.transactionMessage : undefined;
     if (!message) throw new CloseError({ kind: "refused", message: "The checked bytes carry no vault message." });
-    checkCarriedClose(message, draft, JUPITER);
+    checkCarriedClose(message, draft, venue);
     checked = result.tx.bytes;
     lastValidBlockHeight = prepared.lastValidBlockHeight;
   } catch (e) {
@@ -170,14 +183,14 @@ export async function submitClose(
 
 export function createClosePort(deps: ClosePortDeps): ClosePort {
   return {
-    venues: ["jupiter"],
+    venues: ["jupiter", "phoenix"],
     async build(position: PerpPosition, snapshot: SquadronSnapshot) {
       const rpc = rpcFor(deps);
       const ctx: Ctx = { rpc, now: Date.now() };
       try {
         const fresh = await freshSquadron(rpc, snapshot.multisig);
         const current = { ...snapshot, transactionIndex: fresh.transactionIndex, timeLockSec: fresh.timeLockSec };
-        return await buildCloseDraft({ position, snapshot: current, ctx, venue: JUPITER });
+        return await buildCloseDraft({ position, snapshot: current, ctx, venue: closeVenueFor(position.venue) });
       } catch (e) {
         throw new CloseError(closeFailure(e));
       }

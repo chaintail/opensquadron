@@ -19,9 +19,9 @@ import {
 import type { Column } from "@opensquadron/ui-web";
 import { navigate, useIdentity, useParams } from "../../app/index.ts";
 import { useOverview, usePrices, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
-import { computePlan, leverageCeiling, liquidationOf, LIMITS, SCENARIO_MOVES, stepLeverage } from "./plan.ts";
-import type { Plan } from "./plan.ts";
-import { capText, carryText, feeText, PLANNED_VENUE, statusText, VENUE_CAPABILITIES, venueRows } from "./venues.ts";
+import { computePlan, leverageCeiling, liquidationOf, LIMITS, SCENARIO_MOVES, shownPlan, stepLeverage } from "./plan.ts";
+import type { Plan, PlanInput } from "./plan.ts";
+import { capText, carryText, DEFAULT_VENUE, feeText, plannedVenue, statusText, VENUE_CAPABILITIES, VENUE_NAMES, VENUE_SHORT, venueRows } from "./venues.ts";
 import type { VenueRow } from "./venues.ts";
 import { ratioText, W } from "./words.ts";
 import { hedgeCss } from "./styles.ts";
@@ -30,6 +30,8 @@ import type { PendingHedge, Prepared, PrepareFailure } from "./engine/build.ts";
 
 /** The signing modules load when the person asks to create, not with the screen. */
 const signing = () => import("./engine/build.ts");
+/** Phoenix registration loads when a member opens its setup sheet. */
+const onboardingModule = () => import("./engine/onboard.ts");
 
 const DESKTOP = "(min-width: 900px)";
 const FRESH_MS = 60_000;
@@ -106,20 +108,47 @@ function RatioTape({ ratio, onChange, onRelease, disabled }: { ratio: number; on
 
 // ---- venues ----
 
-function StatusCell({ row }: { row: VenueRow }) {
+/** What a row offers: choosing it for the plan, or setting the venue up for vault 0. */
+interface VenueActions {
+  /** More than one venue can be chosen, so the chosen one is named. */
+  several: boolean;
+  onUse: (venue: VenueId) => void;
+  /** Present when the person is a member who can sign; absent for watch-only. */
+  onSetup?: (venue: VenueId) => void;
+}
+
+function RowControls({ row, actions }: { row: VenueRow; actions: VenueActions }) {
+  if (row.choosable && !row.selected) {
+    return (
+      <Button small onClick={() => actions.onUse(row.venue)} aria-label={W.useLabel(row.name)} testId={`s20-venue-${row.venue}-use`}>
+        {W.use}
+      </Button>
+    );
+  }
+  if (row.selected && actions.several) return <span className="os-t-caption" data-testid={`s20-venue-${row.venue}-in-use`}>{W.inUse}</span>;
+  if (row.word === "needsSetup" && row.venue === "phoenix" && actions.onSetup) {
+    const setup = actions.onSetup;
+    return <Button small onClick={() => setup(row.venue)} testId={`s20-venue-${row.venue}-setup`}>{W.setUp}</Button>;
+  }
+  return null;
+}
+
+const toneOfWord = (word: VenueRow["word"]) => (word === "ready" ? "pass" : word === "noClosePath" ? "stop" : "muted");
+
+function StatusCell({ row, actions }: { row: VenueRow; actions: VenueActions }) {
   if (!row.word) return <Fig sk>{W.ready}</Fig>;
   const s = statusText(row.word, row.venue);
-  const tone = row.word === "ready" ? "pass" : row.word === "noClosePath" ? "stop" : "muted";
   return (
     <span className="s20-status">
-      <ToneTag tone={tone} glyph={null} testId={`s20-venue-${row.venue}-status`}>{s.text}</ToneTag>
+      <ToneTag tone={toneOfWord(row.word)} glyph={null} testId={`s20-venue-${row.venue}-status`}>{s.text}</ToneTag>
       {s.why ? <span className="s20-why os-t-caption">{s.why}</span> : null}
+      <RowControls row={row} actions={actions} />
     </span>
   );
 }
 
 /** `pending`: the markets read has not answered yet. A venue whose market did not arrive shows a dash. */
-function VenueTable({ rows, pending }: { rows: VenueRow[]; pending: boolean }) {
+function VenueTable({ rows, pending, actions }: { rows: VenueRow[]; pending: boolean; actions: VenueActions }) {
   const off = (r: VenueRow) => (r.choosable ? undefined : "s20-off");
   const fact = (r: VenueRow, text: (m: PerpMarket) => string, cost?: (m: PerpMarket) => boolean) =>
     r.market ? <span className={r.choosable && cost?.(r.market) ? "s20-cost" : off(r)}>{text(r.market)}</span>
@@ -137,30 +166,30 @@ function VenueTable({ rows, pending }: { rows: VenueRow[]; pending: boolean }) {
     { key: "fee", head: W.fee, align: "end", cell: (r) => fact(r, (m) => feeText(m.feeBps)) },
     { key: "carry", head: W.carry, align: "end", cell: (r) => fact(r, (m) => carryText(m.carryAprPct.value), (m) => compare(m.carryAprPct.value, "0") < 0) },
     { key: "cap", head: W.depthOrCap, align: "end", cell: (r) => fact(r, (m) => `${W.cap} ${capText(m.maxSizeUsd)}`) },
-    { key: "status", head: W.status, cell: (r) => <StatusCell row={r} /> },
+    { key: "status", head: W.status, cell: (r) => <StatusCell row={r} actions={actions} /> },
   ];
   return (
     <div className="os-card s20-card s20-vtable">
-      <Table columns={columns} rows={rows} rowKey={(r) => r.venue} best={(r) => r.choosable} caption={W.secVenues} />
+      <Table columns={columns} rows={rows} rowKey={(r) => r.venue} best={(r) => r.selected} caption={W.secVenues} />
     </div>
   );
 }
 
-function VenueCards({ rows, pending }: { rows: VenueRow[]; pending: boolean }) {
+function VenueCards({ rows, pending, actions }: { rows: VenueRow[]; pending: boolean; actions: VenueActions }) {
   return (
     <div className="os-card s20-vcards">
       {rows.map((r) => {
         const s = r.word ? statusText(r.word, r.venue) : null;
         const m = r.market;
         return (
-          <div key={r.venue} className={["s20-vc", r.choosable && "is-best", !r.choosable && "s20-off"].filter(Boolean).join(" ")} data-testid={`s20-venue-${r.venue}`}>
+          <div key={r.venue} className={["s20-vc", r.selected && "is-best", !r.choosable && "s20-off"].filter(Boolean).join(" ")} data-testid={`s20-venue-${r.venue}`}>
             <div className="s20-between">
               <span className="s20-vc__name">
                 <b className="os-t-heading">{r.name}</b>
                 {r.experimental ? <Tag id="experimental" /> : null}
               </span>
               {r.word && s ? (
-                <ToneTag tone={r.word === "ready" ? "pass" : r.word === "noClosePath" ? "stop" : "muted"} glyph={null} testId={`s20-venue-${r.venue}-status`}>{s.text}</ToneTag>
+                <ToneTag tone={toneOfWord(r.word)} glyph={null} testId={`s20-venue-${r.venue}-status`}>{s.text}</ToneTag>
               ) : <Fig sk>{W.ready}</Fig>}
             </div>
             <div className="s20-facts">
@@ -169,6 +198,7 @@ function VenueCards({ rows, pending }: { rows: VenueRow[]; pending: boolean }) {
               <div><span className="os-t-placard">{W.cap}</span><b className="os-t-mono"><Fig sk={!m && pending}>{m ? capText(m.maxSizeUsd) : pending ? "$0.00M" : "—"}</Fig></b></div>
             </div>
             <span className="os-t-caption s20-off">{s?.why ?? (r.experimental ? "" : W.perpetual)}</span>
+            <RowControls row={r} actions={actions} />
           </div>
         );
       })}
@@ -185,7 +215,7 @@ type SignState =
   | { phase: "sending"; prepared: Prepared }
   | { phase: "failed"; failure: PrepareFailure | { kind: "send"; message: string } };
 
-function SignSheet({ state, onClose, onConfirm, onRetry }: { state: SignState; onClose: () => void; onConfirm: () => void; onRetry: () => void }) {
+function SignSheet({ state, venue, onClose, onConfirm, onRetry }: { state: SignState; venue: VenueId; onClose: () => void; onConfirm: () => void; onRetry: () => void }) {
   const open = state.phase !== "closed";
   const prepared = state.phase === "ready" || state.phase === "sending" ? state.prepared : null;
   const d = prepared ? prepared.description : null;
@@ -199,10 +229,11 @@ function SignSheet({ state, onClose, onConfirm, onRetry }: { state: SignState; o
         {state.phase === "failed" ? null : (
           // While it builds, the shape of what comes; once it stops, only why.
           <>
-            <h3 className="os-t-heading" style={{ margin: 0 }}><Fig sk={!d}>{d?.title ?? "Open a short SOL position on Jupiter"}</Fig></h3>
+            <h3 className="os-t-heading" style={{ margin: 0 }}><Fig sk={!d}>{d?.title ?? `Open a short SOL position on ${VENUE_SHORT[venue]}`}</Fig></h3>
             <ul className="os-t-caption">
               {(d?.lines ?? ["Size 000 USD", "Collateral 00.0 USDC", "Limit price 000.00 USD"]).map((line, i) => <li key={i}><Fig sk={!d}>{line}</Fig></li>)}
             </ul>
+            {prepared?.step === "deposit" ? <p className="os-t-body" style={{ margin: 0 }} data-testid="s20-deposit-first">{W.depositFirst}</p> : null}
           </>
         )}
         {prepared ? <span className="s20-checked os-t-caption"><Glyph name="check" />{W.signChecked}</span> : null}
@@ -235,6 +266,50 @@ function SignSheet({ state, onClose, onConfirm, onRetry }: { state: SignState; o
   );
 }
 
+// ---- Phoenix setup for vault 0 ----
+
+type SetupState = (
+  | { phase: "closed" }
+  | { phase: "ready" }
+  | { phase: "building" }
+  | { phase: "signing" }
+  | { phase: "waiting" }
+  | { phase: "done" }
+  | { phase: "failed"; message: string }
+) & {
+  /** The registration Phoenix accepted for this vault: checked again, never replaced by a new signature. */
+  submitted?: string;
+};
+
+function SetupSheet({ state, onClose, onStart }: { state: SetupState; onClose: () => void; onStart: () => void }) {
+  const open = state.phase !== "closed";
+  const busy = state.phase === "building" || state.phase === "signing" || state.phase === "waiting";
+  const progress = state.phase === "building" ? W.setupBuilding : state.phase === "signing" ? W.setupSigning : state.phase === "waiting" ? W.setupWaiting : null;
+  return (
+    <Sheet open={open} onClose={onClose} dismissible={!busy} label={W.setupTitle} title={W.setupTitle} testId="s20-setup">
+      <div className="s20-sign">
+        <h3 className="os-t-heading" style={{ margin: 0 }}>{W.setupLine}</h3>
+        <p className="os-t-caption os-muted" style={{ margin: 0 }}>{W.setupNote}</p>
+        {progress ? <p className="os-t-body" role="status" style={{ margin: 0 }} data-testid="s20-setup-progress">{progress}</p> : null}
+        {state.phase === "done" ? (
+          <span className="s20-checked os-t-body" role="status" data-testid="s20-setup-done"><Glyph name="check" />{W.setupDone}</span>
+        ) : state.phase === "failed" ? (
+          <div className="s20-err os-t-body" role="alert" data-testid="s20-setup-error">
+            <Glyph name="x" />
+            <span className="s20-err__text">
+              <span>{W.setupError}</span>
+              <span className="os-t-caption">{state.message}</span>
+            </span>
+            <Button small onClick={onStart}>{W.tryAgain}</Button>
+          </div>
+        ) : (
+          <Button tone="primary" wide loading={busy} disabled={busy} onClick={onStart} testId="s20-setup-start">{state.submitted ? W.setupCheck : W.setupStart}</Button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 // ---- the screen ----
 
 interface Loaded {
@@ -259,7 +334,10 @@ export function HedgePlanner() {
   const statuses: Partial<Record<VenueId, VenueStatus>> = {
     ...(stJ.data ? { jupiter: stJ.data } : {}), ...(stP.data ? { phoenix: stP.data } : {}), ...(stC.data ? { percolator: stC.data } : {}),
   };
-  const rows = venueRows(markets.data ?? [], statuses);
+  const [chosen, setChosen] = useState<VenueId>(DEFAULT_VENUE);
+  const offered = venueRows(markets.data ?? [], statuses, chosen);
+  const venue = plannedVenue(offered, chosen);
+  const rows = venue === chosen ? offered : venueRows(markets.data ?? [], statuses, venue);
 
   const [ratio, setRatio] = useState(DEFAULT_RATIO);
   const [committedRatio, setCommittedRatio] = useState(DEFAULT_RATIO);
@@ -272,8 +350,8 @@ export function HedgePlanner() {
 
   // The plan needs the squadron, the SOL price and the planned venue's SOL market. Another venue's
   // market or status failing only blanks that venue's row; it never blocks the planner.
-  const plannedMarket = (markets.data ?? []).find((x) => x.venue === PLANNED_VENUE && x.symbol === "SOL");
-  const loadError = overview.isError || prices.isError || markets.isError || (markets.isSuccess && !plannedMarket) || stJ.isError;
+  const plannedMarket = (markets.data ?? []).find((x) => x.venue === venue && x.symbol === "SOL");
+  const loadError = overview.isError || prices.isError || markets.isError || (markets.isSuccess && !plannedMarket) || (venue === DEFAULT_VENUE && stJ.isError);
   const retryLoad = () => {
     void overview.refetch(); void prices.refetch(); void markets.refetch(); void stJ.refetch(); void stP.refetch(); void stC.refetch();
   };
@@ -289,43 +367,46 @@ export function HedgePlanner() {
 
   const heldSol = whatIf ?? loaded?.heldSol ?? "0";
   const empty = loaded !== null && compare(heldSol, "0") <= 0;
-  const plan: Plan | null = useMemo(() => {
+  const planInput: PlanInput | null = useMemo(() => {
     if (!loaded || empty) return null;
     const exposure = overview.data?.exposure.find((e) => e.asset === "SOL") ?? null;
     const nav = compare(loaded.navUsd, "0") > 0 ? loaded.navUsd : "1";
-    return computePlan({
+    return {
       heldSol, price: loaded.priceReading.value, exposure, navUsd: nav, ratioPct: ratio, leverage: lev,
-      market: loaded.market, carryModel: VENUE_CAPABILITIES[PLANNED_VENUE].carryModel, movePct,
-    });
-  }, [loaded, empty, heldSol, ratio, lev, movePct, overview.data]);
+      market: loaded.market, carryModel: VENUE_CAPABILITIES[venue].carryModel, movePct,
+    };
+  }, [loaded, empty, heldSol, ratio, lev, movePct, overview.data, venue]);
+  const plan: Plan | null = useMemo(() => (planInput ? computePlan(planInput) : null), [planInput]);
   const committed: Plan | null = useMemo(() => {
     if (!loaded || empty || committedRatio === ratio) return plan;
     const exposure = overview.data?.exposure.find((e) => e.asset === "SOL") ?? null;
     return computePlan({
       heldSol, price: loaded.priceReading.value, exposure, navUsd: compare(loaded.navUsd, "0") > 0 ? loaded.navUsd : "1",
-      ratioPct: committedRatio, leverage: lev, market: loaded.market, carryModel: VENUE_CAPABILITIES[PLANNED_VENUE].carryModel, movePct,
+      ratioPct: committedRatio, leverage: lev, market: loaded.market, carryModel: VENUE_CAPABILITIES[venue].carryModel, movePct,
     });
-  }, [loaded, empty, committedRatio, ratio, plan, heldSol, lev, movePct, overview.data]);
+  }, [loaded, empty, committedRatio, ratio, plan, heldSol, lev, movePct, overview.data, venue]);
 
   const engine = useHedgeEngine(loaded?.snapshot);
   const request = committed?.request ?? null;
   const quote = useQuery({
-    queryKey: ["s20-quote", multisig, request?.notionalUsd, request?.collateralUsd, request?.maxSlippageBps],
+    queryKey: ["s20-quote", multisig, venue, request?.notionalUsd, request?.collateralUsd, request?.maxSlippageBps],
     queryFn: () => engine!.quote(request!, loaded!.market),
     enabled: engine !== null && request !== null && loaded !== null,
     placeholderData: keepPreviousData,
     retry: 1,
     staleTime: 15_000,
   });
-  const quoteFresh = quote.data !== undefined && !quote.isPlaceholderData && ratio === committedRatio && request !== null &&
+  const quoteFresh = quote.data !== undefined && !quote.isPlaceholderData && quote.data.venue === venue && ratio === committedRatio && request !== null &&
     compare(quote.data.request.notionalUsd, request.notionalUsd) === 0 && compare(quote.data.request.collateralUsd, request.collateralUsd) === 0;
-  const liq = quote.data && loaded && request ? liquidationOf(quote.data, loaded.market.mark.value) : null;
+  const liq = quote.data && quote.data.venue === venue && loaded && request ? liquidationOf(quote.data, loaded.market.mark.value) : null;
 
   // identity and membership
   const { identity } = useIdentity();
   const wallet = useWallet();
   const me = identity.mode === "wallet" ? identity.key : null;
   const member = me && loaded ? loaded.snapshot.members.find((m) => m.key === me && m.initiate && m.vote) : undefined;
+  // Phoenix registration is signed and paid by the member's own wallet, with no proposal: any permission will do.
+  const inSquadron = me && loaded ? loaded.snapshot.members.some((m) => m.key === me && (m.initiate || m.vote || m.execute)) : false;
   const canCreate = member !== undefined && plan?.request != null && quoteFresh && !quote.isError;
 
   // sign step
@@ -448,6 +529,67 @@ export function HedgePlanner() {
     }
   }, [sign, engine, wallet.signTransaction, multisig]);
 
+  // venue choice and Phoenix setup for vault 0
+  const [setup, setSetup] = useState<SetupState>({ phase: "closed" });
+  const setupRun = useRef(0);
+  useEffect(() => {
+    setupRun.current += 1;
+    setSetup({ phase: "closed" });
+  }, [vault0]);
+  const closeSetup = useCallback(() => {
+    setupRun.current += 1;
+    setSetup((s) => ({ phase: "closed", ...(s.submitted ? { submitted: s.submitted } : {}) }));
+  }, []);
+  const openSetup = useCallback(() => {
+    setSetup((s) => ({ phase: "ready", ...(s.submitted ? { submitted: s.submitted } : {}) }));
+  }, []);
+  const runSetup = useCallback(async () => {
+    if (!engine || !me || !vault0) return;
+    const sign = wallet.signTransaction;
+    const mine = ++setupRun.current;
+    let submitted = setup.submitted;
+    const set = (next: SetupState) => {
+      if (mine === setupRun.current) setSetup({ ...next, ...(submitted ? { submitted } : {}) });
+    };
+    if (!sign && !submitted) {
+      set({ phase: "failed", message: W.setupNoSigner });
+      return;
+    }
+    set({ phase: submitted ? "waiting" : "building" });
+    try {
+      const { setUpPhoenixVault, RegistrationFailed, RegistrationPending } = await onboardingModule();
+      try {
+        await setUpPhoenixVault({
+          rpc: engine.rpc(), vault: vault0, feePayer: me, submitted: submitted ?? null,
+          signTransaction: async (tx) => {
+            if (!sign) throw new Error(W.setupNoSigner);
+            set({ phase: "signing" });
+            const signed = await sign(tx);
+            set({ phase: "waiting" });
+            return signed;
+          },
+          onSubmitted: (signature) => { submitted = signature; },
+          onboarded: async () => (await stP.refetch()).data?.onboarded === true,
+        });
+        submitted = undefined;
+        set({ phase: "done" });
+        void stP.refetch();
+      } catch (e) {
+        // Only a registration the chain reported failed is dropped; a late one is checked again.
+        if (e instanceof RegistrationFailed) submitted = undefined;
+        else if (e instanceof RegistrationPending) submitted = e.signature;
+        set({ phase: "failed", message: e instanceof Error ? e.message : String(e) });
+      }
+    } catch (e) {
+      set({ phase: "failed", message: e instanceof Error ? e.message : String(e) });
+    }
+  }, [engine, me, vault0, wallet.signTransaction, stP, setup.submitted]);
+  const venueActions: VenueActions = {
+    several: rows.filter((r) => r.choosable).length > 1,
+    onUse: setChosen,
+    ...(inSquadron ? { onSetup: openSetup } : {}),
+  };
+
   // phone dock: shown after the first marker move while the card's button is off screen
   const rootRef = useRef<HTMLDivElement>(null);
   const createRef = useRef<HTMLDivElement>(null);
@@ -503,8 +645,12 @@ export function HedgePlanner() {
     setEditing(false);
   };
 
-  const sizeText = plan ? `${sol2(plan.sizeSol)} ${W.short}` : `0.00${NBSP}SOL ${W.short}`;
-  const p = plan;
+  // Phoenix fills whole 0.01 SOL lots: once its quote is in, every figure shown is the order's.
+  const p = useMemo(
+    () => shownPlan({ venue, input: planInput, plan, quote: quote.data, quoteFresh }),
+    [venue, planInput, plan, quote.data, quoteFresh],
+  );
+  const sizeText = p ? `${sol2(p.sizeSol)} ${W.short}` : `0.00${NBSP}SOL ${W.short}`;
 
   return (
     <div className="s20" data-testid="s20" ref={rootRef}>
@@ -595,7 +741,7 @@ export function HedgePlanner() {
 
           <section className="s20-sec" aria-labelledby="s20-h-venues">
             <SectionHead no="03" title={W.secVenues} id="s20-h-venues" />
-            {desktop ? <VenueTable rows={rows} pending={markets.isPending} /> : <VenueCards rows={rows} pending={markets.isPending} />}
+            {desktop ? <VenueTable rows={rows} pending={markets.isPending} actions={venueActions} /> : <VenueCards rows={rows} pending={markets.isPending} actions={venueActions} />}
           </section>
         </div>
 
@@ -608,7 +754,7 @@ export function HedgePlanner() {
                 <div className={sk ? "s20-sk" : undefined}>
                   <MoneyDisplay value={p?.notionalUsd ?? "0"} rounding="halfEven" testId="s20-result-notional" />
                 </div>
-                <span className="os-t-caption os-muted"><Fig sk={sk}>{`${sizeText} at Jupiter Perps`}</Fig></span>
+                <span className="os-t-caption os-muted"><Fig sk={sk} testId="s20-result-venue">{W.atVenue(sizeText, VENUE_NAMES[venue])}</Fig></span>
               </div>
               <dl className="s20-kv os-t-body">
                 <dt>{W.collateral}</dt>
@@ -640,7 +786,7 @@ export function HedgePlanner() {
               </dl>
               {quote.isError && request !== null ? (
                 <div className="s20-err os-t-body" role="alert" data-testid="s20-quote-error">
-                  <Glyph name="x" /><span>{W.quoteError}</span>
+                  <Glyph name="x" /><span>{venue === DEFAULT_VENUE ? W.quoteError : W.quoteErrorAt(VENUE_SHORT[venue])}</span>
                   <Button small onClick={() => void quote.refetch()}>{W.tryAgain}</Button>
                 </div>
               ) : null}
@@ -693,7 +839,8 @@ export function HedgePlanner() {
         </div>
       ) : null}
 
-      <SignSheet state={sign} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+      <SignSheet state={sign} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+      <SetupSheet state={setup} onClose={closeSetup} onStart={() => void runSetup()} />
       {toast ? <div className="s20-toast os-t-label" role="status" data-testid="s20-toast"><Glyph name="check" />{toast}</div> : null}
     </div>
   );

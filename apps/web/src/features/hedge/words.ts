@@ -44,8 +44,24 @@ export const W = {
   // proof/gates/p1.json, proof/ven04.json: the AMM refuses; a direct (bilateral) close ran on mainnet
   whyPercolatorNoClose: "Its market maker refuses the close. A direct close works but is not in the web app yet.",
   whyNotInApp: "The web app does not build trades here yet",
-  // proof/gates/x1b.json, proof/ven07.json: a vault opened and closed on Phoenix through our packages
-  whyPhoenixNotInApp: "Vault trading and closing work on mainnet. The web app does not build them yet.",
+  needsSetup: "Needs setup",
+  // packages/venue-phoenix onboarding: the member's wallet pays the trader account rent (proof/gates/x1a.json)
+  whyNeedsSetup: "Phoenix opens a trading account for Vault 0 first. Your wallet pays about 0.0084 SOL of account rent; no vault funds move.",
+  use: "Use",
+  useLabel: (name: string) => `Plan the short on ${name}`,
+  inUse: "In use",
+  setUp: "Set up Phoenix",
+  setupTitle: "Set up Phoenix",
+  setupLine: "Register Vault 0 as a Phoenix trader",
+  setupNote: "Your wallet signs and pays about 0.0084 SOL of account rent. Phoenix adds its signature and sends it. No vault funds move.",
+  setupStart: "Sign with wallet",
+  setupCheck: "Check the registration",
+  setupBuilding: "Asking Phoenix for the registration",
+  setupSigning: "Waiting for your wallet",
+  setupWaiting: "Phoenix is registering Vault 0",
+  setupDone: "Phoenix is ready for Vault 0",
+  setupError: "Phoenix setup did not finish.",
+  setupNoSigner: "This wallet cannot sign transactions.",
   // result
   shortNotional: "Short notional",
   collateral: "Collateral",
@@ -62,6 +78,9 @@ export const W = {
   openingWallet: "Opening wallet",
   created: (index: string) => `Proposal #${index} created`,
   quoteError: "Jupiter did not return a quote.",
+  quoteErrorAt: (name: string) => `${name} did not return a quote.`,
+  atVenue: (size: string, name: string) => `${size} at ${name}`,
+  depositFirst: "The short is the next proposal, once this one runs.",
   tryAgain: "Try again",
   // CR: words for states the spec lists without words
   watchOnly: "Connect a member key to create a proposal.",
