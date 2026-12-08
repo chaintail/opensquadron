@@ -108,7 +108,7 @@ function RatioTape({ ratio, onChange, onRelease, disabled }: { ratio: number; on
 
 function StatusCell({ row }: { row: VenueRow }) {
   if (!row.word) return <Fig sk>{W.ready}</Fig>;
-  const s = statusText(row.word);
+  const s = statusText(row.word, row.venue);
   const tone = row.word === "ready" ? "pass" : row.word === "noClosePath" ? "stop" : "muted";
   return (
     <span className="s20-status">
@@ -150,7 +150,7 @@ function VenueCards({ rows, pending }: { rows: VenueRow[]; pending: boolean }) {
   return (
     <div className="os-card s20-vcards">
       {rows.map((r) => {
-        const s = r.word ? statusText(r.word) : null;
+        const s = r.word ? statusText(r.word, r.venue) : null;
         const m = r.market;
         return (
           <div key={r.venue} className={["s20-vc", r.choosable && "is-best", !r.choosable && "s20-off"].filter(Boolean).join(" ")} data-testid={`s20-venue-${r.venue}`}>

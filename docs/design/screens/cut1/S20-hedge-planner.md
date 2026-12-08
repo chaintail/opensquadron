@@ -90,7 +90,7 @@ Default (ratio 50%), ratio 0% (button disabled, "Pick a ratio above 0%"), what-i
 - Exposure: "Exposure", "SOL held", "1.9976 SOL", "$259.69", "Edit", "What-if", "Reset".
 - Ratio: "Hedge ratio", "50%", "1.00 SOL short", "0%", "25%", "75%", "100%".
 - Price move: "If SOL moves", "−20%".
-- Venues: "Venues", "Venue", "Fee", "Carry", "Depth or cap", "Status", "Maturity", "Jupiter Perps", "Phoenix", "Percolator", "0.06%", "−10.4% yearly", "Ready", "Data only", "No close path", "Experimental", "Perpetual", "Vault trading opens when its check passes", "The venue refuses to close a vault position".
+- Venues: "Venues", "Venue", "Fee", "Carry", "Depth or cap", "Status", "Maturity", "Jupiter Perps", "Phoenix", "Percolator", "0.06%", "−10.4% yearly", "Ready", "Data only", "No close path", "Not in the app yet", "Experimental", "Perpetual", "Vault trading opens when its check passes", "The app cannot build a close here right now", "Its market maker refuses the close. A direct close works but is not in the web app yet.", "The web app does not build trades here yet", "Vault trading and closing work on mainnet. The web app does not build them yet."
 - Result: "Result", "Short notional", "$130.00", "Collateral", "43.50 USDC", "Leverage", "2.99x", "Liquidation price", "$172.60", "+32.8%", "Carry", "−$13.52 yearly", "Remaining net exposure", "0.9976 SOL", "Now", "After", "Create proposal", "Vault 0 pays the collateral. Both signers approve it first.".
 - Scenario: "Hedged", "Unhedged", "−50%", "0%", "+50%", "−$64.84", "−$129.84".
 - States: "Pick a ratio above 0%", "Opening wallet", "Proposal #3 created", "Jupiter did not return a quote.", "Try again".

@@ -4,7 +4,8 @@ import { calculateHedgeNotional, divide, multiply } from "@opensquadron/risk";
 import { decodeSquadsAccount } from "@opensquadron/squads";
 import { usd, leverage, percent, tokenAmount } from "@opensquadron/ui-web";
 import { computePlan, liquidationOf, stepLeverage, LIMITS } from "./plan.ts";
-import { capText, carryText, feeText, statusWord, venueRows } from "./venues.ts";
+import { capText, carryText, feeText, statusText, statusWord, venueRows, VENUE_ORDER } from "./venues.ts";
+import { createVenueRegistry } from "@opensquadron/venues";
 import { ledgerData, LEDGER } from "./ledger.ts";
 import { createFixtureChain, encodeMultisigAccount, fixtureQuote } from "./engine/fixture.ts";
 import { decodeVaultMessage, HedgeSubmitError, PrepareError, prepareHedgeProposal, submitHedgeProposal, watchHedgeProposal } from "./engine/build.ts";
@@ -85,6 +86,22 @@ test("venue rows follow the registry flags", () => {
   assert.equal(carryText("3.1"), "+3.1%");
   assert.equal(capText("50000000"), "$50.00M");
   assert.equal(capText("5000"), "$5,000");
+});
+
+test("venue status words blame the app, not the venue, for a close the app does not build", async () => {
+  // The web app registers no Phoenix adapter; the registry answers for it as "not registered".
+  const registry = createVenueRegistry({ venues: [], readGateFile: async () => null });
+  const phoenix = await registry.status({} as never, "phoenix");
+  assert.equal(statusWord(phoenix), "notInApp");
+  assert.deepEqual(statusText("notInApp", "phoenix"), { text: "Not in the app yet", why: "Vault trading and closing work on mainnet. The web app does not build them yet." });
+  // Percolator: its market maker refuses the close; the direct close works but the web app does not build it.
+  const percolator = data.venueStatus.percolator!;
+  assert.equal(statusWord(percolator), "noClosePath");
+  assert.deepEqual(statusText("noClosePath", "percolator"), { text: "No close path", why: "Its market maker refuses the close. A direct close works but is not in the web app yet." });
+  assert.deepEqual(statusText("noClosePath", "jupiter"), { text: "No close path", why: "The app cannot build a close here right now" });
+  for (const venue of VENUE_ORDER) for (const word of ["ready", "dataOnly", "noClosePath", "notInApp"] as const) {
+    assert.doesNotMatch(statusText(word, venue).why ?? "", /venue refuses/);
+  }
 });
 
 test("the fixture multisig account decodes to the snapshot", () => {

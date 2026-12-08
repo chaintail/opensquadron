@@ -281,7 +281,7 @@ export function Parts({ live = true }: { live?: boolean }): ReactElement {
                 { label: "Carry", value: "+0.0%" },
                 { label: "Cap", value: "$0.25M" },
               ],
-              note: "The venue refuses to close a vault position",
+              note: "Its market maker refuses the close. A direct close works but is not in the web app yet.",
             }),
           ),
         ),

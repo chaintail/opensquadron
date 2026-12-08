@@ -29,18 +29,27 @@ export const VENUE_CAPABILITIES: Record<VenueId, Pick<VenueCapabilities, "maturi
 /** Jupiter Perps is the venue the planner proposes on. */
 export const PLANNED_VENUE: VenueId = "jupiter";
 
-export type StatusWord = "ready" | "dataOnly" | "noClosePath";
+export type StatusWord = "ready" | "dataOnly" | "noClosePath" | "notInApp";
 
-/** Ready only when the registry says tradable. A venue that cannot close never looks ready. */
+/** The registry's answer for a venue this app registers no adapter for (packages/venues registry.ts). */
+const NOT_REGISTERED = /: venue adapter is not registered$/;
+
+/**
+ * Ready only when the registry says tradable. A venue that cannot close never looks ready. A venue the
+ * app has no adapter for says so: its status describes this app, not the venue.
+ */
 export function statusWord(s: VenueStatus): StatusWord {
+  if (s.reasons.some((r) => NOT_REGISTERED.test(r))) return "notInApp";
   if (s.tradable && s.closePath) return "ready";
   if (!s.closePath && s.onboarded !== false) return "noClosePath";
   return "dataOnly";
 }
 
-export function statusText(word: StatusWord): { text: string; why: string | null } {
+/** The reason under a status word. Venue facts come from mainnet proof (proof/ven07.json, proof/gates/p1.json). */
+export function statusText(word: StatusWord, venue?: VenueId): { text: string; why: string | null } {
   if (word === "ready") return { text: W.ready, why: null };
-  if (word === "noClosePath") return { text: W.noClosePath, why: W.whyNoClose };
+  if (word === "notInApp") return { text: W.notInApp, why: venue === "phoenix" ? W.whyPhoenixNotInApp : W.whyNotInApp };
+  if (word === "noClosePath") return { text: W.noClosePath, why: venue === "percolator" ? W.whyPercolatorNoClose : W.whyNoClose };
   return { text: W.dataOnly, why: W.whyDataOnly };
 }
 

@@ -39,7 +39,13 @@ export const W = {
   dataOnly: "Data only",
   noClosePath: "No close path",
   whyDataOnly: "Vault trading opens when its check passes",
-  whyNoClose: "The venue refuses to close a vault position",
+  notInApp: "Not in the app yet",
+  whyNoClose: "The app cannot build a close here right now",
+  // proof/gates/p1.json, proof/ven04.json: the AMM refuses; a direct (bilateral) close ran on mainnet
+  whyPercolatorNoClose: "Its market maker refuses the close. A direct close works but is not in the web app yet.",
+  whyNotInApp: "The web app does not build trades here yet",
+  // proof/gates/x1b.json, proof/ven07.json: a vault opened and closed on Phoenix through our packages
+  whyPhoenixNotInApp: "Vault trading and closing work on mainnet. The web app does not build them yet.",
   // result
   shortNotional: "Short notional",
   collateral: "Collateral",
