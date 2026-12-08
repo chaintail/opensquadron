@@ -8,7 +8,7 @@ OpenSquadron web site (`https://app.opensquadron.com`) against the rehearsal squ
 
 | Path | Role |
 |---|---|
-| `driver.ts` | Playwright driver supporting `--mode read`, `--mode dry`, and `--mode live` |
+| `driver.ts` | Playwright driver supporting `--mode read`, `--mode dry`, `--mode live`, and `--mode list-check` |
 | `config.ts` | Rehearsal defaults, hard spend-cap ceilings, CLI parser, env allow-list, redaction |
 | `caps.ts` | Exact-decimal position cap, lamports/USDC outflow caps, pre-flight and post-flight checks |
 | `journal.ts` | Crash-safe atomic journal written before and after every wallet approval, resume planner |
@@ -33,8 +33,14 @@ OpenSquadron web site (`https://app.opensquadron.com`) against the rehearsal squ
 3. **`--mode live`** (real funds, operator-initiated only):
    - Runs the full Cut 1 path twice in a row (`--runs 2` default): hedge planner -> create proposal -> two member approvals -> 60 s time lock -> execute -> keeper fill -> position verified on S19 -> close proposal -> two approvals -> 60 s time lock -> execute -> keeper fill -> position cleared on S19.
    - Refuses to start without `--i-understand-real-funds`, explicit spend caps (`--max-position-usd`, `--max-lamports`, `--max-usdc`), a fresh or resumable `--journal`, and all three key file env vars (`OSQ_MEMBER1_KEY_FILE`, `OSQ_MEMBER2_KEY_FILE`, `OSQ_RENT_PAYER_KEY_FILE`).
+4. **`--mode list-check`** (no keys, zero signatures, read-only; `list-check.ts`):
+   - `--multisig <address>` (required), `--member <address>` (optional), `--signature <create signature>` (optional).
+   - Reads the squadron account from both endpoints, then opens S03 as `--member` (a wallet that refuses every signature). With `--member`, checks that "Find with my key" lists the squadron.
+   - Writes the book S04 leaves after a create (added, opened, pending with `--signature`), loads S03 and waits for `s03-row-<multisig>` with its `/s/<multisig>` link, then once more after a full reload.
+   - The report's `site.reads` records every RPC read on the screen: host, method, error, context slot, and whether the squadron account was present. Fails if the wallet was asked to sign or a `sendTransaction` left the browser.
+   - `ops/run-box/web-int.sh <worktree> list-check -- --mode list-check --multisig <address> --member <address>`
 
-Offline tests (no browser, no RPC): `node --test apps/web/integration/cut1/read-checks.test.ts apps/web/integration/cut1/cut1.test.ts apps/web/integration/cut1/create/create.test.ts`.
+Offline tests (no browser, no RPC): `node --test apps/web/integration/cut1/read-checks.test.ts apps/web/integration/cut1/cut1.test.ts apps/web/integration/cut1/list-check.test.ts apps/web/integration/cut1/create/create.test.ts`.
 
 A stale Jupiter oracle during the dry preflight or the live preflight (`runLivePreflight`, before any
 journal write or signature) is re-read up to 6 times, 5 s apart; still stale after that fails the step

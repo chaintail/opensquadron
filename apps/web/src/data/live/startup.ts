@@ -8,12 +8,14 @@ import {
   multiply, sum, toRaw,
 } from "@opensquadron/risk";
 import { checkProposal } from "@opensquadron/intel";
+import { SolanaRpc } from "@opensquadron/solana";
 import { SQUADS_PROGRAM_ID } from "@opensquadron/squads";
 import type { createVenueRegistry } from "@opensquadron/venues";
 import type { DataProvider } from "../api/index.ts";
 import { LiveDataError } from "./errors.ts";
 import type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
-import { createLiveProvider, orderEndpointsForDiscovery } from "./provider.ts";
+import { createLiveProvider, listingEndpointsFor, orderEndpointsForDiscovery } from "./provider.ts";
+import { keySquadrons } from "./discovery.ts";
 import { LIQUID_STABLE_MINTS, VERIFIED_USDC_MINT, VERIFIED_USDT_MINT } from "./tokens.ts";
 
 const ROUNDING = { places: 8, rounding: "halfEven" } as const;
@@ -203,6 +205,10 @@ export interface StartupProviderConfig {
   pair: StartupPair;
   serverUrl: string;
   watching: string | null;
+  /** The connected wallet's key, or a function returning it when a list is read: its squadrons are found by member key. */
+  member?: string | null | (() => string | null);
+  /** Parsed proof/gates/d1.json (discovery order and limits), when the build carries it. */
+  discoveryGate?: unknown;
   venues: ReturnType<typeof createVenueRegistry>;
   fetch?: typeof fetch;
 }
@@ -223,11 +229,25 @@ export function createConfiguredLiveProvider(config: StartupProviderConfig): Dat
     },
   };
   const rpcEndpoints = orderEndpointsForDiscovery(pair.pair);
+  const listingEndpoints = listingEndpointsFor(rpcEndpoints);
+  const baseFetch = config.fetch;
+  // Discovery's indexed queries go only to an endpoint that answers them; the squadrons it finds are
+  // then read from both endpoints by the listing.
+  const squadrons = keySquadrons({
+    member: typeof config.member === "function" ? config.member : () => (config.member as string | null | undefined) ?? null,
+    watching,
+    ...(config.discoveryGate === undefined ? {} : { gate: config.discoveryGate }),
+    listingRpc: signal => new SolanaRpc(listingEndpoints, {
+      batchSize: 1,
+      signal,
+      fetch: (url, init) => (baseFetch ?? globalThis.fetch)(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }),
+    }),
+  });
   const provider: DataProvider = createLiveProvider({
     rpcEndpoints,
     ...(serverUrl ? { serverUrl } : {}),
     ...(config.fetch ? { fetch: config.fetch } : {}),
-    squadrons: watching ? [watching] : [],
+    squadrons,
     venues,
     async venueBalances(snapshot, context, verified) {
       if (verified) return liveVenueBalances(snapshot, verified.positions, verified.now, verified.rpc.endpoint);

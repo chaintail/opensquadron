@@ -31,7 +31,12 @@ export function portfolio(input: PortfolioInput, treasury?: TreasuryProjection):
   const betaMap: Record<string, { asset: string; beta: Exact }> = Object.fromEntries(KEYLESS_ASSETS.map(a => [a.mint, { asset: a.symbol, beta: "1" }]));
   betaMap.SOL = { asset: "SOL", beta: "1" };
   betaMap[VERIFIED_USDT_MINT] = { asset: "USDT", beta: "1" };
-  const exposure = calculateExposure(balances, positions, betaMap, rounding);
+  // A squadron with nothing in it yet (every newly created one) has a NAV of zero and no exposure
+  // shares to divide; its overview still reads, like the server projection and the treasury view.
+  // Only an empty squadron takes this path: open positions at a nonpositive NAV still go through
+  // calculateExposure, which refuses them, so the risk screen never shows zero leverage for them.
+  const empty = compare(navUsd, "0") === 0 && positions.length === 0;
+  const exposure = empty ? [] : calculateExposure(balances, positions, betaMap, rounding);
   // Liquid reserves count vault-held verified stablecoins (cash-like assets), never venue equity or unlisted mints.
   const liquidReservesUsd = treasury?.liquidReservesUsd ?? calculateLiquidReserves(balances, LIQUID_STABLE_MINTS);
   if (monthlySpendUsd !== undefined && compare(monthlySpendUsd, "0") < 0) throw new RangeError("Monthly spend cannot be negative");

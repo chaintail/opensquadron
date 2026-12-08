@@ -67,6 +67,8 @@ import {
   stringifyJsonReport,
 } from "./config.ts";
 import type { DriverConfig } from "./config.ts";
+import { createdSquadronBook, LIST_CHECK_BOOK_KEY, summarizeRpcExchange } from "./list-check.ts";
+import type { RpcReadRecord } from "./list-check.ts";
 import {
   checkNetSolExposure,
   compareS19Accounts,
@@ -2356,6 +2358,181 @@ async function runLiveMode(
   };
 }
 
+/**
+ * `list-check`: read-only. Opens S03 on the site as the given member (a wallet that refuses every
+ * signature), with the book a device holds right after it created the squadron, and reports
+ * whether the squadron's row appears with its link, across a full reload, plus what each RPC read
+ * on the screen returned. With `--member`, also reports whether "Find with my key" lists it.
+ */
+async function runListCheckMode(browser: Browser, config: DriverConfig, secrets: readonly string[]): Promise<DriverReport> {
+  const startedAt = new Date().toISOString();
+  const steps: StepOutcome[] = [];
+  const defects: SiteDefect[] = [];
+  const screenshots: string[] = [];
+  const sendTxRequests: string[] = [];
+  const siteObserved: Record<string, unknown> = {};
+  const chainObserved: Record<string, unknown> = {};
+  const multisig = config.multisig;
+
+  // Step 1: the squadron on chain, read from both endpoints.
+  const rpc = createCut1Rpc(config.rpcPrimary, config.rpcSecondary, config.accessHeaders, config.baseOrigin);
+  try {
+    const both = await rpc.readVerified([multisig], { commitment: "confirmed" });
+    const present = both.accounts[0] !== null && both.accounts[0] !== undefined;
+    chainObserved.multisig = { match: both.read.match, present, endpoints: both.read.endpoints, slots: both.read.accounts.map((a) => a.slot) };
+    if (!both.read.match || !present) throw new Error(`Squadron account match=${both.read.match} present=${present}`);
+    const snap = await loadSquadron(rpc, multisig);
+    const member = config.listMember;
+    chainObserved.snapshot = { threshold: snap.threshold, members: snap.members.length, vaults: snap.vaults.map((v) => v.address) };
+    if (member !== null) chainObserved.memberListed = snap.members.some((m) => m.key === member);
+    steps.push({
+      name: "list-check.chain",
+      status: member !== null && chainObserved.memberListed !== true ? "FAIL" : "PASS",
+      detail: `match=true present=true threshold=${snap.threshold} of ${snap.members.length}${member !== null ? ` member=${String(chainObserved.memberListed)}` : ""}`,
+    });
+  } catch (e) {
+    const msg = redactText(e instanceof Error ? e.message : String(e), secrets);
+    steps.push({ name: "list-check.chain", status: "FAIL", detail: msg });
+  }
+
+  const identity = config.listMember ?? Keypair.generate().publicKey.toBase58();
+  const session = await createSession(
+    browser,
+    config,
+    { kind: "non-member", publicKey: identity },
+    "List Check",
+    defects,
+    sendTxRequests,
+    secrets,
+  );
+  const { page } = session;
+  const reads: (RpcReadRecord & { screen: string; at: string })[] = [];
+  let screen = "boot";
+  const rpcHosts = new Set([new URL(config.rpcPrimary).host, new URL(config.rpcSecondary).host]);
+  page.on("response", async (res) => {
+    const req = res.request();
+    if (req.method() !== "POST" || !rpcHosts.has(new URL(req.url()).host)) return;
+    try {
+      const text = await res.text();
+      for (const r of summarizeRpcExchange(req.url(), res.status(), req.postData(), text, [multisig])) {
+        if (reads.length < 400) reads.push({ ...r, screen, at: new Date().toISOString() });
+      }
+    } catch {
+      // Body unavailable after navigation.
+    }
+  });
+  const rowLink = page.locator(`[data-testid="s03-row-${multisig}"] a[href="/s/${multisig}"]`);
+  const rowState = async () => {
+    const row = page.getByTestId(`s03-row-${multisig}`);
+    if ((await row.count()) === 0) return { row: false };
+    return {
+      row: true,
+      link: (await rowLink.count()) > 0,
+      state: (await row.getAttribute("data-state")) ?? null,
+      text: normalizeSpace(await row.textContent()).slice(0, 160),
+    };
+  };
+  const waitRow = async (name: string) => {
+    screen = name;
+    session.setScreen(name);
+    const t0 = Date.now();
+    try {
+      await page.getByTestId("s03").waitFor({ state: "visible", timeout: config.stepTimeoutMs });
+      await rowLink.waitFor({ state: "visible", timeout: config.stepTimeoutMs });
+      const seen = await rowState();
+      siteObserved[name] = { ...seen, ms: Date.now() - t0 };
+      await takeShot(page, config.outDir, `list-check-${name}`, screenshots);
+      steps.push({ name: `list-check.${name}`, status: "PASS", detail: `Row with link after ${Date.now() - t0} ms: ${String(seen.text)}` });
+    } catch (e) {
+      const seen = await rowState().catch(() => ({ row: false }));
+      siteObserved[name] = { ...seen, ms: Date.now() - t0 };
+      await takeShot(page, config.outDir, `list-check-${name}-missing`, screenshots);
+      const msg = redactText(e instanceof Error ? e.message.split("\n")[0]! : String(e), secrets);
+      steps.push({ name: `list-check.${name}`, status: "FAIL", detail: `${msg}; row=${JSON.stringify(seen)}` });
+    }
+  };
+
+  try {
+    // Step 2 (with --member): discovery by member key, on a device that has never seen the squadron.
+    await page.goto(`${config.baseUrl}/squadrons`, { waitUntil: "domcontentloaded", timeout: config.stepTimeoutMs });
+    await page.getByTestId("s03").waitFor({ state: "visible", timeout: config.stepTimeoutMs });
+    await applyConnectionSettingsInUi(page, config);
+    if (config.listMember !== null) {
+      screen = "discover";
+      session.setScreen("discover");
+      try {
+        await page.getByTestId("s03-add").click();
+        await page.getByTestId("s03-add-sheet").waitFor({ state: "visible", timeout: 10_000 });
+        await page.getByTestId("s03-add-discover").click();
+        const found = await waitForSelectorOrError(
+          page,
+          `[data-testid="s03-discover-${multisig}"]`,
+          ['[data-testid="s03-discover-empty"]'],
+          config.stepTimeoutMs,
+        );
+        siteObserved.discover = found;
+        await takeShot(page, config.outDir, "list-check-discover", screenshots);
+        steps.push({ name: "list-check.discover", status: found.ready ? "PASS" : "FAIL", detail: found.ready ? "Find with my key lists the squadron" : `Not listed: ${found.errorText ?? "unknown"}` });
+      } catch (e) {
+        const msg = redactText(e instanceof Error ? e.message.split("\n")[0]! : String(e), secrets);
+        steps.push({ name: "list-check.discover", status: "FAIL", detail: msg });
+      }
+    }
+
+    // Step 3: the book as S04 leaves it after the create, then a full page load of S03.
+    await page.evaluate(
+      ([key, value]) => window.localStorage.setItem(key as string, value as string),
+      [LIST_CHECK_BOOK_KEY, createdSquadronBook(multisig, config.listSignature, Date.now())],
+    );
+    await page.goto(`${config.baseUrl}/squadrons`, { waitUntil: "domcontentloaded", timeout: config.stepTimeoutMs });
+    await waitRow("row");
+
+    // Step 4: and again after a full reload.
+    await page.reload({ waitUntil: "domcontentloaded", timeout: config.stepTimeoutMs });
+    await waitRow("row-reload");
+  } finally {
+    await session.close();
+  }
+
+  const walletRequests = session.wallet.requests;
+  const signed = walletRequests.length > 0 || sendTxRequests.length > 0;
+  steps.push({
+    name: "list-check.read-only",
+    status: signed ? "FAIL" : "PASS",
+    detail: `walletRequests=${walletRequests.length} sendTransaction=${sendTxRequests.length}`,
+  });
+  const failedReads = reads.filter((r) => r.error !== undefined);
+  siteObserved.readsSummary = {
+    total: reads.length,
+    failed: failedReads.length,
+    byMethod: reads.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.method]: (acc[r.method] ?? 0) + 1 }), {}),
+    firstErrors: failedReads.slice(0, 10),
+    squadronAccount: reads.filter((r) => r.watched?.[multisig] !== undefined).map((r) => `${r.screen} ${r.host} ${r.method} ${r.watched![multisig]} slot=${String(r.slot)}`).slice(0, 20),
+  };
+  siteObserved.reads = reads;
+  const passed = steps.filter((s) => s.status === "PASS").length;
+  return {
+    format: "opensquadron-web-int-report-v1",
+    mode: "list-check",
+    status: steps.every((s) => s.status !== "FAIL") ? "PASS" : "FAIL",
+    baseUrl: config.baseUrl,
+    multisig,
+    run: 1,
+    stepsPassed: passed,
+    stepsTotal: steps.length,
+    signatures: [],
+    chain: chainObserved,
+    site: siteObserved,
+    walletRequests,
+    sendTransactionRequests: sendTxRequests,
+    steps,
+    defects,
+    screenshots,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+  };
+}
+
 export async function runDriver(config: DriverConfig): Promise<DriverReport> {
   const secrets = secretStringsFrom(config);
   mkdirSync(config.outDir, { recursive: true });
@@ -2375,6 +2552,8 @@ export async function runDriver(config: DriverConfig): Promise<DriverReport> {
       report = await runCreateDryMode(browser, config, secrets);
     } else if (config.mode === "create-live") {
       report = await runCreateLiveMode(browser, config, secrets);
+    } else if (config.mode === "list-check") {
+      report = await runListCheckMode(browser, config, secrets);
     } else {
       report = await runLiveMode(browser, config, secrets);
     }

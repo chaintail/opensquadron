@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addSquadron, archiveSquadron, emptyBook, openSquadron, parseBook, parseSquadronInput, renameSquadron, restoreSquadron, roster, seedBook, serializeBook, squadronLink } from "./book.ts";
+import { addSquadron, archiveSquadron, emptyBook, markPendingSquadron, openSquadron, parseBook, parseSquadronInput, renameSquadron, restoreSquadron, roster, seedBook, serializeBook, squadronLink } from "./book.ts";
 
 const A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const B = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
@@ -60,4 +60,28 @@ test("an address, a link or an app link reads as a squadron; anything else does 
 
 test("the QR link is the https form", () => {
   assert.equal(squadronLink("https://os.example", A), `https://os.example/s/${A}`);
+});
+
+const C = "Bg2DdGDoQKbWwguu9qLs8qPDhm7mvgoM9Wn68noBWgim";
+const SIG = "3dX4VsDo3Eke4aRamp6XKwaF224WjM7snQYkaDfozDiuMv63v9fNDnqzpKcXDPBzhpLrzBjJm2iFVWmu4MJwrSQe";
+
+test("an empty list never fixes the roster: a wallet connected afterwards still fills it", () => {
+  const before = seedBook(emptyBook(), []);
+  assert.equal(before.seeded, false);
+  assert.deepEqual(roster(seedBook(before, [A, B]), []).active, [A, B]);
+  // A book an earlier build fixed from an empty list fills from the first list that finds something.
+  const fixedEmpty = parseBook(JSON.stringify({ version: 1, seeded: true, added: [], archived: [], names: {}, current: null }));
+  assert.deepEqual(roster(fixedEmpty, [A]).active, [A]);
+  assert.deepEqual(roster(seedBook(fixedEmpty, [A]), []).active, [A]);
+});
+
+test("a squadron created or added on a new device merges with the squadrons later found for the key", () => {
+  let b = markPendingSquadron(emptyBook(), C, SIG);
+  assert.deepEqual(roster(b, [A, B]).active, [C, A, B]);
+  b = seedBook(b, [A, B]);
+  assert.deepEqual(roster(b, []).active, [C, A, B]);
+  // Once the roster holds something, later lists only feed "Find with my key".
+  const later = "So11111111111111111111111111111111111111112";
+  assert.deepEqual(roster(seedBook(b, [later]), [later]).active, [C, A, B]);
+  assert.deepEqual(roster(seedBook(addSquadron(emptyBook(), A), [B]), []).active, [A, B]);
 });

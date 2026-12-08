@@ -385,3 +385,21 @@ test("findExecutionSignature fails closed on endpoint mismatch and liveVenueBala
   assert.equal(rows[0]!.holder, "percolator");
   assert.equal(rows[0]!.valueUsd, "25");
 });
+
+test("a squadron with an empty vault (just created, nothing funded) reads as an overview at zero NAV", async () => {
+  const source = testSource();
+  // A newly created squadron: the vault PDA holds no lamports, so the account does not exist yet.
+  source.store.delete(LIVE_VAULT);
+  source.rpc.getTokenBalances = async () => [];
+  const provider = createLiveProvider(source.options);
+  const overview = await provider.read("useOverview", liveParams.useOverview, context());
+  assert.equal(overview.snapshot.multisig, LIVE_MULTISIG);
+  assert.equal(overview.navUsd, "0");
+  assert.deepEqual(overview.exposure, []);
+  assert.deepEqual(overview.balances.map(b => [b.asset.mint, b.amount, b.sharePct]), [["SOL", "0", "0"]]);
+  const risk = await provider.read("useRisk", liveParams.useRisk, context());
+  assert.equal(risk.navUsd, "0");
+  assert.deepEqual(risk.exposure, []);
+  const listed = await provider.read("useSquadrons", {}, context());
+  assert.deepEqual(listed.map(s => s.multisig), [LIVE_MULTISIG]);
+});
