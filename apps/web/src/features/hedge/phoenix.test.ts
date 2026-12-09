@@ -11,7 +11,7 @@ import { vaultPda } from "@opensquadron/txcheck";
 import { buildOpen, phoenixTraderAddress, quote as phoenixQuote } from "@opensquadron/venue-phoenix";
 import { MULTISIG, VAULT, makeChainCtx, makeTraderAccount, recordingMeta } from "@opensquadron/venue-phoenix/testing";
 import { ledgerData } from "./ledger.ts";
-import { phoenixChain } from "./phoenixChain.fixture.ts";
+import { phoenixChain } from "./fixtures/phoenixChain.ts";
 import { decodeVaultMessage, matchesQuote, PrepareError, prepareHedgeProposal } from "./engine/build.ts";
 import { decompileStoredMessage } from "@opensquadron/decode";
 import { decodeWithVenues } from "../../data/live/venueDecode.ts";

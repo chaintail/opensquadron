@@ -75,7 +75,7 @@ VEN-04: packages/venue-percolator/src/write/**
 VEN-04b: tools/proof/ven04/** proof/ven04.json
 VEN-05: packages/venue-phoenix/src/read/** packages/venue-phoenix/src/pins.ts
 VEN-06: packages/venues/**
-VEN-07: packages/venue-phoenix/src/write/** packages/vectors/src/decode-phoenix/** packages/vectors/out/decode-phoenix/**
+VEN-07: packages/venue-phoenix/src/write/** packages/venue-phoenix/src/testing/** packages/vectors/src/decode-phoenix/** packages/vectors/out/decode-phoenix/**
 VEN-07b: tools/proof/ven07/** proof/ven07.json
 PHX-WEB: tools/proof/phx-web/**
 VEN-08: packages/venue-percolator/src/poster/**

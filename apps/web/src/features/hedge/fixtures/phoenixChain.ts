@@ -5,8 +5,8 @@
 import type { AccountInfo, Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { sha256Hex } from "@opensquadron/txcheck";
 import { makeChainCtx } from "@opensquadron/venue-phoenix/testing";
-import { createFixtureChain } from "./engine/fixture.ts";
-import type { FixtureChain } from "./engine/fixture.ts";
+import { createFixtureChain } from "../engine/fixture.ts";
+import type { FixtureChain } from "../engine/fixture.ts";
 
 function fromBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
