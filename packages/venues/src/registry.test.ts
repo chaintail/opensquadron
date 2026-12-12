@@ -111,3 +111,25 @@ test('registry forwards the optional settlement baseline argument and preserves 
   }).get('jupiter')!;
   assert.equal(plain.captureSettlementBaseline, undefined);
 });
+
+test('registry forwards optional oracle evidence once with the original receiver and preserves missing evidence', async () => {
+  const plain = makeAdapter({ async onSettlement() { return { state: 'filled' }; } });
+  assert.equal(createVenueRegistry({ venues: [plain], readGateFile: passing }).get('jupiter')!.positionsWithEvidence, undefined);
+  let calls = 0;
+  const source = {
+    ...plain,
+    async positionsWithEvidence(c: Ctx, vault: string) {
+      calls++;
+      assert.equal(this, source);
+      assert.equal(c, ctx);
+      assert.equal(vault, VAULT);
+      return { positions: [], observedAt: c.now, sourceAt: c.now - 42 };
+    },
+  };
+  const registry = createVenueRegistry({ venues: [source], readGateFile: async () => null });
+  const [venue] = registry.list();
+  assert.equal(venue, registry.get('jupiter'));
+  assert.deepEqual(await venue!.positionsWithEvidence!(ctx, VAULT), { positions: [], observedAt: ctx.now, sourceAt: ctx.now - 42 });
+  assert.equal(calls, 1);
+  assert.equal((await registry.status(ctx, 'jupiter', VAULT)).tradable, false);
+});
