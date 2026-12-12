@@ -1,25 +1,42 @@
 import ChainCore
 import Foundation
 
-/// Only public identifiers and a hash of the reviewed vault message survive a restart.
+/// Only public identifiers and a hash of the reviewed actions survive a restart.
 /// The sign-only wallet callback cannot cause a cold launch to submit a transaction.
 struct CreationReceipt: Codable, Equatable, Sendable, Identifiable {
     let id: UUID
     let multisig: String
     let creator: String
     let index: String
-    let vaultIndex: UInt8
+    let vaultIndex: UInt8?
     let proposal: String
     let transaction: String
     let messageHash: String
     let lastValidBlockHeight: UInt64
     let slot: UInt64
     var signature: String?
+    // Legacy vault receipts have a vault index and no kind field.
+    enum Kind: String, Codable, Sendable { case configuration }
+    var kind: Kind?
 
-    static func hash(_ message: StoredMessage) throws -> String {
+    static func hash<T: Encodable>(_ message: T) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try ByteCodec.sha256Hex(encoder.encode(message))
+    }
+
+    static func make(_ prepared: PreparedCreation) throws -> Self {
+        switch prepared {
+        case .vault(let review): return try make(review)
+        case .configuration(let review):
+            return Self(
+                id: UUID(), multisig: review.request.multisig, creator: review.request.creator,
+                index: review.transactionIndex, vaultIndex: nil,
+                proposal: review.proposalAddress, transaction: review.transactionAddress,
+                messageHash: try hash(review.request.actions), lastValidBlockHeight: review.blockhash.lastValidBlockHeight,
+                slot: review.slot, signature: nil, kind: .configuration
+            )
+        }
     }
 
     static func make(_ review: ReviewedVaultProposal) throws -> Self {
@@ -36,7 +53,8 @@ struct CreationReceipt: Codable, Equatable, Sendable, Identifiable {
     func validate() throws {
         try Base58.decodePublicKey(creator)
         if let signature { try Base58.decodeSignature(signature) }
-        guard ByteCodec.isValidU64(index), index != "0", try ByteCodec.hexDecode(messageHash).count == 32,
+        guard (kind == .configuration) == (vaultIndex == nil),
+              ByteCodec.isValidU64(index), index != "0", try ByteCodec.hexDecode(messageHash).count == 32,
               (1...BlockhashExpiry.maxSafeInteger).contains(lastValidBlockHeight),
               (1...BlockhashExpiry.maxSafeInteger).contains(slot),
               try SquadsPda.proposal(multisig: multisig, index: index).address == proposal,
@@ -188,12 +206,20 @@ struct CreationStatus: Sendable {
             )
             if case .expired = outcome, result.accounts.allSatisfy({ $0 == nil }) { return .expired }
             guard let account = result.accounts[0], let proposal = result.accounts[1] else { return .pending }
-            let tx = try SquadsAccounts.decodeVerifiedVaultTransaction(
-                account, multisig: entry.multisig, index: entry.index
-            )
             _ = try SquadsAccounts.decodeVerifiedProposal(proposal, multisig: entry.multisig, index: entry.index)
-            guard tx.creator == entry.creator, tx.vaultIndex == entry.vaultIndex, tx.ephemeralSignerBumps.isEmpty,
-                  try CreationReceipt.hash(tx.message) == entry.messageHash else { return .pending }
+            if entry.kind == .configuration {
+                let tx = try SquadsAccounts.decodeVerifiedConfigTransaction(
+                    account, multisig: entry.multisig, index: entry.index
+                )
+                guard tx.creator == entry.creator, try CreationReceipt.hash(tx.actions) == entry.messageHash
+                else { return .pending }
+            } else {
+                let tx = try SquadsAccounts.decodeVerifiedVaultTransaction(
+                    account, multisig: entry.multisig, index: entry.index
+                )
+                guard tx.creator == entry.creator, tx.vaultIndex == entry.vaultIndex, tx.ephemeralSignerBumps.isEmpty,
+                      try CreationReceipt.hash(tx.message) == entry.messageHash else { return .pending }
+            }
             // Matching account contents prove a proposal exists but cannot identify
             // an unseen signature. Never claim this signature succeeded without a status.
             if case .staleAsymmetric(let status, _, _) = outcome,

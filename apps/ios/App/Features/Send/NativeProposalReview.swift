@@ -31,13 +31,31 @@ public struct NativeProposalReview: View {
         self.onResult = onResult
     }
 
+    init(configuration: ConfigProposalRequest, onResult: @escaping @MainActor (NativeProposalOutcome) -> Void) {
+        _session = StateObject(wrappedValue: ProposalCreationSession(intent: .configuration(configuration), isCurrent: { true }))
+        imported = false
+        self.onResult = onResult
+    }
+
+    private var title: String {
+        switch session.intent {
+        case .transfer: return "Review transfer"
+        case .imported: return "Review proposal"
+        case .configuration: return "Review changes"
+        }
+    }
+
     public var body: some View {
         NavigationStack {
             Group {
                 switch session.phase {
                 case .idle, .preparing: progress("Verifying accounts and simulating…")
                 case .ready:
-                    if let review = session.review {
+                    if case .configuration(let review) = session.prepared {
+                        ConfigurationReview(
+                            review: review, walletName: session.walletName, acknowledged: $acknowledged, confirm: session.confirm
+                        )
+                    } else if let review = session.review {
                         ProposalReviewDetails(
                             review: review, walletName: session.walletName, origin: session.intent.origin,
                             acknowledged: $acknowledged, confirm: session.confirm
@@ -55,7 +73,7 @@ public struct NativeProposalReview: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(TreasuryStyle.paper)
-            .navigationTitle(imported ? "Review proposal" : "Review transfer")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if session.phase.outcome == nil {
@@ -130,7 +148,7 @@ public struct NativeProposalReview: View {
                     .font(.title2.bold())
                 Text(confirmed
                      ? "Members can now review the proposal. Execution is a separate step."
-                     : "Check the signature in Send before trying again. The app won’t open your wallet again.")
+                     : "Check the signature before trying again. The app won’t open your wallet again.")
                     .foregroundStyle(TreasuryStyle.muted)
                 if let signature = entry.signature {
                     ReviewKey("Proposal creation signature", signature)

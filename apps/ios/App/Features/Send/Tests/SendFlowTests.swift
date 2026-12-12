@@ -31,9 +31,13 @@ private enum SendFixture {
     }
 }
 
-// Only the three public Squads account fixtures needed to exercise the real composer.
+// Only the public Squads account fixtures needed to exercise the real composers.
 // Source is packages/vectors/out/squads/accounts.json in the frozen v1 corpus.
 private actor SendRPC: RpcTransport {
+    private let config = "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff010000000380510100"
+    private var policy = false
+    private var landed = false
+    func usePolicy(landed: Bool = false) { policy = true; self.landed = landed }
     private let squad = "e07479ba44a14fec48f6d659cd5d0d30fc4157a3ba6f0cb3cc62b69bca3b35d5eb56fd012443537700000000000000000000000000000000000000000000000000000000000000000200000000000100000000002000010000000000000000ff0200000039a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b01607f65c2861d474a7610c23fc20d73a2d52f356ddad1fbfb7b3b49572c1c0e9c80b06"
     private let stored = "a8faa264510ea2cf915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff00ff00000000010101030000001b567cc7a256f435acc1edee2913e988156e96d2f420326ea6577dc9154a7143c024914d850627542c5ab73b1166a1616fc602ca90dfe22ab22ce4eb23f869c7000000000000000000000000000000000000000000000000000000000000000001000000020200000000010c00000002000000010000000000200000000000"
     private let active = "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d701000000000020000100f1536500000000ff000000000000000000000000"
@@ -66,6 +70,7 @@ private actor SendRPC: RpcTransport {
         func rent(_ size: Int) -> UInt64 { UInt64(128 + size) * 6_960 }
         let wallet: UInt64 = 20_000_000
         switch method {
+        case "getProgramAccounts" where policy: return context(.array([]))
         case "getSignatureStatuses":
             let value: JSONValue = confirmed ? .object([
                 "slot": .int(1_200), "err": .null, "confirmations": .int(1), "confirmationStatus": .string("confirmed")
@@ -87,8 +92,10 @@ private actor SendRPC: RpcTransport {
             data[78] = 0
             if changed { data[132] = 6 }
             let entries = params.first?.arrayValue ?? []
-            let rows: [JSONValue] = entries.map { key in
+            let rows: [JSONValue] = try entries.map { key in
                 switch key.stringValue {
+                case SendFixture.tx where landed: return account(rent(90), data: try ByteCodec.hexDecode(config))
+                case SendFixture.proposal where landed: return account(rent(70), data: try ByteCodec.hexDecode(active))
                 case SendFixture.multisig: return account(9_000_000, data: data)
                 case SendFixture.creator: return account(wallet)
                 case SendFixture.vault: return account(SendFixture.lamports)
@@ -98,10 +105,11 @@ private actor SendRPC: RpcTransport {
             return context(.array(rows))
         case "simulateTransaction":
             let entries = params.last?["accounts"]?["addresses"]?.arrayValue ?? []
+            let tx = try ByteCodec.hexDecode(policy ? config : stored)
             let rows: [JSONValue] = try entries.map { key in
                 switch key.stringValue {
-                case SendFixture.creator: return account(wallet - 5_000 - rent(221) - rent(70))
-                case SendFixture.tx: return account(rent(221), data: try ByteCodec.hexDecode(stored))
+                case SendFixture.creator: return account(wallet - 5_000 - rent(tx.count) - rent(70))
+                case SendFixture.tx: return account(rent(tx.count), data: tx)
                 case SendFixture.proposal: return account(rent(70), data: try ByteCodec.hexDecode(active))
                 case SendFixture.multisig: return account(9_000_000, data: try ByteCodec.hexDecode(squad))
                 case SendFixture.vault: return account(SendFixture.lamports - SendFixture.amount)
@@ -151,6 +159,105 @@ final class SendFlowTests: XCTestCase {
         await session.start()
         XCTAssertEqual(session.phase, .ready)
         return session
+    }
+
+    private func policySession(
+        rpc: SendRPC, wallet: SendWallet, journal: CreationJournal, watch: Bool = false
+    ) async throws -> ProposalCreationSession {
+        await rpc.usePolicy()
+        let client = try LiveChainComposition.makeRpcClient(settings: SendFixture.settings, transport: rpc)
+        let group = try await GovernanceReader(rpc: client).read(multisig: SendFixture.multisig)
+        let request = try ConfigProposalRequest(
+            governance: group, creator: SendFixture.creator, change: .setTimeLock(86_400)
+        )
+        let context = CreationEnvironment(
+            scope: UUID(), multisig: SendFixture.multisig,
+            mode: watch ? .watch(SendFixture.creator) : .wallet(.phantom, SendFixture.creator),
+            settings: SendFixture.settings, transport: rpc
+        )
+        let session = ProposalCreationSession(
+            intent: .configuration(request), wallet: wallet, journal: journal, environment: { context }, isCurrent: { true }
+        )
+        session.foreground.update(true)
+        await session.start()
+        return session
+    }
+
+    func testWatchOnlyAndChangedMembershipCannotSignConfiguration() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let wallet = SendWallet()
+        let rpc = SendRPC()
+        let journal = CreationJournal(directory: directory)
+        let watch = try await policySession(rpc: rpc, wallet: wallet, journal: journal, watch: true)
+        guard case .failed = watch.phase else { return XCTFail("Expected passive watch mode") }
+        watch.confirm()
+        let before = await rpc.methods
+        XCTAssertFalse(before.contains("simulateTransaction"))
+        let ready = try await policySession(rpc: rpc, wallet: wallet, journal: journal)
+        XCTAssertEqual(ready.phase, .ready)
+        await rpc.changeMembership()
+        ready.confirm()
+        await ready.task?.value
+        guard case .failed = ready.phase else { return XCTFail("Expected changed authority") }
+        let calls = await wallet.calls
+        XCTAssertTrue(calls.isEmpty)
+        XCTAssertNil(try journal.load(multisig: SendFixture.multisig, creator: SendFixture.creator))
+    }
+
+    func testConfigurationDeclineUsesOneGuardedHandoffAndNoVote() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let wallet = SendWallet()
+        let rpc = SendRPC()
+        let journal = CreationJournal(directory: directory)
+        let session = try await policySession(rpc: rpc, wallet: wallet, journal: journal)
+        XCTAssertEqual(session.phase, .ready)
+        session.foreground.update(false)
+        session.confirm()
+        XCTAssertNil(session.task)
+        session.foreground.update(true)
+        session.confirm()
+        session.confirm()
+        await session.task?.value
+        let calls = await wallet.calls
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls.first?.squadsInstructions, ["config_transaction_create", "proposal_create"])
+        XCTAssertEqual(session.phase, .cancelled)
+        let methods = await rpc.methods
+        XCTAssertFalse(methods.contains("sendTransaction"))
+        XCTAssertNil(try journal.load(multisig: SendFixture.multisig, creator: SendFixture.creator))
+    }
+
+    func testPersistedPolicyMustMatchFinalizedSignatureAndBothAccounts() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rpc = SendRPC()
+        let journal = CreationJournal(directory: directory)
+        let session = try await policySession(rpc: rpc, wallet: SendWallet(), journal: journal)
+        let prepared = try XCTUnwrap(session.prepared)
+        let entry = try CreationReceipt.make(prepared)
+        XCTAssertEqual(entry.kind, .configuration)
+        XCTAssertNil(entry.vaultIndex)
+        try journal.begin(entry)
+        let pending = try journal.attach(signature: SendFixture.signature, to: entry)
+        journal.release(pending)
+        let restored = CreationJournal(directory: directory)
+        let saved = try XCTUnwrap(restored.load(multisig: entry.multisig, creator: entry.creator))
+        XCTAssertEqual(saved, pending)
+        XCTAssertThrowsError(try restored.begin(SendFixture.receipt()))
+        await rpc.usePolicy(landed: true)
+        let client = try LiveChainComposition.makeRpcClient(settings: SendFixture.settings, transport: rpc)
+        let resolver = CreationStatus(rpc: client)
+        for status: Commitment in [.confirmed, .finalized] {
+            let observation = RpcSignatureStatus(
+                signature: SendFixture.signature, slot: 1_200, confirmationStatus: status, err: nil
+            )
+            let result = try await resolver.resolve(
+                .staleAsymmetric(observedStatus: observation, primaryBlockHeight: 1_160, secondaryBlockHeight: 1_161),
+                entry: saved
+            )
+            XCTAssertEqual(result, status == .finalized ? .confirmed : .pending)
+        }
+        let methods = await rpc.methods
+        XCTAssertFalse(methods.contains("sendTransaction"))
     }
 
     func testProposalDeclineOpensExactlyOneWalletAndDoesNotSubmit() async throws {
