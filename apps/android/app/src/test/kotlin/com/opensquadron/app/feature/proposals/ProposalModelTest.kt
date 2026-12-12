@@ -65,6 +65,52 @@ class ProposalModelTest {
         assertFalse(rows[4].copy(stale = true, kind = ProposalViewKind.V_config).isOpen())
     }
 
+    @Test fun anApprovedVaultSurvivesSettingsChangesAndAPartialVoteDoesNotPauseIt() {
+        val before = now - 1
+        val first = fixture.squad.members.first { it.vote && it.key != viewer }.key
+        val view = rows[4].copy(stale = true, cancelled = listOf(first))
+        val snapshot = fixture.snapshot(view)
+        val member = requireNotNull(fixture.queue().member)
+        assertEquals(600L, snapshot.timeLockSec)
+        assertEquals(1_796_385_960_000L, now)
+        assertEquals("Review cancellation", view.requestLabel(member, before))
+        assertEquals(listOf(SignFlowAction.Cancel), allowedActions(snapshot, viewer, before))
+        assertEquals(listOf(SignFlowAction.Cancel, SignFlowAction.Execute), allowedActions(snapshot, viewer, now))
+        assertEquals("Time lock ended", view.stateLabel(now))
+        val voted = fixture.snapshot(view.copy(cancelled = listOf(viewer)))
+        assertEquals(emptyList(), allowedActions(voted, viewer, before))
+        assertEquals(listOf(SignFlowAction.Execute), allowedActions(voted, viewer, now))
+        val later = fixture.snapshot(view, lock = 900L)
+        assertEquals(listOf(SignFlowAction.Cancel), allowedActions(later, viewer, now))
+        val staleConfig = fixture.snapshot(view.copy(kind = ProposalViewKind.V_config))
+        assertEquals(listOf(SignFlowAction.Cancel), allowedActions(staleConfig, viewer, now))
+        val batch = view.copy(kind = ProposalViewKind.V_batch)
+        assertTrue(batch.isOpen())
+        assertEquals(emptyList(), allowedActions(fixture.snapshot(batch), viewer, now))
+        assertNull(batch.requestLabel(member, now))
+        listOf(ProposalStatus.V_cancelled, ProposalStatus.V_executed).forEach {
+            assertTrue(allowedActions(fixture.snapshot(view.copy(status = it)), viewer, now).isEmpty())
+        }
+    }
+
+    @Test fun aRetainedBallotBelongsToAMemberEvenAfterLosingVotePermission() {
+        val departed = rows[4].multisig
+        val retained = fixture.squad.members.last().key
+        val view = rows[4].copy(cancelled = listOf(departed, retained))
+        val snapshot = VerifiedProposalSnapshot(
+            proposal = view, voters = listOf(viewer), executors = listOf(viewer),
+            members = listOf(viewer, retained), timeLockSec = 600, slot = fixture.squad.slot,
+            payload = byteArrayOf(), transactionAccountBytes = byteArrayOf(),
+            chainNowMs = now, readAtLocalMs = now,
+        )
+        assertEquals(1, snapshot.cancellationVotes)
+        assertEquals(1, SignRules.toSummary(snapshot).cancelledCount)
+        val queue = fixture.queue().copy(proposals = listOf(view))
+        assertEquals(listOf(view), queue.rows(QueueTab.Mine, now - 1))
+        val outside = queue.copy(proposals = listOf(view.copy(cancelled = listOf(departed))))
+        assertTrue(outside.rows(QueueTab.Mine, now - 1).isEmpty())
+    }
+
     @Test fun networkRecoveryRetainsOnlyTheSameSquadron() {
         val queue = fixture.queue()
         val squad = RepositoryResult.Success(fixture.squad)

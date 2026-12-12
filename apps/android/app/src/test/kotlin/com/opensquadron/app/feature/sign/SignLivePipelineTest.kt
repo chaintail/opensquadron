@@ -1184,7 +1184,9 @@ class SignLivePipelineTest {
             "getMultipleAccounts" -> {
                 val keys = params[0].jsonArray.map { it.jsonPrimitive.content }
                 val values = JsonArray(keys.map { accounts[it] ?: JsonNull })
-                rpcResult(req, contextual(values))
+                // A settled transaction requires both mock providers to catch up to its slot.
+                val minimum = params.getOrNull(1)?.jsonObject?.get("minContextSlot")?.jsonPrimitive?.content?.toLongOrNull()
+                rpcResult(req, contextual(values, maxOf(318_000_010L, minimum ?: 0L)))
             }
             "getAccountInfo" -> {
                 val key = params[0].jsonPrimitive.content
