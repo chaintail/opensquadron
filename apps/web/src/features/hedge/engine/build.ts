@@ -199,6 +199,14 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
     verifyQuote(quote, input.now);
     const read = await authority(rpc, multisig, HEDGE_VAULT_INDEX);
     requireProposer(read, creator);
+    const limitToHoldings = (q: PerpQuote) => {
+      // A fixed USD suggestion does not use the planner’s ratio or lot-rounding tolerance.
+      if (input.heldSol !== undefined && input.ratioPct === undefined &&
+          compare(q.request.notionalUsd, multiply(input.heldSol, q.expectedPrice)) > 0) {
+        throw new Error("The requested short exceeds the verified SOL holdings at this price.");
+      }
+    };
+    limitToHoldings(quote);
     const holdings = () => input.heldSol === undefined ? undefined : verifyHoldings(rpc, read, snapshot.vaults, input.heldSol, quote, input.ratioPct);
     await holdings();
     const index = BigInt(read.index);
@@ -252,6 +260,7 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
       const latest = await input.refreshQuote?.();
       const now = clock();
       verifyQuote(quote, now, latest);
+      limitToHoldings(latest ?? quote);
       const fresh = { rpc, now };
       const rebuilt = await buildOpen(fresh, quote, env(index));
       const needed = phoenix ? phoenixShortfall(rebuilt) : null;
