@@ -10,7 +10,8 @@ import {
   IdentityControl, Link, navigate, ReadErrorText, useIdentity, useLocation, useOpenConnection, useOpenIdentity,
   useParams, usePushedScreen, useSettings,
 } from "../../app/index.ts";
-import { contactsOf, readAddressBook } from "./addressbook.ts";
+import { useAddressBook } from "../addressbook/store.ts";
+import { contactsOf } from "./addressbook.ts";
 import { useChain } from "./chain.ts";
 import { CreateSheet } from "./CreateSheet.tsx";
 import type { Review } from "./CreateSheet.tsx";
@@ -19,7 +20,7 @@ import { accountRent, broadcastPreparedTransfer, plannedFor } from "./engine.ts"
 import type { PendingSend, TransferInput } from "./engine.ts";
 import { Caret, PasteIcon, ScanIcon } from "./icons.tsx";
 import {
-  holdingAmount, transferSources, knownRecipients, labelOf, previewOf, quickAmount, readAmount, readRecipient,
+  assetIdentity, balanceText, holdingAmount, transferSources, knownRecipients, labelOf, previewOf, quickAmount, readAmount, readRecipient,
   sendLabel, sendSelection, shownAmount, suggest, valueUsd,
 } from "./model.ts";
 import type { QuickKey } from "./model.ts";
@@ -96,16 +97,16 @@ export function SendScreen() {
   const selection = sendSelection(search);
   if (!selection) return (
     <section className="s07-note s07-note--stop" role="alert" data-testid="s07-invalid-selection">
-      <p>This link has an invalid vault or token. Choose one in Assets.</p>
+      <p>This link contains an invalid or repeated recipient, vault or token. Choose the details again in Assets.</p>
       <Link to={assetsPath} className="os-btn os-btn--secondary">{ADDED.openAssets}</Link>
     </section>
   );
   return <TransferForm key={JSON.stringify([multisig, selection, settings.network])} multisig={multisig} assetsPath={assetsPath}
-    vaultIndex={selection.vaultIndex} initialMint={selection.mint} network={settings.network === "devnet" ? "Devnet" : "Mainnet"} />;
+    vaultIndex={selection.vaultIndex} initialMint={selection.mint} initialRecipient={selection.recipient ?? ""} network={settings.network === "devnet" ? "Devnet" : "Mainnet"} />;
 }
 
-function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }: {
-  multisig: string; assetsPath: string; vaultIndex: number; initialMint: string | null; network: string;
+function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRecipient, network }: {
+  multisig: string; assetsPath: string; vaultIndex: number; initialMint: string | null; initialRecipient: string; network: string;
 }) {
   const vault = `Vault ${vaultIndex}`;
   const { identity } = useIdentity();
@@ -125,9 +126,13 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
   }, [asset, mint]);
   const held = holding ? holdingAmount(holding) : "0";
   const symbol = asset ? sendLabel(asset) : "";
+  const max = asset ? quickAmount("max", held, asset) : "0";
 
   const [amountText, setAmountText] = useState("");
-  const [recipientText, setRecipientText] = useState("");
+  const [recipientText, setRecipientText] = useState(initialRecipient);
+  const [fromLink, setFromLink] = useState(initialRecipient !== "");
+  const [picked, setPicked] = useState<{ address: string; label: string; scope: string } | null>(null);
+  const [contactNotice, setContactNotice] = useState(false);
   const [memo, setMemo] = useState("");
   const [pasteError, setPasteError] = useState(false);
   const [pickAsset, setPickAsset] = useState(false);
@@ -152,7 +157,18 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
   const recipient = readRecipient(recipientText);
   const members = squadron.data?.members ?? [];
   const me = members.find(m => m.key === key);
-  const contacts = useMemo(() => contactsOf(readAddressBook(), members, key), [members, key]);
+  const { book, scope } = useAddressBook();
+  const contacts = useMemo(() => contactsOf(book.state === "ready" ? book.entries : [], members, key), [members, key, book]);
+  const changedContact = !!picked && (picked.scope !== scope || book.state !== "ready" ||
+    !book.entries.some((entry) => entry.address === picked.address && entry.label === picked.label));
+  // A saved label is a shortcut, never a live redirect to a newly edited address.
+  useLayoutEffect(() => {
+    if (!changedContact) return;
+    pasteRun.current++;
+    setPicked(null);
+    setRecipientText("");
+    setContactNotice(true);
+  }, [changedContact]);
   const suggestions = suggest(contacts, recipientText);
   const proposals = useProposals({ multisig }, { enabled: recipient.kind === "ok" });
   const knownTo = useMemo(() => {
@@ -204,7 +220,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
   const selfTransfer = recipient.kind === "ok" && (recipient.address === vaultAddress || recipient.address === multisig);
   const mayPropose = me?.initiate === true && wallet.connected && !!wallet.signTransaction;
   const input: TransferInput | null =
-    !unavailable && !previous && !refreshFailed && !selfTransfer && !pasteError && amount.kind === "ok" && recipient.kind === "ok" &&
+    !unavailable && !previous && !refreshFailed && !changedContact && !selfTransfer && !pasteError && amount.kind === "ok" && recipient.kind === "ok" &&
     asset && holding && key && mayPropose && chain.status === "ready"
       ? { multisig: chain.multisig, vaultIndex, creator: key, asset, balanceRaw: holding.raw,
           ...(broadcast ? { reviewedVault: holding.balance.owner } : {}), amount: amount.value, recipient: recipient.address, memo }
@@ -222,9 +238,10 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
     : amount.kind === "zero" ? WORDS.zeroAmount
     : amount.kind === "invalid" ? "Use digits and a decimal point, without grouping separators."
     : amount.kind === "precision" ? asset?.decimals ? `Use at most ${asset.decimals} decimal places.` : "This token only allows whole amounts."
-    : amount.kind === "reserve" ? "Leave 0.00089088 SOL for rent. Choose Max to keep the reserve."
+    : amount.kind === "reserve" ? max === "0" ? "Add SOL to cover rent before sending." : "Leave 0.00089088 SOL for rent. Choose Max to keep the reserve."
     : undefined;
   const recipientMessage = pasteError ? "Clipboard unavailable. Paste the address into this field."
+    : contactNotice ? "The saved contact changed. Choose the address again."
     : selfTransfer ? "Choose a different wallet or vault."
     : recipient.kind === "bad" && !suggestions.length ? WORDS.badAddress : undefined;
 
@@ -236,6 +253,9 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
   const setRecipient = useCallback((value: string) => {
     pasteRun.current++;
     setPasteError(false);
+    setFromLink(false);
+    setPicked(null);
+    setContactNotice(false);
     setRecipientText(value);
   }, []);
   const scanned = useCallback((address: string) => {
@@ -308,7 +328,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
     : checked?.verdict === "contradicted" ? <Tag id="contradicted" />
     : <Tag id="notSimulated" />;
   const current = !!review && checkedInput && rpc === review.rpc && !!input && plannedFor(review.planned, input) &&
-    (!review.alsoApprove || holdsToApprove);
+    review.recipientName === label && review.newRecipient === isNew && (!review.alsoApprove || holdsToApprove);
 
   return (
     <div className="s07" data-testid="s07" data-state={loading ? "loading" : failed ? "error" : empty ? "empty" : missing ? "missing" : "ready"}>
@@ -365,7 +385,9 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
             <div className="s07-field" data-testid="s07-amount-field">
               <div className="s07-topline">
                 <label className="os-t-label" htmlFor={amountId}>{WORDS.amount}</label>
-                <span className="s07-sub os-t-caption" data-numeric="">{asset ? `${shownAmount(held, symbol, asset.decimals)} available` : <Skel />}</span>
+                <span className="s07-sub os-t-caption" data-numeric="" data-testid="s07-balance">
+                  {asset ? `${balanceText(held, asset)} balance` : <Skel />}
+                </span>
               </div>
               <div className={`s07-box s07-amountbox${amountMessage ? " has-error" : ""}`}>
                 <input id={amountId} className="s07-amount os-t-display" data-long={amountText.length > 8 || undefined}
@@ -387,11 +409,20 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
                 </span>
               </div>
               {amountMessage ? <p className="s07-msg os-t-caption" role="alert" id={`${amountId}-error`}>{amountMessage}</p> : null}
-              {asset && asset.mint !== "SOL" ? <p className="os-t-mono-small s07-mint">Mint {shortKey(asset.mint)}</p> : null}
+              {asset?.mint === "SOL" ? (
+                <p className="os-t-caption s07-mint" data-testid="s07-spendable">
+                  {max === "0" ? "All remaining SOL is reserved for rent." : `Max ${shownAmount(max, symbol, asset.decimals)} after the rent reserve`}
+                </p>
+              ) : asset ? (
+                <div className="os-t-caption s07-mint" data-testid="s07-identity">
+                  <span>{assetIdentity(asset)}</span>
+                  <bdi className="os-t-mono-small" dir="ltr">{asset.mint}</bdi>
+                </div>
+              ) : null}
               <PriceEstimate price={holding?.balance.price} amount={amount.kind === "ok" || amount.kind === "over" ? amount.value : "0"} />
               <div className="s07-quick" role="group" aria-label="Share of available balance">
                 {(["25", "50", "max"] as const).map(k => (
-                  <Button key={k} small className="s07-quickbtn" disabled={inert} onClick={() => pickQuick(k)} testId={`s07-quick-${k}`}>
+                  <Button key={k} small className="s07-quickbtn" disabled={inert || max === "0"} onClick={() => pickQuick(k)} testId={`s07-quick-${k}`}>
                     {k === "max" ? "Max" : `${k}%`}
                   </Button>
                 ))}
@@ -411,16 +442,24 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
                 </div>
               </div>
               {recipientMessage ? <p className="s07-msg os-t-caption" role="alert" id={`${recipientId}-error`}>{recipientMessage}</p> : null}
+              {book.state !== "ready" && <p className="s07-help os-t-caption" role="status" data-testid="s07-book-error">
+                Saved contacts are unavailable. <Link to="/addressbook">Check the address book</Link>
+              </p>}
               {recipient.kind === "ok" && !selfTransfer ? (
                 <div className="s07-resolved os-t-caption">
                   {label !== null ? <bdi data-testid="s07-label">{label}</bdi> : null}
-                  {isNew ? <><ToneTag tone="review" testId="s07-new">{WORDS.newRecipient}</ToneTag> Verify the full address.</> : null}
+                  {isNew && <ToneTag tone="review" testId="s07-new">{WORDS.newRecipient}</ToneTag>}
+                  {fromLink ? <span data-testid="s07-linked-recipient">Address from a link. Verify the full address.</span>
+                    : isNew ? "Verify the full address." : null}
                 </div>
               ) : null}
               {recipient.kind !== "ok" && suggestions.length > 0 && !inert ? (
                 <div className="s07-book" role="group" aria-label={WORDS.addressBook}>
                   {suggestions.map(c => (
-                    <button key={c.address} type="button" className="s07-contact os-press" onClick={() => setRecipient(c.address)}>
+                    <button key={c.address} type="button" className="s07-contact os-press" onClick={() => {
+                      setRecipient(c.address);
+                      if (c.from === "book") setPicked({ address: c.address, label: c.label, scope });
+                    }}>
                       <bdi className="os-t-label">{c.label}</bdi>
                       <span className="os-t-mono-small s07-contactkey">{shortKey(c.address)}</span>
                     </button>
@@ -510,7 +549,8 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
               className="s07-assetrow os-press" onClick={() => chooseAsset(r.asset.mint)}>
               <AssetDisc asset={r.asset} />
               <span className="s07-assetinfo">
-                <span className="os-t-label">{shownAmount(holdingAmount(r), sendLabel(r.asset), r.asset.decimals)}</span>
+                <span className="os-t-label">{balanceText(holdingAmount(r), r.asset)}</span>
+                {r.asset.mint !== "SOL" && <span className="os-t-caption s07-sub">{assetIdentity(r.asset)}</span>}
                 <span className="os-t-mono-small s07-sub">{r.asset.mint === "SOL" ? "Native SOL" : r.asset.mint}</span>
               </span>
             </button>

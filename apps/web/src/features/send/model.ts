@@ -6,7 +6,7 @@ import type { Address, AssetRef, Exact, U64, ValuedBalance } from "@opensquadron
 import { U64_MAX } from "@opensquadron/contracts";
 import { add, compare, divide, fromRaw, multiply, normalize, quantize, subtract, toRaw } from "@opensquadron/risk";
 import { NBSP, tokenAmount } from "@opensquadron/ui-web";
-import { verifiedSymbol, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
+import { verifiedSymbol, verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 import { assetLabel, isAddress } from "../../app/address.ts";
 
 /** Lamports a system account must keep to stay open: 128 bytes of account overhead at 6,960 lamports per byte. */
@@ -59,15 +59,19 @@ export function reserveOf(asset: AssetRef): Exact {
   return asset.mint === "SOL" ? fromRaw(VAULT_RESERVE_LAMPORTS, 9) : "0";
 }
 
-/** A link names exactly one vault and, optionally, a mint. Invalid links never fall back to Vault 0. */
-export function sendSelection(search: string): { vaultIndex: number; mint: string | null } | null {
+/** A link can name a vault, a mint and one recipient. Invalid links never fall back to Vault 0. */
+export function sendSelection(search: string): { vaultIndex: number; mint: string | null; recipient?: Address } | null {
   const params = new URLSearchParams(search);
   const vault = params.get("vault") ?? "0";
   const mint = params.get("mint");
+  const recipient = params.get("recipient");
+  const alternate = [...params.keys()].some((name) => name !== "recipient" && /^(recipient(s|\[[^\]]*\])?|address|to)$/i.test(name.trim()));
+  if (alternate || params.getAll("recipient").length > 1 ||
+      (recipient !== null && (recipient !== recipient.trim() || readRecipient(recipient).kind !== "ok"))) return null;
   if (params.getAll("vault").length > 1 || params.getAll("mint").length > 1 ||
       !/^(?:0|[1-9]\d{0,2})$/.test(vault) || Number(vault) > 255 ||
       (mint !== null && mint !== "SOL" && !isAddress(mint))) return null;
-  return { vaultIndex: Number(vault), mint };
+  return { vaultIndex: Number(vault), mint, ...(recipient === null ? {} : { recipient }) };
 }
 
 /** A token name is metadata. Never let it impersonate native SOL or hide the mint with control characters. */
@@ -131,6 +135,22 @@ export function quickAmount(key: QuickKey, held: Exact, asset: AssetRef): Exact 
 export function atReserve(value: Exact, held: Exact, asset: AssetRef): boolean {
   if (asset.mint !== "SOL") return false;
   return compare(add(value, reserveOf(asset)), held) === 0;
+}
+
+/** Summary amounts match the dashboard. Never copy a rounded display into the payment input. */
+export function balanceText(held: Exact, asset: AssetRef): string {
+  if (asset.mint !== "SOL") return shownAmount(held, sendLabel(asset), asset.decimals);
+  const summary = tokenAmount(held, "SOL", 9, "halfEven");
+  return compare(held, "0") > 0 && summary.startsWith(`0.0000${NBSP}`) ? `<0.0001${NBSP}SOL` : summary;
+}
+
+/** The local token list is keyed by both mint and precision. A supplied symbol never counts as evidence. */
+export function assetIdentity(asset: AssetRef): string {
+  if (asset.mint === "SOL") return "Native SOL";
+  const known = verifiedToken(asset.mint);
+  const digits = asset.decimals === 1 ? "1 decimal" : `${asset.decimals} decimals`;
+  return known && known.decimals === asset.decimals
+    ? `${known.name} · Built-in token list · ${digits}` : `Unverified token · ${digits}`;
 }
 
 export type RecipientCheck = { kind: "empty" } | { kind: "bad" } | { kind: "ok"; address: Address };

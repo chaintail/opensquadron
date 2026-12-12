@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ValuedBalance } from "@opensquadron/contracts";
-import { atReserve, rawOf, sendLabel, sendSelection, holdings, transferSources, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
+import { assetIdentity, balanceText, shownAmount, atReserve, rawOf, sendLabel, sendSelection, holdings, transferSources, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
 
 const SOL = { mint: "SOL", symbol: "SOL", decimals: 9 } as const;
 const USDC = { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", decimals: 6 } as const;
@@ -28,6 +28,13 @@ test("send links preserve a specific vault and mint or fail closed", () => {
   assert.deepEqual(sendSelection("?vault=1&mint=" + USDC.mint), { vaultIndex: 1, mint: USDC.mint });
   for (const text of ["?vault=01", "?vault=256", "?vault=-1", "?vault=1&vault=0", "?mint=", "?mint=SOL&mint=SOL", "?mint=USDC"]) {
     assert.equal(sendSelection(text), null);
+  }
+  assert.deepEqual(sendSelection(`?vault=2&recipient=${vault}&mint=${USDC.mint}`), { vaultIndex: 2, mint: USDC.mint, recipient: vault });
+  for (const query of ["recipient=", "recipient=none", "recipient=11111111111111111111111111111111",
+    `recipient=${vault}%0A`, `recipient=${vault}&recipient=${vault}`, `recipient=${vault}&to=${USDC.mint}`,
+    `recipient=${vault}%20${USDC.mint}`, `recipient=${vault}&address=${vault}`, `recipients=${vault}`,
+    `recipient=${vault}&recipient[]=${USDC.mint}`, `Recipient=${vault}`]) {
+    assert.equal(sendSelection("?" + query), null, query);
   }
   assert.equal(sendLabel({ ...USDC, symbol: "SOL" }), "USDC");
   assert.notEqual(sendLabel({ ...USDC, mint: vault }), "USDC");
@@ -100,4 +107,27 @@ test("an amount is shown with at least the asset's places and never fewer digits
   assert.equal(shownAmount("6.99910912", "SOL", 9), "6.99910912\u00a0SOL");
   assert.equal(shownAmount("0.00089088", "SOL", 9), "0.00089088\u00a0SOL");
   assert.equal(shownAmount("12205", "USDC", 6), "12,205.00\u00a0USDC");
+});
+
+test("SOL summaries round half-even, while Max and signing preserve whole lamports", () => {
+  for (const [exact, display] of [
+    ["0.515750001", "0.5158"], ["0.51575", "0.5158"], ["0.51585", "0.5158"],
+    ["0.515749999", "0.5157"], ["0.000000001", "<0.0001"], ["0", "0.0000"],
+  ] as const) assert.equal(balanceText(exact, SOL), display + "\u00a0SOL");
+  const max = quickAmount("max", "0.515750001", SOL);
+  assert.equal(max, "0.514859121");
+  assert.equal(shownAmount(max, "SOL", 9), "0.514859121\u00a0SOL");
+  assert.equal(rawOf(max, SOL), "514859121");
+  assert.equal(readAmount("0.5158", "0.515750001", SOL).kind, "over");
+  assert.equal(quickAmount("max", "0.000000001", SOL), "0");
+});
+
+test("Octokn is identified only by its listed mint and matching precision", () => {
+  const listed = { mint: "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ", symbol: "USDC", decimals: 9 };
+  assert.equal(sendLabel(listed), "OTK");
+  assert.match(assetIdentity(listed), /Octokn.*Built-in token list.*9 decimals/);
+  for (const asset of [{ ...listed, decimals: 6 }, { ...listed, mint: vault, symbol: "OTK" }]) {
+    assert.notEqual(sendLabel(asset), "OTK");
+    assert.match(assetIdentity(asset), /Unverified/);
+  }
 });

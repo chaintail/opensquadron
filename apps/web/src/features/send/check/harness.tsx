@@ -13,7 +13,9 @@ import { registerMobileWallet } from "../../../app/wallet.tsx";
 import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
 import { MULTISIG } from "./constants.ts";
+import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 
+installSigningNetwork();
 registerMobileWallet();
 const params = new URLSearchParams(window.location.search);
 const which = params.get("case") ?? "default";
@@ -34,6 +36,18 @@ function provider(): DataProvider {
     const row = data.overview.balances.find(b => b.holder === "vault" && b.vaultIndex === 0 && b.asset.mint !== "SOL")!;
     row.asset = { mint: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", decimals: 0, symbol: "USDC" };
     row.amount = "100";
+  }
+  if (which === "rounding" || which === "dust") {
+    const sol = data.overview.balances.find((b) => b.holder === "vault" && b.vaultIndex === 0 && b.asset.mint === "SOL")!;
+    sol.amount = which === "dust" ? "1" : "515750001";
+    delete sol.valueUsd;
+  }
+  if (which === "octokn") {
+    const row = data.overview.balances.find((b) => b.holder === "vault" && b.vaultIndex === 0 && b.asset.mint !== "SOL")!;
+    row.asset = { mint: "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ", decimals: 9, symbol: "USDC" };
+    row.amount = "1234567890";
+    delete row.price;
+    delete row.valueUsd;
   }
   const real = createFixtureProvider(data);
   if (which === "loading") return { read: (_n, _p, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))) } as DataProvider;

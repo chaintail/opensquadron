@@ -21,7 +21,7 @@ import {
   accountRent, broadcastPreparedTransfer, carriedTransfer, isEndpointMismatch, prepareCreate, recheckForWallet, sameMessage, SendStop, toBase64, toTransaction,
 } from "./engine.ts";
 import type { DeviceRpc, PendingSend, PlannedTransfer, Prepared, TransferInput } from "./engine.ts";
-import { networkFee, PROPOSAL_RENT, sendLabel, shownAmount } from "./model.ts";
+import { assetIdentity, networkFee, PROPOSAL_RENT, sendLabel, shownAmount } from "./model.ts";
 import { HoldCreate } from "./HoldCreate.tsx";
 import { showToast } from "./toast.ts";
 import { ADDED, WORDS } from "./words.ts";
@@ -240,7 +240,10 @@ export function CreateSheet(props: {
           <dl className="s07-kv">
             <dt>From</dt>
             <dd>Vault {input.vaultIndex} · {review.network}</dd>
-            {input.asset.mint !== "SOL" ? <><dt>Token mint</dt><dd className="os-t-mono-small" data-testid="s07-review-mint">{input.asset.mint}</dd></> : null}
+            {input.asset.mint !== "SOL" && <>
+              <dt>Token</dt><dd data-testid="s07-review-identity">{assetIdentity(input.asset)}</dd>
+              <dt>Token mint</dt><dd className="os-t-mono-small" data-testid="s07-review-mint">{input.asset.mint}</dd>
+            </>}
             {input.memo.trim() ? <><dt>{WORDS.memo}</dt><dd><bdi>{input.memo.trim()}</bdi></dd></> : null}
             {rent ? <><dt>Vault pays for new token account</dt><dd>{rent}{NBSP}SOL</dd></> : null}
             <dt>Wallet fee</dt>
