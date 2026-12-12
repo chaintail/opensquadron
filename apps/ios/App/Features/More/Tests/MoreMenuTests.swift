@@ -11,7 +11,15 @@ final class MoreMenuTests: XCTestCase {
         let items = menu.groups.flatMap(\.items)
         XCTAssertEqual(items.first?.id, "squadrons")
         XCTAssertTrue(items.contains { $0.id == "connect" })
-        XCTAssertFalse(items.contains { ["members", "activity", "limits", "send", "swap"].contains($0.id) })
+        XCTAssertFalse(items.contains { ["members", "activity", "limits", "send", "swap", "create"].contains($0.id) })
+    }
+
+    func testOnlyConnectedWalletSeesCreationAlongsideOpen() {
+        let layout = ShellLayout(features: ShellRegistry.features, webHost: ShellRegistry.webHost)
+        let review = MoreMenu(layout: layout, multisig: address, name: "Operations", mode: .watch(address))
+        XCTAssertFalse(review.groups.flatMap(\.items).contains { $0.id == "create" })
+        let menu = MoreMenu(layout: layout, multisig: nil, name: nil, mode: .wallet(.phantom, address))
+        XCTAssertEqual(menu.groups.first?.items.map(\.id), ["squadrons", "create"])
     }
 
     @MainActor func testEveryMenuDestinationOpensAndReturnsToMore() {
@@ -24,7 +32,7 @@ final class MoreMenuTests: XCTestCase {
         XCTAssertEqual(Set(items.map(\.id)).count, items.count)
         XCTAssertEqual(items.first?.detail, "Operations · " + KitTime.shortKey(address))
         XCTAssertTrue(items.contains { $0.id == "connect" && $0.detail.hasPrefix("Watching ") })
-        for id in ["send", "squadrons", "address-book", "connect", "settings"] {
+        for id in ["send", "squadrons", "address-book", "connect", "settings", "members", "limits", "activity"] {
             XCTAssertTrue(items.contains { $0.id == id }, id)
         }
         for item in items {
