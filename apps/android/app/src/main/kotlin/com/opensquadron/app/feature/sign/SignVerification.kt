@@ -1,6 +1,7 @@
 package com.opensquadron.app.feature.sign
 
 import com.opensquadron.app.wallet.MAX_TRANSACTION_BYTES
+import com.opensquadron.app.wallet.SignOutcome
 import com.opensquadron.app.wallet.TransactionVerifier
 import com.opensquadron.app.wallet.VerifierVerdict
 import java.io.ByteArrayOutputStream
@@ -8,6 +9,8 @@ import java.math.BigInteger
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import opensquadron.chaincore.accounts.ConfigTransactionAccount
 import opensquadron.chaincore.accounts.SquadsAccounts
 import opensquadron.chaincore.accounts.StoredConfigAction
@@ -95,11 +98,42 @@ fun interface TransactionAccountEvidenceProvider {
 class VerifiedEvidenceStore : TransactionAccountEvidenceProvider {
     private val entries = ConcurrentHashMap<Pair<String, String>, ByteArray>()
 
+    private class WalletRequest(
+        val transaction: PreparedTx,
+        val intent: SignIntent,
+        val refresh: suspend () -> Boolean,
+        val claimed: AtomicBoolean = AtomicBoolean(false),
+    )
+    private val releasing = AtomicReference<WalletRequest?>(null)
+
+    /** Scope the last authorization check to exactly one reviewed transaction and wallet trip.
+     * No authorization survives rejection, timeout, cancellation or an exception. */
+    internal suspend fun duringWallet(
+        context: PreparedSignContext,
+        refresh: suspend () -> Boolean,
+        open: suspend () -> SignOutcome,
+    ): SignOutcome {
+        val request = WalletRequest(context.preparedTx, context.intent, refresh)
+        if (!releasing.compareAndSet(null, request)) return SignOutcome.Busy
+        return try {
+            open()
+        } finally {
+            releasing.compareAndSet(request, null)
+        }
+    }
+
+    internal suspend fun beforeRelease(prepared: PreparedTx, intent: SignIntent): Boolean {
+        val request = releasing.get() ?: return false
+        return request.transaction == prepared && request.intent == intent &&
+            request.claimed.compareAndSet(false, true) && request.refresh() && releasing.get() === request
+    }
+
     fun record(multisig: Address, index: U64, transactionAccountBytes: ByteArray) {
         entries[multisig.value to index.value] = transactionAccountBytes.copyOf()
     }
 
     fun clear() {
+        releasing.set(null)
         entries.clear()
     }
 
