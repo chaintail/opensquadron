@@ -20,6 +20,9 @@
     "and06PendingSendingStateSurvivesProcessDeathAndBlocksSecondWalletSession",
     "executionSimulationRunsAgainAtTheEndOfTheHold"
   ],
+  "feature.sign.Qa03bPass3RegressionTest": [
+    "and09AsymmetricHistoryPruningPastExpirySettlesViaVerifiedProposalInsteadOfLockingForever"
+  ],
   "feature.sign.SignLivePipelineTest": [
     "liveTwoEndpointApproveThenExecuteAfterTimeLockOverMockRpc",
     "liveByteMismatchAndClockSkewLockHold",

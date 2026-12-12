@@ -17,6 +17,8 @@ NAME="rehearsal-$(git rev-parse --short=12 HEAD)"
 
 The preflight checks named local test declarations only. The wording check compares four frozen title and line sets to the TypeScript renderer. `HedgeParityTest` uses the same instruction vectors, the native signing decoder and the app's proposal summary. Keep the fixtures unchanged during verification. The SOL and BTC short examples include full and partial closes and an amount above 2⁵³.
 
+For package isolation evidence, append `--unsigned-release` to the gate command. The gate builds and checks an unsigned package after the debug tests pass. Both APKs stay on run-box. Pin the hashes in the generated `.log.apks` metadata. This step cannot establish device or signed release readiness.
+
 If the gate passed, collect only the selected JUnit suites from this run. To check just the first cut, supply only `cut1/cases.json` in each command.
 
 ```sh
@@ -38,7 +40,7 @@ Keep the exact source revision, run name, gate receipt, totals, duration, SHA-25
 * Approval starts a ten-minute time lock. Execution stays unavailable at 599,999 ms. At 600,000 ms an executor may check execution. A fresh simulation, matching permissions and a second wallet handoff are still required.
 * Voting to cancel does not pause execution. Read a fresh proposal on both providers at or beyond the confirmed signature slot before reporting a final outcome. A single vote in a two-vote squadron leaves the transfer executable after the time lock. Another current member can finish cancellation.
 * An approved vault transaction can survive a change of settings. The current lock and cancellation threshold apply. Earlier votes of continuing members remain, even if they lost voting permission. The program discards votes of departed members on the next cancellation ballot. A stale settings transaction cannot execute.
-* Recover an interrupted confirmation using its existing signature. A change in account, squadron, vault, role, time lock or approved proposal during a wallet trip must stop release. Confirm a keeper fill separately from a successful execution request.
+* Recover an interrupted confirmation using its existing signature. If an archive shows an old transaction failure and another provider has pruned its history, keep the submission pending until the paired account receipts have caught up to that signature. A change in account, squadron, vault, role, time lock or approved proposal during a wallet trip must stop release. Confirm a keeper fill separately from a successful execution request.
 
 ## O-09 device checklist • open until observed
 
