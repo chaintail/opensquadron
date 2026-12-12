@@ -15,7 +15,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { PublicKey } from "@solana/web3.js";
+import { Keypair, PublicKey } from "@solana/web3.js";
+import * as squads from "@sqds/multisig";
+import { makeSvm, setupMultisig } from "@opensquadron/testkit";
+import { localRpc } from "../watcher/test-rpc.ts";
 import { ApiErrorSchema, SessionResponseSchema } from "@opensquadron/contracts";
 import { AgentKeyService } from "../agent-host/keys/index.ts";
 import { encodeBase58 } from "./base58.ts";
@@ -251,7 +254,8 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
   const ownMultisig1 = "11111111111111111111111111111112";
-  const ownMultisig2 = "SysvarC1ock11111111111111111111111111111111";
+  const createKey = Keypair.generate();
+  const ownMultisig2 = squads.getMultisigPda({ createKey: createKey.publicKey })[0].toBase58();
   const ownMultisig3 = "SysvarRent111111111111111111111111111111111";
   const victimMultisig = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
   const attacker = makeWallet();
@@ -269,10 +273,21 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
   };
   const keySvc = AgentKeyService.fromEnv(agentEnv);
   keySvc.create(ownMultisig1);
-  keySvc.create(ownMultisig2);
+  const issued = keySvc.create(ownMultisig2);
   keySvc.create(ownMultisig3);
   keySvc.create(victimMultisig);
 
+  // The two successful duties writes require an actual Squads account,
+  // a matching pair of receipts and a separate balance read for the issued key.
+  const svm = makeSvm();
+  setupMultisig(svm, { createKey, members: [
+    { key: new PublicKey(attacker.address), permissions: squads.types.Permissions.all() },
+    { key: new PublicKey(issued.key.address), permissions: squads.types.Permissions.fromPermissions([squads.types.Permission.Initiate]) },
+  ] });
+  const local = localRpc(svm);
+  const unexpected = async (): Promise<never> => { throw new Error("Unexpected operation in read-only fixture"); };
+  const verifiedReads: string[][] = [];
+  const rentReads: { address: string; slot?: number | undefined }[] = [];
   let readMemberCalls = 0;
   const runtime = await createApp(
     loadConfig({
@@ -295,7 +310,23 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
         }
         return null;
       },
-      agent: { env: agentEnv },
+      agent: {
+        env: agentEnv,
+        rpc: {
+          ...local,
+          async readVerified(addresses, options) {
+            verifiedReads.push([...addresses]);
+            return local.readVerified(addresses, options);
+          },
+          async getAccount(address, options) {
+            rentReads.push({ address, slot: options?.minContextSlot });
+            return local.getAccount(address, options);
+          },
+          getSolBalance: unexpected, getTokenBalances: unexpected, getLookupTable: unexpected,
+          simulateWithDiffs: unexpected, getPriorityFee: unexpected, confirm: unexpected,
+          sendAndConfirm: unexpected, readClock: unexpected,
+        },
+      },
     },
   );
   t.after(() => runtime.close());
@@ -368,6 +399,8 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
   // 4. Every non-pause agent write route enforces per-squadron (3) AND per-session (5) limits
   // BEFORE any outbound membership read!
   const callsBeforeWrites = readMemberCalls;
+  assert.equal(verifiedReads.length, 0, "pure pauses must not read agent readiness");
+  assert.equal(rentReads.length, 0);
   // 3 writes on ownMultisig1 (PUT /policy, POST /policy/signatures, POST /agent) consume squadron bucket (3/3) and session bucket (3/5).
   for (const [method, path, body] of [
     ["PUT", `/v1/squadrons/${ownMultisig1}/policy`, "{}"],
@@ -393,6 +426,8 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
   assert.equal(squadLimited.status, 429);
   assert.equal(readMemberCalls, callsBeforeWrites + 3, "per-squadron write limit must run before readMember");
 
+  // The first squadron's policy request has its own verification path.
+  const beforeDuties = verifiedReads.length;
   // 2 more writes on ownMultisig2 hit per-session write cap (5/5), then a 6th write on ownMultisig3 hits 429 BEFORE readMember!
   for (let i = 0; i < 2; i++) {
     const r = await fetch(`${base}/v1/squadrons/${ownMultisig2}/agent`, {
@@ -401,8 +436,13 @@ test("AG-21: pause and every agent write route enforce strict per-session and pe
       body: '{"duties":["watch"]}',
     });
     assert.equal(r.status, 200);
-    await r.arrayBuffer();
+    const updated = await r.json() as { state: string; duties: string[] };
+    assert.equal(updated.state, "paused");
+    assert.deepEqual(updated.duties, ["watch"]);
   }
+  assert.deepEqual(verifiedReads.slice(beforeDuties), [[ownMultisig2], [ownMultisig2]]);
+  const balanceRequest = { address: issued.key.address, slot: Number(svm.getClock().slot) };
+  assert.deepEqual(rentReads, [balanceRequest, balanceRequest]);
   assert.equal(readMemberCalls, callsBeforeWrites + 5);
 
   const sessionWriteLimited = await fetch(`${base}/v1/squadrons/${ownMultisig3}/policy`, {
