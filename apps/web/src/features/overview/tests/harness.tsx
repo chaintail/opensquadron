@@ -63,6 +63,13 @@ function dataFor(name: string): FixtureData {
     };
     d.positions = [];
   }
+  if (name === "gap") {
+    const price = d.overview.balances.find(b => b.asset.mint === "SOL")!.price!;
+    Object.assign(price, {
+      readings: [{ ...price }, { ...price, value: "139.20", source: "coingecko" }, { ...price, value: "142.35", source: "cmc" }],
+      disagreement: { limitBps: 100 },
+    });
+  }
   if (name === "partial") {
     const b = d.overview.balances[0]!;
     d.overview.balances.push({ ...b, asset: { ...b.asset, mint: CONTROLLER }, price: undefined, valueUsd: undefined });

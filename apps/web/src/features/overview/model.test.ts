@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { EndpointBehindError } from "@opensquadron/solana";
 import { LiveDataError } from "../../data/live/index.ts";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { allocation, classifyOverviewReads, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, checksOf, links, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
+import { comparePrice } from "../../data/market/prices.ts";
+import { allocation, classifyOverviewReads, comparisonInputs, exposurePrice, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, checksOf, links, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
 
 const NBSP = " ";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -83,7 +84,7 @@ test("needs you: votes still open for your key, flagged first by edge, newest fi
   assert.equal(six.kind, "Close");
   assert.equal(six.agent, "Treasury agent");
   assert.equal(six.title, "Close a short SOL-PERP position on Jupiter");
-  assert.equal(six.amount, "$241.85");
+  assert.equal(six.amount, "$241.85 notional");
   assert.deepEqual(six.checks.map((c) => c.text), ["Request simulated", "Fill by keeper"]);
   assert.deepEqual(six.end, { type: "formation", formation: { voters: 3, threshold: 2, approved: 1, rejected: 0, yourTurn: true } });
   assert.equal(six.href, `/s/${d.snapshot.multisig}/proposals/6`);
@@ -287,4 +288,39 @@ test("links preserve an explicit vault zero, another vault and the all-vault vie
   assert.equal(links.swap(m, 1), `/s/${m}/swap?vault=1`);
   assert.equal(links.send(m, 0), `/s/${m}/send?vault=0`);
   assert.equal(links.send(m, null), `/s/${m}/send`);
+});
+
+test("the price request is stable across vaults and leaves out empty and unpriced balances", () => {
+  const { d } = data();
+  const b = d.overview.balances[0]!;
+  const held = [...d.overview.balances,
+    { ...b, amount: "0", valueUsd: "0", asset: { ...b.asset, mint: CONTROLLER } },
+    { ...b, valueUsd: undefined, asset: { ...b.asset, mint: DIRECTOR } }];
+  const all = comparisonInputs(held, null);
+  const reserve = comparisonInputs(held, 1);
+  assert.deepEqual(all.mints, reserve.mints);
+  assert.deepEqual(all.assets.map(a => a.symbol), ["USDC", "SOL"]);
+  assert.deepEqual(reserve.assets.map(a => a.symbol), ["USDC"]);
+  assert.equal(all.mints.length, 2);
+  assert.equal(all.observed[all.assets[0]!.mint]?.length, 1);
+});
+
+test("show net exposure in dollars if the price behind it is stale or disputed", () => {
+  const { d, now, sol } = data();
+  const { sol: balance } = comparisonInputs(d.overview.balances, null);
+  const current = comparePrice("SOL", { primary: sol }, now);
+  const gap = comparePrice("SOL", { primary: sol, observed: [{ ...sol, value: "150", source: "coingecko" }] }, now);
+  assert.equal(exposurePrice(balance, current, now)?.value, sol.value);
+  assert.equal(exposurePrice(balance, current, now + 60_001), null);
+  assert.equal(exposurePrice(balance, gap, now), null);
+  assert.equal(metrics(d.overview, d.snapshot, null, d.snapshot.multisig).netSol.value, "$474.03");
+});
+
+test("the list distinguishes notional position size from the collateral posted", () => {
+  const { d } = data();
+  const order = d.proposals.find(p => p.index === "4")!;
+  assert.match(amountOf(order)!, /\$483\.70 notional · 250(?:\.0+)?\sUSDC collateral/);
+  const position = positionRows(d.positions)[0]!;
+  assert.equal(position.notional, "$483.70");
+  assert.equal(position.collateral, "$250.00");
 });
