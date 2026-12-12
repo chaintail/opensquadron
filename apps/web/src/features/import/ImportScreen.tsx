@@ -15,6 +15,9 @@ import { Actions, FullKey, VaultChanges } from "./Details.tsx";
 import { ImportSheet } from "./ImportSheet.tsx";
 import type { ImportReview } from "./ImportSheet.tsx";
 import { MAX_PASTE_CHARS, readPasted, readTransactionFile } from "./parse.ts";
+import type { Pasted } from "./parse.ts";
+import { checkRequest } from "./request.ts";
+import type { AppRequestProps } from "./request.ts";
 import { analyse, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE } from "./plan.ts";
 import type { ImportInput } from "./plan.ts";
 import { useImportChecks } from "./useImport.ts";
@@ -56,7 +59,29 @@ export function ImportScreen() {
     network={settings.network === "devnet" ? "Devnet" : "Mainnet"} requested={requested === undefined ? null : Number(requested)} />;
 }
 
-function ImportForm({ multisig, network, requested }: { multisig: string; network: string; requested: number | null }) {
+type SiteReview = AppRequestProps & { pasted: Extract<Pasted, { kind: "ok" }> };
+
+/** A parent-owned, revocable request. It has no route inputs and no entry point for automatic signing. */
+export function AppRequestReview(props: AppRequestProps) {
+  const { settings } = useSettings();
+  const { multisig, vaultIndex, vaultAddress, transaction, origin } = props;
+  const checked = useMemo(() => checkRequest({ multisig, vaultIndex, vaultAddress, transaction, origin }, settings.network),
+    [multisig, vaultIndex, vaultAddress, transaction, origin, settings.network]);
+  if (!checked.ok) return (
+    <section className="im-note im-note--stop" role="alert" data-testid="s14-app-invalid">
+      <p className="os-t-label">Can’t review this request</p>
+      <p className="os-t-body-small">{checked.message}</p>
+      <Button small onClick={props.onReject} testId="s14-decline">Decline</Button>
+    </section>
+  );
+  // Changing any source field unmounts the outstanding wallet prompt, including same-site replacements.
+  return <ImportForm key={JSON.stringify([multisig, vaultIndex, vaultAddress, origin, transaction])}
+    multisig={multisig} requested={vaultIndex} network="Mainnet" request={{ ...props, pasted: checked.pasted }} />;
+}
+
+function ImportForm({ multisig, network, requested, request }: {
+  multisig: string; network: string; requested: number | null; request?: SiteReview;
+}) {
   const { identity } = useIdentity();
   const openIdentity = useOpenIdentity();
   const openConnection = useOpenConnection();
@@ -86,6 +111,9 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
   const loading = !failed && (squadron.isPending || (import.meta.env.DEV && !!vault && balances.isPending) || waitingChain);
   const stale = squadron.isRefetchError || (import.meta.env.DEV && balances.isRefetchError);
   const missingVault = !loading && !failed && !vault;
+  const differentVault = !!request && !loading && !failed && !!vault && (vault.address !== request.vaultAddress ||
+    squadron.data?.multisig !== multisig || signingMultisig !== multisig);
+  const [declined, setDeclined] = useState(false);
 
   const [text, setText] = useState("");
   const [notice, setNotice] = useState("");
@@ -143,18 +171,18 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
     }
   }
 
-  const pasted = useMemo(() => readPasted(text), [text]);
+  const pasted = useMemo(() => request?.pasted ?? readPasted(text), [request?.pasted, text]);
   const decoded = useMemo(() => {
-    if (pasted.kind !== "ok" || waitingChain || !vault || vaultIndex === undefined) return null;
+    if (pasted.kind !== "ok" || waitingChain || differentVault || !vault || vaultIndex === undefined) return null;
     try {
       return analyse(pasted.message, signingMultisig, vaultIndex);
     } catch (error) {
       return error instanceof ImportStop ? error : new ImportStop("malformed", "The transaction could not be decoded. Export it again.");
     }
-  }, [pasted, signingMultisig, waitingChain, vault, vaultIndex]);
+  }, [pasted, signingMultisig, waitingChain, differentVault, vault, vaultIndex]);
   const analysis = decoded instanceof ImportStop ? null : decoded;
-  const active = canSign && !!me?.initiate && !loading && !failed && !stale && !reading && !!rpc && !previous && !storageError;
-  const reviewedVault = broadcast ? vault?.address : undefined;
+  const active = !differentVault && !declined && canSign && !!me?.initiate && !loading && !failed && !stale && !reading && !!rpc && !previous && !storageError;
+  const reviewedVault = request?.vaultAddress ?? (broadcast ? vault?.address : undefined);
   const input = useMemo<ImportInput | null>(() =>
     analysis && active && key && vaultIndex !== undefined && !analysis.restriction
       ? { multisig: signingMultisig, vaultIndex, creator: key, reviewedVault } : null,
@@ -166,7 +194,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
   const contradicted = check?.verdict === "contradicted";
   const size = done?.proposalBytes;
   const ready = confirmed && !!input && !!done && size !== null && !!rpc;
-  const canApprove = me?.vote === true;
+  const canApprove = !request && me?.vote === true;
   const simulated = checked.state === "running" ? <ToneTag tone="muted" glyph={null}>{STATES.simulating}</ToneTag>
     : <Tag id={confirmed ? "simulatedAsVault" : contradicted ? "contradicted" : "notSimulated"} />;
   const problem =
@@ -200,7 +228,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
       return;
     }
     setReview({ rpc, broadcast, input, planned: done.planned, check: done.check, alsoApprove, routeMultisig: multisig,
-      network, walletName, signatures: pasted.signatures });
+      network, walletName, signatures: pasted.signatures, ...(request ? { origin: request.origin } : {}) });
   }
   const current = !!review && ready && rpc === review.rpc && broadcast === review.broadcast && input === review.input &&
     review.planned === done?.planned && walletName === review.walletName && (!review.alsoApprove || canApprove);
@@ -263,9 +291,21 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
     };
   }, [menuOpen, ready, canApprove]);
 
+  if (declined) return null;
   return (
     <div className="im" data-testid="s14" data-state={loading ? "loading" : failed ? "error" : pasted.kind === "empty" ? "empty" : "ready"}>
       <KitStyles />
+      {request && <section className="im-app os-card" data-testid="s14-app" aria-label="App request">
+        <div className="im-app-site">
+          <span className="os-t-caption">Requested on Mainnet by</span>
+          <bdi dir="ltr" className="os-t-label" data-testid="s14-app-origin">{request.origin}</bdi>
+        </div>
+        <Button small onClick={() => { setDeclined(true); request.onReject(); }} testId="s14-decline">Decline</Button>
+        <FullKey label={`Vault ${request.vaultIndex}`} address={request.vaultAddress} />
+      </section>}
+      {differentVault && <div role="alert" className="im-note im-note--stop" data-testid="s14-app-vault-changed">
+        The connected vault doesn’t match the site request. Decline and reconnect the site.
+      </div>}
       {failed && <div className="im-note im-note--stop" role="alert" data-testid="s14-error">
         <p className="os-t-label">{STATES.loadFailed}</p>
         <p className="os-t-caption"><ReadErrorText error={squadron.error ?? balances.error} fallback={STATES.loadFailedFix} /></p>
@@ -276,7 +316,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
         <Button small onClick={retry}>{STATES.tryAgain}</Button>
       </div>}
       {missingVault && <div className="im-note im-note--stop" role="alert" data-testid="s14-unavailable-vault">
-        The requested vault is unavailable. Choose a listed vault or refresh.
+        {request ? "The site’s vault is unavailable. Refresh or decline this request." : "The requested vault is unavailable. Choose a listed vault or refresh."}
         <Button small onClick={retry}>{STATES.tryAgain}</Button>
       </div>}
       {storageError && <div className="im-note im-note--stop" role="alert" data-testid="s14-recovery-error">
@@ -284,7 +324,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
         <Button small onClick={refreshReceipt}>{STATES.tryAgain}</Button>
       </div>}
       {previous && <div className="im-note im-note--review" role="status" data-testid="s14-recovery">
-        <p className="os-t-label">Check the last proposal before creating another.</p>
+        <p className="os-t-label">{request ? "A previous proposal is still pending. Check it separately before reviewing this request." : "Check the last proposal before creating another."}</p>
         <FullKey label={`Proposal #${previous.index} signature`} address={previous.signature} />
         <Button small disabled={!rpc || resuming} onClick={() => void resumeStatus()} testId="s14-resume">
           {resuming ? "Checking…" : "Check status"}
@@ -293,45 +333,47 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
       {status && <p role="status" className="im-note os-t-caption">{status}</p>}
 
       <div className="im-cols">
-        <section className="im-form os-card" aria-label={WORDS.title} aria-busy={loading}>
-          <div className="im-source">
-            <label className="os-t-label">From
-              <select aria-label="Source vault" className="im-vault os-t-label" data-testid="s14-vault"
-                value={vault?.index ?? ""} disabled={loading || !vaults.length}
-                onChange={(event) => { update(text); navigate(`/s/${encodeURIComponent(multisig)}/import?vault=${event.target.value}`); }}>
-                {!vault && <option value="" disabled>Choose vault</option>}
-                {vaults.map((v) => <option key={v.index} value={v.index}>Vault {v.index}</option>)}
-              </select>
-            </label>
-            <ToneTag tone="muted" glyph={null}>{network}</ToneTag>
-          </div>
-          <div className="im-field">
-            <label className="os-t-placard im-label" htmlFor={textId}>{WORDS.transaction}</label>
-            <div className={`im-box${pasted.kind === "bad" || notice ? " has-error" : ""}`}>
-              <textarea id={textId} ref={textarea} className="im-paste os-t-mono-small" data-testid="s14-text" rows={5}
-                spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder={WORDS.placeholder}
-                value={text} aria-invalid={pasted.kind === "bad" || !!notice}
-                aria-describedby={`${textId}-help`} onChange={(e) => update(e.target.value)} />
+        <section className="im-form os-card" aria-label={request ? "Requested transaction" : WORDS.title} aria-busy={loading}>
+          {!request && <>
+            <div className="im-source">
+              <label className="os-t-label">From
+                <select aria-label="Source vault" className="im-vault os-t-label" data-testid="s14-vault"
+                  value={vault?.index ?? ""} disabled={loading || !vaults.length}
+                  onChange={(event) => { update(text); navigate(`/s/${encodeURIComponent(multisig)}/import?vault=${event.target.value}`); }}>
+                  {!vault && <option value="" disabled>Choose vault</option>}
+                  {vaults.map((v) => <option key={v.index} value={v.index}>Vault {v.index}</option>)}
+                </select>
+              </label>
+              <ToneTag tone="muted" glyph={null}>{network}</ToneTag>
             </div>
-            <div className="im-fieldfoot">
-              <p className="im-format os-t-mono-small" data-testid="s14-format">
-                {pasted.kind === "ok" ? `${pasted.format === "base58" ? "Base58" : "Base64"}${NBSP}${bytes(pasted.bytes.length)}` : null}
-              </p>
-              <div className="im-tools">
-                <input hidden type="file" ref={file} data-testid="s14-file" accept=".bin,.tx,.txt,.base58,.base64,application/octet-stream,text/plain"
-                  onChange={(e) => {
-                    const selected = e.target.files?.[0];
-                    e.target.value = "";
-                    if (selected) void read(selected);
-                  }} />
-                <Button small onClick={() => file.current?.click()} testId="s14-open">Open file</Button>
-                <Button small onClick={() => void read()} testId="s14-paste">{WORDS.paste}</Button>
-                <Button small disabled={!reading && !notice && !text} onClick={() => { update(""); textarea.current?.focus(); }} testId="s14-clear">{WORDS.clear}</Button>
+            <div className="im-field">
+              <label className="os-t-placard im-label" htmlFor={textId}>{WORDS.transaction}</label>
+              <div className={`im-box${pasted.kind === "bad" || notice ? " has-error" : ""}`}>
+                <textarea id={textId} ref={textarea} className="im-paste os-t-mono-small" data-testid="s14-text" rows={5}
+                  spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" placeholder={WORDS.placeholder}
+                  value={text} aria-invalid={pasted.kind === "bad" || !!notice}
+                  aria-describedby={`${textId}-help`} onChange={(e) => update(e.target.value)} />
               </div>
+              <div className="im-fieldfoot">
+                <p className="im-format os-t-mono-small" data-testid="s14-format">
+                  {pasted.kind === "ok" ? `${pasted.format === "base58" ? "Base58" : "Base64"}${NBSP}${bytes(pasted.bytes.length)}` : null}
+                </p>
+                <div className="im-tools">
+                  <input hidden type="file" ref={file} data-testid="s14-file" accept=".bin,.tx,.txt,.base58,.base64,application/octet-stream,text/plain"
+                    onChange={(e) => {
+                      const selected = e.target.files?.[0];
+                      e.target.value = "";
+                      if (selected) void read(selected);
+                    }} />
+                  <Button small onClick={() => file.current?.click()} testId="s14-open">Open file</Button>
+                  <Button small onClick={() => void read()} testId="s14-paste">{WORDS.paste}</Button>
+                  <Button small disabled={!reading && !notice && !text} onClick={() => { update(""); textarea.current?.focus(); }} testId="s14-clear">{WORDS.clear}</Button>
+                </div>
+              </div>
+              <p className="os-t-caption im-aside" id={`${textId}-help`}>Base58, base64 or binary file · 1,232 bytes max. Decoded on this device.</p>
+              {notice && <p className="im-msg os-t-caption" role="alert" data-testid="s14-input-error">{notice}</p>}
             </div>
-            <p className="os-t-caption im-aside" id={`${textId}-help`}>Base58, base64 or binary file · 1,232 bytes max. Decoded on this device.</p>
-            {notice && <p className="im-msg os-t-caption" role="alert" data-testid="s14-input-error">{notice}</p>}
-          </div>
+          </>}
           {problem && (
             <div className="im-note im-note--stop" role="alert" data-testid="s14-problem">
               <p className="os-t-label">{problem.title}</p>
@@ -355,7 +397,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
         </section>
         <aside className="im-preview os-card" aria-label={WORDS.preview}>
           <h2 className="os-t-title im-previewtitle">{WORDS.preview}</h2>
-          {vault && <FullKey label={`Vault ${vault.index}`} address={analysis?.vault ?? vault.address} />}
+          {!request && vault && <FullKey label={`Vault ${vault.index}`} address={analysis?.vault ?? vault.address} />}
           {done && <VaultChanges planned={done.planned} check={done.check} />}
           <dl className="im-rows">
             <div className="im-row" data-testid="s14-preview-fee">
@@ -367,7 +409,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
               <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : `≈${NBSP}${PROPOSAL_RENT}${NBSP}SOL`}</dd>
             </div>
             <div className="im-row" data-testid="s14-preview-pasted">
-              <dt className="os-t-body">{WORDS.pasted}</dt>
+              <dt className="os-t-body">{request ? "Requested transaction" : WORDS.pasted}</dt>
               <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : pasted.kind === "ok" ? bytes(pasted.bytes.length) : "—"}</dd>
             </div>
             <div className="im-row" data-testid="s14-preview-size">
@@ -411,7 +453,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
           {key && <p className="im-keyline os-t-mono-small" data-testid="s14-keyline">{WORDS.signsWith(walletName, shortKey(key))}</p>}
         </aside>
       </div>
-      {review && <ImportSheet onClose={() => setReview(null)} onRefresh={retry} review={review} current={current} receiptKey={receiptKey} onPendingChange={refreshReceipt} />}
+      {review && <ImportSheet onClose={() => setReview(null)} onRefresh={retry} review={review} current={current} receiptKey={receiptKey} onPendingChange={refreshReceipt} onResult={request?.onResult} />}
     </div>
   );
 }

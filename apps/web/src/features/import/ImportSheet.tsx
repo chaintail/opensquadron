@@ -15,6 +15,7 @@ import { HoldCreate } from "../send/HoldCreate.tsx";
 import { Actions, FullKey, VaultChanges } from "./Details.tsx";
 import { broadcastPreparedImport, ImportStop, prepareImport, recheckImport } from "./plan.ts";
 import type { ImportInput, PendingImport, PlannedImport } from "./plan.ts";
+import type { AppResult } from "./request.ts";
 import { showToast } from "./toast.ts";
 import { STATES, WORDS } from "./words.ts";
 
@@ -29,6 +30,7 @@ export interface ImportReview {
   routeMultisig: string;
   network: string;
   signatures: number;
+  origin?: string;
 }
 
 type Phase =
@@ -52,6 +54,7 @@ export function ImportSheet(props: {
   onRefresh: () => void;
   receiptKey: string;
   onPendingChange: () => void;
+  onResult?: ((result: AppResult) => void) | undefined;
 }) {
   const { review, current, receiptKey } = props;
   const { rpc, broadcast, input, planned, alsoApprove, routeMultisig, check, walletName, network, signatures } = review;
@@ -64,14 +67,20 @@ export function ImportSheet(props: {
   const serial = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const locked = useRef(false);
+  const reportTo = useRef(props.onResult);
+  const reported = useRef(false);
   useLayoutEffect(() => {
     callbacks.current = props;
     latest.current = wallet;
   });
 
   function matches() {
+    return callbacks.current.current && sameWallet();
+  }
+
+  function sameWallet() {
     const active = latest.current.wallet?.adapter;
-    return callbacks.current.current && active && active === adapter.current && active.name === walletName &&
+    return active && active === adapter.current && active.name === walletName &&
       active.connected && active.publicKey?.toBase58() === input.creator && latest.current.connected &&
       !latest.current.disconnecting && latest.current.publicKey?.toBase58() === input.creator && !!latest.current.signTransaction;
   }
@@ -84,7 +93,7 @@ export function ImportSheet(props: {
 
   useEffect(() => {
     const mine = ++serial.current;
-    if (!matches()) {
+    if (!matches() || (review.origin && alsoApprove)) {
       setPhase({ at: "stopped", message: CHANGED });
       return;
     }
@@ -157,6 +166,23 @@ export function ImportSheet(props: {
       return;
     }
 
+    // Only this newly verified submission belongs to the site. Resuming a prior receipt never calls it.
+    const index = value.intent.transactionIndex!;
+    const report = (status: AppResult["status"]) => {
+      if (!review.origin || reported.current || mine !== serial.current || !sameWallet()) return;
+      reported.current = true;
+      try { reportTo.current?.({ status, index }); }
+      catch { /* A closed client cannot turn a broadcast into a retry. */ }
+    };
+    const pending = () => {
+      if (!review.origin) {
+        setPhase({ at: "pending", message: pendingMessage });
+        return;
+      }
+      report("pending");
+      navigate(`/s/${encodeURIComponent(routeMultisig)}/import?vault=${input.vaultIndex}`);
+    };
+
     // The public receipt is durable. After navigation only status checks can resume.
     const abort = new AbortController();
     controller.current = abort;
@@ -168,25 +194,26 @@ export function ImportSheet(props: {
         lastValidBlockHeight: value.prepared.lastValidBlockHeight, signal: abort.signal,
       });
       if (mine !== serial.current || abort.signal.aborted) return;
-      if (result.state === "undecided" || result.state === "cancelled") {
-        setPhase({ at: "pending", message: pendingMessage });
+      if (result.state === "undecided" || result.state === "cancelled" ||
+          (result.state === "confirmed" && result.signature !== entry.signature)) {
+        pending();
         return;
       }
       forgetSubmission(receiptKey, entry.signature);
       callbacks.current.onPendingChange();
       if (result.state === "confirmed") {
-        const index = value.intent.transactionIndex!;
         forgetSharedReads();
         void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
         showToast(WORDS.created(index));
         callbacks.current.onClose();
+        report("submitted");
         navigate(`/s/${encodeURIComponent(routeMultisig)}/proposals/${index}`);
       } else {
         const message = result.state === "expired" ? BROADCAST_EXPIRED_MESSAGE : "Proposal creation failed. Check the wallet balance and try again.";
         setPhase({ at: "stopped", message });
       }
     } catch {
-      if (mine === serial.current) setPhase({ at: "pending", message: pendingMessage });
+      if (mine === serial.current && !abort.signal.aborted) pending();
     }
   }
 
@@ -195,7 +222,12 @@ export function ImportSheet(props: {
   const name = alsoApprove ? WORDS.createApprove : WORDS.create;
   const close = () => { cancel(); props.onClose(); };
   return (
-    <Sheet open onClose={close} label={name} title={name} meta={value ? `#${value.intent.transactionIndex}` : undefined} testId="s14-sign">
+    <Sheet open onClose={close} dismissible={!review.origin || phase.at !== "sending"}
+      label={name} title={name} meta={value ? `#${value.intent.transactionIndex}` : undefined} testId="s14-sign">
+      {review.origin && <div className="im-app-site os-block">
+        <span className="os-t-caption">Requested by</span>
+        <bdi className="os-t-label" dir="ltr" data-testid="s14-review-origin">{review.origin}</bdi>
+      </div>}
       {phase.at === "preparing" && <div className="im-status" role="status" data-testid="s14-sign-preparing">{STATES.preparing}</div>}
       {phase.at === "stopped" && <>
         <div className="os-block" role="alert" data-testid="s14-sign-stopped">{phase.message}</div>
