@@ -323,13 +323,22 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
     await access.member(principal.key, input.multisig);
     // Validate and burn the capability before any submission; concurrent requests cannot both proceed.
     binding?.assertCurrent();
-    const request = confirmations.consume(principal, input, binding?.confirmationScope);
+    const { request, expiresAt, useAgent } = confirmations.consumeDetails(principal, input, binding?.confirmationScope);
+    const wallet = (): SubmitProposalResult => ({
+      outcome: "openInApp", multisig: input.multisig,
+      link: core.config.siwsOrigin + draftPath(input.multisig, request) + "&expiresAt=" + expiresAt,
+      reason: "Propose this draft with your wallet.",
+    });
+    // A wallet-only review cannot become an agent submission if the squadron
+    // adds or enables an agent after the card was issued.
+    if (!useAgent) return wallet();
     try { await access.activeAgent(input.multisig); }
     catch (error) {
       if (!(error instanceof McpAuthError) || error.code !== "insufficient_scope") throw error;
-      return { outcome: "openInApp", multisig: input.multisig, link: `${core.config.siwsOrigin}${draftPath(input.multisig, request)}`, reason: "Propose this draft with your wallet." };
+      return wallet();
     }
     binding?.assertCurrent();
+    if (now() >= expiresAt) throw new McpAuthError(403, "invalid_confirmation", "The draft expired. Review a new draft.");
     return submit(request);
   }
 

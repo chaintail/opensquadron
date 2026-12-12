@@ -31,8 +31,8 @@ export class ConfirmCodeStore {
     const draftId = secret();
     const visible = { ...card, draftId, expiresAt };
     this.store.prune();
-    this.store.db.prepare("INSERT INTO mcp_confirm VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
-      draftId, digest(code), principal.key, grantMode(principal, scope), card.multisig, request, digest(request), expiresAt,
+    this.store.db.prepare("INSERT INTO mcp_confirm (id, code_hash, principal, mode, multisig, request, request_hash, expires_at, submit_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+      draftId, digest(code), principal.key, grantMode(principal, scope), card.multisig, request, digest(request), expiresAt, card.submitWith,
     );
     return {
       content: [{ type: "text", text: "Review this draft and hold to confirm in the card." }],
@@ -43,14 +43,21 @@ export class ConfirmCodeStore {
 
   /** Call only after assertAccess(..., 'write'); deletion is atomic, before any asynchronous submission. */
   consume(principal: McpPrincipal, input: SubmitProposalInput, scope?: string): DraftRequest {
+    return this.consumeDetails(principal, input, scope).request;
+  }
+
+  consumeDetails(principal: McpPrincipal, input: SubmitProposalInput, scope?: string) {
     const parsed = SubmitProposalInputSchema.safeParse(input);
     if (!parsed.success || !principal.scopes.includes("write")) throw refused();
     const { draftId, confirmCode, multisig } = parsed.data;
     const row = this.store.db.prepare(`DELETE FROM mcp_confirm
       WHERE id = ? AND code_hash = ? AND principal = ? AND mode = ? AND multisig = ? AND expires_at > ?
-      RETURNING request, request_hash`).get(draftId, digest(confirmCode), principal.key, grantMode(principal, scope), multisig, this.store.now());
+      RETURNING request, request_hash, expires_at, submit_with`).get(draftId, digest(confirmCode), principal.key, grantMode(principal, scope), multisig, this.store.now());
     if (!row || digest(row.request as string) !== row.request_hash) throw refused();
-    try { return DraftRequestSchema.parse(JSON.parse(row.request as string)); }
+    try {
+      const request = DraftRequestSchema.parse(JSON.parse(row.request as string));
+      return { request, expiresAt: Number(row.expires_at), useAgent: row.submit_with === "agent" };
+    }
     catch { throw refused(); }
   }
 }

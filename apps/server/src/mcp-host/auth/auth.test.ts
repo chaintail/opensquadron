@@ -522,3 +522,33 @@ test("real OAuth, remote tool transport and the member management API agree on o
   assert.equal((await send(query)).status, 401);
   assert.deepEqual((await clients()).json, []);
 });
+
+test("a wallet-only card keeps its consent and deadline even with an active agent", async t => {
+  const r = await rig(t);
+  const expiresAt = Date.now() + 45_000;
+  const result = await r.host.draftResult(principal, { ...makeCard(), submitWith: "wallet", expiresAt });
+  const input = { multisig, draftId: result._meta["opensquadron/draftId"], confirmCode: result._meta["opensquadron/confirmCode"] };
+  const never = async (): Promise<never> => { throw new Error("A wallet draft must not reach an agent"); };
+  result.structuredContent.submitWith = "agent";
+  const reply = await r.host.submitConfirmed(principal, input, never);
+  assert.equal(reply.outcome, "openInApp");
+  const url = new URL(reply.link);
+  assert.equal(url.search, "");
+  assert.deepEqual(parseDraftFragment(url.hash), makeCard().request);
+  assert.equal(new URLSearchParams(url.hash.slice(1)).get("expiresAt"), String(expiresAt));
+  await assert.rejects(r.host.submitConfirmed(principal, input, never), /confirmation/);
+});
+
+test("older connections upgrade once and preserve unexpired drafts as wallet-only", async () => {
+  const db = new Store(":memory:");
+  try {
+    db.db.exec(`CREATE TABLE mcp_confirm (
+      id TEXT PRIMARY KEY, code_hash TEXT NOT NULL, principal TEXT NOT NULL, mode TEXT NOT NULL, multisig TEXT NOT NULL,
+      request TEXT NOT NULL, request_hash TEXT NOT NULL, expires_at INTEGER NOT NULL
+    ) STRICT;`);
+    db.db.prepare("INSERT INTO mcp_confirm VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run("old", "hash", key, "oauth", multisig, "{}", "hash", Date.now() + 30_000);
+    new AuthStore(db.db);
+    new AuthStore(db.db);
+    assert.equal(db.db.prepare("SELECT submit_with FROM mcp_confirm WHERE id = 'old'").get()?.submit_with, "wallet");
+  } finally { db.close(); }
+});
