@@ -46,6 +46,8 @@ import {
   DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW,
   DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY,
   DEFAULT_MIN_SQUADRON_RPC_SHARE_PER_WINDOW,
+  createAgentTreasurySource,
+  createConfiguredPerpsVenues,
   createAgentHost,
   createVerifiedExecuteSignatureLookup,
   verifyVaultExecuteTransaction,
@@ -3273,4 +3275,158 @@ test("AG-24 & AG-27 (ported round-6 reviewer proofs): 1,000-tx spam finishes inc
     assert.equal(out2.status, "executed");
     if (out2.status === "executed") assert.equal(out2.executeSig, realExecAlt.sig);
   }
+});
+test("readiness verifies two endpoints and never presents an unavailable balance as zero", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const svm = makeSvm();
+  const member = makeWallet();
+  const agent = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: member.keypair, threshold: 1, timeLock: 0,
+    members: [
+      { key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: agent.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  const address = squad.multisigPda.toBase58();
+  const key = { multisig: address, address: agent.address, origin: "generated" as const, paused: false, createdAt: NOW, updatedAt: NOW };
+  let mode = "current";
+  let calls = 0;
+  const { rpc } = makeLocalRpc(svm);
+  const host = createAgentHost(core, {
+    rpc: {
+      ...rpc,
+      async readVerified(addresses, options) {
+        calls++;
+        const verified = await rpc.readVerified(addresses, options);
+        if (mode === "disagreement") verified.read.match = false;
+        return verified;
+      },
+      async getAccount(account, options) {
+        calls++;
+        if (mode === "unavailable") throw new Error("RPC temporarily offline");
+        if (mode === "misdirected") return rpc.getAccount(address);
+        if (mode === "concurrent pause") key.paused = true;
+        return rpc.getAccount(account, options);
+      },
+    },
+    now: () => NOW,
+    allowedSquadrons: [address],
+    keys: {
+      list: () => [key], get: () => ({ ...key }), create: () => assert.fail("already issued"),
+      setPaused: (_, paused) => ({ ...key, paused }), pause: () => assert.fail(), resume: () => assert.fail(),
+      signProposal: () => assert.fail("read-only status"),
+    },
+  });
+  const initial = await host.getAgent(address);
+  assert.equal(initial?.state, "active");
+  assert.equal(initial?.rentLamports, "0");
+  assert.equal(initial?.mode, "rule");
+  assert.equal(initial?.provider, "none");
+  svm.airdrop(agent.keypair.publicKey, 150_000_000n);
+  assert.equal((await host.getAgent(address))?.rentLamports, "150000000");
+  for (mode of ["misdirected", "disagreement", "unavailable"]) {
+    await assert.rejects(host.getAgent(address), (error: unknown) =>
+      error instanceof HttpError && error.status === 503 && error.code === "SQUADRON_UNAVAILABLE");
+  }
+  mode = "concurrent pause";
+  assert.equal((await host.getAgent(address))?.state, "paused");
+  key.paused = false;
+  calls = 0;
+  assert.equal((await host.patchAgent(address, { paused: true })).state, "paused");
+  assert.equal(calls, 0);
+});
+
+test("readiness checks zero and duplicate token rows and the oldest venue source clock", async () => {
+  const svm = makeSvm();
+  const member = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: member.keypair, threshold: 1, timeLock: 0,
+    members: [{ key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() }],
+  });
+  const { rpc } = makeLocalRpc(svm);
+  const address = squad.multisigPda.toBase58();
+  const snapshot = await loadSquadron(rpc, address);
+  const account = makeWallet().address;
+  const tokenProgram = makeWallet().address;
+  const zero = { value: "0", observedAt: NOW - 300, source: "chain" as const, stale: false };
+  let scenario = "current";
+  const source = createAgentTreasurySource({
+    ...rpc,
+    getSolBalance: async () => ({ ...zero, value: "1234567", observedAt: NOW - 5 }),
+    getTokenBalances: async owner => {
+      const row = { owner, mint: USDC_MINT, tokenProgram, account, amount: { ...zero, stale: scenario === "stale" } };
+      return scenario === "duplicate" ? [row, row] : [row];
+    },
+  }, {
+    now: () => NOW,
+    venues: [{
+      positions() { return assert.fail("must retain evidence"); },
+      positionsWithEvidence: async () => ({
+        positions: [], observedAt: NOW, sourceAt: scenario === "old mark" ? NOW - 60_001 : NOW - 500,
+      }),
+    }],
+  });
+  assert.equal((await source.balancesWithEvidence!(snapshot)).observedAt, NOW - 300);
+  assert.equal((await source.positionsWithEvidence!(snapshot)).observedAt, NOW - 500);
+  scenario = "duplicate";
+  await assert.rejects(source.balances(snapshot), /token account/i);
+  scenario = "stale";
+  await assert.rejects(source.balances(snapshot), /invalid treasury evidence/i);
+  scenario = "old mark";
+  await assert.rejects(source.positions(snapshot), /invalid treasury evidence/i);
+  assert.ok(createConfiguredPerpsVenues().some(v => v.id === "jupiter" && "positionsWithEvidence" in v));
+});
+
+test("readiness retries an unavailable scheduled briefing using keyless prices, then respects daily cadence", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const svm = makeSvm();
+  const member = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: member.keypair, threshold: 1, timeLock: 0,
+    members: [{ key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() }],
+  });
+  const { rpc, sent } = makeLocalRpc(svm);
+  const address = squad.multisigPda.toBase58();
+  let now = NOW;
+  let calls = 0;
+  const market: MarketData = {
+    id: "keyless",
+    prices: async () => {
+      calls++;
+      if (calls === 1) throw new Error("rate limit");
+      return { SOL: { source: "pyth", value: "123.45", observedAt: now, stale: false } };
+    },
+    history: async () => [], pools: async () => [], tokenInfo: async () => ({ flags: [] }),
+  };
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, market, allowedSquadrons: [address],
+    source: {
+      snapshot: async m => loadSquadron(rpc, m),
+      balances: async () => [{
+        holder: "vault", vaultIndex: 0, owner: squad.vaultPda.toBase58(), asset: { mint: "SOL", decimals: 9 }, amount: "2000000000",
+      }],
+      positions: async () => [],
+    },
+    briefingProposals: async () => [],
+  });
+  host.store.saveProfile(address, { duties: ["briefing"], updatedAt: now });
+  await host.pollAll();
+  assert.equal(await host.latestBriefing(address), null);
+  now += 59_999;
+  await host.pollAll();
+  assert.equal(calls, 1);
+  now++;
+  await host.pollAll();
+  const daily = await host.latestBriefing(address);
+  assert.equal(daily?.nav.navUsd, "246.90");
+  assert.deepEqual(daily?.nav.priceSources, ["pyth", "chain"]);
+  assert.match(daily?.summary?.text ?? "", /policy checks are unavailable/i);
+  now += 60_000;
+  await host.pollAll();
+  assert.equal(calls, 2);
+  assert.equal((await host.listBriefings(address)).length, 1);
+  assert.equal(sent.length, 0);
 });

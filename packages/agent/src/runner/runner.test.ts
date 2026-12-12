@@ -896,6 +896,7 @@ test("no CoinGecko reading returns advised with zero proposals; bad policy signa
   const advised = await noCgRunner.run("schedule");
   assert.equal(advised?.status, "advised");
   assert.deepEqual(advised?.options, []);
+  assert.match(advised?.error ?? "", /No current CoinGecko prices/);
   assert.equal(fx.rpcHarness.sent.length, 0);
 
   // Policy signed by the agent key (not a human member) is refused.
@@ -3195,5 +3196,56 @@ test("AG-27: transient lookup failure or inconclusive not-found stays undecided 
     assert.equal(runNowRecovered?.status, "proposed", "manual runNow must still recover an undecided proposal after 5 attempts");
     assert.equal(runNowRecovered?.proposal?.index, "2");
     assert.equal(observedProposalMap(ctx.store.readEvents(ctx.fx.multisigAddr)).get("1")?.status, "executed");
+  }
+});
+test("late pause, superseded policy and expired account evidence stop a pending proposal", async () => {
+  for (const phase of ["stale account", "expired before signing", "superseded policy", "paused before signing", "paused during signing"]) {
+    const fx = setupSquadron();
+    let now = NOW;
+    let paused = false;
+    let withdrawn = false;
+    let signed = 0;
+    const pol = await signedPolicy(fx.multisigAddr, fx.human1);
+    const balances = thinBreachBalances(fx.vault0);
+    const source = fx.source(balances);
+    source.balancesWithEvidence = async () => ({ balances, observedAt: phase === "stale account" ? NOW - 60_001 : NOW });
+    source.positionsWithEvidence = async () => ({ positions: [], observedAt: NOW, sourceAt: NOW - 60_000 });
+    const sign = signerFromAgentSigner(fx.agent.signer());
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr, agentKey: fx.agent.address, rpc: fx.rpcHarness.rpc,
+      source, policy: () => withdrawn ? null : pol, isPaused: trigger => {
+        assert.equal(trigger, "schedule");
+        return paused;
+      },
+      policySignatures: p => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
+      coingecko: makeCoinGecko(() => now), swap: makeSwapPlanner().planner,
+      store: new FileAuditStore(join(tempDir("agt02-final-check-"), "audit")),
+      signStep: async (step, bytes) => {
+        signed++;
+        const result = await sign(step, bytes);
+        if (phase === "paused during signing") paused = true;
+        return result;
+      },
+      now: () => now,
+      hooks: {
+        afterAttemptPersisted() {
+          if (phase === "expired before signing") now++;
+          if (phase === "superseded policy") withdrawn = true;
+          if (phase === "paused before signing") paused = true;
+        },
+      },
+    });
+    if (phase === "stale account") {
+      const row = await runner.run("schedule");
+      assert.equal(row?.status, "error");
+      assert.match(row?.error ?? "", /treasury balances and positions could not be verified/i);
+    } else {
+      const row = await runner.run("schedule");
+      assert.equal(row?.status, "error", phase);
+      assert.match(row?.error ?? "", /expired|policy changed|agent paused/i);
+    }
+    assert.equal(signed, phase === "paused during signing" ? 1 : 0, phase);
+    assert.equal(fx.rpcHarness.sent.length, 0, phase);
+    assert.equal(fx.onChainTransactionIndex(), 0n, phase);
   }
 });

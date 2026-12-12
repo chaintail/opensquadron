@@ -502,10 +502,12 @@ test("run-now rate limit returns 429 with Retry-After and resets after the windo
   assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, headers)).status, 200);
 });
 
-test("without AGENT_KEY_SECRET, createRouter mounts cleanly, reads work and mutations return 503", async (t) => {
+test("without AGENT_KEY_SECRET, the key service reports 503 while read-only services remain available", async (t) => {
   const f = await startFixtureServer(t, { noKeys: true });
   const headers = await f.login(f.member);
-  assert.equal((await f.call(`/v1/squadrons/${f.multisigAddr}/agent`)).status, 404);
+  const status = await f.call(`/v1/squadrons/${f.multisigAddr}/agent`);
+  assert.equal(status.status, 503);
+  assert.equal(ApiErrorSchema.parse(status.body).error.code, "AGENT_UNAVAILABLE");
   const post = await f.call(`/v1/squadrons/${f.multisigAddr}/agent`, "POST", {}, headers);
   assert.equal(post.status, 503);
   assert.equal(ApiErrorSchema.parse(post.body).error.code, "AGENT_UNAVAILABLE");

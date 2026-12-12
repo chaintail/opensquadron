@@ -483,8 +483,9 @@ export function createAgentRouter(
 
   router.get("/squadrons/:multisig/agent", requireOfferedSquadron, async (req, res) => {
     const multisig = parseMultisig(req.params.multisig);
-    const view = host ? await host.getAgent(multisig) : null;
-    if (!view) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent member.");
+    if (!host?.hasKeys) throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key service is not configured.");
+    const view = await host.getAgent(multisig);
+    if (!view) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent key.");
     res.json(AgentStateViewSchema.parse(view));
   });
 
