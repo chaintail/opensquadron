@@ -1709,7 +1709,7 @@ test("AG-19: author revisions do not extend pending expiry, over-revised drafts 
   }
 });
 
-test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respect minimum intervals and global concurrency caps, and pollAll stays fair across slow/busy squadrons", async () => {
+test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respect minimum intervals and global concurrency caps, and pollAll stays fair across slow/busy squadrons", async (t) => {
   const root = tempDir("agt02-host-ag20-");
   const { core, close } = makeCore(":memory:");
   try {
@@ -1761,8 +1761,8 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     let peakAudits = 0;
     let slowMultisig: Address | null = null;
     let slowGate: Promise<void> | null = null;
-    let slowEntered = Promise.withResolvers<void>();
-    const runDelayMs = { value: 0 };
+    const slowEntered = Promise.withResolvers<void>();
+    let overlap = false;
 
     const baseCg = makeCoinGecko(() => now);
     const host = createAgentHost(core, {
@@ -1782,7 +1782,7 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
         activeAudits++;
         peakAudits = Math.max(peakAudits, activeAudits);
         try {
-          if (runDelayMs.value > 0) await new Promise((r) => setTimeout(r, runDelayMs.value));
+          if (overlap) await new Promise<void>((resolve) => setImmediate(resolve));
           return [];
         } finally {
           activeAudits--;
@@ -1797,8 +1797,8 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
             if (snap.multisig === slowMultisig && slowGate) {
               slowEntered.resolve();
               await slowGate;
-            } else if (runDelayMs.value > 0) {
-              await new Promise((r) => setTimeout(r, runDelayMs.value));
+            } else if (overlap) {
+              await new Promise<void>((resolve) => setImmediate(resolve));
             }
             return thinBalances(vaultByMs.get(snap.multisig)!);
           } finally {
@@ -1855,12 +1855,12 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     now += 10_000;
     peakRuns = 0;
     peakAudits = 0;
-    runDelayMs.value = 25;
+    overlap = true;
     for (const s of [sqA, sqB, sqC, sqD, sqE]) {
       host.enqueueWatcherEvent({ kind: "watcher.proposal", multisig: s.addr, detail: "fanout" });
     }
     await host.drain();
-    runDelayMs.value = 0;
+    overlap = false;
     assert.ok(peakRuns >= 1 && peakRuns <= 2, `global run concurrency exceeded cap 2: peak=${peakRuns}`);
     assert.ok(peakAudits >= 1 && peakAudits <= 2, `global audit concurrency exceeded cap 2: peak=${peakAudits}`);
 
@@ -1871,12 +1871,18 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     const releaseSlow = Promise.withResolvers<void>();
     slowMultisig = sqA.addr;
     slowGate = releaseSlow.promise;
-    slowEntered = Promise.withResolvers<void>();
-    const startedAt = Date.now();
-    const pollRes = await host.pollAll();
-    const elapsedMs = Date.now() - startedAt;
-    assert.ok(elapsedMs < 2_000, `pollAll stalled behind slow squadron A (${elapsedMs} ms)`);
-    assert.ok(pollRes.errors.includes(sqA.addr), "slow squadron A should time out cleanly in pollAll");
+    // Time out only the deliberately stalled read. On a loaded machine healthy
+    // RPC fixtures and local signature checks can themselves take over 80 ms.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.after(() => releaseSlow.resolve());
+    const firstPoll = host.pollAll();
+    await slowEntered.promise;
+    t.mock.timers.tick(79);
+    await Promise.resolve();
+    assert.equal(activeRuns, 1);
+    t.mock.timers.tick(1);
+    const pollRes = await firstPoll;
+    assert.deepEqual(pollRes.errors, [sqA.addr], "only the deliberately stalled read times out");
     for (const s of [sqB, sqC, sqD, sqE]) {
       assert.equal(
         host.listRuns(s.addr, { limit: 100 }).length,
@@ -1888,10 +1894,11 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     // 5. While sqA is STILL busy, a second pollAll skips sqA immediately (0 timeout delay!) and advances sqB..sqE.
     now += 10_000;
     const beforeSkipCounts = new Map([sqB, sqC, sqD, sqE].map((s) => [s.addr, host.listRuns(s.addr, { limit: 100 }).length]));
-    const skipStarted = Date.now();
+    // No clock advance is available to this poll. Queuing a second wait on A
+    // would prevent the promise from resolving.
     const skipRes = await host.pollAll();
-    assert.ok(Date.now() - skipStarted < 1_000);
-    assert.ok(!skipRes.errors.includes(sqA.addr), "already-busy squadron A is skipped immediately without waiting");
+    assert.deepEqual(skipRes.errors, [], "busy A is skipped and the other four complete");
+    assert.equal(activeRuns, 1, "the original slow read stays in flight");
     for (const s of [sqB, sqC, sqD, sqE]) {
       assert.equal(host.listRuns(s.addr, { limit: 100 }).length, beforeSkipCounts.get(s.addr)! + 1);
     }
