@@ -226,9 +226,9 @@ export function mintsOf(proposals: readonly ProposalView[]): string[] {
   return out;
 }
 
-/** Executed proposals, newest first by proposal index. */
+/** Executed proposals, newest execution first. Use the full index to break same-second ties. */
 export function executedOf(proposals: readonly ProposalView[]): ProposalView[] {
-  return proposals.filter((p) => p.status === "executed").sort((a, b) => (BigInt(b.index) < BigInt(a.index) ? -1 : BigInt(b.index) > BigInt(a.index) ? 1 : 0));
+  return proposals.filter((p) => p.status === "executed").sort((a, b) => b.statusAt - a.statusAt || (BigInt(b.index) < BigInt(a.index) ? -1 : BigInt(b.index) > BigInt(a.index) ? 1 : 0));
 }
 
 export function activityRows(proposals: readonly ProposalView[], input: RowInputs): ActivityRow[] {
@@ -242,10 +242,21 @@ export type VaultFilter = "all" | number;
 export interface Filters {
   kind: KindFilter;
   vault: VaultFilter;
+  search?: string;
 }
 
 export function applyFilters(rows: readonly ActivityRow[], f: Filters): ActivityRow[] {
-  return rows.filter((r) => (f.kind === "all" || r.kind === f.kind) && (f.vault === "all" || r.vaultIndex === f.vault));
+  const needle = f.search?.trim() ?? "";
+  const lower = needle.toLowerCase();
+  return rows.filter((r) => {
+    if ((f.kind !== "all" && r.kind !== f.kind) || (f.vault !== "all" && r.vaultIndex !== f.vault)) return false;
+    if (!needle) return true;
+    if (/^#?\d+$/.test(needle)) return r.index === needle.replace(/^#/, "");
+    // Public keys and signatures are case-sensitive. Names and personal labels are not.
+    if ([r.mint, r.counterpartyAddress, r.fillSignature].some((v) => v?.includes(needle))) return true;
+    return [r.kind, r.title, r.label, r.vaultLabel, r.asset, r.counterparty]
+      .some((v) => v?.toLowerCase().includes(lower));
+  });
 }
 
 export function resolveKind(value: string | null): KindFilter {
@@ -346,39 +357,79 @@ export function statusWord(p: ProposalView): string {
 
 // ---- labels ----
 
-export const LABELS_KEY = "opensquadron.activity.labels.v1";
+export const LABELS_KEY = "opensquadron.activity.labels.v2";
+export const LEGACY_LABELS_KEY = "opensquadron.activity.labels.v1";
 export const LABEL_MAX = 80;
 
-type LabelStore = Record<string, Record<string, string>>;
+export function labelsKey(
+  network: string,
+  identity: { mode: "none" } | { mode: "watch" | "wallet"; key: string },
+  multisig: string,
+): string {
+  const who = identity.mode === "none" ? "local" : identity.key;
+  return [LABELS_KEY, network, identity.mode, who, multisig].join(":");
+}
 
-export function readLabels(multisig: Address, storage: Pick<Storage, "getItem"> | null): Record<string, string> {
-  if (!storage) return {};
+type LabelReader = Pick<Storage, "getItem">;
+type LabelWriter = Pick<Storage, "getItem" | "setItem">;
+type Labels = Record<string, string>;
+
+const indexPattern = /^(?:0|[1-9][0-9]{0,19})$/;
+const cleanLabel = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
+
+function checkedLabels(value: unknown): Labels {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid labels");
+  const labels: Labels = {};
+  for (const [index, text] of Object.entries(value)) {
+    if (!indexPattern.test(index) || typeof text !== "string" || text.length > LABEL_MAX) throw new Error("invalid label");
+    const clean = cleanLabel(text);
+    if (clean) labels[index] = clean;
+  }
+  return labels;
+}
+
+export function readLabels(scope: string, storage: LabelReader | null): Labels {
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(LABELS_KEY) ?? "{}");
-    if (typeof parsed !== "object" || parsed === null) return {};
-    const mine = (parsed as LabelStore)[multisig];
-    if (typeof mine !== "object" || mine === null) return {};
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(mine)) if (typeof v === "string" && v.trim() !== "") out[k] = v.slice(0, LABEL_MAX);
-    return out;
+    return checkedLabels(JSON.parse(storage?.getItem(scope) ?? "{}"));
   } catch {
     return {};
   }
 }
 
-/** Writes one label (an empty text removes it) and returns the labels now kept. */
-export function writeLabel(multisig: Address, index: string, text: string, storage: Pick<Storage, "getItem" | "setItem"> | null): Record<string, string> {
-  const next = { ...readLabels(multisig, storage) };
-  const clean = text.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
-  if (clean === "") delete next[index];
-  else next[index] = clean;
-  if (storage) {
-    try {
-      const all = JSON.parse(storage.getItem(LABELS_KEY) ?? "{}") as LabelStore;
-      storage.setItem(LABELS_KEY, JSON.stringify({ ...(typeof all === "object" && all !== null ? all : {}), [multisig]: next }));
-    } catch {
-      // Storage refused (private mode or full): the label lasts for this page only.
+/** Old notes were shared by every identity. Only show them in an explicit recovery preview. */
+export function legacyLabels(multisig: string, storage: LabelReader | null): Labels {
+  try {
+    const data: unknown = JSON.parse(storage?.getItem(LEGACY_LABELS_KEY) ?? "{}");
+    if (data && typeof data === "object" && Object.hasOwn(data, multisig)) {
+      return checkedLabels((data as Record<string, unknown>)[multisig]);
     }
-  }
+  } catch { /* Never modify an unreadable legacy store. */ }
+  return {};
+}
+
+export class LabelConflict extends Error {}
+
+function updateLabels(scope: string, storage: LabelWriter | null, update: (next: Labels) => void): Labels {
+  if (!storage) throw new Error("storage unavailable");
+  const raw = storage.getItem(scope);
+  const next = checkedLabels(JSON.parse(raw ?? "{}"));
+  update(next);
+  const result = JSON.stringify(next);
+  if (storage.getItem(scope) !== raw) throw new LabelConflict();
+  storage.setItem(scope, result);
+  if (storage.getItem(scope) !== result) throw new LabelConflict();
   return next;
+}
+
+/** Only edit the version the person saw. Other proposals may have changed in another tab. */
+export function writeLabel(
+  scope: string, index: string, text: string, storage: LabelWriter | null, expected?: string,
+): Labels {
+  return updateLabels(scope, storage, (next) => {
+    if (!indexPattern.test(index)) throw new Error("invalid index");
+    if (expected !== undefined && (next[index] ?? "") !== expected) throw new LabelConflict();
+    const clean = cleanLabel(text);
+    if (clean) next[index] = clean;
+    else delete next[index];
+  });
 }

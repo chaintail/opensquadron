@@ -34,7 +34,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 /** Oldest first. The screen lists newest first; the file reads like a ledger. */
 export function recordsOf(rows: readonly ActivityRow[]): ExportRecord[] {
   return [...rows]
-    .sort((a, b) => (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0))
+    .sort((a, b) => a.at - b.at || (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0))
     .map((r) => ({
       proposal: r.index,
       executed_at: iso(r.at),
@@ -52,8 +52,8 @@ export function recordsOf(rows: readonly ActivityRow[]): ExportRecord[] {
 }
 
 /** Text a spreadsheet would run as a formula starts with one of these; a quote in front keeps it text. */
-const FORMULA = /^[=+\-@\t\r]/;
-const TEXT_COLUMNS: readonly Column[] = ["title", "counterparty", "label", "vault"];
+const FORMULA = /^(?:[\t\r\n]|[\s\u200B-\u200F\uFEFF]*[=+\-@＝＋－＠])/u;
+const TEXT_COLUMNS: readonly Column[] = ["title", "counterparty", "label", "vault", "asset"];
 
 function cell(column: Column, value: string | null): string {
   if (value === null) return "";

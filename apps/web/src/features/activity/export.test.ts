@@ -108,3 +108,20 @@ test("rows read oldest first and the JSON carries the same records", () => {
 test("file names carry the start and end of the squadron address", () => {
   assert.equal(fileName(data.snapshot.multisig, "csv"), "opensquadron-activity-HSVR-DN7a.csv");
 });
+
+test("CSV and JSON use the time of execution before the proposal number", () => {
+  const [four, one] = activityRows(data.proposals, inputs);
+  const rows = [{ ...four!, at: one!.at }, { ...one!, at: four!.at }];
+  assert.equal(toCsv(rows).split("\r\n")[1]!.split(",")[0], "4");
+  assert.equal(JSON.parse(toJson(data.snapshot.multisig, rows)).rows[0].proposal, "4");
+});
+
+test("spreadsheet protections include token symbols and indented text without changing JSON", () => {
+  const [row] = activityRows(data.proposals, inputs);
+  for (const risky of ["=test", "  +test", "   @test", "-test", "\u200b＝test", "\ntext", "\ttext"]) {
+    const rows = [{ ...row!, asset: risky, label: risky, vaultLabel: risky, title: risky, counterparty: risky }];
+    const csv = toCsv(rows);
+    assert.equal(csv.split("'" + risky).length - 1, 5);
+    assert.equal(JSON.parse(toJson(data.snapshot.multisig, rows)).rows[0].label, risky);
+  }
+});

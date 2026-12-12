@@ -201,7 +201,7 @@ test.describe("rows", () => {
       expect(m.over, id).toBeLessThanOrEqual(2);
       expect(m.right, id).toBeLessThanOrEqual(m.win);
     }
-    await page.screenshot({ path: `${SHOTS}/320-default.png` });
+    if (process.env.OSQ_ACTIVITY_SCREENSHOTS !== "off") await page.screenshot({ path: `${SHOTS}/320-default.png` });
   });
 
   test("a row opens its proposal", async ({ page }) => {
@@ -272,6 +272,93 @@ test.describe("exports", () => {
 });
 
 test.describe("labels", () => {
+  test("local search narrows both exports, preserves private terms and resets with Escape", async ({ page }) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    const url = page.url();
+    await expect(page.getByTestId("s15-row-4-basis")).toHaveText("Collateral");
+    await page.getByTestId("s15-row-4-label").click();
+    await page.getByTestId("s15-label-input").fill("November reserve");
+    await page.getByTestId("s15-label-save").click();
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("November reserve");
+    await page.getByTestId("s15-find").click();
+    const search = page.getByTestId("s15-search");
+    await expect(search).toBeFocused();
+    await search.fill("novemBER");
+    await expect(page.getByTestId("s15-count")).toHaveText("1 of 2 executed");
+    await expect(page.getByTestId("s15-row-1")).toHaveCount(0);
+    expect(page.url()).toBe(url);
+    expect(parseCsv((await download(page, "s15-export-csv")).text).slice(1).map((r) => r[0])).toEqual(["4"]);
+    expect(JSON.parse((await download(page, "s15-export-json")).text).rows).toHaveLength(1);
+    await search.fill("#1");
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await search.fill("no matching label");
+    await expect(page.getByTestId("s15-empty-filtered")).toBeVisible();
+    await expect(page.getByTestId("s15-export-csv")).toBeDisabled();
+    await search.press("Escape");
+    await expect(page.getByTestId("s15-find")).toBeFocused();
+    await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
+    await page.getByTestId("s15-find").click();
+    await search.fill("JUPITER");
+    await page.getByTestId("s15-kind-settings").click();
+    await page.getByTestId("s15-show-all").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
+    await expect(search).toHaveCount(0);
+  });
+
+  test("earlier browser notes require preview and save, stale edits cannot overwrite them", async ({ page }) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await page.evaluate(() => {
+      const squadron = location.pathname.split("/")[2]!;
+      localStorage.setItem("opensquadron.activity.labels.v1", JSON.stringify({ [squadron]: { "4": "From a shared account" } }));
+    });
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("Add label");
+    expect((await download(page, "s15-export-json")).text).not.toContain("From a shared account");
+    await page.getByTestId("s15-row-4-label").click();
+    await expect(page.getByTestId("s15-label-input")).toHaveValue("");
+    await page.getByTestId("s15-label-preview").click();
+    await expect(page.getByTestId("s15-label-sheet")).toContainText("From a shared account");
+    await page.getByTestId("s15-label-copy").click();
+    await expect(page.getByTestId("s15-label-input")).toHaveValue("From a shared account");
+    await page.getByTestId("s15-label-save").click();
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("From a shared account");
+    await page.getByTestId("s15-row-4-label").click();
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith("opensquadron.activity.labels.v2:"))!;
+      const newValue = JSON.stringify({ "4": "Changes in another tab" });
+      localStorage.setItem(key, newValue);
+      dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    });
+    await page.getByTestId("s15-label-input").fill("Stale");
+    await page.getByTestId("s15-label-save").click();
+    await expect(page.getByTestId("s15-label-error")).toContainText("another tab");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("Changes in another tab");
+  });
+
+  test("full storage leaves the draft open and does not report a save", async ({ page }) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name.startsWith("opensquadron.activity.labels.v2:")) throw new DOMException("full", "QuotaExceededError");
+        original.call(this, name, value);
+      };
+    });
+    await page.getByTestId("s15-row-4-label").click();
+    await page.getByTestId("s15-label-input").fill("Payroll");
+    await page.getByTestId("s15-label-save").click();
+    await expect(page.getByTestId("s15-label-error")).toContainText("Couldn’t save");
+    await expect(page.getByTestId("s15-label-input")).toHaveValue("Payroll");
+    await page.getByTestId("s15-label-cancel").click();
+    await expect(page.getByTestId("s15-row-4-label")).toHaveText("Add label");
+  });
+
   test("a label is kept, shows on the row, goes into the export and can be removed", async ({ page }, info) => {
     await boot(page);
     await open(page);
