@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult, ExposureLine } from "@opensquadron/contracts";
 import { calculateStress } from "@opensquadron/risk";
-import { createFixtureData, createFixtureProvider, FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
+import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
 import { DataProviderRoot } from "../../../data/api/index.ts";
 import type { DataProvider, DataReadContext } from "../../../data/api/index.ts";
@@ -39,7 +39,36 @@ function dataFor(name: string): FixtureData {
   const now = Date.now();
   const age = name === "old" ? 5 * 60_000 : 4_000;
   const sol = d.risk.exposure[0] as ExposureLine;
-  d.risk.observedAt = now - age;
+  d.risk.observedAt = name === "future" ? now + 200_000 : now - age;
+  const at = now - (name === "expired" ? 64_000 : 4_000);
+  for (const price of [...Object.values(d.prices), ...d.overview.balances.map(b => b.price)]) {
+    if (price) Object.assign(price, { observedAt: at, sourceAt: at });
+  }
+  if (name === "gap") {
+    const primary = d.overview.balances.find(b => b.asset.mint === "SOL")!.price!;
+    Object.assign(primary, {
+      readings: [{ ...primary }, { ...primary, source: "coingecko", value: "144.05" }, { ...primary, source: "cmc", value: "143.95" }],
+      disagreement: { limitBps: 100 },
+    });
+  }
+  if (name === "missing-primary") {
+    const native = d.overview.balances.find(b => b.asset.mint === "SOL")!;
+    delete native.price;
+    delete native.valueUsd;
+  }
+  if (name === "partial" || name === "unpriced") {
+    const first = d.overview.balances[0]!;
+    const unknown = {
+      holder: first.holder, vaultIndex: first.vaultIndex, owner: first.owner, amount: "1",
+      asset: { mint: CONTROLLER, symbol: "SOL", decimals: 9 },
+    };
+    if (name === "partial") d.overview.balances.push(unknown);
+    else {
+      d.overview.balances = [unknown];
+      Object.assign(d.risk, { navUsd: "0", liquidReservesUsd: "0", exposure: [], concentration: [], stress: [] });
+      return d;
+    }
+  }
   if (name === "fixture") return d;
   // The 50% hedge of the fixture, the stress rows the risk package computes for it.
   withExposure(d.risk, [sol], SCENARIOS);
@@ -81,6 +110,7 @@ function controlled(base: DataProvider): DataProvider {
   return {
     read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
       if (control.fail) return Promise.reject(new Error("Both endpoints failed"));
+      if (state === "missing-primary" && name === "useRisk") return Promise.reject(new Error("SOL price unavailable"));
       if (!control.hold) return base.read(name, params, context);
       return new Promise((resolve, reject) => {
         control.held.push(() => base.read(name, params, context).then(resolve, reject));

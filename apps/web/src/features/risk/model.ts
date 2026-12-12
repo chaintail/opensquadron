@@ -5,9 +5,12 @@
  * shares and runway go through the exact helpers of @opensquadron/risk with the rounding named here.
  * The stress table is the report's own `stress` rows: this file formats them and never recomputes one.
  */
-import type { Exact, ExposureLine, RiskReport, StressRow, UnixMs } from "@opensquadron/contracts";
+import type { Exact, ExposureLine, RiskReport, StressRow, UnixMs, ValuedBalance } from "@opensquadron/contracts";
 import { abs, add, calculateRunwayMonths, compare, divide, multiply, normalize } from "@opensquadron/risk";
 import { MINUS, NBSP, decimalParts, leverage, percent, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
+import { balanceReadings, outdated, positive, quote } from "../../data/market/prices.ts";
+import type { PriceCheck, Quote } from "../../data/market/prices.ts";
+import { heldAssets } from "../market/model.ts";
 
 /** Display rounding for money and shares on this screen. */
 export const ROUND = "halfEven" as const;
@@ -31,7 +34,9 @@ const SPEND = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$/;
 
 /** The typed spend as an exact decimal, or null when it is not a plain amount of dollars and cents. */
 export function parseSpend(text: string): Exact | null {
-  const t = text.trim().replace(/^\$/, "").replace(/,/g, "");
+  const raw = text.trim().replace(/^\$/, "");
+  if (raw.includes(",") && !/^[1-9]\d{0,2}(,\d{3})+(\.\d{1,2})?$/.test(raw)) return null;
+  const t = raw.replace(/,/g, "");
   return SPEND.test(t) ? normalize(t) : null;
 }
 
@@ -46,6 +51,35 @@ export function runwayMonths(reservesUsd: Exact, spendUsd: Exact | undefined): E
 export function oneDecimal(value: Exact): string {
   const p = decimalParts(value, 1, "floor");
   return `${p.negative && !p.zero ? MINUS : ""}${p.whole}.${p.fraction}`;
+}
+
+/** Balance coverage can differ from comparison coverage. A fallback quote cannot repair a missing valuation. */
+export function valuationCoverage(balances: readonly ValuedBalance[], now: number) {
+  const held = balances.filter(b => positive(b.amount));
+  const assets = heldAssets(held);
+  const observed = balanceReadings(held);
+  const symbols = new Map(assets.map(a => [a.mint, a.symbol]));
+  const missing = new Set<string>();
+  const old = new Set<string>();
+  let valued = false;
+  for (const b of held) {
+    const price = quote(b.price);
+    if (b.valueUsd === undefined) missing.add(b.asset.mint);
+    else {
+      valued = true;
+      if (!price || outdated(price, now)) old.add(b.asset.mint);
+    }
+  }
+  const prices: Record<string, Quote | undefined> = Object.fromEntries(assets.map(a => [a.mint, observed[a.mint]?.[0]]));
+  return { assets, observed, prices, symbols, missing, old, valued };
+}
+
+/** Never turn an alternate price, a disputed price, or an old report into an apparent SOL holding. */
+export function solRate(input: unknown, check: PriceCheck | undefined, now: number): Exact | null {
+  const price = quote(input);
+  return price && check && !check.invalid && !check.referenceIsFallback &&
+      (check.status === "single" || check.status === "compared") && !outdated(price, now)
+    ? price.value : null;
 }
 
 // ---- metric row ----
@@ -203,7 +237,7 @@ export interface ConcentrationRow {
   text: string;
 }
 
-/** A mint is shown by its symbol when the balances name one, else in short form. */
+/** Only a symbol verified against the mint and decimals belongs in this map. */
 export function assetName(asset: string, symbols: ReadonlyMap<string, string>): string {
   return symbols.get(asset) ?? (asset.length > 12 ? shortKey(asset) : asset);
 }
@@ -269,5 +303,5 @@ export function stressRows(report: RiskReport): StressLine[] {
 // ---- freshness ----
 
 export function isOld(observedAt: UnixMs, now: UnixMs): boolean {
-  return now - observedAt > STALE_MS;
+  return observedAt > now || now - observedAt > STALE_MS;
 }
