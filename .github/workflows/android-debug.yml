@@ -18,6 +18,7 @@ on:
     branches: [main, "release/**"]
     paths:
       - "apps/android/**"
+      - "tools/gates/a1/**"
       - "packages/ui-tokens/out/**"
       - "packages/ui-tokens/fonts/**"
       - "packages/ui-tokens/brand/android/**"
@@ -28,6 +29,7 @@ on:
   pull_request:
     paths:
       - "apps/android/**"
+      - "tools/gates/a1/**"
       - "packages/ui-tokens/out/**"
       - "packages/ui-tokens/fonts/**"
       - "packages/ui-tokens/brand/android/**"
@@ -103,6 +105,8 @@ jobs:
           name="opensquadron-debug-${GITHUB_SHA::7}.apk"
           mkdir -p dist
           cp "$APK_DEBUG" "dist/$name"
+          cp tools/gates/a1/CHECKLIST.md dist/CHECKLIST.md
+          (cd dist && sha256sum "$name" CHECKLIST.md > SHA256SUMS)
           echo "name=$name" >> "$GITHUB_OUTPUT"
           {
             echo "### Debug APK"
@@ -115,7 +119,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.apk.outputs.name }}
-          path: dist/${{ steps.apk.outputs.name }}
+          path: |
+            dist/${{ steps.apk.outputs.name }}
+            dist/CHECKLIST.md
+            dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
 
