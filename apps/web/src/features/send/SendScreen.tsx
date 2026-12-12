@@ -5,6 +5,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
 import { Button, KitStyles, NBSP, SourceChip, Tag, ToneTag, shortKey, usd, Sheet } from "@opensquadron/ui-web";
 import type { AssetRef, ValuedBalance } from "@opensquadron/contracts";
+import { PRICE_FRESH_MS, outdated, positive } from "../../data/market/prices.ts";
 import { useSquadron, useBalances, useProposals } from "../../data/api/index.ts";
 import {
   IdentityControl, Link, navigate, ReadErrorText, useIdentity, useLocation, useOpenConnection, useOpenIdentity,
@@ -29,7 +30,6 @@ import { useSimulation } from "./useSimulation.ts";
 import { ADDED, WORDS } from "./words.ts";
 import "./send.css";
 
-const FRESH_MS = 120_000;
 const NATIVE = { mint: "SOL", decimals: 9 } as const;
 
 function Skel() {
@@ -70,18 +70,19 @@ function PriceEstimate({ price, amount }: {
   price: ValuedBalance["price"];
   amount: string;
 }) {
-  const [now, setNow] = useState(Date.now);
+  const [tick, setNow] = useState(Date.now);
   useEffect(() => {
     if (!price) return;
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, [price]);
-  if (!price) return null;
-  const total = valueUsd(amount, price.value);
+  if (!price || !positive(price.value)) return <div className="s07-usd os-t-caption">USD price unavailable</div>;
+  const now = Math.max(tick, Date.now());
+  const total = amount !== "0" && !outdated(price, now) ? valueUsd(amount, price.value) : null;
   return (
     <div className="s07-usd os-t-caption" data-numeric="">
-      {total !== null ? <span>≈ {usd(total, "halfEven")}</span> : null}
-      <SourceChip reading={price} now={now} freshMs={FRESH_MS} testId="s07-price" />
+      {total !== null ? <span data-testid="s07-estimate">{total === "0" ? "<$0.01" : `≈ ${usd(total, "halfEven")}`}</span> : null}
+      <SourceChip reading={price} now={now} freshMs={PRICE_FRESH_MS[price.source]} testId="s07-price" />
     </div>
   );
 }
@@ -434,7 +435,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
                   <bdi className="os-t-mono-small" dir="ltr">{asset.mint}</bdi>
                 </div>
               ) : null}
-              <PriceEstimate price={holding?.balance.price} amount={amount.kind === "ok" || amount.kind === "over" ? amount.value : "0"} />
+              {holding ? <PriceEstimate price={holding.balance.price} amount={amount.kind === "ok" || amount.kind === "over" ? amount.value : "0"} /> : null}
               <div className="s07-quick" role="group" aria-label="Share of available balance">
                 {(["25", "50", "max"] as const).map(k => (
                   <Button key={k} small className="s07-quickbtn" disabled={inert || max === "0"} onClick={() => pickQuick(k)} testId={`s07-quick-${k}`}>
