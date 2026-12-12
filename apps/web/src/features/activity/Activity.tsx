@@ -20,14 +20,16 @@ import type { Address, PricePoint, ProposalView, Settlement } from "@opensquadro
 import { Button, Chip, SourceChip, shortKey } from "@opensquadron/ui-web";
 import { errorMessage, explorerUrl, IdentityControl, Link, navigate, rateLimit, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposals, useSquadron } from "../../data/api/index.ts";
+import { useAddressBook } from "../addressbook/store.ts";
+import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
 import { fileName, toCsv, toJson } from "./export.ts";
 import { LabelSheet } from "./LabelSheet.tsx";
 import {
-  activityRows, applyFilters, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, mintsOf, readLabels, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
-  vaultOptions, writeLabel,
+  activityRows, applyFilters, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, labelsKey, mintsOf, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
+  vaultOptions,
 } from "./model.ts";
-import type { ActivityRow, Contact } from "./model.ts";
+import type { ActivityRow } from "./model.ts";
 import { PriceProbe, SettlementProbe } from "./Probes.tsx";
 import { ReclaimSheet } from "./ReclaimSheet.tsx";
 import type { ReclaimPort } from "./reclaim.ts";
@@ -51,31 +53,6 @@ function useNow(): number {
     return () => clearInterval(t);
   }, []);
   return now;
-}
-
-function storage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-/** The address book another task keeps, read-only; its key and shape are unchecked (change request to WEB-22). */
-const ADDRESS_BOOK_KEY = "opensquadron.addressbook.v1";
-function readAddressBook(): Contact[] {
-  try {
-    const parsed: unknown = JSON.parse(storage()?.getItem(ADDRESS_BOOK_KEY) ?? "[]");
-    if (!Array.isArray(parsed)) return [];
-    const out: Contact[] = [];
-    for (const row of parsed) {
-      const { label, address } = (typeof row === "object" && row !== null ? row : {}) as { label?: unknown; address?: unknown };
-      if (typeof label === "string" && label.trim() !== "" && typeof address === "string" && address.length >= 32) out.push({ label: label.trim(), address });
-    }
-    return out;
-  } catch {
-    return [];
-  }
 }
 
 function useStack(): { stack: ReclaimStack | null; error: string | null; retry: () => void } {
@@ -144,9 +121,8 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const [settlements, setSettlements] = useState<Record<string, Settlement | null | undefined>>({});
   const onPrices = useCallback((mint: string, points: readonly PricePoint[] | undefined) => setPrices((p) => (p[mint] === points ? p : { ...p, [mint]: points })), []);
   const onSettlement = useCallback((index: string, s: Settlement | null | undefined) => setSettlements((p) => (p[index] === s ? p : { ...p, [index]: s })), []);
-  const [labels, setLabels] = useState<Record<string, string>>(() => readLabels(multisig, storage()));
-  useEffect(() => setLabels(readLabels(multisig, storage())), [multisig]);
-  const book = useMemo(readAddressBook, []);
+  const { labels, labeling, setLabeling, saveLabel, legacy } = useLabels(labelsKey(settings.network, identity, multisig), multisig);
+  const { book } = useAddressBook();
 
   const executed = useMemo(() => (proposals.data ? executedOf(proposals.data) : []), [proposals.data]);
   const mints = useMemo(() => mintsOf(executed), [executed]);
@@ -155,7 +131,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const rows = useMemo<ActivityRow[]>(
     () =>
       proposals.data && squadron.data
-        ? activityRows(proposals.data, { snapshot: squadron.data, contacts: contactsOf(book, squadron.data.members), prices, settlements, labels })
+        ? activityRows(proposals.data, { snapshot: squadron.data, contacts: contactsOf(book.state === "ready" ? book.entries : [], squadron.data.members), prices, settlements, labels })
         : [],
     [proposals.data, squadron.data, book, prices, settlements, labels],
   );
@@ -172,21 +148,23 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
     const text = next.toString();
     navigate(`${pathname}${text ? `?${text}` : ""}`, { replace: true });
   };
-  const shown = useMemo(() => applyFilters(rows, { kind, vault }), [rows, kind, vault]);
-  const filtered = kind !== "all" || vault !== "all";
+  const [searching, setSearching] = useState(false);
+  const [term, setTerm] = useState("");
+  const shown = useMemo(() => applyFilters(rows, { kind, vault, search: term }), [rows, kind, vault, term]);
+  const filtered = kind !== "all" || vault !== "all" || term.trim() !== "";
+  const resetFilters = () => {
+    const next = new URLSearchParams(search);
+    next.delete("kind");
+    next.delete("vault");
+    setTerm("");
+    setSearching(false);
+    navigate(next.size ? `${pathname}?${next}` : pathname, { replace: true });
+  };
   const days = useMemo(() => groupByDay(shown, now), [shown, now]);
 
   // ---- exports ----
   const exportAs = (ext: "csv" | "json") =>
     download(fileName(multisig, ext), ext === "csv" ? "text/csv" : "application/json", ext === "csv" ? toCsv(shown) : toJson(multisig, shown));
-
-  // ---- labels ----
-  const [labeling, setLabeling] = useState<ActivityRow | null>(null);
-  const saveLabel = (text: string) => {
-    if (!labeling) return;
-    setLabels(writeLabel(multisig, labeling.index, text, storage()));
-    setLabeling(null);
-  };
 
   // ---- rent ----
   const [reclaiming, setReclaiming] = useState<string | null>(null);
@@ -277,11 +255,43 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
       <div className="s15-meta">
         {ready && rows.length > 0 ? (
           <>
-            <span className="s15-meta__count os-t-caption" data-testid="s15-count">{W.count(shown.length, rows.length)}</span>
+            <span role="status" className="s15-meta__count os-t-caption" data-testid="s15-count">{W.count(shown.length, rows.length)}</span>
+            <button
+              type="button"
+              className="s15-find os-t-caption"
+              data-testid="s15-find"
+              aria-expanded={searching}
+              onClick={() => { setSearching(!searching); setTerm(""); }}
+            >
+              {searching ? "Close search" : "Search"}
+            </button>
             {filtered ? (
-              <Button small onClick={() => navigate(pathname, { replace: true })} testId="s15-clear">
+              <Button small onClick={resetFilters} testId="s15-clear">
                 {W.showAll}
               </Button>
+            ) : null}
+            {searching ? (
+              <input
+                className="s15-input s15-search os-t-body"
+                data-testid="s15-search"
+                aria-label="Search activity by proposal number, label, token, address or signature"
+                type="search"
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={160}
+                placeholder="Proposal, label, token or address"
+                value={term}
+                onChange={(event) => setTerm(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    setTerm("");
+                    setSearching(false);
+                    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(".s15-find")?.focus();
+                  }
+                }}
+              />
             ) : null}
             {filtered && shown.length > 0 ? <span className="s15-meta__note os-t-caption os-faint">{W.exportNote}</span> : null}
           </>
@@ -321,9 +331,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
               <p className="os-t-body os-muted">{W.emptyFilteredLine}</p>
               <Button
                 small
-                onClick={() => {
-                  navigate(pathname, { replace: true });
-                }}
+                onClick={resetFilters}
                 testId="s15-show-all"
               >
                 {W.showAll}
@@ -388,6 +396,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         index={labeling?.index ?? ""}
         title={labeling?.title ?? ""}
         initial={labeling?.label ?? ""}
+        legacy={legacy}
         onSave={saveLabel}
         onClose={() => setLabeling(null)}
       />

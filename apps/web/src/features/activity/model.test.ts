@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ProposalView, Settlement } from "@opensquadron/contracts";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import {
-  activityRows, applyFilters, contactsOf, dayHeader, groupByDay, kindOf, mintsOf, movedBy, priceAt, PRICE_WINDOW_MS, readLabels, reclaimable, reclaimState,
+  activityRows, applyFilters, contactsOf, dayHeader, groupByDay, labelsKey, LabelConflict, legacyLabels, LEGACY_LABELS_KEY, kindOf, mintsOf, movedBy, priceAt, PRICE_WINDOW_MS, readLabels, reclaimable, reclaimState,
   resolveKind, resolveVault, usdAt, vaultOptions, writeLabel,
 } from "./model.ts";
 import type { PriceBook, RowInputs } from "./model.ts";
@@ -120,7 +120,7 @@ test("labels are kept per squadron, trimmed, capped, and removed by an empty tex
   assert.deepEqual(readLabels("A", storage), { "4": "Hedge for November" });
   assert.equal(writeLabel("A", "1", "x".repeat(200), storage)["1"]?.length, 80);
   assert.deepEqual(writeLabel("A", "4", "   ", storage), { "1": "x".repeat(80) });
-  store.set("opensquadron.activity.labels.v1", "not json");
+  store.set("A", "not json");
   assert.deepEqual(readLabels("A", storage), {});
   assert.deepEqual(readLabels("A", null), {});
 });
@@ -129,4 +129,57 @@ test("the price reads the rows need are the distinct mints of what was moved", (
   assert.deepEqual(mintsOf(data.proposals.filter((p) => p.status === "executed")), [USDC]);
   assert.deepEqual(mintsOf(data.proposals), ["SOL", USDC].filter((m) => mintsOf(data.proposals).includes(m)));
   assert.deepEqual(mintsOf([]), []);
+});
+
+test("activity orders by execution time, including out-of-order votes and large same-time indices", () => {
+  const one = proposal("1");
+  const four = proposal("4");
+  const ordered = activityRows([
+    { ...four, index: "9007199254740993", statusAt: one.statusAt },
+    { ...one, statusAt: four.statusAt },
+    { ...four, index: "9007199254740992", statusAt: one.statusAt },
+  ], inputs);
+  assert.deepEqual(ordered.map((r) => r.index), ["1", "9007199254740993", "9007199254740992"]);
+});
+
+test("search covers exact indices, addresses, transaction signatures and labels within filters", () => {
+  const [hedge, settings] = activityRows(data.proposals, inputs);
+  const rows = [{ ...hedge!, label: "Payroll reserve", counterpartyAddress: "ABCDEfGh", fillSignature: "wXtTX" }, settings!];
+  const run = (search: string) => applyFilters(rows, { kind: "all", vault: "all", search }).map((r) => r.index);
+  for (const term of ["payROLL", "Operations", " #4 ", "4", "USDC", "Jupiter", "ABCDEfGh", "wXtTX", USDC]) {
+    assert.deepEqual(run(term), ["4"], term);
+  }
+  assert.deepEqual(run("ABCDEFGH"), []);
+  assert.deepEqual(run("wxttx"), []);
+  assert.deepEqual(run(" "), ["4", "1"]);
+  assert.deepEqual(applyFilters(rows, { kind: "settings", vault: "all", search: "payroll" }), []);
+});
+
+test("labels isolate accounts, watch mode, squadron and network and never silently copy shared notes", () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  const alice = { mode: "wallet", key: "alice" } as const;
+  const key = labelsKey("mainnet", alice, "A");
+  store.set(LEGACY_LABELS_KEY, JSON.stringify({ A: { "4": "Old" } }));
+  assert.deepEqual(readLabels(key, storage), {});
+  assert.deepEqual(legacyLabels("A", storage), { "4": "Old" });
+  assert.deepEqual(legacyLabels("B", storage), {});
+  writeLabel(key, "4", "Mine", storage, "");
+  for (const other of [
+    labelsKey("devnet", alice, "A"), labelsKey("mainnet", alice, "B"),
+    labelsKey("mainnet", { mode: "watch", key: "alice" }, "A"),
+    labelsKey("mainnet", { mode: "wallet", key: "bob" }, "A"),
+    labelsKey("mainnet", { mode: "none" }, "A"),
+  ]) assert.deepEqual(readLabels(other, storage), {});
+  writeLabel(key, "5", "Newer", storage, "");
+  assert.throws(() => writeLabel(key, "4", "Stale", storage, "Old"), LabelConflict);
+  assert.deepEqual(writeLabel(key, "4", "Updated", storage, "Mine"), { "4": "Updated", "5": "Newer" });
+  assert.throws(() => writeLabel(key, "__proto__", "x", storage));
+  assert.throws(() => writeLabel(key, "4", "x", null));
+  assert.throws(() => writeLabel(key, "4", "x", { ...storage, setItem() { throw new Error("full"); } }));
+  for (const invalid of ["{", "[]", '{"4":10}', '{"invalid":"key"}']) {
+    store.set(key, invalid);
+    assert.throws(() => writeLabel(key, "1", "Update", storage));
+    assert.equal(store.get(key), invalid);
+  }
 });

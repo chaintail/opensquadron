@@ -55,8 +55,13 @@ export function ActivityRowView({
           {row.title}
         </Link>
       )}
-      <span className="s15-row__amount os-t-body" data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>
-        {row.amountText ?? "—"}
+      <span className="s15-row__amount os-t-body">
+        <span data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>
+          {row.amountText ?? "—"}
+        </span>
+        {row.amountText && (row.kind === "hedge" || row.kind === "swap") ? (
+          <span className="s15-row__basis os-t-caption" data-testid={t("basis")}>{row.kind === "hedge" ? "Collateral" : "Sold"}</span>
+        ) : null}
       </span>
       <span className="s15-row__who os-t-caption">
         <span className="s15-row__cp" data-testid={t("who")}>{row.counterparty}</span>

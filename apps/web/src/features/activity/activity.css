@@ -221,3 +221,25 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
 @media (prefers-reduced-motion: reduce) {
   .ac-fade { animation-duration: var(--motion-fast); }
 }
+
+/* Search stays on the device, as do labels and contact names. */
+.s15-find {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--spacing-2);
+  min-height: var(--layout-touch-target-ios);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.s15-find:hover, .s15-find[aria-expanded="true"] { background: var(--color-surface-sunken); color: var(--color-text-primary); }
+.s15-find:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+.s15-search { flex: 1 1 100%; min-width: 0; }
+.s15-legacy { display: grid; justify-items: start; overflow-wrap: anywhere; gap: var(--spacing-2); padding: var(--spacing-3); background: var(--color-surface-sunken); border-radius: var(--radius-md); }
+.s15-row__amount { font-variant-numeric: tabular-nums; text-align: end; }
+.s15-row__basis { display: block; color: var(--color-text-secondary); }
+.s15-row__vault { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.s15-row__title:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
