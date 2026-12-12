@@ -94,6 +94,9 @@ final class ShellWalkthroughTests: XCTestCase {
         nav.back()
 
         let multisig = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a"
+        XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/agents")!))
+        XCTAssertEqual(nav.paths["more"]?.last?.args.values, ["multisig": multisig])
+        nav.back()
         XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/agents/runs/run-7")!))
         XCTAssertEqual(nav.selectedTab, "more")
         XCTAssertEqual(nav.paths["more"]?.last?.pattern, "agents")
