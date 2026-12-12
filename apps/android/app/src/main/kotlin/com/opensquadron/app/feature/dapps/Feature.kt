@@ -1,14 +1,24 @@
 package com.opensquadron.app.feature.dapps
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
 import com.opensquadron.app.data.api.RepositoryResult
 import com.opensquadron.app.feature.proposals.foreground
 import com.opensquadron.app.feature.send.DualTransferRpc
 import com.opensquadron.app.feature.squadrons.*
+import com.opensquadron.app.feature.swap.SeparateSwap
+import com.opensquadron.app.feature.swap.SwapScope
+import com.opensquadron.app.feature.swap.SwapScreen
+import com.opensquadron.app.feature.swap.SwapWorkflow
+import com.opensquadron.app.feature.swap.swapBalances
 import com.opensquadron.app.shell.Feature
 import com.opensquadron.app.shell.Placement
 import com.opensquadron.app.shell.RouteArgs
@@ -68,11 +78,28 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
     var problem by remember { mutableStateOf<BrowserIssue?>(null) }
     var visit by remember { mutableStateOf<BrowserVisit?>(null) }
     var selected by remember { mutableStateOf<BrowserVault?>(null) }
+    var editor by remember { mutableStateOf<SwapScope?>(null) }
+    var draft by remember { mutableStateOf<SeparateSwap?>(null) }
     val visible = foreground()
 
     fun close() {
         visit?.close()
         visit = null
+        revision++
+    }
+
+    fun openSwap(details: SeparateSwap?) {
+        val vault = selected ?: return
+        val context = SwapScope(vault.multisig, vault.index, session.member, session.endpoints)
+        close()
+        if (!visible || !session.stillSelected() || (details != null && details.scope != context)) return
+        draft = details
+        editor = context
+    }
+
+    fun closeEditor() {
+        editor = null
+        draft = null
         revision++
     }
 
@@ -83,7 +110,7 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
             session.directory.walletChanged()
             return@LaunchedEffect
         }
-        if (visit != null) return@LaunchedEffect
+        if (visit != null || editor != null) return@LaunchedEffect
         squad = null
         problem = null
         try {
@@ -98,7 +125,20 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
         }
     }
     val current = visit
-    if (current == null) {
+    val scope = editor
+    if (scope != null) key(scope) {
+        BackHandler { closeEditor() }
+        val app = LocalContext.current.applicationContext
+        val workflow = remember(scope) {
+            SwapWorkflow.live(app, scope) { expected -> editor == expected && session.stillSelected() }
+        }
+        Column {
+            TextButton(onClick = ::closeEditor) { Text("Back to Apps") }
+            SwapScreen(scope, workflow, session.repositories.market, nav, { editor = scope.copy(vaultIndex = it) }, draft) {
+                swapBalances(scope)
+            }
+        }
+    } else if (current == null) {
         AppsLauncher(
             squad = squad,
             vault = selected,
@@ -108,6 +148,7 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
             settings = { nav.open("settings") },
             connect = { nav.open("connect") },
             refresh = { revision++ },
+            swap = { openSwap(null) },
             open = { site, vault ->
                 if (visible && session.stillSelected() && selected == vault && squad?.let(vault::matches) == true) {
                     visit = BrowserVisit(site, vault, session.member, session::stillSelected)
@@ -115,9 +156,14 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
             },
         )
     } else key(current) {
-        BrowserScreen(current, session, visible, ::close) { index ->
+        BrowserScreen(current, session, visible, ::close, ::openSwap) { receipt ->
             close()
-            nav.open("proposal/${current.vault.multisig.value}/$index")
+            val vault = current.vault
+            when {
+                receipt.confirmed -> nav.open("proposal/${vault.multisig.value}/${receipt.index}")
+                receipt.swap -> openSwap(null)
+                else -> nav.open("send/${vault.multisig.value}/${vault.index}")
+            }
         }
     }
 }
