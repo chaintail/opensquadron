@@ -116,7 +116,15 @@ async function quote(c: Ctx, request: HedgeRequest): Promise<PerpQuote> {
   return { venue: 'jupiter', request: r, sizeBase: exact(size * 10n ** 18n / entry, 18), expectedPrice: exact(entry),
     limitPrice: exact(limit), feeUsd: exact(fee), carryAprPct: carry(collateral), liquidationPrice: exact(liq), warnings, observedAt: c.now };
 }
-async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
+/** Timing is gathered from the very same feeds used in the valuation. A vault with no open
+ * positions contributes no marks. The request time never substitutes for an oracle timestamp. */
+export interface JupiterPositionRead {
+  positions: PerpPosition[];
+  observedAt: number;
+  sourceAt?: number;
+}
+
+async function readPositions(c: Ctx, vault: Address, includeMint: boolean): Promise<JupiterPositionRead> {
   const s = await snapshot(c), addresses: Address[] = [];
   for (const symbol of symbols) {
     const a = JUPITER_CUSTODIES[symbol];
@@ -126,6 +134,7 @@ async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
   const accounts = await c.rpc.getAccounts(addresses);
   if (accounts.length !== addresses.length) throw new Error('Incomplete position response');
   const output: PerpPosition[] = [];
+  const sourceTimes: number[] = [];
   for (const [i, a] of accounts.entries()) {
     if (!a) continue;
     required(a, addresses[i]!);
@@ -137,13 +146,17 @@ async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
     if (!symbol) throw new Error('Unsupported position market');
     const market = custody(s, p.custody), collateral = custody(s, p.collateralCustody);
     const reading = mark(s, market.address), collateralReading = mark(s, collateral.address);
-    if (reading.stale || collateralReading.stale) throw new Error('Oracle price is stale');
+    for (const price of [reading, collateralReading]) {
+      if (price.stale || (price.sourceAt !== undefined && price.sourceAt > c.now)) throw new Error('Oracle price is stale');
+      if (price.sourceAt !== undefined) sourceTimes.push(price.sourceAt);
+    }
     const current = markRaw(reading), unrealized = pnl(p, current), interest = borrowFee(p, collateral, nowSec(c));
     const equity = BigInt(subtract(add(p.collateralUsd.toString(), unrealized.toString()), interest.toString()));
     const closeFee = fees(market, p.sizeUsd, false, nowSec(c)).feeUsd;
     if (market.pricing.maxLeverage === 0n || p.price === 0n) throw new Error('Invalid position leverage or price');
     const maintenance = ceilDiv(p.sizeUsd * BPS, market.pricing.maxLeverage) + closeFee;
     output.push({ venue: 'jupiter', symbol, side: p.side, account: a.address, owner: vault,
+      ...(includeMint ? { collateralMint: collateral.mint } : {}),
       sizeBase: exact(p.sizeUsd * 10n ** 18n / p.price, 18), notionalUsd: exact(p.sizeUsd), entryPrice: exact(p.price),
       markPrice: exact(current), collateralUsd: exact(p.collateralUsd), unrealizedPnlUsd: exact(unrealized),
       accruedFeesUsd: exact(interest), closeFeeUsd: exact(closeFee), equityUsd: exact(equity),
@@ -151,8 +164,18 @@ async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
       leverage: equity > 0n ? calculateLeverage(exact(p.sizeUsd), exact(equity), { places: 6, rounding: 'ceil' }) : '0',
       health: maintenance > 0n ? exact(max(0n, equity) * USD / maintenance) : '0' });
   }
-  return output;
+  const complete = output.length > 0 && sourceTimes.length === 2 * output.length;
+  return { positions: output, observedAt: c.now, ...(complete ? { sourceAt: Math.min(...sourceTimes) } : {}) };
 }
+
+async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
+  return (await readPositions(c, vault, false)).positions;
+}
+
+function positionsWithEvidence(c: Ctx, vault: Address): Promise<JupiterPositionRead> {
+  return readPositions(c, vault, true);
+}
+
 async function status(c: Ctx): Promise<VenueStatus> {
   const pins = { program: JUPITER_PROGRAM_ID, pool: JUPITER_POOL, ...JUPITER_CUSTODIES,
     ...Object.fromEntries(JUPITER_POOL_CUSTODY_PINS.map((address, i) => [`custody${i}`, address])) };
@@ -171,7 +194,9 @@ async function status(c: Ctx): Promise<VenueStatus> {
       reasons: [error instanceof Error ? error.message : 'Jupiter state could not be read.'] };
   }
 }
-/** Compose these four contract methods with VEN-02's write methods. This is a read-path projection. */
-export function createJupiterReader(): Pick<PerpsVenue, 'markets' | 'quote' | 'positions' | 'status'> {
-  return { markets, quote, positions, status };
+/** The optional projection method extends the read adapter while preserving the venue contract. */
+export function createJupiterReader(): Pick<PerpsVenue, 'markets' | 'quote' | 'positions' | 'status'> & {
+  positionsWithEvidence: typeof positionsWithEvidence;
+} {
+  return { markets, quote, positions, status, positionsWithEvidence };
 }
