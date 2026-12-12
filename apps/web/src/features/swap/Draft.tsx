@@ -70,7 +70,7 @@ export function SwapDraft({ multisig, hash, search, mainnet, apply }: Props) {
   return <section className="swap swap-draft" data-testid="swap-draft">
     <KitStyles />
     <div className="swap-notice os-card">
-      <div className="swap-row os-t-caption"><strong>Assistant draft</strong>
+      <div className="swap-row os-t-caption"><strong>Swap draft</strong>
         {!expired && <span>Expires in {Math.ceil((draft.expiresAt - now) / 1000)}s</span>}
       </div>
       {!pushed && <h1 className="os-t-page-title">{title}</h1>}

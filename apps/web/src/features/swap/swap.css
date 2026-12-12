@@ -246,6 +246,7 @@
   .swap-slippage span { font-size: var(--type-caption-size); }
 }
 
+.swap-origin { overflow-wrap: anywhere; color: var(--color-you-base); }
 .swap.swap-draft { max-width: 36rem; margin-inline: auto; }
 .swap-draft .swap-keys { padding-block: var(--spacing-3); border-block: var(--swap-border); }
 .swap-assistant { flex-wrap: wrap; margin-bottom: var(--spacing-3); }

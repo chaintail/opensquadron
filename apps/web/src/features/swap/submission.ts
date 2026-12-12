@@ -6,6 +6,7 @@ import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { verifySignedTransaction } from "../sign/intent.ts";
 import { CHANGED, ensureFresh, quoteClient, Stop } from "./quote.ts";
 import { checkSwapPolicy } from "./policy.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
 import { verifySigningNetwork } from "../../app/cluster.ts";
 import type { Settings } from "../../app/settings.ts";
 import { recheckReview } from "./proposal.ts";
@@ -86,7 +87,8 @@ export async function submit(options: {
     guard();
     let signed: Uint8Array;
     try {
-      signed = (await sign(VersionedTransaction.deserialize(bytes.slice()))).serialize();
+      const tx = bindTransactionGuard(VersionedTransaction.deserialize(bytes.slice()), () => { guard(); return true; });
+      signed = (await sign(tx)).serialize();
     } catch {
       throw new Stop("The wallet did not sign. Close this review to try again.");
     }

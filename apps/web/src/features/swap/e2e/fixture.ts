@@ -21,7 +21,7 @@ export const ENDPOINTS = ["https://one.test", "https://two.example"];
 export const CREATOR = TREASURER;
 export const SLOT = 400_000_000;
 
-export function fixture(routed = false, creator = CREATOR, reverse = false) {
+export function fixture(routed = false, creator = CREATOR, reverse = false, sample?: typeof direct) {
   const bank = createBank({
     createKey: RECIPIENT, threshold: 1, timeLock: 60, members: [{ key: creator, mask: 7 }], rentCollector: null,
     vaultLamports: 7_000_000_000n, tokens: [{ mint: USDC_MINT, decimals: 6, raw: 12_230_000_000n }],
@@ -33,7 +33,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false) {
   };
   const source = associatedTokenAddress(vault, reverse ? WSOL_MINT : USDC_MINT);
   const destination = associatedTokenAddress(vault, reverse ? USDC_MINT : WSOL_MINT);
-  const original = routed ? shared : reverse ? native : direct;
+  const original = sample ?? (routed ? shared : reverse ? native : direct);
   const route = structuredClone(original);
   if (route.swapInstruction.accounts[routed ? 1 : 0]!.pubkey !== vault) throw new Error("Different fixture vault.");
   const pools = poolState(route.swapInstruction.accounts, routed, reverse);

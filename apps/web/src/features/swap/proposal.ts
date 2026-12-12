@@ -11,6 +11,7 @@ import evidence from "../../../../../proof/gates/s1.json" with { type: "json" };
 import { encodeVaultMessage, sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { base64ToBytes } from "../../data/live/broadcast.ts";
+import { instructionHash } from "./siteGuard.ts";
 import { spl } from "./model.ts";
 import { CHANGED, checkDrift, ensureFresh, Stop, UNSAFE } from "./quote.ts";
 import type { Quote } from "./quote.ts";
@@ -51,6 +52,7 @@ export function verifyProposal(quote: Quote, vault: Vault, prepared: PreparedTx)
     const encoded = encodeVaultMessage(inner);
     if (sha256Hex(encoded) !== intent.payloadHash) throw new Stop(UNSAFE);
     const instructions = decompileStoredMessage(encoded, { encoding: "compact", lookupTables: tables });
+    if (quote.site && instructionHash(instructions) !== quote.site.instructionHash) throw new Stop(UNSAFE);
     const sell = { ...input.sell, mint: spl(input.sell) };
     const buy = { ...input.buy, mint: spl(input.buy) };
     const { swap: details, sellNative, buyNative } = verifyVaultSwap({
