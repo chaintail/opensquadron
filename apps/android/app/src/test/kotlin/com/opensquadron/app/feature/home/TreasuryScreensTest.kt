@@ -10,7 +10,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -115,7 +117,7 @@ class TreasuryScreensTest {
         val address = vaultAddress(f.identity.address, 1)
         compose.onNodeWithText(address.value).assertIsDisplayed()
         compose.onNodeWithTag("s06-receive-qr").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Copy").performClick()
+        compose.onNode(hasAnyAncestor(hasTestTag("s06-receive-copy")) and hasContentDescription("Copy")).performClick()
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(address.value, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertTrue(selection.isEmpty())
@@ -131,7 +133,8 @@ class TreasuryScreensTest {
         val input = compose.onNodeWithTag("s05-vault-number")
         input.performScrollTo().performTextInput("256")
         compose.onNodeWithTag("s05-vault-use").assertIsNotEnabled()
-        input.performTextReplacement("255").performImeAction()
+        input.performTextReplacement("255")
+        input.performImeAction()
         assertEquals(listOf<Int?>(255), selection)
     }
 

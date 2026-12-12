@@ -112,7 +112,7 @@ class VaultReaderTest {
         val done = assertIs<BalanceRead.Verified>(result)
         assertEquals("9007199.254740993", native?.items?.single()?.exact)
         assertEquals(setOf(0), native?.incompleteVaults)
-        assertEquals(1000, done.earliestSlot)
+        assertEquals(1000L, done.earliestSlot)
         assertTrue(done.incompleteVaults.isEmpty())
         val token = done.items.single { it.name == "USDC" }
         assertEquals("18446744073709551615", token.raw)
