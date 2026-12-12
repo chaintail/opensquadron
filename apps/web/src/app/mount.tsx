@@ -1,4 +1,3 @@
-import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { shareReads } from "@opensquadron/solana";
@@ -19,5 +18,5 @@ const agentRuns = import.meta.env.DEV
 export function mount(): void {
   const root = document.getElementById("root");
   if (!root) throw new Error("index.html has no #root element");
-  createRoot(root).render(<StrictMode><App dataProvider={dataProvider} agentRuns={agentRuns} /></StrictMode>);
+  createRoot(root).render(<App dataProvider={dataProvider} agentRuns={agentRuns} />);
 }

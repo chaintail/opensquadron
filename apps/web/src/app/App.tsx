@@ -1,13 +1,14 @@
 /**
- * Providers, outermost first: settings (endpoints) > data cache > wallets and identity > router > shell.
+ * Settings, wallet identity, verified requests, optional member services, local reads and the shell.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { forgetSharedReads } from "@opensquadron/solana";
 import { SettingsProvider, useSettings } from "./SettingsProvider.tsx";
 import { IdentityProvider, useIdentity } from "./identity.tsx";
 import { SigningBoundary } from "./SigningBoundary.tsx";
+import { MemberSessionProvider } from "../features/connect/MemberSessionProvider.tsx";
 import { RouterProvider } from "./router.tsx";
 import { routes } from "./discover.ts";
 import { Shell } from "./Shell.tsx";
@@ -94,7 +95,15 @@ export function App({ dataProvider, agentRuns }: { dataProvider?: DataProvider; 
   return (
     <SettingsProvider>
       <IdentityProvider>
-        <SigningBoundary><AppData dataProvider={dataProvider}>{shell}</AppData></SigningBoundary>
+        {/* Keep the Wallet Standard adapter outside development effect replay. Its unmount
+            destroys the account listener and a second effect reuses that disconnected instance. */}
+        <StrictMode>
+          <SigningBoundary>
+            <MemberSessionProvider>
+              <AppData dataProvider={dataProvider}>{shell}</AppData>
+            </MemberSessionProvider>
+          </SigningBoundary>
+        </StrictMode>
       </IdentityProvider>
     </SettingsProvider>
   );
