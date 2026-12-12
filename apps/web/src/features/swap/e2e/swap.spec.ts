@@ -6,6 +6,9 @@ import { decompileStoredMessage } from "@opensquadron/decode";
 import { decodeSwapDetails, JUPITER_AGGREGATOR_PROGRAM_ID, USDC_MINT, WSOL_MINT } from "@opensquadron/swap";
 import { SQUADS_PROGRAM_ID } from "@opensquadron/txcheck";
 import { openFixture } from "../../members/tests/openFixture.ts";
+import { draftPath } from "@opensquadron/contracts/agentic";
+import { installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
+import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import { walletInit } from "../../send/check/fakeWallet.ts";
 import { CREATOR, fixture } from "./fixture.ts";
 
@@ -18,7 +21,8 @@ const shots = process.env.SWAP_SHOTS;
 async function open(page: Page, which = "default", connect = true, theme = "day") {
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
   page.on("pageerror", error => console.error("Browser error", error.message));
-  if (connect) await page.addInitScript(walletInit, { address: CREATOR });
+  if (which === "signed") await installTransferWallet(page);
+  else if (connect) await page.addInitScript(walletInit, { address: CREATOR });
   await openFixture(page, `/src/features/swap/e2e/harness.html?case=${which}&theme=${theme}`, "swap");
   await expect(page.getByRole("textbox", { name: "You sell" })).toBeVisible();
   if (connect) {
@@ -32,7 +36,7 @@ async function open(page: Page, which = "default", connect = true, theme = "day"
 
 async function amount(page: Page) {
   await page.getByRole("textbox", { name: "You sell" }).fill("2");
-  await expect(page.getByTestId("swap-minimum")).toHaveText("0.032276605 SOL");
+  await expect(page.getByTestId("swap-minimum")).toHaveText("0.03456384 SOL");
 }
 
 async function review(page: Page) {
@@ -81,7 +85,7 @@ test("the displayed proposal decodes to the requested swap and its floor", async
   ]) });
   expect(decoded?.user).toBe(f.vault);
   expect(decoded?.action.sellAmount).toBe("2");
-  expect(decoded?.action.minBuyAmount).toBe("0.032276605");
+  expect(decoded?.action.minBuyAmount).toBe("0.03456384");
   await page.getByTestId("swap-hold").click();
   await noHandoff(page);
   await hold(page);
@@ -95,7 +99,7 @@ test("changing the amount clears a quote, vault and flip controls reset the form
   await amount(page);
   await page.getByRole("radio", { name: "1.00%", exact: true }).focus();
   await page.keyboard.press("Space");
-  await expect(page.getByTestId("swap-minimum")).toHaveText("0.032114411 SOL");
+  await expect(page.getByTestId("swap-minimum")).toHaveText("0.034390152 SOL");
   await page.getByRole("textbox", { name: "You sell" }).fill("2.00000001");
   await expect(page.getByTestId("swap-minimum")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText("6 decimal places");
@@ -138,7 +142,7 @@ test("a stale Jupiter response stays blocked until an explicit fresh quote", asy
   await expect(page.getByRole("button", { name: "Review proposal" })).toHaveCount(0);
   await page.evaluate(() => { window.swapFixture.stale = false; });
   await page.getByRole("button", { name: "Refresh quote" }).click();
-  await expect(page.getByTestId("swap-minimum")).toHaveText("0.032276605 SOL");
+  await expect(page.getByTestId("swap-minimum")).toHaveText("0.03456384 SOL");
   await expect(page.getByRole("button", { name: "Review proposal" })).toBeEnabled();
   await noHandoff(page);
 });
@@ -169,4 +173,93 @@ test("invalid deep links cannot quote a different vault or token and offer a fre
   await page.getByRole("button", { name: "Start a new swap" }).click();
   await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
   expect(new URL(page.url()).search).toBe("");
+});
+
+test("an ephemeral member signs exactly the reviewed proposal and the local bank confirms it once", async ({ page }) => {
+  await open(page, "signed");
+  await review(page);
+  await expect(page.getByTestId("swap-review")).toContainText("Only on-chain checks");
+  const original = await page.evaluate(() => window.swapFixture.outer);
+  await hold(page);
+  await expect(page).toHaveURL(/\/proposals\/1$/);
+  const state = await page.evaluate(() => window.swapFixture);
+  expect(state.sent).toBe(1);
+  expect(state.statusReads).toBeGreaterThan(0);
+  expect(state.genesis).toBeGreaterThanOrEqual(4);
+  expect(state.quotes).toBeGreaterThanOrEqual(3);
+  expect(state.inner).toBeGreaterThanOrEqual(3);
+  const payer = await verifiedPayer(page, state.wire);
+  const tx = VersionedTransaction.deserialize(Buffer.from(original, "base64"));
+  expect(tx.message.staticAccountKeys[0]!.toBase58()).toBe(payer);
+  expect(tx.signatures).toHaveLength(1);
+  expect(VersionedTransaction.deserialize(Buffer.from(state.wire, "base64")).message.serialize()).toEqual(tx.message.serialize());
+  const calls = TransactionMessage.decompile(tx.message).instructions.filter(i => i.programId.toBase58() === SQUADS_PROGRAM_ID);
+  expect(calls).toHaveLength(2);
+  const [{ args }] = generated.vaultTransactionCreateStruct.deserialize(calls[0]!.data);
+  const inner = decompileStoredMessage(Uint8Array.from(args.transactionMessage), { encoding: "compact" });
+  const sample = fixture();
+  const action = decodeSwapDetails(inner[1]!, { tokenAccounts: new Map([
+    [sample.source, { mint: USDC_MINT, decimals: 6 }], [sample.destination, { mint: WSOL_MINT, decimals: 9 }],
+  ]) });
+  expect([action?.user, action?.inAmountRaw, action?.minBuyAmountRaw]).toEqual([sample.vault, "2000000", "34563840"]);
+  expect([...calls[1]!.data.slice(0, 8)]).toEqual(generated.proposalCreateInstructionDiscriminator);
+});
+
+for (const issue of ["drift", "moved", "changedInstruction", "wrongGenesis"] as const) {
+  test("a valid delayed wallet response is never sent after " + issue, async ({ page }) => {
+    await open(page, "signed");
+    await review(page);
+    await page.evaluate(() => { (window as unknown as { __sendWallet: WalletControl }).__sendWallet.next = "delay"; });
+    await hold(page);
+    await page.waitForFunction(() => !!(window as unknown as { __sendWallet: WalletControl }).__sendWallet.release);
+    await page.evaluate(issue => {
+      window.swapFixture[issue] = true;
+      (window as unknown as { __sendWallet: WalletControl }).__sendWallet.release!();
+    }, issue);
+    await expect(page.getByTestId("swap-review").getByRole("alert")).toContainText(/matches|changed|network/);
+    expect(await page.evaluate(() => [window.__walletSigned, window.swapFixture.sent])).toEqual([1, 0]);
+  });
+}
+
+function draftFragment(amount = "2.00", bps = 50, expiresAt = Date.now() + 120_000) {
+  const { multisig } = fixture();
+  const path = draftPath(multisig, { tool: "draft_swap", args: {
+    multisig, vaultIndex: 0, sellMint: USDC_MINT, buyMint: "SOL", sellAmount: amount, maxSlippageBps: bps,
+  } });
+  return "#" + path.split("#")[1] + "&expiresAt=" + expiresAt;
+}
+
+test("review, apply and edit a draft without exposing its terms in a query or initiating signing", async ({ page }) => {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  await openFixture(page, "/src/features/swap/e2e/harness.html" + draftFragment("2.00", 100), "swap-draft");
+  const draft = page.getByTestId("swap-draft");
+  await expect(draft).toContainText("2.00 USDC");
+  await expect(draft).toContainText(USDC_MINT);
+  await expect(draft).toContainText(fixture().vault);
+  await expect(draft).toContainText("1.00%");
+  expect(new URL(page.url()).search).toBe("");
+  expect(await page.evaluate(() => [window.swapFixture.quotes, document.documentElement.scrollWidth <= innerWidth])).toEqual([0, true]);
+  await page.getByRole("button", { name: "Use these details" }).click();
+  await expect(page).toHaveURL(/\/swap$/);
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("2.00");
+  await expect(page.getByRole("radio", { name: "1.00%", exact: true })).toBeChecked();
+  await expect(page.getByTestId("swap-minimum")).toHaveText("0.034390152 SOL");
+  await page.getByRole("textbox", { name: "You sell" }).fill("1.1");
+  await page.getByRole("button", { name: "Start fresh" }).click();
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
+  await noHandoff(page);
+});
+
+test("draft preview refuses stale, ambiguous, imprecise or unrepresentable input before quoting", async ({ page }) => {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  for (const suffix of [
+    draftFragment("2", 50, Date.now() - 1), draftFragment("2.0000001"), draftFragment("1", 51),
+    "?selection=vault%3D0" + draftFragment(), draftFragment() + "&expiresAt=1",
+  ]) {
+    await openFixture(page, "/src/features/swap/e2e/harness.html" + suffix, "swap-draft");
+    await expect(page.getByTestId("swap-draft").getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use these details" })).toHaveCount(0);
+    expect(await page.evaluate(() => window.swapFixture.quotes)).toBe(0);
+    await noHandoff(page);
+  }
 });

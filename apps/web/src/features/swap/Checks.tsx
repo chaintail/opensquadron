@@ -33,7 +33,7 @@ export function Checks({ quote, checks, seconds, now, refresh, loading }: {
       <div><dt>Platform fee</dt><dd>None</dd></div>
       <div><dt>Market estimate</dt><dd>{market?.inputs.referenceMinBuyAmount
         ? `${market.inputs.referenceMinBuyAmount} ${unit(action.buy)}` : "Unavailable"}</dd></div>
-      <div><dt>{checks.toleranceSource}</dt><dd>{bpsText(checks.tolerance)}</dd></div>
+      <div><dt>{checks.toleranceSource}</dt><dd>{checks.policyWarning ? "Unverified" : bpsText(checks.tolerance)}</dd></div>
       <div><dt>Deepest pool</dt><dd>{pool ? usd(pool, "towardZero") : "Unavailable"}</dd></div>
     </dl>
     <details className="swap-details">
@@ -50,7 +50,8 @@ export function Checks({ quote, checks, seconds, now, refresh, loading }: {
       {spread?.verdict === "review" && <p className="os-t-caption">{spread.title}.</p>}
       {references.some(asset => prices?.[asset.mint]?.source === "coingecko") && <AttributionRow />}
     </details>
-    {checks.warning && <p className="swap-caption os-t-caption">{checks.warning}</p>}
+    {checks.localOnly && <p className="swap-caption os-t-caption">{checks.localOnly}</p>}
+    {checks.warning && <p role={checks.blocked ? "alert" : undefined} className="swap-caption os-t-caption">{checks.warning}</p>}
     {seconds <= 0 && <Button wide onClick={refresh}>Refresh quote</Button>}
   </>;
 }

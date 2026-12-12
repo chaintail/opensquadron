@@ -406,9 +406,9 @@ export function signedPolicy(body: PolicyBody, hash: string, signedBy: Address, 
   return { ...body, hash, signedBy, sig: base58Encode(signature) };
 }
 
-/** True when this key is a human member of the squadron: the only kind of key that signs a policy. */
+/** True when this key has a human vote in this squadron. */
 export function isHumanMember(snapshot: SquadronSnapshot | undefined, key: string | null): boolean {
-  return key !== null && (snapshot?.members.some((m) => m.key === key && m.kind === "human") ?? false);
+  return key !== null && (snapshot?.members.some((m) => m.key === key && m.kind === "human" && m.vote) ?? false);
 }
 
 /** The file a person takes away: the stored policy as written, indented. */

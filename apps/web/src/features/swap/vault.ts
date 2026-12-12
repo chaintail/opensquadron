@@ -4,8 +4,9 @@ import { buildSimulationEnvelope } from "@opensquadron/decode";
 import { associatedTokenAddress, signingLookupTable, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
 import { squadronSnapshot } from "@opensquadron/squads";
 import {
-  assertSimulatedOutput, ASSOCIATED_TOKEN_PROGRAM_ID, JUPITER_AGGREGATOR_PROGRAM_ID, SYSTEM_PROGRAM_ID,
+  assertSimulatedOutput, parseSwapGate, verifyVaultSwap, ASSOCIATED_TOKEN_PROGRAM_ID, JUPITER_AGGREGATOR_PROGRAM_ID, SYSTEM_PROGRAM_ID,
 } from "@opensquadron/swap";
+import evidence from "../../../../../proof/gates/s1.json" with { type: "json" };
 import { proposalPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
 import { base64ToBytes } from "../../data/live/broadcast.ts";
 import { spl } from "./model.ts";
@@ -106,12 +107,20 @@ export async function readVault(rpc: Rpc, quote: Quote, creator: Address, minSlo
   if (available.toString() !== input.sellBalance) {
     throw new Stop("The source account balance differs from the displayed vault balance. Check for other token accounts and refresh.");
   }
+  const route = verifyVaultSwap({
+    instructions: built.plan.instructions, policy: parseSwapGate(evidence), state, vault, quote: built.quote,
+    context: {
+      tokenAccounts: new Map([[sell.address, { ...input.sell, mint: spl(input.sell) }],
+        [buy.address, { ...input.buy, mint: spl(input.buy) }]]),
+    },
+  });
+  if (route.sellNative !== (input.sell.mint === "SOL") || route.buyNative !== (input.buy.mint === "SOL")) throw new Stop(UNSAFE);
   const tables = built.plan.lookupTables.map(k => signingLookupTable(state.get(k), k));
   const digest = sha256Hex(new TextEncoder().encode(JSON.stringify(pinned.map(k => {
     const a = state.get(k);
     return a && [k, a.owner, a.lamports, a.executable, a.dataB64];
   }))));
-  return { native, sell, buy, tables, digest, slot, read, payer };
+  return { native, sell, buy, tables, digest, slot, read, payer, state };
 }
 
 export type Vault = Awaited<ReturnType<typeof readVault>>;
@@ -145,7 +154,9 @@ export async function simulate(rpc: Rpc, quote: Quote, vault: Vault, message: Ui
   return { ...measured, slot: result.slot };
 }
 
-export function verifyEffects(vault: Vault, post: (AccountInfo | null)[], expected: {
+/** Minimal paired-account snapshot shared with approval and execution of stored swaps. */
+export type SwapBalances = Pick<Vault, "native" | "sell" | "buy">;
+export function verifyEffects(vault: SwapBalances, post: (AccountInfo | null)[], expected: {
   raw: string; quoted: string; minimum: string; closesWrappedSol: boolean;
 }) {
   const [nativeAfter, sourceAfter, destinationAfter] = post;

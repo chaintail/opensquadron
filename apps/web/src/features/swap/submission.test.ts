@@ -10,6 +10,8 @@ function offline() {
   const left = fixture();
   const right = fixture();
   const device: Device = {
+    settings: { network: "mainnet-beta", version: 1, rpcPrimary: ENDPOINTS[0]!, rpcSecondary: ENDPOINTS[1]!,
+      serverUrl: "", explorer: "solscan" },
     rpc: left.rpc,
     broadcast: {
       endpoints: [left.rpc, right.rpc],
@@ -56,7 +58,7 @@ for (const which of ["last-read mismatch", "context changed", "wallet rejected",
     let prompts = 0;
     let guardCalls = 0;
     const result = submit({
-      device: f.device, review,
+      device: f.device, review, policy: null,
       current: () => ++guardCalls === 1 || which !== "context changed",
       onWallet: () => { prompts++; },
       onPending: () => assert.fail("No receipt for an invalid wallet answer"),

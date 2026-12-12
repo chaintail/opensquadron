@@ -5,10 +5,14 @@ import { broadcastTransaction } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { verifySignedTransaction } from "../sign/intent.ts";
 import { CHANGED, ensureFresh, quoteClient, Stop } from "./quote.ts";
-import { recheckReview, verifyCurrentState } from "./proposal.ts";
+import { checkSwapPolicy } from "./policy.ts";
+import { verifySigningNetwork } from "../../app/cluster.ts";
+import type { Settings } from "../../app/settings.ts";
+import { recheckReview } from "./proposal.ts";
 import type { Review } from "./proposal.ts";
 
 export interface Device {
+  settings: Settings;
   rpc: Rpc;
   broadcast: BroadcastPairClients;
 }
@@ -59,6 +63,7 @@ export async function settle(device: Device, key: string, pending: Pending, sign
 export async function submit(options: {
   device: Device;
   review: Review;
+  policy: string | null;
   sign: (tx: VersionedTransaction) => Promise<VersionedTransaction>;
   current: () => boolean;
   onWallet: () => void;
@@ -73,9 +78,12 @@ export async function submit(options: {
   };
   const run = async () => {
     guard();
-    const { bytes, slot } = await recheckReview(device.rpc, review, quoteClient(), device.broadcast.checkBlockhashExpiry);
+    const policy = () => checkSwapPolicy(device.settings, quote, options.policy);
+    const { bytes, slot } = await recheckReview(device.rpc, review, quoteClient(), device.broadcast.checkBlockhashExpiry,
+      review.effects.slot, policy);
     guard();
     options.onWallet();
+    guard();
     let signed: Uint8Array;
     try {
       signed = (await sign(VersionedTransaction.deserialize(bytes.slice()))).serialize();
@@ -85,7 +93,10 @@ export async function submit(options: {
     guard();
     const result = verifySignedTransaction(bytes, signed, creator);
     if (!result.ok) throw new Stop("The wallet returned an invalid signature or changed the proposal. Nothing was sent.");
-    await verifyCurrentState(device.rpc, review, device.broadcast.checkBlockhashExpiry, slot);
+    // SigningBoundary verifies the pair immediately before invoking the wallet. A
+    // slow wallet must not bypass expiry, quote, cost, simulation or network checks.
+    await recheckReview(device.rpc, review, quoteClient(), device.broadcast.checkBlockhashExpiry, slot,
+      () => Promise.all([policy(), verifySigningNetwork(device.settings)]));
     guard();
     const pending = { signature: result.signature, lastValidBlockHeight: prepared.lastValidBlockHeight, index: quote.env.transactionIndex };
     remember(key, pending);

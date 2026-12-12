@@ -4,10 +4,11 @@ import { EndpointMismatchError } from "@opensquadron/decode";
 import { checkEndpointPair, forgetSharedReads } from "@opensquadron/solana";
 import { SigningReadError, squadronSnapshot } from "@opensquadron/squads";
 import {
-  buildSwapPlan, createJupiterClient, isSwapRefusalError, minimumOutRaw, parseSwapGate, recheckProposalQuoteDrift,
+  buildSwapPlan, createJupiterClient, isSwapRefusalError, minimumOutRaw, parseSwapGate, checkQuoteDrift,
 } from "@opensquadron/swap";
 import type { JupiterQuoteResponse, JupiterSwapClient, SwapAction, SwapPlanResult } from "@opensquadron/swap";
-import { transactionPda, vaultPda } from "@opensquadron/txcheck";
+import { SigningNetworkError } from "../../app/cluster.ts";
+import { sha256Hex, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import evidence from "../../../../../proof/gates/s1.json" with { type: "json" };
 import { QUOTE_LIFETIME, SLIPPAGES, spl } from "./model.ts";
 import type { SwapInput } from "./model.ts";
@@ -21,7 +22,7 @@ export const UNSAFE = "The transaction does not match this swap. Signing is bloc
 
 export function problem(error: unknown): string {
   if (error instanceof EndpointMismatchError || error instanceof SigningReadError) return MISMATCH;
-  if (error instanceof Stop) return error.message;
+  if (error instanceof Stop || error instanceof SigningNetworkError) return error.message;
   if (isSwapRefusalError(error)) {
     switch (error.code) {
       case "GATE_UNAVAILABLE": return "Verified swap routes are unavailable.";
@@ -41,13 +42,7 @@ export function problem(error: unknown): string {
 
 export function quoteClient(signal?: AbortSignal) {
   const policy = parseSwapGate(evidence);
-  return createJupiterClient({
-    policy, timeoutMs: 6_000, maxRetries: 2,
-    fetch: (url, opts) => fetch(url, {
-      ...opts, cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
-      ...(signal ? { signal: opts?.signal ? AbortSignal.any([signal, opts.signal]) : signal } : {}),
-    }),
-  });
+  return createJupiterClient({ policy, timeoutMs: 6_000, maxRetries: 2, signal });
 }
 
 export async function verified(rpc: Rpc, addresses: Address[], minContextSlot?: number) {
@@ -59,6 +54,13 @@ export async function verified(rpc: Rpc, addresses: Address[], minContextSlot?: 
         (accounts[i] !== null && (accounts[i]?.address !== address || accounts[i]?.slot !== read.accounts[i]?.slot)) ||
         !Number.isSafeInteger(read.accounts[i]?.slot) || read.accounts[i]!.slot < (minContextSlot ?? 0))) {
     throw new EndpointMismatchError();
+  }
+  for (const [i, info] of accounts.entries()) {
+    const data = Buffer.from(info?.dataB64 ?? "", "base64");
+    const tagged = new Uint8Array(data.length + 1);
+    tagged[0] = info ? 1 : 0;
+    tagged.set(data, 1);
+    if (sha256Hex(tagged) !== read.accounts[i]!.dataHash) throw new EndpointMismatchError();
   }
   return { accounts, read, slot: Math.max(...read.accounts.map(a => a.slot)) };
 }
@@ -87,7 +89,14 @@ function checkQuote(q: JupiterQuoteResponse, input: SwapInput, slot: number) {
   const floor = minimumOutRaw(q.outAmount, input.slippage);
   const delta = BigInt(q.otherAmountThreshold) - floor;
   if (floor <= 0n || delta < 0n || delta > 1n) throw new Stop(DIFFERENT);
-  // A freshly downloaded, old response still fails. Slots provide a second bound on chain age.
+  // V2 omits contextSlot. Never use its blockhash, expiry or lookup data as signing inputs.
+  // Bound response age separately from the independently verified, monotonic RPC reads.
+  if (q.fetchedAt !== undefined) {
+    const age = Date.now() - q.fetchedAt;
+    if (!Number.isSafeInteger(q.fetchedAt) || age < -5_000 || age >= QUOTE_LIFETIME) throw new Stop(EXPIRED);
+    return;
+  }
+  // Historical quotes carry a slot instead.
   if (q.contextSlot === undefined || !Number.isSafeInteger(q.contextSlot) || Math.abs(slot - q.contextSlot) > 75) throw new Stop(EXPIRED);
 }
 
@@ -115,7 +124,7 @@ export async function loadQuote(rpc: Rpc, input: SwapInput, client: JupiterSwapC
   if (venues.length !== built.dexLabels.length || venues.some((v, i) => v !== built.dexLabels[i])) throw new Stop(UNSAFE);
   const action = built.plan.actions[0];
   if (action?.kind !== "swap" || built.plan.actions.length !== 1) throw new Stop(UNSAFE);
-  return { input, env, snapshot, built, action, started };
+  return { input, env, snapshot, built, action, started: Math.min(started, built.quote.fetchedAt ?? started) };
 }
 
 function routeKey(q: JupiterQuoteResponse) {
@@ -124,16 +133,33 @@ function routeKey(q: JupiterQuoteResponse) {
   ]));
 }
 
-// A fresh quote may assess the frozen route. It can never supply replacement instructions.
+// A reprice may change the quoted output. Every account role, route byte, amount,
+// lookup table, wrap and close remains bound to the original transaction.
+function routeInstructions(built: SwapPlanResult) {
+  const { variant } = built.decoded;
+  const instructions = built.plan.instructions.map(ix => {
+    if (ix.programId !== built.swapInstructions.swapInstruction?.programId) return ix;
+    const bytes = Buffer.from(ix.dataB64, "base64");
+    const start = variant.endsWith("_v2") ? 16 + Number(variant.startsWith("shared_")) : bytes.length - 11;
+    bytes.fill(0, start, start + 8);
+    return { ...ix, dataB64: bytes.toString("base64") };
+  });
+  return JSON.stringify([instructions, built.plan.lookupTables]);
+}
+
+// A fresh build can assess the frozen route. It can never supply replacement instructions.
 export async function checkDrift(quote: Quote, client: JupiterSwapClient, slot: number) {
   ensureFresh(quote);
-  const { input, built } = quote;
-  const { freshQuote, drift } = await recheckProposalQuoteDrift({ client, policy: parseSwapGate(evidence) }, {
-    sellMint: input.sell.mint, buyMint: input.buy.mint, sellAmountRaw: input.raw,
-    frozenMinOutRaw: built.frozenMinOutRaw, originalQuotedOutRaw: built.quotedOutRaw,
-    slippageBps: input.slippage, onlyDirectRoutes: built.attempt !== "routed",
+  const { input, built, env } = quote;
+  const fresh = await buildSwapPlan({ client, policy: parseSwapGate(evidence) }, {
+    env, sell: input.sell, buy: input.buy, sellAmount: input.raw, maxSlippageBps: input.slippage,
+    onlyDirectRoutes: built.attempt !== "routed", minBuyAmount: "1",
   });
-  checkQuote(freshQuote, input, slot);
-  if (!drift.ok || routeKey(freshQuote) !== routeKey(built.quote)) throw new Stop(DIFFERENT);
+  checkQuote(fresh.quote, input, slot);
+  const drift = checkQuoteDrift({
+    frozenMinOutRaw: built.frozenMinOutRaw, originalQuotedOutRaw: built.quotedOutRaw, freshOutRaw: fresh.quotedOutRaw,
+  });
+  if (!drift.ok || routeKey(fresh.quote) !== routeKey(built.quote) ||
+      routeInstructions(fresh) !== routeInstructions(built)) throw new Stop(DIFFERENT);
   ensureFresh(quote);
 }

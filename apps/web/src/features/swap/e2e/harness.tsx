@@ -9,7 +9,7 @@ import { setPolicyClient } from "../../policy/client.ts";
 import { ENDPOINTS, fixture } from "./fixture.ts";
 
 const params = new URLSearchParams(location.search);
-const f = fixture();
+const f = fixture(false, (window as unknown as { __sendWallet?: { testPayer?: string } }).__sendWallet?.testPayer);
 const kind = params.get("case");
 if (kind === "disallow") f.state.noDex = true;
 if (kind === "mismatch") f.state.disagree = true;
@@ -18,7 +18,7 @@ if (kind === "stale") f.state.stale = true;
 globalThis.fetch = f.fetch;
 Object.assign(window, { swapFixture: f.state });
 localStorage.setItem(STORAGE_KEY, JSON.stringify({
-  network: "mainnet-beta", version: 1, rpcPrimary: ENDPOINTS[0], rpcSecondary: ENDPOINTS[1],
+  network: "mainnet-beta", version: 1, serverUrl: "", rpcPrimary: ENDPOINTS[0], rpcSecondary: ENDPOINTS[1],
   theme: params.get("theme") ?? "day",
 }));
 setPolicyClient({ read: async () => null, write: async () => { throw new Error("read only"); }, agentReads: async () => null });
@@ -31,12 +31,13 @@ for (const row of data.overview.balances) if (row.holder === "vault") row.owner 
 if (kind === "old-balance") {
   data.overview.balances.find(row => row.holder === "vault" && row.vaultIndex === 0 && row.asset.mint === FIXTURE_USDC)!.amount = "12230000001";
 }
-data.prices.SOL!.value = kind === "stop" ? "59" : "61.70";
+data.prices.SOL!.value = kind === "stop" ? "55" : "57.88";
 for (const r of Object.values(data.prices)) {
   r.sourceAt = Date.now();
   r.observedAt = Date.now();
 }
 for (const pool of data.pools[FIXTURE_USDC]!) pool.observedAt = Date.now();
 const query = params.get("selection") ?? `from=${FIXTURE_USDC}&to=SOL`;
-window.history.replaceState(null, "", `/s/${f.multisig}/swap?${query}`);
+window.history.replaceState(null, "", `/s/${f.multisig}/swap` +
+  (location.hash ? (params.has("selection") ? "?" + query : "") + location.hash : "?" + query));
 createRoot(document.getElementById("root")!).render(<App dataProvider={createFixtureProvider(data)} />);

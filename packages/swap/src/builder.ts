@@ -16,6 +16,7 @@ import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@open
 import { minimumOutRaw, parseU64 } from "./bytes.ts";
 import { createJupiterClient } from "./client.ts";
 import type { JupiterClientOptions, JupiterSwapClient } from "./client.ts";
+import { verifyVaultSwap } from "./vaultRoute.ts";
 import { decodeSwapDetails } from "./decode.ts";
 import {
   assertDecodedVenuesAllowed,
@@ -47,10 +48,6 @@ const RETRYABLE_FIRST_TRY_CODES: ReadonlySet<SwapRefusalCode> = new Set<SwapRefu
   "DEX_NOT_ALLOWED",
   "MESSAGE_TOO_LARGE",
   "ROUTE_UNAVAILABLE",
-  "UNSAFE_INSTRUCTIONS",
-  "DECODE_MISMATCH",
-  "MIN_BUY_NOT_MET",
-  "API_ERROR",
 ]);
 
 function toSplAsset(asset: AssetRef): AssetRef {
@@ -238,6 +235,11 @@ export function buildSwapPlanFromQuote(input: BuildSwapFromQuoteInput): SwapPlan
     buyIsNativeSol,
   });
 
+  if (quote.fetchedAt !== undefined && (prepared.stripped.tipCount ||
+      prepared.stripped.computeBudgetCount !== swapInstructions.computeBudgetInstructions?.length)) {
+    throw new SwapRefusalError({ code: "UNSAFE_INSTRUCTIONS", message: "Unexpected swap instruction.", reason: "stripped" });
+  }
+
   // 4. Verify allow-listed DEX programs appear in the swap instruction accounts and no failed DEX program is present.
   const dexProgramIds = assertSwapInstructionProgramsAllowed(
     prepared.swapInstruction.keys.map((k) => k.pubkey),
@@ -272,6 +274,14 @@ export function buildSwapPlanFromQuote(input: BuildSwapFromQuoteInput): SwapPlan
   }
   // Cross-check the binary instruction's encoded DEX variants against the G-S1 allow-list.
   assertDecodedVenuesAllowed(decoded.venues, routeLabels, policy);
+
+  const checked = verifyVaultSwap({
+    instructions: prepared.instructions, vault: request.env.vault, context: decodeContext, policy, quote,
+    direct: request.onlyDirectRoutes || input.attempt === "direct-fallback",
+  });
+  if (checked.sellNative !== sellIsNativeSol || checked.buyNative !== buyIsNativeSol) {
+    throw new SwapRefusalError({ code: "UNSAFE_INSTRUCTIONS", message: "Unexpected native SOL conversion.", reason: "wrap" });
+  }
 
   // Preserve requested native "SOL" AssetRef on the plan action when wrap/unwrap was verified.
   const planAction = {
@@ -353,9 +363,9 @@ function attachAttempts(refusal: SwapRefusal, attempts: readonly SwapAttemptSumm
 }
 
 /**
- * Queries Jupiter Swap v1 for a vault swap route and builds a verified Squads `InnerPlan`:
+ * Queries the pinned Jupiter Swap V2 build endpoint for a vault swap route and builds a verified Squads `InnerPlan`:
  * 1. Tries a standard (routed) quote first (unless `request.onlyDirectRoutes` is true).
- * 2. Enforces the G-S1 DEX allow-list BEFORE requesting instructions and again on the built accounts.
+ * 2. Enforces the G-S1 DEX allow-list for the quote, program accounts and instruction bytes.
  * 3. If the first try fails with a retryable route refusal (disallowed DEX, oversize, no route, etc.),
  *    retries once with `onlyDirectRoutes=true` (direct routes as the second try).
  * 4. If both tries fail, throws a typed `SwapRefusalError` preserving `DEX_NOT_ALLOWED` precedence.
@@ -382,35 +392,30 @@ export async function buildSwapPlan(
     let routeLabels: readonly string[] | undefined;
 
     try {
-      const quote = await client.quote({
+      const directLabels = policy.allowedDexes.filter(d => d.routes.includes("direct")).map(d => d.label);
+      const dexes = onlyDirectRoutes && directLabels.length ? directLabels : [...policy.allowedLabels];
+      const { quote, swapInstructions } = await client.build({
         inputMint: sellSpl.mint,
         outputMint: buySpl.mint,
         amount: request.sellAmount,
         slippageBps: request.maxSlippageBps,
+        taker: request.env.vault,
+        wrapAndUnwrapSol: sellIsNativeSol || buyIsNativeSol,
         onlyDirectRoutes,
         maxAccounts: request.maxAccounts ?? DEFAULT_MAX_ACCOUNTS,
-        ...(request.constrainQuoteToAllowList !== false ? { dexes: [...policy.allowedLabels] } : {}),
+        ...(request.constrainQuoteToAllowList !== false ? { dexes } : {}),
       });
-      // Check allow-list before spending a second API call on /swap-instructions.
-      const allowed = assertRouteAllowed(quote, policy);
-      routeLabels = allowed.routeLabels;
-
-      const swapInstructions = await client.swapInstructions({
-        quoteResponse: quote,
-        userPublicKey: request.env.vault,
-        wrapAndUnwrapSol: sellIsNativeSol || buyIsNativeSol,
-      });
+      routeLabels = assertRouteAllowed(quote, policy).routeLabels;
 
       const attemptLabel: SwapPlanResult["attempt"] =
         i === 0 ? (onlyDirectRoutes ? "direct" : "routed") : "direct-fallback";
-      attempts.push({ mode, ok: true, routeLabels });
       return buildSwapPlanFromQuote({
         policy,
         request,
         quote,
         swapInstructions,
         attempt: attemptLabel,
-        attempts: [...attempts],
+        attempts: [...attempts, { mode, ok: true, routeLabels }],
         maxAllowedSlippageBps,
       });
     } catch (error) {

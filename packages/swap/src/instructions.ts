@@ -1,5 +1,5 @@
 /**
- * Transforms Jupiter `/swap/v1/swap-instructions` output into safe Squads vault instructions:
+ * Transforms normalized Jupiter build and historical V1 output into safe Squads vault instructions:
  * strips compute-budget and tip instructions, carries validated lookup tables, refuses
  * unsafe instructions or non-vault signers, and checks message/account bounds.
  */

@@ -16,8 +16,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult, Reading, ValuedBalance } from "@opensquadron/contracts";
-import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
-import { checkPolicy, preparePolicy } from "@opensquadron/policy";
+import type { PolicyBody } from "@opensquadron/contracts/agentic";
+import { multisigPda, vaultPda } from "@opensquadron/txcheck";
 import { createFixtureData, createFixtureProvider, FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
 import { DataProviderRoot } from "../../../data/api/index.ts";
@@ -29,17 +29,15 @@ import { routes } from "../../../app/discover.ts";
 import { Shell } from "../../../app/Shell.tsx";
 import { WALLET_STORAGE_KEY } from "../../../app/wallet.tsx";
 import { decodeBase58 } from "../../../app/address.ts";
-import { serverClient } from "../serverClient.ts";
-import { setPolicyClient } from "../client.ts";
-import type { PolicyClient } from "../client.ts";
-import { AGENT_READS_STORE, POLICY_KEY, createFixtureClient } from "../fixtureClient.ts";
-import { DEFAULT_POLICY, base58Encode, signedPolicy } from "../model.ts";
+import { MemberSessionProvider } from "../../connect/MemberSessionProvider.tsx";
+import { installHost } from "./http.ts";
+import { DEFAULT_POLICY, base58Encode } from "../model.ts";
 
 const WALLET_NAME = "Browser wallet";
 /** A fixed test seed: the same key on every load, so a policy signed before a reload still verifies after it. */
 const seedOf = (n: number) => Uint8Array.from({ length: 32 }, (_, i) => (i * n + 3) & 0xff);
 const PKCS8_PREFIX = Uint8Array.from([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]);
-const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+const OTK = "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ";
 
 const q = new URLSearchParams(location.search);
 const state = q.get("state") ?? "default";
@@ -57,6 +55,8 @@ async function keyFrom(seed: Uint8Array): Promise<{ address: string; sign(messag
 const key = await keyFrom(seedOf(7));
 /** The treasurer, a member whose key this page also holds: it signs the stored policy when the visitor is not a member. */
 const treasurer = await keyFrom(seedOf(11));
+const director = await keyFrom(seedOf(17));
+const actor = q.get("actor") === "treasurer" ? treasurer : key;
 
 /** The offline data set, moved to the present, with the treasury in the shape the state needs. */
 function dataFor(name: string): FixtureData {
@@ -67,30 +67,37 @@ function dataFor(name: string): FixtureData {
 
   d.overview.observedAt += shift;
   d.risk.observedAt = now - 14_000;
-  // The wallet is the squadron's second human member, except for a visitor who is not a member.
+  d.snapshot.multisig = multisigPda(d.snapshot.createKey);
+  for (const vault of d.snapshot.vaults) {
+    const address = vaultPda(d.snapshot.multisig, vault.index);
+    for (const balance of d.overview.balances) if (balance.owner === vault.address) balance.owner = address;
+    vault.address = address;
+  }
+  if (name === "single") d.snapshot.threshold = 1;
   d.snapshot.members = d.snapshot.members.map((m, i) =>
-    i === 1 && name !== "nonmember" ? { ...m, key: key.address, label: "Controller" } : i === 0 && name === "nonmember" ? { ...m, key: treasurer.address } : m,
+    i === 1 && name !== "nonmember" ? { ...m, key: key.address, label: "Controller", vote: name !== "no-vote" }
+    : i === 0 ? { ...m, key: treasurer.address } : i === 2 ? { ...m, key: director.address } : m,
   );
   if (name === "wrongperm") d.snapshot.members = d.snapshot.members.map((m) => (m.kind === "agent" ? { ...m, vote: true } : m));
   d.overview.snapshot = d.snapshot;
 
-  // A long-tail token the treasury holds: 50,000 JUP at $0.40 beside a pool far shallower than the holding is worth.
+  // A long-tail token the treasury holds: 50,000 OTK at $0.40 beside a pool far shallower than the holding is worth.
   const vault = d.snapshot.vaults[0]!.address;
-  const jup: ValuedBalance = { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: JUP, symbol: "JUP", decimals: 6 }, amount: "50000000000", valueUsd: "20000.00" };
+  const jup: ValuedBalance = { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: OTK, symbol: name === "spoof" ? "USDC" : "OTK", decimals: 9 }, amount: "50000000000000", valueUsd: "20000.00" };
   d.overview.balances = [...d.overview.balances, jup];
   const usdc = d.overview.balances.find((b) => b.asset.symbol === "USDC")!.asset.mint;
-  d.prices = { SOL: read("130.05"), [usdc]: read("1.0003"), [JUP]: read("0.40") };
+  d.prices = { SOL: read("130.05"), [usdc]: read("1.0003"), [OTK]: read("0.40") };
   if (name === "price-age") {
     d.prices.SOL = { ...read("130.05"), source: "pyth", observedAt: now - 60_000 };
     d.prices[usdc] = { ...read("1.0003"), sourceAt: now - 120_000 };
-    d.prices[JUP] = { ...read("0.40"), sourceAt: now + 4_000 };
+    d.prices[OTK] = { ...read("0.40"), sourceAt: now + 4_000 };
   }
   const pool = (mint: string, reserve: string, dex: string) => ({ pool: `${dex}Pool1111111111111111111111111111111111`, dex, baseMint: mint, quoteMint: usdc, reserveUsd: reserve, volume24hUsd: "900000", source: "coingecko" as const, observedAt: now - 12_000 });
-  d.pools = { SOL: [pool("SOL", "4210000", "Orca")], [usdc]: [pool(usdc, "638000000", "Jupiter")], [JUP]: [pool(JUP, "200000", "Raydium")] };
+  d.pools = { SOL: [pool("SOL", "4210000", "Orca")], [usdc]: [pool(usdc, "638000000", "Jupiter")], [OTK]: [pool(OTK, "200000", "Raydium")] };
 
   const hold = name === "allhold";
   d.risk.liquidReservesUsd = "15230";
-  d.risk.concentration = [{ asset: "SOL", sharePct: hold ? "38.2" : "81.4" }, { asset: "JUP", sharePct: "4.1" }, { asset: "USDC", sharePct: "14.5" }];
+  d.risk.concentration = [{ asset: "SOL", sharePct: hold ? "38.2" : "81.4" }, { asset: "OTK", sharePct: "4.1" }, { asset: "USDC", sharePct: "14.5" }];
   d.risk.exposure = [{ asset: "SOL", spotUsd: "8100", perpUsd: hold ? "-4455" : "-2835", netUsd: hold ? "3645" : "5265", grossUsd: "12555", navSharePct: "81" }];
   d.risk.leverage = "1.2";
   return d;
@@ -128,29 +135,24 @@ function controlled(base: DataProvider): DataProvider {
   };
 }
 
-function controlledPolicy(base: PolicyClient): PolicyClient {
-  const gate = <T,>(job: () => Promise<T>): Promise<T> => {
-    if (control.fail) return Promise.reject(new Error("The server did not answer"));
-    if (!control.hold) return job();
-    return new Promise((resolve, reject) => control.held.push(() => job().then(resolve, reject)));
-  };
-  return {
-    read: (m) => gate(() => base.read(m)),
-    write: (m, p) => base.write(m, p),
-    agentReads: (m) => gate(() => base.agentReads(m)),
-  };
-}
+const data = dataFor(state);
+const multisig = data.snapshot.multisig;
+const author = state === "nonmember" || state === "no-vote" ? director : key;
+const host = await installHost({
+  snapshot: data.snapshot, state, body: policyBody(), author, second: treasurer, actor, query: q,
+});
 
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false } } });
 
 declare global {
   interface Window {
-    __s23: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient; address: string };
+    __s23: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient; host: typeof host; disconnect(): void; address: string };
   }
 }
 window.__s23 = {
-  client,
-  address: key.address,
+  client, host,
+  disconnect() {},
+  address: actor.address,
   release() {
     control.hold = false;
     for (const go of control.held.splice(0)) go();
@@ -185,7 +187,7 @@ function registerWallet(address: string): void {
         version: "1.0.0",
         connect: async () => {
           accounts = [account];
-          for (const l of listeners) l({ accounts });
+          for (const l of [...listeners]) l({ accounts });
           return { accounts };
         },
       },
@@ -193,14 +195,14 @@ function registerWallet(address: string): void {
         version: "1.0.0",
         disconnect: async () => {
           accounts = [];
-          for (const l of listeners) l({ accounts });
+          for (const l of [...listeners]) l({ accounts });
         },
       },
       "standard:events": {
         version: "1.0.0",
         on: (_event: string, l: (e: unknown) => void) => {
           listeners.push(l);
-          return () => listeners.splice(listeners.indexOf(l), 1);
+          return () => { const i = listeners.indexOf(l); if (i >= 0) listeners.splice(i, 1); };
         },
       },
       "solana:signTransaction": {
@@ -213,50 +215,20 @@ function registerWallet(address: string): void {
       "solana:signMessage": {
         version: "1.0.0",
         signMessage: async (...inputs: { message: Uint8Array }[]) => {
-          if (q.get("refuse") === "1") throw new Error("User rejected the request");
-          return Promise.all(inputs.map(async ({ message }) => ({ signedMessage: message, signature: await key.sign(message) })));
+          return Promise.all(inputs.map(async ({ message }) => ({ signedMessage: message, signature: await host.sign(message) })));
         },
       },
     },
   };
+  window.__s23.disconnect = () => void w.features["standard:disconnect"].disconnect();
   const callback = ({ register }: { register: (x: unknown) => void }) => register(w);
   window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: callback }));
   window.addEventListener("wallet-standard:app-ready", (e) => callback((e as CustomEvent).detail));
 }
 
-const data = dataFor(state);
-const multisig = data.snapshot.multisig;
-
-/** Seeds what a squadron would already hold: a policy signed by a member, and the agent's last read. */
-async function seed(): Promise<void> {
-  // Every load starts from the state's own policy; `keep=1` keeps what an earlier load stored, for a reload check.
-  if (q.get("keep") !== "1") {
-    localStorage.removeItem(POLICY_KEY);
-    localStorage.removeItem(AGENT_READS_STORE);
-  }
-  const stored = JSON.parse(localStorage.getItem(POLICY_KEY) ?? "{}") as Record<string, Policy>;
-  if (state !== "empty" && !stored[multisig]) {
-    const body = policyBody();
-    const { hash, message } = await preparePolicy(multisig, body);
-    const signer = state === "nonmember" ? treasurer : key;
-    const signature = await signer.sign(new TextEncoder().encode(message));
-    const policy = signedPolicy(body, hash, signer.address, signature);
-    // The harness itself checks what it stores: a seeded policy that fails the server's check would hide a bug.
-    const checked = await checkPolicy(policy, { multisig, snapshot: data.snapshot });
-    if (!checked.ok) throw new Error(`Seed policy refused: ${checked.detail}`);
-    localStorage.setItem(POLICY_KEY, JSON.stringify({ ...stored, [multisig]: policy }));
-    localStorage.setItem(AGENT_READS_STORE, JSON.stringify({ [multisig]: state === "agentold" ? { hash: "e".repeat(64), version: 2 } : { hash } }));
-  }
-}
-
-await seed();
-setPolicyClient(controlledPolicy(state === "unavailable"
-  ? serverClient("https://s.example", async () => Response.json({ error: { code: "AGENT_NOT_OFFERED" } }, { status: 404 }))
-  : createFixtureClient(async () => data.snapshot)));
-
 if (holdsWallet) {
   localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify(WALLET_NAME));
-  registerWallet(key.address);
+  registerWallet(actor.address);
 } else {
   localStorage.removeItem(WALLET_STORAGE_KEY);
   localStorage.setItem("opensquadron.watch.v1", key.address);
@@ -274,7 +246,7 @@ createRoot(root).render(
         <DataProviderRoot provider={controlled(createFixtureProvider(data))}>
           <IdentityProvider>
             <RouterProvider routes={routes}>
-              <Shell />
+              <MemberSessionProvider><Shell /></MemberSessionProvider>
             </RouterProvider>
           </IdentityProvider>
         </DataProviderRoot>

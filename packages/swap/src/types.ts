@@ -23,7 +23,10 @@ export const MAX_SQUADS_BUFFER_BYTES = 10_128;
 export const MAX_SOLANA_TX_ACCOUNTS = 64;
 export const MAX_SOLANA_PACKET_BYTES = 1232;
 
-export const KEYLESS_JUPITER_HOST = "lite-api.jup.ag";
+export const KEYLESS_JUPITER_HOST = "api.jup.ag";
+export const JUPITER_BUILD_URL = "https://" + KEYLESS_JUPITER_HOST + "/swap/v2/build";
+/** Historical endpoint recorded by G-S1. This value never controls a network request. */
+export const GATE_JUPITER_HOST = "lite-api.jup.ag";
 export const DEFAULT_QUOTE_PATH = "/swap/v1/quote";
 export const DEFAULT_SWAP_INSTRUCTIONS_PATH = "/swap/v1/swap-instructions";
 
@@ -186,7 +189,7 @@ export interface AllowedDexEntry {
   readonly maxInvokeLevel: number | null;
 }
 
-/** Parsed G-S1 gate policy governing swap endpoints and the DEX allow-list. */
+/** Parsed G-S1 evidence for the historical endpoints and DEX allow-list. */
 export interface SwapGatePolicy {
   readonly gate: "G-S1";
   readonly host: string;
@@ -202,7 +205,7 @@ export interface SwapGatePolicy {
   readonly recommendedHeapBytes: number;
 }
 
-/** Subset of Jupiter Swap v1 `/quote` response used by the builder. */
+/** Normalized exact-in quote from a historical V1 receipt or a V2 build. */
 export interface JupiterRoutePlanStep {
   readonly swapInfo: {
     readonly ammKey: Address;
@@ -230,10 +233,12 @@ export interface JupiterQuoteResponse {
   readonly priceImpactPct?: string;
   readonly routePlan: readonly JupiterRoutePlanStep[];
   readonly contextSlot?: number;
+  /** V2 blockhash metadata, checked for stale responses only. */
+  readonly fetchedAt?: number;
   readonly [key: string]: unknown;
 }
 
-/** Raw instruction shape returned by Jupiter `/swap/v1/swap-instructions`. */
+/** Instruction fields shared by the Jupiter V1 and V2 formats. */
 export interface JupiterApiAccountMeta {
   readonly pubkey: Address;
   readonly isSigner: boolean;
