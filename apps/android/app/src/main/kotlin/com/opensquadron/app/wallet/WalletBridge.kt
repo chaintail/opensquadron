@@ -28,6 +28,8 @@ class WalletBridge(
     private val trips: WalletTrips = WalletTrips.None,
     private val timeouts: WalletTimeouts = WalletTimeouts(),
     private val chain: String = SOLANA_MAINNET,
+    /** Last opportunity to reject changed chain or UI state after wallet reauthorization. */
+    private val beforeRelease: suspend (PreparedTx, SignIntent) -> Boolean = { _, _ -> true },
 ) {
     private val session = Mutex()
 
@@ -78,7 +80,8 @@ class WalletBridge(
      * Signs [prepared] after the verifier passes it for [intent] and the connected account.
      * Defaults to [SignRoute.SignOnly], and unconditionally clamps [SignAction.V_approve],
      * [SignAction.V_execute], and [SignAction.V_approveAndExecute] to [SignRoute.SignOnly].
-     * A refusal returns before the wallet opens. See [SignOutcome] for what each answer means.
+     * Initial verification precedes the wallet association. [beforeRelease] runs after authorization
+     * and capabilities, before any transaction bytes leave the handset.
      */
     suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignOnly): SignOutcome {
         val authorization = store.load() ?: return SignOutcome.NotConnected
@@ -118,6 +121,12 @@ class WalletBridge(
                         )
                     }
                     val capabilities = capabilities()
+                    fun stillConnected(token: String): Boolean {
+                        val current = store.load() ?: return false
+                        return current.walletPackage == authorization.walletPackage &&
+                            current.account == authorization.account && current.authToken == token
+                    }
+                    if (!stillConnected(authorization.authToken)) return@associate SignOutcome.NotAuthorized
                     store.save(
                         authorization.copy(
                             authToken = grant.authToken,
@@ -144,6 +153,17 @@ class WalletBridge(
                         }
                         SignRoute.SignAndSend -> SignRoute.SignAndSend
                     }
+                    val current = try {
+                        beforeRelease(prepared, intent)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!current) return@associate SignOutcome.Refused(
+                        "declarationMismatch", "The review changed before the wallet signing request.",
+                    )
+                    if (!stillConnected(grant.authToken)) return@associate SignOutcome.NotAuthorized
                     val release: Release = ClearedRelease(cleared, wire.version)
                     requested = true
                     when (effectiveRoute) {
@@ -284,7 +304,7 @@ sealed interface SignOutcome {
         fun transaction(): ByteArray = bytes.copyOf()
     }
 
-    /** The verifier or the bridge's own checks refused; the wallet never opened. [code] is a contract `TxRefusalCode`. */
+    /** A local check refused before any signing request was sent. [code] is a contract `TxRefusalCode`. */
     data class Refused(val code: String, val message: String) : SignOutcome
 
     /** No wallet is connected. */

@@ -577,7 +577,17 @@ class SubmitSignedActionUseCase(
         } else {
             signRoute ?: SignRoute.PreferSignOnly
         }
-        val outcome = walletBridge.sign(active.preparedTx, active.intent, requestedRoute)
+        // Mobile Wallet Adapter authorization may itself take minutes. Recheck again inside the
+        // association, immediately before WalletBridge releases the transaction to the wallet.
+        val request = active
+        suspend fun openWallet() = walletBridge.sign(request.preparedTx, request.intent, requestedRoute)
+        val outcome = evidenceStore?.duringWallet(
+            context = request,
+            refresh = {
+                reviewStillValid(request) && handoffBlock(request, signer, beforeWallet = false) == null
+            },
+            open = ::openWallet,
+        ) ?: openWallet()
 
         return when (outcome) {
             is SignOutcome.Sent -> {

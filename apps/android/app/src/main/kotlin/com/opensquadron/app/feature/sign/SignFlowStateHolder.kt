@@ -1218,6 +1218,7 @@ class SignFlowStateHolder(
                 verifier = verifier,
                 store = authorizationStore,
                 trips = walletTrips,
+                beforeRelease = evidenceStore::beforeRelease,
             )
             val gateway = LiveSignChainGateway(
                 primaryRpcEndpoint = primaryRpcEndpoint,
