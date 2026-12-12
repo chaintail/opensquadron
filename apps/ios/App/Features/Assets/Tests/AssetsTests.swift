@@ -4,6 +4,15 @@ import SwiftUI
 import XCTest
 
 final class AssetsTests: XCTestCase {
+    func testTokenDisplayNeverHidesDustOrRoundsRawAmountsThroughAFloatingPointValue() {
+        XCTAssertEqual(AssetsLogic.exactAmountText("1", decimals: 9, symbol: "SOL"), "0.000000001\(KitNumber.nbsp)SOL")
+        XCTAssertEqual(AssetsLogic.exactAmountText("1", decimals: 6, symbol: "USDC"), "0.000001\(KitNumber.nbsp)USDC")
+        XCTAssertEqual(
+            AssetsLogic.exactAmountText("18446744073709551615", decimals: 9, symbol: "SOL"),
+            "18,446,744,073.709551615\(KitNumber.nbsp)SOL"
+        )
+    }
+
     func testAssetsVaultOptionsAndHoldingsAggregation() throws {
         let projection = try XCTUnwrap(TreasuryDataStore.buildDebugProjection())
         let vaults = AssetsLogic.vaultOptions(from: projection.overview.snapshot)
@@ -68,6 +77,8 @@ final class AssetsTests: XCTestCase {
         XCTAssertEqual(held.rows.last?.valueText, "—")
         XCTAssertEqual(held.rows.last?.shareText, "—")
         XCTAssertNil(held.rows.last?.priceText)
+        XCTAssertEqual(held.totalText, "—")
+        XCTAssertTrue(held.rows.allSatisfy { $0.share == nil })
 
         let longTail = try XCTUnwrap(held.rows.first { $0.symbol == "LONG" })
         XCTAssertEqual(longTail.priceText, "$0.00042")

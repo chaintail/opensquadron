@@ -172,6 +172,7 @@ public final class IdentityStore: ObservableObject {
     private let defaults: UserDefaults
     private let watchStorageKey = "opensquadron.identity.watch.v1"
     private var sessionObserverToken: UUID?
+    private var connectionID: UUID?
 
     public init(
         connector: any WalletConnecting = DeeplinkWalletManager.shared,
@@ -211,6 +212,7 @@ public final class IdentityStore: ObservableObject {
     }
 
     private func applyObservedSession(_ session: WalletSession?) {
+        guard connector.currentSession == session else { return }
         if let session, Self.isValidSolanaAddress(session.publicKey) {
             defaults.removeObject(forKey: watchStorageKey)
             mode = .wallet(session.wallet, session.publicKey)
@@ -223,6 +225,8 @@ public final class IdentityStore: ObservableObject {
     }
 
     public func cancelConnect() {
+        guard connectingWallet != nil else { return }
+        connectionID = nil
         connector.cancelPendingConnect()
         connectingWallet = nil
     }
@@ -246,14 +250,20 @@ public final class IdentityStore: ObservableObject {
     }
 
     public func connect(_ app: WalletApp) async {
+        guard connectingWallet == nil else { return }
+        let id = UUID()
+        connectionID = id
         refusedWallet = nil
         connectingWallet = app
         if case .wallet = mode {
+            mode = .none
             await connector.disconnect()
+            guard connectionID == id else { return }
         }
         do {
             let session = try await connector.connect(app)
-            guard Self.isValidSolanaAddress(session.publicKey) else {
+            guard connectionID == id else { return }
+            guard session.wallet == app, Self.isValidSolanaAddress(session.publicKey) else {
                 connectingWallet = nil
                 refusedWallet = app
                 return
@@ -262,23 +272,25 @@ public final class IdentityStore: ObservableObject {
             mode = .wallet(session.wallet, session.publicKey)
             connectingWallet = nil
         } catch {
+            guard connectionID == id else { return }
             connectingWallet = nil
             refusedWallet = app
         }
     }
 
     public func disconnect() async {
+        connectionID = nil
         refusedWallet = nil
         connectingWallet = nil
-        await connector.disconnect()
         defaults.removeObject(forKey: watchStorageKey)
         mode = .none
+        await connector.disconnect()
     }
 
     @discardableResult
     public func watch(_ rawAddress: String) -> Bool {
         let trimmed = rawAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Self.isValidSolanaAddress(trimmed) else { return false }
+        guard !mode.canSign, connectingWallet == nil, Self.isValidSolanaAddress(trimmed) else { return false }
         refusedWallet = nil
         connectingWallet = nil
         defaults.set(trimmed, forKey: watchStorageKey)

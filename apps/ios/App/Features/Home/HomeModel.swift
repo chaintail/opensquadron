@@ -78,7 +78,7 @@ public struct HomeVaultRow: Identifiable, Equatable, Sendable {
     public let index: Int64
     public let label: String
     public let name: String?
-    public let valueUsd: String
+    public let valueUsd: String?
 
     public var id: Int64 { index }
 }
@@ -93,7 +93,7 @@ public enum HomeLogic {
     ]
 
     public static func freshMs(for source: Source) -> Int64 {
-        source == .pyth ? 60_000 : 120_000
+        AssetsLogic.freshMs(for: source)
     }
 
     public static func symbol(of asset: AssetRef) -> String {
@@ -247,10 +247,10 @@ public enum HomeLogic {
             )
         } else {
             runway = HomeMetric(
-                value: "Set spend",
+                value: "—",
                 exact: nil,
-                caption: "Add a monthly spend in Risk",
-                isActionable: true
+                caption: "Monthly spend unavailable",
+                isActionable: false
             )
         }
 
@@ -290,7 +290,8 @@ public enum HomeLogic {
     public static func vaultRows(overview: SquadronOverview) -> [HomeVaultRow] {
         overview.snapshot.vaults.sorted { $0.index < $1.index }.map { vault in
             let held = holdings(in: overview.balances, vaultIndex: vault.index)
-            let total = ExactMath.sum(held.compactMap { $0.valueUsd?.value })
+            let complete = held.allSatisfy { $0.valueUsd != nil || $0.amount.value == "0" }
+            let total = complete ? ExactMath.sum(held.compactMap { $0.valueUsd?.value }) : nil
             return HomeVaultRow(
                 index: vault.index,
                 label: "Vault\(KitNumber.nbsp)\(vault.index)",
@@ -546,50 +547,110 @@ public final class TreasuryDataStore: ObservableObject {
         referenceNowMs ?? KitTime.unixMs(Date())
     }
 
+    @Published private(set) var target: TreasuryTarget?
+    @Published private(set) var coverage: TreasuryCoverage = .valued
+    @Published private(set) var mismatch = false
+    @Published private(set) var venueDataUnavailable = false
+    private var refreshedAtMs: Int64?
+    private var requestID = UUID()
+
+    /// Hide the previous address before the next read starts, including when the last
+    /// squadron is archived. A late response must never repopulate a cleared selection.
+    func clear() {
+        requestID = UUID()
+        target = nil
+        overview = nil
+        proposals = []
+        healthFindings = []
+        positions = []
+        solPrice = nil
+        referenceNowMs = nil
+        refreshedAtMs = nil
+        venueDataUnavailable = false
+        coverage = .valued
+        mismatch = false
+        hasError = false
+        isLoading = false
+    }
+
+    func activate(_ selection: TreasuryTarget?, settings: AppSettings) async {
+        guard let selection else {
+            clear()
+            return
+        }
+        if target == selection, overview != nil, !hasError {
+            if referenceNowMs != nil { return }
+            if let at = refreshedAtMs, (0..<60_000).contains(currentNowMs - at) { return }
+        }
+        #if DEBUG
+        // Preserve the bundled walkthrough only for its own exact address.
+        if referenceNowMs != nil, overview?.snapshot.multisig.value == selection.multisig, target == nil {
+            target = selection
+            return
+        }
+        #endif
+        await refresh(multisig: selection.multisig, settings: settings)
+    }
+
     public func refresh(
         multisig: String?,
         settings: AppSettings? = nil,
         rpcTransport: (any RpcTransport)? = nil
     ) async {
-        hasError = false
-        let resolvedMultisig = (multisig?.isEmpty == false ? multisig : nil) ?? SquadronsStore.shared.currentMultisig
-        guard let targetMultisig = resolvedMultisig, !targetMultisig.isEmpty else { return }
-        let activeSettings = settings ?? SettingsStore.shared.settings
-        let serverUrl = activeSettings.serverUrl
-        if !serverUrl.isEmpty, let overviewURL = URL(string: "\(serverUrl)/v1/squadrons/\(targetMultisig)/overview") {
-            do {
-                let (data, response) = try await URLSession.shared.data(from: overviewURL)
-                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                   let decoded = try? ContractJson.decode(SquadronOverview.self, shape: "SquadronOverview", from: data) {
-                    overview = decoded
-                    solPrice = decoded.balances.first(where: { $0.asset.mint.value == "SOL" })?.price ?? solPrice
-                    isLoading = false
-                    return
-                }
-            } catch {
-                // Fall through to direct two-endpoint RPC read below.
-            }
-        }
-        #if DEBUG
-        if settings == nil && rpcTransport == nil {
-            applyDebugBundleIfAvailable()
+        guard let key = multisig ?? SquadronsStore.shared.currentMultisig, !key.isEmpty else {
+            clear()
             return
         }
-        #endif
-        do {
-            let reader = try LiveChainComposition.makeReader(
-                settings: activeSettings,
-                transport: rpcTransport
-            )
-            let loaded = try await reader.loadSquadronHomeAndProposals(multisig: targetMultisig)
-            self.overview = loaded.overview
-            self.proposals = loaded.proposals
-            self.isLoading = false
-            self.hasError = false
-        } catch {
-            self.isLoading = false
-            self.hasError = true
+        let active = settings ?? SettingsStore.shared.settings
+        let selection = TreasuryTarget(key, settings: active)
+        await load(selection) {
+            try await TreasuryRead.load(multisig: key, settings: active, transport: rpcTransport)
         }
+    }
+
+    func load(_ selection: TreasuryTarget, using read: () async throws -> TreasuryRead) async {
+        guard !Task.isCancelled else { return }
+        if target != selection { clear() }
+        target = selection
+        let id = UUID()
+        requestID = id
+        isLoading = true
+        defer {
+            if requestID == id { isLoading = false }
+        }
+        do {
+            let result = try await read()
+            guard requestID == id, !Task.isCancelled else { return }
+            guard result.overview.snapshot.multisig.value == selection.multisig,
+                  result.proposals.allSatisfy({ $0.multisig.value == selection.multisig }) else {
+                throw AccountDecodeError.identityMismatch("Unexpected squadron")
+            }
+            overview = result.overview
+            proposals = result.proposals
+            healthFindings = []
+            positions = result.positions ?? []
+            venueDataUnavailable = result.positions == nil
+            solPrice = result.overview.balances.first { $0.asset.mint.value == "SOL" }?.price
+            referenceNowMs = nil
+            refreshedAtMs = currentNowMs
+            coverage = result.coverage
+            mismatch = false
+            hasError = false
+        } catch {
+            guard requestID == id, !Task.isCancelled else { return }
+            if error is VerificationMismatchError || error is AccountDecodeError || Self.failedVerification(error) {
+                clear()
+                target = selection
+                mismatch = true
+            }
+            hasError = true
+        }
+    }
+
+    private static func failedVerification(_ error: Error) -> Bool {
+        guard let rpc = error as? RpcError else { return false }
+        if case .protocolViolation = rpc { return true }
+        return false
     }
 
     private func applyDebugBundleIfAvailable() {

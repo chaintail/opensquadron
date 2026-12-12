@@ -15,6 +15,11 @@ public struct VaultOption: Identifiable, Equatable, Sendable {
 
     public var id: Int64 { index }
 
+    public var selectionLabel: String {
+        let prefix = "Vault\(KitNumber.nbsp)\(index)"
+        return label == prefix || label == "Vault \(index)" ? prefix : "\(prefix) · \(label)"
+    }
+
     public init(index: Int64, address: String, label: String) {
         self.index = index
         self.address = address
@@ -124,6 +129,19 @@ public enum AssetsLogic {
         return (try? KitNumber.usd(value, .halfEven)) ?? "$0.00"
     }
 
+    /// Preserve all nonzero digits. Even one lamport must remain visible.
+    static func exactAmountText(_ raw: String, decimals: Int, symbol: String) -> String {
+        guard let value = try? KitNumber.rawToExact(raw, decimals: decimals) else { return "—" }
+        let digits = value.split(separator: ".")
+        let places = max(digits.count > 1 ? digits[1].count : 0,
+                         KitNumber.tokenPlaces(symbol, decimals: decimals))
+        guard let parts = try? KitNumber.decimalParts(value, places: places, rounding: .towardZero) else {
+            return "\(value)\(KitNumber.nbsp)\(symbol)"
+        }
+        let suffix = parts.fraction.isEmpty ? "" : ".\(parts.fraction)"
+        return "\(parts.whole)\(suffix)\(KitNumber.nbsp)\(symbol)"
+    }
+
     /// Aggregates vault holdings per asset using exact raw integer string addition, sorted by USD value.
     public static func holdings(balances: [ValuedBalance], selection: VaultSelection) -> HoldingsModel {
         var grouped: [String: [ValuedBalance]] = [:]
@@ -146,7 +164,6 @@ public enum AssetsLogic {
             let reading: ReadingExact?
             let valueUsd: String?
             let liquidityAdjustedUsd: String?
-            let reportedShares: [String?]
         }
 
         var drafts: [Draft] = order.compactMap { mint in
@@ -155,7 +172,7 @@ public enum AssetsLogic {
             let rawSum = ExactMath.sumRawIntegers(list.map(\.amount.value))
             let newestReading = list.compactMap(\.price).sorted { $0.observedAt > $1.observedAt }.first
             let values = list.compactMap { $0.valueUsd?.value }
-            let priced = newestReading != nil && values.count == list.count
+            let priced = list.allSatisfy { $0.price != nil } && values.count == list.count
             let valueUsd = priced ? ExactMath.sum(values) : nil
             let liqValues = list.compactMap { $0.liquidityAdjustedUsd?.value }
             let liqUsd = (priced && liqValues.count == list.count && !liqValues.isEmpty)
@@ -168,8 +185,7 @@ public enum AssetsLogic {
                 rawAmount: rawSum,
                 reading: priced ? newestReading : nil,
                 valueUsd: valueUsd,
-                liquidityAdjustedUsd: liqUsd,
-                reportedShares: list.map { $0.sharePct?.value }
+                liquidityAdjustedUsd: liqUsd
             )
         }
 
@@ -185,27 +201,16 @@ public enum AssetsLogic {
         }
 
         let totalUsd = ExactMath.sum(drafts.compactMap(\.valueUsd))
-        let reportedAll = drafts.allSatisfy { d in
-            d.valueUsd == nil || d.reportedShares.allSatisfy { $0 != nil }
-        }
+        let complete = drafts.allSatisfy { $0.valueUsd != nil }
 
         let rows: [AssetRowModel] = drafts.map { draft in
             let share: String?
-            if let valueUsd = draft.valueUsd {
-                if reportedAll {
-                    share = ExactMath.sum(draft.reportedShares.compactMap { $0 })
-                } else {
-                    share = ExactMath.sharePercent(part: valueUsd, of: totalUsd, places: 1, rounding: .halfEven)
-                }
+            if complete, let valueUsd = draft.valueUsd {
+                share = ExactMath.sharePercent(part: valueUsd, of: totalUsd, places: 1, rounding: .halfEven)
             } else {
                 share = nil
             }
-            let amountText = (try? KitNumber.tokenFromRaw(
-                draft.rawAmount,
-                decimals: draft.decimals,
-                symbol: draft.symbol,
-                .towardZero
-            )) ?? "0\(KitNumber.nbsp)\(draft.symbol)"
+            let amountText = exactAmountText(draft.rawAmount, decimals: draft.decimals, symbol: draft.symbol)
             let valueText = draft.valueUsd.flatMap { try? KitNumber.usd($0, .halfEven) } ?? "—"
             let liqText = draft.liquidityAdjustedUsd.flatMap { try? KitNumber.usd($0, .halfEven) }
             let shareText = share.flatMap { try? KitNumber.percent($0, places: 1, .halfEven) } ?? "—"
@@ -228,7 +233,7 @@ public enum AssetsLogic {
         return HoldingsModel(
             rows: rows,
             totalUsd: totalUsd,
-            totalText: (try? KitNumber.usd(totalUsd, .halfEven)) ?? "$0.00"
+            totalText: complete ? ((try? KitNumber.usd(totalUsd, .halfEven)) ?? "—") : "—"
         )
     }
 
@@ -272,7 +277,8 @@ public enum AssetsLogic {
             }
             let key = "\(position.venue.rawValue):\(position.owner.value)"
             var bucket = buckets[key] ?? Bucket(venue: position.venue, owner: position.owner.value)
-            bucket.computedEquity.append(ExactMath.sum([position.collateralUsd.value, position.unrealizedPnlUsd.value]))
+            bucket.computedEquity.append(position.equityUsd?.value
+                ?? ExactMath.sum([position.collateralUsd.value, position.unrealizedPnlUsd.value]))
             bucket.pnl.append(position.unrealizedPnlUsd.value)
             buckets[key] = bucket
         }

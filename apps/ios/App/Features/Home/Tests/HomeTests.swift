@@ -53,7 +53,7 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(metrics.threshold.value, "2 of 3")
         XCTAssertEqual(metrics.threshold.caption, "10\(KitNumber.nbsp)min wait after approval")
 
-        // Unset monthly spend shows "Set spend"
+        // A missing spending projection must not point to an unavailable Risk screen.
         let noSpendOverview = SquadronOverview(
             snapshot: projection.overview.snapshot,
             balances: projection.overview.balances,
@@ -70,9 +70,9 @@ final class HomeTests: XCTestCase {
             snapshot: projection.overview.snapshot,
             solPrice: projection.solPrice
         )
-        XCTAssertEqual(noSpendMetrics.runway.value, "Set spend")
-        XCTAssertEqual(noSpendMetrics.runway.caption, "Add a monthly spend in Risk")
-        XCTAssertTrue(noSpendMetrics.runway.isActionable)
+        XCTAssertEqual(noSpendMetrics.runway.value, "—")
+        XCTAssertEqual(noSpendMetrics.runway.caption, "Monthly spend unavailable")
+        XCTAssertFalse(noSpendMetrics.runway.isActionable)
     }
 
     func testHomeNeedsMemberVsWatchOnlyAndHealthStop() throws {

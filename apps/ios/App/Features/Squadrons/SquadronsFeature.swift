@@ -28,7 +28,10 @@ private struct SquadronsFeatureHost: View {
         SquadronsScreen(
             store: store,
             identity: identity,
-            onSelectSquadron: { _ in },
+            onSelectSquadron: { _ in
+                nav.paths["home"] = []
+                nav.open("home")
+            },
             onClose: { nav.closeSheet() }
         )
     }

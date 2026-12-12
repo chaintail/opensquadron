@@ -12,14 +12,8 @@ public struct AssetsFeature: Feature {
     public var glyph: KitGlyph? { .assets }
 
     public func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
-        AssetsFeatureHost()
-    }
-}
-
-private struct AssetsFeatureHost: View {
-    @ObservedObject private var data = TreasuryDataStore.shared
-
-    var body: some View {
-        AssetsScreen(data: data)
+        TreasurySurface(nav: nav) { data in
+            AssetsScreen(data: data, onOpenRoute: { nav.open($0) })
+        }
     }
 }

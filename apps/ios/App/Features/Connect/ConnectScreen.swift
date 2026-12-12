@@ -9,7 +9,8 @@ public struct ConnectScreen: View {
 
     @ObservedObject private var identity: IdentityStore
     @ObservedObject private var settings: SettingsStore
-    private let discoveredSquadrons: [SquadronListItem]
+    private let savedSquadrons: [SquadronRowModel]
+    private let onManageSquadrons: (() -> Void)?
     private let onOpenSquadron: ((String) -> Void)?
 
     @State private var switchingWallet = false
@@ -19,12 +20,14 @@ public struct ConnectScreen: View {
     public init(
         identity: IdentityStore = .shared,
         settings: SettingsStore = .shared,
-        discoveredSquadrons: [SquadronListItem] = [],
-        onOpenSquadron: ((String) -> Void)? = nil
+        savedSquadrons: [SquadronRowModel] = [],
+        onOpenSquadron: ((String) -> Void)? = nil,
+        onManageSquadrons: (() -> Void)? = nil
     ) {
         self.identity = identity
         self.settings = settings
-        self.discoveredSquadrons = discoveredSquadrons
+        self.savedSquadrons = savedSquadrons
+        self.onManageSquadrons = onManageSquadrons
         self.onOpenSquadron = onOpenSquadron
     }
 
@@ -46,11 +49,11 @@ public struct ConnectScreen: View {
                 if switchingWallet {
                     walletsSection
                 }
-                discoveredSection
+                savedSection
             case .watch(let key):
                 watchingSection(key: key)
                 walletsSection
-                discoveredSection
+                savedSection
             case .none:
                 walletsSection
                 watchEntrySection
@@ -58,8 +61,7 @@ public struct ConnectScreen: View {
 
             footerSection
         }
-        .listStyle(.insetGrouped)
-        .kitImmediateTouches()
+        .treasuryList()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink {
@@ -101,18 +103,12 @@ public struct ConnectScreen: View {
     private var headerSection: some View {
         Section {
             VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    KitMark()
-                        .frame(width: 28, height: 28)
-                    KitWordmark()
-                }
                 Text(screenHeading)
                     .kitText(OSType.title)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .accessibilityAddTraits(.isHeader)
                 if identity.mode == .none {
-                    Text("Sign with your own key. OpenSquadron never holds it.")
+                    Text("Use your Solana wallet to vote and sign. Your keys stay in your wallet.")
                         .kitText(OSType.body)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -146,8 +142,8 @@ public struct ConnectScreen: View {
             } label: {
                 Text("Switch wallet")
                     .kitText(OSType.body)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .foregroundStyle(TreasuryStyle.accent)
+                    .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -159,7 +155,7 @@ public struct ConnectScreen: View {
                 Text("Disconnect")
                     .kitText(OSType.body)
                     .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -177,8 +173,8 @@ public struct ConnectScreen: View {
             } label: {
                 Text("Stop watching")
                     .kitText(OSType.body)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .foregroundStyle(TreasuryStyle.accent)
+                    .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -257,7 +253,7 @@ public struct ConnectScreen: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Color(.label))
                 .frame(width: 32, height: 32)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(TreasuryStyle.wash, in: RoundedRectangle(cornerRadius: TreasuryStyle.radius, style: .continuous))
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -291,12 +287,12 @@ public struct ConnectScreen: View {
             } else if installed {
                 Text("Connect")
                     .kitText(OSType.buttonSmall)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(TreasuryStyle.accent)
                     .lineLimit(1)
             } else {
                 Text("Get")
                     .kitText(OSType.buttonSmall)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(TreasuryStyle.accent)
                     .lineLimit(1)
             }
         }
@@ -314,7 +310,7 @@ public struct ConnectScreen: View {
                         .font(.body.weight(.medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
-                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(TreasuryStyle.wash, in: RoundedRectangle(cornerRadius: TreasuryStyle.radius, style: .continuous))
                         .accessibilityHidden(true)
 
                     Text("Watch an address")
@@ -333,52 +329,45 @@ public struct ConnectScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(identity.connectingWallet != nil)
             .kitTestId("s01-watch")
         }
     }
 
-    private var discoveredSection: some View {
-        Section("Squadrons for this key") {
-            if discoveredSquadrons.isEmpty {
-                Text("No squadrons for this key.")
-                    .kitText(OSType.body)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(discoveredSquadrons, id: \.multisig.value) { item in
-                    Button {
-                        onOpenSquadron?(item.multisig.value)
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name ?? KitTime.shortKey(item.multisig.value))
-                                    .kitText(item.name == nil ? OSType.mono : OSType.label)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Text("\(item.threshold) of \(item.memberCount)")
-                                    .kitText(OSType.caption, numeric: true)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            if let navUsd = item.navUsd?.value, let formatted = try? KitNumber.usd(navUsd, .halfEven) {
-                                Text(formatted)
-                                    .kitText(OSType.value, numeric: true)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                            }
-                            Image(systemName: "chevron.forward")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color(.tertiaryLabel))
-                                .accessibilityHidden(true)
+    private var savedSection: some View {
+        Section("Saved on this device") {
+            ForEach(savedSquadrons) { item in
+                Button {
+                    onOpenSquadron?(item.multisig)
+                } label: {
+                    HStack(spacing: TreasuryStyle.gap) {
+                        VStack(alignment: .leading) {
+                            Text(item.displayName)
+                                .font(.headline)
+                            Text(item.isUnnamed ? item.thresholdText : KitTime.shortKey(item.multisig))
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(TreasuryStyle.muted)
                         }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        Spacer()
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(TreasuryStyle.muted)
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain)
+                    .frame(minHeight: TreasuryStyle.target)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .kitTestId("s01-squadron-\(item.multisig)")
+            }
+            if let onManageSquadrons {
+                Button(action: onManageSquadrons) {
+                    Label("Open a squadron", systemImage: "plus")
+                        .frame(minHeight: TreasuryStyle.target)
+                }
+                .kitTestId("s01-open")
             }
         }
-        .kitTestId("s01-discovered")
     }
 
     private var footerSection: some View {
@@ -390,7 +379,7 @@ public struct ConnectScreen: View {
                     .lineLimit(1)
                 Link("Source", destination: Self.sourceURL)
                     .kitText(OSType.caption)
-                    .lineLimit(1)
+                    .frame(minHeight: TreasuryStyle.target)
             }
             .frame(maxWidth: .infinity, alignment: .center)
             .listRowBackground(Color.clear)
@@ -431,14 +420,11 @@ public struct WatchAddressSheet: View {
                             .autocorrectionDisabled()
                             .onChange(of: input) { _ in invalid = false }
                             .kitTestId("s01-watch-input")
-                        Button("Paste") {
-                            if let pasted = UIPasteboard.general.string {
-                                input = pasted
-                                invalid = false
-                            }
+                        PasteButton(payloadType: String.self) { strings in
+                            if let pasted = strings.first { input = pasted }
                         }
-                        .font(.subheadline.weight(.medium))
-                        .frame(minHeight: 44)
+                        .tint(TreasuryStyle.solid)
+                        .frame(minHeight: TreasuryStyle.target)
                     }
                 } header: {
                     Text("Address")
@@ -483,7 +469,6 @@ public struct WatchAddressSheet: View {
                     onCode: { code in
                         scanning = false
                         input = code
-                        submit(code)
                     },
                     onClose: { scanning = false }
                 )
