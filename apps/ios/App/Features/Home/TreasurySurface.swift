@@ -81,14 +81,15 @@ struct TreasuryWelcome: View {
                     .tint(TreasuryStyle.solid)
                     .accessibilityHint("Paste a multisig address or link, or scan a QR code.")
                     .kitTestId("s05-open")
-                    if let url = URL(string: "https://\(ShellRegistry.webHost)/create") {
-                        Link(destination: url) {
-                            Label("Create on the web", systemImage: "arrow.up.right.square")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target)
-                        }
-                        .kitTestId("s05-create-web")
+                    Button {
+                        open("create")
+                    } label: {
+                        Label("Create a squadron", systemImage: "person.badge.plus")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target)
                     }
+                    .accessibilityHint("Choose members, set approval rules and review the costs before signing.")
+                    .kitTestId("s05-create")
                 }
                 .padding(TreasuryStyle.section)
                 .background(TreasuryStyle.raised, in: RoundedRectangle(cornerRadius: TreasuryStyle.radius))
