@@ -104,6 +104,26 @@ test("a projected balance cannot change the ratio or authorize excess collateral
   assert.equal(state.signs, 0);
 });
 
+test("a linked USD target cannot exceed holdings even inside the price band at wallet return", async () => {
+  const { state, build, submit, rpc } = await fixture();
+  // A $6 short fits 1.9976 SOL at 3.01. A 0.33% decline fits the 50 bps band but
+  // leaves $5.9928 of spot SOL. The fixed target may not use the ratio planner's tolerance.
+  const market = ledgerData().markets.find(m => m.venue === "jupiter")!;
+  const price = (value: string) => fixtureQuote(build.quote.request, {
+    ...market, mark: { ...market.mark, value, observedAt: state.now, sourceAt: state.now },
+  }, state.now);
+  const quote = price("3.01"), down = price("3");
+  await assert.rejects(prepareHedgeProposal({ ...build, quote: down }), /verified SOL holdings/);
+  const prepared = await prepareHedgeProposal({ ...build, quote });
+  state.fresh = quote;
+  await assert.rejects(submitHedgeProposal({ ...submit, prepared, signTransaction: async tx => {
+    const signed = await submit.signTransaction(tx);
+    state.fresh = down;
+    return signed;
+  } }), /verified SOL holdings/);
+  assert.deepEqual([state.signs, state.receipts, rpc.sent.length], [1, 0, 0]);
+});
+
 test("a saved receipt is public only, cannot be overwritten, and resumes without a second broadcast", async () => {
   const { submit, prepared, snapshot, rpc } = await fixture();
   const key = receiptKey(snapshot.multisig);
