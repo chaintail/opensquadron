@@ -15,6 +15,7 @@ enum CreationIntent: Sendable, Equatable {
     case transfer(VaultTransferRequest)
     case swap(SwapRequest)
     case imported(VaultProposalRequest, source: String)
+    case website(WebsiteRequest, source: String)
     case configuration(ConfigProposalRequest)
 
     var multisig: String {
@@ -22,6 +23,7 @@ enum CreationIntent: Sendable, Equatable {
         case .transfer(let input): return input.balance.multisig
         case .swap(let request): return request.quote.input.multisig
         case .imported(let request, _): return request.multisig
+        case .website(let request, _): return request.multisig
         case .configuration(let request): return request.multisig
         }
     }
@@ -31,13 +33,24 @@ enum CreationIntent: Sendable, Equatable {
         case .transfer(let input): return input.creator
         case .swap(let request): return request.creator
         case .imported(let request, _): return request.creator
+        case .website(let request, _): return request.creator
         case .configuration(let request): return request.creator
         }
     }
 
     /// Display a canonical HTTPS origin. Do not let page titles or bidi controls imitate a site.
     var origin: String? {
-        guard case .imported(_, let text) = self, !text.isEmpty,
+        let text: String
+        switch self {
+        case .website(_, let source):
+            guard source.hasPrefix("https://"), source == source.lowercased(),
+                  !source.dropFirst(8).contains(":"), !source.dropFirst(8).contains("/"),
+                  !source.contains("xn--") else { return nil }
+            text = source
+        case .imported(_, let source): text = source
+        default: return nil
+        }
+        guard !text.isEmpty,
               text.utf8.count <= 320, text.utf8.allSatisfy({ (33...126).contains($0) }),
               !text.contains("%"), !text.contains("\\") else { return nil }
         let value = text.contains("://") ? text : "https://" + text
@@ -55,12 +68,14 @@ enum CreationIntent: Sendable, Equatable {
 enum PreparedCreation: Equatable, Sendable {
     case vault(ReviewedVaultProposal)
     case swap(ReviewedSwapProposal)
+    case website(ReviewedWebsiteProposal)
     case configuration(ReviewedConfigProposal)
 
     var transaction: UnsignedTransaction {
         switch self {
         case .vault(let review): return review.transaction
         case .swap(let review): return review.proposal.transaction
+        case .website(let review): return review.proposal.transaction
         case .configuration(let review): return review.transaction
         }
     }
@@ -69,6 +84,7 @@ enum PreparedCreation: Equatable, Sendable {
         switch self {
         case .vault(let review): try await VaultProposalComposer(rpc: rpc).revalidate(review)
         case .swap(let review): try await SwapProposalComposer(rpc: rpc, client: swaps).revalidate(review)
+        case .website(let review): try await review.revalidate(rpc: rpc, client: swaps)
         case .configuration(let review): try await ConfigProposalComposer(rpc: rpc).revalidate(review)
         }
     }
@@ -154,10 +170,16 @@ final class ProposalCreationSession: ObservableObject {
     @Published private(set) var prepared: PreparedCreation?
     var review: ReviewedVaultProposal? {
         if case .vault(let value) = prepared { return value }
+        if case .website(let value) = prepared { return value.proposal }
         return swapReview?.proposal
     }
     var swapReview: ReviewedSwapProposal? {
         if case .swap(let value) = prepared { return value }
+        if case .website(let value) = prepared { return value.swap }
+        return nil
+    }
+    var website: WebsiteRequest? {
+        if case .website(let value) = prepared { return value.request }
         return nil
     }
     @Published private(set) var walletName = ""
@@ -167,6 +189,7 @@ final class ProposalCreationSession: ObservableObject {
     private let swaps: JupiterBuildClient
     private var settings: AppSettings?
     private let current: @MainActor () -> Bool
+    private let walletHandoff: @MainActor (Bool) -> Void
     private let environment: @MainActor () -> CreationEnvironment
     private var rpc: SolanaRpcClient?
     private var scope: UUID?
@@ -178,6 +201,7 @@ final class ProposalCreationSession: ObservableObject {
         intent: CreationIntent, wallet: any SignWallet = DeeplinkWalletManager.shared,
         journal: CreationJournal? = nil, environment: @escaping @MainActor () -> CreationEnvironment = { .live },
         swaps: JupiterBuildClient = JupiterBuildClient(),
+        walletHandoff: @escaping @MainActor (Bool) -> Void = { _ in },
         isCurrent: @escaping @MainActor () -> Bool
     ) {
         self.intent = intent
@@ -185,6 +209,7 @@ final class ProposalCreationSession: ObservableObject {
         self.journal = journal ?? .shared
         self.environment = environment
         self.swaps = swaps
+        self.walletHandoff = walletHandoff
         current = isCurrent
     }
 
@@ -193,6 +218,7 @@ final class ProposalCreationSession: ObservableObject {
         case let error as MainnetVerificationError: return error.localizedDescription
         case let error as VaultProposalError: return error.localizedDescription
         case let error as SwapError: return error.localizedDescription
+        case let error as WebsiteRequestError: return error.localizedDescription
         case let error as GovernanceError: return error.localizedDescription
         case let error as CreationError: return error.localizedDescription
         case let error as LiveCompositionError: return error.localizedDescription
@@ -220,6 +246,11 @@ final class ProposalCreationSession: ObservableObject {
             guard settings == context.settings else { throw CreationError.stale }
             guard request.quote.isFresh() else { throw SwapError.expired }
         }
+        if case .website(let request, _) = intent {
+            guard !request.hasBudget else { throw WebsiteRequestError.budget }
+            guard settings == context.settings else { throw CreationError.stale }
+            if let trade = swapReview, !trade.request.quote.isFresh() { throw SwapError.expired }
+        }
     }
 
     func start() async {
@@ -227,6 +258,7 @@ final class ProposalCreationSession: ObservableObject {
         phase = .preparing
         do {
             if case .imported = intent, intent.origin == nil { throw CreationError.invalidSource }
+            if case .website(_, let source) = intent, intent.origin != source { throw CreationError.invalidSource }
             let context = environment()
             scope = context.scope
             settings = context.settings
@@ -250,6 +282,8 @@ final class ProposalCreationSession: ObservableObject {
             case .swap(let request):
                 checked = .swap(try await SwapProposalComposer(rpc: client, client: swaps).prepare(request))
             case .imported(let request, _): checked = .vault(try await composer.prepare(request))
+            case .website(let request, _):
+                checked = .website(try await request.prepare(rpc: client, client: swaps))
             case .configuration(let request):
                 checked = .configuration(try await ConfigProposalComposer(rpc: client).prepare(request))
             }
@@ -272,6 +306,8 @@ final class ProposalCreationSession: ObservableObject {
     }
 
     private func submit(_ review: PreparedCreation, rpc: SolanaRpcClient) async {
+        var redirect = false
+        defer { if redirect { walletHandoff(false) } }
         do {
             try checkScope()
             try await review.revalidate(rpc: rpc, swaps: swaps)
@@ -283,6 +319,13 @@ final class ProposalCreationSession: ObservableObject {
             claim = entry
             try checkScope()
             phase = .wallet
+            // A browser grant may survive this one deliberate sign-only
+            // redirect. Ordinary background changes still end the grant.
+            if case .website = intent {
+                redirect = true
+                walletHandoff(true)
+                try checkScope()
+            }
             let signed = try await wallet.signTransaction(review.transaction)
             try checkScope()
             let signature = try SignedTransactionVerifier.verify(
@@ -294,6 +337,11 @@ final class ProposalCreationSession: ObservableObject {
                 if !foreground.allowed { phase = .unlocking }
                 try await foreground.wait()
                 try checkScope()
+                if redirect {
+                    redirect = false
+                    walletHandoff(false)
+                    try checkScope()
+                }
                 phase = .checking
                 try await review.revalidate(rpc: rpc, swaps: swaps)
                 try checkScope()

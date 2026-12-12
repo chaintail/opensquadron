@@ -25,6 +25,19 @@ public struct NativeProposalReview: View {
         self.onResult = onResult
     }
 
+    init(
+        website: WebsiteRequest, source: String,
+        walletHandoff: @escaping @MainActor (Bool) -> Void,
+        isCurrent: @escaping @MainActor () -> Bool,
+        onResult: @escaping @MainActor (NativeProposalOutcome) -> Void
+    ) {
+        _session = StateObject(wrappedValue: ProposalCreationSession(
+            intent: .website(website, source: source), walletHandoff: walletHandoff, isCurrent: isCurrent
+        ))
+        imported = true
+        self.onResult = onResult
+    }
+
     init(input: VaultTransferRequest, onResult: @escaping @MainActor (NativeProposalOutcome) -> Void) {
         _session = StateObject(wrappedValue: ProposalCreationSession(intent: .transfer(input), isCurrent: { true }))
         imported = false
@@ -51,6 +64,7 @@ public struct NativeProposalReview: View {
         case .transfer: return "Review transfer"
         case .swap: return "Review swap"
         case .imported: return "Review proposal"
+        case .website: return "Review site proposal"
         case .configuration: return "Review changes"
         }
     }
@@ -59,7 +73,7 @@ public struct NativeProposalReview: View {
         switch session.intent {
         case .transfer: return "Back to transfer"
         case .swap: return "Back to swap"
-        case .imported, .configuration: return "Close"
+        case .imported, .website, .configuration: return "Close"
         }
     }
 
@@ -75,7 +89,7 @@ public struct NativeProposalReview: View {
                         )
                     } else if let review = session.review {
                         ProposalReviewDetails(
-                            review: review, swap: session.swapReview,
+                            review: review, swap: session.swapReview, website: session.website,
                             walletName: session.walletName, origin: session.intent.origin,
                             acknowledged: $acknowledged, confirm: session.confirm, close: close
                         )
@@ -193,6 +207,7 @@ public struct NativeProposalReview: View {
 private struct ProposalReviewDetails: View {
     let review: ReviewedVaultProposal
     let swap: ReviewedSwapProposal?
+    let website: WebsiteRequest?
     let walletName: String
     let origin: String?
     @Binding var acknowledged: Bool
@@ -235,7 +250,14 @@ private struct ProposalReviewDetails: View {
     var body: some View {
         List {
             if let origin {
-                Section { ReviewKey("Requested by", origin) }
+                Section {
+                    ReviewKey("Requested by", origin)
+                    if let website {
+                        Text("Your wallet signs one proposal. Members decide on approval and execution separately.")
+                            .font(.subheadline).foregroundStyle(TreasuryStyle.muted)
+                        WebsiteRequestDetails(request: website)
+                    }
+                }
             }
             if let swap {
                 let quote = swap.request.quote
@@ -294,6 +316,9 @@ private struct ProposalReviewDetails: View {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             if swap.request.quote.isFresh(at: context.date) {
                                 hold
+                            } else if website != nil {
+                                Text("The site price check expired. Ask for a fresh request.").font(.subheadline)
+                                Button("Close review", action: close).frame(minHeight: TreasuryStyle.target)
                             } else {
                                 Text("Quote expired. Return to Swap for a new price.").font(.subheadline)
                                 Button("Back to swap", action: close).frame(minHeight: TreasuryStyle.target)

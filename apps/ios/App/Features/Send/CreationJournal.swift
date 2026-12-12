@@ -29,6 +29,7 @@ struct CreationReceipt: Codable, Equatable, Sendable, Identifiable {
         switch prepared {
         case .vault(let review): return try make(review)
         case .swap(let review): return try make(review.proposal)
+        case .website(let review): return try make(review.proposal)
         case .configuration(let review):
             return Self(
                 id: UUID(), multisig: review.request.multisig, creator: review.request.creator,

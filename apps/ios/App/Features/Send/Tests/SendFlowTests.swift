@@ -3,7 +3,7 @@ import Foundation
 @testable import OpenSquadron
 import XCTest
 
-private enum SendFixture {
+enum SendFixture {
     static let multisig = "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4"
     static let creator = "4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB"
     static let vault = "2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE"
@@ -22,6 +22,17 @@ private enum SendFixture {
             ResolvedAccountMeta(pubkey: recipient, isSigner: false, isWritable: true)
         ], dataHex: "020000000100000000002000")
     ])
+    static func websiteWire() throws -> Data {
+        var result = Data([1]) + Data(repeating: 0, count: 64)
+        result.append(contentsOf: [128, 1, 0, 1, 3])
+        for key in [vault, recipient, DecodePrograms.system, hash] {
+            result.append(try Base58.decodePublicKey(key))
+        }
+        result.append(contentsOf: [1, 2, 2, 0, 1, 12])
+        result.append(try ByteCodec.hexDecode(request.instructions[0].dataHex))
+        result.append(0)
+        return result
+    }
     static func receipt() -> CreationReceipt {
         CreationReceipt(
             id: UUID(), multisig: multisig, creator: creator, index: index, vaultIndex: 0,
@@ -33,7 +44,7 @@ private enum SendFixture {
 
 // Only the public Squads account fixtures needed to exercise the real composers.
 // Source is packages/vectors/out/squads/accounts.json in the frozen v1 corpus.
-private actor SendRPC: RpcTransport {
+actor SendRPC: RpcTransport {
     private let config = "5e080423718b8b70915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d739a03501e6d4d55185dd0d5fd847eb3b979bb72a334606a33771d81b63f4b0160100000000002000ff010000000380510100"
     private var policy = false
     private var landed = false
@@ -44,10 +55,12 @@ private actor SendRPC: RpcTransport {
     var confirmed = false
     var changed = false
     private var wrongNetwork = false
+    private var expiredSite = false
     private(set) var methods: [String] = []
 
     func confirmStatus() { confirmed = true }
     func changeNetwork(_ wrong: Bool) { wrongNetwork = wrong }
+    func expireSiteRequest() { expiredSite = true }
     func changeMembership() { changed = true }
 
     func post(endpoint: URL, body: Data) async throws -> Data {
@@ -72,6 +85,8 @@ private actor SendRPC: RpcTransport {
         func rent(_ size: Int) -> UInt64 { UInt64(128 + size) * 6_960 }
         let wallet: UInt64 = 20_000_000
         switch method {
+        case "isBlockhashValid":
+            return context(.bool(params.first?.stringValue == SendFixture.hash && !expiredSite))
         case "getGenesisHash":
             return reply(.string(wrongNetwork ? "other" : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getProgramAccounts" where policy: return context(.array([]))
@@ -127,7 +142,7 @@ private actor SendRPC: RpcTransport {
     }
 }
 
-private actor SendWallet: SignWallet {
+actor SendWallet: SignWallet {
     nonisolated let identity: SignWalletIdentity? = SignWalletIdentity(walletName: "Phantom", publicKey: SendFixture.creator)
     private(set) var calls: [UnsignedTransaction] = []
     private let decline: Bool
