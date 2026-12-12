@@ -25,7 +25,6 @@ import com.opensquadron.app.feature.members.DeviceGovernanceRpc
 import com.opensquadron.app.feature.members.GovernanceProblem
 import com.opensquadron.app.feature.members.GovernanceSnapshot
 import com.opensquadron.app.feature.members.MembersFeature
-import com.opensquadron.app.feature.members.PROPOSAL_WINDOW
 import com.opensquadron.app.feature.members.snapshot
 import com.opensquadron.app.feature.send.transferProblem
 import com.opensquadron.app.feature.squadrons.Heading
@@ -89,6 +88,8 @@ object HealthFeature : Feature {
 @Composable
 internal fun HealthBody(snapshot: GovernanceSnapshot, nav: ShellNavigator, reload: () -> Unit) {
     val checks = remember(snapshot) { healthChecks(snapshot) }
+    val coverage = remember(snapshot) { scanCoverage(snapshot) }
+    var expanded by remember(snapshot) { mutableStateOf(false) }
     val attention = checks.count { it.tone == TagTone.Stop || it.tone == TagTone.Review }
     val missing = checks.count { it.tone == TagTone.Muted }
     Panel(Modifier.testTag("s13")) {
@@ -101,10 +102,21 @@ internal fun HealthBody(snapshot: GovernanceSnapshot, nav: ShellNavigator, reloa
             1 -> "1 needs attention"
             else -> "$attention need attention"
         }, style = MaterialTheme.typography.headlineSmall)
-        if (missing > 0) Note("$missing incomplete. Review the missing evidence before signing.")
-        if (snapshot.partialHistory) Note("Proposal checks cover the last $PROPOSAL_WINDOW transaction indices only.")
-        Note("Two providers · roster slot ${snapshot.slot}")
-        KeyText(snapshot.address.value, full = true)
+        if (missing > 0) Note("$missing incomplete. Review missing evidence before signing.")
+        Note(coverage.roster)
+        Note(coverage.proposals, Modifier.testTag("s13-coverage"))
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("s13-scan")) {
+            Text(if (expanded) "Hide scan details" else "What was scanned?")
+        }
+        if (expanded) {
+            Note(coverage.instructions)
+            Note("Signature history and member nonce accounts weren’t scanned.")
+            if (coverage.missing > 0 && snapshot.recent != null) {
+                Note("${coverage.missing} numbers had no proposal account. Closed accounts can’t be inspected.")
+            }
+            Note("Roster slot ${snapshot.slot}")
+            KeyText(snapshot.address.value, full = true)
+        }
     }
     val sorted = checks.withIndex().sortedBy { when (it.value.tone) {
         TagTone.Stop -> 0
