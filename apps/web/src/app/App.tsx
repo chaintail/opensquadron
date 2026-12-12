@@ -11,6 +11,7 @@ import { SigningBoundary } from "./SigningBoundary.tsx";
 import { RouterProvider } from "./router.tsx";
 import { routes } from "./discover.ts";
 import { Shell } from "./Shell.tsx";
+import { PriceSource } from "../data/market/PriceSource.tsx";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
 import { createStartupProvider } from "./liveProvider.ts";
@@ -40,7 +41,7 @@ function DataCache({ children }: { children: ReactNode }) {
 }
 
 function AppData({ dataProvider, children }: { dataProvider?: DataProvider; children: ReactNode }) {
-  const { settings } = useSettings();
+  const { settings, pair } = useSettings();
   const { identity } = useIdentity();
   const watching = identity.mode === "watch" ? identity.key : null;
   const member = identity.mode === "wallet" ? identity.key : null;
@@ -50,7 +51,18 @@ function AppData({ dataProvider, children }: { dataProvider?: DataProvider; chil
   const provider = useMemo(() => dataProvider ?? createStartupProvider(settings, watching, () => memberRef.current),
     [dataProvider, settings.network, settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl, watching]);
   // Remount atomically: neither cached data nor a late response survives a connection change.
-  return <DataCache key={key}><MemberLists member={member} /><DataProviderRoot provider={provider}>{children}</DataProviderRoot></DataCache>;
+  const data = <DataProviderRoot provider={provider}>{children}</DataProviderRoot>;
+  const mainnet = settings.network === "mainnet-beta";
+  return (
+    <DataCache key={key}>
+      <MemberLists member={member} />
+      {dataProvider ? data : (
+        <PriceSource server={mainnet ? settings.serverUrl : ""} rpcPair={mainnet && pair.ok ? pair.pair : undefined} session={member}>
+          {data}
+        </PriceSource>
+      )}
+    </DataCache>
+  );
 }
 
 /**
