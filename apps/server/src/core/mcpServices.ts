@@ -4,14 +4,15 @@ import type { AgentRunRecord, ProposalCard, ProposalListItem, RiskCard } from "@
 import { describe } from "@opensquadron/decode";
 import { HostToolRefusal } from "@opensquadron/mcp";
 import type { ToolContext } from "@opensquadron/mcp";
+import { calculateTreasuryValuation } from "@opensquadron/risk";
 import type { McpServices } from "../mcp-host/endpoint/index.ts";
-import { decodeProposalView, MAX_AGE_MS, proposalFindings, UnsupportedProposal } from "../routes/intel/index.ts";
+import { decodeProposalView, MAX_AGE_MS, proposalFindings, readIntelTreasury, UnsupportedProposal } from "../routes/intel/index.ts";
 import type { IntelSource, IntelTokenClients } from "../routes/intel/index.ts";
 import { prepareDraft } from "./mcpDraft.ts";
 import type { DraftReader } from "./mcpDraft.ts";
 import { simulateHedge } from "./mcpHedge.ts";
 import {
-  currentBalances, exposure, memberSnapshot, policies, positionsFor, proposalsFor, read, squadronSummary, treasuryCard, valuation, withAgent,
+  exposure, memberSnapshot, policies, positionsFor, proposalsFor, read, requireCurrent, squadronSummary, treasuryCard, valuation, withAgent,
 } from "./mcpRead.ts";
 import type { Valuation } from "./mcpRead.ts";
 
@@ -58,16 +59,16 @@ async function analyze(reader: HostedTools, multisig: Address, index: string, co
     return row ? { ...row, actions: [] } : null;
   });
   if (!proposal || proposal.index !== index || proposal.multisig !== multisig) throw new HostToolRefusal("incomplete");
-  const [snapshot, history, balances] = await Promise.all([
+  const [snapshot, history, treasury] = await Promise.all([
     withAgent(reader, state),
     reader.intel.history(state).catch(() => undefined),
-    reader.intel.balances(state).then(b => currentBalances(state, b, reader.now())).catch(() => undefined),
+    readIntelTreasury(reader.source, state, observedAt, () => reader.now()).catch(() => undefined),
   ]);
   const rows = history ? proposalsFor(snapshot, history.proposals) : [];
   const missingHistory = !history || history.unreadable > 0;
   const findings: Finding[] = proposal.actions.length ? await proposalFindings({
-    snapshot, proposal, balances, market: reader.market, tokens: reader.tokens,
-    now: reader.now(), maxAgeMs: MAX_AGE_MS, scope: "innerAsVault",
+    snapshot, proposal, treasury, market: reader.market, tokens: reader.tokens,
+    now: observedAt, clock: () => reader.now(), maxAgeMs: MAX_AGE_MS, scope: "innerAsVault",
     history: { value: rows, source: "chain", observedAt, slot: snapshot.slot, stale: missingHistory },
   }) : [];
   function finding(check: string, title: string, verdict: Finding["verdict"] = "review") {
@@ -75,7 +76,15 @@ async function analyze(reader: HostedTools, multisig: Address, index: string, co
   }
   if (!findings.length || !proposal.actions.length) finding("proposal.incomplete", "No complete set of decoded checks is available.");
   if (proposal.stale || BigInt(index) > BigInt(snapshot.transactionIndex)) finding("proposal.stale", "This proposal needs a fresh status check.");
-  if (!balances) finding("balances.unavailable", "Fresh vault values are unavailable.");
+  // A zero payment share on a non-transfer says nothing about the quality of account data.
+  try {
+    if (!treasury) throw new Error("Unavailable treasury");
+    const finished = reader.now();
+    requireCurrent(treasury, finished);
+    calculateTreasuryValuation(snapshot, treasury.balances, treasury.positions, finished);
+  } catch {
+    finding("balances.unavailable", "Fresh vault balances or net venue equity are unavailable.");
+  }
   if (missingHistory) finding("history.unavailable", "Some proposal history could not be read.");
   if (proposal.flags.some(flag => flag.severity === "danger") || proposal.actions.some(a => a.kind === "unknown")) {
     finding("proposal.unsafe", "Resolve the flagged or unknown instructions before continuing.", "stop");

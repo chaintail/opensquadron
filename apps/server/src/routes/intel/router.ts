@@ -5,7 +5,7 @@ import type { SimulationCheck } from "@opensquadron/contracts";
 import { HttpError } from "../../core/errors.ts";
 import { proposalFindings } from "./compute.ts";
 import type { IntelMarket, IntelTokenClients } from "./compute.ts";
-import { UnsupportedProposal } from "./source.ts";
+import { readIntelTreasury, UnsupportedProposal } from "./source.ts";
 import type { IntelSource } from "./source.ts";
 
 /** A price older than this, by its own time, is stale for the intelligence checks. */
@@ -60,12 +60,12 @@ export function createIntelRouter(deps: IntelRouterDeps): Router {
       const proposal = await deps.source.proposal(snapshot, index);
       if (!proposal) throw new HttpError(404, "PROPOSAL_NOT_FOUND", "This squadron has no proposal at that index.");
       if (proposal.multisig !== snapshot.multisig || proposal.index !== index) throw new Error("Proposal response mismatch");
-      const [history, balances] = await Promise.all([
+      const [history, treasury] = await Promise.all([
         deps.source.history(snapshot),
-        deps.source.balances(snapshot).catch(() => undefined),
+        readIntelTreasury(deps.source, snapshot, at, now).catch(() => undefined),
       ]);
       const findings = await proposalFindings({
-        snapshot, proposal, balances, market: deps.market, now: at, maxAgeMs, scope,
+        snapshot, proposal, treasury, market: deps.market, now: at, clock: now, maxAgeMs, scope,
         ...(deps.tokens ? { tokens: deps.tokens } : {}),
         ...(toleranceBps === undefined ? {} : { toleranceBps }),
         history: { value: history.proposals, source: "chain", observedAt: at, slot: snapshot.slot, stale: history.unreadable > 0 },
