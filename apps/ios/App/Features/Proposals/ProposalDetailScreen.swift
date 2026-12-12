@@ -169,6 +169,11 @@ public struct ProposalDetailScreen: View {
                 changesSection(rows: changes)
             }
 
+            if let nav, !registeredPanels.contains(where: { $0.id == DetailPanelId.intel.rawValue }) {
+                ProposalAdvisorySection(proposal: proposal, snapshot: snapshot, nav: nav,
+                                        showWhy: !registeredPanels.contains { $0.id == DetailPanelId.why.rawValue })
+            }
+
             if let builtInVenue {
                 venueSection(summary: builtInVenue, nowMs: nowMs)
             }
@@ -233,7 +238,7 @@ public struct ProposalDetailScreen: View {
         mark: String?
     ) -> some View {
         let creator = ProposalModel.member(in: snapshot, key: proposal.creator.value)
-        let isAgent = creator?.kind == .agent
+        let proposeOnly = ProposalModel.proposeOnly(creator)
         let isYou = store.viewer.key == proposal.creator.value
         let proposerName = isYou ? ProposalWords.you : (creator?.label ?? KitTime.shortKey(proposal.creator.value))
         let status = ProposalModel.statusView(proposal, needs: needs)
@@ -241,7 +246,7 @@ public struct ProposalDetailScreen: View {
         let permissions: [String] = {
             guard let creator else { return [] }
             var out: [String] = []
-            if creator.initiate { out.append(ProposalWords.permPropose) }
+            if creator.initiate { out.append(proposeOnly ? "Propose only" : ProposalWords.permPropose) }
             if creator.vote { out.append(ProposalWords.permVote) }
             if creator.execute { out.append(ProposalWords.permExecute) }
             return out
@@ -285,7 +290,7 @@ public struct ProposalDetailScreen: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Image(systemName: isAgent ? "cpu" : "person.circle")
+                        Image(systemName: "key")
                             .font(.subheadline)
                             .foregroundStyle(isYou ? Color.accentColor : Color.secondary)
                             .accessibilityHidden(true)
@@ -298,13 +303,10 @@ public struct ProposalDetailScreen: View {
                     }
                     .kitTestId("s10-proposer")
 
-                    if isAgent || !permissions.isEmpty {
+                    if !permissions.isEmpty {
                         KitFlow(spacing: 6, rowSpacing: 6) {
-                            if isAgent {
-                                KitTag(.agent)
-                            }
                             ForEach(permissions, id: \.self) { perm in
-                                ToneTag(perm, tone: isAgent ? .machine : .ink, showGlyph: false)
+                                ToneTag(perm, tone: .ink, showGlyph: false)
                             }
                         }
                     }

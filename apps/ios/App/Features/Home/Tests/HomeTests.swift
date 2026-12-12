@@ -122,6 +122,33 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(withHealth.strips.first?.kind, "Health")
         XCTAssertEqual(withHealth.strips.first?.index, "H2")
         XCTAssertEqual(withHealth.strips.first?.state, .flagged)
+        XCTAssertEqual(withHealth.strips.first?.proposeOnly, false)
+    }
+
+    func testHomeShowsCreatorCapabilitiesIndependentlyOfIdentityHints() throws {
+        let projection = try XCTUnwrap(TreasuryDataStore.buildDebugProjection())
+        let proposal = try XCTUnwrap(projection.proposals.first { $0.status == .active })
+        let squad = projection.overview.snapshot
+        func row(for member: Member?) throws -> HomeStripModel {
+            var roster = squad.members.filter { $0.key != proposal.creator }
+            if let member { roster.append(member) }
+            let snapshot = SquadronSnapshot(
+                multisig: squad.multisig, createKey: squad.createKey, configAuthority: squad.configAuthority,
+                threshold: squad.threshold, timeLockSec: squad.timeLockSec, transactionIndex: squad.transactionIndex,
+                staleTransactionIndex: squad.staleTransactionIndex, rentCollector: squad.rentCollector,
+                members: roster, vaults: squad.vaults, spendingLimits: squad.spendingLimits, slot: squad.slot
+            )
+            let needs = HomeLogic.needs(
+                proposals: [proposal], health: [], snapshot: snapshot,
+                viewer: HomeViewer(key: nil, canSign: false), now: projection.nowMs
+            )
+            return try XCTUnwrap(needs.strips.first)
+        }
+        let person = Member(key: proposal.creator, initiate: true, vote: false, execute: false, kind: .human)
+        let voting = Member(key: proposal.creator, initiate: true, vote: true, execute: false, label: "Agent", kind: .agent)
+        XCTAssertTrue(try row(for: person).proposeOnly)
+        XCTAssertFalse(try row(for: voting).proposeOnly)
+        XCTAssertFalse(try row(for: nil).proposeOnly)
     }
 
     // MARK: - S05 Simulator Snapshot Renders

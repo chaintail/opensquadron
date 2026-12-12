@@ -4,6 +4,13 @@ import UIKit
 import XCTest
 
 final class KitLogicTests: XCTestCase {
+    @MainActor
+    func testProposeOnlyHasNoImpliedAgentIdentity() {
+        let row = FlightStrip(state: .ready, index: "#7", kind: "Transfer", proposeOnly: true, title: "Review payment")
+        XCTAssertTrue(row.proposeOnly)
+        XCTAssertNil(row.agent)
+    }
+
     func testProposalHoldDoesNotPromiseAnApproval() {
         let labels = KitLogic.holdLabels(.propose, object: "a vault transfer")
         XCTAssertEqual(labels.idle, "Hold to propose")

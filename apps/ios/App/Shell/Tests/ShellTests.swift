@@ -48,6 +48,16 @@ private struct BrokenFeature: Feature {
     func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View { EmptyView() }
 }
 
+private struct HistoryFeature: Feature {
+    let links: [String]
+    var route: String { "history/{id}" }
+    var title: String { "History" }
+    var placement: Placement { .pushed }
+    var screenId: String { "history" }
+    var optionalLinkArguments: Set<String> { ["cursor"] }
+    func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View { EmptyView() }
+}
+
 private struct NumberPanel: DetailPanel {
     var id: String { "venue" }
     func content(_ input: Int) -> some View { Text("\(input)") }
@@ -80,6 +90,15 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ShellRoutes.linkPath(URL(string: "https://app.opensquadron.com/s/AbC/p/3")!, webHost: host), "/s/AbC/p/3")
         XCTAssertNil(ShellRoutes.linkPath(URL(string: "https://elsewhere.example/s/AbC/p/3")!, webHost: host))
         XCTAssertNil(ShellRoutes.linkPath(URL(string: "http://app.opensquadron.com/s/AbC/p/3")!, webHost: host))
+    }
+
+    func testLinkContextStillRequiresEveryRouteArgument() {
+        let valid = HistoryFeature(links: ["/history/{id}", "/history/{id}/at/{cursor}"])
+        XCTAssertEqual(ShellLayout.problems([ShellEntry(valid)]), [])
+        for path in ["/history/{cursor}", "/history/{id}/{other}", "/history/{id}/{id}"] {
+            let problems = ShellLayout.problems([ShellEntry(HistoryFeature(links: [path]))])
+            XCTAssertEqual(problems, ["history/{id}: link \(path) must name the route's arguments"])
+        }
     }
 
     func testLayoutSortsAndPlaces() {

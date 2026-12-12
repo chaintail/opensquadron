@@ -3,8 +3,11 @@ import Foundation
 
 struct MemberAlertSession: Sendable {
     let context: AlertContext
+    let purpose: MemberAlertSignIn.Purpose
     let token: String
     let expiresAt: Int64
+    private let issuedAt: Int64
+    private let deadline: ContinuousClock.Instant
 
     init(_ response: SessionResponse, context: AlertContext, proof: MemberAlertSignIn, now: Int64) throws {
         guard context.trusted, context.scope.member == response.address.value, proof.address == response.address.value,
@@ -15,12 +18,16 @@ struct MemberAlertSession: Sendable {
               })
         else { throw MemberAlertError.invalid }
         self.context = context
+        purpose = proof.purpose
         token = response.token
         expiresAt = response.expiresAt
+        issuedAt = now
+        deadline = ContinuousClock.now.advanced(by: .milliseconds(response.expiresAt - now))
     }
 
-    func matches(_ current: AlertContext, now: Int64) -> Bool {
-        current == context && current.trusted && expiresAt > now
+    func matches(_ current: AlertContext, now: Int64, purpose: MemberAlertSignIn.Purpose = .alerts) -> Bool {
+        current == context && current.trusted && self.purpose == purpose &&
+            issuedAt <= now && now < expiresAt && ContinuousClock.now < deadline
     }
 }
 
@@ -42,7 +49,13 @@ struct MemberAlertAPI: Sendable {
         self.transport = transport
     }
 
-    private static func send(_ request: URLRequest) async throws -> (Int, Data) {
+    /// Shared by member-only features. Reject redirects, credential and cookie
+    /// reuse, cached responses and bodies beyond each endpoint's limit.
+    static func send(_ request: URLRequest, maxBytes: Int = 8_192) async throws -> (Int, Data) {
+        guard (1...1_048_576).contains(maxBytes),
+              request.url?.absoluteString.hasPrefix(MemberAlertSignIn.apiOrigin + "/v1/") == true,
+              !request.httpShouldHandleCookies else { throw MemberAlertError.invalid }
+        try Task.checkCancellation()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
@@ -58,7 +71,7 @@ struct MemberAlertAPI: Sendable {
         else { throw MemberAlertError.server }
         var data = Data()
         for try await byte in bytes {
-            guard data.count < 8_192 else { throw MemberAlertError.invalid }
+            guard data.count < maxBytes else { throw MemberAlertError.invalid }
             data.append(byte)
         }
         return (http.statusCode, data)

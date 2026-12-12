@@ -203,6 +203,13 @@ public enum ProposalModel {
         return snapshot.members.first { $0.key.value == key }
     }
 
+    /// A permission mask describes capabilities. Both people and hosted
+    /// agents can hold a Propose-only key.
+    static func proposeOnly(_ member: Member?) -> Bool {
+        guard let member else { return false }
+        return member.initiate && !member.vote && !member.execute
+    }
+
     public static func isOpen(_ p: ProposalView) -> Bool {
         p.status == .active || p.status == .approved
     }

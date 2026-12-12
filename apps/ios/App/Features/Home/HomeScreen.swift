@@ -353,7 +353,7 @@ public struct HomeScreen: View {
                                 index: strip.index,
                                 kind: strip.kind,
                                 vault: strip.vault,
-                                agent: strip.agent,
+                                proposeOnly: strip.proposeOnly,
                                 age: strip.age,
                                 title: strip.title,
                                 amount: strip.amount,
