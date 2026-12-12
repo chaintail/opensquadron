@@ -3,24 +3,16 @@
  * strings summed as BigInt, money is exact decimal strings, rounding is named at each call.
  * Nothing here reads a clock, a provider or the DOM.
  */
-import type { Address, Exact, PerpPosition, Reading, Source, SquadronSnapshot, UnixMs, ValuedBalance, VenueId } from "@opensquadron/contracts";
+import type { Address, Exact, PerpPosition, Reading, SquadronSnapshot, ValuedBalance, VenueId } from "@opensquadron/contracts";
 import { compare, divide, multiply, sum } from "@opensquadron/risk";
 import { NBSP, decimalParts, percent, rawToExact, tokenFromRaw, tokenPlaces, usd } from "@opensquadron/ui-web";
+import { PRICE_FRESH_MS as FRESH_MS, comparePriceExpiry, outdated, positive } from "../../data/market/prices.ts";
 import { isAddress, shortAddress } from "../../app/address.ts";
 import { verifiedSymbol, verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 
 export type Selection = "all" | number;
 
-/** After this age a reading is old and its chip asks for a second look. */
-export const FRESH_MS: Record<Source, number> = {
-  pyth: 60_000,
-  jupiter: 60_000,
-  chain: 60_000,
-  percolator: 60_000,
-  phoenix: 60_000,
-  coingecko: 300_000,
-  cmc: 300_000,
-};
+export { FRESH_MS, outdated as isOld };
 
 export const VENUE_NAMES: Record<VenueId, string> = {
   jupiter: "Jupiter Perps",
@@ -135,7 +127,7 @@ export function moneyText(value: Exact): string {
 }
 
 /** Group token accounts per mint, then per vault. Every contributor must be priced to show a value. */
-export function holdings(balances: readonly ValuedBalance[], selection: Selection): Holdings {
+export function holdings(balances: readonly ValuedBalance[], selection: Selection, now?: number): Holdings {
   const byAsset = new Map<string, ValuedBalance[]>();
   for (const b of balances) {
     if (b.holder !== "vault" || !inSelection(selection, b.vaultIndex) || b.amount === "0") continue;
@@ -161,12 +153,9 @@ export function holdings(balances: readonly ValuedBalance[], selection: Selectio
     }
     const sources = [...byVault.entries()].sort(([a], [b]) => a - b)
       .map(([index, source]) => ({ index, amount: rawToExact(source.raw.toString(), decimals), accounts: source.accounts }));
-    const quoted = list.every((b) => b.price !== undefined && b.valueUsd !== undefined);
+    const quoted = list.every((b) => positive(b.price?.value) && b.valueUsd !== undefined);
     // Never hide a stale constituent behind a newer quote when aggregating.
-    const reading = quoted ? list.map((b) => b.price!).sort((a, b) => {
-      if (a.stale !== b.stale) return a.stale ? -1 : 1;
-      return (a.sourceAt ?? a.observedAt) + FRESH_MS[a.source] - ((b.sourceAt ?? b.observedAt) + FRESH_MS[b.source]);
-    })[0] : undefined;
+    const reading = quoted ? list.map((b) => b.price!).sort((a, b) => comparePriceExpiry(a, b, now))[0] : undefined;
     const valueUsd = quoted ? sum(list.map((b) => b.valueUsd!)) : undefined;
     return { mint, symbol, name, verified, raw: raw.toString(), decimals, sources, reading, valueUsd };
   });
@@ -276,12 +265,6 @@ export function venueRows(
   const values = rows.map((r) => r.equity);
   const total = values.every((v): v is Exact => v !== undefined) ? sum(values) : undefined;
   return { rows, total, totalText: total === undefined ? "—" : moneyText(total) };
-}
-
-/** Whether a reading is old: marked stale, or past its source's freshness limit. */
-export function isOld(reading: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">, now: UnixMs): boolean {
-  const at = reading.sourceAt ?? reading.observedAt;
-  return reading.stale || Math.max(0, now - at) > FRESH_MS[reading.source];
 }
 
 /** The address in groups of four, for reading it aloud and checking it by eye. */

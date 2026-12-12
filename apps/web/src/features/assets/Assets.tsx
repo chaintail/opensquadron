@@ -120,7 +120,7 @@ export function Assets() {
   const { multisig = "" } = useParams();
   const { identity } = useIdentity();
   const { pathname, search } = useLocation();
-  const now = useNow();
+  const now = Math.max(useNow(), Date.now());
   const { settings } = useSettings();
   const [receiving, setReceiving] = useState(false);
   const [detail, setDetail] = useState<{ mint: string; open: boolean } | null>(null);
@@ -140,8 +140,8 @@ export function Assets() {
 
   const consistent = useMemo(() => !!squadron.data && squadron.data.multisig === multisig && validVaults(vaults)
     && !!balances.data && matchingBalances(balances.data, vaults), [squadron.data, multisig, vaults, balances.data]);
-  const held = useMemo(() => consistent && balances.data && selection !== null ? holdings(balances.data, selection) : null,
-    [balances.data, selection, consistent]);
+  const held = useMemo(() => consistent && balances.data && selection !== null ? holdings(balances.data, selection, now) : null,
+    [balances.data, selection, consistent, now]);
   const venues = useMemo(
     () => consistent && balances.data && positions.data && squadron.data && selection !== null
       ? venueRows(balances.data, positions.data, squadron.data, selection) : null,
