@@ -17,13 +17,16 @@ final class ShellWalkthroughTests: XCTestCase {
         )
 
         // Expected tab, toolbar, header, and pushed registrations (zero orphaned screens).
-        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals"])
+        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals", "apps"])
         XCTAssertEqual(layout.toolbar.map(\.id), ["connect", "settings"])
         XCTAssertNotNil(layout.header)
         XCTAssertEqual(Set(layout.entries.map(\.id)), Set([
             "home",
             "assets",
             "proposals",
+            "apps",
+            "send",
+            "address-book",
             "squadrons",
             "connect",
             "settings",
@@ -35,14 +38,24 @@ final class ShellWalkthroughTests: XCTestCase {
         XCTAssertEqual(layout.entry("home")?.feature.glyph, .treasury)
         XCTAssertEqual(layout.entry("assets")?.feature.glyph, .assets)
         XCTAssertEqual(layout.entry("proposals")?.feature.glyph, .queue)
+        XCTAssertEqual(layout.entry("apps")?.feature.glyph, .navigator)
         XCTAssertEqual(layout.entry("connect")?.feature.glyph, .wallet)
         XCTAssertEqual(layout.entry("settings")?.feature.glyph, .settings)
 
         let nav = ShellNavigator(layout: layout)
         XCTAssertEqual(nav.selectedTab, "home")
 
+        nav.open("apps")
+        XCTAssertEqual(nav.selectedTab, "apps")
         nav.open("assets")
         XCTAssertEqual(nav.selectedTab, "assets")
+        nav.open(SendFeature(), ["vault": "1", "mint": "SOL"])
+        XCTAssertEqual(nav.paths["assets"]?.last?.pattern, "send")
+        XCTAssertEqual(nav.paths["assets"]?.last?.args.optional("vault"), "1")
+        nav.back()
+        nav.open("address-book")
+        XCTAssertEqual(nav.paths["assets"]?.last?.pattern, "address-book")
+        nav.back()
 
         nav.open("proposals")
         XCTAssertEqual(nav.selectedTab, "proposals")
