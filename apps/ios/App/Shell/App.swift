@@ -13,7 +13,7 @@ struct OpenSquadronApp: App {
     var body: some Scene {
         WindowGroup {
             ShellView(layout: layout)
-                .tint(KitFolio.accent)
+                .tint(KitAccent.accent)
                 .modifier(AppLock())
         }
     }
