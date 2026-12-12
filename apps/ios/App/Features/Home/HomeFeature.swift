@@ -30,6 +30,9 @@ private struct HomeFeatureHost: View {
                     if route == "assets" || route == "proposals" { nav.paths[route] = [] }
                     nav.open(route)
                 },
+                onTransfer: { index, mint in
+                    nav.open(SendFeature(), ["vault": String(index), "mint": mint])
+                },
                 onUpdateProposalBadge: { count in
                     badges.set("proposals", count)
                 }

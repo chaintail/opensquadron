@@ -2,10 +2,12 @@ import ChainCore
 import SwiftUI
 import UIKit
 
-/// S06 Assets (read-only on iPhone): vault selector, vault holdings with source and age, venue
-/// equity, and Receive sheet with QR code and 4-character grouped address. No Send button.
+/// S06 Assets with vault selector, vault holdings with source and age, venue
+/// equity, and Receive sheet with QR code and 4-character grouped address. Only proposers can start a transfer.
 public struct AssetsScreen: View {
     @ObservedObject private var data: TreasuryDataStore
+    @ObservedObject private var identity = IdentityStore.shared
+    private let onTransfer: ((Int64, String) -> Void)?
     private let onOpenRoute: (String) -> Void
     @State private var selection: VaultSelection
     @State private var showingReceive = false
@@ -13,10 +15,12 @@ public struct AssetsScreen: View {
     public init(
         data: TreasuryDataStore = .shared,
         initialSelection: VaultSelection = .vault(0),
-        onOpenRoute: @escaping (String) -> Void = { _ in }
+        onOpenRoute: @escaping (String) -> Void = { _ in },
+        onTransfer: ((Int64, String) -> Void)? = nil
     ) {
         self.data = data
         self.onOpenRoute = onOpenRoute
+        self.onTransfer = onTransfer
         _selection = State(initialValue: initialSelection)
     }
 
@@ -57,6 +61,23 @@ public struct AssetsScreen: View {
         )
     }
 
+    private var canInitiate: Bool {
+        guard identity.mode.canSign, let key = identity.mode.key,
+              !data.hasError, !data.mismatch, !data.isLoading else { return false }
+        return data.overview?.snapshot.members.contains { $0.key.value == key && $0.initiate } == true
+    }
+
+    private var selectedIndex: Int64? {
+        if case let .vault(index) = resolvedSelection { return index }
+        return nil
+    }
+
+    private func applySelection() {
+        guard let intent = data.openHoldings, let snapshot = data.overview?.snapshot else { return }
+        data.openHoldings = nil
+        if let next = intent.selection(for: snapshot) { selection = next }
+    }
+
     private var receiveInitialVaultIndex: Int64 {
         switch resolvedSelection {
         case .vault(let idx): return idx
@@ -92,6 +113,8 @@ public struct AssetsScreen: View {
             }
         }
         .treasuryList()
+        .onAppear { applySelection() }
+        .onChange(of: data.openHoldings) { _ in applySelection() }
         .refreshable { await data.refresh(multisig: nil) }
         .onChange(of: data.hasError) { failed in
             if failed { showingReceive = false }
@@ -140,18 +163,12 @@ public struct AssetsScreen: View {
                         .foregroundStyle(TreasuryStyle.muted)
                 }
                 if !vaults.isEmpty, !data.hasError {
-                    Button {
-                        showingReceive = true
-                    } label: {
-                        Label("Receive", systemImage: "arrow.down.left")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(TreasuryStyle.solid)
-                    .disabled(data.isLoading)
-                    .kitTestId("s06-receive")
+                    TreasuryActions(
+                        prefix: "s06", vaults: vaults, selected: selectedIndex,
+                        canInitiate: canInitiate, transfer: onTransfer,
+                        receive: { showingReceive = true }, contacts: { onOpenRoute("address-book") }
+                    )
+                    .disabled(data.isLoading || data.mismatch)
                 }
             }
             .padding(.vertical, TreasuryStyle.gap)
@@ -180,6 +197,21 @@ public struct AssetsScreen: View {
         Section("In vaults") {
             ForEach(holdings.rows) { row in
                 assetRowView(row)
+                    .contextMenu {
+                        if canInitiate, let onTransfer, let selectedIndex {
+                            Button {
+                                onTransfer(selectedIndex, row.id)
+                            } label: {
+                                Label("Send " + row.symbol, systemImage: "arrow.up.right")
+                            }
+                        }
+                        Button {
+                            UIPasteboard.general.setItems([["public.utf8-plain-text": row.id]],
+                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                        } label: {
+                            Label(row.id == "SOL" ? "Copy symbol" : "Copy mint address", systemImage: "doc.on.doc")
+                        }
+                    }
             }
             if data.coverage == .valued {
                 if holdings.rows.contains(where: { $0.valueUsd == nil }) {
