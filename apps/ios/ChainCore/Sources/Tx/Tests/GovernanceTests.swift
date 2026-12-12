@@ -105,6 +105,8 @@ private actor PolicyRPC: RpcTransport {
                 }
             }
             return context(.array(rows))
+        case "getGenesisHash":
+            return reply(.string("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getLatestBlockhash":
             return context(.object(["blockhash": .string(Policy.hash), "lastValidBlockHeight": .int(1_150)]))
         case "getEpochInfo":

@@ -1,5 +1,17 @@
 import Foundation
 
+public enum MainnetVerificationError: Error, Equatable, Sendable, LocalizedError {
+    case wrongNetwork
+    case unavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .wrongNetwork: return "Both RPC providers must connect to Solana mainnet. Check your network settings."
+        case .unavailable: return "Couldn’t verify Solana mainnet with two independent providers. Check your connection and try again."
+        }
+    }
+}
+
 private final class AtomicIdGenerator: @unchecked Sendable {
     private let lock = NSLock()
     private var current: UInt64 = 0
@@ -670,6 +682,31 @@ public final class SolanaRpcClient: Sendable {
             throw RpcError.sameProviderDomain(domain)
         }
         return secondaryURL
+    }
+
+    /// Recheck both selected providers on each signing boundary. Two providers
+    /// agreeing with one another is insufficient if both serve the wrong cluster.
+    public func verifyMainnet() async throws {
+        try Task.checkCancellation()
+        let genesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+        do {
+            let secondary = try independentSecondary()
+            async let first = call(url: primaryURL, method: "getGenesisHash", params: [])
+            async let second = call(url: secondary, method: "getGenesisHash", params: [])
+            let (a, b) = try await (first, second)
+            try Task.checkCancellation()
+            guard let one = a.stringValue, let two = b.stringValue else {
+                throw MainnetVerificationError.unavailable
+            }
+            guard one == genesis, two == genesis else { throw MainnetVerificationError.wrongNetwork }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as MainnetVerificationError {
+            throw error
+        } catch {
+            try Task.checkCancellation()
+            throw MainnetVerificationError.unavailable
+        }
     }
 
     /// The caller validates both simulated effects against its reviewed instructions.
