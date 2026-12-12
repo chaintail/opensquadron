@@ -4,7 +4,7 @@
  */
 import type { AssetRef, Exact, Reading, Source, ValuedBalance } from "@opensquadron/contracts";
 import { SOURCES } from "@opensquadron/contracts";
-import { shortKey } from "@opensquadron/ui-web";
+import { readingAge, shortKey } from "@opensquadron/ui-web";
 import { isAddress } from "../../app/address.ts";
 import { verifiedSymbol, WRAPPED_SOL_MINT } from "../live/tokens.ts";
 
@@ -30,10 +30,22 @@ export function millis(q: Pick<Quote, "sourceAt" | "observedAt">): number {
   return Math.min(q.observedAt, q.sourceAt ?? q.observedAt);
 }
 
-export function outdated(q: Quote, now: number, maxAgeMs = Number.POSITIVE_INFINITY): boolean {
-  // Respect the server's two-minute maximum and the shorter oracle/venue age limit.
-  const ttl = q.source === "cmc" || q.source === "coingecko" ? 120_000 : 60_000;
-  return q.stale || q.observedAt > now || (q.sourceAt ?? 0) > now || now - millis(q) > Math.min(ttl, maxAgeMs);
+/** Quote age policy for valuation and market displays. Trading can require a shorter window. */
+export const PRICE_FRESH_MS: Readonly<Record<Source, number>> = Object.freeze({
+  cmc: 120_000, coingecko: 120_000,
+  chain: 60_000, pyth: 60_000, jupiter: 60_000, percolator: 60_000, phoenix: 60_000,
+});
+
+type QuoteTime = Pick<Quote, "source" | "sourceAt" | "observedAt" | "stale">;
+
+export function priceAge(q: QuoteTime, now: number, maxAgeMs = Number.POSITIVE_INFINITY) {
+  const ttl = PRICE_FRESH_MS[q.source];
+  const limit = Number.isSafeInteger(ttl) && !Number.isNaN(maxAgeMs) ? Math.min(ttl, maxAgeMs) : -1;
+  return readingAge(q, now, limit);
+}
+
+export function outdated(q: QuoteTime, now: number, maxAgeMs?: number): boolean {
+  return priceAge(q, now, maxAgeMs).old;
 }
 
 const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
