@@ -2612,3 +2612,39 @@ test("FIX-SLOT: S11 initial check and post-landing approve/execute refresh auto-
     { kind: "error", autoRecheck: false, proposalBehind: false, squadronBehind: false },
   );
 });
+
+for (const [action, field] of [["approve", "approved"], ["reject", "rejected"], ["cancel", "cancelled"]] as const) {
+  for (const elapsed of [1_000, 25_000]) {
+    test(`WEB-07: concurrent ${action} changes the displayed outcome at ${elapsed}ms and requires another hold`, async () => {
+      const status = action === "cancel" ? "approved" : "active";
+      const env = makeEnv({ status, threshold: action === "reject" ? 1 : 2 });
+      const signer = env.member.publicKey.toBase58();
+      const other = env.other.publicKey.toBase58();
+      const approved = action === "cancel" ? [signer, other] : [];
+      env.setProposalState({ status, approved });
+      let clockMs = Number(NOW_S) * 1000;
+      let calls = 0;
+      const ctrl = createSignFlowController({
+        engine: env.engine, multisig: env.multisig, index: env.index, action, signer,
+        signTransaction: realSigner(env.member, () => calls++),
+        store: new PendingStore(), now: () => clockMs, onPhase: () => undefined,
+      });
+      await ctrl.start();
+      assert.equal(ctrl.phase().p, "ready");
+      env.setProposalState({ status, approved, [field]: [other] });
+      clockMs += elapsed;
+      await ctrl.confirm();
+      assert.equal(calls, 0);
+      assert.equal(env.sendCalls(), 0);
+      const updated = ctrl.phase();
+      assert.equal(updated.p, "ready");
+      if (updated.p === "ready") {
+        assert.equal(updated.changed, true);
+        assert.deepEqual(updated.read[field], [other]);
+      }
+      await ctrl.confirm();
+      assert.equal(calls, 1);
+      assert.equal(env.sendCalls(), 1);
+    });
+  }
+}

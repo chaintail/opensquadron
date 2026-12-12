@@ -753,7 +753,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 setPhase({ p: "blocked", read: r.read, block: postBlock });
                 return { kind: "none" };
               }
-              if (!sameShown(shown, r.read)) {
+              if (!sameShown(action, shown, r.read)) {
                 setPhase({ p: "ready", read: r.read, changed: true });
                 return { kind: "none" };
               }
@@ -784,7 +784,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 setPhase({ p: "blocked", read: fresh, block: freshBlock });
                 return { kind: "none" };
               }
-              if (!sameShown(r!.read, fresh)) {
+              if (!sameShown(action, r!.read, fresh)) {
                 const rebuilt = await check(gen);
                 if (!rebuilt || !alive || gen !== generation) return { kind: "none" };
                 ready = rebuilt;
