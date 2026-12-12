@@ -39,12 +39,12 @@ class ShellActivityLockTest {
     fun shellActivityWrapsShellInAppLockGate() {
         compose.waitForIdle()
         // Without a screen lock, AppLockGate transitions to NoScreenLock and exposes Shell.
-        compose.onNodeWithTag("shell-start").assertIsDisplayed()
+        compose.onNodeWithTag("s03-empty").assertIsDisplayed()
 
         // Triggering AppLock.Main.lockNow() covers Shell with the lock screen.
         compose.runOnIdle { AppLock.Main.lockNow() }
         compose.waitForIdle()
         compose.onNodeWithTag("app-lock").assertIsDisplayed()
-        assertEquals(0, compose.onAllNodesWithTag("shell-start").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("s03-empty").fetchSemanticsNodes().size)
     }
 }

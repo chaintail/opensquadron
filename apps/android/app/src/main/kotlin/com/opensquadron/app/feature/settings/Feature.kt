@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.opensquadron.app.BuildConfig
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
 import com.opensquadron.app.feature.connect.ConnectFeature
@@ -34,6 +33,7 @@ import com.opensquadron.app.feature.squadrons.NavRow
 import com.opensquadron.app.feature.squadrons.Note
 import com.opensquadron.app.feature.squadrons.Page
 import com.opensquadron.app.feature.squadrons.Panel
+import com.opensquadron.app.feature.squadrons.portfolioServer
 import com.opensquadron.app.feature.squadrons.rememberSquadronSession
 import com.opensquadron.app.shell.Feature
 import com.opensquadron.app.shell.Placement
@@ -62,8 +62,8 @@ object SettingsFeature : Feature {
             EndpointPanel(session.endpoints, onSave = session.directory::saveEndpoints)
             Panel {
                 Heading("Network")
-                Text("Solana mainnet")
-                val server = runCatching { URI(BuildConfig.SERVER_URL).takeIf { it.scheme == "https" }?.host }.getOrNull()
+                Text("Wallet network · Solana mainnet")
+                val server = portfolioServer?.let { URI(it).host }
                 Note(if (server == null) "No portfolio server configured." else "Portfolio server · $server")
             }
             Panel {
@@ -125,11 +125,14 @@ internal fun EndpointPanel(
             val latency = result?.elapsedMs?.getOrNull(index)?.let { "$it ms" }
             val host = URI(url).host
             if (editing) {
+                val draft = if (index == 0) first else second
+                val draftHost = runCatching { URI(draft.trim()).host }.getOrNull()
+                val provider = if (draftHost != null) "New · $draftHost" else "Current · $host"
                 OutlinedTextField(
-                    value = if (index == 0) first else second,
+                    value = draft,
                     onValueChange = { if (index == 0) first = it else second = it },
                     label = { Text(name) },
-                    supportingText = { Text(listOfNotNull("Current · $host", latency).joinToString(" · ")) },
+                    supportingText = { Text(listOfNotNull(provider, latency).joinToString(" · ")) },
                     modifier = Modifier.fillMaxWidth().testTag("s02-edit-url-${index + 1}"),
                     singleLine = true,
                     enabled = !testing,
@@ -145,7 +148,7 @@ internal fun EndpointPanel(
         if (problem != null) Message(problem)
         else if (tested != null && !testing) {
             Message(
-                tested.error ?: "Rent data agrees. First provider at slot ${tested.slot}.",
+                tested.error ?: "Both providers returned matching account data. First slot ${tested.slot}.",
                 problem = !tested.passed,
                 modifier = Modifier.testTag("s02-rpc-result"),
             )

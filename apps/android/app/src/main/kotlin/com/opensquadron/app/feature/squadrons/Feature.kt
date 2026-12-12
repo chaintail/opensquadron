@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
@@ -33,7 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import com.opensquadron.app.BuildConfig
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
 import com.opensquadron.app.data.api.RepositoryResult
@@ -49,9 +47,7 @@ import com.opensquadron.app.shell.RouteArgs
 import com.opensquadron.app.shell.ShellNavigator
 import com.opensquadron.app.shell.SquadronHeader
 import com.opensquadron.app.shell.theme.Glyphs
-import com.opensquadron.app.shell.theme.Mark
 import com.opensquadron.app.shell.theme.OsSpacing
-import com.opensquadron.app.shell.theme.OsTheme
 import com.opensquadron.app.shell.theme.Wordmark
 import com.opensquadron.app.ui.kit.ButtonTone
 import com.opensquadron.app.ui.kit.Fmt
@@ -150,7 +146,6 @@ object SquadronsFeature : Feature, SquadronHeader {
 @Composable
 internal fun Welcome(member: Address?, onAdd: () -> Unit, onWallet: () -> Unit, onSettings: () -> Unit) {
     Panel(Modifier.testTag("s03-empty")) {
-        Mark(Modifier.size(OsSpacing.touchTarget), OsTheme.semantic.positive)
         Text("Open a squadron", style = MaterialTheme.typography.headlineMedium)
         Note("Follow a Solana multisig by address, link or QR code. No wallet needed.")
         OsButton("Add squadron", onAdd, Modifier.testTag("s03-add"), tone = ButtonTone.Pass, wide = true)
@@ -188,12 +183,13 @@ private fun SquadronRow(
                 }
                 is RepositoryResult.Success -> {
                     val count = proposals.value.count { LiveRepositories.isPendingProposal(it) }
-                    pending = "$count pending in latest ${proposals.value.size}"
+                    pending = if (proposals.value.isEmpty()) "No proposals returned"
+                    else "$count pending · ${proposals.value.size} checked"
                     LocalAlerts(context).refresh(entry.address, proposals.value, result.identity.slot)
                 }
                 else -> pending = "Pending count unavailable"
             }
-            if (BuildConfig.SERVER_URL.isNotBlank()) {
+            if (portfolioServer != null) {
                 val overview = session.repositories.squadrons.overview(entry.address)
                 valuation = if (overview is RepositoryResult.Success && overview.value.snapshot.multisig == entry.address) {
                     "Estimated value · " + Fmt.usd(overview.value.navUsd.value, Rounding.HalfEven)
@@ -205,7 +201,8 @@ private fun SquadronRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier.weight(1f).heightIn(min = OsSpacing.touchTarget).testTag("s03-row-${entry.address.value}")
-                    .clickable(role = Role.Button, onClickLabel = "Check and open", onClick = select),
+                    .clickable(enabled = read is IdentityRead.Verified, role = Role.Button,
+                        onClickLabel = "Check and open", onClick = select),
                 verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
             ) {
                 if (entry.address == session.active) ToneTag(TagTone.You, "Current")
@@ -257,7 +254,7 @@ private fun Manage(entry: SavedSquadron, session: SquadronSession, close: () -> 
                 singleLine = true,
             )
             OsButton("Save name", { session.directory.rename(entry.address, name); close() },
-                tone = ButtonTone.Pass, wide = true, enabled = name.trim() != entry.name.orEmpty())
+                tone = ButtonTone.Pass, wide = true, enabled = readableLabel(name, 48) != entry.name.orEmpty())
         }
         Panel {
             NavRow(if (showQr) "Hide QR" else "Show QR", null, "s03-show-qr") { showQr = !showQr }

@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.feature.notifications.LocalAlerts
 import com.opensquadron.app.feature.sign.SignTransactionVerifier
@@ -31,6 +33,7 @@ import com.opensquadron.app.feature.squadrons.OpenSquadron
 import com.opensquadron.app.feature.squadrons.Page
 import com.opensquadron.app.feature.squadrons.Panel
 import com.opensquadron.app.feature.squadrons.SquadronsFeature
+import com.opensquadron.app.feature.squadrons.readableLabel
 import com.opensquadron.app.feature.squadrons.rememberSquadronSession
 import com.opensquadron.app.shell.Feature
 import com.opensquadron.app.shell.Placement
@@ -182,13 +185,15 @@ internal fun WalletChoices(
                 if (index > 0) HorizontalDivider()
                 if (wallet.isSeedVaultWallet) ToneTag(TagTone.You, "Seeker")
                 val active = wallet.packageName == pending?.packageName
-                val label = wallet.label.filter { !it.isISOControl() }.trim().take(60).ifEmpty { wallet.packageName }
+                val label = readableLabel(wallet.label, 60).ifEmpty { wallet.packageName }
                 Text(label, style = MaterialTheme.typography.titleMedium)
                 Note(wallet.packageName)
                 OsButton(
                     if (active) "Connecting…" else "Connect",
                     { choose(wallet) },
-                    Modifier.testTag("s01-wallet-${wallet.packageName}"),
+                    Modifier.testTag("s01-wallet-${wallet.packageName}").semantics {
+                        contentDescription = "Connect to $label, ${wallet.packageName}"
+                    },
                     tone = if (index == 0) ButtonTone.Pass else ButtonTone.Secondary,
                     wide = true,
                     enabled = pending == null,
