@@ -13,12 +13,25 @@ import com.opensquadron.app.BuildConfig
 import com.opensquadron.app.data.api.DataRepositories
 import com.opensquadron.app.data.live.LiveDataConfig
 import com.opensquadron.app.data.live.LiveRepositories
+import com.opensquadron.app.data.live.validateServerUri
+import java.net.URI
 import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.feature.settings.EndpointPair
 import com.opensquadron.app.feature.settings.ProbeResult
 import com.opensquadron.app.ui.kit.Fmt
 import com.opensquadron.app.wallet.PreferencesAuthorizationStore
 import opensquadron.chaincore.model.Address
+
+internal val portfolioServer: String? = BuildConfig.SERVER_URL.takeIf { value ->
+    runCatching {
+        val uri = URI(value)
+        validateServerUri(uri)
+        uri.scheme == "https" && uri.rawQuery == null
+    }.getOrDefault(false)
+}
+
+internal fun readableLabel(value: String, limit: Int) =
+    value.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim().take(limit)
 
 data class SavedSquadron(val address: Address, val name: String?, val archived: Boolean) {
     val title: String get() = name ?: Fmt.shortKey(address.value)
@@ -30,9 +43,10 @@ class SquadronSession internal constructor(
     val active: Address?,
     val member: Address?,
     val endpoints: EndpointPair,
-    val repositories: DataRepositories,
+    private val config: LiveDataConfig,
     internal val directory: SquadronDirectory,
 ) {
+    val repositories: DataRepositories by lazy { LiveRepositories(config).repositories }
     val current: SavedSquadron? get() = saved.find { it.address == active }
 }
 
@@ -66,11 +80,11 @@ internal class SquadronDirectory(private val context: Context) {
         val config = LiveDataConfig(
             primaryRpcEndpoint = endpoints.primary,
             verificationRpcEndpoint = endpoints.secondary,
-            serverBaseUrl = BuildConfig.SERVER_URL.takeIf { it.startsWith("https://") },
+            serverBaseUrl = portfolioServer,
             squadrons = saved.filterNot { it.archived }.map { it.address },
             squadronNames = saved.mapNotNull { entry -> entry.name?.let { entry.address to it } }.toMap(),
         )
-        return SquadronSession(saved, active?.address, member, endpoints, LiveRepositories(config).repositories, this)
+        return SquadronSession(saved, active?.address, member, endpoints, config, this)
     }
 
     private fun entries() = preferences.getStringSet("saved", emptySet()).orEmpty()
@@ -99,7 +113,7 @@ internal class SquadronDirectory(private val context: Context) {
     }
 
     fun rename(address: Address, name: String) {
-        val label = name.trim().take(48).takeIf { it.isNotEmpty() }
+        val label = readableLabel(name, 48).takeIf { it.isNotEmpty() }
         preferences.edit().putString("name/${address.value}", label).apply()
     }
 
