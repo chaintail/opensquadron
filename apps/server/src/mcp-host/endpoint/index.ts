@@ -49,7 +49,7 @@ export function createAuthenticatedMcpEndpoint(options: {
 export function createMcpEndpoint(options: McpEndpointOptions) {
   const origin = new URL(options.origin);
   if (origin.origin !== options.origin || !['https:', 'http:'].includes(origin.protocol)) throw new Error('Expected an MCP origin');
-  const registry = createMcpToolRegistry(options);
+  const registry = createMcpToolRegistry(options, 'mcp-app');
   const router = express.Router();
   router.use(MCP_ENDPOINT_PATH, (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');

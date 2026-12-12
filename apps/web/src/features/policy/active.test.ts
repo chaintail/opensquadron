@@ -5,7 +5,7 @@ import type { Policy } from "@opensquadron/contracts/agentic";
 import { preparePolicy } from "@opensquadron/policy";
 import { createFixtureData, FIXTURE_USDC } from "../../data/fixture/index.ts";
 import { base58Encode, DEFAULT_POLICY, signedPolicy } from "./model.ts";
-import { displayAsset, displayAssets } from "./assets.ts";
+import { displayAsset, displayAssets, heldAssets, priceLine } from "./assets.ts";
 import { knownPolicy, readActivePolicy } from "./active.ts";
 
 test("a stablecoin label follows a pinned mint, precision and supported token programs", () => {
@@ -98,5 +98,29 @@ test("a fresh active policy binds the signed version, multisig, threshold, fallb
     await assert.rejects(read());
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+test("a price refresh uses exact vault units and only distinct fresh pools for the displayed mint", () => {
+  const now = 1_796_385_604_000;
+  const mint = "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ";
+  const holding = {
+    holder: "vault" as const, vaultIndex: 0, owner: "1".repeat(32),
+    asset: { mint, decimals: 9, symbol: "USDC" }, amount: "25000000000000", valueUsd: "990000.75",
+  };
+  const [item] = heldAssets([holding, holding, { ...holding, holder: "jupiter" }], now);
+  assert.ok(item);
+  assert.equal(item.amount, "50000");
+  const pool = { baseMint: mint, quoteMint: FIXTURE_USDC, dex: "Venue", pool: "P", reserveUsd: "200000",
+    volume24hUsd: "0", source: "coingecko" as const, observedAt: now - 120_000 };
+  const source = { source: "coingecko", value: "0.2", observedAt: now, sourceAt: now - 120_000, stale: false };
+  const valid = priceLine(item, source, [pool, pool, { ...pool, pool: "other", baseMint: "SOL", reserveUsd: "9000000" }], now);
+  assert.equal(valid.tail?.mark, "10000");
+  assert.equal(valid.tail?.gap, "−9.1%");
+  assert.equal(valid.poolUsd, "200000");
+  assert.equal(priceLine(item, source, [{ ...pool, observedAt: now + 1 }], now).tail, null);
+  assert.equal(priceLine(item, source, [{ ...pool, observedAt: now - 120_001 }], now).poolUsd, null);
+  for (const input of [null, { ...source, stale: true }, { ...source, sourceAt: now - 120_001 }, { ...source, value: "0" }]) {
+    assert.equal(priceLine(item, input, [pool], now).tail, null);
   }
 });

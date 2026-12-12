@@ -44,7 +44,7 @@ export const STRIPS_PHONE = 3;
 export const links = {
   overview: (m: string) => `/s/${m}`,
   assets: (m: string, vault: number | null) => `/s/${m}/assets?vault=${vault ?? "all"}`,
-  send: (m: string, vault: number | null) => `/s/${m}/send${vault === null ? "" : `?vault=${vault}`}`,
+  transfer: (m: string, vault: number | null) => `/s/${m}/send${vault === null ? "" : `?vault=${vault}`}`,
   swap: (m: string, vault: number | null) => `/s/${m}/swap${vault === null ? "" : `?vault=${vault}`}`,
   members: (m: string) => `/s/${m}/members`,
   proposals: (m: string) => `/s/${m}/proposals?tab=active`,

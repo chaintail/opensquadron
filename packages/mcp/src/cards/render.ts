@@ -48,7 +48,7 @@ export function htmlFor(spec: RenderSpec, extra = ""): string {
   const state = STATES[spec.state];
   if (!state) throw new Error(`no state ${spec.state}`);
   const meta = state.card === "draft" ? { "opensquadron/confirmCode": "x".repeat(32), "opensquadron/draftId": "dr_9c9605f8b93993ee", "opensquadron/expiresAt": (state.data as { expiresAt: number }).expiresAt } : undefined;
-  const html = fixtureCardHtml(state.data as CardData, { now: STATE_NOW, theme: spec.theme === "night" ? "dark" : "light", meta, widgetState: state.ui ? { draftUi: state.ui } : undefined });
+  const html = fixtureCardHtml(state.data as CardData, { now: STATE_NOW, theme: spec.theme === "night" ? "dark" : "light", meta, widgetState: state.ui ? { draftId: (state.data as { draftId?: string }).draftId, draftUi: state.ui } : undefined });
   return extra ? html.replace("</body>", `${extra}\n</body>`) : html;
 }
 
