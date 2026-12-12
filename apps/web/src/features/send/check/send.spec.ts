@@ -11,7 +11,8 @@ import * as squads from "@sqds/multisig";
 import { decodeStoredMessage } from "@opensquadron/decode";
 import { encodeVaultMessage, sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { SignIntent } from "@opensquadron/contracts";
-import { READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
+import { draftPath } from "@opensquadron/contracts/agentic";
+import { MULTISIG, READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
 import type { WalletControl } from "./fakeWallet.ts";
 import type { Bank } from "../dev/bank.ts";
 import { walletInit } from "./fakeWallet.ts";
@@ -319,6 +320,132 @@ async function review(page: Page) {
   await page.getByTestId("s07-create").click();
   await expect(page.getByTestId("s07-hold")).toBeEnabled();
 }
+
+test.describe("assistant transfer drafts", () => {
+  const fields = { multisig: MULTISIG, vaultIndex: 1, mint: USDC, to: RECIPIENT, amount: "25.000001", memo: "Café  payroll 🌿" };
+  const now = READ_AT + 4_000;
+  const draft = (overrides: Partial<typeof fields> = {}, expiry = now + 180_000) => {
+    const path = draftPath(MULTISIG, { tool: "draft_transfer", args: { ...fields, ...overrides } });
+    return "#" + path.split("#")[1] + "&expiresAt=" + expiry;
+  };
+  const url = (fragment: string, extra = "") => PAGE + "?case=reserve" + extra + fragment;
+
+  test("an explicit copy opens an editable form, then ordinary review and the full hold", async ({ page }, info) => {
+    await installTransferWallet(page);
+    await page.clock.setFixedTime(now);
+    await page.goto(url(draft()));
+    const preview = page.getByTestId("s07-draft");
+    const use = page.getByTestId("s07-use-draft");
+    await expect(use).toBeEnabled();
+    for (const term of ["Vault 1", MULTISIG, "25.000001 USDC", USDC, RECIPIENT, fields.memo]) {
+      expect(await preview.textContent()).toContain(term);
+    }
+    await expect(page.getByTestId("s07-amount")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    expect(await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.calls)).toBe(0);
+    await page.evaluate(() => document.fonts.ready);
+    await preview.screenshot({ path: info.outputPath("draft-preview.png"), animations: "disabled" });
+    await use.click();
+    await expect(page).toHaveURL(new RegExp("/s/" + MULTISIG + "/send$"));
+    await expect(page.getByTestId("s07-draft-copied")).toContainText("assistant draft");
+    await expect(page.getByTestId("s07-vault")).toContainText("Vault 1");
+    await expect(page.getByTestId("s07-asset")).toContainText("USDC");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
+    await expect(page.getByTestId("s07-amount")).toHaveValue("25.000001");
+    await expect(page.getByTestId("s07-memo")).toHaveValue(fields.memo);
+    const retained = await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]));
+    for (const value of [fields.memo, fields.amount, draft().slice(3, 55)]) expect(retained).not.toContain(value);
+    await page.getByTestId("s07-amount").fill("25.000002");
+    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+    await page.getByRole("dialog").getByText("Connected").waitFor();
+    await page.keyboard.press("Escape");
+    const create = page.getByTestId("s07-create");
+    await expect(create).toBeEnabled();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+    await create.click();
+    const sheet = page.getByTestId("s07-sign");
+    await expect(sheet).toContainText("Vault 1");
+    await expect(sheet).toContainText("25.000002");
+    expect(await sheet.textContent()).toContain(fields.memo);
+    const hold = page.getByTestId("s07-hold");
+    await expect(hold).toBeEnabled();
+    await hold.click();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+    await hold.focus();
+    await page.keyboard.down("Space");
+    await expect(page.getByTestId("s07-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
+    await page.keyboard.up("Space");
+    const sent = await created(page);
+    const { actions } = checkSent(sent, "vault.create", expectedHash(sent.multisig, sent.vault, "usdc", 25_000_002n), 1);
+    expect(actions.find(a => a.kind === "transfer")?.amount).toBe("25.000002");
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+  });
+
+  test("a changed or expired suggestion cannot reapply and a new transfer starts empty", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    const expiring = draft({}, now + 3_000);
+    await page.goto(url(expiring));
+    await expect(page.getByTestId("s07-use-draft")).toBeEnabled();
+    await page.clock.setFixedTime(now + 3_000);
+    await expect(page.getByTestId("s07-draft-stop")).toContainText("expired");
+    await page.getByTestId("s07-fresh").click();
+    await expect(page.getByTestId("s07-amount")).toHaveValue("");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue("");
+    await expect(page.getByTestId("s07-memo")).toHaveValue("");
+    await page.goto(url(draft()));
+    await expect(page.getByTestId("s07-use-draft")).toBeEnabled();
+    await page.evaluate(hash => { window.location.hash = hash; }, draft({ amount: "2" }));
+    await expect(page.getByTestId("s07-draft-stop")).toContainText("changed");
+    await page.evaluate(hash => { window.location.hash = hash; }, draft());
+    await expect(page.getByTestId("s07-use-draft")).toHaveCount(0);
+    await expect(page.getByTestId("s07-create")).toHaveCount(0);
+  });
+
+  test("recheck the browser URL on copy and keep a fresh form independent of the draft", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    await page.goto(url(draft()));
+    const use = page.getByTestId("s07-use-draft");
+    await expect(use).toBeEnabled();
+    await page.evaluate(hash => history.replaceState(null, "", hash), draft({ amount: "8.40" }));
+    await use.click();
+    await expect(page.getByTestId("s07-draft-stop")).toContainText("changed");
+    await page.goto(url(draft({ mint: "SOL", vaultIndex: 0, amount: "0.000000001" })));
+    await use.click();
+    await expect(page.getByTestId("s07-amount")).toHaveValue("0.000000001");
+    await expect(page.getByTestId("s07-asset")).toContainText("SOL");
+    await page.getByTestId("s07-fresh").click();
+    await expect(page.getByTestId("s07-amount")).toHaveValue("");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue("");
+    await expect(page.getByTestId("s07-memo")).toHaveValue("");
+    await expect(page.getByTestId("s07-draft-copied")).toHaveCount(0);
+  });
+
+  test("wrong squadron, extra fields, repeated terms and unrepresentable memos never copy", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    for (const href of [url(draft({ multisig: TREASURER })), url(draft() + "&expiresAt=" + (now + 1)),
+      url(draft(), "&vault=1"), url(draft({ memo: "x".repeat(65) })), url(draft({ memo: " trim" }))]) {
+      await page.goto(href);
+      await expect(page.getByTestId("s07-draft-stop")).toBeVisible();
+      await expect(page.getByTestId("s07-use-draft")).toHaveCount(0);
+      await expect(page.getByTestId("s07-amount")).toHaveCount(0);
+    }
+  });
+
+  test("unavailable vault, mint, precision and reserve stay blocked without substitution", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    for (const [overrides, text] of [
+      [{ vaultIndex: 253 }, "Vault 253"], [{ mint: TREASURER }, "unavailable"],
+      [{ amount: "0.0000001" }, "precision"], [{ mint: "SOL", amount: "0.1" }, "rent"],
+    ] as const) {
+      await page.goto(url(draft(overrides)));
+      await expect(page.getByTestId("s07-draft").getByRole("alert")).toContainText(text);
+      await expect(page.getByTestId("s07-use-draft")).toBeDisabled();
+      await expect(page.getByTestId("s07-create")).toHaveCount(0);
+    }
+  });
+});
 
 test.describe("review and recovery", () => {
   test("rejects malformed pasted payments and preserves an indivisible token without borrowing its symbol", async ({ page }) => {

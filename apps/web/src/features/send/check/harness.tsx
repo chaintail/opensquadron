@@ -74,5 +74,5 @@ function provider(): DataProvider {
 
 // The screen is reached by its own address; the page file only hosts the app.
 params.delete("case");
-window.history.replaceState(null, "", `/s/${MULTISIG}/send?${params}`);
+window.history.replaceState(null, "", `/s/${MULTISIG}/send${params.size ? "?" + params : ""}${window.location.hash}`);
 createRoot(document.getElementById("root") as HTMLElement).render(<App dataProvider={provider()} />);
