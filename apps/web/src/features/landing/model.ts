@@ -1,5 +1,6 @@
 import type { Address, SquadronListItem, SquadronOverview } from "@opensquadron/contracts";
 import { isAddress } from "../../app/address.ts";
+import { comparePriceExpiry } from "../../data/market/prices.ts";
 import { roster } from "../squadrons/book.ts";
 import type { Book } from "../squadrons/book.ts";
 
@@ -31,11 +32,11 @@ export function homeTarget(
   };
 }
 
-/** Surface a marked-stale price first, then the oldest, never just the first fresh one. */
-export function treasuryFacts({ snapshot, balances }: SquadronOverview) {
+/** The single source chip must flag a problem on any contributing feed. */
+export function treasuryFacts({ snapshot, balances }: SquadronOverview, now?: number) {
   const held = balances.filter((balance) => balance.amount !== "0");
   const prices = held.flatMap((balance) => balance.price ? [balance.price] : []);
-  prices.sort((a, b) => Number(b.stale) - Number(a.stale) || (a.sourceAt ?? a.observedAt) - (b.sourceAt ?? b.observedAt));
+  prices.sort((a, b) => comparePriceExpiry(a, b, now));
   const missing = held.filter((balance) => balance.valueUsd === undefined).length;
   return {
     price: prices[0],

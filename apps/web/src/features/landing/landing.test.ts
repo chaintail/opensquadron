@@ -75,3 +75,16 @@ test("the summary never hides a later stale price behind a fresher quote", () =>
   assert.equal(facts(fresh, old).price, old);
   assert.equal(facts(fresh, old, stale).price, stale);
 });
+
+test("a fresh keyed quote cannot hide an expired feed or bad timestamp", () => {
+  const { overview } = createFixtureData();
+  const row = overview.balances.find((b) => b.price)!;
+  const now = overview.observedAt;
+  const keyed = { ...row.price!, source: "cmc" as const, observedAt: now - 100_000 };
+  const expired = { ...row.price!, source: "pyth" as const, observedAt: now - 60_001 };
+  const invalid = { ...keyed, sourceAt: now + 1 };
+  const facts = (...prices: NonNullable<typeof row.price>[]) =>
+    treasuryFacts({ ...overview, balances: prices.map((price) => ({ ...row, price })) }, now);
+  assert.equal(facts(keyed, expired).price, expired);
+  assert.equal(facts(keyed, expired, invalid).price, invalid);
+});

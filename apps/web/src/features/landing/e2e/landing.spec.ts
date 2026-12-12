@@ -1,7 +1,7 @@
 /** Run with the connect/e2e config and the same isolated development provider as the switcher. */
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createFixtureData, FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
+import { createFixtureData, FIXTURE_MULTISIG, FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
 import { go, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
 import { BOOK_KEY, addSquadron, emptyBook, openSquadron, renameSquadron, serializeBook } from "../../squadrons/book.ts";
 
@@ -73,6 +73,18 @@ test("welcome opens all setup routes by keyboard without a wallet", async ({ pag
   await page.goto("/");
   await expect(page.getByTestId("landing-overview")).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
   await expect(page.getByTestId("landing-watch-only")).toBeVisible();
+});
+
+test("the no-wallet summary uses the provider limit without changing the reported value", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_OBSERVED_AT + 60_000);
+  await open(page, "/", { storage });
+  const chip = page.getByTestId("landing-source");
+  await expect(chip).toHaveText("Pyth 1 min");
+  await page.clock.setFixedTime(FIXTURE_OBSERVED_AT + 60_001);
+  await expect(chip).toHaveText("Pyth 1 min old");
+  await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
+  const area = await chip.boundingBox();
+  expect(area && area.x >= 0 && area.x + area.width <= page.viewportSize()!.width).toBeTruthy();
 });
 
 test("saved squadron and switcher work without waiting for discovery", async ({ page }, info) => {
