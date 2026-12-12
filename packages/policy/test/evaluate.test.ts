@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { PolicyEvaluation, PolicyRuleId } from "@opensquadron/contracts/agentic";
 import { POLICY_RULE_IDS, PolicyEvaluationSchema } from "@opensquadron/contracts/agentic";
 import runFixture from "@opensquadron/contracts/fixtures/agentic/agent-run.json" with { type: "json" };
-import { breaches, evaluate, groupByTag } from "../src/index.ts";
+import { breaches, evaluate, evaluateOnChain, groupByTag } from "../src/index.ts";
 import type { PolicyInputs } from "../src/index.ts";
 import { fixtureSnapshot, inputs, policy, risk } from "./helpers.ts";
 
@@ -138,6 +138,16 @@ const TABLES: Record<PolicyRuleId, Row[]> = {
 
 test("every rule id has a table", () => {
   assert.deepEqual(Object.keys(TABLES).sort(), [...POLICY_RULE_IDS].sort());
+});
+
+test("an unsigned squadron gets only the same on-chain checks, including permission and limit breaches", () => {
+  for (const row of Object.values(TABLES).flat()) {
+    const input = inputs(row.inputs);
+    const all = evaluate(policy(row.policy), input);
+    const settings = evaluateOnChain(input.snapshot, input.onChainFloors);
+    assert.deepEqual(settings, groupByTag(all).onChain, row.name);
+    assert.ok(settings.length >= 2);
+  }
 });
 
 for (const [id, rows] of Object.entries(TABLES) as [PolicyRuleId, Row[]][]) {
