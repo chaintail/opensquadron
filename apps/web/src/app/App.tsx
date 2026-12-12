@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/reac
 import { forgetSharedReads } from "@opensquadron/solana";
 import { SettingsProvider, useSettings } from "./SettingsProvider.tsx";
 import { IdentityProvider, useIdentity } from "./identity.tsx";
+import { SigningBoundary } from "./SigningBoundary.tsx";
 import { RouterProvider } from "./router.tsx";
 import { routes } from "./discover.ts";
 import { Shell } from "./Shell.tsx";
@@ -80,7 +81,9 @@ export function App({ dataProvider, agentRuns }: { dataProvider?: DataProvider; 
   const shell = agentRuns ? <AgentRunReaderProvider reader={agentRuns}>{routed}</AgentRunReaderProvider> : routed;
   return (
     <SettingsProvider>
-      <IdentityProvider><AppData dataProvider={dataProvider}>{shell}</AppData></IdentityProvider>
+      <IdentityProvider>
+        <SigningBoundary><AppData dataProvider={dataProvider}>{shell}</AppData></SigningBoundary>
+      </IdentityProvider>
     </SettingsProvider>
   );
 }
