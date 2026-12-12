@@ -23,6 +23,7 @@ const LONG_REASON =
 function swapRun(base: AgentRunRecord): AgentRunRecord {
   const run = structuredClone(base);
   run.runId = "run-swap";
+  run.proposal!.index = SWAP_PROPOSAL;
   run.evaluations = [
     { rule: "singleAsset:JUP", state: "breach", current: "18", limit: "10", onChain: false },
     { rule: "poolImpact:JUP", state: "pass", current: "98", limit: "100", onChain: false },
@@ -55,7 +56,10 @@ function dataFor(scenario: Scenario) {
   const data = createFixtureData();
   if (scenario === "swap") {
     const p = data.proposals.find((x) => x.index === SWAP_PROPOSAL);
-    if (p) p.memo = "agent:run-swap";
+    if (p) {
+      p.memo = "agent:run-swap";
+      p.creator = data.snapshot.members.find(member => member.kind === "agent")!.key;
+    }
   }
   return data;
 }

@@ -7,12 +7,14 @@ import { POLICY_RULES, runIdFromMemo } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord, NamedReading, PolicyEvaluation, PolicyRuleId } from "@opensquadron/contracts/agentic";
 import type { Exact } from "@opensquadron/contracts";
 import { divide } from "@opensquadron/risk";
-import { MINUS, NBSP, percent } from "@opensquadron/ui-web";
+import { MINUS, NBSP, percent, readingAge } from "@opensquadron/ui-web";
 import type { Rounding } from "@opensquadron/ui-web";
 import { WORDS } from "./words.ts";
 
 type Unit = (typeof POLICY_RULES)[PolicyRuleId]["unit"];
 type Bound = "min" | "max" | "is";
+
+export const SOURCE_AGE_MS = 60_000;
 
 export interface WhyRule {
   /** The evaluation key: `hedgeBand:SOL`. */
@@ -130,10 +132,8 @@ function ruleOf(e: PolicyEvaluation): WhyRule | undefined {
 export function readingsFor(inputs: readonly NamedReading[], subject: string | undefined, prefix?: string): NamedReading[] {
   const mentions = (r: NamedReading) => (subject ? r.name.split(/[.-]/).some((t) => t.toLowerCase() === subject.toLowerCase()) : true);
   const named = prefix ? inputs.filter((r) => r.name.startsWith(prefix)) : [...inputs];
-  let pool = named.filter(mentions);
-  if (pool.length === 0) pool = named;
-  if (pool.length === 0) pool = inputs.filter(mentions);
-  if (pool.length === 0) pool = [...inputs];
+  // Never borrow an unrelated price or a different pool to fill an empty source line.
+  const pool = named.filter(mentions);
   const seen = new Set<string>();
   const out: NamedReading[] = [];
   for (const r of pool) {
@@ -161,7 +161,10 @@ export function buildWhy(run: AgentRunRecord): WhyModel | null {
   }
   const impact = chosen?.effect.poolImpactBps;
   if (impact !== undefined) {
-    const cap = run.evaluations.find((e) => splitRule(e.rule)?.id === "poolImpact");
+    const caps = run.evaluations.filter(e => splitRule(e.rule)?.id === "poolImpact");
+    const cap = (parts?.subject ? caps.find(e => splitRule(e.rule)?.subject === parts.subject) : undefined)
+      ?? caps.find(e => !splitRule(e.rule)?.subject)
+      ?? (!parts?.subject && caps.length === 1 ? caps[0] : undefined);
     const subject = cap ? splitRule(cap.rule)?.subject : parts?.subject;
     rows.push({
       key: "impact",
@@ -178,7 +181,8 @@ export function buildWhy(run: AgentRunRecord): WhyModel | null {
 }
 
 export const hasCoingecko = (m: WhyModel): boolean => m.shown.some((r) => r.source === "coingecko");
-export const hasStale = (m: WhyModel): boolean => m.shown.some((r) => r.stale);
+export const hasStale = (m: WhyModel, now = Date.now()): boolean =>
+  m.shown.some(r => readingAge(r, Math.min(now, r.observedAt), SOURCE_AGE_MS).old);
 
 /** True when two rows were read from the same readings, so one chip line can serve both. */
 export const sameReadings = (a: WhyRow, b: WhyRow): boolean => a.readings.length === b.readings.length && a.readings.every((r, i) => r.name === b.readings[i]?.name);

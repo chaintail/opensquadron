@@ -1,41 +1,30 @@
-# Why panel (S10)
+# Proposal explanation
 
-Spec: `docs/design/screens/cut23/S24-agent-run.md`, section "Why" panel in S10. Registers by folder: `panel.tsx` is found by the panel host of S10; nothing outside this folder names it.
+The proposal detail page discovers this panel by folder. A human proposal has no agent card. On a connected mainnet deployment the panel checks the registered agent, the current wallet's membership and the creation of the selected proposal. Reading a private run requires an active member session. Sign-in starts only when the user chooses it.
 
-## Design intent
+## What the link proves
 
-- A signer who sees an agent's proposal reads why it exists: the rule that fired, its numbers before and after, where each number was read, and the agent's own reason, in that order (facts before prose).
-- First seen: the rule line ("Hedge band SOL 71.4%, max 50%") with its "Policy" tag. Panel at most 40% of window height on desktop and 50% at 390 px before "Full run".
-- No action of its own. The one link, "Full run", opens S24 when that screen is in the build.
-- Never: a number without its reading chip, the agent's reason in ink as if it were a fact, a panel for a proposal no agent made, an empty card.
-- Feel: a log entry under the venue panel, still while read.
+Squads stores the vault message without the creation memo. On the proposal page, `inspectAgentProposal` checks the transaction PDA’s finalized history on both configured providers. It inspects up to six successful transactions among the most recent 25 entries, starting with the oldest. A run page already has the claimed signature and can call `verifyRunProposal` directly.
 
-## Numeric targets (checked by `tests/why.spec.ts`)
+The verifier requires two independent mainnet providers, a current Clock reading, matching accounts at derived addresses and a registered creator whose only permission is Initiate. The successful creation must include the expected agent signer, Squads creation instructions, proposal PDA and exact run memo. Inline messages must equal the stored bytes. For buffered creation, the final instruction must use the creator’s buffer PDA and the required six zero bytes. Both paths require the executable choice to compile to the stored vault message, including lookup indexes resolved with verified tables.
 
-| Element | Property | 1280 × 800 | 390 × 844 | Tolerance |
-| --- | --- | --- | --- | --- |
-| Panel | height / window height | ≤ 0.40 | ≤ 0.50 | 0.02 |
-| Rule line | lines | 1 | ≤ 2 | none |
-| Number rows | count | ≤ 4 | ≤ 4 | none |
-| Reason | lines folded | 2 | 2 | none |
-| Attribution link, More | hit height | ≥ 44 px | ≥ 44 px | 0 |
-| Page | horizontal scroll at 320 px | none | none | 0 |
+The authenticated response must identify this squadron, run, proposal index and creation signature. The verifier checks the canonical input hash, the unique chosen option and its memo. It checks membership again after the private read. A closed transaction, missing history, unavailable lookup table or revoked membership can prevent a historical explanation from being shown.
 
-## Where the data comes from
+The rule, input readings, prose and projected effect come from the service. The input hash checks internal consistency. The finalized transaction establishes the proposal link and executable instructions. The explanation neither authorizes signing nor predicts settlement. Source ages use each reading’s observation time. A projection uses the chosen option’s exact decimal strings.
 
-- Run id: `runIdFromMemo(proposal.memo)`; no `agent:<runId>` memo, no panel.
-- Run record: `DetailPanelInput.run` when the host hands one over, else `useAgentRun` in `data.ts`.
-- `apps/web/src/data/api` does not carry `useAgentRun` yet (contracts: `AgenticDataHooks`). `data.ts` has its exact shape and reads through a reader mounted in `AgentRunReaderProvider`. With no reader mounted a panel for an agent proposal stays absent. When the hook lands, `data.ts` becomes one re-export and the provider is dropped.
-- Reading age is shown as the agent read it (`observedAt` less `sourceAt`), because a run is a record of the past; the run time sits in the header.
+## Session boundaries
 
-## States
+`service.ts` uses the approved app or deployment service only. The registration request has no credentials. The member fetcher supplied by the connection provider is the sole reader of private runs. `useExplanation.ts` binds a result to the connected adapter, wallet, grant, provider settings, proposal and roster. It aborts on replacement or unmount, clears the record in a hidden tab, and rechecks visible records every minute. The panel writes no member data to persistent storage or a query cache.
 
-Loading skeleton in the final layout, run read error with "Try again", stale (a reading flagged stale: "old" on its chip and a "Stale" tag), long reason with "More", watch-only (same panel; nothing here signs), human proposal and a run with nothing to show (both absent).
+The explicit `AgentRunReaderProvider` remains available for isolated fixture journeys. Those records have no live proof badge. Both desktop and phone fixtures use the same detail panel.
 
-## Checks
+## Offline checks
 
+Run from the repository root with Node 24 and Playwright Chromium installed.
+
+```sh
+node --test apps/web/src/panels/why/*.test.ts
+node node_modules/@playwright/test/cli.js test --config apps/web/src/panels/why/tests/playwright.config.ts --workers=1
 ```
-npm -w @opensquadron/web test                                                 # model.test.ts
-npx playwright test -c apps/web/src/panels/why/tests/playwright.config.ts     # both widths
-node apps/web/src/panels/why/tests/shots.ts [outDir] [filter]                 # captures
-```
+
+`tests/member.spec.ts` uses a disposable sign-in key, synthetic chain accounts, and local responses to exercise the app without its development run reader. The layout cases cover widths 320, 390, 768 and 1280 in day and night mode. Set `WHY_REPORT` to an existing directory for geometry and contrast reports. These checks exercise the browser path without a deployed service, physical wallet or live transaction.
