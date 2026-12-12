@@ -85,3 +85,8 @@ test("a squadron created or added on a new device merges with the squadrons late
   assert.deepEqual(roster(seedBook(b, [later]), [later]).active, [C, A, B]);
   assert.deepEqual(roster(seedBook(addSquadron(emptyBook(), A), [B]), []).active, [A, B]);
 });
+
+test("links with a username or password are rejected", () => {
+  assert.deepEqual(parseSquadronInput(`https://user@host.example/s/${A}`), { ok: false });
+  assert.deepEqual(parseSquadronInput(`opensquadron://user@s/${A}`), { ok: false });
+});

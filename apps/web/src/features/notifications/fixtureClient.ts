@@ -1,10 +1,10 @@
 /** Development builds only: a Telegram link that completes a few seconds after the code is made. */
 import type { LinkStatus, NotifyClient } from "./client.ts";
 
-export function createFixtureClient(options: { linkAfterMs?: number; handle?: string } = {}): NotifyClient {
+export function createFixtureClient(options: { scope: string; linkAfterMs?: number; handle?: string }): NotifyClient {
   const after = options.linkAfterMs ?? 3000;
   const handle = options.handle ?? "@halyard_ops";
-  const KEY = "opensquadron.dev.telegram";
+  const KEY = `opensquadron.dev.telegram.${options.scope}`;
   const stored = () => {
     try {
       return window.localStorage.getItem(KEY) === "linked";
@@ -24,6 +24,7 @@ export function createFixtureClient(options: { linkAfterMs?: number; handle?: st
   let startedAt = 0;
   const state = (): LinkStatus => (linked ? { linked: true, handle } : { linked: false });
   return {
+    preview: true,
     status: async () => state(),
     startLink: async () => {
       startedAt = Date.now();

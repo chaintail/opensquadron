@@ -30,6 +30,13 @@ export function base58(bytes: readonly number[]): string {
 
 export const WALLET_KEY = base58(WALLET_BYTES);
 
+const NEXT_BYTES = WALLET_BYTES.map((b) => b + 32);
+export const NEXT_KEY = base58(NEXT_BYTES);
+
+declare global {
+  interface Window { __changeKey: Record<string, () => void> }
+}
+
 /** A script for `page.addInitScript`: registers one wallet-standard wallet per name. */
 export function walletScript(names: readonly string[]): string {
   return `(() => {
@@ -37,11 +44,20 @@ export function walletScript(names: readonly string[]): string {
     const address = ${JSON.stringify(WALLET_KEY)};
     const icon = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#434957"/><path d="M8 22 16 8l8 14-8-4Z" fill="#FBFAF6"/></svg>');
     window.__wallets = {};
-    const make = (name) => {
+    window.__changeKey = {};
+    const make = (name, index) => {
       window.__wallets[name] = "approve";
       let listeners = [];
       let connected = false;
-      const account = { address, publicKey: bytes, chains: ["solana:mainnet"], features: ["solana:signTransaction"], label: name };
+      let account = {
+        address: index ? ${JSON.stringify(NEXT_KEY)} : address,
+        publicKey: index ? new Uint8Array(${JSON.stringify(NEXT_BYTES)}) : bytes,
+        chains: ["solana:mainnet"], features: ["solana:signTransaction"], label: name,
+      };
+      window.__changeKey[name] = () => {
+        account = { ...account, address: ${JSON.stringify(NEXT_KEY)}, publicKey: new Uint8Array(${JSON.stringify(NEXT_BYTES)}) };
+        listeners.forEach((f) => f({ accounts: [account] }));
+      };
       return {
         version: "1.0.0", name, icon, chains: ["solana:mainnet"],
         get accounts() { return connected ? [account] : []; },

@@ -1,49 +1,15 @@
 /** S01: connect the key you sign with, or watch an address without a key. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import type { WalletName } from "@solana/wallet-adapter-base";
-import { tokens } from "@opensquadron/ui-tokens";
-import { Button, KeyText, Mark as KitMark, Sheet, ToneTag, WordMark } from "@opensquadron/ui-web";
-import { useIdentity } from "../../app/index.ts";
+import { Button, Glyph, KeyText, Sheet, ToneTag } from "@opensquadron/ui-web";
+import { Link, useIdentity } from "../../app/index.ts";
+import { parseSquadronInput } from "../squadrons/book.ts";
 import { Discovered } from "../squadrons/Discovered.tsx";
-import { Chevron, Dots, EyeGlyph, Field, Group, Line, List, Page, RowSkeleton } from "./bridge/ui.tsx";
+import { Chevron, Dots, Field, Group, Line, List, Page, RowSkeleton } from "./bridge/ui.tsx";
 import { canScan, ScanView } from "./bridge/scan.tsx";
 import { isSeedVault, orderWallets, walletSlug, WALLET_SITES } from "./wallets.ts";
-
-const SOURCE_URL = "https://github.com/chaintail/opensquadron";
-
-/** Pads the top so the lockup's centre sits at a fraction of the window height, and lets the footer rest at the bottom. */
-function useFrame() {
-  const hero = useRef<HTMLDivElement>(null);
-  const page = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const fit = () => {
-      const h = hero.current;
-      const p = page.current;
-      if (!h || !p) return;
-      const wide = window.matchMedia(`(min-width: ${tokens.layout.desktopMin}px)`).matches;
-      const fraction = wide ? 0.24 : 0.18;
-      const lockup = h.firstElementChild as HTMLElement | null;
-      const half = (lockup?.offsetHeight ?? 0) / 2;
-      h.style.paddingTop = "0px";
-      const top = h.getBoundingClientRect().top + window.scrollY;
-      h.style.paddingTop = `${Math.max(0, Math.round(fraction * window.innerHeight - top - half))}px`;
-      const tabbar = document.querySelector<HTMLElement>("nav.os-tabbar");
-      const main = p.closest("main");
-      // The footer rests `--ob-bottom` above the tab bar (phones) or the window edge (desktop).
-      const rest = parseFloat(getComputedStyle(p).getPropertyValue("--ob-bottom")) || 0;
-      const chrome = tabbar && getComputedStyle(tabbar).display !== "none" ? tabbar.offsetHeight : 0;
-      const padding = main ? parseFloat(getComputedStyle(main).paddingBottom) : 0;
-      p.style.marginBottom = `${chrome + rest - padding}px`;
-      p.style.minHeight = `${Math.max(0, window.innerHeight - (p.getBoundingClientRect().top + window.scrollY) - chrome - rest)}px`;
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
-  return { hero, page };
-}
 
 function WalletPicker({ onDone }: { onDone: () => void }) {
   const { wallets, wallet, select, connect, disconnect, connecting, connected } = useWallet();
@@ -75,6 +41,7 @@ function WalletPicker({ onDone }: { onDone: () => void }) {
 
   const choose = useCallback(
     async (name: string) => {
+      if (pending || connecting) return;
       clearProblem();
       setPending(name);
       if (wallet?.adapter.name === name) {
@@ -82,10 +49,17 @@ function WalletPicker({ onDone }: { onDone: () => void }) {
         return;
       }
       // Switching: end the old session first, so its disconnect event cannot undo the new choice.
-      if (connected) await disconnect().catch(() => undefined);
+      if (connected) {
+        try {
+          await disconnect();
+        } catch {
+          setPending(null);
+          return;
+        }
+      }
       select(name as WalletName);
     },
-    [wallet, connected, select, connect, disconnect, clearProblem],
+    [pending, connecting, wallet, connected, select, connect, disconnect, clearProblem],
   );
 
   const sites = WALLET_SITES.filter((s) => !entries.some((e) => e.name.toLowerCase() === s.name.toLowerCase()));
@@ -96,6 +70,7 @@ function WalletPicker({ onDone }: { onDone: () => void }) {
     return (
       <div className="os-card ob-state" data-testid="s01-none">
         <h2 className="os-t-heading">No wallet found in this browser</h2>
+        <p className="os-t-body-small">Open this page in your wallet’s browser, install a wallet below, or watch a public address.</p>
         <div className="ob-links">
           {WALLET_SITES.map((s) => (
             <a key={s.name} href={s.url} target="_blank" rel="noreferrer" className="os-t-label">{s.name}</a>
@@ -116,7 +91,7 @@ function WalletPicker({ onDone }: { onDone: () => void }) {
               <button
                 type="button"
                 className={pending !== null && !isPending ? "ob-row ob-row--wallet is-dim" : "ob-row ob-row--wallet"}
-                disabled={pending !== null && !isPending}
+                disabled={pending !== null || connecting}
                 aria-busy={isPending}
                 data-testid={`s01-wallet-${walletSlug(w.name)}`}
                 onClick={() => void choose(w.name)}
@@ -124,11 +99,12 @@ function WalletPicker({ onDone }: { onDone: () => void }) {
                 <img className="ob-icon" src={w.icon} alt="" width={32} height={32} />
                 <span className="ob-row__main">
                   <span className="os-t-label ob-row__name">{w.name}</span>
-                  <span className="os-t-caption os-muted">{isPending ? `Approve in ${w.name}` : w.installed ? "Installed" : ""}</span>
+                  <span className="os-t-caption os-muted">{isPending ? `Approve in ${w.name}` : w.installed ? "Installed" : "Open wallet"}</span>
                 </span>
                 {isSeedVault(w.name) ? <ToneTag tone="ink" glyph={null}>Seeker</ToneTag> : null}
-                {isPending ? <Dots /> : null}
+                {isPending ? <Dots /> : <Chevron />}
               </button>
+              {isPending ? <div className="ob-row-note"><Line live>Finish connecting in your wallet or dismiss the request there.</Line></div> : null}
               {failed ? (
                 <div className="ob-stack" style={{ padding: "0 var(--spacing-4) var(--spacing-3)" }} data-testid="s01-refused">
                   <Line tone="stop">{`${w.name} did not connect.`}</Line>
@@ -171,7 +147,8 @@ function WatchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     }
   }, [open]);
   const submit = (text: string) => {
-    if (watch(text)) onClose();
+    const parsed = parseSquadronInput(text);
+    if (parsed.ok && watch(parsed.multisig)) onClose();
     else setInvalid(true);
   };
   return (
@@ -186,11 +163,12 @@ function WatchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           }}
         >
           <Field
-            label="Address"
+            label="Address or squadron link"
+            hint="Use a public Solana address. A watched address cannot sign."
             error={invalid ? "That is not a Solana address." : undefined}
             inputProps={{
               value,
-              placeholder: "Paste an address or scan a QR code",
+              placeholder: "Paste a public address or link",
               autoFocus: true,
               onChange: (e) => {
                 setValue(e.target.value);
@@ -234,7 +212,6 @@ function KeyChip({ label, address }: { label: string; address: string }) {
 export function Connect() {
   const { identity, stopWatching } = useIdentity();
   const { disconnect } = useWallet();
-  const { hero, page } = useFrame();
   const [watching, setWatching] = useState(false);
   const [switching, setSwitching] = useState(false);
   const mode = identity.mode;
@@ -243,21 +220,25 @@ export function Connect() {
   }, [mode]);
 
   return (
-    <Page testId="s01" centre rootRef={page}>
-      <header ref={hero} className="ob-hero">
-        <div className="ob-lockup">
-          <KitMark />
-          <WordMark label="OpenSquadron" />
-        </div>
+    <Page testId="s01" centre>
+      <header className="ob-hero">
+        <span className="ob-choice-icon"><Glyph name={mode === "watch" ? "eye" : "wallet"} /></span>
         <h1 className="os-t-title">{mode === "none" ? "Connect a wallet" : mode === "wallet" ? "Connected" : "Watching"}</h1>
-        {mode === "none" ? <p className="ob-lede os-t-body">Sign with your own key. OpenSquadron never holds it.</p> : null}
+        <p className="ob-lede os-t-body">
+          {mode === "none" ? "Find squadrons for your wallet. Connecting doesn’t sign a transaction." :
+            mode === "watch" ? "You can view balances and proposals. Connect your own wallet to sign." :
+            "Your wallet is connected. Each squadron sets its own permissions."}
+        </p>
       </header>
 
       {mode === "wallet" ? (
         <>
           <KeyChip label="Your key" address={identity.key} />
           {switching ? (
-            <WalletPicker onDone={() => setSwitching(false)} />
+            <div className="ob-stack">
+              <WalletPicker onDone={() => setSwitching(false)} />
+              <Button tone="quiet" onClick={() => setSwitching(false)}>Cancel switch</Button>
+            </div>
           ) : (
             <div className="ob-actions">
               <Button onClick={() => setSwitching(true)} testId="s01-switch">Switch wallet</Button>
@@ -271,19 +252,23 @@ export function Connect() {
         <>
           <KeyChip label="Watch only" address={identity.key} />
           <div className="ob-actions">
+            <Button onClick={() => setWatching(true)} testId="s01-watch-another">Watch another</Button>
             <Button onClick={stopWatching} testId="s01-stop-watching">Stop watching</Button>
           </div>
         </>
       ) : null}
 
-      {mode === "none" || mode === "watch" ? <WalletPicker onDone={() => undefined} /> : null}
+      {mode === "none" ? <WalletPicker onDone={() => undefined} /> : null}
 
       {mode === "none" ? (
         <List label="Watch an address">
           <li>
             <button type="button" className="ob-row ob-row--wallet" data-testid="s01-watch" onClick={() => setWatching(true)}>
-              <EyeGlyph />
-              <span className="os-t-label">Watch an address</span>
+              <span className="ob-choice-icon"><Glyph name="eye" /></span>
+              <span className="ob-row__main">
+                <span className="os-t-label">Watch an address</span>
+                <span className="os-t-caption os-muted">Read only, no wallet needed.</span>
+              </span>
               <span style={{ marginInlineStart: "auto" }}><Chevron /></span>
             </button>
           </li>
@@ -292,15 +277,25 @@ export function Connect() {
 
       {mode !== "none" ? (
         <Group title="Squadrons for this key" testId="s01-squadrons">
-          <Discovered />
+          <Discovered key={identity.key} />
+        </Group>
+      ) : null}
+
+      <Link className="os-btn os-btn--line" to="/squadrons" data-testid="s01-open">
+        {mode === "none" ? "Add a squadron by address" : "Open or add a squadron"} <Glyph name="right" />
+      </Link>
+
+      {mode === "watch" ? (
+        <Group title="Connect your wallet">
+          <Line>Connecting will end watch mode.</Line>
+          <WalletPicker onDone={() => undefined} />
         </Group>
       ) : null}
 
       <footer className="ob-footer os-t-caption">
-        <span>Open source. AGPL-3.0.</span>
-        <a href={SOURCE_URL} target="_blank" rel="noreferrer">Source</a>
+        <span>Licensed under AGPL-3.0</span>
+        <a href="https://github.com/chaintail/opensquadron" target="_blank" rel="noopener noreferrer">View source</a>
       </footer>
-
       <WatchSheet open={watching} onClose={() => setWatching(false)} />
     </Page>
   );

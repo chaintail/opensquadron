@@ -1,218 +1,256 @@
-/** S26: where alerts reach you, and for which events. */
+/** Event selections are local. A Telegram action requires a fresh status for the connected wallet. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, KeyText, Sheet, Tag } from "@opensquadron/ui-web";
-import { Link, useIdentity } from "../../app/index.ts";
-import { Dots, Group, Head, Line, List, Notice, Page, RowSkeleton, StaleBanner, ToggleRow } from "../connect/bridge/ui.tsx";
-import { notifyClient } from "./client.ts";
-import type { LinkStart } from "./client.ts";
+import { Button, KeyText, Sheet } from "@opensquadron/ui-web";
+import { Link, useIdentity, useSettings } from "../../app/index.ts";
+import { Dots, Group, Head, Line, List, Page, RowSkeleton, ToggleRow } from "../connect/bridge/ui.tsx";
+import { getNotifyClient } from "./client.ts";
+import type { LinkStart, NotifyClient } from "./client.ts";
 import { EVENTS, testLine } from "./store.ts";
-import { hasSavedPrefs, usePrefs } from "./usePrefs.ts";
+import { usePrefs } from "./usePrefs.ts";
 
-type Load = "loading" | "ready" | "error" | "off";
+type Preferences = ReturnType<typeof usePrefs>;
+type ChannelState =
+  | { kind: "loading" }
+  | { kind: "off" }
+  | { kind: "error" }
+  | { kind: "ready"; client: NotifyClient; handle: string | null };
 
-function LinkSheet({ open, onClose, onLinked }: { open: boolean; onClose: () => void; onLinked: (handle: string) => void }) {
+function LinkSheet({ client, onLinked }: { client: NotifyClient; onLinked: (client: NotifyClient, handle: string) => void }) {
+  const [open, setOpen] = useState(false);
   const [start, setStart] = useState<LinkStart | null>(null);
   const [failed, setFailed] = useState(false);
-  const [done, setDone] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const linked = useRef(onLinked);
-  linked.current = onLinked;
+  const [waiting, setWaiting] = useState(false);
+  const current = useRef(0);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    let alive = true;
-    setStart(null);
+  // Only start a new link after an explicit click. Closing the sheet invalidates the whole attempt.
+  const begin = async () => {
+    const request = ++current.current;
+    setOpen(true);
     setFailed(false);
-    setDone(false);
-    notifyClient.startLink().then(
-      (s) => alive && setStart(s),
-      () => alive && setFailed(true),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [open, attempt]);
+    setStart(null);
+    setWaiting(true);
+    try {
+      const code = await client.startLink();
+      if (request === current.current) setStart(code);
+    } catch {
+      if (request === current.current) setFailed(true);
+    } finally {
+      if (request === current.current) setWaiting(false);
+    }
+  };
+  useEffect(() => () => { current.current++; }, []);
 
   useEffect(() => {
-    if (!open || !start || done) return undefined;
-    let alive = true;
-    const timer = setInterval(() => {
-      notifyClient.checkLink(start.code).then(
-        (s) => {
-          if (alive && s.linked) {
-            setDone(true);
-            linked.current(s.handle);
-          }
-        },
-        () => undefined,
-      );
-    }, 1500);
-    return () => {
-      alive = false;
-      clearInterval(timer);
+    if (!open || !start || failed) return;
+    const request = current.current;
+    const until = Date.now() + 90_000;
+    let timer: ReturnType<typeof setTimeout>;
+    let closed = false;
+    const poll = async () => {
+      try {
+        const status = await client.checkLink(start.code);
+        if (closed || request !== current.current) return;
+        if (status.linked) {
+          onLinked(client, status.handle);
+          return;
+        }
+        if (status.off || Date.now() >= until) setFailed(true);
+        else timer = setTimeout(poll, 1500);
+      } catch {
+        if (!closed && request === current.current) setFailed(true);
+      }
     };
-  }, [open, start, done]);
-
-  useEffect(() => {
-    if (!done) return undefined;
-    const t = setTimeout(onClose, 1100);
-    return () => clearTimeout(t);
-  }, [done, onClose]);
+    timer = setTimeout(poll, 1500);
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, [client, start, open, onLinked, failed]);
 
   return (
-    <Sheet open={open} onClose={onClose} label="Link Telegram" title="Link Telegram" testId="s26-link-sheet">
-      {failed ? (
-        <div className="ob-stack">
-          <Line tone="stop" testId="s26-link-failed">The link did not start.</Line>
-          <Button small onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+    <>
+      <Button tone="primary" wide onClick={() => void begin()} disabled={waiting} testId="s26-telegram-link">
+        {client.preview ? "Preview linking" : "Link Telegram"}
+      </Button>
+      <Sheet open={open} onClose={() => { current.current++; setOpen(false); setWaiting(false); }} label="Link Telegram" title="Link Telegram" testId="s26-link-sheet">
+        <div className="ob-sheet">
+          {failed ? (
+            <>
+              <Line tone="stop" testId="s26-link-failed" live>Couldn’t confirm the link. Try again for a new code.</Line>
+              <Button onClick={() => void begin()}>Try again</Button>
+            </>
+          ) : (
+            <>
+              {client.preview ? (
+                <Line>Preview only. The example link will complete automatically.</Line>
+              ) : (
+                <>
+                  <Line>Open the Telegram bot and send it this one-time code.</Line>
+                  {start && <a className="os-btn os-btn--line" href={start.botUrl} rel="noopener noreferrer" target="_blank" data-testid="s26-telegram-open">Open Telegram</a>}
+                </>
+              )}
+              <div className="ob-code">
+                {start ? <KeyText value={start.code} full testId="s26-telegram-code" /> : <span className="ob-skel ob-skel--w1" />}
+              </div>
+              <Line live testId="s26-link-waiting"><Dots /> {start ? "Waiting for confirmation…" : "Getting a code…"}</Line>
+            </>
+          )}
         </div>
+      </Sheet>
+    </>
+  );
+}
+
+function Telegram({ wallet, scope, prefs, change }: Preferences & { wallet: string }) {
+  const { settings } = useSettings();
+  const [state, setState] = useState<ChannelState>({ kind: "loading" });
+  const [busy, setBusy] = useState<"test" | "unlink" | null>(null);
+  const [unlinkFailed, setUnlinkFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const controller = useRef<AbortController | null>(null);
+
+  const setChannel = useCallback((client: NotifyClient, handle: string | null) => {
+    change((p) => ({
+      ...p,
+      telegram: { linked: handle !== null, handle },
+      test: handle && p.telegram.handle === handle ? p.test : null,
+    }));
+    setState({ kind: "ready", client, handle });
+    setUnlinkFailed(false);
+  }, [change]);
+
+  useEffect(() => {
+    const next = new AbortController();
+    controller.current = next;
+    const { signal } = next;
+    const read = async () => {
+      try {
+        const client = await getNotifyClient(scope, settings.serverUrl, wallet, signal);
+        if (signal.aborted) return;
+        const status = await client?.status();
+        if (signal.aborted) return;
+        if (!client || !status || ("off" in status && status.off)) {
+          setState({ kind: "off" });
+        } else setChannel(client, status.linked ? status.handle : null);
+      } catch {
+        if (!signal.aborted) setState({ kind: "error" });
+      }
+    };
+    void read();
+    return () => next.abort();
+  }, [scope, settings.serverUrl, wallet, retry, setChannel]);
+
+  if (state.kind === "loading") return <RowSkeleton rows={1} testId="s26-loading" />;
+  if (state.kind === "off") {
+    return (
+      <div className="os-card ob-channel" data-testid="s26-off">
+        <span className="os-t-label">Telegram unavailable</span>
+        <Line>{settings.serverUrl ? "This server doesn’t offer Telegram for this wallet." : "No OpenSquadron server is configured."}</Line>
+        <Link className="ob-link os-t-label" to="/settings">Connection settings</Link>
+      </div>
+    );
+  }
+  if (state.kind === "error") {
+    return (
+      <div className="os-card ob-channel" data-testid="s26-error">
+        <span className="os-t-label">Telegram</span>
+        {prefs.telegram.linked && <Line testId="s26-stale">Last known link {prefs.telegram.handle}</Line>}
+        <Line tone="review" live>Couldn’t check your Telegram link. Check your connection and try again.</Line>
+        <Button onClick={() => { setState({ kind: "loading" }); setRetry((n) => n + 1); }}>Try again</Button>
+      </div>
+    );
+  }
+  const { client, handle } = state;
+  const act = async (action: "test" | "unlink") => {
+    const signal = controller.current?.signal;
+    if (busy || !handle || !signal || signal.aborted) return;
+    setBusy(action);
+    setUnlinkFailed(false);
+    if (action === "test") {
+      const { delivered } = await client.sendTest().catch(() => ({ delivered: false }));
+      if (!signal.aborted) change((p) => p.telegram.handle === handle ? { ...p, test: { at: Date.now(), ok: delivered } } : p);
+    } else {
+      try {
+        await client.unlink();
+        if (!signal.aborted) setChannel(client, null);
+      } catch {
+        if (!signal.aborted) setUnlinkFailed(true);
+      }
+    }
+    if (!signal.aborted) setBusy(null);
+  };
+
+  return (
+    <div className="os-card ob-channel" data-testid="s26-telegram">
+      <span className="ob-row__main">
+        <span className="os-t-label">Telegram</span>
+        <span className="os-t-body-small os-muted" role="status" data-testid="s26-telegram-state">
+          {handle ? `${client.preview ? "Preview linked" : "Linked"} to ${handle}` : "Not linked"}
+        </span>
+      </span>
+      {client.preview && <Line testId="s26-preview">Preview only. No Telegram messages are sent.</Line>}
+      {handle ? (
+        <>
+          <div className="ob-actions">
+            <Button disabled={!!busy} onClick={() => void act("test")} testId="s26-telegram-test">
+              {busy === "test" ? "Testing…" : client.preview ? "Preview test" : "Send test"}
+            </Button>
+            <Button disabled={!!busy} onClick={() => void act("unlink")} testId="s26-telegram-unlink">
+              {busy === "unlink" ? "Unlinking…" : "Unlink"}
+            </Button>
+          </div>
+          {unlinkFailed ? (
+            <Line tone="stop" live testId="s26-unlink-error">Couldn’t unlink Telegram. Check your connection and try again.</Line>
+          ) : prefs.test && prefs.telegram.handle === handle && (
+            <Line tone={prefs.test.ok ? "pass" : "stop"} testId="s26-telegram-result" live>
+              {!prefs.test.ok ? "Couldn’t confirm the test. Check the link and try again." :
+                client.preview ? "Preview test complete." : testLine(prefs.test, Date.now())}
+            </Line>
+          )}
+        </>
       ) : (
-        <ol className="ob-steps">
-          <li>
-            <span className="os-t-placard">Open the bot</span>
-            <Button wide disabled={!start} onClick={() => start && window.open(start.botUrl, "_blank", "noopener,noreferrer")} testId="s26-telegram-open">Open the bot</Button>
-          </li>
-          <li>
-            <span className="os-t-placard">Code</span>
-            {start ? <div className="ob-code"><KeyText value={start.code} full testId="s26-telegram-code" /></div> : <div className="ob-code"><span className="ob-skel ob-skel--w1" /></div>}
-          </li>
-          <li>
-            <span className="os-t-placard">Send the code to the bot</span>
-            {done ? (
-              <Line tone="pass" testId="s26-link-done" live>Linked</Line>
-            ) : (
-              <p className="ob-note os-t-caption" role="status" data-testid="s26-link-waiting">
-                <Dots />
-                <span>Waiting for the bot</span>
-              </p>
-            )}
-          </li>
-        </ol>
+        <LinkSheet client={client} onLinked={setChannel} />
       )}
-    </Sheet>
+    </div>
   );
 }
 
 export function Notifications() {
-  const { prefs, change } = usePrefs();
+  const record = usePrefs();
+  const { prefs, change, scope, persistent } = record;
   const { identity } = useIdentity();
-  const signer = identity.mode === "wallet";
-  const [load, setLoad] = useState<Load>(() => (hasSavedPrefs() ? "ready" : "loading"));
-  const [stale, setStale] = useState(false);
-  const [linking, setLinking] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-
-  const refresh = useCallback(() => {
-    setStale(false);
-    notifyClient.status().then(
-      (s) => {
-        if ("off" in s) return setLoad("off");
-        change((p) => ({ ...p, telegram: s.linked ? { linked: true, handle: s.handle } : { linked: false, handle: null } }));
-        setLoad("ready");
-      },
-      () => {
-        setLoad((l) => (l === "loading" ? "error" : l));
-        setStale(true);
-      },
-    );
-  }, [change]);
-  useEffect(() => {
-    // The screen reads the server once per visit; saved choices paint first.
-    refresh();
-  }, [refresh]);
-
-  const test = async () => {
-    setTesting(true);
-    const at = Date.now();
-    let ok = false;
-    try {
-      ok = (await notifyClient.sendTest()).delivered;
-    } catch {
-      ok = false;
-    }
-    setNow(at);
-    change((p) => ({ ...p, test: { at, ok } }));
-    setTesting(false);
-  };
-
-  const unlink = () => {
-    void notifyClient.unlink().then(
-      () => change((p) => ({ ...p, telegram: { linked: false, handle: null }, test: null })),
-      () => setStale(true),
-    );
-  };
-
-  const t = prefs.telegram;
+  const storage = identity.mode === "wallet" ? "Saved locally for this wallet." :
+    identity.mode === "watch" ? "Saved locally for this watched address." : "Saved on this device only.";
   return (
     <Page testId="s26">
       <Head title="Notifications" />
-
-      {stale && load === "ready" ? (
-        <StaleBanner onRetry={refresh} testId="s26-stale"><Tag id="stale" /> Notifications did not refresh.</StaleBanner>
-      ) : null}
-
-      {load === "loading" ? (
-        <>
-          <Group title="Channels"><RowSkeleton rows={1} testId="s26-loading" /></Group>
-          <Group title="Events"><RowSkeleton rows={EVENTS.length} /></Group>
-        </>
-      ) : null}
-
-      {load === "error" ? (
-        <Notice tone="stop" testId="s26-error" title="Notifications did not load." body="Check your connection, then try again." action={<Button onClick={() => { setLoad("loading"); refresh(); }}>Try again</Button>} />
-      ) : null}
-
-      {load === "off" ? <Notice testId="s26-off" title="Alerts are not turned on for this server." /> : null}
-
-      {load === "ready" ? (
-        <>
-          <Group title="Channels">
-            <div className="os-card ob-channel" data-testid="s26-telegram">
-              <span className="ob-row__main" style={{ width: "100%" }}>
-                <span className="os-t-label">Telegram</span>
-                <span className="os-t-caption os-muted" data-testid="s26-telegram-state">{t.linked ? `Linked to ${t.handle}` : "Not linked"}</span>
-              </span>
-              {!t.linked && !signer ? <Link to="/connect" className="os-t-caption ob-link" data-testid="s26-telegram-connect">Connect a wallet first</Link> : null}
-              {t.linked ? (
-                <div className="ob-actions" style={{ width: "100%" }}>
-                  <Button disabled={testing} onClick={() => void test()} testId="s26-telegram-test">Send test</Button>
-                  <Button onClick={unlink} testId="s26-telegram-unlink">Unlink</Button>
-                </div>
-              ) : (
-                <Button tone="primary" wide disabled={!signer} onClick={() => setLinking(true)} testId="s26-telegram-link">Link Telegram</Button>
-              )}
-              {t.linked && prefs.test ? (
-                prefs.test.ok ? (
-                  <Line tone="pass" testId="s26-telegram-result" live>{testLine(prefs.test, now)}</Line>
-                ) : (
-                  <Line tone="stop" testId="s26-telegram-result" live>Telegram did not accept the message. Link again.</Line>
-                )
-              ) : null}
-            </div>
-          </Group>
-
-          <Group title="Events">
-            <List label="Events">
-              {EVENTS.map((e) => (
-                <ToggleRow
-                  key={e.id}
-                  label={e.label}
-                  on={prefs.events[e.id]}
-                  onChange={(on) => change((p) => ({ ...p, events: { ...p.events, [e.id]: on } }))}
-                  testId={`s26-event-${e.id}`}
-                />
-              ))}
-            </List>
-          </Group>
-        </>
-      ) : null}
-
-      <LinkSheet
-        open={linking}
-        onClose={() => setLinking(false)}
-        onLinked={(handle) => change((p) => ({ ...p, telegram: { linked: true, handle }, test: null }))}
-      />
+      <Group title="Channels">
+        {identity.mode === "wallet" ? (
+          <Telegram key={scope} wallet={identity.key} {...record} />
+        ) : (
+          <div className="os-card ob-channel" data-testid="s26-telegram">
+            <span className="os-t-label">Telegram</span>
+            <Line>{identity.mode === "watch" ? "Watch mode can’t manage Telegram links." : "Connect a wallet to check Telegram availability."}</Line>
+            <Link to="/connect" className="os-btn os-btn--line" data-testid="s26-telegram-connect">Connect a wallet</Link>
+          </div>
+        )}
+      </Group>
+      <Group title="Events">
+        <p className="ob-lede os-t-body-small" data-testid="s26-local">
+          {persistent ? storage : "Storage unavailable. Changes last until you reload."} These choices don’t start notifications.
+        </p>
+        <List label="Events">
+          {EVENTS.map((event) => (
+            <ToggleRow
+              key={event.id}
+              label={event.label}
+              on={prefs.events[event.id]}
+              onChange={(on) => change((p) => ({ ...p, events: { ...p.events, [event.id]: on } }))}
+              testId={`s26-event-${event.id}`}
+            />
+          ))}
+        </List>
+      </Group>
     </Page>
   );
 }

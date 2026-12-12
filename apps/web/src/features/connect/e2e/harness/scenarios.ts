@@ -6,6 +6,7 @@
  */
 import { FIXTURE_MULTISIG, createFixtureData, createFixtureProvider } from "../../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../../data/api/index.ts";
+import { LiveDataError } from "../../../../data/live/index.ts";
 import { setNotifyClient } from "../../../notifications/client.ts";
 import { createFixtureClient } from "../../../notifications/fixtureClient.ts";
 import type { DataHookName, DataHookParams, DataHookResult, SquadronListItem } from "@opensquadron/contracts";
@@ -13,10 +14,10 @@ import type { DataHookName, DataHookParams, DataHookResult, SquadronListItem } f
 /** A second squadron's address (a valid base58 key that is not in the fixture). */
 export const SECOND_MULTISIG = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
 
-export type ListCase = "one" | "two" | "empty" | "never" | "error";
+export type ListCase = "one" | "two" | "empty" | "never" | "error" | "limited" | "switch" | "missing";
 
 /** How the Telegram link behaves: normal, a test message that is refused, a status read that never ends or fails. */
-export type NotifyCase = "ok" | "refusesTest" | "never" | "error";
+export type NotifyCase = "ok" | "refusesTest" | "never" | "error" | "off" | "refusesUnlink" | "brokenLink" | "lateChannel";
 
 export interface Scenario {
   list: ListCase;
@@ -26,7 +27,7 @@ export interface Scenario {
 declare global {
   interface Window {
     /** Set by a spec to make the next reads fail, to show a refresh that did not work. */
-    __scenario?: { failReads: boolean };
+    __scenario?: { failReads: boolean; oldKey?: boolean; release?: () => void; finishChannel?: () => void };
   }
 }
 
@@ -35,11 +36,21 @@ export function createScenarioProvider(scenario: Scenario): DataProvider {
   const base = createFixtureProvider(data);
   window.__scenario = { failReads: false };
 
-  const client = createFixtureClient({ linkAfterMs: 2500 });
-  const never = <T,>() => new Promise<T>(() => undefined);
-  if (scenario.notify === "never") setNotifyClient({ ...client, status: () => never() });
-  else if (scenario.notify === "error") setNotifyClient({ ...client, status: async () => { throw new Error("Offline"); } });
-  else if (scenario.notify === "refusesTest") setNotifyClient({ ...client, sendTest: async () => ({ delivered: false }) });
+  let offline = scenario.notify === "error";
+  setNotifyClient((scope) => {
+    const client = createFixtureClient({ scope, linkAfterMs: 2500 });
+    if (scenario.notify === "lateChannel") return { ...client, status: async () => {
+      await new Promise<void>((resolve) => { window.__scenario!.finishChannel = resolve; });
+      return { linked: true, handle: "@late_result" };
+    } };
+    if (scenario.notify === "never") return { ...client, status: () => new Promise<never>(() => undefined) };
+    if (offline) return { ...client, status: async () => { offline = false; throw new Error("Offline"); } };
+    if (scenario.notify === "off") return { ...client, status: async () => ({ linked: false, off: true }) };
+    if (scenario.notify === "refusesTest") return { ...client, sendTest: async () => ({ delivered: false }) };
+    if (scenario.notify === "refusesUnlink") return { ...client, unlink: async () => { throw new Error("Offline"); } };
+    if (scenario.notify === "brokenLink") return { ...client, checkLink: async () => { throw new Error("Offline"); } };
+    return client;
+  });
 
   const first: SquadronListItem = {
     multisig: FIXTURE_MULTISIG, name: "Halyard Treasury", threshold: data.snapshot.threshold, memberCount: data.snapshot.members.length,
@@ -52,8 +63,17 @@ export function createScenarioProvider(scenario: Scenario): DataProvider {
   return {
     async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: { signal: AbortSignal }): Promise<DataHookResult<N>> {
       if (window.__scenario?.failReads) throw new Error("Offline");
+      if (scenario.list === "missing") throw new Error("Set a second independent RPC endpoint in Connection settings.");
       if (name === "useSquadrons") {
+        if (scenario.list === "switch" && window.__scenario) {
+          const state = window.__scenario;
+          if (!state.oldKey) return [second] as SquadronListItem[] as DataHookResult<N>;
+          // This transport intentionally ignores aborts. Simulate a response arriving after a key change.
+          await new Promise<void>((resolve) => { state.release = resolve; });
+          return [first] as SquadronListItem[] as DataHookResult<N>;
+        }
         if (scenario.list === "never") return new Promise<never>((_, reject) => context.signal.addEventListener("abort", () => reject(context.signal.reason)));
+        if (scenario.list === "limited") throw Object.assign(new LiveDataError("RATE_LIMITED", "Server read failed (429)"), { retryAt: Date.now() + 3_000 });
         if (scenario.list === "error") throw new Error("Offline");
         const list = scenario.list === "empty" ? [] : scenario.list === "one" ? [first] : [first, second];
         return list as DataHookResult<N>;

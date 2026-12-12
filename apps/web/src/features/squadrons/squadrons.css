@@ -22,3 +22,22 @@
     margin-inline: calc(var(--spacing-2) * -1) var(--spacing-1);
   }
 }
+
+.s03-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  padding: var(--spacing-6) var(--spacing-5);
+  gap: var(--spacing-3);
+}
+.s03-empty :is(h2, p) { margin: 0; text-wrap: pretty; }
+.s03-empty p { max-width: var(--layout-queue-max); margin-bottom: var(--spacing-3); }
+.s03-address { overflow-wrap: anywhere; user-select: all; }
+.s03-issue { padding: var(--spacing-4); }
+.s03-item .ob-row__facts { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
+.s03-item .ob-row__name { white-space: normal; overflow-wrap: anywhere; }
+@media (width < 45rem) {
+  .s03-item .ob-badge__word { display: none; }
+  .s03-empty a { width: 100%; }
+}

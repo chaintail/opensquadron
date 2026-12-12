@@ -1,49 +1,67 @@
 /**
- * The release client: talks to the OpenSquadron server named in Settings.
- *
- * Routes (a change request to the server owner; none of them exists in `openapi.yaml` yet):
- *   GET    /v1/notify/telegram           -> { linked: boolean, handle?: string }
- *   POST   /v1/notify/telegram/link      -> { code: string, botUrl: string }
- *   GET    /v1/notify/telegram/link/:code -> { linked: boolean, handle?: string }
- *   POST   /v1/notify/telegram/test      -> { delivered: boolean }
- *   DELETE /v1/notify/telegram
- * The server answers only to the member session of `POST /v1/session`; this client sends no key.
+ * Optional Telegram handshake. The published API has no Telegram link routes.
+ * A server must report the connected wallet in its status before we can trust
+ * a channel or offer an action on an existing session.
  */
 import type { LinkStart, LinkStatus, NotifyClient } from "./client.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+type Context = { wallet: string; signal: AbortSignal };
 
-export function serverClient(serverUrl: string, fetcher: Fetch = (url, init) => fetch(url, init)): NotifyClient {
+function botLink(text: string): boolean {
+  try {
+    const url = new URL(text);
+    return url.origin === "https://t.me" && !url.username && !url.password && /^\/[A-Za-z0-9_]{1,32}$/.test(url.pathname)
+      && !url.hash && (!url.search || /^\?start=[A-Za-z0-9_-]{1,64}$/.test(url.search));
+  } catch {
+    return false;
+  }
+}
+
+export function serverClient(serverUrl: string, fetcher: Fetch = fetch, context?: Context): NotifyClient {
   const call = async (method: string, path: string): Promise<unknown> => {
-    if (serverUrl === "") throw new Error("No server is set");
-    const response = await fetcher(`${serverUrl}${path}`, { method, credentials: "include", headers: { accept: "application/json" } });
+    if (!serverUrl) throw new Error("No server is set");
+    const timeout = AbortSignal.timeout(8000);
+    const signal = context ? AbortSignal.any([context.signal, timeout]) : timeout;
+    signal.throwIfAborted();
+    const response = await fetcher(`${serverUrl}/v1/notify/telegram${path}`, {
+      method, credentials: "include", headers: { accept: "application/json" }, signal, redirect: "error", cache: "no-store",
+    });
+    signal.throwIfAborted();
     if (!response.ok) throw Object.assign(new Error(`Server answered ${response.status}`), { status: response.status });
     return response.status === 204 ? null : response.json();
   };
   const status = (value: unknown): LinkStatus => {
-    const v = value as { linked?: unknown; handle?: unknown } | null;
-    return v?.linked === true && typeof v.handle === "string" ? { linked: true, handle: v.handle } : { linked: false };
+    const v = value as { wallet?: unknown; linked?: unknown; handle?: unknown } | null;
+    if (context && v?.wallet !== context.wallet) return { linked: false, off: true };
+    if (v?.linked === false) return { linked: false };
+    if (v?.linked !== true || typeof v.handle !== "string" || !/^@[A-Za-z0-9_]{1,32}$/.test(v.handle)) {
+      throw new Error("Unexpected link response");
+    }
+    return { linked: true, handle: v.handle };
   };
   return {
     status: async () => {
       try {
-        return status(await call("GET", "/v1/notify/telegram"));
+        return status(await call("GET", ""));
       } catch (e) {
-        // A server without Telegram alerts does not have the route: that is not a failed read.
-        if ((e as { status?: unknown }).status === 404) return { linked: false, off: true };
+        const code = (e as { status?: number }).status;
+        if (code === 404 || code === 405 || code === 501) return { linked: false, off: true };
         throw e;
       }
     },
     startLink: async (): Promise<LinkStart> => {
-      const v = (await call("POST", "/v1/notify/telegram/link")) as { code?: unknown; botUrl?: unknown } | null;
-      if (typeof v?.code !== "string" || typeof v.botUrl !== "string" || !v.botUrl.startsWith("https://")) throw new Error("The server sent no link code");
+      const v = await call("POST", "/link") as { code?: unknown; botUrl?: unknown } | null;
+      if (typeof v?.code !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(v.code) || typeof v.botUrl !== "string" || !botLink(v.botUrl)) {
+        throw new Error("Unexpected link instructions");
+      }
       return { code: v.code, botUrl: v.botUrl };
     },
-    checkLink: async (code) => status(await call("GET", `/v1/notify/telegram/link/${encodeURIComponent(code)}`)),
+    checkLink: async (code) => status(await call("GET", `/link/${encodeURIComponent(code)}`)),
     sendTest: async () => {
-      const v = (await call("POST", "/v1/notify/telegram/test")) as { delivered?: unknown } | null;
+      const v = await call("POST", "/test") as { delivered?: unknown } | null;
       return { delivered: v?.delivered === true };
     },
-    unlink: async () => void (await call("DELETE", "/v1/notify/telegram")),
+    unlink: async () => void (await call("DELETE", "")),
   };
 }

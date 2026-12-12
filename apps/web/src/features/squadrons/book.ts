@@ -2,8 +2,8 @@
  * The squadrons this device lists: names given here, the archive, and the squadrons added by
  * address, QR code, link or discovery. Pure; storage is passed in. Tested under `node --test`.
  *
- * Nothing here is chain data. A squadron enters the book only after a read of both endpoints
- * showed it (the preview in S03); the book keeps the address and what the person typed.
+ * The device keeps explicit choices and addresses awaiting creation confirmation. Live
+ * discovery results belong to the active key and are never written as a batch.
  */
 import { isAddress } from "../../app/address.ts";
 
@@ -18,7 +18,7 @@ const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 
 export interface Book {
   version: 1;
-  /** False until a list that found something has joined the roster (see `seedBook`). */
+  /** Older devices could pin their initial roster. Their explicit visibility choices still apply. */
   seeded: boolean;
   added: string[];
   archived: string[];
@@ -172,6 +172,7 @@ export function parseSquadronInput(text: string): Parsed {
   } catch {
     return { ok: false };
   }
+  if (url.username || url.password) return { ok: false };
   if (url.protocol === "https:" || url.protocol === "http:") {
     const m = LINK_PATH.exec(url.pathname);
     if (m?.[1] && isAddress(m[1])) return { ok: true, multisig: m[1] };
