@@ -72,44 +72,29 @@ data class PushMessage(
         const val KEY_TITLE = "title"
         const val KEY_BODY = "body"
 
-        /**
-         * Parses FCM data fields (with optional notification fallback title/body) into a
-         * contract-valid [PushMessage]. Returns null if any required field is absent or invalid.
-         */
+        /** The provider transports routing hints only. Visible text is always local. */
         fun fromData(
             id: String?,
             data: Map<String, String>,
             fallbackTitle: String? = null,
             fallbackBody: String? = null,
         ): PushMessage? {
+            if (fallbackTitle != null || fallbackBody != null ||
+                data.keys.any { it != KEY_TYPE && it != KEY_MULTISIG && it != KEY_INDEX }
+            ) return null
             val type = parsePushType(data[KEY_TYPE]) ?: return null
-            val rawMultisig = data[KEY_MULTISIG] ?: return null
-            val multisig = runCatching {
-                Base58.address(rawMultisig)
-                Address(rawMultisig)
-            }.getOrNull() ?: return null
-
-            val rawIndex = data[KEY_INDEX]?.takeIf { it.isNotBlank() }
-            val index = if (rawIndex == null) {
-                null
-            } else {
-                runCatching {
-                    U64(rawIndex).also { require(rawIndex.toULongOrNull() != null) }
-                }.getOrNull() ?: return null
-            }
-
-            val title = (fallbackTitle ?: data[KEY_TITLE])?.trim().orEmpty()
-            val body = (fallbackBody ?: data[KEY_BODY])?.trim().orEmpty()
-            if (title.isEmpty() && body.isEmpty()) return null
-
-            val payload = PushPayload(
-                type = type,
-                multisig = multisig,
-                index = index,
-                title = title,
-                body = body,
-            )
-            return PushMessage(id = id, payload = payload, data = data)
+            val raw = data[KEY_MULTISIG]?.takeIf { it.length in 32..44 } ?: return null
+            return runCatching {
+                Base58.address(raw)
+                val index = data[KEY_INDEX]?.let {
+                    require(it.length in 1..20 && it.toULongOrNull()?.toString() == it)
+                    U64(it)
+                }
+                PushMessage(id, PushPayload(
+                    type = type, multisig = Address(raw), index = index,
+                    title = "OpenSquadron", body = "Open the app to review an update.",
+                ), data)
+            }.getOrNull()
         }
 
         /** Parses and schema-validates a JSON [PushPayload] string. */
