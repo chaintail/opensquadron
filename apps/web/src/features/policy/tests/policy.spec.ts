@@ -213,6 +213,15 @@ test("a refused wallet prompt says Not sent and offers Try again; the policy sta
   await expect(page.getByTestId("s23-version")).toHaveText("v3");
 });
 
+test("an unavailable hosted agent offers retry without creating a policy", async ({ page }) => {
+  await open(page, "unavailable");
+  await expect(page.getByTestId("s23-error")).toContainText("This server doesn’t offer the hosted agent for this squadron.");
+  await expect(page.getByTestId("s23-retry")).toBeVisible();
+  for (const id of ["s23-empty", "s23-edit", "s23-sign", "s23-export"]) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
+});
+
 test("all rules hold, no policy, loading, error with retry", async ({ page }) => {
   await open(page, "allhold");
   await expect(page.getByTestId("s23-summary")).toContainText("All rules hold");

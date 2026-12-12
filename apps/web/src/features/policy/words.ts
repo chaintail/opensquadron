@@ -71,6 +71,8 @@ export const W = {
 
   emptyTitle: "No policy",
   emptyBody: "Set the rules the agent follows.",
+  notOffered: "This server doesn’t offer the hosted agent for this squadron.",
+  unavailable: "The policy service is unavailable on this server.",
   readError: "Could not read the policy.",
   retry: "Try again",
   numberFrom: (min: number, max: number) => `Enter a number from ${min} to ${max}.`,

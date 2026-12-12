@@ -10,6 +10,16 @@
 import type { Address } from "@opensquadron/contracts";
 import type { Policy } from "@opensquadron/contracts/agentic";
 
+/** A route-level 404 does not establish whether a policy exists. */
+export class PolicyUnavailable extends Error {
+  readonly notOffered: boolean;
+
+  constructor(code: unknown) {
+    super("Server answered 404");
+    this.notOffered = code === "AGENT_NOT_OFFERED";
+  }
+}
+
 /** The policy the agent's last run read: its hash, and its version when the server knows it. */
 export interface AgentReads {
   hash: string;

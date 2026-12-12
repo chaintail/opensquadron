@@ -29,6 +29,7 @@ import { routes } from "../../../app/discover.ts";
 import { Shell } from "../../../app/Shell.tsx";
 import { WALLET_STORAGE_KEY } from "../../../app/wallet.tsx";
 import { decodeBase58 } from "../../../app/address.ts";
+import { serverClient } from "../serverClient.ts";
 import { setPolicyClient } from "../client.ts";
 import type { PolicyClient } from "../client.ts";
 import { AGENT_READS_STORE, POLICY_KEY, createFixtureClient } from "../fixtureClient.ts";
@@ -244,7 +245,9 @@ async function seed(): Promise<void> {
 }
 
 await seed();
-setPolicyClient(controlledPolicy(createFixtureClient(async () => data.snapshot)));
+setPolicyClient(controlledPolicy(state === "unavailable"
+  ? serverClient("https://s.example", async () => Response.json({ error: { code: "AGENT_NOT_OFFERED" } }, { status: 404 }))
+  : createFixtureClient(async () => data.snapshot)));
 
 if (holdsWallet) {
   localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify(WALLET_NAME));

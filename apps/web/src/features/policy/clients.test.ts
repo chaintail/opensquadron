@@ -1,12 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Policy } from "@opensquadron/contracts/agentic";
+import { PolicyUnavailable } from "./client.ts";
 import { serverClient } from "./serverClient.ts";
 import { createFixtureClient } from "./fixtureClient.ts";
 import { DEFAULT_POLICY } from "./model.ts";
 
 const M = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
 const policy: Policy = { ...DEFAULT_POLICY, version: 2, hash: "a".repeat(64), signedBy: M, sig: "1".repeat(64) };
+
+for (const [path, method, wrongCode] of [["policy", "read", "AGENT_NOT_FOUND"], ["agent", "agentReads", "POLICY_NOT_FOUND"]] as const) {
+  test(`${path} distinguishes an unavailable server from a missing record`, async () => {
+    for (const code of ["AGENT_NOT_OFFERED", wrongCode, "UNKNOWN", undefined]) {
+      const body = code ? { error: { code } } : undefined;
+      const f = fake({ [`GET https://s.example/v1/squadrons/${M}/${path}`]: { status: 404, body } });
+      await assert.rejects(serverClient("https://s.example", f.fetcher)[method](M), (error: unknown) =>
+        error instanceof PolicyUnavailable && error.notOffered === (code === "AGENT_NOT_OFFERED"),
+      );
+    }
+  });
+}
 
 type Call = { url: string; init?: RequestInit | undefined };
 function fake(answers: Record<string, { status: number; body?: unknown }>): { fetcher: (url: string, init?: RequestInit) => Promise<Response>; calls: Call[] } {
@@ -21,10 +34,10 @@ function fake(answers: Record<string, { status: number; body?: unknown }>): { fe
   };
 }
 
-test("the server client reads the policy, and a 404 is no policy", async () => {
+test("the server client reads the policy, and 404 POLICY_NOT_FOUND is no policy", async () => {
   const f = fake({ [`GET https://s.example/v1/squadrons/${M}/policy`]: { status: 200, body: policy } });
   assert.deepEqual(await serverClient("https://s.example", f.fetcher).read(M), policy);
-  const none = fake({ [`GET https://s.example/v1/squadrons/${M}/policy`]: { status: 404 } });
+  const none = fake({ [`GET https://s.example/v1/squadrons/${M}/policy`]: { status: 404, body: { error: { code: "POLICY_NOT_FOUND" } } } });
   assert.equal(await serverClient("https://s.example", none.fetcher).read(M), null);
   const broken = fake({});
   await assert.rejects(serverClient("https://s.example", broken.fetcher).read(M), /Server answered 500/);
@@ -55,7 +68,7 @@ test("the agent's policy is the hash of its last run", async () => {
   assert.deepEqual(await serverClient("https://s.example", f.fetcher).agentReads(M), { hash: "b".repeat(64) });
   const never = fake({ [`GET ${base}/agent`]: { status: 200, body: {} } });
   assert.equal(await serverClient("https://s.example", never.fetcher).agentReads(M), null);
-  const noAgent = fake({ [`GET ${base}/agent`]: { status: 404 } });
+  const noAgent = fake({ [`GET ${base}/agent`]: { status: 404, body: { error: { code: "AGENT_NOT_FOUND" } } } });
   assert.equal(await serverClient("https://s.example", noAgent.fetcher).agentReads(M), null);
 });
 
