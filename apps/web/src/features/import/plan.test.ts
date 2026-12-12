@@ -5,10 +5,9 @@ import type { Rpc } from "@opensquadron/contracts";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { describe } from "@opensquadron/decode";
 import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
-import { extractSignature } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { createBank } from "../send/dev/bank.ts";
-import { toBase64, toTransaction } from "../send/engine.ts";
+import { toTransaction, verifiedReply } from "../send/engine.ts";
 import { analyse, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE, planImport, prepareImport } from "./plan.ts";
 import { transferMessage } from "./check/transfer.ts";
 
@@ -101,9 +100,10 @@ test("FIX-SEND2: import proposal broadcasts through the shared broadcaster, watc
   assert.equal(made.value.intent.transactionIndex, "1");
 
   const tx = toTransaction(made.value.prepared);
-  tx.signatures[0]!.fill(42); // Nonzero fixture marker. No signing.
-  const signedB64 = toBase64(tx);
-  const sig = extractSignature(signedB64)!;
+  tx.sign([signer]);
+  const entry = verifiedReply(made.value, input.creator, tx);
+  assert.ok(entry);
+  const { signedB64, signature: sig } = entry;
 
   let clock = 0;
   let landed = false;
