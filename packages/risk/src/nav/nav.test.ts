@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PerpPosition, ValuedBalance } from "@opensquadron/contracts";
-import { calculateExposure, calculateNav, valueBalance } from "./index.ts";
+import { calculateExposure, calculateNav, calculateTreasuryValuation, calculateVenueEquity, checkedTreasuryTime, valueBalance } from "./index.ts";
 
 function balance(mint: string, amount: string, price: string, decimals = 0): ValuedBalance {
   return valueBalance({ holder: "vault", vaultIndex: 0, owner: "vault", asset: { mint, decimals }, amount,
@@ -11,6 +11,46 @@ function position(symbol: string, side: "long" | "short", notionalUsd: string): 
   return { symbol, side, notionalUsd, venue: "jupiter", account: "position", owner: "vault", sizeBase: "1",
     markPrice: "1", entryPrice: "1", collateralUsd: "25", unrealizedPnlUsd: "3", liquidationPrice: "0", leverage: "2", health: "1" };
 }
+
+test("treasury evidence validates both observation and publication at completion", () => {
+  const at = 1796385600000;
+  assert.equal(checkedTreasuryTime({ observedAt: at, sourceAt: at - 60_000 }, at), at - 60_000);
+  assert.equal(checkedTreasuryTime({ observedAt: at - 1500, sourceAt: at }, at), at - 1500);
+  for (const patch of [{ observedAt: 0 }, { sourceAt: at + 1 }, { observedAt: at + 1 }, { stale: true },
+    { sourceAt: at - 60_001 }, { observedAt: at - 60_001, sourceAt: at }, { sourceAt: 12.5 }]) {
+    assert.throws(() => checkedTreasuryTime({ observedAt: at, ...patch }, at));
+  }
+});
+
+test("settled venue accounts reconcile exact fees and reported equity once per margin account", () => {
+  const leg = { ...position("SOL", "short", "125"), closeFeeUsd: "2.5" };
+  for (const evidence of [{ equityUsd: "26.99999999" }, { accruedFeesUsd: "1.00000001" }]) {
+    assert.deepEqual(calculateVenueEquity([{ ...leg, ...evidence }]), { heldAtVenuesUsd: "26.99999999", collateralUsd: "25" });
+  }
+  const first = { ...leg, venue: "phoenix" as const, accruedFeesUsd: "-1", equityUsd: "30" };
+  const second = { ...first, symbol: "BTC", accruedFeesUsd: "2" };
+  assert.deepEqual(calculateVenueEquity([first, second]), { heldAtVenuesUsd: "30", collateralUsd: "25" });
+  for (const rows of [[leg], [first, first], [first, { ...second, owner: "other" }],
+    [{ ...leg, accruedFeesUsd: "-2" }], [{ ...leg, accruedFeesUsd: "2", equityUsd: "27" }]]) {
+    assert.throws(() => calculateVenueEquity(rows));
+  }
+});
+
+test("treasury exposure uses net equity with vault holdings, venue-only collateral and underwater legs", () => {
+  const snapshot = { vaults: [{ index: 0, address: "vault" }] };
+  const at = 1796385600000;
+  const sol = { ...balance("SOL", "2", "50"), valueUsd: "999" };
+  const leg = { ...position("SOL", "short", "125"), equityUsd: "25" };
+  const value = calculateTreasuryValuation(snapshot, [sol], [leg], at);
+  assert.equal(value.navUsd, "125");
+  assert.equal(value.exposure[0]!.navSharePct, "-20");
+  assert.equal(calculateTreasuryValuation(snapshot, [], [leg], at).exposure[0]!.navSharePct, "-500");
+  assert.equal(calculateTreasuryValuation(snapshot, [sol], [{ ...leg, equityUsd: "-4" }], at).navUsd, "96");
+  assert.equal(calculateTreasuryValuation(snapshot, [], [], at).navUsd, "0");
+  assert.throws(() => calculateTreasuryValuation(snapshot, [sol], [leg], at + 60_000));
+  assert.throws(() => calculateTreasuryValuation(snapshot, [sol], [{ ...leg, owner: "other" }], at));
+  assert.throws(() => calculateTreasuryValuation(snapshot, [{ ...sol, vaultIndex: 1 }], [], at));
+});
 
 test("valuation table: native units, staked assets, large balances, zero and stale price provenance", () => {
   for (const [amount, decimals, price, expected] of [
