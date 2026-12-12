@@ -178,17 +178,28 @@ internal fun ApprovalPanel(review: ProposalReview, member: Address?) {
     val voters = (snapshot.voters + view.approved + view.rejected + view.cancelled).distinct()
     Panel {
         Heading("Approvals")
-        Text("${view.approved.size} of ${view.threshold} needed", style = MaterialTheme.typography.titleMedium)
-        if (snapshot.timeLockSec > 0L) Note("Execution waits ${snapshot.timeLockSec} seconds after approval.")
+        if (view.status == ProposalStatus.V_active && view.isOpen()) {
+            Text("${view.approved.size} of ${view.threshold} needed", style = MaterialTheme.typography.titleMedium)
+            Note("${view.rejected.size} of ${view.rejectCutoff} rejection votes")
+        } else {
+            Note("${view.approved.size} approvals recorded")
+        }
+        if (view.isOpen() && snapshot.timeLockSec > 0L) Note("Execution waits ${snapshot.timeLockSec} seconds after approval.")
+        if (view.status == ProposalStatus.V_approved) {
+            Note("${snapshot.cancellationVotes} of ${view.threshold} cancellation votes from current members")
+            if (view.cancelled.any { it !in snapshot.members }) Note("Votes from departed members drop out on the next vote to cancel.")
+            if (view.cancelled.any { it in snapshot.members && it !in snapshot.voters }) Note("Members who lost voting permission keep earlier cancellation votes.")
+        }
         voters.forEach { address ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (address == member) Text("You", color = MaterialTheme.colorScheme.primary)
                     KeyText(address.value)
-                    if (address !in snapshot.voters) Note("Former voter")
+                    if (address !in snapshot.members) Note("Former member")
+                    else if (address !in snapshot.voters) Note("Former voter")
                 }
                 val state = when (address) {
-                    in view.cancelled -> "Voted to cancel"
+                    in view.cancelled -> if (address in view.approved) "Approved, then voted to cancel" else "Voted to cancel"
                     in view.approved -> "Approved"
                     in view.rejected -> "Rejected"
                     member -> if (view.status == ProposalStatus.V_active && view.isOpen()) "Waiting on you" else "No vote"
