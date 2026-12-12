@@ -72,7 +72,7 @@ struct MoreMenu {
             Item(id: "address-book", title: "Address book", detail: "Saved recipients", symbol: "person.crop.rectangle.stack"),
             Item(id: "connect", title: mode.key == nil ? "Connect" : "Wallet", detail: wallet, symbol: "wallet.pass"),
             Item(id: "notifications", title: "Notifications", detail: "Manage alerts", symbol: "bell"),
-            Item(id: "settings", title: "Settings", detail: "Network, appearance and app lock", symbol: "gearshape")
+            Item(id: "settings", title: "Settings", detail: "Network, explorer and app lock", symbol: "gearshape")
         ])
         groups = sections
     }
