@@ -58,6 +58,7 @@ import com.opensquadron.app.ui.kit.OsButton
 import com.opensquadron.app.ui.kit.Rounding
 import com.opensquadron.app.ui.kit.TagTone
 import com.opensquadron.app.ui.kit.ToneTag
+import java.net.URI
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import opensquadron.chaincore.model.Address
@@ -192,7 +193,16 @@ private fun SquadronRow(
             if (portfolioServer != null) {
                 val overview = session.repositories.squadrons.overview(entry.address)
                 valuation = if (overview is RepositoryResult.Success && overview.value.snapshot.multisig == entry.address) {
-                    "Estimated value · " + Fmt.usd(overview.value.navUsd.value, Rounding.HalfEven)
+                    val model = overview.value
+                    val oldest = model.balances.mapNotNull { it.price?.sourceAt ?: it.price?.observedAt }
+                        .plus(model.observedAt).min()
+                    val now = System.currentTimeMillis()
+                    if (oldest <= 0 || oldest > now || model.balances.any { it.price?.stale != false }) {
+                        "A current estimate is unavailable"
+                    } else {
+                        val amount = Fmt.usd(model.navUsd.value, Rounding.HalfEven)
+                        "Estimate · $amount · ${URI(portfolioServer).host} · ${Fmt.clock(oldest, now)}"
+                    }
                 } else "Value unavailable"
             }
         }

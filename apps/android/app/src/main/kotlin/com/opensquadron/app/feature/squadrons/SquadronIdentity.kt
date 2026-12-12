@@ -43,8 +43,14 @@ data class SquadronIdentity internal constructor(
     val timeLockSeconds: Long,
     val authority: Address?,
     val slot: Long,
+    val voters: Set<Address> = emptySet(),
+    val executors: Set<Address> = emptySet(),
+    val initiators: Set<Address> = emptySet(),
 ) {
-    val thresholdText get() = "$threshold of ${members.size}"
+    val thresholdText: String get() {
+        val count = voters.size.takeIf { it > 0 } ?: members.size
+        return "$threshold of $count " + if (count == 1) "voter" else "voters"
+    }
     val vaultZero get() = SquadsLivePda.vault(address.value, 0)
 }
 
@@ -66,8 +72,13 @@ private fun validatedIdentity(info: AccountInfo?, address: Address): SquadronIde
     ) return null
     val members = account.members.map { Address(it.key) }
     if (members.distinct().size != members.size) return null
-    return SquadronIdentity(address, account.threshold, members, account.timeLock,
-        account.configAuthority.takeUnless { it == "11111111111111111111111111111111" }?.let(::Address), info.slot)
+    fun withPermission(bit: Int) = account.members.filter { it.permissions.mask and bit != 0 }
+        .mapTo(mutableSetOf()) { Address(it.key) }
+    return SquadronIdentity(
+        address, account.threshold, members, account.timeLock,
+        account.configAuthority.takeUnless { it == "11111111111111111111111111111111" }?.let(::Address), info.slot,
+        voters = withPermission(2), executors = withPermission(4), initiators = withPermission(1),
+    )
 }
 
 suspend fun readSquadronIdentity(
