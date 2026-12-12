@@ -146,6 +146,7 @@ async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
     output.push({ venue: 'jupiter', symbol, side: p.side, account: a.address, owner: vault,
       sizeBase: exact(p.sizeUsd * 10n ** 18n / p.price, 18), notionalUsd: exact(p.sizeUsd), entryPrice: exact(p.price),
       markPrice: exact(current), collateralUsd: exact(p.collateralUsd), unrealizedPnlUsd: exact(unrealized),
+      accruedFeesUsd: exact(interest), closeFeeUsd: exact(closeFee), equityUsd: exact(equity),
       liquidationPrice: exact(liquidationPrice(p, market, collateral)),
       leverage: equity > 0n ? calculateLeverage(exact(p.sizeUsd), exact(equity), { places: 6, rounding: 'ceil' }) : '0',
       health: maintenance > 0n ? exact(max(0n, equity) * USD / maintenance) : '0' });
