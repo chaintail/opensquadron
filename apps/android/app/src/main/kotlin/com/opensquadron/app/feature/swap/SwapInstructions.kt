@@ -71,7 +71,8 @@ private fun SwapQuote.checkLegs(remaining: List<IxKey>, authority: String) {
             SwapVenue.ONE -> mapOf(2 to key(leg.pool, true), 6 to key(authority, true),
                 7 to src, 8 to dst, 11 to key(Programs.TOKEN))
             SwapVenue.BYREAL -> mapOf(1 to key(authority), 3 to key(leg.pool, true), 4 to src, 5 to dst,
-                9 to key(Programs.TOKEN), 10 to key(Programs.TOKEN), 11 to key(MEMO_PROGRAM),
+                // Byreal always takes both token programs, even for two classic SPL mints.
+                9 to key(Programs.TOKEN), 10 to key(Programs.TOKEN_2022), 11 to key(MEMO_PROGRAM),
                 12 to key(leg.input), 13 to key(leg.output), 20 to key(JupiterSwap.PROGRAM))
             SwapVenue.RAYDIUM -> mapOf(1 to key(authority), 3 to key(leg.pool, true), 4 to src,
                 5 to dst, 9 to key(Programs.TOKEN), 14 to key(JupiterSwap.PROGRAM))
