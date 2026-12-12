@@ -107,12 +107,13 @@ object NotificationsFeature : Feature {
             }
             problem?.let { Message(it) }
             if (posted) Message("Test notification posted.", problem = false)
+            MemberAlertPanel(session, allowed) { allowed = alerts.allowed }
         }
     }
 }
 
 @Composable
-private fun Toggle(label: String, tag: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(label: String, tag: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = OsSpacing.touchTarget).testTag(tag)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),

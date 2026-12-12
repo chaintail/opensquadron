@@ -187,6 +187,73 @@ final class SendFlowTests: XCTestCase {
         return session
     }
 
+    private func swapSession(
+        rpc: SendRPC, wallet: SendWallet, watch: Bool = false, current: Bool = true
+    ) async throws -> ProposalCreationSession {
+        let input = try SwapInput(
+            multisig: SendFixture.multisig, vaultIndex: 0, sell: .usdc, buy: .sol, amount: "2", slippageBps: 50
+        )
+        let swaps = JupiterBuildClient(transport: SwapQuoteFixture(vault: input.vault))
+        let quote = try await swaps.quote(input)
+        XCTAssertEqual(quote.swap.minimum, 34_563_840)
+        let request = SwapRequest(quote: quote, creator: SendFixture.creator)
+        let context = CreationEnvironment(
+            scope: UUID(), multisig: SendFixture.multisig,
+            mode: watch ? .watch(SendFixture.creator) : .wallet(.phantom, SendFixture.creator),
+            settings: SendFixture.settings, transport: rpc
+        )
+        let session = ProposalCreationSession(
+            intent: .swap(request), wallet: wallet, journal: CreationJournal(directory: directory),
+            environment: { context }, swaps: swaps, isCurrent: { current }
+        )
+        XCTAssertEqual(session.intent.multisig, SendFixture.multisig)
+        XCTAssertEqual(session.intent.creator, SendFixture.creator)
+        XCTAssertNil(session.intent.origin)
+        session.foreground.update(true)
+        await session.start()
+        session.confirm()
+        await session.task?.value
+        return session
+    }
+
+    func testSwapRequiresLiveWalletCurrentSelectionAndVerifiedVenueBeforeHold() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rpc = SendRPC()
+        let wallet = SendWallet()
+        let watch = try await swapSession(rpc: rpc, wallet: wallet, watch: true)
+        let changed = try await swapSession(rpc: rpc, wallet: wallet, current: false)
+        XCTAssertEqual(watch.phase, .failed(CreationError.stale.localizedDescription))
+        XCTAssertEqual(changed.phase, watch.phase)
+        let rejectedMethods = await rpc.methods
+        XCTAssertTrue(rejectedMethods.isEmpty)
+        let missing = try await swapSession(rpc: rpc, wallet: wallet)
+        guard case .failed = missing.phase else { return XCTFail("No verified pool or ALT") }
+        XCTAssertNil(missing.prepared)
+        let methods = await rpc.methods
+        let calls = await wallet.calls
+        XCTAssertTrue(methods.contains("getMultipleAccounts"))
+        XCTAssertFalse(methods.contains("sendTransaction"))
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testSwapCannotReplaceAnUnresolvedProposalAfterRelaunch() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let journal = CreationJournal(directory: directory)
+        let original = SendFixture.receipt()
+        try journal.begin(original)
+        let pending = try journal.attach(signature: SendFixture.signature, to: original)
+        journal.release(pending)
+        let rpc = SendRPC()
+        let wallet = SendWallet()
+        let session = try await swapSession(rpc: rpc, wallet: wallet)
+        XCTAssertEqual(session.phase, .failed(CreationError.conflict.localizedDescription))
+        XCTAssertEqual(try journal.load(multisig: pending.multisig, creator: pending.creator), pending)
+        let methods = await rpc.methods
+        let calls = await wallet.calls
+        XCTAssertTrue(methods.isEmpty)
+        XCTAssertTrue(calls.isEmpty)
+    }
+
     func testWatchOnlyAndChangedMembershipCannotSignConfiguration() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let wallet = SendWallet()

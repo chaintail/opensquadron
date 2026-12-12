@@ -8,6 +8,7 @@ import { loadSettings, SETTINGS_ENV, useSettings } from "../../app/SettingsProvi
 import { HoldCreate } from "../create/HoldCreate.tsx";
 import { memberDestination, MemberSessionError, prepareMemberReview } from "./memberSession.ts";
 import type { ActiveMember, MemberFetch, MemberOff, MemberReview } from "./memberSession.ts";
+import { onWalletChange, walletCurrent } from "./walletCurrent.ts";
 import "./member-session.css";
 
 export interface MemberSession {
@@ -72,16 +73,17 @@ export function MemberSessionProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     mounted.current = scope;
     setView(undefined);
+    const stop = onWalletChange(adapter, key, signOut);
     window.addEventListener("pagehide", signOut);
     return () => {
+      stop();
       window.removeEventListener("pagehide", signOut);
       mounted.current = null;
       cancel();
     };
-  }, [scope, signOut, cancel]);
+  }, [scope, signOut, cancel, adapter, key]);
 
-  const current = useCallback(() => mounted.current === scope && !!key && !!adapter?.connected &&
-    adapter.publicKey?.toBase58() === key && sameConnection(settings, loadSettings()), [scope, adapter, key, settings]);
+  const current = useCallback(() => mounted.current === scope && walletCurrent(adapter, key) && sameConnection(settings, loadSettings()), [scope, adapter, key, settings]);
 
   const begin = useCallback((error?: string) => {
     if (!current() || !key || !supported || !memberDestination(window.location.origin, settings.serverUrl, SETTINGS_ENV.serverUrl).ok) return;

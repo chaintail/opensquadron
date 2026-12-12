@@ -856,6 +856,63 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
 // MARK: - Fake-Wallet Sign Flow Tests (Acceptance Cases 1-3 + Invariants)
 
 final class SignFlowTests: XCTestCase {
+    func testSwapRateAndImpactPreserveNativeUnitsWithoutFloatingPointAmounts() {
+        XCTAssertEqual(SwapCopy.rate(sell: .usdc, buy: .sol, amount: 2_000_000, output: 34_737_528), "1 USDC ≈ 0.017368764 SOL")
+        XCTAssertEqual(SwapCopy.rate(sell: .sol, buy: .usdc, amount: 10_000_000, output: 575_879), "1 SOL ≈ 57.5879 USDC")
+        XCTAssertEqual(SwapCopy.rate(sell: .usdc, buy: .usdt, amount: .max, output: 1), "1 USDC ≈ under 0.000000001 USDT")
+        XCTAssertEqual(SwapCopy.impact("0.000203546077862319754418931"), "0.0203%")
+        XCTAssertEqual(SwapCopy.impact("0.0000000001"), "Under 0.0001%")
+        XCTAssertEqual(SwapCopy.impact("-0.012"), "−1.2%")
+        XCTAssertTrue(SwapCopy.highImpact("0.01"))
+        XCTAssertFalse(SwapCopy.highImpact("0.00999"))
+        XCTAssertEqual(SwapCopy.percent(10), "0.10%")
+    }
+
+    @MainActor
+    func testRecognizedSwapWithoutVerifiedPoolNeverReachesVoteOrExecutionWallet() async throws {
+        struct UnavailableQuote: SwapBuildTransport {
+            func fetch(_ url: URL) async throws -> Data { throw SwapError.provider }
+        }
+        for action in [SignSheetAction.approve, .execute] {
+            let chain = try TwoEndpointChainStub(
+                timeLockSec: 0, initialStatus: action == .approve ? .active : .approved,
+                approveBothMembers: action == .execute
+            ) { multisig, creator, vault, index, bump, vaultBump in
+                let message = try SwapSigningFixture.message(vault: vault)
+                return try SquadsBorshBuilder.encodeVaultTransaction(
+                    multisig: multisig, creator: creator, index: index, bump: bump, vaultIndex: 0, vaultBump: vaultBump,
+                    numSigners: message.numSigners, numWritableSigners: message.numWritableSigners,
+                    numWritableNonSigners: message.numWritableNonSigners, accountKeys: message.accountKeys,
+                    instructions: message.instructions.map {
+                        .init(programIdIndex: $0.programIdIndex, accountIndexes: $0.accountIndexes, data: $0.data)
+                    }
+                )
+            }
+            let wallet = chain.makeWallet()
+            let backend = try ChainCoreSignBackend(
+                rpc: chain.makeRpcClient(), swapClient: JupiterBuildClient(transport: UnavailableQuote()),
+                nowProvider: { 1_700_000_000_000 }
+            )
+            guard case .verified(let read) = try await backend.readProposal(multisig: chain.multisigPda, index: String(chain.txIndex))
+            else { return XCTFail("Expected the stored proposal") }
+            XCTAssertTrue(read.requiresSwapProof)
+            XCTAssertEqual(read.actions.map(\.kind), ["swap"])
+            let controller = SignSessionController(
+                multisig: chain.multisigPda, index: String(chain.txIndex), action: action,
+                wallet: wallet, backend: backend, nowProvider: { 1_700_000_000_000 }
+            )
+            controller.swapForeground.update(true)
+            await controller.load()
+            controller.acknowledged = true
+            XCTAssertFalse(controller.canConfirmHold)
+            XCTAssertNil(controller.swapReview)
+            await controller.confirmHold()
+            let calls = await wallet.receivedTransactions.count
+            XCTAssertEqual(calls, 0)
+            XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        }
+    }
+
     @MainActor
     private func liveStore(
         chain: TwoEndpointChainStub,
@@ -1325,6 +1382,24 @@ final class SignFlowTests: XCTestCase {
         let newNonceAuthority = Data(repeating: 0x4d, count: 32)
 
         let unknownCases: [(name: String, expectedCode: RiskCode, builder: (String, String, String, UInt64, UInt8, UInt8) throws -> Data)] = [
+            (
+                "unbound_jupiter_route",
+                .UNKNOWN_PROGRAM,
+                { multisig, creator, vault, txIndex, txBump, vaultBump in
+                    // A known program with valid data and redirected or missing accounts
+                    // must remain unknown even if a projection describes it as a swap.
+                    let data = try ByteCodec.hexDecode(
+                        "bb64facc31c4af1480841e0000000000780d120200000000320000000000010000003010270001"
+                    )
+                    return try SquadsBorshBuilder.encodeVaultTransaction(
+                        multisig: multisig, creator: creator, index: txIndex, bump: txBump,
+                        vaultIndex: 0, vaultBump: vaultBump, numSigners: 1,
+                        numWritableSigners: 1, numWritableNonSigners: 1,
+                        accountKeys: [vault, targetAccount, JupiterSwap.program],
+                        instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [0, 1], data: Array(data))]
+                    )
+                }
+            ),
             (
                 "unknown_program",
                 .UNKNOWN_PROGRAM,

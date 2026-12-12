@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { compileToolContract, TOOL_NAMES } from '@opensquadron/contracts/agentic';
 import type { DraftCard, DraftMeta, McpPrincipal, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
+import { HostToolRefusal } from './index.ts';
 import type { ToolHandlers } from './index.ts';
 import { createMcpToolRegistry } from './server.ts';
 
@@ -141,4 +142,30 @@ test('requires every contract implementation at startup', () => {
   const incomplete = handlers();
   delete (incomplete as Partial<ToolHandlers>).get_treasury;
   assert.throws(() => createMcpToolRegistry({ handlers: incomplete, assertAccess: async () => {} }), /Missing MCP handler/);
+});
+
+test('only the fixed product refusal vocabulary can reach a tool result', async () => {
+  const service = handlers();
+  let failure: unknown;
+  service.get_treasury = async () => { throw failure; };
+  const cases = ['stale', 'incomplete', 'invalidDraft', 'unsupportedVenue', 'noExposure', 'noAdjustment', 'unavailableQuote'] as const;
+  await connected(async client => {
+    for (const reason of cases) {
+      const error = new HostToolRefusal(reason);
+      error.message = 'private diagnostic';
+      failure = error;
+      const result = await client.callTool({ name: 'get_treasury', arguments: { multisig } });
+      assert.equal(result.isError, true);
+      assert.deepEqual(result.content, [{ type: 'text', text: HostToolRefusal.safeText(error) }]);
+      assert.doesNotMatch(JSON.stringify(result), /private diagnostic/);
+    }
+    for (const input of [new Error('private diagnostic'), new HostToolRefusal('constructor' as 'stale'),
+      { reason: 'stale', message: 'private diagnostic' }, Object.create(HostToolRefusal.prototype)]) {
+      failure = input;
+      const result = await client.callTool({ name: 'get_treasury', arguments: { multisig } });
+      assert.equal(result.isError, true);
+      assert.match(JSON.stringify(result.content), /Check your permissions/);
+      assert.doesNotMatch(JSON.stringify(result), /private diagnostic/);
+    }
+  }, { handlers: service });
 });

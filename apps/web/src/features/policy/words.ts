@@ -65,8 +65,8 @@ export const W = {
   versionShort: (v: number) => `v${v}`,
   hash: "Hash",
   signedBy: "Signed by",
-  agentReads: (v: number) => `Agent reads v${v}`,
-  agentReadsOlder: "Agent reads an older version", // not in the spec: the run record carries a hash, not a version
+  agentReads: (v: number) => `Last agent run used v${v}`,
+  agentReadsOlder: "The last agent run used a different policy", // not in the spec: the run record carries a hash, not a version
   copy: "Copy",
 
   emptyTitle: "No policy",
@@ -80,7 +80,7 @@ export const W = {
   minAboveMax: "Min is above max.",
 
   watchOnly: "Connect a wallet to edit", // not in the spec
-  membersOnly: "Only members edit the policy", // not in the spec
+  membersOnly: "Only voting members can sign a policy.", // not in the spec
   connect: "Connect", // S05's watch-only action
   noMessageSigning: "This wallet cannot sign a message.", // not in the spec
   notSent: "Not sent", // S11's failure line (cut1 README, "Optimistic vote")

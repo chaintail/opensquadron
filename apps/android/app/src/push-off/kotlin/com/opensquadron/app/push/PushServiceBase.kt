@@ -22,3 +22,8 @@ abstract class PushServiceBase : Service() {
         return START_NOT_STICKY
     }
 }
+
+internal object FirebasePush : PushTokenSource {
+    val project: String? = null
+    override suspend fun token(): String? = null
+}

@@ -1,41 +1,13 @@
-# Push client (`com.opensquadron.app.push`)
+# Member alerts on Android
 
-Android push client, notification dispatcher, single-flight device registration, and debug test
-push helper.
+Local comparisons on manual refresh and Firebase member alerts are separate opt-ins. No service, wallet or permission prompt is required for the other screens.
 
-## Trust boundary
+A Firebase build needs the release pipeline's matching app configuration, a WEB_HOST of app.opensquadron.com and a server origin of https://api.opensquadron.com. The manifest disables automatic token generation and analytics collection. The app requests a Firebase token only after consent or to refresh an existing enrollment on the same project. The push-off build compiles without Firebase and can still remove existing records with the pinned API.
 
-Push notifications are read-path convenience only. Tapping a notification opens
-`opensquadron://s/<multisig>/p/<index>` (S10) or `opensquadron://s/<multisig>` (S05); the phone
-still reads and compares the Squads accounts from two independent RPC endpoints and decodes the
-proposal locally before any signature is possible.
+S26 displays the selected events and the complete Sign In With Solana message before the hold. WalletBridge only signs that member challenge. Both mainnet RPCs verify membership before and after the wallet opens. Revocation can proceed after offboarding. A session lives in memory for at most the signed validity period and does not transfer across wallets, squadron changes or RPC settings.
 
-## Optional Firebase without `google-services.json`
+The no-backup journal is scoped to a member and squadron. Before any POST it saves a SHA-256 digest of the exact token text, then records the returned ID on success. A lost response can be recovered by owner and digest. Rotation registers the new token before deleting the old one. Pausing drops incoming events locally before attempting server removal. A pending change resumes on foreground with a valid session or needs a new explicit sign-in. Reconnect the same wallet and open the same squadron to finish pending changes after switching. The SDK controls its own token storage.
 
-- `FirebasePush` queries FirebaseApp and FirebaseMessaging reflectively, so builds without
-  `app/google-services.json` and without Firebase Messaging on the classpath compile cleanly and
-  behave as push-off (`enabled = false`, `token() = null`).
-- `PushService` matches the `AndroidManifest.xml` service entry (`android:enabled="${pushEnabled}"`).
-  With `app/google-services.json` the build applies the google-services plug-in, adds
-  `firebase-messaging`, sets `BuildConfig.PUSH_ENABLED` and compiles `PushServiceBase` from
-  `app/src/push-firebase` (a `FirebaseMessagingService` that hands tokens and messages to
-  `handleNewToken` and `handleRemoteData`); without it, from `app/src/push-off`.
-- `ShellActivity` passes every incoming intent through `PushIntents.normalizeForNavigation`.
+The service accepts only data messages with type, multisig and optional canonical decimal index. The phone supplies generic copy. A tap queues that hint without exposing a deep link to the navigation graph. After unlock, the app verifies consent, membership, and the exact proposal account on both RPCs before opening S05 or S10. Transactions still use their own signing review.
 
-## Files
-
-- `PushMessage.kt`: contract `PushPayload` / `PushType` parsing and strict Base58 / `U64` checks.
-- `PushIntents.kt`: `ACTION_VIEW` `opensquadron://` intent builder, tap parser (both app-posted
-  notifications and background FCM launcher extras), and `normalizeForNavigation`.
-- `PushScope.kt`: persisted member/squadron/event recipient guard and once-per-version
-  `POST_NOTIFICATIONS` prompt gate (`NotificationPermissionAsk`).
-- `PushNotifier.kt`: `opensquadron` notification channel, token accent and monochrome mark icon,
-  foreground suppression rules, `show`, `showLocal`, and `cancelShown`.
-- `DeviceEndpoint.kt`: contract-validated HTTP client for `POST /v1/devices` and
-  `DELETE /v1/devices/:id`.
-- `PushRegistrar.kt`: single-flight per-squadron FCM registration with exponential backoff,
-  persisted device ids (`PushDeviceStore`), and serialized logout cleanup (`closeServerSession`).
-- `FirebasePush.kt`: optional reflective Firebase bridge and `ForegroundTracker`.
-- `PushService.kt`: manifest service entry point and `PushRuntime` process hooks.
-- `TestPush.kt`: debug-only test push builder and local notification poster using wording from
-  `packages/decode/src/words/wording.json` with zero embedded fixture data.
+The Android gate covers the push-off build and synthetic providers. A configured Firebase build and delivery to a phone need separate release verification.
