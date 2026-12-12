@@ -1,5 +1,6 @@
 package com.opensquadron.app.feature.proposals
 
+import com.opensquadron.app.feature.intel.Checks
 import com.opensquadron.app.feature.settings.EndpointPair
 import com.opensquadron.app.feature.sign.SignChainGateway
 import com.opensquadron.app.feature.sign.SignFlowAction
@@ -20,16 +21,32 @@ internal data class ProposalReview(
     val snapshot: VerifiedProposalSnapshot,
     val instructions: List<Ix>,
     val simulation: SimulationCheck?,
+    val checks: Checks? = null,
+    val readWarning: Boolean = false,
 ) {
     val proposal: ProposalView get() = snapshot.proposal
-    val projection: ProposalView get() = proposal.copy(simulation = simulation)
+    /** Server evidence may add a warning to the review. It never replaces the device snapshot. */
+    val projection: ProposalView get() {
+        val warnings = checks?.rows.orEmpty().filter {
+            it.verdict == FindingVerdict.V_stop && it.code == RiskCode.V_PRICE_TOLERANCE_EXCEEDED
+        }.map { row ->
+            RiskFlag(RiskCode.V_PRICE_TOLERANCE_EXCEEDED, Severity.V_danger, RiskFlagEnforcement.V_advisory,
+                row.inputs.filterKeys { it in setOf("underReferencePct", "adversePct", "tolerancePct", "market", "sell", "buy") })
+        }
+        return proposal.copy(simulation = simulation, flags = proposal.flags + warnings)
+    }
     val target: ProposalTarget get() = ProposalTarget(proposal.multisig, proposal.index)
+
+    fun allows(action: SignFlowAction, now: Long): Boolean {
+        if (action == SignFlowAction.Reject || action == SignFlowAction.Cancel) return true
+        if (simulation?.verdict == SimulationCheckVerdict.V_contradicted || simulation?.error != null) return false
+        if (action == SignFlowAction.Approve && simulation?.verdict == SimulationCheckVerdict.V_unconfirmed) return false
+        return checks?.assess(now)?.mayProceed(readWarning) != false
+    }
 
     /** A wallet handoff repeats the reads. This is only the set of choices worth preparing. */
     fun choices(member: Address?, now: Long): List<SignFlowAction> =
-        allowedActions(snapshot, member, now).filter { action ->
-            action != SignFlowAction.Approve || simulation?.verdict != SimulationCheckVerdict.V_unconfirmed
-        }
+        allowedActions(snapshot, member, now).filter { allows(it, now) }
 }
 
 internal suspend fun loadReview(
