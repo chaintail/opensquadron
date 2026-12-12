@@ -15,7 +15,9 @@ import { HoldCreate } from "../send/HoldCreate.tsx";
 import { Actions, FullKey, VaultChanges } from "./Details.tsx";
 import { broadcastPreparedImport, ImportStop, prepareImport, recheckImport } from "./plan.ts";
 import type { ImportInput, PendingImport, PlannedImport } from "./plan.ts";
-import type { AppResult } from "./request.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
+import { grantCurrent } from "./request.ts";
+import type { AppGrant, AppResult } from "./request.ts";
 import { showToast } from "./toast.ts";
 import { STATES, WORDS } from "./words.ts";
 
@@ -54,6 +56,7 @@ export function ImportSheet(props: {
   onRefresh: () => void;
   receiptKey: string;
   onPendingChange: () => void;
+  grant?: AppGrant | undefined;
   onResult?: ((result: AppResult) => void) | undefined;
 }) {
   const { review, current, receiptKey } = props;
@@ -75,7 +78,7 @@ export function ImportSheet(props: {
   });
 
   function matches() {
-    return callbacks.current.current && sameWallet();
+    return callbacks.current.current && grantCurrent(props.grant) && sameWallet();
   }
 
   function sameWallet() {
@@ -136,7 +139,9 @@ export function ImportSheet(props: {
     try {
       const request = latest.current.signTransaction;
       if (!request || !matches()) throw new ImportStop("changed", CHANGED);
-      const signed = await request(toTransaction(value.prepared)).catch(() => { throw new ImportStop("changed", STATES.walletClosed); });
+      const transaction = bindTransactionGuard(toTransaction(value.prepared), () =>
+        serial.current === mine && !!matches() && readSubmission(receiptKey).kind === "empty");
+      const signed = await request(transaction).catch(() => { throw new ImportStop("changed", STATES.walletClosed); });
       if (mine !== serial.current) return;
       if (!matches()) throw new ImportStop("changed", CHANGED);
       const verified = verifiedReply(value, input.creator, signed);
@@ -169,7 +174,7 @@ export function ImportSheet(props: {
     // Only this newly verified submission belongs to the site. Resuming a prior receipt never calls it.
     const index = value.intent.transactionIndex!;
     const report = (status: AppResult["status"]) => {
-      if (!review.origin || reported.current || mine !== serial.current || !sameWallet()) return;
+      if (!review.origin || !grantCurrent(props.grant) || reported.current || mine !== serial.current || !sameWallet()) return;
       reported.current = true;
       try { reportTo.current?.({ status, index }); }
       catch { /* A closed client cannot turn a broadcast into a retry. */ }

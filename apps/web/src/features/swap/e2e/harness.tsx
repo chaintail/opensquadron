@@ -9,8 +9,10 @@ import { setPolicyClient } from "../../policy/client.ts";
 import { ENDPOINTS, fixture } from "./fixture.ts";
 
 const params = new URLSearchParams(location.search);
-const f = fixture(false, (window as unknown as { __sendWallet?: { testPayer?: string } }).__sendWallet?.testPayer);
 const kind = params.get("case");
+const creator = (window as unknown as { __sendWallet?: { testPayer?: string } }).__sendWallet?.testPayer;
+const site = kind === "site" || kind === "site-shared";
+const f = fixture(kind === "site-shared", creator);
 if (kind === "disallow") f.state.noDex = true;
 if (kind === "mismatch") f.state.disagree = true;
 if (kind === "fail") f.state.fail = true;
@@ -25,6 +27,7 @@ setPolicyClient({ read: async () => null, write: async () => { throw new Error("
 const data = createFixtureData();
 data.snapshot.multisig = f.multisig;
 for (const vault of data.snapshot.vaults) vault.address = vaultPda(f.multisig, vault.index);
+if (site && creator) data.snapshot.members = [{ key: creator, initiate: true, vote: true, execute: true, kind: "human" }];
 data.snapshot.threshold = 1;
 data.snapshot.timeLockSec = 60;
 for (const row of data.overview.balances) if (row.holder === "vault") row.owner = vaultPda(f.multisig, row.vaultIndex);
@@ -38,6 +41,6 @@ for (const r of Object.values(data.prices)) {
 }
 for (const pool of data.pools[FIXTURE_USDC]!) pool.observedAt = Date.now();
 const query = params.get("selection") ?? `from=${FIXTURE_USDC}&to=SOL`;
-window.history.replaceState(null, "", `/s/${f.multisig}/swap` +
+window.history.replaceState(null, "", site ? `/s/${f.multisig}/apps` : `/s/${f.multisig}/swap` +
   (location.hash ? (params.has("selection") ? "?" + query : "") + location.hash : "?" + query));
 createRoot(document.getElementById("root")!).render(<App dataProvider={createFixtureProvider(data)} />);

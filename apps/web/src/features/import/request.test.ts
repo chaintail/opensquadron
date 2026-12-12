@@ -4,7 +4,8 @@ import { SystemProgram, PublicKey, VersionedTransaction } from "@solana/web3.js"
 import { vaultPda } from "@opensquadron/txcheck";
 import { MULTISIG, RECIPIENT, TREASURER } from "../send/check/constants.ts";
 import { toBase58, toBase64, transferBytes, transferMessage } from "./check/transfer.ts";
-import { checkRequest } from "./request.ts";
+import { checkRequest, grantCurrent, requestsSwap } from "./request.ts";
+import { packet } from "../swap/e2e/siteFixture.ts";
 
 const network = "mainnet-beta";
 const vault = vaultPda(MULTISIG, 1);
@@ -40,4 +41,24 @@ test("a site cannot import bare messages, signatures, noncanonical encoding or a
     assert.deepEqual(result.pasted.bytes, bytes);
     if (transaction.endsWith("=")) assert.equal(checkRequest({ ...request, transaction: transaction.replace(/=+$/, "") }, network).ok, false);
   }
+});
+
+test("only a complete canonical Jupiter packet goes to the independent swap verifier", async () => {
+  const transfer = checkRequest(request, network);
+  assert.equal(transfer.ok && requestsSwap(transfer.pasted), false);
+  for (const options of [{ routed: true }, { legacy: true }, { reverse: true }, { budget: true }]) {
+    const { request, tx } = await packet(options);
+    const result = checkRequest(request, network);
+    assert.ok(result.ok && requestsSwap(result.pasted));
+    tx.signatures[0]![0] = 1;
+    assert.equal(checkRequest({ ...request, transaction: toBase64(tx.serialize()) }, network).ok, false);
+  }
+});
+
+test("an active app grant cannot be recovered from a false or throwing check", () => {
+  const grant = { isCurrent: () => true, receivedAt: Date.now(), disconnect: () => {} };
+  assert.equal(grantCurrent(grant), true);
+  assert.equal(grantCurrent({ ...grant, isCurrent: () => false }), false);
+  assert.equal(grantCurrent({ ...grant, isCurrent: () => { throw Error(); } }), false);
+  assert.equal(grantCurrent(), true); // standalone Import
 });
