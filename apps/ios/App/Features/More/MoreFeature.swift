@@ -49,11 +49,14 @@ struct MoreMenu {
             if !available.isEmpty { sections.append(Group(id: title, items: available)) }
         }
 
-        section("Squadron", [
+        var squadron = [
             Item(id: "squadrons", title: current == nil ? "Open a squadron" : "Switch squadron",
-                 detail: current ?? "Choose a saved squadron or add its address", symbol: "square.stack.3d.up"),
-            Item(id: "create", title: "Create a squadron", detail: "Set up members and approvals", symbol: "plus")
-        ])
+                 detail: current ?? "Choose a saved squadron or add its address", symbol: "square.stack.3d.up")
+        ]
+        if case .wallet = mode {
+            squadron.append(Item(id: "create", title: "Create a squadron", detail: "Set up members and approvals", symbol: "plus"))
+        }
+        section("Squadron", squadron)
         if current != nil {
             section("Treasury", [
                 Item(id: "activity", title: "Activity", detail: "Transfers and completed actions", symbol: "clock"),

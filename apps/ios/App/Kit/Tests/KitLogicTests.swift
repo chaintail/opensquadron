@@ -11,6 +11,13 @@ final class KitLogicTests: XCTestCase {
         XCTAssertEqual(KitLogic.holdMs(.propose, long: nil), KitLogic.holdDurationMs)
     }
 
+    func testCreateHoldStatesTheActionAndObject() {
+        let labels = KitLogic.holdLabels(.create, object: "a squadron")
+        XCTAssertEqual(labels.idle, "Hold to create")
+        XCTAssertEqual(labels.accessible, "Hold to create a squadron")
+        XCTAssertEqual(KitLogic.holdMs(.create, long: nil), KitLogic.holdDurationMs)
+    }
+
     func testHoldLabels() {
         let l = KitLogic.holdLabels(.approve, object: "proposal 3")
         XCTAssertEqual(l.idle, "Hold to approve")
