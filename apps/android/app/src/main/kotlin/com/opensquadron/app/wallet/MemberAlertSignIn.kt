@@ -7,7 +7,7 @@ import opensquadron.chaincore.rpc.Base58 as SolanaAddress
 
 internal enum class MemberPurpose(internal val statement: String) {
     Alerts("Manage member alerts"),
-    AgentReview("Read agent runs and briefings"),
+    AgentReview("Read runs and briefings or separately confirm pausing the agent"),
 }
 
 /** One local, member-only SIWS challenge. Callers cannot supply the statement or the nonce. */
