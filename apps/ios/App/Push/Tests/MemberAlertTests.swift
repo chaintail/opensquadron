@@ -89,6 +89,7 @@ private final class AlertFixture {
     var checked: [String?] = []
     var signed = 0
     var signSwitch = false
+    var onSign: (() -> Void)?
     var time = alertTime
 
     init() {
@@ -101,6 +102,33 @@ private final class AlertFixture {
     }
 
     var journal: AlertJournal { AlertJournal(directory: directory) }
+
+    func access() -> AdvisoryAccess {
+        let service = service
+        let access = AdvisoryAccess(
+            api: MemberAlertAPI(transport: { try await service.send($0) }),
+            current: { self.connected ? self.context : nil }, now: { self.time },
+            read: { _ in
+                self.checked.append(nil)
+                if !self.member { throw MemberAlertError.notMember }
+            }, sign: { proof in
+                self.signed += 1
+                self.onSign?()
+                if self.signSwitch { self.connected = false }
+                return Base58.encode(try self.wallet.signature(for: Data(proof.message.utf8)))
+            }
+        )
+        access.activate(context, active: true)
+        return access
+    }
+
+    func settle(_ access: AdvisoryAccess) async throws {
+        for _ in 0..<500 {
+            if !access.busy { return }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTFail("Agent consent did not finish")
+    }
 
     func store() -> MemberAlertStore {
         let service = service
@@ -142,6 +170,99 @@ private final class AlertFixture {
 }
 
 final class MemberAlertTests: XCTestCase {
+    @MainActor
+    func testAdvisoryGrantOnlyAfterScopedConsentAndNeverForAPNs() async throws {
+        let f = AlertFixture()
+        let access = f.access()
+        defer { access.end() }
+        XCTAssertNil(access.review)
+        access.prepare()
+        access.prepare()
+        try await f.settle(access)
+        let review = try XCTUnwrap(access.review)
+        XCTAssertEqual(review.proof.purpose, .advisory)
+        XCTAssertEqual(f.signed, 0)
+        access.confirm(review)
+        access.confirm(review)
+        try await f.settle(access)
+        XCTAssertEqual(f.signed, 1)
+        XCTAssertEqual(f.checked.count, 3)
+        let handle = try XCTUnwrap(access.grant)
+        let session = try access.authorized(handle)
+        XCTAssertFalse(session.matches(f.context, now: f.time))
+        XCTAssertFalse(session.matches(f.context, now: f.time - 1, purpose: .advisory))
+        XCTAssertTrue(session.matches(f.context, now: f.time, purpose: .advisory))
+        access.prepare()
+        XCTAssertFalse(access.busy)
+        let requests = await f.service.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/v1/session"])
+        access.activate(f.context, active: false)
+        XCTAssertNil(access.grant)
+        XCTAssertThrowsError(try access.authorized(handle))
+        access.activate(f.context, active: true)
+        let resumed = try XCTUnwrap(access.grant)
+        XCTAssertNotEqual(handle.id, resumed.id)
+        XCTAssertThrowsError(try access.authorized(handle))
+        XCTAssertNoThrow(try access.authorized(resumed))
+        f.time = session.expiresAt
+        XCTAssertThrowsError(try access.authorized(resumed))
+        XCTAssertNil(access.grant)
+        XCTAssertEqual(access.issue, .expired)
+    }
+
+    @MainActor
+    func testAdvisoryWalletReturnWaitsForUnlockAndDropsLostMember() async throws {
+        let f = AlertFixture()
+        let access = f.access()
+        defer { f.onSign = nil; access.end() }
+        f.onSign = { access.activate(f.context, active: false) }
+        access.prepare()
+        try await f.settle(access)
+        access.confirm(try XCTUnwrap(access.review))
+        for _ in 0..<500 where access.active { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertFalse(access.active)
+        XCTAssertTrue(access.busy)
+        XCTAssertEqual(f.checked.count, 2)
+        f.member = false
+        access.activate(f.context, active: true)
+        try await f.settle(access)
+        XCTAssertNil(access.grant)
+        XCTAssertEqual(access.issue, .notMember)
+        let requests = await f.service.requests
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    @MainActor
+    func testAdvisoryDisconnectedWalletStaleConsentAndCancellationNeverExchange() async throws {
+        let f = AlertFixture()
+        let access = f.access()
+        defer { access.end() }
+        access.prepare()
+        try await f.settle(access)
+        let old = try XCTUnwrap(access.review)
+        access.activate(nil, active: true)
+        access.activate(f.context, active: true)
+        access.confirm(old)
+        access.prepare()
+        try await f.settle(access)
+        access.confirm(old)
+        f.time += 300_000
+        access.confirm(try XCTUnwrap(access.review))
+        try await f.settle(access)
+        XCTAssertEqual(access.issue, .expired)
+        XCTAssertEqual(f.signed, 0)
+        f.signSwitch = true
+        access.prepare()
+        try await f.settle(access)
+        access.confirm(try XCTUnwrap(access.review))
+        try await f.settle(access)
+        XCTAssertEqual(access.issue, .changed)
+        XCTAssertNil(access.grant)
+        XCTAssertEqual(f.signed, 1)
+        let requests = await f.service.requests
+        XCTAssertTrue(requests.isEmpty)
+    }
+
     func testExactGenericPayloadAndCanonicalU64Only() throws {
         let alert = try XCTUnwrap(MemberAlert(payload()))
         XCTAssertEqual(alert.link?.absoluteString, "opensquadron://s/\(alertSquadron)/p/\(maximumIndex)")
