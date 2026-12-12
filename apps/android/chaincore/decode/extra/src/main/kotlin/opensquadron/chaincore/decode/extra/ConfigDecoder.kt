@@ -286,7 +286,7 @@ private fun step(action: ConfigAction, state: ConfigState, context: ConfigContex
             done(ConfigOp.V_setTimeLock, before, durationWords(action.newTimeLock))
         }
         is ConfigActionSetRentCollector -> {
-            val noneText = "none; returned rent goes to the proposal's creator"
+            val noneText = "No collector. Account rent can’t be reclaimed."
             val before = state.rentCollector?.value ?: noneText
             state.rentCollector = action.newRentCollector
             done(ConfigOp.V_setRentCollector, before, action.newRentCollector?.value ?: noneText)

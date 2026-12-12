@@ -1180,6 +1180,7 @@ class SignLivePipelineTest {
         val method = req.getValue("method").jsonPrimitive.content
         val params = req.getValue("params").jsonArray
         return when (method) {
+            "getGenesisHash" -> rpcResult(req, JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
             "getMultipleAccounts" -> {
                 val keys = params[0].jsonArray.map { it.jsonPrimitive.content }
                 val values = JsonArray(keys.map { accounts[it] ?: JsonNull })

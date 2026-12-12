@@ -201,6 +201,7 @@ class Qa03bPass4RegressionTest {
             val method = req.getValue("method").jsonPrimitive.content
             val isPrimary = uri.host == "rpc.alpha.example"
             when (method) {
+                "getGenesisHash" -> rpcOk(id, JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
                 "getEpochInfo" -> rpcOk(id, if (isPrimary) primaryEpoch else secondaryEpoch)
                 "getLatestBlockhash" -> rpcOk(
                     id,

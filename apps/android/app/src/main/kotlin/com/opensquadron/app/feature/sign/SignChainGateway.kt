@@ -469,7 +469,20 @@ class LiveSignChainGateway(
         verifiedConfigDecoder = verifiedConfigDecoder,
     )
 
+    // Never reuse the result across a review, a wallet trip or a return from the background.
+    private suspend fun mainnet(rpc: SolanaRpc): Boolean = try {
+        runInterruptible(ioDispatcher) { rpc.verifyMainnet() }
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
     override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult {
+        if (!mainnet(verifiedRpc)) {
+            return SignReadResult.Failure("NETWORK_UNVERIFIED", "Both RPC providers must verify Solana mainnet. Check your endpoints.")
+        }
         val loaded = runInterruptible(ioDispatcher) {
             verifiedReader.loadProposal(multisig, index)
         }
@@ -649,6 +662,9 @@ class LiveSignChainGateway(
     }
 
     override suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult {
+        if (!mainnet(sendPollVerifiedRpc)) {
+            return SendResult.Failure("Couldn’t verify Solana mainnet on both providers. Nothing was sent.", definiteRefusal = true)
+        }
         val txB64 = Base64.getEncoder().encodeToString(signedTransaction)
         val trySecondary = !secondarySendUnsupported.get()
         if (!trySecondary) {
@@ -790,6 +806,9 @@ class LiveSignChainGateway(
             return ConfirmResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         }
 
+        if (!mainnet(sendPollVerifiedRpc)) {
+            return ConfirmResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        }
         val txB64 = signedTransaction?.let { Base64.getEncoder().encodeToString(it) }
         val resendRounds = AtomicInteger(0)
         val resendAccepted = AtomicInteger(0)
@@ -923,6 +942,7 @@ class LiveSignChainGateway(
                             while (isActive && !stopRebroadcast.get()) {
                                 delay(resendIntervalMs)
                                 if (!isActive || stopRebroadcast.get()) break
+                                if (!mainnet(sendPollVerifiedRpc) || !isActive || stopRebroadcast.get()) break
                                 resendRounds.incrementAndGet()
                                 val trySecondary = !secondarySendUnsupported.get()
                                 if (!trySecondary) {
@@ -1622,6 +1642,7 @@ class LiveSignChainGateway(
     )
 
     private fun fetchBothSignatureStatuses(signature: Sig): Pair<SignatureStatus?, SignatureStatus?> {
+        sendPollVerifiedRpc.verifyMainnet()
         val (rawFirst, rawSecond) = sendPollVerifiedRpc.readVerifiedSignatureStatus(signature.value, commitment = commitment)
         val first = if (rawFirst is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawFirst.toString())
         val second = if (rawSecond is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawSecond.toString())

@@ -43,6 +43,17 @@ class SolanaRpc(
     fun hasIndependentEndpoints(): Boolean =
         secondary != null && providerDomain(primary) != providerDomain(secondary)
 
+    /** Fresh answers only. Matching providers on a different cluster cannot authorize a send. */
+    fun verifyMainnet() {
+        val other = secondary ?: throw IllegalStateException("Two independent RPC endpoints are required")
+        require(hasIndependentEndpoints()) { "Verification requires independent RPC domains" }
+        val first = call(primary, "getGenesisHash", JsonArray(emptyList()))
+        val second = call(other, "getGenesisHash", JsonArray(emptyList()))
+        if (first != second || first != JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")) {
+            throw RpcProtocolException("Both providers must verify Solana mainnet.")
+        }
+    }
+
     private fun call(uri: URI, method: String, params: JsonArray): JsonElement {
         val id = ids.incrementAndGet()
         val request = buildJsonObject {

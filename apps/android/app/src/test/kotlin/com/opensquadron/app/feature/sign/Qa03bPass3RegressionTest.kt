@@ -176,6 +176,7 @@ class Qa03bPass3RegressionTest {
             val method = req.getValue("method").jsonPrimitive.content
             val isPrimary = uri.host == "rpc.alpha.example"
             when (method) {
+                "getGenesisHash" -> rpcOk(id, JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
                 "getSignatureStatuses" -> rpcOk(id, contextual(JsonArray(listOf(JsonNull))))
                 "getEpochInfo" -> rpcOk(id, if (isPrimary) primaryEpoch else secondaryEpoch)
                 "getBlockHeight" -> rpcOk(id, JsonPrimitive(if (isPrimary) primaryBlockHeight else secondaryBlockHeight))
@@ -371,6 +372,7 @@ class Qa03bPass3RegressionTest {
             val method = req.getValue("method").jsonPrimitive.content
             val isPrimary = uri.host == "rpc.alpha.example"
             when (method) {
+                "getGenesisHash" -> rpcOk(id, JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
                 "getSignatureStatuses" -> {
                     val status: JsonElement = if (isPrimary) {
                         buildJsonObject {
