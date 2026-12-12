@@ -62,6 +62,10 @@ public struct DecodedConfigTransaction: Sendable, Equatable {
 
 /// Pure local decoder for Squads v4 config proposals matching `packages/decode/src/config/**`.
 public enum ConfigDecoder {
+    /// Squads v4 transaction_accounts_close requires a configured collector.
+    /// Removing it prevents those closures until collection is enabled again.
+    public static let disabledRentCollection = "Rent collection disabled"
+
     private static let spendingPeriods: [SpendingLimitPeriod] = [.oneTime, .day, .week, .month]
 
     private struct LimitEntry {
@@ -489,13 +493,12 @@ public enum ConfigDecoder {
             )
 
         case .setRentCollector(let payload):
-            let noneText = "none; returned rent goes to the proposal's creator"
-            let before = state.rentCollector?.value ?? noneText
+            let before = state.rentCollector?.value ?? disabledRentCollection
             state.rentCollector = payload.newRentCollector
             return DecodedActionConfig(
                 op: .setRentCollector,
                 before: before,
-                after: payload.newRentCollector?.value ?? noneText
+                after: payload.newRentCollector?.value ?? disabledRentCollection
             )
 
         case .addSpendingLimit(let payload):

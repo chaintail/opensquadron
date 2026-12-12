@@ -12,6 +12,7 @@ import { FRESH_MS, PROVIDER, SECTIONS, proposalHref, usesCoingecko } from "./mod
 import type { CheckView, InputRow, Section } from "./model.ts";
 import { AttributionRow, Bone, Note, RefreshIcon, ToleranceControl, VERDICT_GLYPH, VerdictChip } from "./parts.tsx";
 import { IntelStyles } from "./styles.ts";
+import { PriceComparison } from "../market/PriceComparison.tsx";
 import { useChecks, useTolerance } from "./useChecks.ts";
 import type { Checks } from "./useChecks.ts";
 import { W } from "./words.ts";
@@ -72,14 +73,15 @@ function Inputs({ view, now }: { view: CheckView; now: number }): ReactElement {
 }
 
 function ReadingCells({ reading, now }: { reading: NonNullable<InputRow["reading"]>; now: number }): ReactElement {
-  const elapsed = Math.max(0, now - (reading.sourceAt ?? reading.observedAt));
-  const old = reading.stale || elapsed > FRESH_MS;
+  const invalid = reading.observedAt > now || (reading.sourceAt ?? 0) > now;
+  const elapsed = Math.max(0, now - Math.min(reading.observedAt, reading.sourceAt ?? reading.observedAt));
+  const old = invalid || reading.stale || elapsed > FRESH_MS;
   return (
     <>
       <span className="ck-in__s" role="cell">{PROVIDER[reading.source]}</span>
       <span className={old ? "ck-in__a ck-in__a--old" : "ck-in__a"} role="cell">
         {old ? <Glyph name="bang" /> : null}
-        {`${age(elapsed)}${old ? " old" : ""}`}
+        {invalid ? "Invalid time" : `${age(elapsed)}${old ? " old" : ""}`}
       </span>
     </>
   );
@@ -162,7 +164,7 @@ function Loaded({ p, c, editable }: { p: ProposalView; c: Checks; editable: bool
     <Frame multisig={p.multisig} index={p.index} meta={meta} run={<RunButton c={c} className="ck-head__run" testId="s18-run" />}>
       {c.stale ? (
         <div style={{ marginTop: "var(--spacing-3)" }}>
-          <Note testId="s18-stale" action={<Button tone="secondary" small onClick={() => void c.run()}>{W.tryAgain}</Button>}>{W.couldNot}</Note>
+          <Note testId={c.initialError ? "s18-error" : "s18-stale"} action={<Button tone="secondary" small onClick={() => void c.run()}>{W.tryAgain}</Button>}>{W.couldNot}</Note>
         </div>
       ) : null}
       <section className="os-card ck-tol" aria-labelledby="ck-tol-h">
@@ -181,6 +183,7 @@ function Loaded({ p, c, editable }: { p: ProposalView; c: Checks; editable: bool
             {views.map((v) => <Block key={v.key} view={v} now={c.now} />)}
             {section === "market" && usesCoingecko(views) ? <AttributionRow testId="s18-attribution" /> : null}
           </div>
+          {section === "market" && <PriceComparison assets={c.assets} checks={c.checks} now={c.now} credited={usesCoingecko(views)} />}
         </section>
       ))}
       <div className="ck-dock" style={style} data-testid="s18-dock">

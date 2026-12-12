@@ -1657,6 +1657,22 @@ final class SignFlowTests: XCTestCase {
     /// Rule 3(c): A settings change whose spending-limit baseline could not be read from both
     /// endpoints is shown as "effect unknown", never as "no effect" or "No change".
     @MainActor
+    func testRentCollectionReviewsShowFullRecipientAndDisabledBehavior() {
+        let recipient = "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v"
+        let disabled = ConfigDecoder.disabledRentCollection
+        let disable = DecodedActionConfig(op: .setRentCollector, before: recipient, after: disabled)
+        let enable = DecodedActionConfig(op: .setRentCollector, before: disabled, after: recipient)
+        let summary = SignRules.describeAction(.config(disable))
+        XCTAssertEqual(summary.title, "Disable rent collection")
+        XCTAssertTrue(summary.lines.contains { $0.contains(recipient) })
+        XCTAssertTrue(summary.lines.contains { $0.contains("cannot be reclaimed") })
+        XCTAssertFalse(summary.lines.contains { $0.contains("creator") })
+        XCTAssertEqual(RentCollectionChange(enable).after, recipient)
+        XCTAssertTrue(RentCollectionChange(enable).effect.contains("created earlier"))
+        let malformed = DecodedActionConfig(op: .setRentCollector, before: disabled, after: "payer")
+        XCTAssertEqual(RentCollectionChange(malformed).after, "Unverified collector")
+    }
+
     func testConfigSettingsBaselineUnreadableShowsEffectUnknownNeverNoEffect() async throws {
         let limitCreateKey = Base58.encode(Data(repeating: 0x67, count: 32))
 

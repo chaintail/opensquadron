@@ -38,12 +38,13 @@ export function VerdictChip({ verdict, testId }: { verdict: FindingVerdict; test
 
 /** "CMC 8 s"; after the freshness limit, or when the reading says so, "CMC 6 min old". */
 export function ReadingChip({ reading, now, testId }: { reading: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">; now: UnixMs; testId?: string }): ReactElement {
-  const elapsed = Math.max(0, now - (reading.sourceAt ?? reading.observedAt));
-  const old = reading.stale || elapsed > FRESH_MS;
+  const invalid = reading.observedAt > now || (reading.sourceAt ?? 0) > now;
+  const elapsed = Math.max(0, now - Math.min(reading.observedAt, reading.sourceAt ?? reading.observedAt));
+  const old = invalid || reading.stale || elapsed > FRESH_MS;
   return (
     <span className={old ? "os-src os-src--old" : "os-src"} data-testid={testId}>
       {old ? <Glyph name="bang" /> : null}
-      {`${PROVIDER[reading.source]}${NBSP}${age(elapsed)}${old ? `${NBSP}old` : ""}`}
+      {`${PROVIDER[reading.source]}${NBSP}${invalid ? "invalid time" : age(elapsed)}${old && !invalid ? `${NBSP}old` : ""}`}
     </span>
   );
 }

@@ -8,6 +8,12 @@ Specs: `docs/design/screens/cut23/S18-intelligence.md`, `docs/design/screens/cut
 - First seen: the verdict chip and "1.9% under market". One action: "All N checks" opens S18; S18's one filled button is "Run again". The panel never replaces S10's simulation bar and never signs.
 - Never a verdict without the readings that produced it; a Stop reaches the dock's acknowledgement gate.
 
+## Reference prices
+
+The swap minimum and the perpetual order limit use only the direct reference for that mint or that unique, active venue market. A missing, ambiguous, stale or invalid read produces Review. A failed refresh preserves a prior Stop. The tolerance control can still re-evaluate the same observation.
+
+Source comparisons use the current provider readings and recalculate the gap locally. The expandable price section reports missing providers and shows exact quotes. Those additional observations never set the minimum or the limit. A shared price guard lets the dock and sign sheet evaluate the trade separately from the proposal projection. The sign sheet must use its own decoded actions.
+
 ## Numeric targets (checked by `tests/intel.spec.ts`)
 
 | Element | Property | 1280 × 800 | 390 × 844 | Tolerance |

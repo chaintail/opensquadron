@@ -71,6 +71,42 @@ struct ReviewKey: View {
     }
 }
 
+/// Shared by the proposal and signing screens. Never infer a recipient from
+/// the wallet that proposed a configuration or paid the original account rent.
+struct RentCollectionChange: Equatable {
+    let before: String
+    let after: String
+    let effect: String
+
+    init(_ change: DecodedActionConfig) {
+        func recipient(_ value: String) -> String {
+            if value == ConfigDecoder.disabledRentCollection { return value }
+            return (try? Base58.decodePublicKey(value)) == nil ? "Unverified collector" : value
+        }
+        before = recipient(change.before)
+        after = recipient(change.after)
+        if after == ConfigDecoder.disabledRentCollection {
+            effect = "Rent for proposal and transaction accounts cannot be reclaimed until a collector is set."
+        } else if after == change.after, (try? Base58.decodePublicKey(after)) != nil {
+            effect = "Closed proposal and transaction accounts can return rent to this address, including accounts created earlier."
+        } else {
+            effect = "The next rent collector could not be verified."
+        }
+    }
+}
+
+struct RentCollectionReview: View {
+    let change: DecodedActionConfig
+
+    var body: some View {
+        let review = RentCollectionChange(change)
+        ReviewKey("Current collector", review.before)
+        ReviewKey("After execution", review.after)
+        Text(review.effect).font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct ExactActionReview: View {
     let action: DecodedAction
 
