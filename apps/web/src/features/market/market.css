@@ -35,7 +35,8 @@
   container: s16 / inline-size;
   min-width: 0;
 }
-.s16-strip-section > .os-sec { margin-bottom: var(--layout-section-head-gap); }
+.s16-strip-section > .os-sec { min-height: var(--layout-tag-height); margin-bottom: var(--layout-section-head-gap); }
+.s16-strip-section > .os-sec .os-sec__act { display: flex; }
 
 .s16-strip {
   display: flex;
@@ -328,3 +329,14 @@ a.s16-cell:focus-visible { outline: var(--stroke-focus) solid var(--color-focus)
   .os-sheet[open]:has(.s17) .os-sheet__panel { animation-name: os-fade-in, os-none; }
   .os-sheet.is-closing:has(.s17) .os-sheet__panel { animation-name: os-fade-out, os-none; }
 }
+
+/* Keep wide numbers contained without shrinking the text. */
+.s16-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); flex-wrap: wrap; margin-top: var(--spacing-2); }
+.s16-foot .s16-pegs { margin: 0; }
+.s16-head { flex-wrap: wrap; }
+.s16-title, .s16-unknown, .s16-state, .s16-peg { min-width: 0; overflow-wrap: anywhere; }
+.s16-val, .s16-chg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.s16-old { color: var(--color-verdict-review); }
+.s16-row__value { flex-wrap: wrap; overflow-wrap: anywhere; white-space: normal; }
+.s16-row__value > * { min-width: 0; }
+.s16-page .s16-sources { min-height: var(--layout-touch-target-ios); }

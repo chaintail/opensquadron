@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { openFixture } from "../../members/tests/openFixture.ts";
+import { TAIL } from "./scenarios.ts";
 import { tokens } from "@opensquadron/ui-tokens";
 
 /** The fixture data's readings were observed at this time; the page's clock stands 4 s later. */
@@ -14,7 +16,7 @@ const phone = (info: TestInfo) => info.project.name === "phone";
 
 async function open(page: Page, scenario = "default", view = "market", extra = ""): Promise<void> {
   await page.clock.setFixedTime(NOW);
-  await page.goto(`/src/features/market/e2e/harness.html?case=${scenario}&page=${view}${extra}`);
+  await openFixture(page, `/src/features/market/e2e/harness.html?case=${scenario}&page=${view}${extra}`, view === "asset" ? "s16-asset-page" : "s16-page");
 }
 
 const box = async (page: Page, id: string) => {
@@ -185,7 +187,7 @@ test("asset stats: price with its source, day change, the three largest pools, t
 });
 
 test("a long-tail token shows its mark value, its liquidity value and the gap", async ({ page }) => {
-  await open(page, "longtail", "asset", "&symbol=SBR");
+  await open(page, "longtail", "asset", "&symbol=" + TAIL);
   await expect(page.getByTestId("s16-stats-liquidity-value")).toBeVisible();
   await expect(page.getByTestId("s16-stats-mark-value")).toContainText("$1,500.00");
   await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("$1,224.00");
