@@ -260,6 +260,13 @@ body {
   padding: 4px var(--layout-gutter) calc(var(--layout-tab-bar) + 40px + env(safe-area-inset-bottom, 0px));
   outline: none;
 }
+.os-settings-alert {
+  margin: var(--layout-gutter) 0;
+  padding: 12px 16px;
+  border: var(--stroke-hairline) solid var(--color-line-emphasis);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+}
 .os-app[data-pushed] .os-main {
   padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
 }

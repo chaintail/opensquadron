@@ -524,7 +524,7 @@ export function Shell() {
   const { pathname } = useLocation();
   const shownPushed = desktop ? null : pushed;
   usePushArrival(shownPushed !== null, pathname);
-  const { settings } = useSettings();
+  const { settings, temporary } = useSettings();
   useThemeSync(settings.theme);
   const squad = useSquad();
 
@@ -537,6 +537,11 @@ export function Shell() {
           <div className="os-col">
             <TopBar pushed={shownPushed} squad={squad} />
             <main ref={mainRef} tabIndex={-1} className="os-main">
+              {temporary ? (
+                <p className="os-settings-alert os-t-body-small" role="status" data-testid="settings-temporary">
+                  Settings apply to this tab only. Your browser couldn’t save them. Check the network after reloading.
+                </p>
+              ) : null}
               <Page items={items} squad={squad} />
             </main>
             <TabBar items={items} hidden={shownPushed !== null} squad={squad} />
