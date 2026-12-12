@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>OpenSquadron Companion</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#0c523e"/><path d="M8 19 20 7l12 12-12-4zM8 26l12-6 12 6-12 6z" fill="#f8f6ed"/></svg>
+    OpenSquadron
+  </header>
+  <main>
+    <h1 id="title">Checking this site…</h1>
+    <section id="details" hidden>
+      <span>Site</span>
+      <strong id="site"></strong>
+      <div></div>
+      <span id="vault"></span>
+      <code id="address"></code>
+    </section>
+    <p role="status" id="note"></p>
+    <button type="button" id="approve" hidden>Share vault address</button>
+    <button type="button" id="deny" hidden>Cancel</button>
+    <a id="visit" href="https://app.opensquadron.com/" target="_blank" rel="noopener noreferrer" hidden>Open OpenSquadron</a>
+  </main>
+</body>
+</html>
