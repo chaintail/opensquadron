@@ -8,7 +8,7 @@
 import type { Exact, InnerPlan, PerpPosition, PerpsVenue } from "@opensquadron/contracts";
 import type { AgentRunOption, Policy } from "@opensquadron/contracts/agentic";
 import { evaluate } from "@opensquadron/policy";
-import { abs, add, calculateHedgeNotional, compare, divide, multiply, negate, normalize, planHedge, quantize, subtract, sum } from "@opensquadron/risk";
+import { abs, add, calculateHedgeNotional, checkedTreasuryTime, compare, divide, multiply, negate, normalize, planHedge, quantize, subtract, sum } from "@opensquadron/risk";
 import { assetKey } from "./assess.ts";
 import type { Assessment } from "./assess.ts";
 import { buildEnv } from "./env.ts";
@@ -23,6 +23,8 @@ export interface HedgeContext {
   venues: HedgeVenues;
   leverage: Exact;
   slippageBps: number;
+  clock?: () => number;
+  maxAgeMs?: number;
 }
 
 function errorText(error: unknown): string {
@@ -121,6 +123,9 @@ async function openShort(
   if (!status.tradable) return `the venue is not tradable (${status.reasons.join("; ") || "no reason given"})`;
   const market = (await venue.markets(ctx.venues.ctx)).find((m) => m.symbol === symbol && m.active);
   if (market === undefined) return `no active ${symbol} market`;
+  const clock = ctx.clock ?? (() => ctx.venues.ctx.now);
+  if (market.venue !== venue.id || compare(market.mark.value, "0") <= 0) return "unverified market mark";
+  checkedTreasuryTime(market.mark, clock(), ctx.maxAgeMs);
   const leverage = min(ctx.leverage, market.maxLeverage);
   const request = planHedge(notional, "100", leverage, market, ctx.slippageBps, USD_PLACES);
   if (compare(request.collateralUsd, cashUsd) > 0) {
@@ -143,6 +148,13 @@ async function openShort(
     };
   }
   const quote = await venue.quote(ctx.venues.ctx, request);
+  const at = clock();
+  checkedTreasuryTime(market.mark, at, ctx.maxAgeMs);
+  checkedTreasuryTime(quote, at, ctx.maxAgeMs);
+  if (quote.venue !== venue.id || quote.request.symbol !== request.symbol || quote.request.side !== request.side
+    || quote.request.maxSlippageBps !== request.maxSlippageBps || compare(quote.request.collateralUsd, request.collateralUsd) !== 0
+    || compare(quote.request.notionalUsd, request.notionalUsd) !== 0 || compare(quote.feeUsd, "0") < 0
+    || [quote.sizeBase, quote.expectedPrice, quote.limitPrice].some(value => compare(value, "0") <= 0)) return "unverified quote";
   const spotMark = spotPriceForSymbol(ctx, symbol);
   let executionDiscountBps = adversePriceDiscountBps(quote.limitPrice, market.mark.value, "sell");
   if (spotMark !== undefined) {

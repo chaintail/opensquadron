@@ -1346,3 +1346,30 @@ test("duty runner routes watcher.proposal events, supports pause and schedule, a
   assert.equal(empty.verdict, "review");
   assert.equal(empty.verdictWord, "Review");
 });
+test("paused or misdirected scans do not publish or consume the proposal", async () => {
+  const prop = makeProposalFixture();
+  const snapshot = makeSnapshotFixture(prop.multisig, prop.creator);
+  const store = new FileAuditStore(join(tempDir("agt05-late-pause-"), "audit"));
+  const notices: AuditNotification[] = [];
+  let paused = false;
+  let wrongAccount = true;
+  const auditor = createProposalAuditor({
+    multisig: prop.multisig,
+    rpc: makeReadOnlySvmRpc(makeSvm()),
+    store,
+    notify: (n) => { notices.push(n); return true; },
+    webOrigin: WEB_ORIGIN,
+    isPaused: () => paused,
+    loadSquadron: async () => wrongAccount ? { ...snapshot, multisig: prop.creator } : snapshot,
+    loadProposals: async () => { paused = true; return [prop]; },
+    now: () => NOW,
+  });
+  await assert.rejects(auditor.scan("manual"), /another account/);
+  wrongAccount = false;
+  const result = await auditor.scan("manual");
+  assert.equal(result.inspected, 1);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.audited, []);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(await store.readEvents(prop.multisig), []);
+});

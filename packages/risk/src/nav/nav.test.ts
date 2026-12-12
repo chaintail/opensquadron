@@ -36,6 +36,20 @@ test("settled venue accounts reconcile exact fees and reported equity once per m
   }
 });
 
+test("shared Percolator margin needs consistent portfolio evidence", () => {
+  const btc = { ...position("BTC", "short", "125"), venue: "percolator" as const };
+  const eth = { ...btc, symbol: "ETH", unrealizedPnlUsd: "-1" };
+  const reported = [btc, eth].map(leg => ({ ...leg, equityUsd: "26.9" }));
+  assert.deepEqual(calculateVenueEquity(reported), { heldAtVenuesUsd: "26.9", collateralUsd: "25" });
+  assert.deepEqual(calculateVenueEquity([btc, eth].map(leg => ({ ...leg, accruedFeesUsd: "0.05" }))),
+    { heldAtVenuesUsd: "26.9", collateralUsd: "25" });
+  assert.throws(() => calculateVenueEquity([btc, eth]));
+  for (const conflict of [{ symbol: "BTC" }, { owner: "other" }, { collateralUsd: "24" }, { equityUsd: "27" }]) {
+    assert.throws(() => calculateVenueEquity([reported[0]!, { ...reported[1]!, ...conflict }]));
+  }
+  assert.throws(() => calculateVenueEquity(reported.map(leg => ({ ...leg, venue: "jupiter" }))));
+});
+
 test("treasury exposure uses net equity with vault holdings, venue-only collateral and underwater legs", () => {
   const snapshot = { vaults: [{ index: 0, address: "vault" }] };
   const at = 1796385600000;

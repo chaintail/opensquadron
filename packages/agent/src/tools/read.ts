@@ -5,6 +5,7 @@
  */
 import type { Address, Exact, MarketData, PoolLiquidity, Reading } from "@opensquadron/contracts";
 import type { NamedReading } from "@opensquadron/contracts/agentic";
+import { checkedTreasuryTime, compare } from "@opensquadron/risk";
 import type { MarketRead, TreasuryRead, TreasurySource } from "./types.ts";
 
 /** The wrapped SOL mint: pools of native SOL are listed under it. */
@@ -12,7 +13,7 @@ export const WRAPPED_SOL_MINT: Address = "So111111111111111111111111111111111111
 /** USDC on Solana. */
 export const USDC_MINT: Address = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
-export const DEFAULT_MAX_AGE_MS = 120_000;
+export const DEFAULT_MAX_AGE_MS = 60_000;
 
 /** The mint a pool lists for a held asset. */
 export function poolMint(asset: Address | "SOL"): Address {
@@ -21,13 +22,24 @@ export function poolMint(asset: Address | "SOL"): Address {
 
 /** Reads the squadron, its vault holdings and its venue positions. */
 export async function readTreasury(source: TreasurySource, multisig: Address, now: () => number = Date.now): Promise<TreasuryRead> {
+  const started = now();
   const snapshot = await source.snapshot(multisig);
-  const [balances, positions] = await Promise.all([source.balances(snapshot), source.positions(snapshot)]);
-  return { snapshot, balances, positions, observedAt: now() };
+  if (snapshot.multisig !== multisig) throw new Error("Treasury snapshot does not match the request.");
+  const [holdings, venue] = await Promise.all([
+    source.balancesWithEvidence ? source.balancesWithEvidence(snapshot)
+      : source.balances(snapshot).then(balances => ({ balances, observedAt: started })),
+    source.positionsWithEvidence ? source.positionsWithEvidence(snapshot)
+      : source.positions(snapshot).then(positions => ({ positions, observedAt: started })),
+  ]);
+  const at = now();
+  const observedAt = Math.min(checkedTreasuryTime({ observedAt: started }, at),
+    checkedTreasuryTime(holdings, at), checkedTreasuryTime(venue, at));
+  return { snapshot, balances: holdings.balances, positions: venue.positions, observedAt };
 }
 
 function message(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "request failed";
+  // A market adapter may put an endpoint or a response body in its exception.
+  return error instanceof Error && /^CoinGecko HTTP [45]\d\d$/.test(error.message) ? error.message : "request failed";
 }
 
 /**
@@ -40,8 +52,7 @@ export async function readCoinGecko(
   poolAssets: readonly (Address | "SOL")[],
   now: () => number = Date.now,
 ): Promise<MarketRead> {
-  const observedAt = now();
-  const empty = (gap: string): MarketRead => ({ provider: null, prices: {}, pools: {}, gaps: [gap], observedAt });
+  const empty = (gap: string): MarketRead => ({ provider: null, prices: {}, pools: {}, gaps: [gap], observedAt: now() });
   if (market === undefined) return empty("No CoinGecko adapter is configured.");
   if (market.id !== "coingecko") return empty(`Prices came from ${market.id}, not CoinGecko.`);
   const unique = [...new Set(assets)];
@@ -69,38 +80,57 @@ export async function readCoinGecko(
       gaps.push(`CoinGecko pools for ${asset}: ${message(error)}.`);
     }
   }
+  const observedAt = now();
   if (Object.keys(kept).length === 0) return { provider: null, prices: {}, pools: {}, gaps: [...gaps, "CoinGecko returned no usable price."], observedAt };
   return { provider: "coingecko", prices: kept, pools, gaps, observedAt, ...(market.attribution ? { attribution: market.attribution } : {}) };
 }
 
+function current(reading: { observedAt: number; sourceAt?: number; stale?: boolean }, now: number, maxAgeMs: number) {
+  try {
+    checkedTreasuryTime(reading, now, Math.min(maxAgeMs, DEFAULT_MAX_AGE_MS));
+    return true;
+  } catch { return false; }
+}
+
 /** True when a reading is fresh enough to act on. */
 export function usable(reading: Reading<Exact> | undefined, now: number, maxAgeMs: number): reading is Reading<Exact> {
-  if (reading === undefined || reading.stale || reading.source !== "coingecko") return false;
-  const at = reading.sourceAt ?? reading.observedAt;
-  return now - at <= maxAgeMs && at <= now;
+  if (!reading || reading.source !== "coingecko" || !current(reading, now, maxAgeMs)) return false;
+  try { return compare(reading.value, "0") > 0; }
+  catch { return false; }
 }
 
 /** Pool rows fresh enough to size on. */
 export function freshPools(rows: readonly PoolLiquidity[] | undefined, now: number, maxAgeMs: number): PoolLiquidity[] {
-  return (rows ?? []).filter((row) => row.source === "coingecko" && row.observedAt <= now && now - row.observedAt <= maxAgeMs);
+  return (rows ?? []).filter((row) => row.source === "coingecko" && current(row, now, maxAgeMs));
 }
 
 /** The run inputs with their provenance: vault amounts, prices and pool reserves. */
 export function namedInputs(treasury: TreasuryRead, market: MarketRead, now: number, maxAgeMs: number): NamedReading[] {
   const out: NamedReading[] = [];
+  const stale = !current(treasury, now, maxAgeMs);
   for (const b of treasury.balances) {
     if (b.holder !== "vault") continue;
     out.push({
       name: `vault.${b.vaultIndex}.${b.asset.mint}.amount`, value: b.amount, source: "chain",
-      observedAt: treasury.observedAt, slot: treasury.snapshot.slot, stale: false,
+      observedAt: treasury.observedAt, slot: treasury.snapshot.slot, stale,
     });
   }
+  for (const p of treasury.positions) {
+    const values = { collateralUsd: p.collateralUsd, notionalUsd: p.notionalUsd, markPrice: p.markPrice,
+      unrealizedPnlUsd: p.unrealizedPnlUsd, accruedFeesUsd: p.accruedFeesUsd, equityUsd: p.equityUsd };
+    for (const [field, value] of Object.entries(values)) {
+      if (value === undefined) continue;
+      out.push({ name: `${p.venue}.${p.account}.${p.symbol}.${field}`, value, source: p.venue,
+        observedAt: treasury.observedAt, stale });
+    }
+  }
   for (const [asset, reading] of Object.entries(market.prices).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    out.push({ ...reading, name: `price.${asset}`, stale: !usable(reading, now, maxAgeMs) });
+    const { endpoint: _endpoint, ...evidence } = reading;
+    out.push({ ...evidence, name: `price.${asset}`, stale: !usable(reading, now, maxAgeMs) });
   }
   for (const asset of Object.keys(market.pools).sort()) {
     for (const row of market.pools[asset] ?? []) {
-      const fresh = row.observedAt <= now && now - row.observedAt <= maxAgeMs;
+      const fresh = current(row, now, maxAgeMs);
       out.push({ name: `pool.${row.pool}.reserveUsd`, value: row.reserveUsd, source: row.source, observedAt: row.observedAt, stale: !fresh });
     }
   }

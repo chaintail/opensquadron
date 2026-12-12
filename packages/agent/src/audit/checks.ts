@@ -12,9 +12,9 @@ import {
   checkMarket, checkProposal, checkToken, extractTokenMints, inspectProposalTokens,
 } from "@opensquadron/intel";
 import type { PriceReading } from "@opensquadron/intel";
-import { calculateNav, compare, divide, multiply, sum, valueBalance } from "@opensquadron/risk";
+import { calculateTreasuryValuation, checkedTreasuryTime, compare, divide, multiply, sum } from "@opensquadron/risk";
 import { DEFAULT_MAX_AGE_MS, USDC_MINT, WRAPPED_SOL_MINT } from "../tools/index.ts";
-import type { AuditIntelligenceInput } from "./types.ts";
+import type { AuditIntelligenceInput, AuditTreasury } from "./types.ts";
 
 /**
  * Verified perp reference keys matching the keyless asset table (kept here so the browser-safe
@@ -50,7 +50,7 @@ export function publicRead(read: VerifiedRead): VerifiedRead {
 }
 
 /**
- * Exact share of vault NAV spent by outgoing transfer actions in a proposal, rounded up to four
+ * Exact share of net treasury equity spent by outgoing transfer actions in a proposal, rounded up to four
  * decimal places via `@opensquadron/risk`. Returns undefined when a payment or NAV lacks valuation.
  */
 export function computeTreasuryShare(
@@ -58,6 +58,8 @@ export function computeTreasuryShare(
   balances: readonly ValuedBalance[] | undefined,
   snapshot: SquadronSnapshot,
   now: UnixMs,
+  accountRead?: Pick<AuditTreasury, "positions" | "observedAt">,
+  maxAgeMs = DEFAULT_MAX_AGE_MS,
 ): Reading<Exact> | undefined {
   const payments = actions.filter((a): a is TransferAction => a.kind === "transfer");
   if (payments.length === 0) {
@@ -65,40 +67,30 @@ export function computeTreasuryShare(
   }
   if (!balances || balances.length === 0) return undefined;
 
-  const prices = new Map<string, Reading<Exact>>();
-  for (const b of balances) {
-    if (b.price && !prices.has(b.asset.mint)) prices.set(b.asset.mint, b.price);
-  }
-
-  const priced: Reading<Exact>[] = [];
-  const outflows: Exact[] = [];
-  for (const payment of payments) {
-    const price = prices.get(payment.asset.mint);
-    if (!price || compare(price.value, "0") <= 0) return undefined;
-    priced.push(price);
-    outflows.push(multiply(payment.amount, price.value));
-  }
-
-  let nav: Exact;
   try {
-    nav = calculateNav(balances.map(valueBalance));
+    const { navUsd } = calculateTreasuryValuation(snapshot, balances, accountRead?.positions ?? [], now);
+    if (compare(navUsd, "0") <= 0) return undefined;
+    const prices = new Map<string, Exact>();
+    let oldest = accountRead ? checkedTreasuryTime(accountRead, now, maxAgeMs) : now;
+    // Every price contributes to the denominator, including unrelated holdings.
+    for (const b of balances) {
+      if (!b.price) return undefined;
+      oldest = Math.min(oldest, checkedTreasuryTime(b.price, now, maxAgeMs));
+      const prior = prices.get(b.asset.mint);
+      if (prior !== undefined && compare(prior, b.price.value) !== 0) return undefined;
+      prices.set(b.asset.mint, b.price.value);
+    }
+    const outflows: Exact[] = [];
+    for (const payment of payments) {
+      const price = prices.get(payment.asset.mint);
+      if (!price || compare(payment.amount, "0") < 0) return undefined;
+      outflows.push(multiply(payment.amount, price));
+    }
+    const value = divide(multiply(sum(outflows), "100"), navUsd, { places: 4, rounding: "ceil" });
+    return { value, source: "chain", observedAt: oldest, slot: snapshot.slot, stale: false };
   } catch {
     return undefined;
   }
-  if (compare(nav, "0") <= 0) return undefined;
-
-  const share = divide(multiply(sum(outflows), "100"), nav, { places: 4, rounding: "ceil" });
-  const oldest = priced.reduce(
-    (acc, reading) => Math.min(acc, reading.sourceAt === undefined ? reading.observedAt : Math.min(reading.observedAt, reading.sourceAt)),
-    now,
-  );
-  return {
-    value: share,
-    source: "chain",
-    observedAt: oldest,
-    slot: snapshot.slot,
-    stale: priced.some((p) => p.stale),
-  };
 }
 
 /** Maps a perp market label (for example `SOL-PERP` or `BTC-USD`) to its reference mint key. */
@@ -124,7 +116,8 @@ async function attempt<T>(load: () => Promise<T>): Promise<T | undefined> {
  */
 export async function runAuditIntelligence(input: AuditIntelligenceInput): Promise<Finding[]> {
   const { proposal, snapshot, now } = input;
-  const maxAgeMs = input.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+  const maxAgeMs = Math.min(input.maxAgeMs ?? DEFAULT_MAX_AGE_MS, DEFAULT_MAX_AGE_MS);
+  const clock = input.clock ?? (() => now);
   const scope = input.scope ?? "innerAsVault";
   const read = publicRead(proposal.read);
   const view: ProposalView = { ...proposal, read };
@@ -133,7 +126,7 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
     {
       value: `proposal ${proposal.index} is ${proposal.status}`,
       source: "chain",
-      observedAt: now,
+      observedAt: input.history?.observedAt ?? now,
       slot: snapshot.slot,
       stale: false,
       endpoint: read.endpoints[0],
@@ -141,30 +134,15 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
     {
       value: `squadron snapshot at slot ${snapshot.slot}`,
       source: "chain",
-      observedAt: now,
+      observedAt: input.history?.observedAt ?? now,
       slot: snapshot.slot,
       stale: false,
       endpoint: read.endpoints[0],
     },
   ];
 
-  const share = computeTreasuryShare(proposal.actions, input.balances, snapshot, now);
-  const findings: Finding[] = [
-    ...(input.extraFindings ?? []),
-    ...checkProposal({
-      proposal: view,
-      snapshot,
-      ...(input.history ? { history: input.history } : {}),
-      ...(share ? { treasurySharePct: share } : {}),
-      ...(input.treasuryShareThresholdPct !== undefined
-        ? { treasuryShareThresholdPct: input.treasuryShareThresholdPct }
-        : {}),
-      sources,
-      now,
-      maxAgeMs,
-      scope,
-    }),
-  ];
+  const findings: Finding[] = [];
+  let marketCheck: Parameters<typeof checkMarket>[0] | undefined;
 
   const toleranceBps = input.toleranceBps ?? input.policy?.maxExecutionDiscountBps;
   const maxPoolImpactBps = input.maxPoolImpactBps ?? input.policy?.maxPoolImpactBps;
@@ -202,7 +180,7 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
         pools.push(...((await attempt(() => input.market!.pools(mint))) ?? []));
       }
     }
-    findings.push(...checkMarket({
+    marketCheck = {
       actions: proposal.actions,
       prices,
       perpReferences,
@@ -212,7 +190,7 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
       ...(toleranceBps !== undefined ? { toleranceBps } : {}),
       ...(maxPoolImpactBps !== undefined ? { maxPoolImpactBps } : {}),
       ...(maxProviderSpreadBps !== undefined ? { maxProviderSpreadBps } : {}),
-    }));
+    };
   }
 
   // 3. Token security and holder-concentration checks for every referenced SPL / Token-2022 mint.
@@ -222,7 +200,7 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
       for (const mint of mints) {
         const pre = input.tokenInputs[mint];
         if (pre) {
-          findings.push(...checkToken(pre, { ...input.tokenCheckOptions, now, maxAgeMs }));
+          findings.push(...checkToken(pre, { ...input.tokenCheckOptions, now: clock(), maxAgeMs }));
         } else if (input.rpc) {
           findings.push(...await inspectProposalTokens(
             [{ kind: "transfer", asset: { mint, decimals: 0 }, from: snapshot.multisig, to: snapshot.multisig, amount: "0" }],
@@ -234,11 +212,11 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
               ...(input.includePoolDetail !== undefined ? { includePoolDetail: input.includePoolDetail } : {}),
               ...input.tokenCheckOptions,
               maxAgeMs,
-              now: () => now,
+              now: clock,
             },
           ));
         } else {
-          findings.push(...checkToken({ mint }, { ...input.tokenCheckOptions, now, maxAgeMs }));
+          findings.push(...checkToken({ mint }, { ...input.tokenCheckOptions, now: clock(), maxAgeMs }));
         }
       }
     } else if (input.rpc) {
@@ -250,14 +228,35 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
         ...(input.includePoolDetail !== undefined ? { includePoolDetail: input.includePoolDetail } : {}),
         ...input.tokenCheckOptions,
         maxAgeMs,
-        now: () => now,
+        now: clock,
       }));
     } else {
       for (const mint of mints) {
-        findings.push(...checkToken({ mint }, { ...input.tokenCheckOptions, now, maxAgeMs }));
+        findings.push(...checkToken({ mint }, { ...input.tokenCheckOptions, now: clock(), maxAgeMs }));
       }
     }
   }
 
+  // Recheck the oldest observation after asynchronous market and token checks.
+  const finished = clock();
+  const share = computeTreasuryShare(proposal.actions, input.treasury?.balances ?? input.balances,
+    snapshot, finished, input.treasury, maxAgeMs);
+  findings.unshift(
+    ...(input.extraFindings ?? []),
+    ...checkProposal({
+      proposal: view,
+      snapshot,
+      ...(input.history ? { history: input.history } : {}),
+      ...(share ? { treasurySharePct: share } : {}),
+      ...(input.treasuryShareThresholdPct !== undefined
+        ? { treasuryShareThresholdPct: input.treasuryShareThresholdPct }
+        : {}),
+      sources,
+      now: finished,
+      maxAgeMs,
+      scope,
+    }),
+    ...(marketCheck ? checkMarket({ ...marketCheck, now: finished }) : []),
+  );
   return findings.map((f) => FindingSchema.parse(f));
 }

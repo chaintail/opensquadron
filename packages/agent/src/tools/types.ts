@@ -15,6 +15,9 @@ export interface TreasurySource {
   /** Vault holdings with raw amounts. Any price they carry is replaced by the tools' own reading. */
   balances(snapshot: SquadronSnapshot): Promise<ValuedBalance[]>;
   positions(snapshot: SquadronSnapshot): Promise<PerpPosition[]>;
+  /** Preserve source observations across concurrent account reads, including empty balances. */
+  balancesWithEvidence?(snapshot: SquadronSnapshot): Promise<{ balances: ValuedBalance[]; observedAt: UnixMs }>;
+  positionsWithEvidence?(snapshot: SquadronSnapshot): Promise<{ positions: PerpPosition[]; observedAt: UnixMs; sourceAt?: UnixMs }>;
 }
 
 /** One read of the treasury. */
@@ -51,7 +54,7 @@ export interface ToolsConfig {
   hedgeSlippageBps?: number;
   /** Leverage of a new hedge, capped by the market's maximum. Default 2. */
   hedgeLeverage?: Exact;
-  /** Oldest reading or pool row the sizers act on, in ms. Default 120000. */
+  /** Oldest reading or pool row the sizers act on, in ms. Maximum and default 60000. */
   maxAgeMs?: number;
 }
 
