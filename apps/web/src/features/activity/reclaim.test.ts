@@ -11,7 +11,7 @@ import { LocalChain } from "../sign/fixture/chain.ts";
 import type { LocalScenario } from "../sign/fixture/chain.ts";
 import { relocatedData } from "../sign/fixture/world.ts";
 import { ClosingRpc } from "./fixture/closing.ts";
-import { checkBeforeWallet, createReclaimPort, intentOf, payerSigned, sameMessage } from "./reclaim.ts";
+import { checkBeforeWallet, createReclaimPort, intentOf, payerSigned, sameMessage, sameReclaim } from "./reclaim.ts";
 import type { ReclaimRead } from "./reclaim.ts";
 
 const PAYER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -208,4 +208,29 @@ test("FIX-SEND2: reclaim goes through the shared broadcaster, re-sends identical
   const afterExpiry = await port2.broadcast(signedB64, prepared.lastValidBlockHeight, { signature: sig, resumeOnly: true });
   assert.equal(afterExpiry.state, "expired");
   assert.equal(sends2.length, sendsBeforeResume);
+});
+
+test("the verified close must pay rent to the collector on the review sheet", async () => {
+  const { port, multisig } = setup();
+  const read = await readOf(port, multisig, "4");
+  const transaction = await port.prepare(read, PAYER);
+  assert.ok(read.collector && read.collector !== PAYER);
+  assert.equal(checkBeforeWallet(transaction, PAYER, read).ok, true);
+  assert.equal(checkBeforeWallet(transaction, PAYER, { ...read, collector: PAYER }).ok, false);
+  assert.equal(checkBeforeWallet(transaction, PAYER, { ...read, collector: null }).ok, false);
+});
+
+test("changed evidence or authorization terms require a new rent review", async () => {
+  const { port, multisig } = setup();
+  const read = await readOf(port, multisig, "4");
+  assert.equal(sameReclaim(read, await port.read(multisig, "4")), true);
+  for (const difference of [
+    { reviewHash: "" }, { status: "cancelled" }, { index: "1" }, { collector: null },
+    { stale: !read.stale }, { payload: new Uint8Array() }, { transactionAccount: new Uint8Array() },
+    { vaultIndex: 1 }, { endpoints: ["first", "second"] },
+  ] satisfies Partial<ReclaimRead>[]) {
+    assert.equal(sameReclaim(read, { ...read, ...difference }), false);
+  }
+  assert.equal(sameReclaim(read, { kind: "gone" }), false);
+  assert.equal(sameReclaim(read, { kind: "mismatch", endpoints: read.endpoints }), false);
 });

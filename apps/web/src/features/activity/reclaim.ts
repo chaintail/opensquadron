@@ -43,6 +43,8 @@ export interface ReclaimRead {
   payload: Uint8Array;
   /** The transaction account as read: evidence for `verifyPrepared`. */
   transactionAccount: Uint8Array;
+  /** A fingerprint of the exact accounts behind the review. Slots advance even when the data agrees. */
+  reviewHash: string;
   /** Null when the program will close it; otherwise why not. */
   blocked: BlockedReason | null;
 }
@@ -135,12 +137,15 @@ export function createReclaimPort({ rpc, broadcast, broadcastOptions, decode = l
       stale = s.stale;
     }
     const lookups = tx.kind === "vault" ? tx.message.addressTableLookups.map((l) => l.accountKey) : [];
+    const evidence = result.read.accounts.map(({ address, dataHash }) => [address, dataHash]);
     let tables: AddressLookupTableAccount[] = [];
     if (lookups.length > 0) {
       const t = await rpc.readVerified(lookups, { minContextSlot: Math.min(...result.read.accounts.map((a) => a.slot)) });
       if (!t.read.match) return { kind: "mismatch", endpoints };
+      if (t.read.endpoints[0] !== endpoints[0] || t.read.endpoints[1] !== endpoints[1]) return { kind: "mismatch", endpoints };
+      evidence.push(...t.read.accounts.map(({ address, dataHash }) => [address, dataHash]));
       tables = t.accounts.map((info, k) => {
-        if (!info) throw new Error("A lookup table of this proposal was not found");
+        if (!info || info.address !== lookups[k]) throw new Error("A lookup table of this proposal was not found");
         return new AddressLookupTableAccount({ key: new PublicKey(lookups[k]!), state: AddressLookupTableAccount.deserialize(bytes(info)) });
       });
     }
@@ -158,6 +163,7 @@ export function createReclaimPort({ rpc, broadcast, broadcastOptions, decode = l
       actions: decode(tx, tables, { transaction: tInfo, snapshot }),
       payload: tx.payload,
       transactionAccount: bytes(tInfo),
+      reviewHash: sha256Hex(new TextEncoder().encode(JSON.stringify(evidence))),
       blocked: rule.state === "closable" ? null : rule.reason,
     };
   }
@@ -228,7 +234,25 @@ export type CheckResult = { ok: true; bytes: Uint8Array } | { ok: false; refusal
 /** The last check before the wallet opens. Nothing here comes from `prepared` except the bytes under check. */
 export function checkBeforeWallet(prepared: PreparedTx, payer: Address, read: ReclaimRead): CheckResult {
   const r = verifyPrepared(prepared, payer, intentOf(read), { transactionAccount: read.transactionAccount });
-  return r.ok ? { ok: true, bytes: r.tx.bytes } : { ok: false, refusal: r.refusal };
+  if (!r.ok) return { ok: false, refusal: r.refusal };
+  // The program enforces the current collector. Independently bind the account in
+  // the actual instruction to the destination the member saw before holding.
+  if (read.blocked || !read.collector || r.tx.squads.length !== 1 || r.tx.squads[0]?.accounts.rentCollector !== read.collector) {
+    return { ok: false, refusal: { code: "declarationMismatch", message: "The rent destination changed. Check the proposal again." } };
+  }
+  return { ok: true, bytes: r.tx.bytes };
+}
+
+/** Compare the review again at the hold and on wallet return. */
+export function sameReclaim(shown: ReclaimRead, next: ReclaimResult): boolean {
+  return next.kind === "read" && next.blocked === null && shown.blocked === null &&
+    shown.multisig === next.multisig && shown.index === next.index &&
+    shown.status === next.status && shown.stale === next.stale &&
+    shown.collector !== null && shown.collector === next.collector &&
+    shown.txKind === next.txKind && shown.vaultIndex === next.vaultIndex &&
+    shown.endpoints[0] === next.endpoints[0] && shown.endpoints[1] === next.endpoints[1] &&
+    shown.reviewHash === next.reviewHash && sha256Hex(shown.transactionAccount) === sha256Hex(next.transactionAccount) &&
+    sha256Hex(shown.payload) === sha256Hex(next.payload);
 }
 
 function messageOf(wire: Uint8Array): Uint8Array {

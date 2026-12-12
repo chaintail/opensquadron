@@ -9,6 +9,9 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { Keypair } from "@solana/web3.js";
+import { signTransactionBytes } from "../../../../e2e/support/wallet.ts";
+import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 import { installTestWallet } from "./wallet.ts";
 
 const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
@@ -34,15 +37,21 @@ const width = (info: TestInfo) => (phone(info) ? 390 : 1280);
 async function boot(page: Page, o: { steer?: Steer; chain?: Chain; wallet?: "wallet" | "watch" | "none"; time?: boolean } = {}) {
   await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "localhost" ? r.continue() : r.abort()));
   if (o.time !== false) await page.clock.install({ time: NOW });
+  const signer = Keypair.generate();
+  const address = signer.publicKey.toBase58();
+  await page.addInitScript(installSigningNetwork);
   await page.addInitScript(
     ([s, c]) => {
       (globalThis as { __opensquadronActivity?: unknown }).__opensquadronActivity = s;
       (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = c;
     },
-    [o.steer ?? {}, o.chain ?? {}] as const,
+    [o.steer ?? {}, { ...o.chain, ...(o.wallet === "watch" || o.wallet === "none" ? {} : { signer: address }) }] as const,
   );
   const wallet = o.wallet ?? "wallet";
-  if (wallet === "wallet") await page.addInitScript(installTestWallet, { address: CONTROLLER, name: "Test wallet" });
+  if (wallet === "wallet") {
+    await page.exposeFunction("__osqReclaimTestSigner", (tx: string) => signTransactionBytes(tx, signer).signedB64);
+    await page.addInitScript(installTestWallet, { address, name: "Test wallet" });
+  }
   if (wallet === "watch") await page.addInitScript((k) => window.localStorage.setItem("opensquadron.watch.v1", k), CONTROLLER);
 }
 
@@ -55,6 +64,7 @@ async function ready(page: Page) {
 }
 
 async function shot(page: Page, info: TestInfo, name: string) {
+  if (process.env.OSQ_ACTIVITY_SCREENSHOTS === "off") return;
   await page.waitForTimeout(350);
   await page.screenshot({ path: `${SHOTS}/${width(info)}-${name}.png` });
 }
@@ -310,6 +320,43 @@ test.describe("rent reclaim", () => {
     await expect(page.getByTestId("s15-rent-4-done")).toBeVisible();
     await expect(page.getByTestId("s15-reclaim-4")).toHaveCount(0);
     await expect(page.getByTestId("s15-reclaim-3")).toBeVisible();
+  });
+
+  for (const timing of ["before hold", "in wallet"] as const) {
+    test(`endpoints diverge ${timing} and the reclaim stops`, async ({ page }) => {
+      await boot(page);
+      await open(page);
+      await ready(page);
+      await page.getByTestId("s15-reclaim-4").click();
+      await expect(page.getByTestId("s15-rows")).toBeVisible();
+      const diverge = () => page.evaluate(() => {
+        (globalThis as unknown as { __opensquadronLocalChain: Chain }).__opensquadronLocalChain.mismatch = true;
+      });
+      if (timing === "before hold") await diverge();
+      await hold(page);
+      if (timing === "in wallet") {
+        await expect(page.getByTestId("s15-wallet")).toBeVisible();
+        await diverge();
+        await expect(page.getByTestId("s15-result")).toContainText("Not sent");
+        expect(await signed(page)).toBe(1);
+      } else {
+        await expect(page.getByTestId("s15-blocked")).toBeVisible();
+        expect(await signed(page)).toBe(0);
+      }
+      await expect(page.getByTestId("s15-rent-4-done")).toHaveCount(0);
+    });
+  }
+
+  test("a nonzero but invalid wallet signature cannot reclaim funds", async ({ page }) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    await page.evaluate(() => { (window as unknown as { __testWallet: { corrupt: boolean } }).__testWallet.corrupt = true; });
+    await page.getByTestId("s15-reclaim-4").click();
+    await hold(page);
+    await expect(page.getByTestId("s15-result")).toContainText("Not sent", { timeout: 12_000 });
+    expect(await signed(page)).toBe(1);
+    await expect(page.getByTestId("s15-rent-4-done")).toHaveCount(0);
   });
 
   test("a wallet that closes before signing leaves the rent where it is", async ({ page }, info) => {
