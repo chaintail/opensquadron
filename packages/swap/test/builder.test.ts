@@ -41,6 +41,12 @@ const R1_TX_PDA: Address = "FPy8V16BuTt1AQBny54aFg1JTDZbeBs7BEnkZhxWTKwS";
 const USDC: AssetRef = { mint: USDC_MINT, symbol: "USDC", decimals: 6 };
 const SOL: AssetRef = { mint: "SOL", symbol: "SOL", decimals: 9 };
 
+const directV2 = readRepoJson<JupiterQuoteResponse>("packages/swap/test/v2/direct-1dex.json");
+const taker = "E7hDQc6VJAJX4fWF5o4PVHttDYZPbNU4XCqTwzMYCxuf";
+function v2Request() {
+  return baseRequest({ env: { ...r1Env, vault: taker }, maxSlippageBps: 50 });
+}
+const offline = { minIntervalMs: 0, sleep: async () => {}, now: () => 0 };
 const r1Env: BuildEnv = {
   multisig: R1_MULTISIG,
   vault: R1_VAULT,
@@ -109,20 +115,20 @@ test("buildSwapPlanFromQuote builds verified InnerPlan from G-S1 routed and dire
 test("buildSwapPlan refuses routes outside the G-S1 DEX allow-list with typed DEX_NOT_ALLOWED reason", async () => {
   const seenUrls: string[] = [];
   const disallowedRouted: JupiterQuoteResponse = {
-    ...routedQuote,
+    ...directV2,
     routePlan: [
       {
-        ...routedQuote.routePlan[0]!,
-        swapInfo: { ...routedQuote.routePlan[0]!.swapInfo, label: "Meteora DLMM" },
+        ...directV2.routePlan[0]!,
+        swapInfo: { ...directV2.routePlan[0]!.swapInfo, label: "Meteora DLMM" },
       },
     ],
   };
   const disallowedDirect: JupiterQuoteResponse = {
-    ...directQuote,
+    ...directV2,
     routePlan: [
       {
-        ...directQuote.routePlan[0]!,
-        swapInfo: { ...directQuote.routePlan[0]!.swapInfo, label: "Whirlpool" },
+        ...directV2.routePlan[0]!,
+        swapInfo: { ...directV2.routePlan[0]!.swapInfo, label: "Whirlpool" },
       },
     ],
   };
@@ -142,8 +148,8 @@ test("buildSwapPlan refuses routes outside the G-S1 DEX allow-list with typed DE
   await assert.rejects(
     () =>
       buildSwapPlan(
-        { gate: s1Gate, clientOptions: { fetch: fetchStub, minIntervalMs: 0 } },
-        baseRequest(),
+        { gate: s1Gate, clientOptions: { fetch: fetchStub, ...offline } },
+        v2Request(),
       ),
     (err: unknown) => {
       assert.equal(isSwapRefusalError(err), true);
@@ -160,7 +166,7 @@ test("buildSwapPlan refuses routes outside the G-S1 DEX allow-list with typed DE
       return true;
     },
   );
-  // Allow-list refused before calling /swap-instructions on either attempt.
+  // Neither request may trigger a separate instruction fetch.
   assert.equal(swapIxCalls, 0);
   assert.equal(seenUrls.length, 2);
 });
@@ -168,11 +174,11 @@ test("buildSwapPlan refuses routes outside the G-S1 DEX allow-list with typed DE
 test("buildSwapPlan falls back to direct routes as the second try when routed try fails", async () => {
   // Case 1: Routed try returns disallowed DEX -> direct second try returns allowed 1DEX -> succeeds.
   const disallowedRouted: JupiterQuoteResponse = {
-    ...routedQuote,
+    ...directV2,
     routePlan: [
       {
-        ...routedQuote.routePlan[0]!,
-        swapInfo: { ...routedQuote.routePlan[0]!.swapInfo, label: "Meteora DLMM" },
+        ...directV2.routePlan[0]!,
+        swapInfo: { ...directV2.routePlan[0]!.swapInfo, label: "Meteora DLMM" },
       },
     ],
   };
@@ -185,12 +191,12 @@ test("buildSwapPlan falls back to direct routes as the second try when routed tr
       return new Response(JSON.stringify(directSwapIx), { status: 200 });
     }
     const isDirect = new URL(url).searchParams.get("onlyDirectRoutes") === "true";
-    return new Response(JSON.stringify(isDirect ? directQuote : disallowedRouted), { status: 200 });
+    return new Response(JSON.stringify(isDirect ? directV2 : disallowedRouted), { status: 200 });
   };
 
   const result = await buildSwapPlan(
-    { gate: s1Gate, clientOptions: { fetch: fetchFallback, minIntervalMs: 0 } },
-    baseRequest(),
+    { gate: s1Gate, clientOptions: { fetch: fetchFallback, ...offline } },
+    v2Request(),
   );
   assert.equal(result.attempt, "direct-fallback");
   assert.deepEqual(result.dexLabels, ["1DEX"]);
@@ -200,7 +206,7 @@ test("buildSwapPlan falls back to direct routes as the second try when routed tr
   assert.equal(result.attempts[0]?.refusalCode, "DEX_NOT_ALLOWED");
   assert.equal(result.attempts[1]?.mode, "direct");
   assert.equal(result.attempts[1]?.ok, true);
-  assert.equal(calls.length, 3); // routed quote, direct quote, direct swap-instructions
+  assert.equal(calls.length, 2); // Two complete builds.
 
   // Case 2: Routed try returns HTTP 400 no route -> direct second try succeeds.
   const fetchNoRouted: typeof globalThis.fetch = async (input) => {
@@ -212,12 +218,12 @@ test("buildSwapPlan falls back to direct routes as the second try when routed tr
     if (!isDirect) {
       return new Response(JSON.stringify({ error: "Could not find any route" }), { status: 400 });
     }
-    return new Response(JSON.stringify(directQuote), { status: 200 });
+    return new Response(JSON.stringify(directV2), { status: 200 });
   };
 
   const result2 = await buildSwapPlan(
-    { gate: s1Gate, clientOptions: { fetch: fetchNoRouted, minIntervalMs: 0 } },
-    baseRequest(),
+    { gate: s1Gate, clientOptions: { fetch: fetchNoRouted, ...offline } },
+    v2Request(),
   );
   assert.equal(result2.attempt, "direct-fallback");
   assert.equal(result2.attempts[0]?.refusalCode, "ROUTE_UNAVAILABLE");
@@ -271,15 +277,7 @@ test("buildSwapPlanFromQuote enforces minBuyAmount floor and createSwapPlanner r
 
   const planner = createSwapPlanner({
     gate: s1Gate,
-    clientOptions: {
-      minIntervalMs: 0,
-      fetch: async (input) => {
-        const url = String(input);
-        return new Response(JSON.stringify(url.includes("/swap-instructions") ? routedSwapIx : routedQuote), {
-          status: 200,
-        });
-      },
-    },
+    client: { requestCount: () => 0, build: async () => ({quote: routedQuote, swapInstructions: routedSwapIx}) },
   });
   const plan = await planner(baseRequest({ minBuyAmount: "31968586" }));
   assert.equal(plan.vaultIndex, 0);
@@ -292,7 +290,6 @@ test("createJupiterClient enforces keyless host, 429 backoff, spacing, and reque
   let attempts = 0;
 
   const client = createJupiterClient({
-    minIntervalMs: 1_000,
     maxRequests: 3,
     maxRetries: 3,
     now: () => now,
@@ -303,45 +300,45 @@ test("createJupiterClient enforces keyless host, 429 backoff, spacing, and reque
     fetch: async (input, init) => {
       attempts++;
       const url = String(input);
-      assert.equal(new URL(url).host, "lite-api.jup.ag");
+      assert.equal(new URL(url).host, "api.jup.ag");
       const headers = new Headers(init?.headers);
       assert.equal(headers.has("x-api-key"), false);
       if (attempts === 1) {
         return new Response("rate limited", { status: 429, headers: { "retry-after": "2" } });
       }
-      return new Response(JSON.stringify(directQuote), { status: 200 });
+      return new Response(JSON.stringify(directV2), { status: 200 });
     },
   });
 
-  const q1 = await client.quote({
+  const q1 = await client.build({
     inputMint: USDC_MINT,
     outputMint: WSOL_MINT,
     amount: "2000000",
-    slippageBps: 150,
+    slippageBps: 50, taker, wrapAndUnwrapSol: true,
   });
-  assert.equal(q1.outAmount, directQuote.outAmount);
+  assert.equal(q1.quote.outAmount, directV2.outAmount);
   assert.equal(client.requestCount(), 2);
   assert.equal(sleeps[0], 2000); // Retry-After: 2s
 
-  // 3rd request succeeds after 1000ms spacing
+  // 3rd request succeeds after 2000ms spacing
   now += 200;
-  await client.quote({
+  await client.build({
     inputMint: USDC_MINT,
     outputMint: WSOL_MINT,
     amount: "2000000",
-    slippageBps: 150,
+    slippageBps: 50, taker, wrapAndUnwrapSol: true,
   });
   assert.equal(client.requestCount(), 3);
-  assert.equal(sleeps.includes(800), true);
+  assert.equal(sleeps.includes(1800), true);
 
   // 4th request exceeds maxRequests budget
   await assert.rejects(
     () =>
-      client.quote({
+      client.build({
         inputMint: USDC_MINT,
         outputMint: WSOL_MINT,
         amount: "2000000",
-        slippageBps: 150,
+        slippageBps: 50, taker, wrapAndUnwrapSol: true,
       }),
     (err: unknown) => isSwapRefusalError(err) && err.code === "API_ERROR",
   );

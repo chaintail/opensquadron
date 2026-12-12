@@ -1,8 +1,8 @@
 /**
  * Resumable mainnet live swap proof runner for SWP-01 on the rehearsal Squads v4 squadron.
  *
- * Uses ONLY public keyless Solana RPC endpoints, the keyless Jupiter Swap v1 host
- * (`lite-api.jup.ag`), and OpenSquadron's own packages (`@opensquadron/swap`,
+ * Uses ONLY public keyless Solana RPC endpoints, the keyless Jupiter Swap V2 host
+ * (`api.jup.ag/swap/v2/build`), and OpenSquadron's own packages (`@opensquadron/swap`,
  * `@opensquadron/squads`, `@opensquadron/solana`, `@opensquadron/decode`,
  * `@opensquadron/txcheck`, `@opensquadron/contracts`).
  *
@@ -69,6 +69,7 @@ import {
   JUPITER_AGGREGATOR_PROGRAM_ID,
   parseSwapGate,
   rawToExact,
+  KEYLESS_JUPITER_HOST,
   recheckProposalQuoteDrift,
   USDC_MINT,
   WSOL_MINT,
@@ -822,7 +823,7 @@ function loadState(): RunState {
     network: "mainnet-beta",
     status: "INCOMPLETE",
     endpoints: [PUBLIC_ENDPOINTS[0], PUBLIC_ENDPOINTS[1]],
-    jupiterHost: swapPolicy.host,
+    jupiterHost: KEYLESS_JUPITER_HOST,
     jupiterRequestsUsed: 0,
     gateSource,
     multisig: REHEARSAL.multisig,
@@ -1493,6 +1494,7 @@ async function runLive(): Promise<void> {
       const driftRecheck = await recheckProposalQuoteDrift(
         { client: jupiterClient, policy: swapPolicy },
         {
+          taker: state.vault,
           sellMint: USDC_MINT,
           buyMint: "SOL",
           sellAmountRaw: state.swap.sellAmountRaw,

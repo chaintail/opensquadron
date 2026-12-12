@@ -6,7 +6,6 @@ import {
   assertSimulatedOutput,
   checkQuoteDrift,
   checkSimulatedOutput,
-  createJupiterClient,
   isSwapRefusalError,
   parseSwapGate,
   recheckProposalQuoteDrift,
@@ -141,15 +140,12 @@ test("recheckProposalQuoteDrift queries keyless client, enforces allow-list, and
     ...directQuote,
     outAmount: "31900000",
   };
-  const client = createJupiterClient({
-    policy,
-    minIntervalMs: 0,
-    fetch: async () => new Response(JSON.stringify(freshQuote), { status: 200 }),
-  });
+  const client = { requestCount: () => 1, build: async () => ({quote: freshQuote, swapInstructions: {}}) };
 
   const recheck = await recheckProposalQuoteDrift(
     { client, policy },
     {
+      taker: "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
       sellMint: USDC_MINT,
       buyMint: "SOL",
       sellAmountRaw: "2000000",
