@@ -204,7 +204,18 @@ class SignLivePipelineTest {
             ),
         )
 
+        val sentMessages = mutableSetOf<String>()
         primaryHandler = { req ->
+            if (req.getValue("method").jsonPrimitive.content == "sendTransaction" &&
+                sentMessages.add(req.getValue("params").jsonArray[0].jsonPrimitive.content)
+            ) {
+                // Model the network only when it receives a new transaction, never at signing.
+                currentProposalBytes = if (currentProposalBytes.contentEquals(proposalActiveBytes)) {
+                    proposalApprovedBytes
+                } else {
+                    proposalExecutedBytes
+                }
+            }
             handleRpc(req, buildAccounts(primaryClockSec), simErr, simUnits, simLogs)
         }
         secondaryHandler = { req ->
@@ -233,11 +244,6 @@ class SignLivePipelineTest {
 
                         override suspend fun signTransactions(release: Release): ByteArray {
                             sent++
-                            currentProposalBytes = if (currentProposalBytes.contentEquals(proposalActiveBytes)) {
-                                proposalApprovedBytes
-                            } else {
-                                proposalExecutedBytes
-                            }
                             return liveMember2Pair.signTransaction(release.transaction(), slot = 0)
                         }
                     }
@@ -647,7 +653,12 @@ class SignLivePipelineTest {
                 TwoEndpointChainClockReader.SYSVAR_OWNER,
             ),
         )
-        primaryHandler = { req -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList(), sentTransactions = sentTxs) }
+        primaryHandler = { req ->
+            if (req.getValue("method").jsonPrimitive.content == "sendTransaction") {
+                currentProposalBytes = proposalApprovedBytes
+            }
+            handleRpc(req, accounts(), JsonNull, 130_000L, emptyList(), sentTransactions = sentTxs)
+        }
         secondaryHandler = { req -> handleRpc(req, accounts(), JsonNull, 130_000L, emptyList()) }
 
         var returnBogus = true
@@ -663,7 +674,6 @@ class SignLivePipelineTest {
                         if (returnBogus) {
                             release.transaction().also { for (i in 1..64) it[i] = 1 }
                         } else {
-                            currentProposalBytes = proposalApprovedBytes
                             liveMember2Pair.signTransaction(release.transaction(), slot = 0)
                         }
                 }
