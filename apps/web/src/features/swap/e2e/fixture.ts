@@ -52,7 +52,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
     quotes: 0, inner: 0, outer: "", sent: 0, fullReads: 0, rpcRequests: 0, disagree: false, moved: false,
     changeAt: Infinity, stale: false, drift: false, reprice: false, tamper: false, noDex: false, low: false,
     wrongProgram: false, wrongToken: false, wrongTick: false, forgedTable: false, changedInstruction: false,
-    signature: "", wire: "", statusReads: 0, genesis: 0, wrongGenesis: false, future: false, badCluster: false,
+    signature: "", wire: "", statusReads: 0, splitStatus: false, genesis: 0, wrongGenesis: false, future: false, badCluster: false,
     fail: false, wrongMint: false, moreRent: false, wrongRoute: false, expired: false, bankSlot: SLOT,
   };
   const account = (owner: Address, lamports: bigint, data = new Uint8Array(0), executable = false) => ({
@@ -174,7 +174,8 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
         case "getSignatureStatuses": {
           state.statusReads++;
           return response({ context, value: params[0].map(value => value === state.signature ?
-            { slot: state.bankSlot, confirmations: 2, confirmationStatus: "confirmed", err: null } : null) });
+            { slot: state.bankSlot, confirmations: 2, confirmationStatus: "confirmed",
+              err: state.splitStatus && address.origin === ENDPOINTS[1] ? "InstructionError" : null } : null) });
         }
         default: throw new Error("Unexpected RPC method " + method);
       }

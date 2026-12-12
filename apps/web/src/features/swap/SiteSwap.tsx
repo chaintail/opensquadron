@@ -52,12 +52,16 @@ export function AppSwapReview(props: Props) {
   const [quoteError, setQuoteError] = useState("");
   const market = useMarket(multisig, quote, now);
   const inflight = useRef<AbortController | null>(null);
-  const expired = !siteCurrent(request);
+  // The request deadline gates release. Once submitted, its own public
+  // receipt still needs an outcome if confirmation takes longer than 90 s.
+  const submitting = useRef(false);
+  const expired = !submitting.current && !siteCurrent(request);
   const deadline = request.receivedAt + SITE_LIFETIME;
   const seconds = Math.ceil((Math.min(deadline, quote ? quote.started + QUOTE_LIFETIME : Infinity) - now) / 1000);
   const holdings = JSON.stringify(choices(balances.data ?? [], vaultIndex, vaultAddress));
   const ready = !!device && !!balances.data && !balances.isError && !expired;
   useEffect(() => {
+    if (submitting.current) return;
     let live = true;
     setTerms(undefined);
     setFailure("");
@@ -100,7 +104,9 @@ export function AppSwapReview(props: Props) {
   }
 
   function result(status: "submitted" | "pending", index: string) {
-    if (siteCurrent(request)) props.onResult({ status, index });
+    try {
+      if (request.isCurrent() === true) props.onResult({ status, index });
+    } catch { /* A closed site cannot undo the submission. */ }
     if (status === "submitted") {
       showToast(`Proposal #${index} created`);
       void queries.invalidateQueries({ predicate: q => ["useProposals", "useSquadron", "useOverview"].includes(String(q.queryKey[3])) });
@@ -172,7 +178,8 @@ export function AppSwapReview(props: Props) {
       </>}
     </div>
     {reviewing && device && quote && <ReviewSheet device={device} quote={quote} creator={creator}
-      active={active} checks={market} now={now} close={() => { setReviewing(false); setAttempted(true); }}
+      active={active} checks={market} now={now} pending={record => { submitting.current = !!record; }}
+      close={() => { setReviewing(false); setAttempted(true); }}
       created={index => result("submitted", index)} unconfirmed={index => result("pending", index)} />}
   </section>;
 }

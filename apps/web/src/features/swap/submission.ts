@@ -50,7 +50,8 @@ export async function settle(device: Device, key: string, pending: Pending, sign
     rpc: device.rpc, ...device.broadcast, signed: signed ?? "", signature: pending.signature,
     lastValidBlockHeight: pending.lastValidBlockHeight, resumeOnly: !signed,
   });
-  if (result.state === "cancelled" || result.state === "undecided") return;
+  if (result.state === "cancelled" || result.state === "undecided" ||
+      ("signature" in result && result.signature !== pending.signature)) return;
   if (memory.get(key)?.signature === pending.signature) memory.delete(key);
   try {
     if (pendingFor(key)?.signature === pending.signature) localStorage.removeItem(key);
