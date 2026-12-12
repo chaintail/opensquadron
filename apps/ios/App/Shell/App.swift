@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct OpenSquadronApp: App {
+    @UIApplicationDelegateAdaptor(MemberAlertDelegate.self) private var alerts
     private let layout = ShellLayout(features: ShellRegistry.features, webHost: ShellRegistry.webHost)
 
     init() {
