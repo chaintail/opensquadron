@@ -27,6 +27,20 @@ function provider(): DataProvider {
   if (payer) data.snapshot.members.find(m => m.key === TREASURER)!.key = payer;
   if (which === "empty") data.overview.balances = data.overview.balances.filter((b) => !(b.holder === "vault" && b.vaultIndex === 0));
   if (which === "stale") for (const b of data.overview.balances) if (b.price) b.price = { ...b.price, stale: true };
+  if (which === "keyed-age" || which === "future-price" || which === "invalid-price") {
+    for (const { price } of data.overview.balances) {
+      if (!price) continue;
+      if (which === "keyed-age") {
+        price.source = "cmc";
+        price.sourceAt = price.observedAt;
+        price.observedAt -= 116_000;
+      } else if (which === "future-price") {
+        price.sourceAt = price.observedAt + 4_001;
+      } else {
+        price.value = "0";
+      }
+    }
+  }
   if (which === "reserve") {
     const owner = data.snapshot.vaults.find(v => v.index === 1)!.address;
     data.overview.balances.push({ holder: "vault", vaultIndex: 1, owner, asset: { mint: "SOL", decimals: 9 }, amount: "100000000" });

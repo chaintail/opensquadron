@@ -51,6 +51,7 @@ struct ShellView: View {
             content
                 .environment(\.kitNarrow, geo.size.width <= 375)
         }
+        .modifier(MemberAlertLifecycle(navigator: nav))
         .environmentObject(badges)
         .environmentObject(nav)
         .onOpenURL { url in

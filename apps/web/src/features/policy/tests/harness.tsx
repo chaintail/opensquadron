@@ -80,6 +80,11 @@ function dataFor(name: string): FixtureData {
   d.overview.balances = [...d.overview.balances, jup];
   const usdc = d.overview.balances.find((b) => b.asset.symbol === "USDC")!.asset.mint;
   d.prices = { SOL: read("130.05"), [usdc]: read("1.0003"), [JUP]: read("0.40") };
+  if (name === "price-age") {
+    d.prices.SOL = { ...read("130.05"), source: "pyth", observedAt: now - 60_000 };
+    d.prices[usdc] = { ...read("1.0003"), sourceAt: now - 120_000 };
+    d.prices[JUP] = { ...read("0.40"), sourceAt: now + 4_000 };
+  }
   const pool = (mint: string, reserve: string, dex: string) => ({ pool: `${dex}Pool1111111111111111111111111111111111`, dex, baseMint: mint, quoteMint: usdc, reserveUsd: reserve, volume24hUsd: "900000", source: "coingecko" as const, observedAt: now - 12_000 });
   d.pools = { SOL: [pool("SOL", "4210000", "Orca")], [usdc]: [pool(usdc, "638000000", "Jupiter")], [JUP]: [pool(JUP, "200000", "Raydium")] };
 

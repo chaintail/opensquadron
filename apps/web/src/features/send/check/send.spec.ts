@@ -22,6 +22,10 @@ const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const PAGE = "/src/features/send/check/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
 
+test.beforeEach(async ({ page }) => {
+  await page.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
+});
+
 async function open(page: Page, o: { case?: string; wallet?: boolean; query?: string } = {}) {
   if (o.wallet !== false) await installTransferWallet(page);
   await page.clock.setFixedTime(READ_AT + 4_000);
@@ -147,6 +151,36 @@ test.describe("states", () => {
     await expect(page.getByTestId("s07-retry")).toHaveText("Try again");
     await page.goto(`${PAGE}?case=empty`);
     await expect(page.getByTestId("s07-empty")).toBeVisible();
+  });
+
+  for (const [scenario, source, limit] of [["default", "Pyth", 60_000], ["keyed-age", "CoinMarketCap", 4_000]] as const) {
+    test(`the ${source} estimate expires without changing the transfer amount`, async ({ page }) => {
+      await open(page, { case: scenario, wallet: false, query: "vault=0&mint=SOL" });
+      const amount = page.getByTestId("s07-amount");
+      const estimate = page.getByTestId("s07-estimate");
+      await expect(estimate).toHaveCount(0);
+      await amount.fill("0.000000001");
+      await expect(estimate).toHaveText("<$0.01");
+      await amount.fill("0.5");
+      await page.clock.setFixedTime(READ_AT + limit);
+      await expect(estimate).toHaveText("≈ $69.10");
+      await expect(page.getByTestId("s07-price")).toContainText(source);
+      await page.clock.setFixedTime(READ_AT + limit + 1);
+      await expect(page.getByTestId("s07-price")).toContainText("old");
+      await expect(estimate).toHaveCount(0);
+      await expect(amount).toHaveValue("0.5");
+    });
+  }
+
+  test("a bad clock or a zero price never becomes a dollar estimate", async ({ page }) => {
+    await open(page, { case: "future-price", wallet: false });
+    await page.getByTestId("s07-amount").fill("1");
+    await expect(page.getByTestId("s07-price")).toContainText("time invalid");
+    await expect(page.getByTestId("s07-estimate")).toHaveCount(0);
+    await page.goto(`${PAGE}?case=invalid-price`);
+    await page.getByTestId("s07-amount").fill("1");
+    await expect(page.locator(".s07-usd")).toHaveText("USD price unavailable");
+    await expect(page.getByTestId("s07-estimate")).toHaveCount(0);
   });
 
   test("stale prices read old; watching only offers no create", async ({ page }) => {

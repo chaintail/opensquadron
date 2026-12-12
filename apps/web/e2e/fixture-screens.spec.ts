@@ -35,6 +35,32 @@ test.describe("all merged screens on fixtures", () => {
 });
 
 test.describe("fixture user flows", () => {
+  test("Apps is one tap from the treasury and other tools keep the active squadron", async ({ page }, info) => {
+    const harness = await bootFixturePage(page, { identity: "watch" });
+    const target = FIXTURE_ROUTES.find(r => r.feature === "apps")!.path;
+    const base = target.slice(0, -"/apps".length);
+    await openFixturePage(page, base);
+    const nav = page.getByRole("navigation", { name: "Main", exact: true });
+    await nav.getByRole("link", { name: "Apps", exact: true }).click();
+    await expect(page.getByTestId("apps-vault")).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Apps", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(new RegExp(target + "$"));
+    await assertNoHorizontalOverflow(page);
+    if (isPhone(info)) {
+      await page.getByTestId("tab-more").click();
+      await expect(page.getByTestId("more-risk")).toHaveAttribute("href", base + "/risk");
+      await page.getByTestId("more-limits").click();
+    } else {
+      await nav.locator("summary").filter({ hasText: "Squadron" }).click();
+      await nav.getByRole("link", { name: "Spending limits" }).click();
+    }
+    await expect(page.getByTestId("s31")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(base + "/limits$"));
+    await assertNoHorizontalOverflow(page);
+    expect(await walletSignedCount(page)).toBe(0);
+    harness.assertClean();
+  });
+
   test("Landing and Proof: public treasury view links to Proof signatures", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "none" });
     await openFixturePage(page, "/");

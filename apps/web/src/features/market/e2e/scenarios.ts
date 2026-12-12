@@ -87,6 +87,10 @@ export function bend(name: string): FixtureData {
       delete data.prices.SOL;
       for (const b of data.overview.balances) if (b.asset.mint === "SOL") { delete b.price; delete b.valueUsd; }
       break;
+    case "mixed-clocks":
+      data.prices.SOL = cmc("138.20", at, 100_000);
+      data.prices[FIXTURE_USDC]!.observedAt = at - 56_000;
+      break;
     case "stalepeg":
       data.prices[FIXTURE_USDC]!.stale = true;
       for (const b of data.overview.balances) if (b.asset.mint === FIXTURE_USDC && b.price) b.price.stale = true;

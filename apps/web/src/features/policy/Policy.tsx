@@ -14,6 +14,7 @@ import type { Address, Exact, Reading, SquadronOverview, UnixMs } from "@opensqu
 import type { Policy as PolicyDoc, PolicyEvaluation } from "@opensquadron/contracts/agentic";
 import { DEFAULT_STABLE_ASSETS, evaluate } from "@opensquadron/policy";
 import { Button, KitStyles, clock, shortKey, sumExact } from "@opensquadron/ui-web";
+import { comparePriceExpiry } from "../../data/market/prices.ts";
 import { useOverview, usePools, usePrices, useRisk, useSquadron } from "../../data/api/index.ts";
 import { useIdentity, useParams } from "../../app/index.ts";
 import { PolicyUnavailable } from "./client.ts";
@@ -101,7 +102,7 @@ function AssetPrice({ symbol, mint, markUsd, price, now }: { symbol: string; min
   const list = pools.data ?? [];
   const stable = DEFAULT_STABLE_ASSETS.includes(symbol);
   const longTail = !stable && symbol !== "SOL";
-  return <PriceRow now={now} line={{ symbol, mint, price, poolUsd: deepestPoolUsd(list), tail: longTail ? tailValue(markUsd, list, mint) : null }} />;
+  return <PriceRow now={Math.max(now, Date.now())} line={{ symbol, mint, price, poolUsd: deepestPoolUsd(list), tail: longTail ? tailValue(markUsd, list, mint) : null }} />;
 }
 
 interface Held {
@@ -111,7 +112,7 @@ interface Held {
   fallback: Reading<Exact> | null;
 }
 
-function heldAssets(ov: SquadronOverview | undefined): Held[] {
+function heldAssets(ov: SquadronOverview | undefined, now: UnixMs): Held[] {
   if (!ov) return [];
   const by = new Map<string, { symbol: string; values: Exact[]; price: Reading<Exact> | null }>();
   const nameOf = (a: { mint: string; symbol?: string | undefined }) => a.symbol ?? shortKey(a.mint);
@@ -119,7 +120,7 @@ function heldAssets(ov: SquadronOverview | undefined): Held[] {
     if (b.holder !== "vault") continue;
     const e = by.get(b.asset.mint) ?? { symbol: nameOf(b.asset), values: [], price: null };
     if (b.valueUsd !== undefined) e.values.push(b.valueUsd);
-    e.price ??= b.price ?? null;
+    if (b.price && (!e.price || comparePriceExpiry(b.price, e.price, now) < 0)) e.price = b.price;
     by.set(b.asset.mint, e);
   }
   return [...by.entries()].map(([mint, e]) => ({ symbol: e.symbol, mint, markUsd: sumExact(e.values), fallback: e.price }));
@@ -157,7 +158,7 @@ export function Policy() {
   const queryClient = useQueryClient();
   const desktop = useDesktop();
   const lift = useTabbarLift();
-  const now = useNow(1000);
+  const now = Math.max(useNow(1000), Date.now());
 
   const policyQ = usePolicy(multisig);
   const squadronQ = useSquadron({ multisig });
@@ -217,7 +218,7 @@ export function Policy() {
 
   const breaches = evals ? breachCount(evals) : 0;
   const checkedAt = riskQ.data ? clock(riskQ.data.observedAt, now) : null;
-  const held = useMemo(() => heldAssets(overviewQ.data), [overviewQ.data]);
+  const held = useMemo(() => heldAssets(overviewQ.data, now), [overviewQ.data, now]);
 
   const version = useMemo<VersionModel | null>(() => {
     if (!policy) return null;

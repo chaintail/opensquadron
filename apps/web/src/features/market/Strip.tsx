@@ -12,7 +12,7 @@ import { Link, ReadErrorText } from "../../app/index.ts";
 import type { Exact, GlobalMetrics, Reading, UnixMs } from "@opensquadron/contracts";
 import { Button, Explain, Glyph, LiveValue, SectionHead } from "@opensquadron/ui-web";
 import { usePriceHistory } from "../../data/api/index.ts";
-import { chipText, assetRoute, isOld, dayChange, fearStep, fearText, fullMoney, oldest, peg, priceText, shareText, shortMoney } from "./model.ts";
+import { chipText, assetRoute, isOld, dayChange, fearStep, fearText, fullMoney, summaryReading, peg, priceText, shareText, shortMoney } from "./model.ts";
 import type { HeldAsset } from "./model.ts";
 import { Attribution, ReadingChip, useNow } from "./parts.tsx";
 import { useMarket } from "./useMarket.ts";
@@ -155,7 +155,7 @@ export function StripView({ market, multisig, now }: { market: MarketState; mult
   if (market.status === "empty") return null;
   const loading = market.status === "loading";
   const readings = market.held.slice(0, 4).flatMap((a) => (market.prices[a.mint] ? [market.prices[a.mint]!] : []));
-  const old = oldest(readings);
+  const old = summaryReading(readings, now);
   const coingecko = readings.some((r) => r.source === "coingecko");
   return (
     <section className="s16-strip-section" data-testid="s16" aria-labelledby="s16-title" aria-busy={loading || undefined}>

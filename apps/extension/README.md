@@ -29,4 +29,6 @@ node --test tests/*.test.mjs
 python3 package.py /tmp/opensquadron-companion.zip
 ```
 
-The tests use an isolated profile, a local test site and intercepted review documents. The browser test triggers an actual extension action and runs the packaged popup document in an inactive tab so that its DOM is available to Playwright. It exercises the transport with an isolated reviewer. The app owns transaction validation and has its own tests. No mainnet sites, signing keys or funds are used in these checks.
+The checks use isolated Chromium profiles, a local site, and intercepted review documents. A real toolbar action grants access to that tab. An inactive tab loads the packaged popup so Playwright can check its contents.
+
+The end-to-end review uses the development build of OpenSquadron and a throwaway Wallet Standard member. Only the local bank receives a signed packet. The tests inspect its exact instructions and signature and verify the site receives only the proposal status and number. They also cover a changed vault, decline, disconnect and disagreement between the two network providers. No real wallet, funds, external dApp or mainnet service participates. Compatibility with live sites needs separate testing.

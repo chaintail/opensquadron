@@ -18,6 +18,13 @@ final class KitLogicTests: XCTestCase {
         XCTAssertEqual(KitLogic.holdMs(.create, long: nil), KitLogic.holdDurationMs)
     }
 
+    func testMemberSignInHasDistinctAccessibleWording() {
+        let labels = KitLogic.holdLabels(.signIn, object: "for alerts")
+        XCTAssertEqual(labels.idle, "Hold to sign in")
+        XCTAssertEqual(labels.accessible, "Hold to sign in for alerts")
+        XCTAssertEqual(KitLogic.holdMs(.signIn, long: nil), KitLogic.holdDurationMs)
+    }
+
     func testHoldLabels() {
         let l = KitLogic.holdLabels(.approve, object: "proposal 3")
         XCTAssertEqual(l.idle, "Hold to approve")

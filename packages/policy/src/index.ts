@@ -32,6 +32,6 @@ export type {
   PolicySignature,
   PolicyThresholdResult,
 } from "./signature.ts";
-export { DEFAULT_STABLE_ASSETS, RATIO_PLACES, breaches, evaluate, groupByTag, permissionMask } from "./evaluate.ts";
+export { DEFAULT_STABLE_ASSETS, RATIO_PLACES, breaches, evaluate, evaluateOnChain, groupByTag, permissionMask } from "./evaluate.ts";
 export type { PolicyInputs } from "./evaluate.ts";
 export { canonicalJson } from "./canonical.ts";

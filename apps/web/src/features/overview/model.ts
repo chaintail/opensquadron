@@ -23,7 +23,7 @@ import { NBSP, PATTERNS, age, decimalParts, percent, tokenAmount, usd } from "@o
 import type { FormationInput, Pattern, StripState } from "@opensquadron/ui-web";
 import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
 import { LIQUID_STABLE_MINTS, verifiedSymbol, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
-import { assetName, balanceReadings, millis, outdated, priceKey, quote } from "../../data/market/prices.ts";
+import { assetName, balanceReadings, millis, outdated, priceAge, priceKey, quote } from "../../data/market/prices.ts";
 import type { PriceCheck, Quote } from "../../data/market/prices.ts";
 import { heldAssets } from "../market/model.ts";
 import { byIndexDesc, hasUnknownInstruction, isFlagged, isOpen, kindWord, leadAction, needsYou, stripAge, stripAmount, warningFlag } from "../proposals/model.ts";
@@ -141,14 +141,19 @@ export function allocation(balances: readonly ValuedBalance[]): AllocationItem[]
   }));
 }
 
-/** One chip per provider. Its oldest contributing price governs the age. */
-export function sources(balances: readonly ValuedBalance[]): Reading<unknown>[] {
+/** One chip per provider. Keep bad clocks visible, then the oldest contributing price. */
+export function sources(balances: readonly ValuedBalance[], now?: number): Reading<unknown>[] {
   const prices = new Map<string, Reading<Exact>>();
   for (const { price, valueUsd } of balances) {
     if (!price || valueUsd === undefined || compare(valueUsd, "0") === 0) continue;
     const prev = prices.get(price.source);
     const oldest = prev && millis(prev) <= millis(price) ? prev : price;
-    prices.set(price.source, price.stale || prev?.stale ? { ...oldest, stale: true } : oldest);
+    let selected = oldest;
+    if (now !== undefined) {
+      if (prev && priceAge(prev, now).invalid) selected = prev;
+      else if (priceAge(price, now).invalid) selected = price;
+    }
+    prices.set(price.source, price.stale || prev?.stale ? { ...selected, stale: true } : selected);
   }
   return [...prices.values()];
 }
@@ -178,7 +183,7 @@ export function exposurePrice(balance: ValuedBalance | undefined, check: PriceCh
     (check.status === "single" || check.status === "compared") ? price : null;
 }
 
-export function hero(overview: SquadronOverview, vaultIndex: number | null): HeroModel {
+export function hero(overview: SquadronOverview, vaultIndex: number | null, now?: number): HeroModel {
   const held = holdingsOf(overview.balances, vaultIndex);
   const navUsd = vaultIndex === null ? overview.navUsd : sum(held.map((b) => b.valueUsd ?? "0"));
   const nonzero = held.filter(isHolding);
@@ -197,7 +202,7 @@ export function hero(overview: SquadronOverview, vaultIndex: number | null): Her
   return {
     navUsd,
     day,
-    readings: sources(held),
+    readings: sources(held, now),
     missingSource: nonzero.some((b) => b.valueUsd !== undefined && !b.price),
     priced,
     unpriced,

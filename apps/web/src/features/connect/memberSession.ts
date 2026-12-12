@@ -25,8 +25,9 @@ function origin(value: string): string | undefined {
 export function memberDestination(appUrl: string, serverUrl: string, configuredUrl: string): MemberDestination {
   if (!serverUrl) return { ok: false, reason: "unset" };
   const app = origin(appUrl), server = origin(serverUrl);
-  if (!app || !server || new URL(app).protocol !== new URL(server).protocol) return { ok: false, reason: "insecure" };
+  if (!app || !server) return { ok: false, reason: "insecure" };
   if (server !== app && server !== origin(configuredUrl)) return { ok: false, reason: "custom" };
+  if (new URL(app).protocol !== new URL(server).protocol) return { ok: false, reason: "insecure" };
   return { ok: true, origin: Object.freeze({ app, server }) };
 }
 

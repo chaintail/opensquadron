@@ -138,3 +138,15 @@ test("Phoenix checks its trader before signing, in direct and hosted settings", 
   await expect(page.getByTestId("perps-result")).toContainText(phone ? "collateral deposit" : "Phoenix short");
   expect(await page.evaluate(() => (window as any).__s20Signed.length)).toBe(1);
 });
+
+test("stale spot, future marks and stale carry never appear as current information", async ({ page }) => {
+  for (const kase of ["old-source", "future-market"]) {
+    await page.goto(pagePath + "?case=" + kase);
+    await expect(page.getByText("Price expired. This is a preview.")).toBeVisible();
+    await expect(page.getByTestId("s20-create")).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Refresh", exact: true }).first()).toBeVisible();
+  }
+  await page.goto(pagePath + "?case=old-carry");
+  await expect(page.getByTestId("s20-create")).toBeEnabled();
+  await expect(page.getByTestId("s20-result-carry")).toHaveText("—");
+});

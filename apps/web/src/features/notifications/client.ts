@@ -1,15 +1,10 @@
-/** Web Telegram linking uses a separate handshake from device registration.
- * Only a server with that optional capability can confirm a live link.
- * The development client simulates the interaction on this device.
- */
+/** Dedicated development preview, explicitly installed by the isolated screen harness. */
 export interface LinkStart {
-  /** One-time code the person sends to the bot. */
+  /** Example code displayed by screen tests. */
   code: string;
-  /** Opens the bot in Telegram. */
-  botUrl: string;
 }
 
-/** `off`: the server has no Telegram alerts (it does not offer the route). */
+/** The injected screen harness can simulate a disabled provider. */
 export type LinkStatus = { linked: true; handle: string } | { linked: false; off?: true };
 
 export interface NotifyClient {
@@ -29,13 +24,10 @@ export function setNotifyClient(factory: Factory | null): void {
   injected = factory;
 }
 
-export async function getNotifyClient(scope: string, server: string, wallet: string, signal: AbortSignal): Promise<NotifyClient | null> {
-  if (import.meta.env.DEV) {
-    if (injected) return injected(scope);
-    const { createFixtureClient } = await import("./fixtureClient.ts");
-    return createFixtureClient({ scope });
-  }
-  if (!server) return null;
-  const { serverClient } = await import("./serverClient.ts");
-  return serverClient(server, undefined, { wallet, signal });
+export function hasPreview(): boolean {
+  return import.meta.env.DEV && injected !== null;
+}
+
+export function getNotifyClient(scope: string): NotifyClient | null {
+  return import.meta.env.DEV && injected ? injected(scope) : null;
 }

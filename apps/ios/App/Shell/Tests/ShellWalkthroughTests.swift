@@ -35,6 +35,7 @@ final class ShellWalkthroughTests: XCTestCase {
             "squadrons",
             "connect",
             "settings",
+            "notifications",
             "proposal/{multisig}/{index}",
             "proposal/{multisig}/{index}/sign/{action}",
         ]))
@@ -53,7 +54,7 @@ final class ShellWalkthroughTests: XCTestCase {
 
         nav.open("more")
         XCTAssertEqual(nav.selectedTab, "more")
-        for destination in ["address-book", "members", "limits", "activity", "create"] {
+        for destination in ["address-book", "members", "limits", "activity", "create", "notifications"] {
             nav.open(destination)
             XCTAssertEqual(nav.paths["more"]?.last?.pattern, destination)
             nav.back()

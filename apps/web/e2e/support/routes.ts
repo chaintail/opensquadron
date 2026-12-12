@@ -3,6 +3,8 @@
  * Checked offline against `apps/web/src/features/<name>/route.tsx` so new merged screens cannot
  * silently miss fixture coverage.
  */
+import { multisigPda } from "@opensquadron/txcheck";
+import snapshot from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
 import { FIXTURE_MULTISIG } from "./page.ts";
 
 export interface FixtureRouteCase {
@@ -43,6 +45,8 @@ export const FIXTURE_ROUTES: readonly FixtureRouteCase[] = [
   { feature: "addressbook", screen: "Address book", path: "/addressbook", rootTestId: "ab", identity: "wallet" },
   { feature: "members-change", screen: "Member changes", path: `/s/${FIXTURE_MULTISIG}/members/change`, rootTestId: "wc", identity: "wallet" },
   { feature: "import", screen: "S14 Import", path: `/s/${FIXTURE_MULTISIG}/import`, rootTestId: "s14", identity: "wallet" },
+  // Apps validates vault derivation even for a visit. Use the local wallet bank's real PDAs.
+  { feature: "apps", screen: "Apps", path: `/s/${multisigPda(snapshot.createKey)}/apps`, rootTestId: "apps-vault", identity: "wallet" },
   { feature: "activity", screen: "S15 Activity", path: `/s/${FIXTURE_MULTISIG}/activity`, rootTestId: "s15-count", identity: "wallet" },
   { feature: "market", screen: "S16 Market", path: `/s/${FIXTURE_MULTISIG}/market`, rootTestId: "s16-page", identity: "wallet" },
   { feature: "mcp", screen: "S27 AI apps", path: "/ai-apps", rootTestId: "s27", identity: "wallet" },

@@ -79,8 +79,14 @@ export function permissionMask(m: Pick<Member, "initiate" | "vote" | "execute">)
 }
 
 type Evaluator = (p: Policy, i: PolicyInputs) => PolicyEvaluation[];
+type ChainRule = { [K in PolicyRuleId]: (typeof RULES)[K]["onChain"] extends true ? K : never }[PolicyRuleId];
+type ChainInputs = Pick<PolicyInputs, "snapshot" | "onChainFloors">;
 
-const EVALUATORS: Record<PolicyRuleId, Evaluator> = {
+function onChain(id: PolicyRuleId): id is ChainRule {
+  return RULES[id].onChain;
+}
+
+const EVALUATORS: Record<Exclude<PolicyRuleId, ChainRule>, Evaluator> = {
   runway(p, i) {
     // Liquid reserves over the policy's monthly spend. With no spend there is no runway to keep.
     const spend = requireExact(p.monthlySpendUsd, "monthlySpendUsd");
@@ -149,22 +155,25 @@ const EVALUATORS: Record<PolicyRuleId, Evaluator> = {
     const limit = p.agent.mayPropose ? p.agent.maxProposalsPerDay : 0;
     return [bounded("agentDailyProposals", undefined, exactInt(i.agentProposalsToday, "agentProposalsToday"), exactInt(limit, "maxProposalsPerDay"), "max")];
   },
-  threshold(_p, i) {
+};
+
+const CHAIN: Record<ChainRule, (i: ChainInputs) => PolicyEvaluation[]> = {
+  threshold(i) {
     const voters = i.snapshot.members.filter((m) => m.kind === "human" && m.vote).length;
     const floor = i.onChainFloors?.threshold ?? Math.min(2, voters);
     return [bounded("threshold", undefined, exactInt(i.snapshot.threshold, "threshold"), exactInt(floor, "threshold floor"), "min")];
   },
-  timeLock(_p, i) {
+  timeLock(i) {
     const floor = i.onChainFloors?.timeLockSec ?? 0;
     return [bounded("timeLock", undefined, exactInt(i.snapshot.timeLockSec, "timeLockSec"), exactInt(floor, "time lock floor"), "min")];
   },
-  agentPermission(_p, i) {
+  agentPermission(i) {
     // An agent key holds Initiate only (mask 1): it proposes and never approves or executes.
     const agents = i.snapshot.members.filter((m) => m.kind === "agent");
     const several = agents.length > 1;
     return agents.map((m) => bounded("agentPermission", several ? m.key : undefined, exactInt(permissionMask(m), "mask"), exactInt(PERMISSION.initiate, "initiate"), "equal"));
   },
-  spendingLimit(_p, i) {
+  spendingLimit(i) {
     // Spent in the period against the amount. A spending limit an agent key can use moves funds without a vote:
     // that is a breach with the whole amount against a limit of zero.
     const agentKeys = new Set(i.snapshot.members.filter((m) => m.kind === "agent").map((m) => m.key));
@@ -177,12 +186,18 @@ const EVALUATORS: Record<PolicyRuleId, Evaluator> = {
   },
 };
 
+/** Evaluate the settings enforced by Squads, including when the squadron has no signed policy. */
+export function evaluateOnChain(snapshot: SquadronSnapshot, onChainFloors?: PolicyInputs["onChainFloors"]): PolicyEvaluation[] {
+  const inputs = { snapshot, ...(onChainFloors ? { onChainFloors } : {}) };
+  return RULE_ORDER.filter(onChain).flatMap((id) => CHAIN[id](inputs));
+}
+
 /**
  * Evaluate a policy against the treasury and the squadron snapshot. Pass a policy that `checkPolicy` accepted.
  * Results come in rule-table order, advisory rules first, then on-chain rules.
  */
 export function evaluate(policy: Policy, inputs: PolicyInputs): PolicyEvaluation[] {
-  return RULE_ORDER.flatMap((id) => EVALUATORS[id](policy, inputs));
+  return RULE_ORDER.flatMap((id) => onChain(id) ? CHAIN[id](inputs) : EVALUATORS[id](policy, inputs));
 }
 
 /** The evaluations in breach. */

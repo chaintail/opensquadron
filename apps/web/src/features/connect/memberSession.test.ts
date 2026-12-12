@@ -75,6 +75,8 @@ test("only the app or build-time server can receive a proof, with loopback reser
   assert.deepEqual(memberDestination(app, app, ""), { ok: true, origin: { app, server: app } });
   assert.deepEqual(memberDestination(app, server, server + "/"), { ok: true, origin: { app, server } });
   assert.deepEqual(memberDestination(app, "https://custom.example", server), { ok: false, reason: "custom" });
+  assert.deepEqual(memberDestination("http://localhost:5383", "https://custom.example", ""), { ok: false, reason: "custom" });
+  assert.deepEqual(memberDestination(app, "http://localhost:5383", "http://localhost:5383"), { ok: false, reason: "insecure" });
   for (const untrusted of ["http://server.example", "http://127.0.0.1", server + "/path", server + "?key=example",
     userInfo.href, server + "#x", "https://api.example/../", "javascript:void(0)", "null"]) {
     assert.equal(memberDestination(app, untrusted, untrusted).ok, false);

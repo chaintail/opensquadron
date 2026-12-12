@@ -46,6 +46,10 @@ function dataFor(name: string): FixtureData {
   });
   d.overview.observedAt += shift;
   d.overview.balances = d.overview.balances.map((b) => (b.price ? { ...b, price: restamp(b.price) } : b));
+  if (name === "mixed-clocks" || name === "price-boundary") {
+    d.overview.balances[0]!.price!.observedAt = now - 60_000;
+    if (name === "mixed-clocks") d.overview.balances[1]!.price!.sourceAt = now + 1;
+  }
   d.prices = Object.fromEntries(Object.entries(d.prices).map(([k, r]) => [k, restamp(r)]));
   d.proposals = d.proposals.map((p) => ({
     ...p,
