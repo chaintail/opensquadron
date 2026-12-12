@@ -14,7 +14,7 @@
 # in the run folder on the Mac. When the Mac cannot be reached or the copy fails, the reason is
 # in ~/claudes-world/tmp/opensquadron-ci/ios-gate-<name>.driver.log on do-box.
 # Env: OSQ_DEVMAC_HOST (default dev-mac), OSQ_GATE_LOG_DIR; OSQ_LOCK_WAIT, OSQ_MIN_FREE_GIB
-# and OSQ_IOS_SCHEME pass through to the Mac half.
+# OSQ_IOS_APP_TESTS (1 to run isolated app XCTest) and OSQ_IOS_SCHEME pass through to the Mac half.
 set -uo pipefail
 
 [ $# -eq 2 ] || { sed -n '4,4p' "$0" >&2; exit 2; }
@@ -37,7 +37,11 @@ APP_IF_NOT_RUN=SKIP; [ -f "$WT/apps/ios/project.yml" ] && APP_IF_NOT_RUN=FAIL
 note() { printf '[%s] %s\n' "$(date -u +%H:%M:%SZ)" "$*" >>"$DRIVER_LOG"; }
 
 finish() {   # <PASS|FAIL> <passed/total> <app>
-  echo "IOS-GATE $1 chaincore=$2 app=$3 duration=$(( $(date +%s) - START )) log=$MAC_LOG"
+  local extra=""
+  if [ "${OSQ_IOS_APP_TESTS:-0}" = 1 ]; then
+    extra=" tests=${tests:-0/0} failed=${failed:-0} skipped=${skipped:-0}"
+  fi
+  echo "IOS-GATE $1 chaincore=$2 app=$3$extra duration=$(( $(date +%s) - START )) log=$MAC_LOG"
   [ "$1" = PASS ]; exit $?
 }
 
@@ -83,12 +87,12 @@ rsync -a --delete --prune-empty-dirs \
   --exclude='*' \
   -e "ssh ${SSH_OPTS[*]}" "$WT/" "$HOST:$RUN/src/" >>"$DRIVER_LOG" 2>&1 \
   || { note "STOP: rsync of the sources to $HOST failed"; finish FAIL 0/0 "$APP_IF_NOT_RUN"; }
-rsync -a -e "ssh ${SSH_OPTS[*]}" "$HERE/ios-gate-remote.sh" "$HOST:$RUN/gate/" >>"$DRIVER_LOG" 2>&1 \
+rsync -a -e "ssh ${SSH_OPTS[*]}" "$HERE/ios-gate-remote.sh" "$HERE/ios-app-tests.sh" "$HOST:$RUN/gate/" >>"$DRIVER_LOG" 2>&1 \
   || { note "STOP: rsync of the Mac half to $HOST failed"; finish FAIL 0/0 "$APP_IF_NOT_RUN"; }
 note "rsync done"
 
 env_args=""
-for v in OSQ_LOCK_WAIT OSQ_MIN_FREE_GIB OSQ_IOS_SCHEME; do
+for v in OSQ_LOCK_WAIT OSQ_MIN_FREE_GIB OSQ_IOS_APP_TESTS OSQ_IOS_SCHEME; do
   [ -n "${!v:-}" ] && env_args+="$v=$(printf '%q' "${!v}") "
 done
 # shellcheck disable=SC2029  # expansion on this side is intended
@@ -102,5 +106,11 @@ cc=$(printf '%s' "$line" | sed -n 's/.* chaincore=\([0-9]*\/[0-9]*\).*/\1/p')
 app=$(printf '%s' "$line" | sed -n 's/.* app=\([A-Z]*\).*/\1/p')
 [ -n "$cc" ] || cc=0/0
 [ -n "$app" ] || app=$APP_IF_NOT_RUN
+if [ "${OSQ_IOS_APP_TESTS:-0}" = 1 ]; then
+  tests=$(printf '%s' "$line" | sed -n 's|.* tests=\([0-9]*/[0-9]*\).*|\1|p')
+  failed=$(printf '%s' "$line" | sed -n 's|.* failed=\([0-9]*\).*|\1|p')
+  skipped=$(printf '%s' "$line" | sed -n 's|.* skipped=\([0-9]*\).*|\1|p')
+  [[ "$tests" =~ ^[1-9][0-9]*/[1-9][0-9]*$ && "$failed" = 0 && "$skipped" =~ ^[0-9]+$ ]] || finish FAIL "$cc" "$app"
+fi
 if [ "$rc" -eq 0 ] && printf '%s' "$line" | grep -q ' reason=PASS$'; then finish PASS "$cc" "$app"; fi
 finish FAIL "$cc" "$app"
