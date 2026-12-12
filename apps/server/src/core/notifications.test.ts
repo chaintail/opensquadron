@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -10,7 +10,7 @@ import type { TestContext } from "node:test";
 import { Keypair, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { HealthResponseSchema, SessionResponseSchema } from "@opensquadron/contracts";
 import { createVaultTransaction, makeSvm, propose, requireSuccess, setupMultisig, systemTransferData } from "@opensquadron/testkit";
-import { NotificationStore } from "../notify/index.ts";
+import { fcmScope, NotificationStore } from "../notify/index.ts";
 import { fakeTelegram } from "../notify/fakeTelegram.spec.ts";
 import { encodeBase58 } from "./base58.ts";
 import { localRpc } from "../watcher/test-rpc.ts";
@@ -63,8 +63,8 @@ function squadron(databasePath: string, channel: "telegram" | "fcm" = "telegram"
   const owner = squad.member.publicKey.toBase58();
   const registration = { multisig, channel, target: channel === "telegram" ? "12345" : "offline-fcm-device", events: ["proposal.new" as const] };
   const store = new Store(databasePath);
-  try { new NotificationStore(store.db).register(owner, registration,
-    channel === "telegram" ? { scope: bot.binding.scope, registeredAt: Date.now() - 1000 } : undefined); }
+  const scope = channel === "telegram" ? bot.binding.scope : fcmScope(account.project_id);
+  try { new NotificationStore(store.db).register(owner, registration, { scope, registeredAt: Date.now() - 1000 }); }
   finally { store.close(); }
   return { rpc: localRpc(svm), multisig, owner, registration };
 }
@@ -194,15 +194,18 @@ test("FCM-only environment starts the watcher and delivers through the authentic
   const fakeToken = randomBytes(24).toString("base64url");
   const server = await startServer(config({ DATABASE_PATH: databasePath, HELIUS_RPC_URL: "https://a.test",
     ORBITFLARE_RPC_URL: "https://b.test", FCM_SERVICE_ACCOUNT_JSON: JSON.stringify(account) }), {
+    readMember: member,
     socketPath: join(dir, "http.sock"), routesDirectory: join(dir, "routes"), notifications: { rpc: fixture.rpc },
     fetcher: async (url, init) => {
       urls.push(String(url));
       if (String(url) === "https://oauth2.googleapis.com/token") {
         return Response.json({ access_token: fakeToken, expires_in: 3600, token_type: "Bearer" });
       }
-      assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${fakeToken}`);
+      assert.ok(new Headers(init?.headers).get("authorization") === `Bearer ${fakeToken}`);
       const message = JSON.parse(init!.body as string).message;
-      assert.equal(message.token, "offline-fcm-device"); assert.equal(message.data.type, "proposal.new");
+      assert.equal(message.token, "offline-fcm-device");
+      assert.equal(message.notification, undefined);
+      assert.deepEqual(message.data, { type: "proposal.new", multisig: fixture.multisig, index: "1" });
       return Response.json({ name: "projects/treasury-test/messages/offline-1" });
     },
   });
@@ -298,6 +301,7 @@ test("FCM_SERVICE_ACCOUNT_FILE loads a service account from disk, rejects confli
     READ_RPC_SECONDARY: "https://solana-rpc.publicnode.com",
     FCM_SERVICE_ACCOUNT_FILE: validPath,
   }), {
+    readMember: member,
     socketPath: join(dir, "http.sock"), routesDirectory: join(dir, "routes"), notifications: { rpc: fixture.rpc },
     fetcher: async (url) => {
       urls.push(String(url));
@@ -536,4 +540,37 @@ test("private pairing needs authenticated bot delivery, code, consent and a memb
   assert.deepEqual(await inspect(), { available: false, wallet, multisig, linked: false, registered: true, events: [] });
   assert.equal((await call(socketPath, path, "DELETE", { multisig }, token)).status, 204);
   assert.deepEqual(await inspect(), { available: false, wallet, multisig, linked: false, registered: false, events: [] });
+});
+
+test("an offboarded wallet can recover only its own lost Firebase registration after all senders are disabled", async t => {
+  const dir = await directory(t), socketPath = join(dir, "http.sock");
+  const DATABASE_PATH = join(dir, "server.sqlite");
+  const options = { socketPath, routesDirectory: join(dir, "routes"), readMember: member,
+    notifications: { rpc: localRpc(makeSvm()) }, fetcher: async () => assert.fail("Recovery requires no provider call") };
+  let server = await startServer(config({ ...independent, DATABASE_PATH, FCM_SERVICE_ACCOUNT_JSON: JSON.stringify(account) }), options);
+  t.after(() => server.close());
+  const runtime = server.notifications.runtime!;
+  await runtime.watcher.drain();
+  const wallet = await signedSession(socketPath), other = await signedSession(socketPath);
+  const multisig = Keypair.generate().publicKey.toBase58();
+  const target = randomBytes(32).toString("base64url");
+  const body = { multisig, channel: "fcm", target, events: ["proposal.new"] };
+  const registered = await call(socketPath, "/v1/devices", "POST", body, wallet.token);
+  assert.equal(registered.status, 201);
+  const id = (registered.body as { id: string }).id;
+  assert.equal(runtime.store.device(id)?.binding?.scope, fcmScope(account.project_id));
+  assert.equal(runtime.publish({ type: "proposal.new", multisig, eventId: "pending-before-offboarding", index: "5" }), true);
+  await server.close();
+  server = await startServer(config({ DATABASE_PATH }), { ...options, readMember: async () => null });
+  assert.equal(server.notifications.runtime, undefined);
+  const store = new NotificationStore(server.core.store.db);
+  const revoke = (token: string) => call(socketPath, "/v1/devices/revoke", "POST",
+    { multisig, channel: "fcm", targetSha256: createHash("sha256").update(target, "utf8").digest("hex") }, token);
+  assert.equal((await revoke(other.token)).status, 204);
+  assert.ok(store.device(id));
+  assert.equal(store.pending(Date.now(), 10).length, 1);
+  assert.equal((await revoke(wallet.token)).status, 204);
+  assert.equal(store.device(id), undefined);
+  assert.equal(store.pending(Date.now(), 10).length, 0);
+  assert.equal((await revoke(wallet.token)).status, 204);
 });

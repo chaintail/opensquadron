@@ -70,8 +70,14 @@ all destination data out of proxy logs.
 For [Apple push](../notify-apns/README.md), supply all five APNs settings. An authorized
 member registers the app’s current token and selected events via `POST /v1/devices`.
 A change of team, topic or environment requires a fresh registration. `DELETE /v1/devices/:id`
-lets the owner remove a private destination even after leaving the squadron. APNs and
-Telegram recheck membership immediately before delivery. They send a generic alert.
+lets the owner remove a private destination even after leaving the squadron. If the
+registration response was lost during a token rotation, use the [owner recovery
+endpoint](../notify/README.md#delivery-and-recovery) with a protected digest.
+
+APNs, Telegram and FCM recheck membership immediately before delivery. APNs and
+Telegram send generic alerts. FCM sends only the event type and routing identifiers.
+Android verifies local preferences before displaying generic copy. A Firebase project
+change or an older unbound device requires a fresh registration.
 
 The frozen health schema has no watcher field. Its existing `providers` array now includes
 `{ id: "proposal-watcher", kind: "rpc", ok, reason }`, describing the read-side polling service.
