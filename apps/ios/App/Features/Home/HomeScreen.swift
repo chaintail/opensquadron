@@ -6,6 +6,8 @@ public struct HomeScreen: View {
     @ObservedObject private var data: TreasuryDataStore
     @ObservedObject private var identity: IdentityStore
     private let onOpenRoute: (String) -> Void
+    private let onTransfer: ((Int64, String) -> Void)?
+    @State private var showingReceive = false
     private let onUpdateProposalBadge: (Int) -> Void
 
     @State private var selectedVault: Int64?
@@ -18,11 +20,13 @@ public struct HomeScreen: View {
         identity: IdentityStore = .shared,
         initialVault: Int64? = nil,
         onOpenRoute: @escaping (String) -> Void = { _ in },
+        onTransfer: ((Int64, String) -> Void)? = nil,
         onUpdateProposalBadge: @escaping (Int) -> Void = { _ in }
     ) {
         self.data = data
         self.identity = identity
         self.onOpenRoute = onOpenRoute
+        self.onTransfer = onTransfer
         self.onUpdateProposalBadge = onUpdateProposalBadge
         _selectedVault = State(initialValue: initialVault)
     }
@@ -89,12 +93,22 @@ public struct HomeScreen: View {
             onUpdateProposalBadge(needsModel?.proposalCount ?? 0)
         }
         .onChange(of: data.overview?.snapshot.vaults) { vaults in
+            showingReceive = false
             if let selectedVault, vaults?.contains(where: { $0.index == selectedVault }) != true {
                 self.selectedVault = nil
             }
         }
         .onChange(of: needsModel?.proposalCount ?? 0) { count in
             onUpdateProposalBadge(count)
+        }
+        .onChange(of: data.hasError) { if $0 { showingReceive = false } }
+        .kitSheet(isPresented: $showingReceive) {
+            if let snapshot = data.overview?.snapshot, !data.hasError, !data.mismatch {
+                let options = AssetsLogic.vaultOptions(from: snapshot)
+                if let initial = selectedVault ?? options.first?.index {
+                    ReceiveSheet(vaults: options, initialVaultIndex: initial, onClose: { showingReceive = false })
+                }
+            }
         }
         .kitSheet(isPresented: $showingVaultSheet) {
             if let overview = data.overview {
@@ -142,7 +156,18 @@ public struct HomeScreen: View {
         Text("Updated \(KitTime.clock(at: overview.observedAt, now: nowMs))")
             .font(.footnote.monospacedDigit())
             .foregroundStyle(TreasuryStyle.muted)
-        Button { onOpenRoute("assets") } label: {
+        if !data.hasError && !data.mismatch && !overview.snapshot.vaults.isEmpty {
+            TreasuryActions(
+                prefix: "s05", vaults: AssetsLogic.vaultOptions(from: overview.snapshot), selected: selectedVault,
+                canInitiate: viewer.canSign && overview.snapshot.members.contains { $0.key.value == viewer.key && $0.initiate },
+                transfer: onTransfer, receive: { showingReceive = true }, contacts: { onOpenRoute("address-book") }
+            )
+            .disabled(data.isLoading)
+        }
+        Button {
+            data.openHoldings = OpenHoldings(multisig: overview.snapshot.multisig.value, vault: selectedVault)
+            onOpenRoute("assets")
+        } label: {
             HStack {
                 Text("View assets")
                 Spacer()

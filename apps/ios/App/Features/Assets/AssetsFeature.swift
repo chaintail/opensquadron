@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// S06 Assets (read-only on iPhone) registered as the second tab in the shell.
+/// S06 Assets registered as the second tab in the shell.
 public struct AssetsFeature: Feature {
     public init() {}
 
@@ -13,7 +13,9 @@ public struct AssetsFeature: Feature {
 
     public func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
         TreasurySurface(nav: nav) { data in
-            AssetsScreen(data: data, onOpenRoute: { nav.open($0) })
+            AssetsScreen(data: data, onOpenRoute: { nav.open($0) }, onTransfer: { index, mint in
+                nav.open(SendFeature(), ["vault": String(index), "mint": mint])
+            })
         }
     }
 }

@@ -510,6 +510,7 @@ public enum HomeLogic {
 public final class TreasuryDataStore: ObservableObject {
     public static let shared = TreasuryDataStore()
 
+    @Published var openHoldings: OpenHoldings?
     @Published public var overview: SquadronOverview?
     @Published public var proposals: [ProposalView]
     @Published public var healthFindings: [Finding]
