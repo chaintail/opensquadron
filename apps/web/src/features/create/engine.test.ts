@@ -7,13 +7,65 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EndpointBehindError } from "@opensquadron/solana";
 import { createBank } from "./dev/chain.ts";
-import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, toBase64, toTransaction } from "./engine.ts";
+import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, readCreationFee, sameMessage, signedWire, toBase64, toTransaction } from "./engine.ts";
+import { quoteCreation } from "./quote.ts";
+import { Keypair } from "@solana/web3.js";
 import { createArgs, defaultForm, newRow } from "./model.ts";
 
 const YOU = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const B = "Gn6LJHaxqYXaW61VYQpARuJ8zUA5JBYXsdmcVmZQpmV3";
 
 const form = () => ({ ...defaultForm(), rows: [{ ...newRow(1), key: B }], nextId: 2 });
+
+async function checked(bank: ReturnType<typeof createBank>, creator = YOU) {
+  const made = await prepareCreation(bank.rpc, createArgs(form(), creator)!);
+  assert.ok(made.ok);
+  return made.value;
+}
+
+test("the wallet and device signatures must both belong to the exact reviewed message", async () => {
+  const signer = Keypair.generate();
+  const key = signer.publicKey.toBase58();
+  const bank = createBank({ creator: key, fee: 1n, confirmDelayMs: 0 });
+  const value = await checked(bank, key);
+  const tx = toTransaction(value.prepared);
+  assert.equal(signedWire(value, tx), null);
+  tx.sign([signer]);
+  assert.ok(signedWire(value, tx));
+  tx.signatures[0]!.fill(3);
+  assert.equal(signedWire(value, tx), null);
+  tx.message.recentBlockhash = B;
+  tx.sign([signer]);
+  assert.equal(signedWire(value, tx), null);
+  assert.equal(bank.sent.length, 0);
+});
+
+test("dual simulation quotes rent and fees with exact lamports beyond Number precision", async () => {
+  const bank = createBank({ creator: YOU, fee: 9_007_199_254_740_993n, balance: 10_000_000_000_000_000n, confirmDelayMs: 0 });
+  const value = await checked(bank);
+  const quote = await quoteCreation(bank.rpc, bank.endpoints, value);
+  assert.equal(quote.fee.sol, "9007199.254740993");
+  assert.equal(quote.network, "10000");
+  assert.ok(BigInt(quote.rent) > 0n);
+  assert.equal(BigInt(quote.total), 9_007_199_254_750_993n + BigInt(quote.rent));
+  await assert.rejects(quoteCreation(bank.rpc, bank.endpoints, value, { ...quote, total: "0" }),
+    (error: unknown) => error instanceof CreateStop && error.code === "changed");
+  assert.equal(bank.sent.length, 0);
+});
+
+test("paying just the creation fee cannot cover account rent and the two signatures", async () => {
+  const bank = createBank({ creator: YOU, fee: 1_000_000n, balance: 1_010_000n, confirmDelayMs: 0 });
+  await assert.rejects(quoteCreation(bank.rpc, bank.endpoints, await checked(bank)),
+    (error: unknown) => error instanceof CreateStop && error.code === "unfunded");
+});
+
+test("inconsistent simulations, wrong account addresses and reused endpoints fail closed", async () => {
+  const bank = createBank({ creator: YOU, fee: 10n, confirmDelayMs: 0, chain: "simulationSplit" });
+  const value = await checked(bank);
+  await assert.rejects(quoteCreation(bank.rpc, bank.endpoints, value), EndpointMismatchError);
+  await assert.rejects(quoteCreation(bank.rpc, [bank.rpc, bank.rpc], value), EndpointMismatchError);
+  await assert.rejects(readCreationFee({ ...bank.rpc, readVerified: async () => bank.rpc.readVerified([YOU]) }), EndpointMismatchError);
+});
 
 test("the creation fee is read from ProgramConfig as an exact decimal", async () => {
   for (const [lamports, sol] of [["10000000", "0.01"], ["0", "0"], ["9007199254740993", "9007199.254740993"]] as const) {

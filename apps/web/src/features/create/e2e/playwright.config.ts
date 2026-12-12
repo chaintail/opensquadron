@@ -10,7 +10,7 @@ export default defineConfig({
   timeout: 60_000,
   fullyParallel: true,
   reporter: [["list"]],
-  use: { baseURL: `http://localhost:${port}`, ...(process.env.CHROME_PATH ? { launchOptions: { executablePath: process.env.CHROME_PATH } } : {}) },
+  use: { baseURL: `http://localhost:${port}`, serviceWorkers: "block", ...(process.env.CHROME_PATH ? { launchOptions: { executablePath: process.env.CHROME_PATH } } : {}) },
   webServer: { command: `npx vite --port ${port} --strictPort`, cwd: web, url: `http://localhost:${port}`, reuseExistingServer: true, timeout: 60_000 },
   projects: [
     { name: "phone", use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },

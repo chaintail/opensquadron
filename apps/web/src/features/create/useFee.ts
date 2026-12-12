@@ -23,14 +23,22 @@ export function useFee(rpc: DeviceRpc | null): { fee: FeeState; retry: () => voi
   useEffect(() => {
     if (rpc === null) return;
     let live = true;
+    const timeout = window.setTimeout(() => {
+      live = false;
+      setBehind(false);
+      setFee((was) => was.state === "ready" || was.state === "stale"
+        ? { state: "stale", fee: was.fee } : { state: "error", endpoints: false });
+    }, 15_000);
     void readCreationFee(rpc).then(
       (read) => {
         if (!live) return;
+        window.clearTimeout(timeout);
         setBehind(false);
         setFee({ state: "ready", fee: read });
       },
       (error: unknown) => {
         if (!live) return;
+        window.clearTimeout(timeout);
         if (isEndpointBehindError(error)) {
           setBehind(true);
           setFee((was) => (was.state === "ready" || was.state === "stale" ? { state: "stale", fee: was.fee } : { state: "loading" }));
@@ -42,6 +50,7 @@ export function useFee(rpc: DeviceRpc | null): { fee: FeeState; retry: () => voi
     );
     return () => {
       live = false;
+      window.clearTimeout(timeout);
     };
   }, [rpc, round]);
   useBehindRecheck(behind && rpc !== null, () => setRound((r) => r + 1));

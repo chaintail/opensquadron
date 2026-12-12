@@ -1,14 +1,14 @@
 /**
  * A wallet-standard wallet for checks. It announces itself the way a browser wallet does, connects
- * as the key it is given, and "signs" by returning the transaction with a zero signature: the
- * development chain never verifies signatures, and no key exists here. Not part of any build; the
- * checks hand `walletInit` to `page.addInitScript`.
+ * as the key it is given. Unless a test explicitly installs an isolated Node signing bridge,
+ * it returns a zero signature which must fail creation. No secret key enters the browser.
  */
 export interface FakeWalletOptions {
   address: string;
   name?: string;
   /** When set, signing rejects as a wallet the person closed. */
   refuse?: boolean;
+  bridge?: boolean;
 }
 
 /** Runs in the page. Self-contained: it is serialised by Playwright. */
@@ -37,9 +37,14 @@ export function walletInit(options: FakeWalletOptions): void {
   const publicKey = decode(options.address);
   const chains = ["solana:mainnet", "solana:devnet"];
   const features = ["standard:connect", "standard:events", "solana:signTransaction"];
-  const account = { address: options.address, publicKey, chains, features, label: undefined, icon: undefined };
+  let account = { address: options.address, publicKey, chains, features, label: undefined, icon: undefined };
   const icon = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0E131D"/></svg>');
   const listeners: Record<string, ((p: unknown) => void)[]> = {};
+  const host = window as unknown as { __creationSign: (input: string) => Promise<string>; __creationSwitch: (address: string) => void };
+  host.__creationSwitch = (address: string) => {
+    account = { ...account, address, publicKey: decode(address) };
+    (listeners.change ?? []).forEach((l) => l({ accounts: [account] }));
+  };
   const wallet = {
     version: "1.0.0",
     name: options.name ?? "Solflare",
@@ -56,6 +61,10 @@ export function walletInit(options: FakeWalletOptions): void {
         signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
           if (options.refuse) throw new Error("User rejected the request.");
           (window as unknown as { __walletSigned?: number }).__walletSigned = ((window as unknown as { __walletSigned?: number }).__walletSigned ?? 0) + 1;
+          if (options.bridge) return Promise.all(inputs.map(async ({ transaction }) => {
+            const signed = await host.__creationSign(btoa(String.fromCharCode(...transaction)));
+            return { signedTransaction: Uint8Array.from(atob(signed), (c) => c.charCodeAt(0)) };
+          }));
           return inputs.map((i) => ({ signedTransaction: i.transaction }));
         },
       },

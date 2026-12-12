@@ -15,7 +15,7 @@ import {
   extractSignature,
   isDefinitePreflightRefusal,
 } from "../../data/live/broadcast.ts";
-import type { DeviceRpc, Fee, Prepared } from "./engine.ts";
+import type { DeviceRpc } from "./engine.ts";
 
 export { isDefinitePreflightRefusal };
 
@@ -25,19 +25,11 @@ export const DEFAULT_CONFIRM_TIMEOUT_MS = BROADCAST_CONFIRM_TIMEOUT_MS;
 
 export const CREATE_EXPIRED_MESSAGE = "The transaction expired before it landed. Try again.";
 export const CREATE_UNDECIDED_MESSAGE =
-  "Could not confirm whether the squadron landed yet. Try again to check status before creating another.";
-
-/** An already-signed creation transaction held until confirmed, failed, or proven expired. */
-export interface PendingCreate {
-  readonly value: Prepared;
-  readonly fee: Fee;
-  readonly signedB64: string;
-  readonly signature: Sig;
-}
+  "The squadron is still unconfirmed. Check status again before creating another.";
 
 export type CreateSendOutcome =
   | { readonly kind: "confirmed"; readonly signature: Sig; readonly status: SignatureStatus; readonly sends: number }
-  | { readonly kind: "failed"; readonly signature: Sig; readonly err: string; readonly sends: number }
+  | { readonly kind: "failed"; readonly signature: Sig; readonly status: SignatureStatus; readonly err: string; readonly sends: number }
   | { readonly kind: "expired"; readonly signature: Sig; readonly blockHeight: number; readonly sends: number }
   | { readonly kind: "preflightRefused"; readonly message: string; readonly sends: number }
   | { readonly kind: "undecided"; readonly signature: Sig; readonly message: string; readonly sends: number };
@@ -70,7 +62,8 @@ export function signatureOf(signed: VersionedTransaction): Sig | null {
 async function multisigExistsVerified(rpc: DeviceRpc, multisig: Address): Promise<boolean> {
   try {
     const res = await rpc.readVerified([multisig], { commitment: "confirmed" });
-    return res.read.match && res.accounts[0] !== null;
+    const [a, b] = res.read.endpoints;
+    return res.read.match && !!a && !!b && a !== b && res.accounts[0]?.address === multisig;
   } catch {
     return false;
   }
@@ -120,7 +113,7 @@ export async function sendAndConfirmCreate(options: SendCreateOptions): Promise<
     case "confirmed":
       return { kind: "confirmed", signature: result.signature, status: result.status, sends: result.stats.sends };
     case "failed":
-      return { kind: "failed", signature: result.signature, err: result.err, sends: result.stats.sends };
+      return { kind: "failed", signature: result.signature, status: result.status, err: result.err, sends: result.stats.sends };
     case "expired":
       return {
         kind: "expired",

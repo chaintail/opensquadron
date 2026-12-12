@@ -150,7 +150,7 @@ export function AddressInput({ value, onChange, placeholder, label, invalid, des
       onKeyDown={(e) => {
         if (e.key === "Enter") e.preventDefault();
       }}
-      onChange={(e) => onChange(e.target.value.replace(/\s+/g, ""))}
+      onChange={(e) => onChange(e.target.value)}
     />
   );
 }

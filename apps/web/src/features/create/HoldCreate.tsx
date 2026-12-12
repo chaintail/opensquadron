@@ -125,9 +125,12 @@ export function HoldCreate({
     holding.current = true;
     setPhase("holding");
     buzz(PRESS_BUZZ);
-    const t0 = performance.now() - progress.current * total;
+    // A second tap always starts a full hold, even during the release animation.
+    progress.current = 0;
+    const t0 = performance.now();
     const step = (now: number) => {
       if (!holding.current) return;
+      if (b.disabled || document.hidden || !b.isConnected) { cancel(); return; }
       const k = Math.min(1, Math.max(0, (now - t0) / total));
       progress.current = k;
       draw(k);
@@ -142,10 +145,19 @@ export function HoldCreate({
     };
     draw(Math.max(progress.current, 0.002));
     raf.current = requestAnimationFrame(step);
-  }, [phase]);
+  }, [phase, cancel]);
 
   const isDisabled = Boolean(disabled) || !settled;
-  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  useLayoutEffect(() => {
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", cancel);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", cancel);
+      holding.current = false;
+      cancelAnimationFrame(raf.current);
+    };
+  }, [cancel]);
   useEffect(() => {
     if (isDisabled) cancel();
   }, [isDisabled, cancel]);
@@ -171,7 +183,7 @@ export function HoldCreate({
       data-phase={phase}
       data-settled={settled ? "true" : "false"}
       onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
-        if (e.button !== 0) return;
+        if (!e.isPrimary || e.button !== 0) return;
         e.preventDefault();
         if (btn.current?.hasPointerCapture?.(e.pointerId)) btn.current.releasePointerCapture(e.pointerId);
         btn.current?.focus({ preventScroll: true });
