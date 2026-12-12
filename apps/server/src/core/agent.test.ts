@@ -24,6 +24,7 @@ import { parseTransaction } from "@opensquadron/txcheck";
 import { AgentKeyService } from "../agent-host/keys/index.ts";
 import { AgentHost } from "../agent-host/runner/index.ts";
 import { localRpc } from "../watcher/test-rpc.ts";
+import { fakeTelegram } from "../notify/fakeTelegram.spec.ts";
 import { createServerAgentHost } from "./agent.ts";
 import { Auth } from "./auth.ts";
 import { encodeBase58 } from "./base58.ts";
@@ -330,6 +331,7 @@ test("full fixture server wires one host, auditor verdict notification with body
 
   let now = NOW;
   const telegramSent: { chat_id: string; text: string }[] = [];
+  const bot = fakeTelegram();
   let slowGate: Promise<void> | null = null;
   let activeBalanceCalls = 0;
   let maxConcurrentBalanceCalls = 0;
@@ -338,7 +340,9 @@ test("full fixture server wires one host, auditor verdict notification with body
   const runtime = await startServer(
     baseConfig({
       DATABASE_PATH: dbPath,
-      TELEGRAM_BOT_TOKEN: "offline-wire-token",
+      TELEGRAM_BOT_TOKEN: bot.config.botToken,
+      TELEGRAM_BOT_USERNAME: bot.pairing.username,
+      TELEGRAM_WEBHOOK_SECRET: bot.pairing.webhookSecret,
       HELIUS_RPC_URL: "https://a.test",
       ORBITFLARE_RPC_URL: "https://b.test",
       WATCHER_POLL_INTERVAL_MS: "600000",
@@ -354,7 +358,7 @@ test("full fixture server wires one host, auditor verdict notification with body
       },
       notifications: { rpc: rpcHarness.rpc },
       fetcher: async (url, init) => {
-        assert.equal(String(url), "https://api.telegram.org/botoffline-wire-token/sendMessage");
+        assert.ok(String(url) === "https://api.telegram.org/bot" + bot.config.botToken + "/sendMessage");
         telegramSent.push(JSON.parse(init!.body as string) as { chat_id: string; text: string });
         return Response.json({ ok: true });
       },
@@ -411,7 +415,7 @@ test("full fixture server wires one host, auditor verdict notification with body
     channel: "telegram",
     target: "99999",
     events: ["audit.verdict"],
-  });
+  }, { scope: bot.binding.scope, registeredAt: now });
   const recipient = Keypair.generate().publicKey;
   createVaultTransaction(svm, squadB, [new TransactionInstruction({
     programId: SystemProgram.programId,
@@ -423,15 +427,15 @@ test("full fixture server wires one host, auditor verdict notification with body
   })]);
   requireSuccess(propose(svm, squadB));
 
-  // Watcher detects new proposal on B -> triggers auditor asynchronously -> produces ONE audit.verdict notification with body.
+  // The auditor produces one private alert. The verdict stays in the signed-in app.
   await runtime.notifications.runtime.watcher.poll();
   await runtime.agentHost.drain();
   const flushAudit = await runtime.notifications.runtime.notifier.flush();
   assert.equal(flushAudit.delivered, 1);
   assert.equal(telegramSent.length, 1);
   assert.equal(telegramSent[0]!.chat_id, "99999");
-  assert.match(telegramSent[0]!.text, /Review — Proposal #1/);
-  assert.match(telegramSent[0]!.text, /First payment to a new recipient\./);
+  assert.equal(telegramSent[0]!.text, "OpenSquadron\nOpen the app to review an update.");
+  assert.doesNotMatch(JSON.stringify(telegramSent[0]), /Review — Proposal #1|First payment to a new recipient/);
 
   // Repeat poll and scheduled audit produce ZERO duplicate notifications.
   await runtime.notifications.runtime.watcher.poll();

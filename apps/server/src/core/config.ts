@@ -7,6 +7,8 @@ import { AddressSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
 import { checkEndpointPair } from "@opensquadron/solana";
 import { z } from "zod";
+import { apnsConfig } from "../notify-apns/index.ts";
+import { telegramBinding } from "../notify/telegram.ts";
 import "./test-offline-guard.ts";
 
 const emptyAsUndefined = <T extends z.ZodTypeAny>(schema: T) =>
@@ -159,6 +161,8 @@ const environment = z.object({
   SESSION_RATE_LIMIT_MAX: integer(10, 1_000),
   TRUSTED_PROXY_PEER: emptyAsUndefined(trustedProxyPeerSchema.optional()),
   TELEGRAM_BOT_TOKEN: optionalSetting(z.string().min(1).regex(/^\S+$/)),
+  TELEGRAM_BOT_USERNAME: optionalSetting(z.string().min(1)),
+  TELEGRAM_WEBHOOK_SECRET: optionalSetting(z.string().min(1)),
   FCM_SERVICE_ACCOUNT_JSON: emptyAsUndefined(serviceAccount.optional()),
   FCM_SERVICE_ACCOUNT_FILE: optionalSetting(z.string().min(1)),
   HELIUS_RPC_URL: optionalSetting(httpUrl),
@@ -183,6 +187,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   }
   const fcmServiceAccount = c.FCM_SERVICE_ACCOUNT_JSON
     ?? (c.FCM_SERVICE_ACCOUNT_FILE ? loadServiceAccountFile(c.FCM_SERVICE_ACCOUNT_FILE) : undefined);
+  const apns = apnsConfig(env);
+  const telegram = c.TELEGRAM_BOT_USERNAME && c.TELEGRAM_WEBHOOK_SECRET && c.TELEGRAM_BOT_TOKEN
+    ? Object.freeze({ botToken: c.TELEGRAM_BOT_TOKEN, pairing: Object.freeze({
+      username: c.TELEGRAM_BOT_USERNAME, webhookSecret: c.TELEGRAM_WEBHOOK_SECRET,
+    }) }) : undefined;
+  if ((c.TELEGRAM_BOT_USERNAME || c.TELEGRAM_WEBHOOK_SECRET) && !telegramBinding(telegram)) {
+    throw new Error("Invalid server configuration: Telegram pairing requires a token, username and webhook secret");
+  }
+  // Token-only legacy installations stay dormant. They cannot prove control of a private chat.
+  const notificationsConfigured = Boolean(c.TELEGRAM_BOT_TOKEN || fcmServiceAccount || apns);
 
   const explicitRpcUrl = typeof env.RPC_URL === "string" && env.RPC_URL !== "" ? c.RPC_URL : undefined;
   const watcherRpcUrls = [...new Set([
@@ -192,10 +206,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     explicitRpcUrl,
   ].filter((url): url is string => Boolean(url)))];
 
-  if ((c.TELEGRAM_BOT_TOKEN || fcmServiceAccount) && new URL(c.SIWS_ORIGIN).protocol !== "https:") {
+  if (notificationsConfigured && new URL(c.SIWS_ORIGIN).protocol !== "https:") {
     throw new Error("Invalid server configuration: SIWS_ORIGIN must use HTTPS for notification links");
   }
-  if ((c.TELEGRAM_BOT_TOKEN || fcmServiceAccount) && !hasIndependentRpcPair(watcherRpcUrls)) {
+  if (notificationsConfigured && !hasIndependentRpcPair(watcherRpcUrls)) {
     throw new Error("Invalid server configuration: watcher requires two independent RPC hosts (configure two endpoints from distinct providers such as HELIUS_RPC_URL/RPC_URL and ORBITFLARE_RPC_URL or READ_RPC_SECONDARY)");
   }
   const siwsOrigin = new URL(c.SIWS_ORIGIN).origin;
@@ -211,6 +225,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     trustedProxyPeer: c.TRUSTED_PROXY_PEER,
     notifications: Object.freeze({
       telegramBotToken: c.TELEGRAM_BOT_TOKEN,
+      telegram, apns,
       fcmServiceAccount,
       rpcUrls: watcherRpcUrls, intervalMs: c.WATCHER_POLL_INTERVAL_MS,
     }),

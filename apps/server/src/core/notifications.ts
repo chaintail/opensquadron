@@ -2,12 +2,16 @@ import { createPrivateKey, sign } from "node:crypto";
 import type { ProviderStatus, Rpc } from "@opensquadron/contracts";
 import { SolanaRpc } from "@opensquadron/solana";
 import { createNotificationRuntime } from "../watcher/index.ts";
+import { createApnsProvider } from "../notify-apns/index.ts";
+import type { Transport } from "../notify-apns/transport.ts";
+import { createDeviceRouter, NotificationStore } from "../notify/index.ts";
 import type { SenderOptions } from "../notify/index.ts";
+import type { MemberReader } from "./membership.ts";
 import type { CoreServices } from "./app.ts";
 import type { ServerConfig } from "./config.ts";
 
 /** Offline tests replace the read adapter and provider transport, retaining the real outbox. */
-export interface NotificationOptions { rpc?: Rpc; senders?: SenderOptions }
+export interface NotificationOptions { rpc?: Rpc; senders?: SenderOptions; apnsDriver?: Transport }
 
 const tokenEndpoint = "https://oauth2.googleapis.com/token";
 export function fcmAccessToken(account: NonNullable<ServerConfig["notifications"]["fcmServiceAccount"]>,
@@ -48,26 +52,31 @@ export function fcmAccessToken(account: NonNullable<ServerConfig["notifications"
 }
 
 export function configureNotifications(core: CoreServices, options: NotificationOptions = {},
-  fetcher: typeof fetch = fetch, now: () => number = Date.now) {
+  fetcher: typeof fetch = fetch, now: () => number = Date.now, readMember?: MemberReader) {
   const config = core.config.notifications;
   const senders: SenderOptions = options.senders ?? {
     fetcher,
-    telegram: config.telegramBotToken ? { botToken: config.telegramBotToken } : undefined,
+    telegram: config.telegram,
+    apns: config.apns ? createApnsProvider(config.apns, { driver: options.apnsDriver, now }) : undefined,
     fcm: config.fcmServiceAccount ? {
       projectId: config.fcmServiceAccount.project_id,
       accessToken: fcmAccessToken(config.fcmServiceAccount, fetcher, now),
     } : undefined,
   };
-  const enabled = Boolean(senders.telegram || senders.fcm || senders.webhook);
+  const enabled = Boolean(senders.telegram?.pairing || senders.apns || senders.fcm || senders.webhook);
   let status: ProviderStatus = { id: "proposal-watcher", kind: "rpc", ok: true, reason: enabled ? "ready" : "disabled" };
   const runtime = enabled ? createNotificationRuntime(core, {
     rpc: options.rpc ?? new SolanaRpc(config.rpcUrls, { fetch: fetcher, timeoutMs: core.config.rpcTimeoutMs }),
-    webOrigin: core.config.siwsOrigin, senders, now,
+    webOrigin: core.config.siwsOrigin, senders, now, readMember,
   }) : undefined;
+  // Keep revocation available after disabling the last sender, without initializing a fresh outbox.
+  const router = runtime?.router ?? (core.store.db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='notify_devices'",
+  ).get() ? createDeviceRouter(core, new NotificationStore(core.store.db), { channels: [], now }) : undefined);
   let started = false;
   let closing: Promise<void> | undefined;
   return {
-    runtime,
+    runtime, router,
     health(): ProviderStatus { return { ...status }; },
     start() {
       if (!runtime || started || closing) return;
