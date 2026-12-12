@@ -24,6 +24,9 @@ export class AuthStore {
       CREATE TABLE IF NOT EXISTS mcp_grants (
         id TEXT PRIMARY KEY, multisig TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS mcp_activity (
+        grant_id TEXT PRIMARY KEY, paired_at INTEGER NOT NULL, last_call INTEGER
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS mcp_login (
         uid TEXT PRIMARY KEY, csrf_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
         address TEXT, message TEXT, multisig TEXT
@@ -64,12 +67,15 @@ export class AuthStore {
         if (!row) throw new Error("OAuth credential already consumed.");
       },
       destroy: async id => { this.db.prepare("DELETE FROM mcp_oauth WHERE model = ? AND id = ?").run(model, id); },
-      revokeByGrantId: async id => {
-        this.db.prepare("DELETE FROM mcp_oauth WHERE grant_id = ? OR (model = 'Grant' AND id = ?)").run(id, id);
-        this.db.prepare("DELETE FROM mcp_grants WHERE id = ?").run(id);
-      },
+      revokeByGrantId: async id => { this.revokeGrant(id); },
     };
   };
+
+  revokeGrant(id: string): void {
+    this.db.prepare("DELETE FROM mcp_oauth WHERE grant_id = ? OR (model = 'Grant' AND id = ?)").run(id, id);
+    this.db.prepare("DELETE FROM mcp_grants WHERE id = ?").run(id);
+    this.db.prepare("DELETE FROM mcp_activity WHERE grant_id = ?").run(id);
+  }
 
   jwks(): JWKS {
     const row = this.db.prepare("SELECT value FROM mcp_auth_settings WHERE id = 'jwks'").get();
@@ -86,5 +92,6 @@ export class AuthStore {
     this.db.prepare("DELETE FROM mcp_login WHERE expires_at <= ?").run(now);
     this.db.prepare("DELETE FROM mcp_confirm WHERE expires_at <= ?").run(now);
     this.db.prepare("DELETE FROM mcp_grants WHERE id NOT IN (SELECT id FROM mcp_oauth WHERE model = 'Grant')").run();
+    this.db.prepare("DELETE FROM mcp_activity WHERE grant_id NOT IN (SELECT id FROM mcp_grants)").run();
   }
 }

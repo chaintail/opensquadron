@@ -86,3 +86,18 @@ review remain external checks. No chain or device result is inferred from offlin
 
 Protocol references: [oidc-provider](https://github.com/panva/node-oidc-provider) and
 [Sign In With Solana](https://github.com/phantom/sign-in-with-solana).
+
+## Connected apps
+
+The signed-in wallet manages its connections through `GET /v1/mcp/clients` and
+`DELETE /v1/mcp/clients/:id`. Both require a member session issued by core.
+A connection uses the public OAuth client id. The list combines the same client's
+active permissions across squadrons, orders by newest consent and records the
+last tool call. Disconnecting revokes all of that client's grants for this wallet
+in a single database transaction, even if the wallet has since left the squadron.
+Other wallets and other clients keep their own grants.
+
+Use `connection(header)` for hosted calls. Its request-scoped binding carries the
+consented squadron, checks that a grant is still current and separates pending
+confirmations by grant. The plain principal alone is insufficient for dispatch.
+Local snapshot readers do not authorize with this host and are managed locally.

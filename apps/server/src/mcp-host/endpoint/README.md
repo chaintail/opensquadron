@@ -83,3 +83,10 @@ A repeat live attempt returned a bounded tool error on its HTTP treasury call.
 The frozen offline replay and the unchanged live driver passed afterward. The
 exact upstream exception from that attempt was not retained; its failed receipt
 is preserved as `evidence/live-repeat-failure.json`.
+
+The hosted endpoint resolves an OAuth connection for each HTTP request. Calls
+are limited to the squadron named at consent, including `list_squadrons`. The
+current member and grant are checked again before a tool handler runs. Hosted
+confirmation codes stay with the original grant. Initialization and listing
+tools do not count as tool activity. The local reader supplies its own identity
+and has no hosted connection state.

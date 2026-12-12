@@ -5,6 +5,10 @@ import { AuthStore, digest, secret } from "./store.ts";
 
 const refused = () => new McpAuthError(403, "invalid_confirmation", "This confirmation is invalid or has expired. Review a new draft.");
 
+// Keep the wire principal unchanged. A different connection of the same wallet
+// must obtain its own confirmation, including after disconnect and reconnect.
+const grantMode = (principal: McpPrincipal, scope?: string) => scope ? principal.mode + "/" + scope : principal.mode;
+
 export class ConfirmCodeStore {
   private store: AuthStore;
   private ttlMs: number;
@@ -14,7 +18,7 @@ export class ConfirmCodeStore {
   }
 
   /** Always construct the entire response here: raw codes have exactly one output location. */
-  draftResult(principal: McpPrincipal, input: DraftCard): {
+  draftResult(principal: McpPrincipal, input: DraftCard, scope?: string): {
     content: { type: "text"; text: string }[]; structuredContent: DraftCard; _meta: DraftMeta;
   } {
     if (!principal.scopes.includes("read")) throw new McpAuthError(403, "insufficient_scope", "Read permission is required to prepare a draft.");
@@ -28,7 +32,7 @@ export class ConfirmCodeStore {
     const visible = { ...card, draftId, expiresAt };
     this.store.prune();
     this.store.db.prepare("INSERT INTO mcp_confirm VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
-      draftId, digest(code), principal.key, principal.mode, card.multisig, request, digest(request), expiresAt,
+      draftId, digest(code), principal.key, grantMode(principal, scope), card.multisig, request, digest(request), expiresAt,
     );
     return {
       content: [{ type: "text", text: "Review this draft and hold to confirm in the card." }],
@@ -38,13 +42,13 @@ export class ConfirmCodeStore {
   }
 
   /** Call only after assertAccess(..., 'write'); deletion is atomic, before any asynchronous submission. */
-  consume(principal: McpPrincipal, input: SubmitProposalInput): DraftRequest {
+  consume(principal: McpPrincipal, input: SubmitProposalInput, scope?: string): DraftRequest {
     const parsed = SubmitProposalInputSchema.safeParse(input);
     if (!parsed.success || !principal.scopes.includes("write")) throw refused();
     const { draftId, confirmCode, multisig } = parsed.data;
     const row = this.store.db.prepare(`DELETE FROM mcp_confirm
       WHERE id = ? AND code_hash = ? AND principal = ? AND mode = ? AND multisig = ? AND expires_at > ?
-      RETURNING request, request_hash`).get(draftId, digest(confirmCode), principal.key, principal.mode, multisig, this.store.now());
+      RETURNING request, request_hash`).get(draftId, digest(confirmCode), principal.key, grantMode(principal, scope), multisig, this.store.now());
     if (!row || digest(row.request as string) !== row.request_hash) throw refused();
     try { return DraftRequestSchema.parse(JSON.parse(row.request as string)); }
     catch { throw refused(); }

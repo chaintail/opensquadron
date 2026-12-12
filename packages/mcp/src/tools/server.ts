@@ -7,7 +7,7 @@ import {
   AGENTIC_SCHEMAS, McpPrincipalSchema, TOOL_CONTRACT, compileToolContract,
 } from '@opensquadron/contracts/agentic';
 import type { AgenticSchemaName, McpPrincipal, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
-import type { ToolAuthorization, ToolContext, ToolHandlers } from './index.ts';
+import type { ToolAuthorization, ToolBinding, ToolContext, ToolHandlers } from './index.ts';
 
 export interface McpToolOptions extends ToolAuthorization {
   handlers: ToolHandlers;
@@ -29,7 +29,8 @@ export function createMcpToolRegistry(options: McpToolOptions) {
     }];
   }));
 
-  function createServer(identity: McpPrincipal): Server {
+  function createServer(identity: McpPrincipal, access?: ToolBinding): Server {
+    const binding = access ? Object.freeze({ ...access }) : undefined;
     // Copy caller-owned identity so a later request cannot mutate another request's authorization.
     const principal = McpPrincipalSchema.parse(identity) as McpPrincipal;
     const server = new Server({ name: 'opensquadron', version: TOOL_CONTRACT.version }, { capabilities: { tools: {} } });
@@ -43,13 +44,21 @@ export function createMcpToolRegistry(options: McpToolOptions) {
       }
       try {
         if (!principal.scopes.includes(tool.entry.scope)) throw new Error('Permission required');
-        if ('multisig' in args) await options.assertAccess(principal, args.multisig as string, tool.entry.scope);
-        const context: ToolContext = { principal: structuredClone(principal), signal: extra.signal };
+        const target = 'multisig' in args ? args.multisig as string : binding?.multisig;
+        if (binding && target !== binding.multisig) throw new Error('Outside consent');
+        if (target !== undefined) await options.assertAccess(principal, target, tool.entry.scope);
+        binding?.recordCall();
+        const context: ToolContext = { principal: structuredClone(principal), signal: extra.signal, ...(binding && { binding }) };
         // The name/input association was checked against TOOL_SCHEMAS by the contract compiler.
         const handler = options.handlers[tool.entry.name] as (
           input: ToolIO[ToolName]['input'], context: ToolContext,
         ) => Promise<{ structuredContent: unknown; _meta?: unknown }>;
         const result = await handler(args as ToolIO[ToolName]['input'], context);
+        binding?.assertCurrent();
+        if (binding && result.structuredContent && typeof result.structuredContent === 'object'
+          && 'multisig' in result.structuredContent && result.structuredContent.multisig !== binding.multisig) {
+          throw new Error('Unexpected squadron');
+        }
         const output = tool.output(result.structuredContent);
         if (!output.valid || !AGENTIC_SCHEMAS[tool.entry.output as AgenticSchemaName].safeParse(result.structuredContent).success) {
           throw new Error('Invalid tool output');

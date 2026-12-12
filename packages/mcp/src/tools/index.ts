@@ -2,7 +2,16 @@
 import type { Address } from '@opensquadron/contracts';
 import type { McpPrincipal, McpScope, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
 
+/** Kept on the host. Credentials never enter the tool payload or the protocol principal. */
+export interface ToolBinding {
+  readonly multisig: Address;
+  readonly confirmationScope: string;
+  assertCurrent(): void;
+  recordCall(): void;
+}
+
 export interface ToolContext {
+  readonly binding?: ToolBinding;
   principal: McpPrincipal;
   signal: AbortSignal;
 }
