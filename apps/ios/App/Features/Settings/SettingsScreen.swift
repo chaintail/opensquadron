@@ -4,13 +4,18 @@ import SwiftUI
 /// and biometric app lock. Built from stock inset grouped `List`.
 public struct SettingsScreen: View {
     @ObservedObject private var store: SettingsStore
+    private let openNotifications: (() -> Void)?
 
     @State private var editingSlot: EndpointSlot?
     @State private var editingServer = false
     @State private var pickingExplorer = false
 
-    public init(store: SettingsStore = .shared, initialEditingSlot: EndpointSlot? = nil) {
+    public init(
+        store: SettingsStore = .shared, initialEditingSlot: EndpointSlot? = nil,
+        openNotifications: (() -> Void)? = nil
+    ) {
         self.store = store
+        self.openNotifications = openNotifications
         _editingSlot = State(initialValue: initialEditingSlot)
     }
 
@@ -280,6 +285,23 @@ public struct SettingsScreen: View {
 
     private var deviceSection: some View {
         Section {
+            if let openNotifications {
+                Button(action: openNotifications) {
+                    HStack {
+                        Label("Notifications", systemImage: "bell")
+                        Spacer()
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(.tertiaryLabel))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: TreasuryStyle.target)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Choose which squadron updates reach this device.")
+                .kitTestId("s02-notifications")
+            }
             Toggle(
                 isOn: Binding(
                     get: { store.settings.appLockEnabled },
