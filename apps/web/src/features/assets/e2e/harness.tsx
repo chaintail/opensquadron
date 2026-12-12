@@ -9,6 +9,7 @@
 // Buffer and process before any module of the app (main.tsx does the same before mounting).
 import "../../../data/live/runtime.ts";
 import { focusManager } from "@tanstack/react-query";
+import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 import { routes } from "../../../app/discover.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -27,6 +28,7 @@ declare global {
   }
 }
 
+installSigningNetwork();
 const params = new URLSearchParams(window.location.search);
 const scenario = params.get("case") ?? "default";
 window.__hasSwap = routes.some((r) => r.path === "/s/:multisig/swap");
@@ -74,6 +76,17 @@ function bend(data: FixtureData, name: string): FixtureData {
     case "fractional":
       for (const b of balances) if (b.vaultIndex === 0 && b.asset.mint === "SOL") b.amount = "1000150000";
       break;
+    case "octokn": {
+      const sol = balances.find((b) => b.holder === "vault" && b.vaultIndex === 0 && b.asset.mint === "SOL")!;
+      sol.amount = "515750001";
+      delete sol.price;
+      delete sol.valueUsd;
+      balances.push({
+        holder: "vault", vaultIndex: 0, owner: vault0 as string, amount: "1234567890",
+        asset: { mint: "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ", symbol: "USDC", decimals: 9 },
+      });
+      break;
+    }
     case "multiple": {
       const usdc = balances.find((b) => b.vaultIndex === 1 && b.asset.symbol === "USDC")!;
       balances.push({ ...usdc, amount: "1", valueUsd: "0.000001" });

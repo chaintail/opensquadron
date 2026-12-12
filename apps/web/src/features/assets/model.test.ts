@@ -126,7 +126,10 @@ test("deep links bind the source and mint without including a rounded display qu
 
 test("SOL rounds half-even, dust stays visible, and exact source amounts remain available", () => {
   const sol = balances.find((b) => b.asset.mint === "SOL")!;
-  for (const [amount, expected, raw] of [["1", "<0.0001", "0.000000001"], ["1000050000", "1.0000", "1.00005"], ["1000150000", "1.0002", "1.00015"]] as const) {
+  for (const [amount, expected, raw] of [
+    ["1", "<0.0001", "0.000000001"], ["1000050000", "1.0000", "1.00005"], ["1000150000", "1.0002", "1.00015"],
+    ["515750001", "0.5158", "0.515750001"], ["515850000", "0.5158", "0.51585"], ["515749999", "0.5157", "0.515749999"],
+  ] as const) {
     const row = holdings([{ ...sol, amount }], 0).rows[0]!;
     assert.equal(row.amountText, expected + "\u00a0SOL");
     assert.equal(row.amount, raw);
@@ -141,6 +144,20 @@ test("symbol spoofing, wrong mint precision and wrapped SOL cannot impersonate n
   assert.equal(row("So11111111111111111111111111111111111111112", 9).symbol, "wSOL");
   assert.equal(row("So11111111111111111111111111111111111111112", 6).unknown, true);
   assert.equal(row(vaults[1]!.address, 9).unknown, true);
+});
+
+test("Octokn is identified by mint and precision even when the external symbol claims USDC", () => {
+  const sol = balances.find((b) => b.asset.mint === "SOL")!;
+  const mint = "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ";
+  const row = (decimals: number) => holdings([{ ...sol, asset: { mint, decimals, symbol: "USDC" } }], 0).rows[0]!;
+  const otk = row(9);
+  assert.equal(otk.symbol, "OTK");
+  assert.equal(otk.name, "Octokn");
+  assert.equal(otk.decimals, 9);
+  assert.equal(otk.unknown, false);
+  assert.equal(row(6).unknown, true);
+  assert.equal(row(6).name, "Unknown token");
+  assert.equal(row(6).symbol, "octo…PTqJ");
 });
 
 test("all vaults keeps one exact quantity per source, including multiple accounts", () => {
