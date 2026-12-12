@@ -136,6 +136,7 @@ export interface VersionModel {
   version: number;
   hash: string;
   signer: { label: string | null; full: string };
+  approval?: string;
   agent: { text: string; old: boolean } | null;
 }
 
@@ -160,6 +161,7 @@ export function VersionCard({ model }: { model: VersionModel }) {
           </dd>
         </div>
       </dl>
+      {model.approval ? <p className="pl-approval os-t-caption" data-testid="s23-active-count">{model.approval}</p> : null}
       {model.agent ? (
         <p className={model.agent.old ? "pl-version__agent is-old os-t-label" : "pl-version__agent os-t-label"} data-testid="s23-agent-version">
           <Glyph name={model.agent.old ? "bang" : "check"} />

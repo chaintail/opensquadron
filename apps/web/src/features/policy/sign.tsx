@@ -6,14 +6,19 @@
  * The kit's hold button has verbs approve, reject, execute and cancel only; `HoldSign` below is the
  * same button with the verb "sign" (change request to D-03: add the verb, then delete `HoldSign`).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
-import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
-import { checkPolicy, preparePolicy } from "@opensquadron/policy";
-import { Button, Glyph, Sheet, holdProgress, shortKey } from "@opensquadron/ui-web";
-import { policyClient } from "./client.ts";
-import { signedPolicy } from "./model.ts";
+import { preparePolicy } from "@opensquadron/policy";
+import { Button, Glyph, Sheet, holdProgress } from "@opensquadron/ui-web";
+import { SigningNetworkError, sameConnection } from "../../app/cluster.ts";
+import { useSettings, loadSettings } from "../../app/SettingsProvider.tsx";
+import { walletCurrent, onWalletChange } from "../connect/walletCurrent.ts";
+import { useMemberSession } from "../connect/MemberSessionProvider.tsx";
+import { PolicyProblem } from "./client.ts";
+import type { PolicyHost } from "./client.ts";
+import { submitPolicy } from "./authorize.ts";
+import type { PolicyIntent, PolicyResult, Grant } from "./authorize.ts";
+import { RuleComparison } from "./Agreement.tsx";
 import { HashText } from "./parts.tsx";
 import { W } from "./words.ts";
 
@@ -75,7 +80,8 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
     holding.current = true;
     setPhase("holding");
     buzz(8);
-    const t0 = performance.now() - progress.current * duration;
+    progress.current = 0;
+    const t0 = performance.now();
     const step = (now: number) => {
       if (!holding.current) return;
       const k = holdProgress(now - t0, duration);
@@ -94,7 +100,15 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
     raf.current = requestAnimationFrame(step);
   }, [phase]);
 
-  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  useEffect(() => {
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", cancel);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", cancel);
+      cancelAnimationFrame(raf.current);
+    };
+  }, [cancel]);
   useEffect(() => {
     if (disabled) cancel();
   }, [disabled, cancel]);
@@ -112,7 +126,7 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
       data-testid="s23-hold"
       data-phase={phase}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (!e.isPrimary || e.button !== 0) return;
         e.preventDefault();
         if (btn.current?.hasPointerCapture?.(e.pointerId)) btn.current.releasePointerCapture(e.pointerId);
         btn.current?.focus({ preventScroll: true });
@@ -148,79 +162,107 @@ export function HoldSign({ object, onConfirm, disabled }: { object: string; onCo
   );
 }
 
-export interface SignSheetProps {
-  open: boolean;
-  onClose: () => void;
-  multisig: Address;
-  body: PolicyBody;
-  snapshot: SquadronSnapshot;
-  previous: Pick<Policy, "version"> | null;
-  /** The signing wallet's key. */
-  signer: Address;
+interface SignSheetProps {
+  intent: PolicyIntent;
+  grant: Grant;
+  host: PolicyHost;
   walletName: string;
-  onSigned: (policy: Policy) => void;
+  onClose(): void;
+  onRefresh(): void;
+  onSigned(result: PolicyResult): void;
 }
 
-type Work = { kind: "ready" } | { kind: "signing" } | { kind: "failed"; reason: string };
+type Work = { kind: "ready" | "signing" } | { kind: "failed"; reason: string; refresh: boolean };
 
-export function SignSheet({ open, onClose, multisig, body, snapshot, previous, signer, walletName, onSigned }: SignSheetProps) {
-  const { signMessage } = useWallet();
+export function SignSheet({ intent, grant, host, walletName, onClose, onRefresh, onSigned }: SignSheetProps) {
+  const { body, state, snapshot } = intent;
+  const wallet = useWallet();
+  const { settings } = useSettings();
+  const session = useMemberSession();
+  const adapter = wallet.wallet?.adapter;
+  const { multisig, threshold } = snapshot;
   const [prepared, setPrepared] = useState<{ hash: string; message: string } | null>(null);
   const [work, setWork] = useState<Work>({ kind: "ready" });
   const [attempt, setAttempt] = useState(0);
-
+  const pending = useRef<AbortController | null>(null);
+  const latest = useRef({ wallet, settings, session });
+  useLayoutEffect(() => { latest.current = { wallet, settings, session }; });
+  useLayoutEffect(() => onWalletChange(adapter, grant.wallet, () => {
+    pending.current?.abort();
+    latest.current.session.signOut();
+  }), [adapter, grant]);
+  useLayoutEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, [intent, grant, adapter, host]);
   useEffect(() => {
-    if (!open) return undefined;
     let alive = true;
-    setPrepared(null);
-    setWork({ kind: "ready" });
-    void preparePolicy(multisig, body).then((p) => alive && setPrepared(p));
-    return () => {
-      alive = false;
-    };
-  }, [open, multisig, body]);
+    void preparePolicy(multisig, body).then(p => {
+      if (!alive) return;
+      if (intent.kind === "cosign" && p.hash !== state.pending?.policy.hash) {
+        setWork({ kind: "failed", reason: "This policy changed. Refresh to check the latest version.", refresh: true });
+      } else setPrepared(p);
+    }, () => {
+      if (alive) setWork({ kind: "failed", reason: "Couldn’t prepare the policy. Review the current version.", refresh: true });
+    });
+    return () => { alive = false; };
+  }, [intent, multisig, body, state]);
 
   const sign = async () => {
-    if (!prepared) return;
-    if (!signMessage) {
-      setWork({ kind: "failed", reason: W.noMessageSigning });
-      return;
-    }
+    if (!prepared || pending.current || work.kind !== "ready") return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const current = () => {
+      const { wallet: w, session: s, settings: config } = latest.current;
+      return pending.current === controller && !controller.signal.aborted && walletCurrent(adapter, grant.wallet) && w.connected &&
+        !w.connecting && !w.disconnecting && w.wallet?.adapter === adapter && w.publicKey?.toBase58() === grant.wallet &&
+        !!w.signMessage && s.state === "active" && s.wallet === grant.wallet &&
+        s.fetcher === grant.fetcher && sameConnection(settings, config) && sameConnection(settings, loadSettings());
+    };
     setWork({ kind: "signing" });
     try {
-      const signature = await signMessage(new TextEncoder().encode(prepared.message));
-      const policy = signedPolicy(body, prepared.hash, signer, signature);
-      // The same check the server runs: hash, a human member's key, the signature, a rising version.
-      const checked = await checkPolicy(policy, { multisig, snapshot, ...(previous ? { previous } : {}) });
-      if (!checked.ok) throw new Error(checked.detail);
-      const stored = await policyClient.write(multisig, policy);
-      onSigned(stored);
-    } catch {
-      setWork({ kind: "failed", reason: W.notSent });
+      const result = await submitPolicy({
+        intent, grant, settings, host, expectedHash: prepared.hash, signal: controller.signal, current,
+        sign: bytes => latest.current.wallet.signMessage!(bytes),
+      });
+      if (current()) onSigned(result);
+    } catch (error) {
+      if (pending.current !== controller) return;
+      const reason = error instanceof SigningNetworkError || error instanceof PolicyProblem
+        ? error.message : "Couldn’t confirm membership and policy status. Refresh before signing.";
+      setWork({ kind: "failed", reason, refresh: !(error instanceof PolicyProblem && error.retry) });
+    } finally {
+      if (pending.current === controller) pending.current = null;
     }
   };
 
   const busy = work.kind === "signing";
   return (
-    <Sheet open={open} onClose={onClose} dismissible={!busy} label={`Sign policy v${body.version}`} title={W.sign} meta={W.versionShort(body.version)} testId="s23-sign-sheet">
+    <Sheet open onClose={onClose} dismissible={!busy} label={"Sign policy v" + body.version} title={intent.kind === "cosign" ? "Co-sign policy" : W.sign} meta={W.versionShort(body.version)} testId="s23-sign-sheet">
       <div className="pl-sign">
+        <p className="os-t-body">Approve v{body.version} on {settings.network === "devnet" ? "Devnet" : "Mainnet"}.{" "}
+          {threshold > 1 ? "It takes " + threshold + " voting signatures to activate." : "Your signature can activate it."} No funds move.</p>
+        <RuleComparison body={body} previous={state.active} />
         <dl className="pl-sign__list">
+          <div><dt className="os-t-placard">Squadron</dt><dd className="os-t-mono">{multisig}</dd></div>
+          <div><dt className="os-t-placard">Signing wallet · {walletName}</dt><dd className="os-t-mono">{grant.wallet}</dd></div>
           <div>
             <dt className="os-t-placard">{W.hash}</dt>
             <dd>{prepared ? <HashText hash={prepared.hash} testId="s23-sign-hash" /> : <span className="pl-sk os-t-mono">{"0".repeat(14)}</span>}</dd>
           </div>
         </dl>
+        {prepared ? <details className="pl-proof"><summary className="os-t-label">Exact wallet message</summary>
+          <pre className="os-t-mono" data-testid="s23-message">{prepared.message}</pre></details> : null}
         {work.kind === "failed" ? (
-          <p className="pl-sign__failed os-t-label" role="alert" data-testid="s23-sign-failed">
+          <div className="pl-sign__failed os-t-label" role="alert" data-testid="s23-sign-failed">
             <Glyph name="x" />
             <span>{work.reason}</span>
-            <Button small onClick={() => { setAttempt((n) => n + 1); setWork({ kind: "ready" }); }} testId="s23-sign-retry">
-              {W.retry}
+            <Button small onClick={work.refresh ? onRefresh : () => { setAttempt(n => n + 1); setWork({ kind: "ready" }); }} testId="s23-sign-retry">
+              {work.refresh ? "Refresh policy" : W.retry}
             </Button>
-          </p>
-        ) : null}
-        <HoldSign key={attempt} object={`policy v${body.version}`} disabled={!prepared || busy || work.kind === "failed"} onConfirm={() => void sign()} />
-        <p className="pl-sign__key os-t-mono">{W.signsWith(walletName, shortKey(signer))}</p>
+          </div>
+        ) : <HoldSign key={attempt} object={"policy v" + body.version} disabled={!prepared || busy} onConfirm={() => void sign()} />}
+        {busy ? <p className="os-t-caption pl-sign__key" role="status">Checking the network, voters and current version…</p> : null}
       </div>
     </Sheet>
   );

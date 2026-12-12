@@ -1,47 +1,85 @@
-/**
- * `usePolicy` and `useAgentReads`: the hooks S23 reads through until the data layer has them
- * (`AGENTIC_DATA_HOOKS` names `usePolicy`; see `client.ts`). Same shape as the data hooks: a
- * TanStack query result, so the screen reads `isPending`, `isError` and `data` the same way.
- */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import type { Policy } from "@opensquadron/contracts/agentic";
 import { checkPolicy } from "@opensquadron/policy";
-import { policyClient } from "./client.ts";
-import type { AgentReads } from "./client.ts";
+import { useSettings } from "../../app/SettingsProvider.tsx";
+import { fixtureReader } from "./client.ts";
+import { serverClient } from "./serverClient.ts";
+import { readState, voter } from "./protocol.ts";
+import { knownPolicy, rememberActive } from "./active.ts";
+import { membership } from "./authorize.ts";
+import type { Grant } from "./authorize.ts";
 
 export const policyKey = (multisig: Address) => ["opensquadron", "policy", multisig] as const;
-export const agentReadsKey = (multisig: Address) => ["opensquadron", "policy-agent", multisig] as const;
+let nextScope = 0;
 
-export function usePolicy(multisig: Address): UseQueryResult<Policy | null, Error> {
-  return useQuery({ queryKey: policyKey(multisig), queryFn: () => policyClient.read(multisig) });
+/** Keep URLs, credentials and private run data out of shared cache keys. */
+export function useService() {
+  const { settings, pair } = useSettings();
+  const service = useMemo(() => ({ host: serverClient(settings.serverUrl), scope: ++nextScope }),
+    [settings.network, settings.serverUrl, settings.rpcPrimary, settings.rpcSecondary]);
+  return { ...service, pair, network: settings.network };
 }
 
-export function useAgentReads(multisig: Address): UseQueryResult<AgentReads | null, Error> {
-  return useQuery({ queryKey: agentReadsKey(multisig), queryFn: () => policyClient.agentReads(multisig) });
+export type Service = ReturnType<typeof useService>;
+
+/** Active policy lookup for trade review. A failed lookup is never a missing policy. */
+export function usePolicy(multisig: Address): UseQueryResult<Policy | null, Error> {
+  const service = useService();
+  const source = fixtureReader() ?? service.host;
+  return useQuery({
+    queryKey: [...policyKey(multisig), "active", service.scope],
+    queryFn: ({ signal }) => source.read(multisig, signal), retry: false, staleTime: 0, gcTime: 0,
+  });
+}
+
+export function usePolicyState(service: Service, multisig: Address, snapshot: SquadronSnapshot | undefined) {
+  const key = [...policyKey(multisig), "status", service.scope, snapshot ? membership(snapshot) : null] as const;
+  const query = useQuery({
+    queryKey: key,
+    enabled: !!snapshot,
+    queryFn: async ({ signal }) => {
+      const state = await readState(service.host, multisig, snapshot!, signal);
+      rememberActive(multisig, service.network, state.active);
+      return state;
+    },
+    retry: false, staleTime: 0, gcTime: 0, refetchInterval: 30_000,
+  });
+  return { ...query, key };
+}
+
+export function useRunHash(service: Service, multisig: Address, runId: string | undefined, grant: Grant | undefined) {
+  const member = useMemo(() => ++nextScope, [grant?.fetcher]);
+  return useQuery({
+    queryKey: ["opensquadron", "last-policy-run", service.scope, multisig, member, runId],
+    enabled: !!grant && !!runId, retry: false, gcTime: 0, staleTime: 0,
+    queryFn: ({ signal }) => service.host.runHash(multisig, runId!, grant!.fetcher, signal),
+  });
 }
 
 export type Verdict = "pending" | "ok" | "refused";
 
-/**
- * Checks a read policy before it is shown as in force: its hash matches its body and a human member
- * of this squadron signed it. A server cannot put a policy on screen that no member signed.
- */
 export function useVerified(multisig: Address, policy: Policy | null | undefined, snapshot: SquadronSnapshot | undefined): Verdict {
-  const [state, setState] = useState<{ policy: Policy; verdict: Verdict } | null>(null);
+  const { settings: { network } } = useSettings();
+  const [state, setState] = useState<{ network: string; policy: Policy; multisig: string; snapshot: SquadronSnapshot; verdict: Verdict }>();
   useEffect(() => {
     if (!policy || !snapshot) return undefined;
     let alive = true;
-    void checkPolicy(policy, { multisig, snapshot }).then(
-      (r) => alive && setState({ policy, verdict: r.ok ? "ok" : "refused" }),
-      () => alive && setState({ policy, verdict: "refused" }),
-    );
-    return () => {
-      alive = false;
+    const accept = (ok: boolean) => {
+      if (!alive) return;
+      if (ok) {
+        try { rememberActive(multisig, network, policy); } catch { ok = false; }
+      }
+      setState({ network, policy, multisig, snapshot, verdict: ok ? "ok" : "refused" });
     };
-  }, [multisig, policy, snapshot]);
-  if (!policy) return "ok";
-  return state && state.policy === policy ? state.verdict : "pending";
+    void checkPolicy(policy, { multisig, snapshot }).then(
+      (r) => accept(r.ok && snapshot.multisig === multisig && voter(snapshot, policy.signedBy)),
+      () => accept(false),
+    );
+    return () => { alive = false; };
+  }, [network, multisig, policy, snapshot]);
+  if (!policy) return policy === null && knownPolicy(multisig, network) ? "refused" : "ok";
+  return state && state.network === network && state.policy === policy && state.multisig === multisig && state.snapshot === snapshot ? state.verdict : "pending";
 }
