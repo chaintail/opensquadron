@@ -12,6 +12,7 @@ import {
   assertNoHorizontalOverflow,
   bootFixturePage,
   findSmallTouchTargets,
+  walletSignedCount,
 } from "./support/page.ts";
 import { FIXTURE_ROUTES } from "./support/routes.ts";
 
@@ -70,6 +71,26 @@ test.describe("fixture user flows", () => {
     await assertNoHorizontalOverflow(page);
     harness.assertClean();
   });
+
+  for (const action of ["send", "swap"] as const) {
+    test(`Vault 1 opens ${action} with the selected account and no signature`, async ({ page }) => {
+      const harness = await bootFixturePage(page, { identity: "wallet" });
+      await page.goto(`/s/${FIXTURE_MULTISIG}`);
+      await page.getByTestId("s05-vault-select").click();
+      await page.getByRole("option", { name: /Vault 1/ }).click();
+      const link = page.getByTestId(`s05-${action}`);
+      await expect(link).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}/${action}?vault=1`);
+      await link.click();
+      if (action === "swap") {
+        await expect(page.getByRole("combobox", { name: "From vault" })).toHaveValue("1");
+      } else {
+        await expect(page.getByTestId("s07-vault")).toContainText("Vault 1");
+      }
+      expect(await walletSignedCount(page)).toBe(0);
+      await assertNoHorizontalOverflow(page);
+      harness.assertClean();
+    });
+  }
 
   test("S05 Overview -> S06 Assets -> S07 Send flow", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
