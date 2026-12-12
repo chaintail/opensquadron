@@ -53,6 +53,12 @@ busy. Try again shortly.") with `Retry-After` in whole seconds; any other mix of
 
 ## Shared reads
 
+Requests use fresh upstream reads by default, even while an identical request is
+in flight. Only same-origin portfolio displays send `X-OpenSquadron-Projection: 1`.
+This is a cache preference only and grants no access. Never attach this header to
+review, signing or confirmation requests. Responses tell HTTP caches not to store them.
+The behavior below applies only to requests that opted in.
+
 For account and history reads (`SHARED_METHODS` in `shared-reads.ts`: account, balance, token,
 program account, signature history and transaction reads, block time, rent exemption, version and
 genesis hash), identical requests in flight at the same time make one upstream call. Identical
