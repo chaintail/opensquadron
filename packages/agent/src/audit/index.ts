@@ -42,6 +42,7 @@ export type {
   AuditReadOnlyRpc,
   AuditScanResult,
   AuditSummary,
+  AuditTreasury,
   AuditVerdictWord,
   AuditorStartOptions,
   ProposalAuditorOptions,

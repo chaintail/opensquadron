@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { AddressSchema, U64Schema } from "@opensquadron/contracts";
 import type {
-  Address, Finding, NotificationSink, ProposalView, Rpc, SquadronSnapshot, U64, UnixMs, ValuedBalance,
+  Address, Finding, NotificationSink, ProposalView, Rpc, SquadronSnapshot, U64, UnixMs,
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, NamedReadingSchema } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord, NamedReading, Policy } from "@opensquadron/contracts/agentic";
@@ -25,7 +25,7 @@ import { decodeAuditProposal, maybeSimulateProposal } from "./decode.ts";
 import type { DecodedAuditProposal } from "./decode.ts";
 import type {
   AuditNotification, AuditNotificationStoreLike, AuditNotifier, AuditProposalResult,
-  AuditScanResult, AuditSummary, AuditorStartOptions, ProposalAuditorOptions,
+  AuditScanResult, AuditSummary, AuditTreasury, AuditorStartOptions, ProposalAuditorOptions,
 } from "./types.ts";
 import {
   NO_POLICY_HASH, auditEventId, auditProposalKey, auditRunId, auditedProposalIndexes,
@@ -196,7 +196,7 @@ export class ProposalAuditor {
     this.#options = options;
     this.#now = options.now ?? Date.now;
     this.#historyLimit = options.historyLimit ?? DEFAULT_AUDIT_HISTORY_LIMIT;
-    this.#maxAgeMs = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+    this.#maxAgeMs = Math.min(options.maxAgeMs ?? DEFAULT_MAX_AGE_MS, DEFAULT_MAX_AGE_MS);
     if (!Number.isInteger(this.#historyLimit) || this.#historyLimit < 1 || this.#historyLimit > 50) {
       throw new RangeError("historyLimit must be an integer between 1 and 50");
     }
@@ -286,6 +286,7 @@ export class ProposalAuditor {
       : await loadSquadron(this.#options.rpc as Rpc, this.#multisig, {
         ...(this.#options.agentKeys ? { agentKeys: [...this.#options.agentKeys] } : {}),
       });
+    if (raw.multisig !== this.#multisig) throw new Error("The squadron snapshot belongs to another account.");
     return tagAgentKeys(raw, this.#options.agentKeys);
   }
 
@@ -342,9 +343,9 @@ export class ProposalAuditor {
     };
   }
 
-  async #loadPolicyAndBalances(snapshot: SquadronSnapshot): Promise<{
+  async #loadPolicyAndTreasury(snapshot: SquadronSnapshot): Promise<{
     policy: Policy | null;
-    balances: readonly ValuedBalance[] | undefined;
+    treasury: AuditTreasury | undefined;
   }> {
     let policy: Policy | null = null;
     if (this.#options.policy) {
@@ -354,15 +355,19 @@ export class ProposalAuditor {
         policy = null;
       }
     }
-    let balances: readonly ValuedBalance[] | undefined;
-    if (this.#options.balances) {
-      try {
-        balances = await this.#options.balances(snapshot);
-      } catch {
-        balances = undefined;
+    let treasury: AuditTreasury | undefined;
+    try {
+      if (this.#options.treasury) treasury = await this.#options.treasury(snapshot);
+      else if (this.#options.balances) {
+        const observedAt = this.#now();
+        const balances = await this.#options.balances(snapshot);
+        if (balances) treasury = { balances, positions: [], observedAt };
       }
+    } catch {
+      // A partial source cannot establish NAV. The remaining checks still run.
+      treasury = undefined;
     }
-    return { policy, balances };
+    return { policy, treasury };
   }
 
   async #auditOne(input: {
@@ -371,11 +376,11 @@ export class ProposalAuditor {
     snapshot: SquadronSnapshot;
     history: { value: ProposalView[]; source: "chain"; observedAt: UnixMs; slot: number; stale: boolean; endpoint?: string };
     policy: Policy | null;
-    balances: readonly ValuedBalance[] | undefined;
+    treasury: AuditTreasury | undefined;
     trigger: string;
     at: UnixMs;
-  }): Promise<AuditProposalResult> {
-    const { raw, snapshot, history, policy, balances, trigger, at } = input;
+  }): Promise<AuditProposalResult | null> {
+    const { raw, snapshot, history, policy, treasury, trigger, at } = input;
     const opts = this.#options;
 
     const decoded = input.decoded ?? await decodeAuditProposal(opts.rpc, snapshot, raw, {
@@ -391,7 +396,8 @@ export class ProposalAuditor {
       snapshot,
       proposal: simulated.proposal,
       history,
-      ...(balances ? { balances } : {}),
+      ...(treasury ? { treasury } : {}),
+      clock: this.#now,
       rpc: opts.rpc,
       ...(opts.market ? { market: opts.market } : {}),
       policy,
@@ -433,6 +439,7 @@ export class ProposalAuditor {
       status: "advised",
     });
 
+    if (await opts.isPaused?.()) return null;
     const delivered = await opts.notify(notification);
     const notified = delivered !== false;
 
@@ -469,6 +476,7 @@ export class ProposalAuditor {
     const events = await this.#options.store.readEvents(this.#multisig);
     const alreadyAudited = auditedProposalIndexes(events);
 
+    const observedAt = this.#now();
     const snapshot = await this.#loadSnapshot();
     const rows = await this.#loadRecentProposals(snapshot);
     const candidates = rows
@@ -486,10 +494,9 @@ export class ProposalAuditor {
     }
     if (pending.length === 0) return result;
 
-    const at = this.#now();
-    const [{ decodedByIndex, history }, { policy, balances }] = await Promise.all([
-      this.#decodeHistory(rows, snapshot, at),
-      this.#loadPolicyAndBalances(snapshot),
+    const [{ decodedByIndex, history }, { policy, treasury }] = await Promise.all([
+      this.#decodeHistory(rows, snapshot, observedAt),
+      this.#loadPolicyAndTreasury(snapshot),
     ]);
 
     for (const raw of pending) {
@@ -504,10 +511,11 @@ export class ProposalAuditor {
           snapshot,
           history,
           policy,
-          balances,
+          treasury,
           trigger,
           at: this.#now(),
         });
+        if (!audited) break;
         alreadyAudited.add(raw.index);
         result.audited.push(audited);
       } catch (error) {
@@ -524,6 +532,7 @@ export class ProposalAuditor {
     const alreadyAudited = auditedProposalIndexes(events);
     if (alreadyAudited.has(index)) return null;
 
+    const observedAt = this.#now();
     const snapshot = await this.#loadSnapshot();
     const rows = await this.#loadRecentProposals(snapshot);
     let target = rows.find((p) => p.multisig === this.#multisig && p.index === index);
@@ -544,10 +553,9 @@ export class ProposalAuditor {
       target = candidate;
     }
 
-    const at = this.#now();
-    const [{ decodedByIndex, history }, { policy, balances }] = await Promise.all([
-      this.#decodeHistory(rows, snapshot, at),
-      this.#loadPolicyAndBalances(snapshot),
+    const [{ decodedByIndex, history }, { policy, treasury }] = await Promise.all([
+      this.#decodeHistory(rows, snapshot, observedAt),
+      this.#loadPolicyAndTreasury(snapshot),
     ]);
 
     return this.#auditOne({
@@ -556,9 +564,9 @@ export class ProposalAuditor {
       snapshot,
       history,
       policy,
-      balances,
+      treasury,
       trigger,
-      at,
+      at: this.#now(),
     });
   }
 }
