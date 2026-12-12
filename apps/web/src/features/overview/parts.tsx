@@ -297,7 +297,7 @@ export function Hero({
       {model ? <Valuation key={index ?? "all"} model={model} priceNotice={priceNotice} refresh={refresh} fetching={fetching} /> : <p className="os-t-heading">Balance unavailable</p>}
       <nav className="s05-actions" aria-label="Vault actions">
         {send ? (
-          <Link to={links.send(multisig, index)} data-testid="s05-send" className="s05-action os-press">
+          <Link to={links.transfer(multisig, index)} data-testid="s05-send" className="s05-action os-press">
             <TransferIcon action="send" />Send
           </Link>
         ) : null}
