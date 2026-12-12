@@ -463,7 +463,10 @@ class SignFlowStateHolderTest {
         val evidenceStore = VerifiedEvidenceStore()
         val verifier = SignTransactionVerifier(evidenceStore)
         val wallet = FakeMwaWallet(member2Account, capabilities, onSignAndSend, onSignTransactions)
-        val bridge = WalletBridge(transport = wallet, verifier = verifier, store = store)
+        val bridge = WalletBridge(
+            transport = wallet, verifier = verifier, store = store,
+            beforeRelease = evidenceStore::beforeRelease,
+        )
         onBridge(bridge)
         val gateway = FakeSignGateway(chain, nowMs)
         val holder = SignFlowStateHolder.create(
