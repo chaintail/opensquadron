@@ -104,6 +104,39 @@ final class ConnectAndSettingsTests: XCTestCase {
     // MARK: - S01 Connect unit tests
 
     @MainActor
+    func testRefusedSwitchDoesNotKeepPreviousSigningIdentity() async {
+        let fake = FakeWalletConnector(results: [.phantom: .success(WalletSession(wallet: .phantom, publicKey: keyA))])
+        let store = IdentityStore(connector: fake, defaults: I05TestHelper.makeEphemeralDefaults())
+        await store.connect(.phantom)
+        XCTAssertFalse(store.watch(keyB))
+        await store.connect(.solflare)
+        XCTAssertEqual(store.mode, .none)
+        XCTAssertFalse(store.mode.canSign)
+        XCTAssertEqual(store.refusedWallet, .solflare)
+    }
+
+    @MainActor
+    func testAppLockCannotBeDisabledWhenAuthenticationFails() async {
+        let store = SettingsStore(
+            defaults: I05TestHelper.makeEphemeralDefaults(),
+            biometrics: FakeBiometrics(allow: false),
+            initialSettings: AppSettings(appLockEnabled: true)
+        )
+        await store.setAppLock(false)
+        XCTAssertTrue(store.settings.appLockEnabled)
+        XCTAssertTrue(store.appLockChangeFailed)
+        XCTAssertFalse(store.changingAppLock)
+    }
+
+    func testValuationServerNeverProvidesVerificationRPC() throws {
+        let settings = AppSettings(serverUrl: "https://values.example.org")
+        let client = try LiveChainComposition.makeRpcClient(settings: settings)
+        XCTAssertEqual(client.endpoint, AppSettings.publicMainnetRpc)
+        XCTAssertEqual(client.verificationEndpoint, AppSettings.publicSecondaryMainnetRpc)
+        XCTAssertEqual(settings.readEndpoint, settings.primaryEndpoint)
+    }
+
+    @MainActor
     func testWalletConnectSwitchAndDisconnect() async {
         let fake = FakeWalletConnector(
             descriptors: [
@@ -297,7 +330,7 @@ final class ConnectAndSettingsTests: XCTestCase {
         )
         let settings = SettingsStore(defaults: I05TestHelper.makeEphemeralDefaults(), biometrics: FakeBiometrics())
         let defaultView = NavigationStack {
-            ConnectScreen(identity: defaultIdentity, settings: settings, discoveredSquadrons: discovered)
+            ConnectScreen(identity: defaultIdentity, settings: settings, savedSquadrons: discovered.map { SquadronRowModel(item: $0, localName: nil) })
         }
         try I05TestHelper.capture(defaultView, name: "s01-default-light", dark: false)
         try I05TestHelper.capture(defaultView, name: "s01-default-dark", dark: true)
@@ -321,7 +354,7 @@ final class ConnectAndSettingsTests: XCTestCase {
             initialMode: .wallet(.phantom, keyA)
         )
         let connectedView = NavigationStack {
-            ConnectScreen(identity: connectedIdentity, settings: settings, discoveredSquadrons: discovered)
+            ConnectScreen(identity: connectedIdentity, settings: settings, savedSquadrons: discovered.map { SquadronRowModel(item: $0, localName: nil) })
         }
         try I05TestHelper.capture(connectedView, name: "s01-connected-light", dark: false)
         try I05TestHelper.capture(connectedView, name: "s01-connected-dark", dark: true)

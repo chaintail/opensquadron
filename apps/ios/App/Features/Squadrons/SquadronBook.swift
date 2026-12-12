@@ -93,6 +93,9 @@ public struct SquadronBook: Codable, Equatable, Sendable {
         guard !archived.contains(multisig) else { return self }
         var next = self
         next.archived.append(multisig)
+        if next.current == multisig {
+            next.current = next.added.first { !next.archived.contains($0) }
+        }
         return next
     }
 
@@ -143,23 +146,23 @@ public struct SquadronBook: Codable, Equatable, Sendable {
     }
 
     /// Parses a Solana multisig address, an https `/s/<multisig>` link, or `opensquadron://s/<multisig>`.
-    public static func parseInput(_ raw: String) -> String? {
+    public static func parseInput(_ raw: String, webHost: String? = nil) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if (try? Base58.decodePublicKey(trimmed)) != nil {
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 512 else { return nil }
+        if trimmed.utf8.count <= 44, (try? Base58.decodePublicKey(trimmed)) != nil {
             return trimmed
         }
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else {
+        guard let url = URLComponents(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, url.fragment == nil, url.percentEncodedPath == url.path else {
             return nil
         }
         let pathSegments: [String]
-        if scheme == "https" || scheme == "http" {
+        if scheme == "https", url.host?.lowercased() == (webHost ?? ShellRegistry.webHost).lowercased() {
             pathSegments = url.path.split(separator: "/").map(String.init)
-        } else if scheme == ShellRoutes.appScheme {
-            var segs: [String] = []
-            if let host = url.host, !host.isEmpty { segs.append(host) }
-            segs.append(contentsOf: url.path.split(separator: "/").map(String.init))
-            pathSegments = segs
+        } else if scheme == ShellRoutes.appScheme, url.host == "s" {
+            pathSegments = ["s"] + url.path.split(separator: "/").map(String.init)
         } else {
             return nil
         }
@@ -174,7 +177,7 @@ public struct SquadronBook: Codable, Equatable, Sendable {
                 return nil
             }
         }
-        guard (try? Base58.decodePublicKey(candidate)) != nil else { return nil }
+        guard candidate.utf8.count <= 44, (try? Base58.decodePublicKey(candidate)) != nil else { return nil }
         return candidate
     }
 
@@ -246,7 +249,8 @@ public struct SquadronRowModel: Equatable, Identifiable, Sendable {
     }
 
     public var thresholdText: String {
-        "\(threshold) of \(memberCount)"
+        guard threshold > 0, memberCount >= threshold else { return "Saved on this device" }
+        return "\(threshold) of \(memberCount)"
     }
 }
 
@@ -272,7 +276,7 @@ public protocol SquadronPreviewVerifying: Sendable {
     func verify(multisig: String) async throws -> SquadronPreview
 }
 
-/// Production verifier using `ChainCore.SolanaRpcClient.readVerified` and `SquadsAccounts.decodeMultisig`.
+/// Requires matching endpoint bytes, the expected PDA and valid governance.
 public struct VerifiedRpcSquadronVerifier: SquadronPreviewVerifying {
     private let endpointsProvider: @Sendable () async -> (String, String?)
 
@@ -290,13 +294,13 @@ public struct VerifiedRpcSquadronVerifier: SquadronPreviewVerifying {
         guard let account = verified.accounts.first ?? nil else {
             throw AccountDecodeError.malformedData("Account not found")
         }
-        let decoded = try SquadsAccounts.decodeMultisig(account)
+        let decoded = try SquadsAccounts.decodeVerifiedMultisig(account)
         return SquadronPreview(
             multisig: multisig,
             name: nil,
             threshold: Int(decoded.threshold),
-            memberCount: decoded.members.count,
-            vaultCount: 1
+            memberCount: decoded.members.filter { $0.permissions.canVote }.count,
+            vaultCount: 0 // This read verifies the multisig only. No vault enumeration.
         )
     }
 }
@@ -322,19 +326,20 @@ public final class SquadronsStore: ObservableObject {
     public let verifier: any SquadronPreviewVerifying
     public let webHost: String
 
+    @Published private var verifiedThresholds: [String: (required: Int64, voters: Int64)] = [:]
     private let defaults: UserDefaults
     private let storageKey = "opensquadron.squadrons.v1"
 
     public init(
         defaults: UserDefaults = .standard,
-        webHost: String = "app.opensquadron.com",
+        webHost: String? = nil,
         verifier: (any SquadronPreviewVerifying)? = nil,
         initialBook: SquadronBook? = nil,
         initialItems: [SquadronListItem]? = nil,
         initialLoadState: RosterLoadState? = nil
     ) {
         self.defaults = defaults
-        self.webHost = webHost
+        self.webHost = webHost ?? ShellRegistry.webHost
         if let verifier {
             self.verifier = verifier
         } else {
@@ -394,7 +399,7 @@ public final class SquadronsStore: ObservableObject {
         if let current = book.current, activeRows.contains(where: { $0.multisig == current }) {
             return current
         }
-        return activeRows.first?.multisig ?? listedItems.first?.multisig.value
+        return activeRows.first?.multisig
     }
 
     public var currentRow: SquadronRowModel? {
@@ -410,11 +415,12 @@ public final class SquadronsStore: ObservableObject {
         if let item = listedItems.first(where: { $0.multisig.value == multisig }) {
             return SquadronRowModel(item: item, localName: book.names[multisig])
         }
+        let verified = verifiedThresholds[multisig]
         return SquadronRowModel(
             multisig: multisig,
             name: book.names[multisig],
-            threshold: 0,
-            memberCount: 0,
+            threshold: verified?.required ?? 0,
+            memberCount: verified?.voters ?? 0,
             navUsd: nil,
             pendingCount: 0,
             health: .ok
@@ -422,29 +428,19 @@ public final class SquadronsStore: ObservableObject {
     }
 
     public func openSquadron(_ multisig: String) {
+        guard activeRows.contains(where: { $0.multisig == multisig }) else { return }
         book = book.opening(multisig)
         persist()
     }
 
     public func addSquadron(_ multisig: String, preview: SquadronPreview? = nil) {
+        guard let preview, preview.multisig == multisig, preview.threshold > 0,
+              preview.threshold <= preview.memberCount else { return }
         book = book.adding(multisig)
         if book.current == nil {
             book = book.opening(multisig)
         }
-        if let preview, !listedItems.contains(where: { $0.multisig.value == multisig }),
-           let address = Address(rawValue: multisig),
-           let health = SquadronListItemHealth(rawValue: "ok") {
-            let item = SquadronListItem(
-                multisig: address,
-                name: preview.name,
-                threshold: Int64(preview.threshold),
-                memberCount: Int64(preview.memberCount),
-                navUsd: nil,
-                pendingCount: 0,
-                health: health
-            )
-            listedItems.append(item)
-        }
+        verifiedThresholds[multisig] = (Int64(preview.threshold), Int64(preview.memberCount))
         loadState = .loaded
         persist()
     }
@@ -464,19 +460,17 @@ public final class SquadronsStore: ObservableObject {
         persist()
     }
 
+    func updateVerifiedThreshold(_ snapshot: SquadronSnapshot) {
+        guard currentMultisig == snapshot.multisig.value else { return }
+        verifiedThresholds[snapshot.multisig.value] = (snapshot.threshold, Int64(snapshot.members.filter(\.vote).count))
+    }
+
     public func verifyPreview(multisig: String) async throws -> SquadronPreview {
-        #if DEBUG
-        if let local = listedItems.first(where: { $0.multisig.value == multisig }) {
-            return SquadronPreview(
-                multisig: multisig,
-                name: name(for: multisig) ?? local.name,
-                threshold: Int(local.threshold),
-                memberCount: Int(local.memberCount),
-                vaultCount: Self.debugVaultCount(for: multisig)
-            )
+        let preview = try await verifier.verify(multisig: multisig)
+        guard preview.multisig == multisig, preview.threshold > 0, preview.threshold <= preview.memberCount else {
+            throw AccountDecodeError.identityMismatch("Multisig verification failed")
         }
-        #endif
-        return try await verifier.verify(multisig: multisig)
+        return preview
     }
 
     public func refresh() async {
@@ -533,16 +527,4 @@ public final class SquadronsStore: ObservableObject {
         return []
         #endif
     }
-
-    #if DEBUG
-    private static func debugVaultCount(for multisig: String) -> Int {
-        guard let data = ShellFixtures.data("core", "snapshot.json"),
-              let snapshot = try? ContractJson.decode(SquadronSnapshot.self, shape: "SquadronSnapshot", from: data),
-              snapshot.multisig.value == multisig
-        else {
-            return 1
-        }
-        return max(1, snapshot.vaults.count)
-    }
-    #endif
 }

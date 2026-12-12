@@ -6,14 +6,17 @@ import UIKit
 /// equity, and Receive sheet with QR code and 4-character grouped address. No Send button.
 public struct AssetsScreen: View {
     @ObservedObject private var data: TreasuryDataStore
+    private let onOpenRoute: (String) -> Void
     @State private var selection: VaultSelection
     @State private var showingReceive = false
 
     public init(
         data: TreasuryDataStore = .shared,
-        initialSelection: VaultSelection = .vault(0)
+        initialSelection: VaultSelection = .vault(0),
+        onOpenRoute: @escaping (String) -> Void = { _ in }
     ) {
         self.data = data
+        self.onOpenRoute = onOpenRoute
         _selection = State(initialValue: initialSelection)
     }
 
@@ -37,18 +40,6 @@ public struct AssetsScreen: View {
             }
             return .all
         }
-    }
-
-    private var isLoading: Bool {
-        data.isLoading || (data.overview == nil && !data.hasError)
-    }
-
-    private var isFailed: Bool {
-        !isLoading && data.hasError && data.overview == nil
-    }
-
-    private var refetchFailed: Bool {
-        !isLoading && data.hasError && data.overview != nil
     }
 
     private var holdings: HoldingsModel? {
@@ -75,35 +66,42 @@ public struct AssetsScreen: View {
 
     public var body: some View {
         List {
-            controlsSection
-
-            if isFailed {
-                errorSection
-            } else if isLoading || holdings == nil {
-                loadingSections
-            } else if let holdings {
-                if refetchFailed {
-                    errorSection
-                }
-
+            if data.hasError {
+                TreasuryReadIssue(data: data, screen: "s06", open: onOpenRoute)
+            }
+            if let holdings {
+                controlsSection
                 if holdings.rows.isEmpty {
                     emptyVaultSection
                 } else {
                     inVaultsSection(holdings)
                 }
-
-                if let venues, !venues.rows.isEmpty {
+                if data.venueDataUnavailable {
+                    Section("At venues") {
+                        Label("Venue balances unavailable. Pull to refresh.", systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .kitTestId("s06-venue-unavailable")
+                    }
+                } else if let venues, !venues.rows.isEmpty {
                     atVenuesSection(venues)
                 }
+            } else if !data.hasError {
+                ProgressView("Checking balances…")
+                    .padding(.vertical, TreasuryStyle.inset)
+                    .kitTestId("s06-loading")
             }
         }
-        .listStyle(.insetGrouped)
-        .kitImmediateTouches()
-        .refreshable {
-            await data.refresh(multisig: data.overview?.snapshot.multisig.value)
+        .treasuryList()
+        .refreshable { await data.refresh(multisig: nil) }
+        .onChange(of: data.hasError) { failed in
+            if failed { showingReceive = false }
+        }
+        .onChange(of: vaults) { _ in
+            showingReceive = false
+            selection = resolvedSelection
         }
         .kitSheet(isPresented: $showingReceive) {
-            if !vaults.isEmpty {
+            if !vaults.isEmpty, !data.hasError {
                 ReceiveSheet(
                     vaults: vaults,
                     initialVaultIndex: receiveInitialVaultIndex,
@@ -116,79 +114,48 @@ public struct AssetsScreen: View {
     }
 
     private var controlsSection: some View {
-        let showTopReceive = isLoading || isFailed || (holdings?.rows.isEmpty == false)
-        return Section {
-            VStack(spacing: 12) {
-                vaultPicker
-                if showTopReceive {
-                    KitButton("Receive", tone: .primary, wide: true, testId: "s06-receive") {
-                        showingReceive = true
-                    }
-                    .disabled(isLoading || vaults.isEmpty)
-                }
-            }
-            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-            .listRowBackground(Color.clear)
-        }
-    }
-
-    private var vaultPicker: some View {
-        let options: [KitSegmentOption<VaultSelection>]
-        if vaults.isEmpty {
-            options = [
-                KitSegmentOption(.all, label: "All vaults"),
-                KitSegmentOption(.vault(0), label: "Vault\(KitNumber.nbsp)0"),
-            ]
-        } else {
-            options = [KitSegmentOption(.all, label: "All vaults")]
-                + vaults.map { KitSegmentOption(.vault($0.index), label: $0.label) }
-        }
-
-        return KitSegmented(
-            options,
-            selection: Binding(
-                get: { resolvedSelection },
-                set: { selection = $0 }
-            )
-        )
-        .disabled(isLoading || vaults.isEmpty)
-        .kitTestId("s06-vault-select")
-    }
-
-    private var errorSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Label {
-                    Text("Could not read balances from either endpoint.")
-                        .kitText(OSType.bodySmall)
-                } icon: {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                if vaults.count > 1 {
+                    Picker("Vault", selection: Binding(get: { resolvedSelection }, set: { selection = $0 })) {
+                        Text("All vaults").tag(VaultSelection.all)
+                        ForEach(vaults) { vault in
+                            Text(vault.selectionLabel).tag(VaultSelection.vault(vault.index))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(minHeight: TreasuryStyle.target)
+                    .kitTestId("s06-vault-select")
+                } else if let vault = vaults.first {
+                    Text(vault.selectionLabel)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                 }
-                .foregroundStyle(.primary)
-
-                KitButton("Try again", tone: .secondary, small: true, testId: "s06-retry") {
-                    Task { await data.refresh(multisig: data.overview?.snapshot.multisig.value) }
+                if let note = data.coverage.description {
+                    Text(note).font(.subheadline).foregroundStyle(TreasuryStyle.muted)
+                }
+                if let at = data.overview?.observedAt {
+                    Text("Updated \(KitTime.clock(at: at, now: nowMs))")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(TreasuryStyle.muted)
+                }
+                if !vaults.isEmpty, !data.hasError {
+                    Button {
+                        showingReceive = true
+                    } label: {
+                        Label("Receive", systemImage: "arrow.down.left")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(TreasuryStyle.solid)
+                    .disabled(data.isLoading)
+                    .kitTestId("s06-receive")
                 }
             }
-            .padding(.vertical, 4)
-            .kitTestId("s06-error")
-        }
-    }
-
-    @ViewBuilder
-    private var loadingSections: some View {
-        Section("In vaults") {
-            ForEach(0..<3, id: \.self) { _ in
-                assetRowView(Self.loadingAssetRow)
-                    .kitLoading(true)
-            }
-        }
-        .kitTestId("s06-loading")
-
-        Section("At venues") {
-            venueRowView(Self.loadingVenueRow, testId: "s06-venue-loading")
-                .kitLoading(true)
+            .padding(.vertical, TreasuryStyle.gap)
+            .listRowBackground(TreasuryStyle.raised)
         }
     }
 
@@ -199,16 +166,9 @@ public struct AssetsScreen: View {
                     .font(.title2)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                Text("This vault is empty")
+                Text("No holdings reported")
                     .kitText(OSType.heading)
                     .foregroundStyle(.primary)
-                Text("Receive assets with the vault address.")
-                    .kitText(OSType.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                KitButton("Receive", tone: .primary, small: true, testId: "s06-empty-receive") {
-                    showingReceive = true
-                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 20)
@@ -221,60 +181,60 @@ public struct AssetsScreen: View {
             ForEach(holdings.rows) { row in
                 assetRowView(row)
             }
-            LabeledContent("Total") {
-                Text(holdings.totalText)
-                    .kitText(OSType.value, numeric: true)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .fixedSize()
+            if data.coverage == .valued {
+                if holdings.rows.contains(where: { $0.valueUsd == nil }) {
+                    Text("Total unavailable while prices are missing.")
+                        .font(.footnote)
+                        .foregroundStyle(TreasuryStyle.muted)
+                        .kitTestId("s06-incomplete")
+                } else {
+                    LabeledContent("Total") {
+                        Text(holdings.totalText)
+                            .kitText(OSType.value, numeric: true)
+                            .foregroundStyle(.primary)
+                    }
+                    .kitTestId("s06-in-vaults-total")
+                }
             }
-            .kitTestId("s06-in-vaults-total")
         }
+        .listRowBackground(TreasuryStyle.raised)
         .kitTestId("s06-in-vaults")
     }
 
     private func assetRowView(_ row: AssetRowModel) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+            HStack(spacing: TreasuryStyle.gap) {
                 assetBadge(symbol: row.symbol)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading) {
                     Text(row.symbol)
-                        .kitText(OSType.label)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .font(.headline)
                     if let name = row.name {
-                        Text(name)
-                            .kitText(OSType.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        Text(name).font(.footnote).foregroundStyle(TreasuryStyle.muted)
+                    } else {
+                        Text(KitTime.shortKey(row.id))
+                            .kitText(OSType.monoSmall)
+                            .foregroundStyle(TreasuryStyle.muted)
                     }
                 }
-                Spacer(minLength: 8)
-                Text(row.valueText)
-                    .kitText(OSType.value, numeric: true)
-                    .foregroundStyle(row.valueUsd == nil ? Color.secondary : Color.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .kitTestId("s06-row-\(row.id)-value")
+                Spacer()
+                if row.valueUsd != nil {
+                    Text(row.valueText)
+                        .font(.headline.monospacedDigit())
+                        .kitTestId("s06-row-\(row.id)-value")
+                }
             }
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(row.amountText)
-                    .kitText(OSType.bodySmall, numeric: true)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .kitTestId("s06-row-\(row.id)-amount")
-                Spacer(minLength: 8)
-                Text(row.shareText)
-                    .kitText(OSType.monoSmall, numeric: true)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
+            Text(row.amountText)
+                .font(.body.monospacedDigit())
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .kitTestId("s06-row-\(row.id)-amount")
 
             KitFlow(spacing: 8, rowSpacing: 4) {
+                if row.share != nil {
+                    Text(row.shareText)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(TreasuryStyle.muted)
+                }
                 if let priceText = row.priceText,
                    let reading = row.reading,
                    let kitSource = KitSource(rawValue: reading.source.rawValue) {
@@ -290,7 +250,7 @@ public struct AssetsScreen: View {
                         freshMs: AssetsLogic.freshMs(for: reading.source),
                         stale: reading.stale
                     )
-                } else {
+                } else if data.coverage == .valued {
                     Text("No price")
                         .kitText(OSType.caption)
                         .foregroundStyle(.secondary)
@@ -384,32 +344,6 @@ public struct AssetsScreen: View {
         .kitTestId(testId)
     }
 
-    private static let loadingAssetRow = AssetRowModel(
-        id: "loading",
-        symbol: "USDC",
-        name: "USD Coin",
-        amountText: "12,230.00\(KitNumber.nbsp)USDC",
-        reading: nil,
-        priceText: "$1.00",
-        valueUsd: "12230",
-        valueText: "$12,230.00",
-        liquidityAdjustedText: nil,
-        share: "92.7",
-        shareText: "92.7%"
-    )
-
-    private static let loadingVenueRow = VenueRowModel(
-        id: "loading",
-        venue: .jupiter,
-        name: "Jupiter Perps",
-        account: "11111111111111111111111111111111",
-        equityUsd: "385.05",
-        equityText: "$385.05",
-        pnlUsd: "15.05",
-        pnlText: "+$15.05",
-        pnlSign: 1,
-        isExperimental: false
-    )
 }
 
 /// Receive sheet: vault picker, QR code, 4-character grouped monospace address, Copy address, Share.
@@ -436,21 +370,25 @@ public struct ReceiveSheet: View {
                 if let vault = currentVault {
                     VStack(spacing: 16) {
                         if vaults.count > 1 {
-                            KitSegmented(
-                                vaults.map { KitSegmentOption($0.index, label: $0.label) },
-                                selection: $selectedIndex
-                            )
+                            Picker("Vault", selection: $selectedIndex) {
+                                ForEach(vaults) { option in
+                                    Text(option.selectionLabel).tag(option.index)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .onChange(of: selectedIndex) { _ in copied = false }
+                            .frame(minHeight: TreasuryStyle.target)
                             .kitTestId("s06-receive-vault")
                         }
 
-                        Text("\(vault.label) address")
+                        Text("\(vault.selectionLabel) address")
                             .kitText(OSType.heading)
                             .foregroundStyle(.primary)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         QRCodeCard(
                             text: vault.address,
-                            label: "\(vault.label) address",
+                            label: "\(vault.selectionLabel) address",
                             side: 220,
                             testId: "s06-receive-qr"
                         )
@@ -458,7 +396,7 @@ public struct ReceiveSheet: View {
                         groupedAddressView(vault.address)
                             .kitTestId("s06-receive-address")
 
-                        HStack(spacing: 12) {
+                        VStack(spacing: TreasuryStyle.gap) {
                             KitButton(
                                 copied ? "Copied" : "Copy address",
                                 tone: .primary,
@@ -472,6 +410,7 @@ public struct ReceiveSheet: View {
                                     copied = false
                                 }
                             }
+                            .tint(TreasuryStyle.solid)
 
                             ShareLink(item: vault.address) {
                                 Text("Share")
@@ -493,7 +432,8 @@ public struct ReceiveSheet: View {
                     .padding(16)
                 }
             }
-            .background(Color(.systemGroupedBackground))
+            .background(TreasuryStyle.paper)
+            .tint(TreasuryStyle.accent)
             .navigationTitle("Receive")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -513,7 +453,7 @@ public struct ReceiveSheet: View {
             .foregroundStyle(.primary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
+            .accessibilityLabel(address)
             .frame(maxWidth: .infinity)
             .kitCard(padding: 12)
     }

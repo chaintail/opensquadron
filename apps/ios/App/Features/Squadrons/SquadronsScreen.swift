@@ -3,10 +3,9 @@ import SwiftUI
 import UIKit
 
 /// S03 Squadrons: roster of squadrons, active switcher, rename/archive/QR actions, and add flow
-/// (address, QR scan, link, discovery). Presented as a system sheet from the navigation bar.
+/// (address, QR scan or link). Presented as a system sheet from the navigation bar.
 public struct SquadronsScreen: View {
     @ObservedObject private var store: SquadronsStore
-    @ObservedObject private var identity: IdentityStore
     private let onSelectSquadron: (String) -> Void
     private let onClose: () -> Void
 
@@ -24,7 +23,6 @@ public struct SquadronsScreen: View {
         onClose: @escaping () -> Void = {}
     ) {
         self.store = store
-        self.identity = identity
         self.onSelectSquadron = onSelectSquadron
         self.onClose = onClose
         _archivedExpanded = State(initialValue: initialArchivedExpanded)
@@ -81,10 +79,7 @@ public struct SquadronsScreen: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color(.systemGroupedBackground))
-            .kitImmediateTouches()
+            .treasuryList()
             .navigationTitle("Squadrons")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -99,6 +94,7 @@ public struct SquadronsScreen: View {
                         KitButton("Add squadron", tone: .primary, wide: true, testId: "s03-add") {
                             showingAdd = true
                         }
+                        .tint(TreasuryStyle.solid)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                     }
@@ -108,7 +104,6 @@ public struct SquadronsScreen: View {
             .navigationDestination(isPresented: $showingAdd) {
                 AddSquadronView(
                     store: store,
-                    canDiscover: identity.mode != .none,
                     onAdded: { multisig in
                         showingAdd = false
                         store.openSquadron(multisig)
@@ -159,22 +154,8 @@ public struct SquadronsScreen: View {
 
     private var loadingSection: some View {
         Section {
-            ForEach(0..<2, id: \.self) { _ in
-                HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color(.tertiarySystemFill))
-                        .frame(width: 36, height: 36)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Treasury Operations")
-                            .kitText(OSType.label)
-                        Text("2 of 3  $16,587.43")
-                            .kitText(OSType.caption, numeric: true)
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 6)
-                .kitLoading(true)
-            }
+            ProgressView("Loading saved squadrons…")
+                .padding(.vertical, TreasuryStyle.gap)
         }
         .kitTestId("s03-loading")
     }
@@ -220,6 +201,7 @@ public struct SquadronsScreen: View {
                 KitButton("Add squadron", tone: .primary, testId: "s03-add") {
                     showingAdd = true
                 }
+                .tint(TreasuryStyle.solid)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
@@ -231,6 +213,7 @@ public struct SquadronsScreen: View {
         let isCurrent = store.currentMultisig == row.multisig
         return HStack(alignment: .center, spacing: 10) {
             Button {
+                if isArchived { store.restoreSquadron(row.multisig) }
                 store.openSquadron(row.multisig)
                 onSelectSquadron(row.multisig)
                 onClose()
@@ -240,7 +223,7 @@ public struct SquadronsScreen: View {
                         .kitText(OSType.monoSmall)
                         .foregroundStyle(Color(.label))
                         .frame(width: 36, height: 36)
-                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(TreasuryStyle.wash, in: RoundedRectangle(cornerRadius: TreasuryStyle.radius, style: .continuous))
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 5) {
@@ -252,14 +235,19 @@ public struct SquadronsScreen: View {
                                 .layoutPriority(1)
                                 .kitTestId("s03-row-\(row.multisig)-name")
                             Spacer(minLength: 4)
-                            Image(systemName: row.health.symbolName)
-                                .font(.system(size: 9))
-                                .foregroundStyle(row.health.color)
-                                .accessibilityLabel(row.health.accessibleLabel)
-                                .kitTestId("s03-row-\(row.multisig)-health")
+                            if store.listedItems.contains(where: { $0.multisig.value == row.multisig }) {
+                                Image(systemName: row.health.symbolName)
+                                    .font(.caption)
+                                    .foregroundStyle(row.health.color)
+                                    .accessibilityLabel(row.health.accessibleLabel)
+                                    .kitTestId("s03-row-\(row.multisig)-health")
+                            }
                         }
 
                         KitFlow(spacing: 8, rowSpacing: 4) {
+                            if !row.isUnnamed {
+                                Text(KitTime.shortKey(row.multisig)).kitText(OSType.monoSmall)
+                            }
                             Text(row.thresholdText)
                                 .kitText(OSType.caption, numeric: true)
                                 .foregroundStyle(Color(.secondaryLabel))
@@ -293,6 +281,7 @@ public struct SquadronsScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(isArchived ? "Restore and open this squadron." : "Open this squadron.")
 
             Menu {
                 rowActions(for: row, isArchived: isArchived)
@@ -346,174 +335,95 @@ public struct SquadronsScreen: View {
     }
 }
 
-/// Add squadron step inside S03. Supports address, QR scan, link and discovery from connected key.
+/// A pasted address, web link and QR code all enter the same local verification flow.
 public struct AddSquadronView: View {
-    public enum Mode: Equatable {
-        case menu
-        case address
-        case link
-        case discover
-    }
-
-    @ObservedObject private var store: SquadronsStore
-    private let canDiscover: Bool
-    private let onAdded: (String) -> Void
-
-    @State private var mode: Mode
-    @State private var inputText: String
-    @State private var previewState: PreviewLoadState
-    @State private var showingScanner = false
-
     public enum PreviewLoadState: Equatable {
         case idle
         case loading
         case loaded(SquadronPreview)
         case invalid
+        case mismatch
+        case unavailable
     }
+
+    @ObservedObject private var store: SquadronsStore
+    private let onAdded: (String) -> Void
+    @State private var inputText: String
+    @State private var previewState: PreviewLoadState
+    @State private var showingScanner = false
+    @State private var verificationID: UUID?
 
     public init(
         store: SquadronsStore = .shared,
-        canDiscover: Bool = true,
-        initialMode: Mode = .menu,
         initialInput: String = "",
         initialPreviewState: PreviewLoadState = .idle,
         onAdded: @escaping (String) -> Void = { _ in }
     ) {
         self.store = store
-        self.canDiscover = canDiscover
         self.onAdded = onAdded
-        _mode = State(initialValue: initialMode)
         _inputText = State(initialValue: initialInput)
         _previewState = State(initialValue: initialPreviewState)
     }
 
-    private var navTitle: String {
-        switch mode {
-        case .menu: return "Add squadron"
-        case .address: return "Paste address"
-        case .link: return "Paste link"
-        case .discover: return "Find with my key"
-        }
+    private var key: String? {
+        SquadronBook.parseInput(inputText, webHost: store.webHost)
     }
 
     public var body: some View {
         List {
-            switch mode {
-            case .menu:
-                menuSection
-            case .address, .link:
-                inputSection
-                previewSection
-            case .discover:
-                discoverSection
+            Section {
+                TextField("Multisig address or link", text: $inputText, axis: .vertical)
+                    .font(.body.monospaced())
+                    .lineLimit(1...5)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.asciiCapable)
+                    .frame(minHeight: TreasuryStyle.target)
+                    .onChange(of: inputText) { _ in
+                        previewState = .idle
+                        verificationID = UUID()
+                    }
+                    .kitTestId("s03-input")
+                KitFlow(spacing: TreasuryStyle.inset, rowSpacing: TreasuryStyle.gap) {
+                    PasteButton(payloadType: String.self) { values in
+                        if let value = values.first { inputText = value }
+                    }
+                    .tint(TreasuryStyle.solid)
+                    .frame(minHeight: TreasuryStyle.target)
+                    .kitTestId("s03-add-paste")
+                    Button { showingScanner = true } label: {
+                        Label("Scan QR", systemImage: "qrcode.viewfinder")
+                            .frame(minHeight: TreasuryStyle.target)
+                    }
+                    .buttonStyle(.borderless)
+                    .kitTestId("s03-add-scan")
+                }
+            } footer: {
+                Text("Use the Squads multisig address. You can open it without signing.")
             }
+            .listRowBackground(TreasuryStyle.raised)
+            previewSection
         }
-        .listStyle(.insetGrouped)
-        .kitImmediateTouches()
-        .navigationTitle(navTitle)
+        .treasuryList()
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Open a squadron")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: verificationID) {
+            guard let id = verificationID else { return }
+            await verify(id)
+        }
         .sheet(isPresented: $showingScanner) {
             QRScannerSheet(
                 title: "Scan QR",
                 onCode: { value in
                     showingScanner = false
                     inputText = value
-                    mode = .address
-                    Task { await verifyInput(value) }
                 },
                 onClose: { showingScanner = false }
             )
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("s03-add-sheet")
-    }
-
-    private var menuSection: some View {
-        Section {
-            optionRow(title: "Paste address", symbol: "doc.on.clipboard", note: nil, disabled: false, testId: "s03-add-paste") {
-                inputText = ""
-                previewState = .idle
-                mode = .address
-            }
-            optionRow(title: "Scan QR", symbol: "qrcode.viewfinder", note: nil, disabled: false, testId: "s03-add-scan") {
-                showingScanner = true
-            }
-            optionRow(title: "Paste link", symbol: "link", note: nil, disabled: false, testId: "s03-add-link") {
-                inputText = ""
-                previewState = .idle
-                mode = .link
-            }
-            optionRow(
-                title: "Find with my key",
-                symbol: "magnifyingglass",
-                note: canDiscover ? nil : "Connect a wallet first",
-                disabled: !canDiscover,
-                testId: "s03-add-discover"
-            ) {
-                mode = .discover
-            }
-        }
-    }
-
-    private func optionRow(
-        title: String,
-        symbol: String,
-        note: String?,
-        disabled: Bool,
-        testId: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(disabled ? Color(.tertiaryLabel) : Color.secondary)
-                    .frame(width: 28, height: 28)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .kitText(OSType.label)
-                        .foregroundStyle(disabled ? Color.secondary : Color.primary)
-                    if let note {
-                        Text(note)
-                            .kitText(OSType.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.forward")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color(.tertiaryLabel))
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .kitTestId(testId)
-    }
-
-    private var inputSection: some View {
-        Section(mode == .address ? "Address" : "Paste link") {
-            HStack(spacing: 8) {
-                TextField(mode == .address ? "7xKX…gAsU" : "https://", text: $inputText)
-                    .kitText(OSType.mono)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onChange(of: inputText) { next in
-                        Task { await verifyInput(next) }
-                    }
-                    .kitTestId("s03-input")
-                Button("Paste") {
-                    if let text = UIPasteboard.general.string {
-                        inputText = text
-                    }
-                }
-                .font(.subheadline.weight(.medium))
-                .frame(minHeight: 44)
-            }
-        }
     }
 
     @ViewBuilder
@@ -523,149 +433,89 @@ public struct AddSquadronView: View {
             EmptyView()
         case .loading:
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Treasury Operations")
-                        .kitText(OSType.label)
-                    Text("2 of 3  4 members  2 vaults")
-                        .kitText(OSType.caption, numeric: true)
-                }
-                .padding(.vertical, 6)
-                .kitLoading(true)
-                .kitTestId("s03-preview-loading")
+                ProgressView("Checking both RPC endpoints…")
+                    .kitTestId("s03-preview-loading")
             }
         case .invalid:
             Section {
-                Label {
-                    Text("That is not a Squads multisig.")
-                        .kitText(OSType.bodySmall)
-                } icon: {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                }
-                .foregroundStyle(.primary)
-                .kitTestId("s03-invalid")
+                Label("Enter a valid multisig address or OpenSquadron link.", systemImage: "exclamationmark.circle")
+                    .kitTestId("s03-invalid")
+            }
+        case .mismatch, .unavailable:
+            Section {
+                Label(
+                    previewState == .mismatch
+                        ? "The endpoints disagree. Verification stopped."
+                        : "Couldn’t verify this address. Check the address and both endpoints in Settings.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .kitTestId("s03-verification-error")
+                Button("Try again") { verificationID = UUID() }
+                    .frame(minHeight: TreasuryStyle.target)
             }
         case .loaded(let preview):
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
-                        Text(SquadronBook.initials(name: preview.name, multisig: preview.multisig))
-                            .kitText(OSType.monoSmall)
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .accessibilityHidden(true)
-                        Text(preview.name ?? "Unnamed")
-                            .kitText(OSType.label)
-                            .foregroundStyle(preview.name == nil ? Color.secondary : Color.primary)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(KitTime.shortKey(preview.multisig))
-                            .kitText(OSType.mono)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    HStack(spacing: 12) {
-                        Text("\(preview.threshold) of \(preview.memberCount)")
-                        Text("\(preview.memberCount) \(preview.memberCount == 1 ? "member" : "members")")
-                        Text("\(preview.vaultCount) \(preview.vaultCount == 1 ? "vault" : "vaults")")
-                    }
-                    .kitText(OSType.caption, numeric: true)
-                    .foregroundStyle(.secondary)
-
-                    Label {
-                        Text("Read from 2 endpoints")
-                            .kitText(OSType.caption)
-                    } icon: {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
-                    .foregroundStyle(.primary)
-
-                    if store.allListedKeys.contains(preview.multisig) {
-                        ToneTag("Already added", tone: .muted, showGlyph: false, testId: "s03-preview-listed")
-                    } else {
-                        KitButton("Add", tone: .primary, wide: true, testId: "s03-preview-add") {
-                            store.addSquadron(preview.multisig, preview: preview)
-                            onAdded(preview.multisig)
-                        }
-                    }
-                }
-                .padding(.vertical, 6)
-                .kitTestId("s03-preview")
+            if preview.multisig == key {
+                verifiedSection(preview)
             }
         }
     }
 
-    private var discoverSection: some View {
-        Section {
-            if store.listedItems.isEmpty {
-                Text("No squadrons for this key.")
-                    .kitText(OSType.body)
-                    .foregroundStyle(.secondary)
-                    .kitTestId("s03-discover-empty")
-            } else {
-                ForEach(store.listedItems, id: \.multisig.value) { item in
-                    let multisig = item.multisig.value
-                    let alreadyAdded = store.allListedKeys.contains(multisig)
-                    let displayName = store.name(for: multisig) ?? item.name
-                    HStack(spacing: 12) {
-                        Text(SquadronBook.initials(name: displayName, multisig: multisig))
-                            .kitText(OSType.monoSmall)
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(displayName ?? KitTime.shortKey(multisig))
-                                .kitText(displayName == nil ? OSType.mono : OSType.label)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text("\(item.threshold) of \(item.memberCount)")
-                                .kitText(OSType.caption, numeric: true)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 8)
-
-                        if alreadyAdded {
-                            Text("Already added")
-                                .kitText(OSType.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            KitButton("Add", tone: .secondary, small: true, testId: "s03-discover-\(multisig)-add") {
-                                store.addSquadron(multisig)
-                                onAdded(multisig)
-                            }
-                        }
-                    }
-                    .frame(minHeight: 48)
-                    .kitTestId("s03-discover-\(multisig)")
+    private func verifiedSection(_ preview: SquadronPreview) -> some View {
+        let archived = store.book.archived.contains(preview.multisig)
+        return Section {
+            VStack(alignment: .leading, spacing: TreasuryStyle.inset) {
+                Label("Both endpoints agree", systemImage: "checkmark.shield.fill")
+                    .font(.headline)
+                    .foregroundStyle(TreasuryStyle.accent)
+                if let name = store.name(for: preview.multisig) ?? preview.name {
+                    Text(name).font(.headline)
                 }
+                Text(preview.multisig)
+                    .font(.subheadline.monospaced())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .kitTestId("s03-preview-address")
+                Text("\(preview.threshold) of \(preview.memberCount) voters required")
+                    .font(.subheadline.monospacedDigit())
+                Button {
+                    guard key == preview.multisig else { return }
+                    store.addSquadron(preview.multisig, preview: preview)
+                    onAdded(preview.multisig)
+                } label: {
+                    Text(archived ? "Restore and open" : "Open squadron")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(TreasuryStyle.solid)
+                .kitTestId("s03-preview-add")
             }
+            .padding(.vertical, TreasuryStyle.gap)
+            .kitTestId("s03-preview")
+        } footer: {
+            Text("Compare the full address with the one your team shared.")
         }
-        .kitTestId("s03-discover")
+        .listRowBackground(TreasuryStyle.raised)
     }
 
-    private func verifyInput(_ raw: String) async {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            previewState = .idle
-            return
-        }
-        guard let multisig = SquadronBook.parseInput(trimmed) else {
-            previewState = .invalid
-            return
-        }
-        previewState = .loading
+    @MainActor
+    private func verify(_ id: UUID) async {
+        guard !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
-            let preview = try await store.verifyPreview(multisig: multisig)
-            previewState = .loaded(preview)
+            try await Task.sleep(nanoseconds: 300_000_000)
+            guard id == verificationID else { return }
+            guard let address = key else {
+                previewState = .invalid
+                return
+            }
+            previewState = .loading
+            let result = try await store.verifyPreview(multisig: address)
+            guard id == verificationID, key == address, !Task.isCancelled else { return }
+            previewState = result.multisig == address ? .loaded(result) : .invalid
         } catch {
-            previewState = .invalid
+            guard id == verificationID, !Task.isCancelled else { return }
+            previewState = error is VerificationMismatchError ? .mismatch : .unavailable
         }
     }
 }
