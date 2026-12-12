@@ -13,16 +13,16 @@ import { Shell } from "./Shell.tsx";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
 import { createStartupProvider } from "./liveProvider.ts";
-import { rereadDelay, retryReadDelay } from "./readError.ts";
+import { rereadDelay, retryRead, retryReadDelay } from "./readError.ts";
 import { AgentRunReaderProvider } from "../panels/why/data.ts";
 import type { AgentRunReader } from "../panels/why/data.ts";
 
 function createQueryClient(): QueryClient {
   const client = new QueryClient({
     defaultOptions: {
-      // A rate-limited read is retried after the server's wait (at most 8 s) instead of after 1 s and 2 s.
+      // A rate-limited read is retried after the server's wait instead of after 1 s and 2 s.
       // A read whose retries are spent is read again by itself, at most REREADS times, only while the tab is visible.
-      queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: 2, retryDelay: retryReadDelay, refetchOnWindowFocus: true, refetchInterval: rereadDelay },
+      queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: retryRead, retryDelay: retryReadDelay, refetchOnWindowFocus: true, refetchInterval: rereadDelay },
     },
   });
   // A retry or "Try again" after a failed read reads the chain again instead of reusing a kept answer.

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EndpointUnavailableError, RateLimitedError } from "@opensquadron/solana";
 import { LiveDataError } from "../data/live/errors.ts";
-import { errorMessage, isRpcFailure, rateLimit, readErrorLine, readFailure, readWait, rereadDelay, retryReadDelay, rpcMessage } from "./readError.ts";
+import { errorMessage, isRpcFailure, rateLimit, readErrorLine, readFailure, readWait, rereadDelay, retryRead, retryReadDelay, rpcMessage } from "./readError.ts";
 
 const NOW = 1_800_000_000_000;
 const rpcLimit = (seconds?: number) => new RateLimitedError("rpc.example", seconds === undefined ? undefined : seconds * 1000, "RATE_LIMITED", NOW);
@@ -10,25 +10,15 @@ const wrapped = (seconds?: number) => new EndpointUnavailableError("RPC endpoint
 const serverLimit = (seconds: number) => Object.assign(new LiveDataError("RATE_LIMITED", "Server read failed (429)"), { retryAt: NOW + seconds * 1000 });
 const FALLBACK = "Could not read members from either endpoint.";
 
-test("rate-limit words: retry scheduled, retries spent, unknown wait, wait over", () => {
-  assert.equal(readErrorLine(wrapped(12), FALLBACK, true, NOW),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Reading again in a few seconds.");
-  assert.equal(readErrorLine(wrapped(12), FALLBACK, false, NOW),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Try again in 12 seconds.");
-  assert.equal(readErrorLine(wrapped(1), FALLBACK, false, NOW),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Try again in 1 second.");
-  assert.equal(readErrorLine(wrapped(12), FALLBACK, false, NOW + 11_500),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Try again in 1 second.");
-  assert.equal(readErrorLine(wrapped(12), FALLBACK, false, NOW + 12_000),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Try again now.");
-  assert.equal(readErrorLine(wrapped(5), FALLBACK, true, NOW),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Reading again in 5 s.");
-  assert.equal(readErrorLine(wrapped(12), FALLBACK, true, NOW + 12_000),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Reading again now.");
-  assert.equal(readErrorLine(wrapped(), FALLBACK, false, NOW),
-    "Too many requests to the RPC right now. The squadron and its funds are not affected. Try again in a few seconds.");
-  assert.equal(readErrorLine(serverLimit(30), "Could not read the market.", false, NOW),
-    "Too many requests to the server right now. The squadron and its funds are not affected. Try again in 30 seconds.");
+test("rate-limited reads explain the exact wait and where to configure a personal RPC", () => {
+  const hint = " You can use your own RPC in Settings under Endpoints.";
+  assert.equal(readErrorLine(wrapped(12), FALLBACK, true, NOW), "The RPC endpoint is busy. Retrying in 12 seconds.");
+  assert.equal(readErrorLine(wrapped(12), FALLBACK, false, NOW), "The RPC endpoint is busy. Try again in 12 seconds." + hint);
+  assert.equal(readErrorLine(wrapped(12), FALLBACK, false, NOW + 11_500), "The RPC endpoint is busy. Try again in 1 second." + hint);
+  assert.equal(readErrorLine(wrapped(12), FALLBACK, false, NOW + 12_000), "The RPC endpoint is busy. Try again now." + hint);
+  assert.equal(readErrorLine(wrapped(12), FALLBACK, true, NOW + 12_000), "The RPC endpoint is busy. Retrying now.");
+  assert.equal(readErrorLine(wrapped(), FALLBACK, false, NOW), "The RPC endpoint is busy. Try again in a few seconds." + hint);
+  assert.equal(readErrorLine(serverLimit(30), "Could not read the market.", false, NOW), "The server is busy. Try again in 30 seconds.");
 });
 
 test("other causes keep the screen's own line", () => {
@@ -39,8 +29,8 @@ test("other causes keep the screen's own line", () => {
 });
 
 test("raw transport text never reaches a person", () => {
-  assert.equal(rpcMessage(wrapped(12), NOW), "Too many requests to the RPC right now. Try again in 12 seconds.");
-  assert.equal(rpcMessage(rpcLimit(5), NOW), "Too many requests to the RPC right now. Try again in 5 seconds.");
+  assert.equal(rpcMessage(wrapped(12), NOW), "The RPC endpoint is busy. Try again in 12 seconds.");
+  assert.equal(rpcMessage(rpcLimit(5), NOW), "The RPC endpoint is busy. Try again in 5 seconds.");
   assert.equal(errorMessage(new EndpointUnavailableError("RPC endpoints unavailable")), "Could not reach either RPC endpoint.");
   assert.equal(errorMessage(new Error("RPC HTTP 503")), "The RPC endpoint answered HTTP 503.");
   assert.equal(errorMessage(new Error("Transaction failed: custom program error")), "Transaction failed: custom program error");
@@ -56,10 +46,15 @@ test("an RPC failure is told apart from a venue failure", () => {
   assert.equal(isRpcFailure(new Error("Phoenix market account is invalid")), false);
 });
 
-test("react-query waits the server's time before retrying a rate limit, capped at 8 s", () => {
+test("query scheduling matches the countdown, respects longer waits and remains bounded", () => {
   assert.equal(retryReadDelay(0, wrapped(5), NOW), 5_000);
   assert.equal(retryReadDelay(0, wrapped(5), NOW + 6_000), 0);
-  assert.equal(retryReadDelay(0, serverLimit(20), NOW), 8_000);
+  assert.equal(retryReadDelay(0, serverLimit(20), NOW), 20_000);
+  assert.equal(retryRead(1, wrapped(45), NOW), true);
+  assert.equal(retryRead(2, wrapped(45), NOW), false);
+  assert.equal(retryRead(0, wrapped(9_999_999), NOW), false);
+  assert.equal(retryRead(0, wrapped(Infinity), NOW), false);
+  assert.equal(retryRead(0, new Error("x"), NOW), true);
   assert.equal(retryReadDelay(0, new Error("x")), 1_000);
   assert.equal(retryReadDelay(1, new Error("x")), 2_000);
 });

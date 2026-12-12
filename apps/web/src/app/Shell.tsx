@@ -14,7 +14,7 @@
  * path needs a parameter (such as `:multisig`) appears once that parameter is known from a visited
  * page. More (`/more`) lists what the tab bar leaves out, and the appearance control.
  */
-import { Component, createElement, isValidElement, useEffect, useMemo, useRef } from "react";
+import { Component, createElement, isValidElement, useEffect, useMemo, useReducer, useRef } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { Chevrons, Glyph, IconButton, KitStyles, Mark, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
 import { usePrices, useProposals, useSquadron } from "../data/api/index.ts";
@@ -28,6 +28,7 @@ import { PushedProvider, goBack, useDesktop, usePushArrival, usePushedState } fr
 import type { PushedScreen } from "./pushed.tsx";
 import { useIdentity } from "./identity.tsx";
 import { useSettings } from "./SettingsProvider.tsx";
+import { proposalAttention } from "./attention.ts";
 import { shortAddress } from "./address.ts";
 import { iconOf, moreGroups, sideGroups, tabItems } from "./nav.ts";
 import { applyTheme, resolvePalette, systemPalette, syncThemeColor, watchSystem } from "./theme.ts";
@@ -91,7 +92,7 @@ interface Squad {
   threshold: number;
   wait: string;
   slot: number | null;
-  /** Active proposals still waiting for your vote (or every active one when no key is known). */
+  /** Votes and unlocked executions available to the connected wallet. */
   needsYou: number;
   /** The last read of the multisig account from both endpoints: done, failed, or not yet. */
   read: "ok" | "failed" | "waiting";
@@ -103,11 +104,21 @@ function useSquad(): Squad | null {
   const snap = useSquadron({ multisig: multisig ?? "" }, { enabled });
   const props = useProposals({ multisig: multisig ?? "" }, { enabled });
   const { identity } = useIdentity();
-  if (!multisig) return null;
   const s = snap.data;
-  const me = identity.mode === "none" ? null : identity.key;
-  const active = (props.data ?? []).filter((p) => p.status === "active");
-  const needsYou = me ? active.filter((p) => !p.approved.includes(me) && !p.rejected.includes(me)).length : active.length;
+  const [tick, wake] = useReducer((i: number) => i + 1, 0);
+  const { count: needsYou, nextUnlock } = proposalAttention(
+    s?.multisig === multisig && !snap.isError ? s : undefined,
+    props.isError ? undefined : props.data,
+    identity.mode === "wallet" ? identity.key : null,
+    Date.now(),
+  );
+  useEffect(() => {
+    if (nextUnlock === null) return;
+    // Keep one wake-up per wallet, even if several proposals are waiting on a time lock.
+    const id = window.setTimeout(wake, Math.min(2_147_483_647, Math.max(0, nextUnlock - Date.now())));
+    return () => window.clearTimeout(id);
+  }, [nextUnlock, tick]);
+  if (!multisig) return null;
   return {
     multisig,
     name: bookName(multisig) ?? shortAddress(multisig),
@@ -182,7 +193,7 @@ function NavLink({ item, current, badge }: { item: NavItem; current: boolean; ba
       <Glyph name={iconOf(item.feature)} />
       <span>{item.label}</span>
       {badge ? (
-        <span className="os-nav__badge" aria-label={`${badge} need you`}>
+        <span className="os-nav__badge" aria-label={`${badge} ${badge === 1 ? "proposal needs" : "proposals need"} your attention`}>
           {badge}
         </span>
       ) : null}
@@ -280,7 +291,7 @@ function TabBar({ items, hidden, squad }: { items: NavItem[]; hidden: boolean; s
             </span>
             <span>{item.label}</span>
             {badge ? (
-              <span className="os-tab__badge" aria-label={`${badge} need you`}>
+              <span className="os-tab__badge" aria-label={`${badge} ${badge === 1 ? "proposal needs" : "proposals need"} your attention`}>
                 {badge}
               </span>
             ) : null}
@@ -472,8 +483,8 @@ function Crumb({ squad }: { squad: Squad | null }) {
   );
 }
 
-function Price({ enabled }: { enabled: boolean }) {
-  const prices = usePrices({ mints: ["SOL"] }, { enabled });
+function Price() {
+  const prices = usePrices({ mints: ["SOL"] });
   const sol = prices.data?.SOL;
   if (!sol) return null;
   return (
@@ -488,6 +499,7 @@ function Price({ enabled }: { enabled: boolean }) {
 
 function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad | null }) {
   const desktop = useDesktop();
+  const feature = useCurrentFeature();
   return (
     <header className={!pushed && !squad ? "os-top os-top--brand" : "os-top"} data-testid="app-header">
       <div className="os-top__start os-only-p">{pushed ? <BackLink screen={pushed} /> : <SquadronButton squad={squad} />}</div>
@@ -495,7 +507,7 @@ function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad |
         <Crumb squad={squad} />
       </div>
       <div className="os-top__end">
-        {desktop ? <Price enabled={squad !== null} /> : null}
+        {desktop && squad && feature !== "overview" ? <Price /> : null}
         {desktop ? <ThemeButton /> : null}
         {pushed && !desktop ? (pushed.trailing ?? null) : <IdentityControl />}
       </div>

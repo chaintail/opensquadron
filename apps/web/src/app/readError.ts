@@ -1,13 +1,13 @@
 /**
  * Read errors in words a person can act on. A rate limit (HTTP 429 from an RPC endpoint or from the
- * app server) says what happened, that nothing is wrong with the squadron, and when reads work again.
+ * app server) says what to do next and when another read is due.
  * Every other cause keeps the screen's own line.
  */
 import { EndpointUnavailableError, rateLimitOf } from "@opensquadron/solana";
 import { LiveDataError } from "../data/live/errors.ts";
 
-/** Longest react-query retry delay for a rate-limited read; a longer server wait is retried after this. */
-export const RATE_LIMIT_MAX_WAIT_MS = 8_000;
+/** Only schedule waits representable by a browser timer. Never wrap a huge wait into an immediate retry. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 export interface RateLimit {
   /** "rpc": a Solana RPC endpoint. "server": the app server's REST routes. */
@@ -60,23 +60,22 @@ export function errorMessage(error: unknown): string {
   return rpcMessage(error) ?? (error instanceof Error ? error.message : String(error));
 }
 
-const TARGET: Record<RateLimit["source"], string> = { rpc: "the RPC", server: "the server" };
-
-/**
- * `retrying`: an automatic read is scheduled. Otherwise the screen's Try again button is the next step.
- * `reassure`: say the squadron is not affected; true for reads, where nothing was sent.
- */
-export function rateLimitWords(limit: RateLimit, retrying: boolean, now = Date.now(), reassure = true): string {
-  const head = `Too many requests to ${TARGET[limit.source]} right now.${reassure ? " The squadron and its funds are not affected." : ""}`;
-  const left = limit.retryAt === null ? null : Math.ceil((limit.retryAt - now) / 1000);
-  if (retrying) {
-    if (left === null || left <= 0) return `${head} Reading again now.`;
-    // The automatic read waits at most RATE_LIMIT_MAX_WAIT_MS, even when the server asked for longer.
-    return left <= RATE_LIMIT_MAX_WAIT_MS / 1000 ? `${head} Reading again in ${left} s.` : `${head} Reading again in a few seconds.`;
+/** A transport problem tells us nothing about the state of a payment. Only give read guidance here. */
+export function rateLimitWords(limit: RateLimit, retrying: boolean, now = Date.now(), read = true): string {
+  const rpc = limit.source === "rpc";
+  const head = rpc ? "The RPC endpoint is busy." : "The server is busy.";
+  const hint = rpc && read && !retrying ? " You can use your own RPC in Settings under Endpoints." : "";
+  const wait = limit.retryAt === null ? null : limit.retryAt - now;
+  if (wait !== null && (!Number.isFinite(wait) || wait > MAX_TIMER_MS)) return head + " Try again later." + hint;
+  const action = retrying ? "Retrying" : "Try again";
+  if (wait === null) return head + " " + action + " in a few seconds." + hint;
+  const seconds = Math.ceil(wait / 1000);
+  if (seconds <= 0) return head + " " + action + " now." + hint;
+  if (seconds > 120) {
+    const minutes = Math.ceil(seconds / 60);
+    return head + " " + action + " in about " + minutes + " minutes." + hint;
   }
-  if (left === null) return `${head} Try again in a few seconds.`;
-  if (left <= 0) return `${head} Try again now.`;
-  return `${head} Try again in ${left} ${left === 1 ? "second" : "seconds"}.`;
+  return head + " " + action + " in " + seconds + (seconds === 1 ? " second." : " seconds.") + hint;
 }
 
 /** The line for a failed read: rate-limit words, or the screen's own line for any other cause. */
@@ -85,20 +84,26 @@ export function readErrorLine(error: unknown, fallback: string, retrying = false
   return limit ? rateLimitWords(limit, retrying, now) : fallback;
 }
 
-/** react-query `retryDelay`: the server's wait for a rate limit, at most RATE_LIMIT_MAX_WAIT_MS; else react-query's default backoff. */
+/** Respect Retry-After instead of retrying early and extending the throttle. */
+export function retryRead(failureCount: number, error: unknown, now = Date.now()): boolean {
+  const at = rateLimit(error)?.retryAt;
+  return failureCount < 2 && (at == null || (Number.isFinite(at) && at - now <= MAX_TIMER_MS));
+}
+
+
 export function retryReadDelay(failureCount: number, error: unknown, now = Date.now()): number {
   const limit = rateLimit(error);
-  if (limit && limit.retryAt !== null) return Math.min(Math.max(0, limit.retryAt - now), RATE_LIMIT_MAX_WAIT_MS);
+  if (limit && limit.retryAt !== null) return Math.min(Math.max(0, limit.retryAt - now), MAX_TIMER_MS);
   return Math.min(1000 * 2 ** failureCount, 30_000);
 }
 
 /** Automatic reads of a query after its retries are spent, so a screen never waits on "Try again" alone. */
 export const REREADS = 3;
 
-/** react-query `refetchInterval`: a failed, idle read is read again after the server's wait (5 s to 8 s), at most REREADS times. */
+/** react-query `refetchInterval`: a failed, idle read is read again after the server's wait (at least 5 s), at most REREADS times. */
 export function rereadDelay(query: { state: { status: string; fetchStatus: string; errorUpdateCount: number; error: unknown } }): number | false {
   const s = query.state;
-  return s.status === "error" && s.fetchStatus === "idle" && s.errorUpdateCount <= REREADS ? Math.max(5_000, retryReadDelay(3, s.error)) : false;
+  return s.status === "error" && s.fetchStatus === "idle" && s.errorUpdateCount <= REREADS && retryRead(0, s.error) ? Math.max(5_000, retryReadDelay(3, s.error)) : false;
 }
 
 export interface ReadQueryState {
