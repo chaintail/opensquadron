@@ -12,6 +12,13 @@ import { installSigningNetwork } from "../../web/e2e/support/signingNetwork.ts";
 import { walletInit } from "../../web/src/features/send/check/fakeWallet.ts";
 import { RECIPIENT } from "../../web/src/features/send/check/constants.ts";
 import { transferBytes } from "../../web/src/features/import/check/transfer.ts";
+import { generated } from "@sqds/multisig";
+import { decompileStoredMessage } from "@opensquadron/decode";
+import { signingLookupTable } from "@opensquadron/solana";
+import { packet, holdings } from "../../web/src/features/swap/e2e/siteFixture.ts";
+import { resolveSite } from "../../web/src/features/swap/site.ts";
+import { instructionHash } from "../../web/src/features/swap/siteGuard.ts";
+import { verified } from "../../web/src/features/swap/quote.ts";
 import { APP } from "../companion/policy.mjs";
 import { start, origin, action } from "./profile.mjs";
 
@@ -19,7 +26,8 @@ const multisig = multisigPda(snapshot.createKey);
 const address = vaultPda(multisig, 0);
 const url = APP + "/s/" + multisig + "/apps";
 
-async function localReview(t) {
+async function localReview(t, swapRequest) {
+  const target = swapRequest ? APP + "/s/" + swapRequest.multisig + "/apps" : url;
   const root = fileURLToPath(new URL("../../web/", import.meta.url));
   const server = await createServer({ root, server: { host: "127.0.0.1", port: 0, hmr: false }, logLevel: "error" });
   await server.listen();
@@ -29,12 +37,16 @@ async function localReview(t) {
   const browser = await start(t, async (route, u) => {
     if (route.request().method() !== "GET") return route.abort();
     // Never copy cookies or credentials or forward a redirect. All requests target this server.
-    const res = await fetch("http://127.0.0.1:" + port + u.pathname + u.search, {
+    const swapFixture = swapRequest && u.origin + u.pathname === target;
+    const path = swapFixture ? "/src/features/swap/e2e/harness.html" : u.pathname;
+    const res = await fetch("http://127.0.0.1:" + port + path + u.search, {
       redirect: "error", headers: { accept: route.request().headers().accept || "*/*" },
     });
     if (!res.ok && !u.pathname.endsWith("favicon.ico")) failures.push([res.status, u.pathname]);
     await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") || "text/plain",
-      body: Buffer.from(await res.arrayBuffer()) });
+      body: swapFixture
+        ? (await res.text()).replace('src="./harness.tsx"', 'src="/src/features/swap/e2e/harness.tsx"')
+        : Buffer.from(await res.arrayBuffer()) });
   });
   t.after(() => browser.close());
   browser.setDefaultTimeout(25000);
@@ -46,7 +58,7 @@ async function localReview(t) {
   await app.exposeBinding("__osqTransferTestSigner", ({ page, frame }, raw) => {
     assert.equal(page, app);
     assert.equal(frame, app.mainFrame());
-    assert.equal(page.url(), url);
+    assert.equal(page.url(), target);
     assert.equal(signed.length, 0);
     const tx = signTransactionBytes(raw, signer);
     signed.push(tx.signedB64);
@@ -58,7 +70,7 @@ async function localReview(t) {
     window.__opensquadronLocalChain = { signer };
     localStorage.setItem("opensquadron.wallet.v1", JSON.stringify("Solflare"));
   }, member);
-  await app.goto(url);
+  await app.goto(target + (swapRequest ? "?case=site-shared" : ""));
   try {
     await app.getByTestId("apps-vault").waitFor();
     await app.waitForFunction(() => Boolean(window.__sendWallet));
@@ -76,7 +88,7 @@ async function reviewSite(app) {
   await expect(app.getByTestId("apps-connect")).toBeVisible({ timeout: 10_000 });
 }
 
-async function shared(browser, app) {
+async function shared(browser, app, vault = address) {
   await reviewSite(app);
   const next = browser.waitForEvent("page", { predicate: p => !p.url().startsWith("chrome-extension:") });
   await app.getByTestId("apps-connect").click();
@@ -88,20 +100,24 @@ async function shared(browser, app) {
   const popup = await action(browser, site);
   await popup.locator("#approve").waitFor();
   assert.equal(await popup.locator("#site").textContent(), origin);
-  assert.equal(await popup.locator("#address").textContent(), address);
+  assert.equal(await popup.locator("#address").textContent(), vault);
   await popup.locator("#approve").evaluate(el => el.click());
   await site.waitForFunction(() => Boolean(window.wallet));
   const publicKey = await site.evaluate(async () => {
     const { accounts } = await window.wallet.features["standard:connect"].connect();
     return accounts[0].address;
   });
-  assert.equal(publicKey, address);
+  assert.equal(publicKey, vault);
   await expect(app.getByTestId("apps-session")).toHaveAttribute("data-stage", "connected");
   return site;
 }
 
 function propose(site, vault = address, version = "v0") {
   const wire = transferBytes({ vault, to: RECIPIENT, lamports: 1234n, version });
+  return sendRequest(site, wire);
+}
+
+function sendRequest(site, wire) {
   const pending = site.evaluate(async bytes => {
     const { accounts, features } = window.wallet;
     try {
@@ -114,7 +130,7 @@ function propose(site, vault = address, version = "v0") {
   return pending;
 }
 
-test("Apps reviews the real website request, rejects another vault, declines once and creates only a proposal", { timeout: 120000 }, async t => {
+for (const version of ["legacy", "v0"]) test("Apps rejects another vault, declines once and proposes one " + version + " transfer", { timeout: 120000 }, async t => {
   const { browser, app, failures, signed, member } = await localReview(t);
   const site = await shared(browser, app);
   const wrong = propose(site, vaultPda(multisig, 1));
@@ -127,7 +143,7 @@ test("Apps reviews the real website request, rejects another vault, declines onc
   await app.getByTestId("s14-decline").click();
   assert.match(await declined, /declined/);
   assert.equal(signed.length, 0);
-  const result = propose(site);
+  const result = propose(site, address, version);
   await expect(app.getByTestId("s14-action")).toContainText("0.000001234 SOL");
   await app.getByTestId("s14-create").click();
   await expect(app.getByTestId("s14-review-origin")).toHaveText(origin);
@@ -190,5 +206,119 @@ test("a second provider on Devnet stops the connection before any site is opened
   await expect(app.getByTestId("apps-notice")).toContainText("Couldn’t verify");
   assert.equal(browser.pages().length, pages);
   assert.equal(signed.length, 0);
+  assert.deepEqual(failures, []);
+});
+
+async function openSwap(t, budget = false) {
+  const sample = await packet({ routed: true, budget });
+  const { request } = sample;
+  const context = await localReview(t, request);
+  const { browser, app } = context;
+  const site = await shared(browser, app, request.vaultAddress);
+  const response = sendRequest(site, Buffer.from(request.transaction, "base64"));
+  const screen = app.getByTestId("site-swap");
+  await expect(screen).toContainText(origin);
+  await expect(screen).toContainText(request.vaultAddress);
+  await expect(screen).toContainText("Swap 2 USDC for SOL");
+  await expect(screen).toContainText("0.034567264 SOL");
+  assert.equal(await app.evaluate(() => window.swapFixture.quotes), 0);
+  assert.equal(context.signed.length, 0);
+  return { ...context, site, sample, response };
+}
+
+async function reviewSwap(app) {
+  await app.getByRole("button", { name: /^(Check route|Check again)$/ }).click();
+  await expect(app.getByTestId("swap-minimum")).toHaveText("0.034567264 SOL");
+  await app.getByRole("button", { name: "Review proposal" }).click();
+  await expect(app.getByTestId("swap-review")).toContainText(origin);
+  await expect(app.getByTestId("swap-review")).toContainText("Byreal → Raydium CLMM");
+  const hold = app.getByTestId("swap-hold");
+  await expect(hold).toBeEnabled();
+  await hold.focus();
+  await app.keyboard.down("Space");
+}
+
+for (const status of ["submitted", "pending"]) {
+  test("the companion returns only a " + status + " proposal receipt for the exact two-lookup swap", { timeout: 120000 }, async t => {
+    const { app, failures, member, signed, site, sample, response } = await openSwap(t);
+    const { bank, request } = sample;
+    const terms = await resolveSite(bank.rpc, request, holdings);
+    assert.equal(terms.site.tables.length, 2);
+    const path = APP + "/s/" + request.multisig;
+    if (status === "submitted") {
+      await app.evaluate(() => { window.swapFixture.drift = true; });
+      await app.getByRole("button", { name: "Check route" }).click();
+      await expect(app.getByRole("button", { name: "Decline and start separate swap" })).toBeVisible();
+      await expect(app.getByRole("button", { name: "Review proposal" })).toHaveCount(0);
+      assert.equal(signed.length, 0);
+      await app.evaluate(() => { window.swapFixture.drift = false; window.swapFixture.reprice = true; });
+    } else {
+      await app.evaluate(() => { window.swapFixture.splitStatus = true; });
+    }
+    await reviewSwap(app);
+    try { await app.waitForURL(path + (status === "submitted" ? "/proposals/1" : "/swap")); }
+    finally { await app.keyboard.up("Space"); }
+    assert.deepEqual(await response, [{ status, index: "1" }]);
+    await site.waitForFunction(() => window.wallet.accounts.length === 0);
+    if (status === "pending") {
+      await app.evaluate(() => { window.swapFixture.splitStatus = false; });
+      await app.getByRole("button", { name: "Check status" }).click();
+      await app.waitForURL(path + "/proposals/1");
+    }
+    const state = await app.evaluate(() => window.swapFixture);
+    assert.equal(signed.length, 1);
+    assert.equal(state.sent, 1);
+    assert.ok(state.wire === signed[0] && state.quotes >= 3 && state.inner >= 3 && state.genesis >= 6);
+    const tx = VersionedTransaction.deserialize(Buffer.from(state.wire, "base64"));
+    assert.equal(tx.message.staticAccountKeys[0].toBase58(), member);
+    assert.equal(tx.signatures.length, 1);
+    const key = await crypto.subtle.importKey("raw", tx.message.staticAccountKeys[0].toBytes(), "Ed25519", false, ["verify"]);
+    assert.ok(await crypto.subtle.verify("Ed25519", key, tx.signatures[0], tx.message.serialize()));
+    const actions = TransactionMessage.decompile(tx.message).instructions.filter(ix => !ix.programId.equals(ComputeBudgetProgram.programId));
+    assert.ok(actions.every(ix => ix.programId.toBase58() === SQUADS_PROGRAM_ID));
+    assert.deepEqual(actions.map(ix => squadsInstructionName(ix.data)), ["vault_transaction_create", "proposal_create"]);
+    const [{ args }] = generated.vaultTransactionCreateStruct.deserialize(actions[0].data);
+    const ids = terms.site.tables.map(table => table.address);
+    const { accounts } = await verified(bank.rpc, ids);
+    const lookupTables = ids.map((id, i) => signingLookupTable(accounts[i], id));
+    const instructions = decompileStoredMessage(Uint8Array.from(args.transactionMessage), { encoding: "compact", lookupTables });
+    assert.equal(instructionHash(instructions), terms.site.instructionHash);
+    assert.ok(!(await app.evaluate(() => JSON.stringify(localStorage))).includes(request.transaction));
+    assert.deepEqual(failures, []);
+  });
+}
+
+test("a budget request is declined and disconnected before a separate editable swap", { timeout: 90000 }, async t => {
+  const { app, site, response, sample, failures, signed } = await openSwap(t, true);
+  await app.getByRole("button", { name: "Decline and start separate swap" }).click();
+  await expect(app.getByTestId("swap-draft")).toContainText("2 USDC");
+  assert.match(await response, /declined/);
+  await site.waitForFunction(() => window.wallet.accounts.length === 0);
+  assert.ok(!app.url().includes(sample.request.transaction));
+  assert.equal(await app.evaluate(() => window.swapFixture.quotes), 0);
+  await app.getByRole("button", { name: "Use these details" }).click();
+  const field = app.getByRole("textbox", { name: "You sell" });
+  await expect(field).toHaveValue("2");
+  await field.fill("3");
+  await expect(field).toHaveValue("3");
+  assert.equal(await app.evaluate(() => window.swapFixture.sent), 0);
+  assert.equal(signed.length, 0);
+  assert.deepEqual(failures, []);
+});
+
+test("a site withdrawing mid-wallet cannot release a valid signed swap to the bank", { timeout: 90000 }, async t => {
+  const { app, site, response, failures, signed } = await openSwap(t);
+  await app.evaluate(() => { window.__sendWallet.next = "delay"; });
+  await reviewSwap(app);
+  await app.waitForFunction(() => !!window.__sendWallet.release);
+  await app.keyboard.up("Space");
+  await site.evaluate(() => window.wallet.features["standard:disconnect"].disconnect());
+  assert.match(await response, /connection ended/);
+  await expect(app.getByTestId("site-swap")).toHaveCount(0);
+  await app.evaluate(() => window.__sendWallet.release());
+  await app.waitForFunction(() => window.__walletSigned === 1);
+  assert.equal(signed.length, 1);
+  assert.equal(await app.evaluate(() => window.swapFixture.sent), 0);
+  assert.equal(await app.evaluate(() => Object.keys(localStorage).some(key => key.startsWith("opensquadron.swap.pending."))), false);
   assert.deepEqual(failures, []);
 });

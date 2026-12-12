@@ -88,9 +88,13 @@ chrome.runtime.onConnect.addListener((site) => {
       post(site, { kind: "response", id: m?.id, error: "One unsigned vault transaction is required." });
       return;
     }
+    // The site cannot supply or refresh this timestamp. A queued message
+    // must still belong to this exact, unexpired document grant.
+    const receivedAt = Date.now();
     s.pending = m.id;
     state(s, "review");
-    if (!post(s.app, { kind: "request", id: m.id, origin: s.grant.origin, address: s.grant.address, transaction: m.transaction })) {
+    if (!post(s.app, { kind: "request", id: m.id, origin: s.grant.origin, address: s.grant.address,
+        transaction: m.transaction, receivedAt, expires: s.expires })) {
       close(s);
       return;
     }
