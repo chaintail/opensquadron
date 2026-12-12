@@ -42,11 +42,12 @@ internal fun SwapScreen(
     market: MarketRepository,
     nav: ShellNavigator,
     selectVault: (Int) -> Unit,
+    separate: SeparateSwap? = null,
     load: suspend () -> SwapBalances,
 ) {
     val jobs = rememberCoroutineScope()
     var balances by remember { mutableStateOf<SwapBalances?>(null) }
-    var fields by remember { mutableStateOf(SwapFields()) }
+    var fields by remember { mutableStateOf(separate?.initial(scope) ?: SwapFields()) }
     var quote by remember { mutableStateOf<SwapQuote?>(null) }
     var reference by remember { mutableStateOf<ReferencePair?>(null) }
     var review by remember { mutableStateOf<SwapReview?>(null) }
@@ -102,7 +103,12 @@ internal fun SwapScreen(
             val pending = workflow.pending()
             if (pending == null) {
                 val found = load()
-                fields = fields.withBalances(found, scope.vaultIndex)
+                val refreshed = fields.withBalances(found, scope.vaultIndex)
+                fields = if (separate != null && fields.sell.isNotEmpty() &&
+                    (refreshed.buy != fields.buy || refreshed.sell != fields.sell)) {
+                    error = "The website’s pair isn’t available in this vault. Choose assets and enter an amount."
+                    refreshed.copy(amount = "")
+                } else refreshed
                 balances = found
             } else {
                 result = if (workflow.owns(pending)) workflow.reconcile(pending) else SwapResult.Pending(pending)
@@ -154,6 +160,7 @@ internal fun SwapScreen(
     }
     key(stage) {
         Page {
+            if (separate != null && wait == null && outcome == null) SeparateSwapNote(separate)
             error?.let { detail ->
                 Message(detail, modifier = Modifier.testTag("s08-stop"))
                 when (detail) {

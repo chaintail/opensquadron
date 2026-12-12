@@ -40,7 +40,7 @@ class SwapWorkflowTest {
             assertEquals(f.p, result.attempt.proposal)
             assertEquals(1, f.releases)
             assertEquals(1, f.sent)
-            assertEquals(4, f.simulations)
+            assertEquals(6, f.simulations)
             assertEquals(2, f.requests)
             assertTrue(f.mainnetCalls >= 5)
             assertNull(f.journal)
@@ -211,8 +211,9 @@ class SwapWorkflowTest {
         val f = SwapBank()
         val review = f.preview()
         f.sendFailure = { error("Interrupted after submission") }
-        assertFails { f.workflow().submit(review) }
+        val result = assertIs<SwapResult.Pending>(f.workflow().submit(review))
         val attempt = assertNotNull(f.journal)
+        assertEquals(attempt, result.attempt)
         val text = attempt.encode()
         assertTrue(attempt.signature != null)
         assertFalse(text.contains(review.envelope.prepared().txB64))

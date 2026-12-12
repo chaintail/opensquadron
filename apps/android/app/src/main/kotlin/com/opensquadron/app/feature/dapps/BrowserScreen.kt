@@ -16,6 +16,12 @@ import com.opensquadron.app.feature.send.DualTransferRpc
 import com.opensquadron.app.feature.send.ImportedTransfer
 import com.opensquadron.app.feature.send.ImportedTransferReview
 import com.opensquadron.app.feature.squadrons.*
+import com.opensquadron.app.feature.swap.SeparateSwap
+import com.opensquadron.app.feature.swap.SwapScope
+import com.opensquadron.app.feature.swap.SwapWorkflow
+import com.opensquadron.app.feature.swap.WebsiteSwapReview
+import com.opensquadron.app.feature.swap.swapBalances
+import com.opensquadron.app.feature.swap.swapTable
 import com.opensquadron.app.shell.theme.OsSpacing
 import com.opensquadron.app.ui.kit.*
 import kotlinx.coroutines.CancellationException
@@ -28,7 +34,8 @@ internal fun BrowserScreen(
     session: SquadronSession,
     visible: Boolean,
     close: () -> Unit,
-    viewProposal: (String) -> Unit,
+    openSwap: (SeparateSwap?) -> Unit,
+    viewProposal: (ProposalReceipt) -> Unit,
 ) {
     val context = LocalContext.current
     val browser = remember(visit) { PrivateBrowser(visit) }
@@ -53,16 +60,18 @@ internal fun BrowserScreen(
         BrowserBar(visit, browser::back, browser::forward, browser::reload, close)
         if (visit.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (receipt != null) {
-            Column(Modifier.padding(horizontal = OsSpacing.lg)) {
-                Note(if (receipt.confirmed) "Proposal #${receipt.index} created. Execution is separate."
-                    else "Proposal #${receipt.index} awaits confirmation. Check Send before retrying.")
-                TextButton(onClick = { viewProposal(receipt.index) }) { Text("View proposal") }
-            }
+            WebsiteOutcome(receipt) { viewProposal(receipt) }
         }
         visit.notice?.let { notice ->
             Row(Modifier.padding(horizontal = OsSpacing.lg), verticalAlignment = Alignment.CenterVertically) {
                 Note(notice.description, Modifier.weight(1f))
                 OsIconButton(Glyph.Close, "Dismiss notice", { visit.inform(null) })
+            }
+            if (notice in setOf(BrowserIssue.Swap, BrowserIssue.Lookup, BrowserIssue.Unsupported,
+                    BrowserIssue.Wire, BrowserIssue.Signed)) {
+                TextButton(onClick = { openSwap(null) }, modifier = Modifier.testTag("apps-fresh-swap")) {
+                    Text("Disconnect and open Swap")
+                }
             }
         }
         HorizontalDivider()
@@ -77,7 +86,21 @@ internal fun BrowserScreen(
             web != null -> AndroidView(factory = { web }, modifier = Modifier.fillMaxWidth().weight(1f))
         }
     }
-    if (call != null) key(call) { NativeRequest(visit, session, call) }
+    if (call != null) key(call) { NativeRequest(visit, session, call, openSwap) }
+}
+
+@Composable
+internal fun WebsiteOutcome(receipt: ProposalReceipt, view: () -> Unit) {
+    val kind = if (receipt.swap) "Swap" else "Send"
+    Column(Modifier.padding(horizontal = OsSpacing.lg).testTag("apps-outcome")) {
+        Text(if (receipt.confirmed) "Proposal #${receipt.index} created" else "Proposal #${receipt.index} pending",
+            style = MaterialTheme.typography.titleMedium)
+        Note(if (receipt.confirmed) "Members still need to approve and execute it."
+            else "Confirmation is unknown. Check $kind before trying again.")
+        TextButton(onClick = view, modifier = Modifier.testTag("apps-outcome-action")) {
+            Text(if (receipt.confirmed) "View proposal" else "Check $kind")
+        }
+    }
 }
 
 /** Neither text nor controls supplied by the site can cover the host or native exit controls. */
@@ -99,6 +122,8 @@ internal fun BrowserBar(
                 )
                 OsIconButton(Glyph.Close, "End visit", close, enabled = visit.pending == null)
             }
+            Note(if (visit.connected) "Connected · vault ${visit.vault.index}" else "Vault ${visit.vault.index} · disconnected")
+            KeyText(visit.vault.address.value, Modifier.testTag("apps-browser-vault"), full = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OsIconButton(Glyph.Back, "Previous page", back, enabled = enabled && visit.back)
                 OsIconButton(Glyph.Right, "Next page", forward, enabled = enabled && visit.forward)
@@ -108,9 +133,9 @@ internal fun BrowserBar(
                 Spacer(Modifier.weight(1f))
                 if (visit.connected) {
                     TextButton(onClick = close, enabled = enabled, modifier = Modifier.testTag("apps-disconnect")) {
-                        Text("Disconnect vault ${visit.vault.index}")
+                        Text("Disconnect")
                     }
-                } else Note("Not connected")
+                } else Note("Private visit")
             }
         }
     }
@@ -135,7 +160,12 @@ internal fun BrowserVisit.importedTransfer(call: SiteCall, transfer: BrowserTran
 }
 
 @Composable
-private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: SiteCall) {
+private fun NativeRequest(
+    visit: BrowserVisit,
+    session: SquadronSession,
+    call: SiteCall,
+    openSwap: (SeparateSwap?) -> Unit,
+) {
     LaunchedEffect(call) {
         delay((call.expires - SystemClock.elapsedRealtime()).coerceAtLeast(1))
         visit.reject(call, BrowserIssue.Expired)
@@ -152,12 +182,35 @@ private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: S
                 enforce(visit.vault.matches(fresh) && visit.valid(call), BrowserIssue.Session)
                 if (action is BrowserRequest.Propose) {
                     val creator = visit.member ?: throw BrowserRefusal(BrowserIssue.Member)
-                    val transfer = BrowserTransfer.parse(action.bytes, visit.vault, creator, fresh) { addresses ->
-                        val state = DualTransferRpc(session.endpoints).verified(addresses, fresh.slot)
-                        addresses.map { state[it] }
+                    enforce(fresh.members.singleOrNull { it.key == creator }?.initiate == true, BrowserIssue.Member)
+                    val rpc = DualTransferRpc(session.endpoints)
+                    var slot = fresh.slot
+                    val packet = BrowserPacket.read(action.bytes, visit.vault.address) { ids ->
+                        try {
+                            val verified = rpc.verified(ids, slot)
+                            slot = verified.slot
+                            ids.map { verified.swapTable(it) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            throw BrowserRefusal(BrowserIssue.Lookup)
+                        }
                     }
-                    handoff = visit.importedTransfer(call, transfer)
-                    visit.offer(call, transfer)
+                    enforce(visit.valid(call), BrowserIssue.Session)
+                    if (packet.isSwap) {
+                        val scope = SwapScope(visit.vault.multisig, visit.vault.index, creator, session.endpoints)
+                        val assets = swapBalances(scope)
+                        enforce(assets.canPropose, BrowserIssue.Member)
+                        val request = packet.swap(scope, assets.copy(slot = maxOf(assets.slot, slot)))
+                        visit.offer(call, request)
+                    } else {
+                        val transfer = BrowserTransfer.parse(packet, visit.vault, creator, fresh) { addresses ->
+                            val state = rpc.verified(addresses, fresh.slot)
+                            addresses.map { state[it] }
+                        }
+                        handoff = visit.importedTransfer(call, transfer)
+                        visit.offer(call, transfer)
+                    }
                 } else visit.consent(call)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -168,16 +221,28 @@ private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: S
         }
     }
 
+    val swap = visit.swap
     val transfer = visit.review
     val request = handoff
     val connect = action == BrowserRequest.Connect
     val title = if (connect) "Share vault address" else "Review site request"
     OsSheet(
         open = true, onClose = cancel, label = title, title = title,
-        modifier = Modifier.testTag("apps-request"), dismissible = transfer == null,
+        modifier = Modifier.testTag("apps-request"), dismissible = transfer == null && swap == null,
     ) {
         when {
             connect && !consenting -> ConsentPanel(visit, cancel) { consenting = true }
+            swap != null -> {
+                val app = LocalContext.current.applicationContext
+                val workflow = remember(swap) {
+                    SwapWorkflow.live(app, swap.order.scope) { expected ->
+                        expected == swap.order.scope && visit.matches(call, swap) && session.stillSelected()
+                    }
+                }
+                WebsiteSwapReview(visit.site.host, swap, workflow, cancel, {
+                    if (visit.declineForSeparateSwap(call, swap)) openSwap(SeparateSwap(visit.site.host, swap))
+                }) { result -> visit.submitted(call, swap, result) }
+            }
             transfer != null && request != null -> {
                 ImportedTransferReview(request, cancel) { index, pda, confirmed ->
                     visit.submitted(call, transfer, ProposalReceipt(index, pda, confirmed))
@@ -199,7 +264,7 @@ internal fun ConsentPanel(visit: BrowserVisit, cancel: () -> Unit, confirm: () -
         Text("Connect vault ${visit.vault.index}?", style = MaterialTheme.typography.titleMedium)
         KeyText(visit.vault.address.value, full = true)
         Note("This site will see the public vault address and can look up its balances and activity.")
-        Note("The site gets no member key or signature. Transfers need a separate proposal review, approval and execution.")
+        Note("The site gets no member key or signature. Review each transfer or Jupiter swap here before proposing it. Approval and execution are separate.")
         OsButton("Connect vault", confirm, Modifier.testTag("apps-consent"), wide = true, tone = ButtonTone.Primary)
         OsButton("Decline", cancel, Modifier.testTag("apps-decline"), wide = true)
     }
