@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +40,7 @@ import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.feature.notifications.LocalAlerts
 import com.opensquadron.app.feature.settings.SettingsFeature
 import com.opensquadron.app.shell.Feature
+import com.opensquadron.app.shell.generated.ShellRegistry
 import com.opensquadron.app.shell.Placement
 import com.opensquadron.app.shell.RouteArgs
 import com.opensquadron.app.shell.ShellNavigator
@@ -66,10 +65,8 @@ import opensquadron.chaincore.model.Address
 object SquadronsFeature : Feature, SquadronHeader {
     override val route = "squadrons"
     override val title = "Squadrons"
-    override val placement = Placement.Tab
-    override val order = -100
+    override val placement = Placement.Pushed
     override val screenId = "s03"
-    override val glyph = Icons.Filled.Star
 
     @Composable
     override fun Header(nav: ShellNavigator) {
@@ -97,6 +94,7 @@ object SquadronsFeature : Feature, SquadronHeader {
         var managing by remember { mutableStateOf<Address?>(null) }
         var archived by remember { mutableStateOf(false) }
         var refresh by remember { mutableStateOf(0) }
+        val create = ShellRegistry.features.firstOrNull { it.route == "create" && session.member != null }
         val manage = session.saved.firstOrNull { it.address == managing }
         val queue = remember { Semaphore(2) }
         when {
@@ -111,6 +109,7 @@ object SquadronsFeature : Feature, SquadronHeader {
                         onAdd = { adding = true },
                         onWallet = { nav.open(ConnectFeature.route) },
                         onSettings = { nav.open(SettingsFeature.route) },
+                        onCreate = create?.let { feature -> { nav.open(feature.route) } },
                     )
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,6 +117,9 @@ object SquadronsFeature : Feature, SquadronHeader {
                         TextButton(onClick = { refresh++ }, modifier = Modifier.testTag("s03-refresh")) { Text("Refresh") }
                     }
                     OsButton("Add squadron", { adding = true }, Modifier.testTag("s03-add"), tone = ButtonTone.Pass, wide = true)
+                    if (create != null) {
+                        OsButton("Create a squadron", { nav.open(create.route) }, Modifier.testTag("s03-create"), wide = true)
+                    }
                     for (entry in visible) key(entry.address, refresh, session.endpoints) {
                         SquadronRow(entry, session, queue, select = { selected = entry.address },
                             manage = { managing = entry.address }, settings = { nav.open(SettingsFeature.route) })
@@ -145,11 +147,20 @@ object SquadronsFeature : Feature, SquadronHeader {
 }
 
 @Composable
-internal fun Welcome(member: Address?, onAdd: () -> Unit, onWallet: () -> Unit, onSettings: () -> Unit) {
+internal fun Welcome(
+    member: Address?,
+    onAdd: () -> Unit,
+    onWallet: () -> Unit,
+    onSettings: () -> Unit,
+    onCreate: (() -> Unit)? = null,
+) {
     Panel(Modifier.testTag("s03-empty")) {
         Text("Open a squadron", style = MaterialTheme.typography.headlineMedium)
         Note("Follow a Solana multisig by address, link or QR code. No wallet needed.")
-        OsButton("Add squadron", onAdd, Modifier.testTag("s03-add"), tone = ButtonTone.Pass, wide = true)
+        OsButton("Open by address or QR", onAdd, Modifier.testTag("s03-add"), tone = ButtonTone.Pass, wide = true)
+        if (onCreate != null) {
+            OsButton("Create a squadron", onCreate, Modifier.testTag("s03-create"), wide = true)
+        }
     }
     Panel {
         NavRow(if (member == null) "Connect a wallet" else "Your wallet",

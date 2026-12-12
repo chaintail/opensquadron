@@ -34,6 +34,7 @@ import com.opensquadron.app.feature.squadrons.SquadronsFeature
 import com.opensquadron.app.feature.squadrons.portfolioServer
 import com.opensquadron.app.feature.squadrons.readSquadronIdentity
 import com.opensquadron.app.feature.squadrons.rememberSquadronSession
+import com.opensquadron.app.shell.RouteArgs
 import com.opensquadron.app.shell.ShellNavigator
 import com.opensquadron.app.shell.generated.ShellRegistry
 import com.opensquadron.app.ui.kit.ButtonTone
@@ -57,6 +58,12 @@ internal fun TreasuryDestination(nav: ShellNavigator, assets: Boolean) {
     if (lock == LockState.Locked) return
     val session = rememberSquadronSession()
     val active = session.active
+    if (active == null && !assets) {
+        // First launch should open the actual chooser. An existing member goes
+        // directly to their treasury on subsequent launches.
+        SquadronsFeature.Screen(RouteArgs.None, nav)
+        return
+    }
     if (active == null) {
         Page {
             Panel {

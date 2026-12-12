@@ -69,6 +69,33 @@ class SquadronScreensTest {
     }
 
     @Test
+    fun fiveTabsKeepAllOfTheAccountActionsReachable() {
+        val features = ShellRegistry.features
+        val tabs = com.opensquadron.app.shell.ShellLayout(features).tabs.map { it.route }
+        assertEquals(listOf("home", "assets", "proposals", "apps", "more"), tabs)
+        val groups = com.opensquadron.app.feature.more.moreGroups(features, current = "Operations", member = "1234")
+        val links = groups.flatMap { it.entries }.map { it.route }
+        assertTrue(links.containsAll(listOf("squadrons", "addressbook", "connect", "notifications", "settings")))
+        assertEquals(links.distinct(), links)
+        assertTrue(links.all { link -> features.any { it.route == link } })
+        renderShell()
+        compose.onNodeWithTag("shell-tab-more").performClick()
+        compose.onNodeWithTag("more-connect").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("more-squadrons").performScrollTo().performClick()
+        compose.onNodeWithTag("s03-empty").assertIsDisplayed()
+    }
+
+    @Test
+    fun connectedMemberCanStartCreationFromWelcome() {
+        var launched = false
+        compose.setContent {
+            Frame { Page { Welcome(member, {}, {}, {}, { launched = true }) } }
+        }
+        compose.onNodeWithTag("s03-create").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(launched) }
+    }
+
+    @Test
     fun registrationAndInvalidAddressRecovery() {
         renderShell()
         compose.onNodeWithTag("s03-empty").assertIsDisplayed()
