@@ -1,0 +1,139 @@
+import { U64Schema } from "@opensquadron/contracts";
+import type { Address, BuildEnv, Rpc, SquadronSnapshot } from "@opensquadron/contracts";
+import { EndpointMismatchError } from "@opensquadron/decode";
+import { checkEndpointPair, forgetSharedReads } from "@opensquadron/solana";
+import { SigningReadError, squadronSnapshot } from "@opensquadron/squads";
+import {
+  buildSwapPlan, createJupiterClient, isSwapRefusalError, minimumOutRaw, parseSwapGate, recheckProposalQuoteDrift,
+} from "@opensquadron/swap";
+import type { JupiterQuoteResponse, JupiterSwapClient, SwapAction, SwapPlanResult } from "@opensquadron/swap";
+import { transactionPda, vaultPda } from "@opensquadron/txcheck";
+import evidence from "../../../../../proof/gates/s1.json" with { type: "json" };
+import { QUOTE_LIFETIME, SLIPPAGES, spl } from "./model.ts";
+import type { SwapInput } from "./model.ts";
+
+export class Stop extends Error {}
+export const CHANGED = "The vault or proposal changed. Refresh the quote and review again.";
+export const EXPIRED = "Quote expired. Refresh it before reviewing again.";
+export const DIFFERENT = "This swap no longer matches the quote. Refresh it and review again.";
+export const MISMATCH = "The two RPC endpoints disagree. Signing is blocked.";
+export const UNSAFE = "The transaction does not match this swap. Signing is blocked.";
+
+export function problem(error: unknown): string {
+  if (error instanceof EndpointMismatchError || error instanceof SigningReadError) return MISMATCH;
+  if (error instanceof Stop) return error.message;
+  if (isSwapRefusalError(error)) {
+    switch (error.code) {
+      case "GATE_UNAVAILABLE": return "Verified swap routes are unavailable.";
+      case "DEX_NOT_ALLOWED": return "This route uses an exchange that has not passed the vault checks.";
+      case "ROUTE_UNAVAILABLE": return "No route for this pair. Try a different amount.";
+      case "API_ERROR": return error.refusal.code === "API_ERROR" && error.refusal.status === 400
+        ? "No quote for this pair and amount." : "Jupiter could not return a quote. Try again.";
+      case "MESSAGE_TOO_LARGE": return "This route is too large for one proposal. Try a direct route.";
+      case "MIN_BUY_NOT_MET":
+      case "QUOTE_DRIFT_BELOW_MINIMUM":
+      case "SIMULATION_OUTPUT_TOO_LOW": return "The new output is below the safety limit. Refresh the quote.";
+      default: return UNSAFE;
+    }
+  }
+  return "Could not verify this swap. Check the RPC connections and try again.";
+}
+
+export function quoteClient(signal?: AbortSignal) {
+  const policy = parseSwapGate(evidence);
+  return createJupiterClient({
+    policy, timeoutMs: 6_000, maxRetries: 2,
+    fetch: (url, opts) => fetch(url, {
+      ...opts, cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+      ...(signal ? { signal: opts?.signal ? AbortSignal.any([signal, opts.signal]) : signal } : {}),
+    }),
+  });
+}
+
+export async function verified(rpc: Rpc, addresses: Address[], minContextSlot?: number) {
+  forgetSharedReads();
+  const { accounts, read } = await rpc.readVerified(addresses, { commitment: "confirmed", minContextSlot });
+  if (!read.match || read.endpoints.length !== 2 || !checkEndpointPair(...read.endpoints).ok ||
+      accounts.length !== addresses.length || read.accounts.length !== addresses.length ||
+      addresses.some((address, i) => read.accounts[i]?.address !== address ||
+        (accounts[i] !== null && (accounts[i]?.address !== address || accounts[i]?.slot !== read.accounts[i]?.slot)) ||
+        !Number.isSafeInteger(read.accounts[i]?.slot) || read.accounts[i]!.slot < (minContextSlot ?? 0))) {
+    throw new EndpointMismatchError();
+  }
+  return { accounts, read, slot: Math.max(...read.accounts.map(a => a.slot)) };
+}
+
+export interface Quote {
+  input: SwapInput;
+  env: BuildEnv;
+  snapshot: SquadronSnapshot;
+  built: SwapPlanResult;
+  action: SwapAction;
+  started: number;
+}
+
+export function ensureFresh(quote: Pick<Quote, "started">, now = Date.now()) {
+  if (now < quote.started || now - quote.started >= QUOTE_LIFETIME) throw new Stop(EXPIRED);
+}
+
+// Jupiter reports the threshold rounded up. The instruction protects the rounded-down value.
+// Never present the endpoint's extra atom as part of the on-chain minimum.
+function checkQuote(q: JupiterQuoteResponse, input: SwapInput, slot: number) {
+  if (q.inputMint !== spl(input.sell) || q.outputMint !== spl(input.buy) ||
+      q.swapMode !== "ExactIn" || q.inAmount !== input.raw || q.slippageBps !== input.slippage ||
+      q.platformFee != null || !U64Schema.safeParse(q.outAmount).success || !U64Schema.safeParse(q.otherAmountThreshold).success) {
+    throw new Stop(DIFFERENT);
+  }
+  const floor = minimumOutRaw(q.outAmount, input.slippage);
+  const delta = BigInt(q.otherAmountThreshold) - floor;
+  if (floor <= 0n || delta < 0n || delta > 1n) throw new Stop(DIFFERENT);
+  // A freshly downloaded, old response still fails. Slots provide a second bound on chain age.
+  if (q.contextSlot === undefined || !Number.isSafeInteger(q.contextSlot) || Math.abs(slot - q.contextSlot) > 75) throw new Stop(EXPIRED);
+}
+
+export async function loadQuote(rpc: Rpc, input: SwapInput, client: JupiterSwapClient): Promise<Quote> {
+  if (!SLIPPAGES.includes(input.slippage) || spl(input.sell) === spl(input.buy)) throw new Stop(UNSAFE);
+  const vault = vaultPda(input.multisig, input.vaultIndex);
+  if (input.vault !== vault) throw new Stop(CHANGED);
+  const { accounts, slot } = await verified(rpc, [input.multisig]);
+  if (!accounts[0]) throw new Stop("This squadron is unavailable.");
+  const snapshot = squadronSnapshot(accounts[0], [], [input.vaultIndex]);
+  const index = BigInt(snapshot.transactionIndex) + 1n;
+  const env: BuildEnv = {
+    multisig: input.multisig, vault, vaultIndex: input.vaultIndex,
+    transactionIndex: index.toString(), transactionPda: transactionPda(input.multisig, index),
+    ephemeralSigners: [], timeLockSec: snapshot.timeLockSec,
+  };
+  const started = Date.now();
+  const built = await buildSwapPlan({ policy: parseSwapGate(evidence), client }, {
+    env, sell: input.sell, buy: input.buy, sellAmount: input.raw, maxSlippageBps: input.slippage, minBuyAmount: "1",
+  });
+  ensureFresh({ started });
+  checkQuote(built.quote, input, slot);
+  // Both lists are in first-hop order. OneIntro is the on-chain name of 1DEX.
+  const venues = built.decoded.venues.map(v => v === "OneIntro" ? "1DEX" : v);
+  if (venues.length !== built.dexLabels.length || venues.some((v, i) => v !== built.dexLabels[i])) throw new Stop(UNSAFE);
+  const action = built.plan.actions[0];
+  if (action?.kind !== "swap" || built.plan.actions.length !== 1) throw new Stop(UNSAFE);
+  return { input, env, snapshot, built, action, started };
+}
+
+function routeKey(q: JupiterQuoteResponse) {
+  return JSON.stringify(q.routePlan.map(({ swapInfo, percent, bps }) => [
+    swapInfo.label, swapInfo.ammKey, swapInfo.inputMint, swapInfo.outputMint, percent, bps,
+  ]));
+}
+
+// A fresh quote may assess the frozen route. It can never supply replacement instructions.
+export async function checkDrift(quote: Quote, client: JupiterSwapClient, slot: number) {
+  ensureFresh(quote);
+  const { input, built } = quote;
+  const { freshQuote, drift } = await recheckProposalQuoteDrift({ client, policy: parseSwapGate(evidence) }, {
+    sellMint: input.sell.mint, buyMint: input.buy.mint, sellAmountRaw: input.raw,
+    frozenMinOutRaw: built.frozenMinOutRaw, originalQuotedOutRaw: built.quotedOutRaw,
+    slippageBps: input.slippage, onlyDirectRoutes: built.attempt !== "routed",
+  });
+  checkQuote(freshQuote, input, slot);
+  if (!drift.ok || routeKey(freshQuote) !== routeKey(built.quote)) throw new Stop(DIFFERENT);
+  ensureFresh(quote);
+}
