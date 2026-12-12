@@ -1,80 +1,84 @@
-/**
- * The address book on this device: one list in local storage, shared by every tab and by Send.
- * `useAddressBook` follows it. A list that cannot be read is reported, never overwritten.
- */
-import { useCallback, useSyncExternalStore } from "react";
-import { ADDRESS_BOOK_KEY, parseBook, serializeBook } from "./book.ts";
+/** A reactive view of this browser's book for one network and identity. */
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useIdentity, useSettings } from "../../app/index.ts";
+import { ADDRESS_BOOK_KEY, scopedKey, serializeBook, storedEntries } from "./book.ts";
 import type { Entry } from "./book.ts";
 
-export type Book = { state: "ready"; entries: Entry[] } | { state: "unreadable" } | { state: "blocked" };
-
-type Mem = Pick<Storage, "getItem" | "setItem">;
-const BLOCKED: Book = { state: "blocked" };
-
-function storage(): Mem | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
+export type Book =
+  | { state: "ready"; entries: Entry[]; raw: string | null }
+  | { state: "unreadable"; raw: string }
+  | { state: "blocked" };
+export type SaveResult = "saved" | "conflict" | "blocked";
 
 const listeners = new Set<() => void>();
-let cache: { raw: string | null; book: Book } | null = null;
-
-function readNow(): Book {
-  const mem = storage();
-  if (!mem) return BLOCKED;
-  let raw: string | null;
-  try {
-    raw = mem.getItem(ADDRESS_BOOK_KEY);
-  } catch {
-    return BLOCKED;
-  }
-  if (cache && cache.raw === raw && cache.book.state !== "blocked") return cache.book;
-  const entries = parseBook(raw);
-  const book: Book = entries === null ? { state: "unreadable" } : { state: "ready", entries };
-  cache = { raw, book };
-  return book;
+function reread() {
+  for (const notify of listeners) notify();
 }
 
-function emit() {
-  cache = null;
-  for (const l of listeners) l();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === null || e.key === ADDRESS_BOOK_KEY) emit();
-  };
-  window.addEventListener("storage", onStorage);
+function subscribe(notify: () => void): () => void {
+  listeners.add(notify);
+  window.addEventListener("storage", notify);
+  window.addEventListener("pageshow", notify);
   return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
+    listeners.delete(notify);
+    window.removeEventListener("storage", notify);
+    window.removeEventListener("pageshow", notify);
   };
 }
 
-/** Saves the list. False when the device refuses to keep it. */
-export function saveBook(entries: readonly Entry[]): boolean {
-  const mem = storage();
-  if (!mem) return false;
-  try {
-    mem.setItem(ADDRESS_BOOK_KEY, serializeBook(entries));
-  } catch {
-    return false;
-  }
-  emit();
-  return true;
+/** A primitive snapshot also handles storage being cleared, disabled or replaced while editing. */
+function useRaw(scope: string) {
+  const read = useCallback(() => {
+    try {
+      return window.localStorage.getItem(scope);
+    } catch {
+      return undefined;
+    }
+  }, [scope]);
+  return useSyncExternalStore(subscribe, read, () => undefined);
 }
 
-/** Reads the list again, for a retry after it could not be read. */
-export function rereadBook(): void {
-  emit();
+/** Only the address book screen offers a preview of the old unscoped list. */
+export function useEarlierBook() {
+  return useRaw(ADDRESS_BOOK_KEY);
 }
 
-export function useAddressBook(): { book: Book; save: (entries: readonly Entry[]) => boolean; reread: () => void } {
-  const book = useSyncExternalStore(subscribe, readNow, () => BLOCKED);
-  const save = useCallback((entries: readonly Entry[]) => saveBook(entries), []);
-  return { book, save, reread: rereadBook };
+export function useAddressBook() {
+  const { settings } = useSettings();
+  const { identity } = useIdentity();
+  const scope = scopedKey(settings.network, identity);
+  const raw = useRaw(scope);
+  const token = useMemo(() => ({ scope }), [scope]);
+  const active = useRef<typeof token | null>(token);
+  useLayoutEffect(() => {
+    active.current = token;
+    return () => { active.current = null; };
+  }, [token]);
+
+  const book = useMemo<Book>(() => {
+    if (raw === undefined) return { state: "blocked" };
+    const entries = storedEntries(raw);
+    return entries === null ? { state: "unreadable", raw: raw! } : { state: "ready", entries, raw };
+  }, [raw, scope]);
+
+  /** Tabs that support Web Locks serialize compare-and-write. Other browsers still reject a stale edit. */
+  const save = useCallback(async (entries: readonly Entry[]): Promise<SaveResult> => {
+    if (book.state !== "ready") return "blocked";
+    const serialized = serializeBook(entries);
+    if (!storedEntries(serialized)) return "blocked";
+    const write = (): SaveResult => {
+      if (active.current !== token || localStorage.getItem(scope) !== book.raw) return "conflict";
+      localStorage.setItem(scope, serialized);
+      return localStorage.getItem(scope) === serialized ? "saved" : "conflict";
+    };
+    try {
+      return navigator.locks ? await navigator.locks.request(scope, write) : write();
+    } catch {
+      return "blocked";
+    } finally {
+      reread();
+    }
+  }, [book, scope, token]);
+
+  return { scope, identity, network: settings.network, book, save, reread };
 }

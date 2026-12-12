@@ -101,7 +101,7 @@ test("FIX-SEND2: import proposal broadcasts through the shared broadcaster, watc
   assert.equal(made.value.intent.transactionIndex, "1");
 
   const tx = toTransaction(made.value.prepared);
-  tx.sign([signer]);
+  tx.signatures[0]!.fill(42); // Nonzero fixture marker. No signing.
   const signedB64 = toBase64(tx);
   const sig = extractSignature(signedB64)!;
 
@@ -193,7 +193,9 @@ test("FIX-SEND2: import proposal broadcasts through the shared broadcaster, watc
 
   // If proposal #1 landed on chain, a fresh prepareImport rebuilds on index #2.
   await broadcastPreparedImport({ rpc: bank.rpc, signedB64, signature: sig, lastValidBlockHeight: made.value.prepared.lastValidBlockHeight });
-  const rebuilt = await prepareImport(bank.rpc, input, planned, true);
+  await assert.rejects(() => prepareImport(bank.rpc, input, planned, true), { code: "changed" });
+  const next = await planImport(bank.rpc, input, analysis);
+  const rebuilt = await prepareImport(bank.rpc, input, next, true);
   assert.equal(rebuilt.ok, true);
   if (rebuilt.ok) assert.equal(rebuilt.value.intent.transactionIndex, "2");
 });

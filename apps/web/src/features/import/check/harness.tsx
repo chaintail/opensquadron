@@ -19,13 +19,21 @@ import { RouterProvider } from "../../../app/router.tsx";
 import { routes } from "../../../app/discover.ts";
 import { Shell } from "../../../app/Shell.tsx";
 import { registerMobileWallet } from "../../../app/wallet.tsx";
-import { MULTISIG } from "../../send/check/constants.ts";
+import { MULTISIG, TREASURER } from "../../send/check/constants.ts";
 
 registerMobileWallet();
 const which = new URLSearchParams(window.location.search).get("case") ?? "default";
 
 const control = { fail: false };
-const base = createFixtureProvider(createFixtureData());
+const data = createFixtureData();
+if (which === "vault") {
+  const owner = data.snapshot.vaults.find((v) => v.index === 1)!.address;
+  data.overview.balances.push({ holder: "vault", vaultIndex: 1, owner, asset: { mint: "SOL", decimals: 9 }, amount: "7000000000" });
+}
+if (which === "propose") {
+  for (const member of data.snapshot.members) if (member.key === TREASURER) member.vote = false;
+}
+const base = createFixtureProvider(data);
 const provider: DataProvider = {
   async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
     if (which === "loading") return new Promise<never>((_, reject) => context.signal.addEventListener("abort", () => reject(context.signal.reason)));
@@ -52,7 +60,7 @@ window.__s14 = {
 };
 
 // The screen is reached by its own address; the page file only hosts the app.
-window.history.replaceState(null, "", `/s/${MULTISIG}/import`);
+window.history.replaceState(null, "", `/s/${MULTISIG}/import${window.location.search}`);
 createRoot(document.getElementById("root") as HTMLElement).render(
   <SettingsProvider>
     <QueryClientProvider client={client}>
