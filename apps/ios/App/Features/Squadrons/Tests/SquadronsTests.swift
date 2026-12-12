@@ -140,7 +140,7 @@ final class SquadronsTests: XCTestCase {
         let layout = ShellLayout(features: ShellRegistry.features, webHost: ShellRegistry.webHost)
         XCTAssertTrue(ShellLayout.problems(layout.entries).isEmpty)
         XCTAssertNotNil(layout.header)
-        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals", "apps"])
+        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals", "apps", "more"])
     }
 
     // MARK: - S03 Simulator Snapshot Renders
