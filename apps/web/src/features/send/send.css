@@ -164,8 +164,18 @@
   color: var(--color-text-secondary);
 }
 .s07-mint {
+  display: grid;
+  gap: var(--spacing-1);
   margin: var(--spacing-2) 0 0;
-  float: right;
+  overflow-wrap: anywhere;
+}
+.s07-mint bdi {
+  color: var(--color-text-primary);
+  user-select: all;
+}
+.s07-topline > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .s07-select {
   margin: 0;

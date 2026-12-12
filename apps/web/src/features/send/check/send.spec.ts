@@ -15,6 +15,7 @@ import { READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
 import type { WalletControl } from "./fakeWallet.ts";
 import type { Bank } from "../dev/bank.ts";
 import { walletInit } from "./fakeWallet.ts";
+import { ADDRESS_BOOK_KEY as LEGACY, scopedKey } from "../../addressbook/book.ts";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const PAGE = "/src/features/send/check/harness.html";
@@ -42,6 +43,7 @@ async function fillForm(page: Page, amount: string, recipient = RECIPIENT) {
 async function hold(page: Page, testId: string) {
   const btn = page.getByTestId(testId);
   await expect(btn).toBeEnabled();
+  await btn.scrollIntoViewIfNeeded();
   const box = (await btn.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -288,6 +290,8 @@ test.describe("review and recovery", () => {
   test("rejects malformed pasted payments and preserves an indivisible token without borrowing its symbol", async ({ page }) => {
     await open(page, { case: "whole" });
     await expect(page.getByTestId("s07-asset")).not.toContainText("USDC");
+    await expect(page.getByTestId("s07-identity")).toContainText("Unverified token");
+    await expect(page.getByTestId("s07-identity")).toContainText("9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin");
     await fillForm(page, "1.5");
     await expect(page.getByTestId("s07-amount")).toHaveValue("1.5");
     await expect(page.getByText(/only allows whole amounts/)).toBeVisible();
@@ -316,11 +320,14 @@ test.describe("review and recovery", () => {
   });
 
   test("keyboard hold creates the exact transfer from Vault 1", async ({ page }) => {
-    await open(page, { query: `vault=1&mint=${USDC}`, case: "reserve" });
+    await open(page, { query: `vault=1&mint=${USDC}&recipient=${RECIPIENT}`, case: "reserve" });
     await expect(page.getByTestId("s07-vault")).toContainText("Vault 1");
     await expect(page.getByTestId("s07-amount-field")).toContainText("3,000.00 USDC");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
     await page.getByTestId("s07-memo").fill("Payroll");
-    await review(page);
+    await page.getByTestId("s07-amount").fill("25.000001");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
     await expect(page.getByTestId("s07-sign")).toContainText("Vault 1");
     await expect(page.getByTestId("s07-sign")).toContainText("Payroll");
     await page.getByTestId("s07-hold").focus();
@@ -482,4 +489,147 @@ test("multiple funded accounts cannot silently resolve to one balance", async ({
   await expect(page.getByTestId("s07-amount")).toHaveValue("");
   await expect(page.getByTestId("s07-split-accounts")).toBeVisible();
   await expect(page.getByTestId("s07-create")).toBeDisabled();
+});
+
+test.describe("contact and balance provenance", () => {
+  test("Send opens from a saved contact with the source vault, address and scoped name intact", async ({ page }) => {
+    const key = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
+    await page.addInitScript(walletInit, { address: TREASURER });
+    await page.addInitScript(({ key, address }) => {
+      localStorage.setItem(key, JSON.stringify([{ label: "Operations", address }]));
+    }, { key, address: RECIPIENT });
+    await page.goto("/src/features/addressbook/check/harness.html?squadron=1");
+    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+    await page.getByRole("dialog").getByText("Connected").waitFor();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("ab-row")).toContainText("Operations");
+    await page.getByTestId("ab-vault").selectOption("1");
+    await page.getByTestId("ab-send").click();
+    await expect(page.getByTestId("s07-vault")).toContainText("Vault 1");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
+    await expect(page.getByTestId("s07-label")).toHaveText("Operations");
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+  });
+
+  test("a linked recipient keeps the selected vault and exact spendable amount through the hold", async ({ page }) => {
+    await open(page, { case: "rounding", query: `vault=0&mint=SOL&recipient=${RECIPIENT}` });
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
+    await expect(page.getByTestId("s07-linked-recipient")).toContainText("Address from a link.");
+    await expect(page.getByTestId("s07-balance")).toContainText("0.5158 SOL");
+    await expect(page.getByTestId("s07-spendable")).toContainText("0.514859121 SOL");
+    await page.getByTestId("s07-amount").fill("0.5158");
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+    await page.getByTestId("s07-quick-max").click();
+    await expect(page.getByTestId("s07-amount")).toHaveValue("0.514859121");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-review-recipient")).toContainText(RECIPIENT);
+    await expect(page.getByTestId("s07-sign")).toContainText("0.514859121 SOL");
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-toast")).toHaveText("Proposal #1 created", { timeout: 10000 });
+    await page.mouse.up();
+    const sent = await created(page);
+    const result = checkSent(sent, "vault.create", expectedHash(sent.multisig, sent.vault, "sol", 514859121n));
+    expect(result.actions.find((a) => a.kind === "transfer")?.amount).toBe("0.514859121");
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+  });
+
+  test("dust is visible and cannot be filled by Max when there is no spendable SOL", async ({ page }) => {
+    await open(page, { case: "dust", query: "mint=SOL" });
+    await expect(page.getByTestId("s07-balance")).toContainText("<0.0001 SOL");
+    await expect(page.getByTestId("s07-spendable")).toHaveText("All remaining SOL is reserved for rent.");
+    await expect(page.getByTestId("s07-quick-max")).toBeDisabled();
+    await fillForm(page, "0.000000001");
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+    await expect(page.getByText("Add SOL to cover rent before sending.")).toBeVisible();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("malformed or repeated destinations show a warning without an editable substitute", async ({ page }) => {
+    for (const query of ["recipient=invalid", `recipient=${RECIPIENT}&recipient=${TREASURER}`, `recipient=${RECIPIENT}%0A${TREASURER}`]) {
+      await page.goto(`${PAGE}?${query}`);
+      await expect(page.getByTestId("s07-invalid-selection")).toContainText("invalid or repeated recipient");
+      await expect(page.getByTestId("s07-recipient")).toHaveCount(0);
+      await expect(page.getByTestId("s07-create")).toHaveCount(0);
+    }
+  });
+
+  test("only the wallet's scoped contacts are used and changing a saved selection stops its open review", async ({ page }) => {
+    const active = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
+    const books = [LEGACY, scopedKey("mainnet-beta", { mode: "none" }), scopedKey("devnet", { mode: "wallet", key: TREASURER }),
+      scopedKey("mainnet-beta", { mode: "watch", key: TREASURER })];
+    await page.addInitScript(({ active, books, address }) => {
+      for (const key of books) localStorage.setItem(key, JSON.stringify([{ label: "Different list", address }]));
+      localStorage.setItem(active, JSON.stringify([{ label: "Payroll ops", address }]));
+    }, { active, books, address: RECIPIENT });
+    await open(page);
+    await expect(page.getByText("Different list")).toHaveCount(0);
+    await page.getByRole("button", { name: /Payroll ops/ }).click();
+    await expect(page.getByTestId("s07-label")).toHaveText("Payroll ops");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
+    await page.getByTestId("s07-amount").fill("25");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    await page.evaluate(({ key, address }) => {
+      const newValue = JSON.stringify([{ label: "Payroll ops", address }]);
+      localStorage.setItem(key, newValue);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    }, { key: active, address: TREASURER });
+    await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue("");
+    await expect(page.getByTestId("s07-recipient-field")).toContainText("saved contact changed");
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("a linked address stays literal while a changed label invalidates its open review", async ({ page }) => {
+    const key = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
+    await page.addInitScript(({ key, address }) => {
+      localStorage.setItem(key, JSON.stringify([{ label: "Operations", address }]));
+    }, { key, address: RECIPIENT });
+    await open(page, { query: `recipient=${RECIPIENT}` });
+    await expect(page.getByTestId("s07-label")).toHaveText("Operations");
+    await page.getByTestId("s07-amount").fill("25");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    await page.evaluate((key) => {
+      localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    }, key);
+    await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
+    await expect(page.getByTestId("s07-new")).toBeVisible();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("unreadable contacts and earlier lists supply no automatic label", async ({ page }) => {
+    const active = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
+    await page.addInitScript(({ active, legacy, address }) => {
+      localStorage.setItem(active, "{bad");
+      localStorage.setItem(legacy, JSON.stringify([{ label: "Earlier", address }]));
+    }, { active, legacy: LEGACY, address: RECIPIENT });
+    await open(page, { query: `recipient=${RECIPIENT}` });
+    await expect(page.getByTestId("s07-book-error")).toBeVisible();
+    await expect(page.getByTestId("s07-label")).toHaveCount(0);
+    await expect(page.getByTestId("s07-new")).toBeVisible();
+  });
+
+  test("Octokn shows its pinned identity and mint on a dark review", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    const mint = "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ";
+    await open(page, { case: "octokn", query: `vault=0&mint=${mint}&recipient=${RECIPIENT}` });
+    await expect(page.getByTestId("s07-asset")).toContainText("OTK");
+    await expect(page.getByTestId("s07-identity")).toContainText("Octokn · Built-in token list · 9 decimals");
+    await expect(page.getByTestId("s07-identity")).toContainText(mint);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByTestId("s07-amount").fill("0.123456789");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-review-identity")).toContainText("Octokn");
+    await expect(page.getByTestId("s07-review-mint")).toHaveText(mint);
+    await expect(page.getByTestId("s07-sign")).toContainText("0.123456789 OTK");
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
 });
