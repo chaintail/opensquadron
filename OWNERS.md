@@ -155,7 +155,7 @@ A-05b: apps/android/chaincore/decode/extra/**
 A-05p: apps/android/chaincore/decode/percolator/**
 A-06: apps/android/chaincore/verify/**
 A-07: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/connect/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/settings/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/squadrons/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/notifications/**
-A-08: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/home/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/assets/**
+A-08: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/home/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/assets/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/open/**
 A-09: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/proposals/** apps/android/app/src/main/kotlin/com/opensquadron/app/panel/venue/**
 A-10: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/sign/**
 A-11: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/positions/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/risk/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/members/** apps/android/app/src/main/kotlin/com/opensquadron/app/feature/health/**
@@ -268,4 +268,26 @@ O-23: owner:O-23
 O-20a: owner:O-20a
 O-20b: owner:O-20b
 O-21: owner:O-21
+A-25: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/dapps/**
+A-26: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/limits/**
+A-27: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/create/**
+A-28: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/swap/**
+I-11: apps/ios/App/Features/DApps/**
+I-12: apps/ios/App/Features/Send/** apps/ios/App/Features/AddressBook/**
+I-13: apps/ios/App/Features/Activity/** apps/ios/App/Features/Members/** apps/ios/App/Features/Limits/**
+I-14: apps/ios/App/Features/Create/**
+I-15: apps/ios/App/Features/Positions/** apps/ios/App/Features/Risk/** apps/ios/App/Features/Swap/**
+I-16: apps/ios/App/Features/Agents/** apps/ios/App/Features/Notifications/**
+WEB-30: apps/web/src/features/apps/**
+WEB-31: apps/web/src/features/limits/**
+WEB-32: apps/web/src/data/market/**
+OPS-01: ops/uptime/**
+OPS-02: ops/backups/**
+OPS-03: ops/deployment/**
+OPS-04: ops/recovery/**
+OPS-05: ops/rpc/**
+RES-01: docs/integrations/**
+MCP-05: packages/mcp/README.md
+SQ-09: docs/guides/**
+L-13: apps/landing/**
 ```
