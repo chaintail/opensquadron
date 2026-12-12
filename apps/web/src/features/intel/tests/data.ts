@@ -12,7 +12,7 @@ import type { FixtureData } from "../../../data/fixture/index.ts";
 import { OBSERVED_AT, PINNED_NOW } from "../../proposals/tests/support.ts";
 
 export type Scenario =
-  | "default" | "stop" | "review" | "perp" | "oldprice" | "mismatch" | "loading" | "error" | "stale" | "slow";
+  | "default" | "stop" | "review" | "perp" | "gap" | "oldprice" | "unknownprice" | "unflagged" | "mismatch" | "loading" | "error" | "stale" | "slow";
 
 const RPC = "https://api.mainnet-beta.solana.com";
 
@@ -92,7 +92,18 @@ export function edit(scenario: Scenario): FixtureData {
     for (const m of data.markets) if (m.venue === "jupiter" && m.symbol === "SOL") m.mark = composite("139.50", "139.52");
     data.intelByIndex["6"] = [];
   }
+  if (scenario === "unflagged") stop.flags = [];
+  if (scenario === "gap") {
+    data.prices.SOL = composite("130", "135.2");
+    pass.flags = [];
+  }
+  if (scenario === "unknownprice") {
+    delete data.prices.SOL;
+    data.intelByIndex["10"] = [];
+  }
   if (scenario === "oldprice") {
+    data.intelByIndex["9"] = [];
+    stop.flags = [];
     data.prices = { SOL: composite("130.00", "130.05", 360, 12), [FIXTURE_USDC]: composite("1", "1") };
   }
   if (scenario === "mismatch") data.proposals.find((p) => p.index === "9")!.read.match = false;
