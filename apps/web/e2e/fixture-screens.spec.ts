@@ -315,3 +315,17 @@ for (const mode of ["read", "write"] as const) {
     harness.assertClean();
   });
 }
+
+test("a USDC holding opens Swap on its exact vault and token", async ({ page }) => {
+  const harness = await bootFixturePage(page);
+  const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  await page.goto(`/s/${FIXTURE_MULTISIG}/assets?vault=1`);
+  await page.getByTestId("s06-open-" + mint).click();
+  await page.getByTestId("s06-detail-swap-1").click();
+  await expect(page.getByLabel("From vault")).toHaveValue("1");
+  await expect(page.getByLabel("Sell asset")).toHaveValue(mint);
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
+  expect(await walletSignedCount(page)).toBe(0);
+  await assertNoHorizontalOverflow(page);
+  harness.assertClean();
+});

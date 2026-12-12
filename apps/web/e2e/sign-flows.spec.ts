@@ -26,7 +26,11 @@ interface SignFlowScenario extends LocalSignScenario {
   signer?: string;
 }
 
-async function bootSignPage(page: Page, scenario: SignFlowScenario = {}) {
+const testEndpoints = ["https://independent-a.test", "https://independent-b.test"] as const;
+const genesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const otherGenesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+
+async function bootSignPage(page: Page, scenario: SignFlowScenario = {}, wrongNetwork = false) {
   const kp = Keypair.generate();
   const harness = await bootFixturePage(page, { identity: "none", clock: true });
   await page.addInitScript(
@@ -35,8 +39,21 @@ async function bootSignPage(page: Page, scenario: SignFlowScenario = {}) {
     },
     { ...scenario, signer: kp.publicKey.toBase58() },
   );
+  await page.addInitScript(([rpcPrimary, rpcSecondary]) => {
+    localStorage.setItem("opensquadron.settings.v1", JSON.stringify({ version: 1, network: "mainnet-beta", rpcPrimary, rpcSecondary }));
+  }, testEndpoints);
+  const networkChecks: string[] = [];
+  for (const [i, endpoint] of testEndpoints.entries()) {
+    await page.route(endpoint + "/**", async (route) => {
+      if (route.request().method() !== "POST") return route.abort();
+      const data = route.request().postDataJSON();
+      if (data?.method !== "getGenesisHash") return route.abort();
+      networkChecks.push(endpoint);
+      return route.fulfill({ json: { jsonrpc: "2.0", id: data.id, result: i === 1 && wrongNetwork ? otherGenesis : genesis } });
+    });
+  }
   const wallet = await attachEd25519Wallet(page, kp, { name: "Squadron Wallet" });
-  return { harness, wallet, signer: kp.publicKey.toBase58() };
+  return { harness, wallet, networkChecks, signer: kp.publicKey.toBase58() };
 }
 
 async function steerSignChain(page: Page, scenario: SignFlowScenario): Promise<void> {
@@ -78,8 +95,9 @@ async function approveThenExecute(page: Page, signedCount: () => number): Promis
 
 test.describe("S11 signing flows with injected wallet", () => {
   test("approve, countdown, execute, and keeper fill", async ({ page }) => {
-    const { harness, wallet } = await bootSignPage(page, { settlement: "filled" });
+    const { harness, wallet, networkChecks } = await bootSignPage(page, { settlement: "filled" });
     await approveThenExecute(page, () => wallet.signedSignatures.length);
+    expect(networkChecks.sort()).toEqual([...testEndpoints, ...testEndpoints].sort());
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
     await expect(page.getByTestId("s11-step-fill")).toContainText("Filled");
@@ -190,4 +208,16 @@ test.describe("S11 signing flows with injected wallet", () => {
     await expect(page.getByTestId("s11-hold")).toHaveCount(0);
     harness.assertClean();
   });
+});
+
+test("an RPC on another network blocks the wallet after the approval hold", async ({ page }) => {
+  const { harness, wallet, networkChecks } = await bootSignPage(page, {}, true);
+  await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-hold")).toContainText("Hold to approve", { timeout: 20_000 });
+  await holdToConfirm(page);
+  await expect(page.getByTestId("signing-network")).toContainText("different network");
+  expect(networkChecks.sort()).toEqual([...testEndpoints]);
+  expect(wallet.signedSignatures).toHaveLength(0);
+  await assertNoHorizontalOverflow(page);
+  harness.assertClean();
 });
