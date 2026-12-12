@@ -79,7 +79,7 @@ private struct UnlockPrompt: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            KitMark(color: KitFolio.accent).frame(width: 52, height: 52).accessibilityHidden(true)
+            KitMark(color: KitAccent.accent).frame(width: 52, height: 52).accessibilityHidden(true)
             Text("OpenSquadron is locked").font(.title2.bold()).multilineTextAlignment(.center)
             if busy {
                 ProgressView().accessibilityLabel("Unlocking")
@@ -87,7 +87,7 @@ private struct UnlockPrompt: View {
                 Button(action: unlock) { Label(failed ? "Try again" : "Unlock", systemImage: "lock.open") }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .tint(KitFolio.accent)
+                    .tint(KitAccent.accent)
                     .accessibilityIdentifier("app-unlock")
             }
         }

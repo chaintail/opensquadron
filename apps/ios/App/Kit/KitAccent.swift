@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Folio's forest green on light surfaces, with a brighter tint on dark material.
-enum KitFolio {
+/// Forest green on light surfaces, with a brighter tint on dark material.
+enum KitAccent {
     static let accent = Color(uiColor: UIColor { traits in
         if traits.userInterfaceStyle == .dark {
             return UIColor(red: 120.0 / 255, green: 215.0 / 255, blue: 171.0 / 255, alpha: 1)
