@@ -111,6 +111,21 @@ class SwapRouteTest {
         }
     }
 
+    @Test fun byrealRequiresBothReadonlyTokenProgramsEvenWhenThePairIsClassic() {
+        for ((name, start) in listOf("direct-byreal" to 10, "all" to 12)) {
+            val f = SwapBank(name)
+            val j = Json.parseToJsonElement(f.fixture).jsonObject
+            val ix = j.getValue("swapInstruction").jsonObject
+            val keys = ix.getValue("accounts").jsonArray
+            for ((offset, replacement) in listOf(9 to Programs.TOKEN_2022, 10 to Programs.TOKEN)) {
+                val accounts = JsonArray(keys.mapIndexed { index, entry ->
+                    if (index == start + offset) entry.jsonObject.put("pubkey", replacement) else entry
+                })
+                f.deny(j.put("swapInstruction", ix.put("accounts", accounts)))
+            }
+        }
+    }
+
     @Test fun everySwapSignerAndProgramIsChecked() {
         val f = SwapBank()
         val j = Json.parseToJsonElement(f.fixture).jsonObject

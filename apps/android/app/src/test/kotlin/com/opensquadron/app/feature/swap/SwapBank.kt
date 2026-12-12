@@ -103,7 +103,7 @@ internal class SwapBank(
         if (reverse) rows[order.destination] = null
         val mint = ByteArray(82).also { it[44] = 9; it[45] = 1 }
         rows[WRAPPED_SOL] = base.account(WRAPPED_SOL, 2_039_280L, Programs.TOKEN, mint)
-        for (program in listOf(JupiterSwap.PROGRAM, Programs.TOKEN, Programs.SYSTEM, ATA_PROGRAM) +
+        for (program in listOf(JupiterSwap.PROGRAM, Programs.TOKEN, Programs.SYSTEM, ATA_PROGRAM, Programs.TOKEN_2022, MEMO_PROGRAM) +
             quote.legs.map { it.venue.program }) {
             rows[program] = base.account(program, 1).copy(executable = true)
         }
