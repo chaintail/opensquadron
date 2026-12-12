@@ -78,6 +78,7 @@ enum class HoldVerb(internal val word: String) {
     Reject("reject"),
     Execute("execute"),
     Cancel("cancel"),
+    Propose("propose"),
 }
 
 enum class HoldPhase { Idle, Holding, Done }
