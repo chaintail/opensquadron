@@ -23,6 +23,8 @@ import type { PayloadDecoder } from "../engine.ts";
 import { CLOCK_SYSVAR } from "../engine.ts";
 
 export interface LocalScenario {
+  /** Opt into an isolated market replay for the browser entry point. */
+  market?: "pass" | "stop" | "missing";
   /** The second endpoint answers with different bytes. */
   mismatch?: boolean;
   /** The execute simulation fails. */

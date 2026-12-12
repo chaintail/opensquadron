@@ -11,6 +11,8 @@ import {
 } from "@opensquadron/ui-web";
 import type { ArrowState, HoldTone } from "@opensquadron/ui-web";
 import { evidenceLabel } from "../proposals/model.ts";
+import { needsPriceAck } from "../intel/priceGate.ts";
+import type { PriceGate } from "../intel/priceGate.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
@@ -28,7 +30,10 @@ export interface SignSheetProps {
   signer: { key: string; wallet: string } | null;
   settlement?: Settlement | null;
   explorer: (kind: "tx" | "address", value: string) => string;
-  onConfirm: () => void;
+  price: PriceGate;
+  checkingPrice: boolean;
+  priceIssue: "changed" | "expired" | null;
+  onConfirm: (acknowledged: boolean) => void;
   onRetry: () => void;
   onContinueMemoryOnly?: () => void;
   onClose: () => void;
@@ -352,29 +357,22 @@ function SettlementSteps({ settlement, signature, at }: { settlement: Settlement
 
 export function SignSheet(props: SignSheetProps) {
   const { open, action, index, phase, projection, signer, settlement, explorer, onConfirm, onRetry, onContinueMemoryOnly, onClose, connect } = props;
-  const [acknowledged, setAcknowledged] = useState(false);
+  const { price, checkingPrice, priceIssue } = props;
+  const [acceptedKey, setAcceptedKey] = useState<string | null>(null);
   const coarse = useCoarsePointer();
   const read: SigningRead | undefined = "read" in phase ? phase.read : undefined;
   const actions = read?.actions ?? projection?.actions ?? [];
   const summary = actions.length ? summaryOf(actions) : undefined;
   const amount = actions.length ? amountOf(actions) : null;
   const vault = read?.vaultIndex ?? projection?.vaultIndex ?? null;
-  const needs = read ? needsAck(action, read, projection) : false;
+  const needs = read ? needsAck(action, read, projection) || needsPriceAck(price) : false;
+  const waitingPrice = price.state === "pending" || checkingPrice;
   const showExtraWarnings = action !== "reject" && action !== "cancel";
   const busy = phase.p === "wallet" || phase.p === "sending";
   const isResult = phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
   const changed = phase.p === "ready" && phase.changed === true;
   const unknownBlock = phase.p === "blocked" && phase.block.kind === "unknown" ? phase.block : undefined;
-  const lastAck = useRef(needs);
-  useEffect(() => {
-    if (lastAck.current !== needs) setAcknowledged(false);
-    lastAck.current = needs;
-  }, [needs]);
-  // An acknowledgement covers the read it was given for: any new read starts it over.
   const shownRead = phase.p === "ready" ? phase.read : null;
-  useEffect(() => {
-    setAcknowledged(false);
-  }, [shownRead]);
   // The hold starts over for each read it is offered on.
   const holdIds = useRef(new WeakMap<SigningRead, number>());
   let holdKey = 0;
@@ -383,6 +381,12 @@ export function SignSheet(props: SignSheetProps) {
     holdKey = known ?? nextHold();
     if (known === undefined) holdIds.current.set(read, holdKey);
   }
+  const ackKey = JSON.stringify([holdKey, action, signer?.key, needs, price.key, projection?.flags, projection?.simulation?.verdict]);
+  // The finished hold is one-shot. A delayed or changed check needs a fresh button.
+  const holdAttempt = JSON.stringify([ackKey, checkingPrice, priceIssue]);
+  const acknowledged = acceptedKey === ackKey;
+  const setAcknowledged = (checked: boolean) => setAcceptedKey(checked ? ackKey : null);
+  useEffect(() => { setAcceptedKey(null); }, [ackKey, shownRead, priceIssue]);
   const flags: RiskFlag[] = read ? [...read.flags, ...(projection?.flags ?? []).filter((f) => !read.flags.some((g) => g.code === f.code))] : [];
   const contradicted = projection?.simulation?.verdict === "contradicted";
 
@@ -438,7 +442,18 @@ export function SignSheet(props: SignSheetProps) {
             {phase.storageNotice}
           </StatusBlock>
         ) : null}
-        {phase.p === "ready" && needs ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
+        {phase.p === "ready" && priceIssue && (
+          <StatusBlock glyph="bang" wrap testId="s11-price-changed">
+            {priceIssue === "expired" ? "The price check didn’t finish. Check your connection, then hold again."
+              : "The price check changed. Review it before holding again."}
+          </StatusBlock>
+        )}
+        {phase.p === "ready" && (price.message || checkingPrice) && (
+          <StatusBlock glyph="bang" wrap testId="s11-price">
+            {checkingPrice ? "Checking prices again…" : price.message}
+          </StatusBlock>
+        )}
+        {phase.p === "ready" && needs && !waitingPrice ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
         <div className="sg-foot">
           {phase.p === "blocked" ? (
             <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />
@@ -452,7 +467,7 @@ export function SignSheet(props: SignSheetProps) {
               </Button>
             </div>
           ) : (
-            <Hold key={holdKey} action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={onConfirm} disabled={phase.p !== "ready"} checking={phase.p === "checking"} />
+            <Hold key={holdAttempt} action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={() => onConfirm(acknowledged)} disabled={phase.p !== "ready" || waitingPrice} checking={phase.p === "checking"} />
           )}
           {keyLine}
         </div>
