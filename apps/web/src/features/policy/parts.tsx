@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import type { Exact, Reading, UnixMs } from "@opensquadron/contracts";
 import { Button, Glyph, Tag, KeyText, NBSP, age, usd } from "@opensquadron/ui-web";
 import { Link, ReadErrorText } from "../../app/index.ts";
+import { priceAge } from "../../data/market/prices.ts";
 import { ATTRIBUTION, W } from "./words.ts";
 import { shortHash, priceText, wholeUsd } from "./model.ts";
 import type { RuleRow } from "./model.ts";
@@ -192,17 +193,13 @@ const PROVIDER: Record<Reading<unknown>["source"], string> = {
   phoenix: "Phoenix",
 };
 
-/** After 2 minutes, or when the server marks the reading stale, the chip turns amber and says "old". */
-export const PRICE_FRESH_MS = 120_000;
-
 export function PriceChip({ reading, now }: { reading: Reading<Exact>; now: UnixMs }) {
-  const at = reading.sourceAt ?? reading.observedAt;
-  const elapsed = Math.max(0, now - at);
-  const old = reading.stale || elapsed > PRICE_FRESH_MS;
+  const { elapsedMs, old, invalid } = priceAge(reading, now);
+  const label = invalid ? `time${NBSP}invalid` : `${age(elapsedMs)}${old ? `${NBSP}old` : ""}`;
   return (
     <span className={old ? "os-src os-src--old" : "os-src"}>
       {old ? <Glyph name="bang" /> : null}
-      {`${PROVIDER[reading.source]}${NBSP}${age(elapsed)}${old ? `${NBSP}old` : ""}`}
+      {`${PROVIDER[reading.source]}${NBSP}${label}`}
     </span>
   );
 }

@@ -10,6 +10,10 @@ import { tokens } from "@opensquadron/ui-tokens";
 const HARNESS = "/src/features/policy/tests/harness.html";
 const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
 
+test.beforeEach(async ({ page }) => {
+  await page.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
+});
+
 async function box(l: Locator) {
   const b = await l.boundingBox();
   if (!b) throw new Error("element has no box");
@@ -123,6 +127,20 @@ test("numeric targets: summary and first row on the screen, row heights, one fil
     const o = await box(page.getByTestId("s23-group-onchain"));
     expect(v.y).toBeGreaterThan(o.y);
   }
+});
+
+test("price ages follow both clocks and the limit for each source", async ({ page }) => {
+  const now = 1_796_385_604_000;
+  await page.clock.setFixedTime(now);
+  await open(page, "price-age");
+  const source = (symbol: string) => page.getByTestId(`s23-price-${symbol}`).locator(".os-src");
+  await expect(source("SOL")).toHaveText("Pyth 1 min");
+  await expect(source("USDC")).toHaveText("Coingecko 2 min");
+  await expect(source("JUP")).toHaveText("Coingecko time invalid");
+  await page.clock.setFixedTime(now + 1);
+  await expect(source("SOL")).toHaveText("Pyth 1 min old");
+  await expect(source("USDC")).toHaveText("Coingecko 2 min old");
+  await expect(source("JUP")).toHaveText("Coingecko time invalid");
 });
 
 test("the attribution sits directly under Prices used and links where the file says", async ({ page }) => {
