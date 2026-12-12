@@ -24,7 +24,9 @@ test("parses the three modes and refuses unknown, doubled and malformed options"
   assert.equal(parseLocalArgs(["--http", "--port", "0", "--host", "::1"]).port, 0);
   assert.equal(parseLocalArgs(["--http", "--origin", "https://squad.example"]).origin, "https://squad.example");
   for (const argv of [[], ["--stdio", "--http"], ["--list", "--nope"], ["--http", "--port"], ["--http", "--port", "70000"],
-    ["--http", "--origin", "https://squad.example/path"], ["--http", "--port", "--host"]]) {
+    ["--http", "--origin", "https://squad.example/path"], ["--http", "--port", "--host"], ["constructor"],
+    ["--http", "--port", "0", "--port", "8787"], ["--stdio", "--port", "0"], ["--list", "--host", "localhost"],
+    ["--http", "--origin", "https://name@squad.example"], ["--list", "--member", ""]]) {
     assert.throws(() => parseLocalArgs(argv), LocalUsageError, argv.join(" "));
   }
 });
@@ -52,6 +54,9 @@ test("a usage mistake exits 2 and prints the usage", async () => {
   assert.equal(await runLocal(["--wat"], {}, { out: t => lines.push(t), err: t => lines.push(t) }), 2);
   assert.match(lines.join("\n"), /Unknown option --wat/);
   assert.match(lines.join("\n"), /Usage:/);
+  const mistaken = "x".repeat(40);
+  assert.equal(await runLocal(["--http", mistaken], {}, { out: t => lines.push(t), err: t => lines.push(t) }), 2);
+  assert.equal(lines.join("\n").includes(mistaken), false);
 });
 
 test("stdio: a client starts the process, lists 13 tools and reads the treasury", async () => {
@@ -87,10 +92,14 @@ test("http: bearer token, origin and host are checked on every POST and the tool
     assert.equal((await fetch(running.url, { method: "GET", headers: { Authorization: `Bearer ${token}` } })).status, 405);
     assert.equal((await fetch(new URL("/other", running.url), { method: "POST" })).status, 404);
     assert.equal((await post(list, { "Content-Type": "text/plain" })).status, 415);
+    assert.equal((await post(list, { "Content-Type": "application/json-extra" })).status, 415);
+    assert.equal((await post({ ...list, extra: "x".repeat(65_536) })).status, 413);
+    assert.equal((await fetch(running.url + "?unused=1", { method: "POST" })).status, 404);
     assert.equal((await post([list, list])).status, 400);
     const ok = await post(list);
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get("mcp-session-id"), null);
+    assert.equal(ok.headers.get("cache-control"), "no-store");
     const tools = ((await ok.json()) as { result: { tools: { name: string }[] } }).result.tools;
     assert.deepEqual(tools.map(t => t.name), TOOL_NAMES);
     const call = (name: string, args: unknown) => post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } })
@@ -119,6 +128,8 @@ test("http refuses a short token and a wrong Host header", async () => {
 
 test("the http run uses the token from the environment and stops on abort", async () => {
   const lines: string[] = [];
+  const count = () => [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")];
+  const before = count();
   const stop = new AbortController();
   const run = runLocal(["--http", "--port", "0"], { [LOCAL_TOKEN_ENV]: token }, { out: t => lines.push(t), err: t => lines.push(t) }, stop.signal);
   for (let i = 0; i < 100 && !lines.some(l => l.startsWith("Serving")); i++) await new Promise(r => setTimeout(r, 20));
@@ -128,7 +139,25 @@ test("the http run uses the token from the environment and stops on abort", asyn
   assert.equal(response.status, 200);
   stop.abort();
   assert.equal(await run, 0);
+  assert.deepEqual(count(), before);
   assert.doesNotMatch(lines.join("\n"), new RegExp(token), "a supplied token is never echoed");
+});
+
+test("a bad proxy origin fails before binding and a listener closes once", async () => {
+  const options = { host: host(), token, bindHost: "127.0.0.1", port: 0 };
+  await assert.rejects(startLocalHttp({ ...options, origin: "https://proxy.example/path" }), /Invalid proxy origin/);
+  await assert.rejects(startLocalHttp({ ...options, bindHost: "invalid address" }), /IP address/);
+  const running = await startLocalHttp({ ...options, origin: "https://proxy.example" });
+  try {
+    const response = await fetch(running.url, {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${token}`, Origin: "https://proxy.example" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    assert.equal(response.status, 200);
+    await response.arrayBuffer();
+  } finally { await Promise.all([running.close(), running.close()]); }
+  assert.equal(running.server.listening, false);
 });
 
 test("the stored squadron data answers each read tool with contract-valid output", async () => {
