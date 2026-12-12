@@ -26,6 +26,10 @@ function provider(): DataProvider {
     const owner = data.snapshot.vaults.find(v => v.index === 1)!.address;
     data.overview.balances.push({ holder: "vault", vaultIndex: 1, owner, asset: { mint: "SOL", decimals: 9 }, amount: "100000000" });
   }
+  if (which === "multiple") {
+    const row = data.overview.balances.find(b => b.holder === "vault" && b.vaultIndex === 0 && b.asset.mint !== "SOL")!;
+    data.overview.balances.push({ ...row, amount: "1" });
+  }
   if (which === "whole") {
     const row = data.overview.balances.find(b => b.holder === "vault" && b.vaultIndex === 0 && b.asset.mint !== "SOL")!;
     row.asset = { mint: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", decimals: 0, symbol: "USDC" };

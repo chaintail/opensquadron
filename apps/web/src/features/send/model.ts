@@ -29,11 +29,25 @@ export interface Holding {
   balance: ValuedBalance;
 }
 
-/** The vault's own holdings of one vault, one row per asset, biggest value first. */
-export function holdings(balances: readonly ValuedBalance[], vaultIndex: number): Holding[] {
+/** The balance feed has one row per funded account, with no account key.
+ * Multiple funded accounts for a mint cannot safely be treated as the associated account. */
+export function transferSources(balances: readonly ValuedBalance[], vaultIndex: number) {
   const rows = balances.filter((b) => b.holder === "vault" && b.vaultIndex === vaultIndex && compare(b.amount, "0") > 0);
   rows.sort((a, b) => compare(b.valueUsd ?? "0", a.valueUsd ?? "0"));
-  return rows.map((b) => ({ asset: b.asset, raw: b.amount, balance: b }));
+  const sources = new Map<string, Holding>();
+  const multiple = new Set<string>();
+  for (const balance of rows) {
+    const { mint } = balance.asset;
+    if (sources.has(mint)) multiple.add(mint);
+    sources.set(mint, { asset: balance.asset, raw: balance.amount, balance });
+  }
+  for (const mint of multiple) sources.delete(mint);
+  return { rows: [...sources.values()], multiple };
+}
+
+/** One unambiguous funded holding per mint, by value. */
+export function holdings(balances: readonly ValuedBalance[], vaultIndex: number): Holding[] {
+  return transferSources(balances, vaultIndex).rows;
 }
 
 export function holdingAmount(h: Holding): Exact {
