@@ -37,4 +37,11 @@ export const FIXTURE_ROUTES: readonly FixtureRouteCase[] = [
   { feature: "hedge", screen: "S20 Hedge", path: `/s/${FIXTURE_MULTISIG}/hedge`, rootTestId: "s20", identity: "wallet" },
   { feature: "risk", screen: "S21 Risk", path: `/s/${FIXTURE_MULTISIG}/risk`, rootTestId: "s21", identity: "wallet" },
   { feature: "policy", screen: "S23 Policy", path: `/s/${FIXTURE_MULTISIG}/policy`, rootTestId: "s23", identity: "wallet" },
+  { feature: "create", screen: "S04 Create squadron", path: "/create", rootTestId: "s04", identity: "wallet" },
+  { feature: "addressbook", screen: "Address book", path: "/addressbook", rootTestId: "ab", identity: "wallet" },
+  { feature: "members-change", screen: "Member changes", path: `/s/${FIXTURE_MULTISIG}/members/change`, rootTestId: "wc", identity: "wallet" },
+  { feature: "import", screen: "S14 Import", path: `/s/${FIXTURE_MULTISIG}/import`, rootTestId: "s14", identity: "wallet" },
+  { feature: "activity", screen: "S15 Activity", path: `/s/${FIXTURE_MULTISIG}/activity`, rootTestId: "s15-count", identity: "wallet" },
+  { feature: "market", screen: "S16 Market", path: `/s/${FIXTURE_MULTISIG}/market`, rootTestId: "s16-page", identity: "wallet" },
+  { feature: "mcp", screen: "S27 AI apps", path: "/ai-apps", rootTestId: "s27", identity: "wallet" },
 ];

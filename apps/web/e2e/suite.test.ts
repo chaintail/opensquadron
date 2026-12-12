@@ -3,7 +3,7 @@
  * - Every route in `FIXTURE_ROUTES` points to a real `apps/web/src/features/<name>/route.tsx`
  *   and its `rootTestId` exists in that feature's source tree.
  * - The browser suite runs locally with `npm -w @opensquadron/web run e2e`; the public repository
- *   has no E2E or rehearsal workflow (the rehearsal needs a voter key secret).
+ *   runs only the offline fixture suite, never a funded rehearsal.
  */
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -45,7 +45,8 @@ test("FIXTURE_ROUTES maps every entry to a real feature route.tsx and rootTestId
     const hasTemplate = combined.includes(`${needle}-`);
     assert.ok(hasExact || hasTemplate, `Expected rootTestId "${route.rootTestId}" in apps/web/src/features/${route.feature}`);
   }
-  assert.ok(FIXTURE_ROUTES.length >= 18, `Expected at least 18 merged feature routes, got ${FIXTURE_ROUTES.length}`);
+  const registered = readdirSync(featuresDir).filter((name) => existsSync(join(featuresDir, name, "route.tsx")));
+  assert.deepEqual([...seen].sort(), registered.sort(), "Cover every registered feature in the browser suite.");
 });
 
 test("Playwright configs pass --bypass-lock and select isolated ports", () => {

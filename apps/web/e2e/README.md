@@ -1,6 +1,6 @@
 # Web browser suite (QA-01)
 
-Consolidated Playwright browser suite for `@opensquadron/web`, plus the scheduled rehearsal approve
+Consolidated Playwright browser suite for `@opensquadron/web`, plus a separate rehearsal approval
 harness backed by `proof/rig.json` and proven offline against `@opensquadron/testkit` (LiteSVM).
 
 ## Contents
@@ -8,7 +8,7 @@ harness backed by `proof/rig.json` and proven offline against `@opensquadron/tes
 | Path | Role |
 |---|---|
 | `playwright.config.ts` | Fixture browser suite across desktop (`1280x800`) and phone (`390x844`) viewports against the Vite development server (`--bypass-lock`, port `5501`) |
-| `fixture-screens.spec.ts` | Covers every merged web feature route (`Landing`, `Proof`, `S01`–`S26`) and detail panels (`venue`, `intel`, `why`) with zero page errors and zero horizontal overflow |
+| `fixture-screens.spec.ts` | Covers every merged web feature route (including creation, activity, import, market and AI apps) and detail panels (`venue`, `intel`, `why`) with zero page errors and zero horizontal overflow |
 | `sign-flows.spec.ts` | Covers S11 signing flows with an injected wallet: approve, countdown, execute simulation gate, keeper settlement (`filled`, `refunded`, `failed`), danger acknowledgement, endpoint mismatch fail-closed, reject/retry, watch-only |
 | `playwright.rehearsal.config.ts` | Production-build (`vite preview`, port `5502`) runner for the live signing engine (`WEB-07`) and live provider (`WEB-02b`) |
 | `rehearsal-approve.spec.ts` | Injected Ed25519 wallet approve through S11 (Node-bridged signing so no secret key enters the browser); runs offline on `@opensquadron/testkit` by default and against `proof/rig.json` when `OSQ_REHEARSAL_MODE=mainnet` |
@@ -36,5 +36,5 @@ npx --workspace @opensquadron/web playwright test -c e2e/playwright.rehearsal.co
 ## Wiring outside `apps/web/e2e`
 
 - `apps/web/package.json`: `e2e` runs `playwright test -c e2e/playwright.config.ts`; `@opensquadron/testkit` is a devDependency.
-- The public repository has no E2E workflow; the scheduled mainnet rehearsal needs a voter key secret and runs only from a private CI.
+- The public workflow in `.github/workflows/web-e2e.yml` runs the fixture suite for web and package pull requests. It uses an injected local wallet and blocks non-loopback browser requests. Funded rehearsals stay outside this workflow.
 - `ops/run-box/web-gate-remote.sh` runs `e2e/playwright.config.ts` as suite `e2e`.
