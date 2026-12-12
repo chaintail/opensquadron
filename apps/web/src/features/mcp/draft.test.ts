@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { canonicalJson, draftPath } from "@opensquadron/contracts/agentic";
 import type { DraftRequest } from "@opensquadron/contracts/agentic";
-import { readDraft } from "./draft.ts";
+import { readDraft, reviewPath } from "./draft.ts";
 
 const multisig = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
 const other = "11111111111111111111111111111111";
@@ -40,4 +40,14 @@ test("reject unusable addresses, misleading memos, equal swap assets and non-pos
     { ...perp, args: { ...perp.args, collateralUsd: "-4" } },
   ];
   for (const request of bad) assert.equal(readDraft(hash(request), multisig, now), null);
+});
+
+test("route each kind once, preserving every requested term and the original deadline", () => {
+  const open: DraftRequest = { ...perp, args: { ...perp.args, op: "open" } };
+  for (const [request, screen] of [[transfer, "send"], [swap, "swap"], [perp, "positions"], [open, "hedge"]] as const) {
+    const arrival = hash(request);
+    assert.equal(reviewPath(arrival, multisig, now), "/s/" + multisig + "/" + screen + arrival);
+    assert.equal(reviewPath(arrival, multisig, now + 300_000), null);
+    assert.equal(reviewPath(arrival, other, now), null);
+  }
 });
