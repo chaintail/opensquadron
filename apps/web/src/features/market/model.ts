@@ -7,7 +7,10 @@
  */
 import type { Address, CallLogEntry, Exact, PricePoint, Reading, Source, UnixMs, ValuedBalance } from "@opensquadron/contracts";
 import { compare, divide, multiply, subtract, sum } from "@opensquadron/risk";
-import { NBSP, age, clock, decimalParts, percent, shortKey } from "@opensquadron/ui-web";
+import { NBSP, age, clock, decimalParts, percent } from "@opensquadron/ui-web";
+
+import { LIQUID_STABLE_MINTS, verifiedSymbol } from "../../data/live/tokens.ts";
+import { assetName, millis, positive, priceKey } from "../../data/market/prices.ts";
 
 export const ROUND = "halfEven" as const;
 
@@ -21,8 +24,8 @@ export const FRESH_MS: Record<Source, number> = {
   chain: 60_000,
   percolator: 60_000,
   phoenix: 60_000,
-  coingecko: 300_000,
-  cmc: 300_000,
+  coingecko: 120_000,
+  cmc: 120_000,
 };
 
 /** Provider names as the chips write them (S16 README, "Reading chip"). */
@@ -43,39 +46,47 @@ export interface HeldAsset {
   symbol: string;
   decimals: number;
   /** Total value over every vault and venue, when every balance of the asset is priced. */
-  valueUsd: Exact;
+  valueUsd?: Exact;
   /** What a sale of the holding would fetch through the pools, when the server computed it. */
   liquidityUsd?: Exact;
   stable: boolean;
 }
 
-const STABLES = new Set(["USDC", "USDT", "PYUSD", "USDG", "USDS"]);
+/** Distinguish unknown tokens by full mint, even if two share the same shortened text. */
+export function assetRoute(asset: HeldAsset): string {
+  return verifiedSymbol(asset.mint, asset.decimals) ? asset.symbol : asset.mint;
+}
 
-/** One entry per mint, largest value first; ties and unpriced assets by symbol. */
+/** One entry per mint. Never turn an unpriced or partly valued holding into a total. */
 export function heldAssets(balances: readonly ValuedBalance[]): HeldAsset[] {
-  const byMint = new Map<string, { asset: ValuedBalance["asset"]; values: Exact[]; liquidity: Exact[] }>();
+  interface Bucket { asset: ValuedBalance["asset"]; values: Exact[]; liquidity: Exact[]; count: number }
+  const byMint = new Map<string, Bucket>();
   for (const b of balances) {
-    if (b.amount === "0") continue;
-    const entry = byMint.get(b.asset.mint) ?? { asset: b.asset, values: [], liquidity: [] };
+    if (!priceKey(b.asset.mint) || !positive(b.amount)) continue;
+    const entry: Bucket = byMint.get(b.asset.mint) ?? { asset: b.asset, values: [], liquidity: [], count: 0 };
+    entry.count++;
+    if (entry.asset.decimals !== b.asset.decimals) entry.asset = { mint: b.asset.mint, decimals: -1 };
     if (b.valueUsd !== undefined) entry.values.push(b.valueUsd);
     if (b.liquidityAdjustedUsd !== undefined) entry.liquidity.push(b.liquidityAdjustedUsd);
     byMint.set(b.asset.mint, entry);
   }
-  const rows: HeldAsset[] = [...byMint.values()].map((e) => ({
-    mint: e.asset.mint,
-    symbol: e.asset.symbol ?? shortKey(e.asset.mint),
-    decimals: e.asset.decimals,
-    valueUsd: sum(e.values),
-    ...(e.liquidity.length > 0 ? { liquidityUsd: sum(e.liquidity) } : {}),
-    stable: STABLES.has(e.asset.symbol ?? ""),
+  const rows: HeldAsset[] = [...byMint.values()].map(({ asset, count, values, liquidity }) => ({
+    mint: asset.mint,
+    symbol: assetName(asset),
+    decimals: asset.decimals,
+    ...(asset.decimals >= 0 && values.length === count ? { valueUsd: sum(values) } : {}),
+    ...(asset.decimals >= 0 && liquidity.length === count ? { liquidityUsd: sum(liquidity) } : {}),
+    stable: !!verifiedSymbol(asset.mint, asset.decimals) && LIQUID_STABLE_MINTS.includes(asset.mint),
   }));
-  return rows.sort((a, b) => compare(b.valueUsd, a.valueUsd) || a.symbol.localeCompare(b.symbol));
+  return rows.sort((a, b) => Number(b.valueUsd !== undefined) - Number(a.valueUsd !== undefined)
+    || compare(b.valueUsd ?? "0", a.valueUsd ?? "0") || a.symbol.localeCompare(b.symbol) || a.mint.localeCompare(b.mint));
 }
 
 // ---------- prices and changes ----------
 
 /** "$138.20", "$1.0001", "$0.000412": two places from a dollar up, more below it, so a small price keeps its digits. */
 export function priceText(price: Exact): string {
+  if (positive(price) && compare(price, "0.000001") < 0) return "<$0.000001";
   const places = compare(price, "1") >= 0 ? 2 : compare(price, "0.01") >= 0 ? 4 : 6;
   const p = decimalParts(price, places, ROUND);
   return `$${p.fraction ? `${p.whole}.${p.fraction}` : p.whole}`;
@@ -88,12 +99,17 @@ export interface Change {
 }
 
 /** The day's move from the first and last point of a 1D series. Null when there is nothing to compare. */
-export function dayChange(points: readonly PricePoint[]): Change | null {
+export function dayChange(points: readonly PricePoint[], now?: number): Change | null {
   if (points.length < 2) return null;
   const sorted = [...points].sort((a, b) => a.t - b.t);
   const first = sorted[0]!.price;
   const last = sorted[sorted.length - 1]!.price;
-  if (compare(first, "0") <= 0) return null;
+  if (!positive(first) || !positive(last)) return null;
+  if (now !== undefined) {
+    const end = sorted[sorted.length - 1]!.t;
+    const span = end - sorted[0]!.t;
+    if (end > now || now - end > 3_600_000 || Math.abs(86_400_000 - span) > 3_600_000) return null;
+  }
   const pct = divide(multiply(subtract(last, first), "100"), first, { places: 1, rounding: ROUND });
   return { dir: compare(pct, "0"), text: percent(pct, 1, ROUND, "always") };
 }
@@ -168,15 +184,16 @@ export function peg(price: Exact): Peg {
 // ---------- readings ----------
 
 export function readingAt(r: Pick<Reading<unknown>, "observedAt" | "sourceAt">): UnixMs {
-  return r.sourceAt ?? r.observedAt;
+  return millis(r);
 }
 
 export function isOld(r: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">, now: UnixMs): boolean {
-  return r.stale || Math.max(0, now - readingAt(r)) > FRESH_MS[r.source];
+  return r.stale || r.observedAt > now || (r.sourceAt ?? 0) > now || now - readingAt(r) > FRESH_MS[r.source];
 }
 
 /** "CMC 8 s", and after the freshness limit "CMC 6 min old". */
 export function chipText(r: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">, now: UnixMs): string {
+  if (r.observedAt > now || (r.sourceAt ?? 0) > now) return PROVIDER_NAMES[r.source] + NBSP + "time invalid";
   const old = isOld(r, now);
   return `${PROVIDER_NAMES[r.source]}${NBSP}${age(Math.max(0, now - readingAt(r)))}${old ? `${NBSP}old` : ""}`;
 }
@@ -245,13 +262,20 @@ export interface GroupModel {
   rows: EndpointRow[];
 }
 
-/** "/v2/cryptocurrency/quotes/latest" from the full URL the log records; the host when the path is the root. */
+const publicParts = new Set([
+  "api", "v1", "v2", "v3", "v4", "cryptocurrency", "global-metrics", "fear-and-greed", "index", "info", "map",
+  "coins", "markets", "simple", "token_price", "market_chart", "range", "global", "solana", "networks", "onchain",
+  "contract", "tokens", "pools", "ohlcv", "day", "minute", "hour", "dex", "spot-pairs", "pairs", "token-liquidity",
+  "query", "latest", "historical", "quotes", "price", "updates", "ohlcv", "exchange", "tickers", "list", "statistics",
+]);
 export function endpointPath(url: string): string {
   try {
     const u = new URL(url);
-    return u.pathname === "/" || u.pathname === "" ? u.host : u.pathname;
+    // Keep documented path words. Never copy addresses, secrets, query strings or fragments.
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "Private endpoint";
+    return u.pathname.split("/").map((part) => !part || publicParts.has(part) ? part : "…").join("/");
   } catch {
-    return url.split("?")[0] ?? url;
+    return "Private endpoint";
   }
 }
 
@@ -287,7 +311,7 @@ function fromCall(e: CallLogEntry): EndpointRow {
 
 function groupStatus(rows: readonly EndpointRow[], now: UnixMs): { status: GroupStatus; cacheMs?: number } {
   const counted = rows.filter((r) => r.state !== "notInPlan");
-  const live = counted.filter((r) => r.state === "ok");
+  const live = counted.filter((r) => r.state === "ok" && r.at !== undefined && r.at <= now && now - r.at <= 120_000);
   if (live.length > 0) return { status: live.some((r) => (r.latencyMs ?? 0) >= SLOW_MS) ? "slow" : "live" };
   const answered = counted.flatMap((r) => (r.lastLiveAt === undefined ? [] : [r.lastLiveAt]));
   if (answered.length > 0) return { status: "cached", cacheMs: Math.max(0, now - Math.max(...answered)) };
@@ -317,7 +341,7 @@ export function groups(calls: readonly CallLogEntry[], browser: BrowserInputs, n
       const path = endpointPath(r.endpoint);
       const seen = byPath.get(path);
       const at = r.observedAt;
-      if (!seen || at > seen.at) byPath.set(path, { at, stale: r.stale });
+      if (!seen || at > seen.at) byPath.set(path, { at, stale: isOld(r, now) });
     }
     for (const [path, v] of byPath) {
       rows[provider].push({
@@ -333,11 +357,11 @@ export function groups(calls: readonly CallLogEntry[], browser: BrowserInputs, n
   }
 
   if (browser.rpc) {
-    let host = browser.rpc.url;
+    let host = "Read endpoint";
     try {
       host = new URL(browser.rpc.url).host;
     } catch {
-      /* keep the text as given */
+      /* Invalid addresses may contain secrets. */
     }
     const { observedAt: at, failed } = browser.rpc;
     rows.rpc.push(failed === undefined

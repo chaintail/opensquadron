@@ -14,13 +14,21 @@ Specs: `docs/design/screens/cut23/S16-market.md` and `S17-data-sources.md`. Rout
 | `Strip.tsx` | the market strip: asset cells, global cells with the fear and greed scale, the peg row, the attribution line; `MarketStrip` is the part S05 takes |
 | `Stats.tsx` | market stats of one asset: price with its chip, day change, the three largest pools, mark and liquidity value; `AssetMarketStats` is the part S06's asset detail takes |
 | `Sources.tsx` | the S17 drawer: provider groups, endpoint rows, refresh, the call log with copy |
-| `Market.tsx` | the screen: the strip, the stats of each held asset, the drawer |
+| `Market.tsx` | held assets, the comparison, asset details and the sources drawer |
 | `model.ts` | held assets, day change, short money, fear bands, peg, reading chips, provider groups and their status; tested in `model.test.ts` |
 | `parts.tsx` | reading chip, refresh and opens-outside glyphs, attribution line (bridged kit parts, below) |
 
-Data comes only through the hooks of `src/data/api`: `useOverview`, `usePrices`, `usePriceHistory`, `usePools`, `useGlobalMarket`, `useCallLog`. Groups of S17: the server's call list fills CoinMarketCap and Coingecko; the browser's own price readings fill Jupiter and Pyth; the last squadron read through the read endpoint (host only, never the URL) fills Solana RPC. With no server the first two groups are absent.
+Primary readings use the hooks in `src/data/api`, including `useBalances`, `usePrices`, `usePriceHistory`, `usePools`, `useGlobalMarket`, `useCallLog`. Groups of S17: the server's call list fills CoinMarketCap and Coingecko; the browser's own price readings fill Jupiter and Pyth; the last squadron read through the read endpoint (host only, never the URL) fills Solana RPC. With no server the first two groups are absent.
 
 An endpoint answered 402 or 403 and never live is "Not in plan". A group is "Live" when an endpoint answers, "Slow" at 2,000 ms or more, "Cached" when none answers but one did before, "Down" when none ever did.
+
+## Price checks
+
+The first four holdings have day-change cells. The comparison lists every held mint. Verified mint and decimal pairs use their canonical symbol. Other asset links use the full mint and show that mint in the expanded row. Balances with incomplete prices stay unvalued.
+
+`PriceComparison.tsx` and `PriceNotice` use the opt-in `data/market` provider. Comparison readings never change the vault or a proposed transfer. Old and future-dated readings are excluded. The gap is the high minus the low across current providers, divided by the reference price and rounded up to the next basis point. Expand a row for exact prices, individual ages and missing sources. The local fixture scenario `gap` contains three readings with inconsistent server metadata to exercise the independent calculation.
+
+The sources drawer shows public path components only. An old successful call becomes cached after two minutes. The replay test pins the browser clock to the server’s recorded calls.
 
 ## States built
 

@@ -13,7 +13,8 @@ import type { ReactElement } from "react";
 import { Glyph, IconButton, Sheet, Table, age } from "@opensquadron/ui-web";
 import type { Column } from "@opensquadron/ui-web";
 import type { CallLogEntry, UnixMs } from "@opensquadron/contracts";
-import { useCallLog, useOverview, usePrices } from "../../data/api/index.ts";
+import { MAX_MINTS } from "../../data/market/prices.ts";
+import { useCallLog, useBalances, usePrices } from "../../data/api/index.ts";
 import { isRpcFailure, rateLimit, ReadErrorText, readWait, useSettings } from "../../app/index.ts";
 import { Attribution, RefreshGlyph, useNow } from "./parts.tsx";
 import { GROUP_NAMES, STATUS_WORDS, callTime, clockSeconds, groups, heldAssets, logRows, logText, statusText } from "./model.ts";
@@ -178,31 +179,31 @@ function useRetained(value: boolean, ms: number): boolean {
 export function DataSourcesPanel({ multisig, onClose }: { multisig: string; onClose?: () => void }): ReactElement {
   const now = useNow();
   const calls = useCallLog();
-  const overview = useOverview({ multisig });
-  const held = useMemo(() => (overview.data ? heldAssets(overview.data.balances) : []), [overview.data]);
-  const mints = useMemo(() => held.map((h) => h.mint), [held]);
+  const balances = useBalances({ multisig });
+  const held = useMemo(() => (balances.data ? heldAssets(balances.data) : []), [balances.data]);
+  const mints = useMemo(() => held.slice(0, MAX_MINTS).map((h) => h.mint), [held]);
   const prices = usePrices({ mints }, { enabled: mints.length > 0 });
   const { readEndpoint } = useSettings();
 
   const readings = useMemo(() => Object.values(prices.data ?? {}), [prices.data]);
   const list = calls.data ?? [];
   // The squadron read has not landed: its endpoint shows the failure, never a live answer.
-  const rpcWait = overview.data ? null : readWait(overview);
+  const rpcWait = balances.data ? null : readWait(balances);
   // Only an endpoint that refused or did not answer is shown down; endpoints that answered differently are not.
   const rpcFailed = rpcWait?.failed ? (rateLimit(rpcWait.error) ? 429 : isRpcFailure(rpcWait.error) ? 0 : undefined) : undefined;
   const model = useMemo(
     () => groups(list, {
       readings,
-      rpc: overview.data ? { url: readEndpoint, observedAt: overview.data.observedAt }
+      rpc: balances.data ? { url: readEndpoint, observedAt: balances.dataUpdatedAt }
         : rpcFailed !== undefined ? { url: readEndpoint, observedAt: now, failed: rpcFailed } : null,
     }, now),
-    [list, readings, overview.data, readEndpoint, now, rpcFailed],
+    [list, readings, balances.data, readEndpoint, now, rpcFailed],
   );
 
-  const reading = calls.isFetching || prices.isFetching || overview.isFetching;
+  const reading = calls.isFetching || prices.isFetching || balances.isFetching;
   const refresh = () => {
     void calls.refetch();
-    void overview.refetch();
+    void balances.refetch();
     if (mints.length > 0) void prices.refetch();
   };
   const readAt = calls.dataUpdatedAt > 0 ? calls.dataUpdatedAt : null;
