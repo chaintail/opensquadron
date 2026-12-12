@@ -60,13 +60,16 @@ export function DraftPreview({ draft, hash, path, network, copy, fresh }: {
   const source = result && "holding" in result ? result : null;
   const problem = result && "problem" in result ? result.problem : "";
   const asset = source?.holding.asset;
-  const vault = source?.vault ?? squadron.data?.vaults.find(v => v.index === vaultIndex)?.address;
+  const vault = source?.vault;
   const useDetails = () => {
     const location = window.location;
     if (location.hash !== hash || location.search || location.pathname !== path) return setStop(changedDraft);
     const latest = checkTransferDraft(location.hash, location.search, multisig, Date.now());
     if ("problem" in latest) return setStop(latest.problem);
-    if (source) copy(latest.terms);
+    if (!source || !squadron.data || !balances.data) return;
+    const checked = checkDraftSource(latest.terms, squadron.data, balances.data);
+    if ("problem" in checked) return setStop(checked.problem);
+    copy(latest.terms);
   };
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return (
