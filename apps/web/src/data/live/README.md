@@ -79,17 +79,23 @@ count. Closed accounts are absent. Individual proposal indexes remain exact inte
 
 Valuation first uses injected market data or the server's public `/v1/market` routes, then fills
 missing or stale prices through keyless Jupiter and verified Pyth reads. Source, age, stale state
-and endpoint survive. When prices fail, raw balances remain readable; complete NAV and risk fail
-until every balance has a fresh price. Money never passes through a JavaScript number.
+and endpoint survive. If a price fails, raw balances remain readable. Listed tokens and venue
+equity require current positive readings for valuation. Unlisted tokens without a usable feed
+remain visible without a dollar value and are excluded from the reported NAV.
 
-NAV and exposure use `@opensquadron/risk`. Complete venue account equity must be supplied by
-`venueBalances`, including idle collateral and flat portfolios, counted once per account.
-Position collateral cannot stand in for account equity: Percolator shares capital between legs
-and Jupiter's equity includes borrowing liabilities. If filled positions exist without this
-input, overview and risk return an unavailable error. Venue margin and liquidity assumptions
-come from `treasury(input, context)`. Without that input, a spot-only portfolio counts native SOL
-as liquid, uses zero venue margin and reports no stress scenarios. Zero monthly spend has no
-runway. These limits should be replaced by the full treasury projection when RISK-03 lands.
+NAV counts signed account equity once. Each venue and vault has a single margin row. Its
+`valueUsd` carries net equity, including losses. The unsigned `amount` describes only a positive
+claim expressed in USDC units. It never represents spendable cash. Only vault-held verified
+stablecoins contribute to liquid reserves. Positions add notional to exposure, without counting
+margin as a second spot holding.
+
+The live reader accepts explicit equity or derives it from collateral plus unrealised PnL less
+accrued fees across the account. Both must agree when available. A hypothetical close fee is
+excluded. Missing account evidence, unsettled positions and conflicting amounts make the
+projection unavailable. Raw positions and balances remain individually inspectable. Adapters
+with idle collateral or flat portfolio accounts need to include them in `venueBalances`.
+The registry forwards the optional oldest oracle timestamp from a position read. The result
+keeps it distinct from the local read time and omits it if any contributing mark is unknown.
 
 `intel` connects browser intelligence separately. Until connected, its hook returns an unavailable
 error. Settlement requires a decoded, executed, single-venue proposal and an `executionSignature`

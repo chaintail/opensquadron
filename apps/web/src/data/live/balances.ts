@@ -1,7 +1,8 @@
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_IDS } from "@opensquadron/contracts";
 import type { Address, AssetRef, Rpc, RpcHelpers, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
-import { valueBalance } from "@opensquadron/risk";
+import { outdated } from "../market/prices.ts";
+import { compare, valueBalance } from "@opensquadron/risk";
 import { bytes } from "./verified.ts";
 import { LiveDataError } from "./errors.ts";
 import type { liveMarket } from "./market.ts";
@@ -12,6 +13,7 @@ export type LiveRpc = Rpc & Pick<RpcHelpers, "getTokenBalances">;
 /** Token-account discovery is a projection; amount, owner, mint and decimals use verified bytes. */
 export async function vaultBalances(
   snapshot: SquadronSnapshot, rpc: Rpc, discovery: LiveRpc, market: ReturnType<typeof liveMarket>, vaultIndex?: number,
+  clock: () => number = Date.now,
 ): Promise<ValuedBalance[]> {
   const vaults = snapshot.vaults.filter(v => vaultIndex === undefined || v.index === vaultIndex);
   if (!vaults.length) throw new LiveDataError("NOT_FOUND", "Vault not found");
@@ -50,5 +52,11 @@ export async function vaultBalances(
   const rows = groups.flat();
   // Missing market data must not remove access to on-chain holdings. NAV still requires prices.
   const prices = await market.prices(rows.map(row => row.asset.mint)).catch(() => ({} as Awaited<ReturnType<typeof market.prices>>));
-  return rows.map(row => valueBalance({ ...row, ...(prices[row.asset.mint] ? { price: prices[row.asset.mint] } : {}) }));
+  const now = clock();
+  return rows.map(row => {
+    const price = prices[row.asset.mint];
+    if (!price) return row;
+    if (outdated(price, now) || compare(price.value, "0") <= 0) return { ...row, price: { ...price, stale: true } };
+    return valueBalance({ ...row, price });
+  });
 }

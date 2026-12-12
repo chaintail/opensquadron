@@ -19,10 +19,16 @@ import { vaultBalances } from "./balances.ts";
 import type { LiveRpc } from "./balances.ts";
 import { liveMarket } from "./market.ts";
 import type { LiveMarketOptions } from "./market.ts";
+import { outdated } from "../market/prices.ts";
 import { portfolio, valuedInput } from "./portfolio.ts";
 import type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
 import { tokenMetadata } from "./metadata.ts";
 import { decodeWithVenues } from "./venueDecode.ts";
+
+export interface PositionTime {
+  observedAt: number;
+  sourceAt?: number;
+}
 
 export interface LiveProviderOptions extends LiveMarketOptions {
   /** Inject an RPC client, or supply two independent hosts to construct one per request. */
@@ -39,7 +45,7 @@ export interface LiveProviderOptions extends LiveMarketOptions {
   venueBalances?: (
     snapshot: SquadronSnapshot,
     context: DataReadContext,
-    verified?: { rpc: Rpc; positions: readonly PerpPosition[]; now: number },
+    verified?: { rpc: Rpc; positions: readonly PerpPosition[]; now: number; times: ReadonlyMap<Address, PositionTime> },
   ) => Promise<ValuedBalance[]>;
   treasury?: (input: PortfolioInput, context: DataReadContext) => Promise<TreasuryProjection>;
   intel?: (proposal: ProposalView, context: DataReadContext) => Promise<Finding[]>;
@@ -156,7 +162,8 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       signal.throwIfAborted();
       return listing.getProgramAccounts(...args);
     } };
-    const now = (options.now ?? Date.now)();
+    const clock = options.now ?? Date.now;
+    const now = clock();
     const market = liveMarket({ ...options, keyless: { ...options.keyless, accounts: options.keyless?.accounts ?? {
       async read(addresses) {
         const accounts = await rpc.getAccounts([...addresses]);
@@ -233,27 +240,46 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       if (values[0]?.index !== index) throw new LiveDataError("NOT_FOUND", "Proposal not found");
       return decode(values[0]);
     }
-    function positions(multisig: Address) {
+    function positionRead(multisig: Address) {
       return once(`positions:${multisig}`, async () => {
         const s = await snapshot(multisig);
-        return (await Promise.all(s.vaults.flatMap(vault => options.venues.list().map(async venue => {
-          const rows = PerpPositionSchema.array().parse(await venue.positions({ rpc, now }, vault.address));
-          if (rows.some(p => p.owner !== vault.address || p.venue !== venue.id)) throw new LiveDataError("INVALID_DATA", "Position owner or venue differs");
-          return rows;
+        const times = new Map<Address, PositionTime>();
+        const rows = (await Promise.all(s.vaults.flatMap(vault => options.venues.list().map(async venue => {
+          const c = { rpc, now: clock() };
+          const read = venue.positionsWithEvidence
+            ? await venue.positionsWithEvidence(c, vault.address)
+            : { positions: await venue.positions(c, vault.address), observedAt: c.now, sourceAt: undefined };
+          const positions = PerpPositionSchema.array().parse(read.positions);
+          const { observedAt, sourceAt } = read;
+          if (outdated({ source: venue.id, observedAt, sourceAt, stale: false }, clock())) unavailable("The venue read expired. Refresh positions.");
+          if (positions.some(p => p.owner !== vault.address || p.venue !== venue.id)) {
+            throw new LiveDataError("INVALID_DATA", "Position owner or venue differs");
+          }
+          for (const account of new Set(positions.map(p => p.account))) {
+            if (times.has(account)) throw new LiveDataError("INVALID_DATA", "Position account was reported by multiple owners or venues");
+            times.set(account, { observedAt, ...(sourceAt === undefined ? {} : { sourceAt }) });
+          }
+          return positions;
         })))).flat();
+        return { rows, times };
       });
     }
     function balances(multisig: Address, vaultIndex?: number) {
-      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex));
+      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex, clock));
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);
-      const [s, b, p, ps] = await Promise.all([snapshot(multisig), balances(multisig), positions(multisig), proposals(multisig)]);
+      const [s, b, { rows: p, times }, ps] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), proposals(multisig)]);
       if (p.length && !options.venueBalances) unavailable("Complete venue account equity is required for NAV");
-      const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now })) : [];
-      if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
+      const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now: clock(), times })) : [];
+      if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex && v.address === row.owner))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
+      if (p.some(position => !equity.some(row => row.owner === position.owner && row.holder === position.venue))) {
+        unavailable("Missing venue equity for an open position.");
+      }
+      const completed = clock();
+      if (completed < now || completed - now > 60_000) unavailable("The treasury read expired. Refresh balances and positions.");
       const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p,
-        pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length, now,
+        pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length, now: completed,
         ...(monthlySpendUsd === undefined ? {} : { monthlySpendUsd }) };
       // The treasury projection values every row it gets: it sees the balances NAV counts.
       return portfolio(input, await options.treasury?.(valuedInput(input), context));
@@ -275,7 +301,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       useRisk: async ({ multisig, monthlySpendUsd }) => RiskReportSchema.parse((await projection(multisig, monthlySpendUsd)).risk),
       useProposals: ({ multisig }) => proposals(multisig),
       useProposal: ({ multisig, index }) => proposal(multisig, index),
-      usePositions: ({ multisig }) => positions(multisig),
+      usePositions: async ({ multisig }) => (await positionRead(multisig)).rows,
       async useSettlement({ multisig, index }) {
         const p = await proposal(multisig, index);
         const venues = [...new Set(p.actions.flatMap(a => "venue" in a ? [a.venue] : []))];
