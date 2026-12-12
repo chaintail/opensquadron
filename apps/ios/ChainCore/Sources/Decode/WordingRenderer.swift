@@ -152,13 +152,16 @@ public struct WordingRenderer: Sendable, Equatable {
         }
     }
 
-    private static func configTitle(_ op: ConfigOp) -> String {
-        switch op {
+    private static func configTitle(_ change: DecodedActionConfig) -> String {
+        switch change.op {
         case .addMember: return "Add a member"
         case .removeMember: return "Remove a member"
         case .changeThreshold: return "Change how many approvals are needed"
         case .setTimeLock: return "Change the wait before a proposal can run"
-        case .setRentCollector: return "Change who receives returned rent"
+        case .setRentCollector:
+            if change.after == ConfigDecoder.disabledRentCollection { return "Disable rent collection" }
+            if change.before == ConfigDecoder.disabledRentCollection { return "Enable rent collection" }
+            return "Change the rent collector"
         case .addSpendingLimit: return "Add a spending limit"
         case .removeSpendingLimit: return "Remove a spending limit"
         }
@@ -272,7 +275,7 @@ public struct WordingRenderer: Sendable, Equatable {
 
         case .config(let payload):
             return [
-                "opTitle": configTitle(payload.op),
+                "opTitle": configTitle(payload),
                 "before": payload.before,
                 "after": payload.after,
             ]

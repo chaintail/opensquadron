@@ -18,6 +18,29 @@ final class ConfigDecoderTests: XCTestCase {
         return try ContractJson.decode(SquadronSnapshot.self, shape: "SquadronSnapshot", from: try Data(contentsOf: url))
     }
 
+    func testRentCollectionChangesNeverInventARecipientWhenDisabled() throws {
+        let snapshot = try loadSnapshotFixture()
+        let first = try Address("2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM")
+        let second = try Address("4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v")
+        let changes: [Address?] = [nil, first, second, nil]
+        let actions = try ConfigDecoder.describeConfigActions(
+            changes.map { .setRentCollector(ConfigActionSetRentCollector(newRentCollector: $0)) }, snapshot: snapshot
+        )
+        XCTAssertEqual(actions[0].after, "Rent collection disabled")
+        XCTAssertEqual(actions[1].before, "Rent collection disabled")
+        XCTAssertEqual(actions[1].after, first.value)
+        XCTAssertEqual(actions[2].before, first.value)
+        XCTAssertEqual(actions[2].after, second.value)
+        XCTAssertEqual(actions[3].before, second.value)
+        XCTAssertEqual(actions[3].after, "Rent collection disabled")
+        let wording = WordingRenderer()
+        let titles = try actions.dropFirst().map { try wording.describe(.config($0)).title }
+        XCTAssertEqual(titles, ["Enable rent collection", "Change the rent collector", "Disable rent collection"])
+        let rendered = try wording.describe(.config(actions[3]))
+        XCTAssertTrue(rendered.lines.contains { $0.contains("Rent collection disabled") })
+        XCTAssertFalse(rendered.lines.contains { $0.contains("creator") })
+    }
+
     func testSequentialConfigActionsAndAgentCreatorFlag() throws {
         let snapshot = try loadSnapshotFixture()
         let newMemberKey = try Address("2fu4CGgszkPmCjSwUV65ENASxjXS5y2okf5S4Fy9SKSM")
