@@ -109,6 +109,25 @@ public final class SolanaRpcClient: Sendable {
         commitment: Commitment? = nil,
         minContextSlot: UInt64? = nil
     ) async throws -> VerifiedReadResult {
+        try await checkedAccounts(
+            addresses, commitment: commitment, minContextSlot: minContextSlot, market: false, programHeaders: false
+        )
+    }
+
+    /// Query both sources concurrently to reduce the time between live pool observations.
+    /// ProgramData header reads compare the upgrade slot and authority, never executable code.
+    func swapAccounts(
+        _ addresses: [String], minContextSlot: UInt64, programHeaders: Bool = false
+    ) async throws -> VerifiedReadResult {
+        try await checkedAccounts(
+            addresses, commitment: .confirmed, minContextSlot: minContextSlot, market: true, programHeaders: programHeaders
+        )
+    }
+
+    private func checkedAccounts(
+        _ addresses: [String], commitment: Commitment?, minContextSlot: UInt64?,
+        market: Bool, programHeaders: Bool
+    ) async throws -> VerifiedReadResult {
         guard !addresses.isEmpty && addresses.count <= 100 else {
             throw RpcError.invalidArgument("Verification requires 1 to 100 accounts in one snapshot")
         }
@@ -128,19 +147,23 @@ public final class SolanaRpcClient: Sendable {
             throw RpcError.invalidArgument("Signing verification requires confirmed or finalized commitment")
         }
 
-        let config = try requestOptions(commitment: effectiveCommitment, minContextSlot: minContextSlot, base64: true)
-        let (firstSlot, firstBatch) = try await fetchMultipleAccounts(
+        var options = try requestOptionsDict(commitment: effectiveCommitment, minContextSlot: minContextSlot, base64: true)
+        if programHeaders { options["dataSlice"] = .object(["offset": .int(0), "length": .int(45)]) }
+        let config = JSONValue.object(options)
+        async let primary = fetchMultipleAccounts(
             url: primaryURL,
             addresses: addresses,
             config: config,
             minContextSlot: minContextSlot
         )
-        let (secondSlot, secondBatch) = try await fetchMultipleAccounts(
+        if !market { _ = try await primary }
+        async let secondary = fetchMultipleAccounts(
             url: secondaryURL,
             addresses: addresses,
             config: config,
             minContextSlot: minContextSlot
         )
+        let ((firstSlot, firstBatch), (secondSlot, secondBatch)) = try await (primary, secondary)
 
         var allMatch = true
         var digests: [VerifiedAccountDigest] = []
