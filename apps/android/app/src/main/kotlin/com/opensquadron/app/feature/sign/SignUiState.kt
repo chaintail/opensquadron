@@ -943,8 +943,9 @@ object SignRules {
 
     private fun mergedFlags(primary: List<RiskFlag>, extra: List<RiskFlag>?): List<RiskFlag> {
         if (extra.isNullOrEmpty()) return primary
-        val seen = primary.mapTo(mutableSetOf()) { it.code }
-        return primary + extra.filter { it.code !in seen }
+        // A more severe advisory with the same code must still require the full long hold.
+        // Keep each device finding intact, including its evidence and enforcement.
+        return primary + extra.filter { it !in primary }.distinct()
     }
 
     private fun formatAssetAmount(amount: String, asset: AssetRef): String {

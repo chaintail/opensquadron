@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import com.opensquadron.app.feature.agents.*
+import com.opensquadron.app.feature.intel.*
 import com.opensquadron.app.feature.links.AppLink
 import com.opensquadron.app.feature.sign.*
 import com.opensquadron.app.feature.squadrons.*
@@ -72,15 +74,32 @@ internal fun ReviewScreen(
                 OsButton("Try again", refresh, tone = ButtonTone.Primary, wide = true, enabled = !checking)
                 OsButton("RPC settings", { nav.open("settings") }, wide = true)
             }
-            is DetailRead.Ready -> ReviewContent(
-                review = state.review,
-                member = session.member,
-                now = displayClock(visible),
-                checking = checking || !visible || sheetOpen,
-                refresh = refresh,
-                connect = { nav.open("connect") },
-                sign = { action -> if (!checking && visible && !sheetOpen) sign(state.review, action) },
-            )
+            is DetailRead.Ready -> {
+                val review = state.review
+                val view = review.proposal
+                val intel = rememberIntel(session, view, visible && !sheetOpen)
+                val desk = if (session.active == view.multisig && view.kind == ProposalViewKind.V_vault &&
+                    view.creator !in review.snapshot.voters && view.creator !in review.snapshot.executors) {
+                    rememberAgentDesk(session, nav, ProposalFocus(view.index, view.creator, review.snapshot.payloadHashHex))
+                } else null
+                val now = displayClock(visible)
+                ReviewContent(
+                    review = review,
+                    member = session.member,
+                    now = now,
+                    checking = checking || !visible || sheetOpen,
+                    refresh = refresh,
+                    connect = { nav.open("connect") },
+                    sign = { action ->
+                        val item = review.copy(checks = intel.checks, readWarning = intel.acknowledged)
+                        if (!checking && visible && !sheetOpen && item.allows(action, System.currentTimeMillis())) {
+                            sign(item, action)
+                        }
+                    },
+                    intel = intel,
+                    agent = desk,
+                )
+            }
         }
     }
 }
@@ -94,13 +113,16 @@ internal fun ReviewContent(
     refresh: () -> Unit,
     connect: () -> Unit,
     sign: (SignFlowAction) -> Unit,
+    intel: IntelController? = null,
+    agent: AgentDesk? = null,
 ) {
     val snapshot = review.snapshot
     val view = review.proposal
     val display = remember(review) { SignRules.toSummary(snapshot, projection = review.projection) }
     val chainNow = snapshot.chainTimeAt(now)
     var raw by rememberSaveable(view.multisig.value, view.index.value) { mutableStateOf(false) }
-    val input = remember(review) { DetailPanelInput(review.projection) }
+    val findings = intel?.checks?.rows
+    val input = remember(review, findings) { DetailPanelInput(review.projection, findings) }
     val panels = remember { detailPanels<DetailPanelInput>() }
     val link = remember(review.target) {
         val app = AppLink.Proposal(view.multisig, view.index)
@@ -152,7 +174,12 @@ internal fun ReviewContent(
             if (view.flags.isNotEmpty()) item { WarningPanel(view.flags) }
             review.simulation?.diffs?.takeIf { it.isNotEmpty() }?.let { diffs -> item { ChangesPanel(diffs) } }
             // A generated registration adds a panel without requiring an edit to this host.
-            item { panels.forEach { panel -> panel.Content(input) } }
+            items(panels.size) { i ->
+                CompositionLocalProvider(
+                    LocalIntel provides intel?.let { IntelPresentation(it, now) },
+                    LocalAgentDesk provides agent,
+                ) { panels[i].Content(input) }
+            }
             item {
                 Panel {
                     Heading("Instructions")
@@ -163,14 +190,15 @@ internal fun ReviewContent(
             item { ApprovalPanel(review, member) }
             item { ReadPanel(snapshot) }
         }
-        DecisionDock(review, member, now, checking, connect, sign)
+        if (agent != null) AgentSheet(agent, now, connect)
+        DecisionDock(review, member, now, checking, connect, sign, intel)
     }
 }
 
 @Composable
 private fun DecisionDock(
     review: ProposalReview, member: Address?, now: Long, checking: Boolean,
-    connect: () -> Unit, sign: (SignFlowAction) -> Unit,
+    connect: () -> Unit, sign: (SignFlowAction) -> Unit, intel: IntelController?,
 ) {
     val view = review.proposal
     val snapshot = review.snapshot
@@ -187,6 +215,8 @@ private fun DecisionDock(
         view.status == ProposalStatus.V_approved && (view.executableAt ?: 0) > chainNow -> view.stateLabel(chainNow)
         member in view.cancelled -> "You voted to cancel."
         view.status == ProposalStatus.V_approved && member !in snapshot.executors -> "Only an executor can run this proposal."
+        review.simulation?.verdict == SimulationCheckVerdict.V_contradicted || review.simulation?.error != null ->
+            "The simulation conflicts with this proposal. Approval and execution are blocked."
         review.simulation?.verdict == SimulationCheckVerdict.V_unconfirmed -> "Refresh the simulation before approving."
         member in view.approved && view.status == ProposalStatus.V_active -> "You approved. Other votes are still needed."
         member in view.rejected -> "You rejected this proposal."
@@ -198,6 +228,7 @@ private fun DecisionDock(
             Modifier.widthIn(max = OsSpacing.dialogMaxWidth).fillMaxWidth().navigationBarsPadding().padding(OsSpacing.md),
             verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
         ) {
+            if (intel != null) ChecksDock(intel, view, now)
             if (reason != null) Note(reason)
             if (member == null && view.isOpen()) {
                 OsButton("Connect wallet", connect, wide = true, enabled = !checking)
@@ -205,12 +236,17 @@ private fun DecisionDock(
                 @Composable
                 fun decision(action: SignFlowAction, modifier: Modifier) {
                     val positive = action == SignFlowAction.Approve || action == SignFlowAction.Execute
-                    val label = if (action == SignFlowAction.Execute) "Check execution" else action.placard
+                    val allowed = !positive || intel?.allowed(now) != false
+                    val label = when {
+                        action == SignFlowAction.Execute -> "Check execution"
+                        action == SignFlowAction.Approve && intel?.acknowledged == true -> "Approve anyway"
+                        else -> action.placard
+                    }
                     OsButton(
-                        label, { sign(action) },
+                        label, { if (allowed) sign(action) },
                         modifier.testTag("review-${action.name}"),
                         tone = if (positive) ButtonTone.Primary else ButtonTone.Secondary,
-                        enabled = !checking,
+                        enabled = !checking && allowed,
                     )
                 }
                 if (LocalDensity.current.fontScale > 1.2f || SignFlowAction.Execute in choices) {

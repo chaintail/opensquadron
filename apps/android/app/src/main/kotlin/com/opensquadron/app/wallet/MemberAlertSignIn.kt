@@ -5,19 +5,25 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import opensquadron.chaincore.rpc.Base58 as SolanaAddress
 
-/** One local, member-only SIWS challenge. Callers cannot supply the message or the nonce. */
-internal class MemberAlertSignIn private constructor(
+internal enum class MemberPurpose(internal val statement: String) {
+    Alerts("Manage member alerts"),
+    AgentReview("Read runs and briefings or separately confirm pausing the agent"),
+}
+
+/** One local, member-only SIWS challenge. Callers cannot supply the statement or the nonce. */
+internal class MemberSignIn private constructor(
     val member: String,
     val multisig: String,
     val issuedAt: Long,
     val nonce: String,
+    val purpose: MemberPurpose,
 ) {
     val expiresAt = issuedAt + 600_000L
     val message: String = """
         app.opensquadron.com wants you to sign in with your Solana account:
         $member
 
-        Manage member alerts for $multisig at $API.
+        ${purpose.statement} for $multisig at $API.
 
         URI: $APP/
         Version: 1
@@ -38,17 +44,25 @@ internal class MemberAlertSignIn private constructor(
         const val APP = "https://app.opensquadron.com"
         const val API = "https://api.opensquadron.com"
 
-        fun create(member: String, multisig: String, api: String, now: Long): MemberAlertSignIn {
+        fun create(member: String, multisig: String, api: String, now: Long): MemberSignIn =
+            issue(member, multisig, api, now, MemberPurpose.Alerts)
+
+        fun readAgent(member: String, multisig: String, api: String, now: Long): MemberSignIn =
+            issue(member, multisig, api, now, MemberPurpose.AgentReview)
+
+        private fun issue(member: String, multisig: String, api: String, now: Long, purpose: MemberPurpose): MemberSignIn {
             require(api == API && now in 1L..253_402_299_399_999L)
             for (key in listOf(member, multisig)) {
                 require(key.length in 32..44)
                 SolanaAddress.address(key)
             }
             val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-            return MemberAlertSignIn(member, multisig, now, bytes.joinToString("") { "%02x".format(it) })
+            return MemberSignIn(member, multisig, now, bytes.joinToString("") { "%02x".format(it) }, purpose)
         }
     }
 }
+
+internal typealias MemberAlertSignIn = MemberSignIn
 
 /** This channel cannot accept arbitrary untrusted bytes or sign a transaction. */
 internal interface MemberAlertChannel {

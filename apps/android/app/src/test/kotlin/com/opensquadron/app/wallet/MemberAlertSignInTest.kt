@@ -38,6 +38,23 @@ class MemberAlertSignInTest {
     }
     private val bridge = WalletBridge(transport, TransactionVerifier { _, _, _ -> error("Unexpected transaction") }, store)
 
+    @Test fun agentReviewIsDistinctFromManagingAlertsAndBoundToTheWallet() = runTest {
+        val request = MemberSignIn.readAgent(pair.address, other.address, MemberSignIn.API, now)
+        assertEquals(MemberPurpose.AgentReview, request.purpose)
+        assertTrue(request.message.contains("Read runs and briefings or separately confirm pausing the agent"))
+        assertFalse(request.message.contains("Manage member alerts"))
+        assertFailsWith<WalletFailure.NotAuthorized> { bridge.authenticateAlerts(request, { now }) { true } }
+        assertFailsWith<WalletFailure.NotAuthorized> { bridge.authenticateAgentReview(proof, { now }) { true } }
+        assertEquals(0, requests)
+        val signed = bridge.authenticateAgentReview(request, { now }) { true }
+        assertEquals(Base58.encode(pair.sign(request.message.toByteArray())), signed)
+        assertEquals(1, requests)
+        assertFailsWith<WalletFailure.NotAuthorized> { bridge.authenticateAgentReview(request, { now }) { true } }
+        val another = MemberSignIn.readAgent(pair.address, other.address, MemberSignIn.API, now)
+        returned = { pair.sign(proof.message.toByteArray()) }
+        assertFailsWith<WalletFailure.NotAuthorized> { bridge.authenticateAgentReview(another, { now }) { true } }
+    }
+
     @Test fun challengeIsExactFreshAndOriginPinned() {
         val challenge = proof
         assertTrue(challenge.nonce.matches(Regex("[0-9a-f]{32}")))
