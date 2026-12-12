@@ -19,7 +19,8 @@ export function membersData(name: string): FixtureData {
   const agent = s.members.find((m) => m.key === AGENT)!;
   const limits = s.spendingLimits;
   Object.assign(s, { members: humans, threshold: 2, timeLockSec: 60, configAuthority: null, rentCollector: s.vaults[0]!.address, spendingLimits: [] });
-  if (name === "agent") s.members = [...humans, agent];
+  if (name === "agent" || name === "agent-wallet") s.members = [...humans, agent];
+  if (name === "excess") s.members = [...humans, { ...agent, execute: true }];
   if (name === "authority") s.configAuthority = DIRECTOR;
   if (name === "limits") {
     s.members = [...humans, agent];
@@ -45,5 +46,5 @@ mountHarness({
   hold: state === "loading",
   fail: state === "error",
   who: state === "watch" ? "watch" : state === "none" ? "none" : "wallet",
-  key: state === "long" ? TREASURER : CONTROLLER,
+  key: state === "agent-wallet" ? AGENT : state === "long" ? TREASURER : CONTROLLER,
 });

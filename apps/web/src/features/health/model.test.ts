@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Finding, ProposalView } from "@opensquadron/contracts";
 import { healthFindings } from "@opensquadron/squads";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { byCheck, checkIdOf, checkRows, lingering, summary } from "./model.ts";
+import { byCheck, checkIdOf, checkRows, coherent, lingering, summary } from "./model.ts";
 
 const NBSP = "\u00a0";
 const NOW = 1_796_385_600_000;
@@ -36,12 +36,12 @@ test("all pass: the spec's pass evidence, one row per check, H6 and H7 when read
   assert.deepEqual(
     rows.map((r) => r.evidence),
     [
-      `60${NBSP}s between approval and execute.`,
+      `60${NBSP}s between approval and execution.`,
       "2 of 2 must approve.",
       "No config authority. Changes need a vote.",
       "No spending limits.",
-      "None waiting.",
-      "No durable nonce in use.",
+      "No overdue or stale approvals can execute.",
+      "No durable nonce use found.",
       "Rent returns to Vault 0.",
     ],
   );
@@ -49,10 +49,11 @@ test("all pass: the spec's pass evidence, one row per check, H6 and H7 when read
   assert.deepEqual(summary(rows.slice(0, 5)), { tone: "pass", text: "5 of 5 checks pass" });
 });
 
-test("H6 and H7 are absent until a finding for them is read", () => {
+test("H6 and H7 are explicit gaps if a provider omitted them", () => {
   const { s, proposals, run } = setup();
   const rows = checkRows(run().filter((f) => !/H[67]/.test(f.check)), s, proposals);
-  assert.deepEqual(rows.map((r) => r.id), ["H1", "H2", "H3", "H4", "H5"]);
+  assert.deepEqual(rows.filter((r) => !r.ran).map((r) => r.id), ["H6", "H7"]);
+  assert.deepEqual(summary(rows), { tone: "review", text: "2 checks incomplete" });
 });
 
 test("a zero time lock needs a look and says there is no wait", () => {
@@ -60,8 +61,8 @@ test("a zero time lock needs a look and says there is no wait", () => {
   s.timeLockSec = 0;
   const rows = checkRows(run(), s, proposals);
   assert.equal(rows[0]!.verdict, "review");
-  assert.equal(rows[0]!.evidence, "No wait between approval and execute.");
-  assert.deepEqual(summary(rows), { tone: "review", text: "1 check needs a look" });
+  assert.equal(rows[0]!.evidence, "Approved proposals can execute immediately.");
+  assert.deepEqual(summary(rows), { tone: "review", text: "1 check needs review" });
 });
 
 test("threshold 1 of 3 with an executing voter is a stop, in the spec's words", () => {
@@ -70,7 +71,7 @@ test("threshold 1 of 3 with an executing voter is a stop, in the spec's words", 
   s.threshold = 1;
   const rows = checkRows(run(), s, proposals);
   assert.equal(rows[1]!.verdict, "stop");
-  assert.equal(rows[1]!.evidence, "1 of 3 lets one key move funds alone.");
+  assert.equal(rows[1]!.evidence, "1 of 3 allows one key to approve and execute.");
   assert.deepEqual(summary(rows), { tone: "stop", text: "1 check fails" });
 });
 
@@ -80,7 +81,7 @@ test("a config authority and a spending limit read as the spec's fail lines", ()
   s.spendingLimits = createFixtureData().snapshot.spendingLimits;
   const rows = checkRows(run(), s, proposals);
   assert.equal(rows[2]!.evidence, "One key can change members alone.");
-  assert.equal(rows[3]!.evidence, `1 limit lets a key spend 5,000.00${NBSP}USDC a month without a vote.`);
+  assert.equal(rows[3]!.evidence, `A key can spend up to 5,000.00${NBSP}USDC every 30 days without a vote.`);
 });
 
 test("approved proposals past their lock are counted and listed; ones inside their lock are not", () => {
@@ -103,9 +104,9 @@ test("approved proposals past their lock are counted and listed; ones inside the
 test("a check with no finding did not run: never a pass, never counted as one", () => {
   const { s, proposals } = setup();
   const rows = checkRows([], s, proposals);
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 7);
   assert.ok(rows.every((r) => !r.ran && r.verdict === "review" && r.evidence === "This check did not run."));
-  assert.deepEqual(summary(rows), { tone: "review", text: "5 checks need a look" });
+  assert.deepEqual(summary(rows), { tone: "review", text: "7 checks incomplete" });
   const some = checkRows(setup().run().filter((f) => !/H3/.test(f.check)), s, proposals);
   assert.equal(summary(some).tone, "review");
 });
@@ -125,5 +126,56 @@ test("the worst finding for a check wins", () => {
 test("H6 that ran in part names the parts that did not run", () => {
   const f = { check: "health.H6.durableNonce", verdict: "review", title: "", inputs: { notRun: "signature scan,member nonce accounts" }, sources: [] } as unknown as Finding;
   const row = checkRows([f], undefined, undefined).find((r) => r.id === "H6");
-  assert.equal(row?.evidence, "Part of this check did not run: signature scan, member nonce accounts.");
+  assert.equal(row?.evidence, "The scan did not cover signature scan or member nonce accounts.");
+});
+
+test("one voter does not imply solo execution when the permissions are separate", () => {
+  const { s, proposals, run } = setup();
+  s.threshold = 1;
+  for (const m of s.members) m.execute = false;
+  const row = checkRows(run(), s, proposals)[1]!;
+  assert.equal(row.verdict, "review");
+  assert.match(row.evidence, /one voter approve alone/);
+  assert.doesNotMatch(row.evidence, /execute/);
+});
+
+test("a changed threshold, authority, limits or proposal list invalidates the health snapshot", () => {
+  const { s, proposals, run } = setup();
+  const f = run();
+  assert.ok(coherent(f, s, proposals));
+  assert.ok(!coherent(f, { ...s, threshold: 1 }, proposals));
+  assert.ok(!coherent(f, { ...s, configAuthority: CONTROLLER }, proposals));
+  assert.ok(!coherent(f, { ...s, spendingLimits: createFixtureData().snapshot.spendingLimits }, proposals));
+  assert.ok(!coherent(f, s, proposals.slice(1)));
+  assert.ok(!coherent(f, s, proposals.map((p) => ({ ...p, status: "approved" }))));
+});
+
+test("a nonce signal takes precedence over a simultaneous coverage gap", () => {
+  const { s, proposals, run } = setup();
+  const f = run().find((v) => v.check.includes("H6"))!;
+  Object.assign(f.inputs, { signatureHits: "5", notRun: "member nonce accounts" });
+  f.verdict = "stop";
+  const row = checkRows([f], s, proposals)[5]!;
+  assert.equal(row.ran, false);
+  assert.equal(row.verdict, "stop");
+  assert.match(row.evidence, /approval used a durable nonce/);
+});
+
+test("an undecodable nonce scan and an empty result cannot pass", () => {
+  const { s, proposals, run } = setup();
+  const f = run().find((v) => v.check.includes("H6"))!;
+  f.inputs.undecodableInner = "6";
+  const row = checkRows([f], s, proposals)[5]!;
+  assert.equal(row.ran, false);
+  assert.equal(row.verdict, "review");
+  assert.equal(summary([]).tone, "review");
+});
+
+test("spending scope warnings distinguish an outsider and any address", () => {
+  const { s, proposals, run } = setup();
+  const limit = createFixtureData().snapshot.spendingLimits[0]!;
+  s.spendingLimits = [{ ...limit, members: ["11111111111111111111111111111111"] }];
+  assert.match(checkRows(run(), s, proposals)[3]!.evidence, /outside the multisig/);
+  s.spendingLimits = [{ ...limit, destinations: [] }];
+  assert.match(checkRows(run(), s, proposals)[3]!.evidence, /any address/);
 });
