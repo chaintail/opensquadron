@@ -379,7 +379,7 @@ test("findExecutionSignature fails closed on endpoint mismatch and liveVenueBala
   const legA = {
     venue: "percolator" as const, symbol: "BTC" as const, side: "short" as const, account: sharedAccount, owner: LIVE_VAULT,
     sizeBase: "0.001", notionalUsd: "50", entryPrice: "50000", markPrice: "50000",
-    collateralUsd: "25", unrealizedPnlUsd: "0", liquidationPrice: "60000", leverage: "2", health: "5",
+    collateralUsd: "25", unrealizedPnlUsd: "0", equityUsd: "25", liquidationPrice: "60000", leverage: "2", health: "5",
   };
   const legB = { ...legA, symbol: "ETH" as const, notionalUsd: "50" };
   const rows = liveVenueBalances(snap, [legA, legB], 1796385600000, "https://rpc-a.test");

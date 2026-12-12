@@ -1,23 +1,23 @@
 import { projectionRequest } from "./projection.ts";
 import type {
-  Address, Exact, PerpPosition, ProposalView, Rpc, RpcCompiledInstruction, RpcTransaction, Sig,
+  Address, PerpPosition, ProposalView, Rpc, RpcCompiledInstruction, RpcTransaction, Sig,
   SquadronSnapshot, ValuedBalance, VenueId,
 } from "@opensquadron/contracts";
-import { KEYLESS_ASSETS } from "@opensquadron/market/keyless";
+import { venueTotals } from "./equity.ts";
 import {
-  add, calculateExposure, calculateLiquidReserves, calculateNav, calculateStress, compare, divide,
-  multiply, sum, toRaw,
+  calculateLiquidReserves, calculateNav, calculateStress, compare, divide, multiply, toRaw,
 } from "@opensquadron/risk";
 import { checkProposal } from "@opensquadron/intel";
 import { SolanaRpc } from "@opensquadron/solana";
 import { SQUADS_PROGRAM_ID } from "@opensquadron/squads";
 import type { createVenueRegistry } from "@opensquadron/venues";
 import type { DataProvider } from "../api/index.ts";
-import { LiveDataError } from "./errors.ts";
-import type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
+import { LiveDataError, unavailable } from "./errors.ts";
+import { treasuryExposure, type PortfolioInput, type TreasuryProjection } from "./portfolio.ts";
+import type { PositionTime } from "./provider.ts";
 import { createLiveProvider, listingEndpointsFor, orderEndpointsForDiscovery } from "./provider.ts";
 import { keySquadrons } from "./discovery.ts";
-import { LIQUID_STABLE_MINTS, VERIFIED_USDC_MINT, VERIFIED_USDT_MINT } from "./tokens.ts";
+import { LIQUID_STABLE_MINTS, VERIFIED_USDC_MINT } from "./tokens.ts";
 
 const ROUNDING = { places: 8, rounding: "halfEven" } as const;
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -59,64 +59,40 @@ function decodeBase58(text: string): Uint8Array | null {
   return Uint8Array.from(out);
 }
 
-function clampNonNegative(value: Exact): Exact {
-  return compare(value, "0") < 0 ? "0" : value;
-}
-
-/**
- * Projects verified venue positions into per-(venue, vault) equity balances, counted once per
- * venue account so shared portfolio capital (e.g. multi-leg Percolator portfolios) is never
- * double-counted. Returns `[]` when no positions are open.
- */
+/** The unsigned amount is the positive USDC-equivalent claim only. Use the signed valueUsd
+ * for equity and NAV. These rows represent margin, never spendable vault tokens. */
 export function liveVenueBalances(
   snapshot: SquadronSnapshot,
   positions: readonly PerpPosition[],
   now: number,
   endpoint: string,
+  times?: ReadonlyMap<Address, PositionTime>,
 ): ValuedBalance[] {
-  if (positions.length === 0) return [];
-  const vaultByAddress = new Map<Address, number>(snapshot.vaults.map(v => [v.address, v.index]));
-  // Group by (venue, vaultIndex, account) so shared-capital portfolios count once per account.
-  const byAccount = new Map<string, { venue: VenueId; vaultIndex: number; owner: Address; legs: PerpPosition[] }>();
-  for (const pos of positions) {
-    const vaultIndex = vaultByAddress.get(pos.owner);
-    if (vaultIndex === undefined) {
-      throw new LiveDataError("INVALID_DATA", `Position owner is not a vault of squadron: ${pos.owner}`);
-    }
-    const accountKey = `${pos.venue}:${vaultIndex}:${pos.account}`;
-    const entry = byAccount.get(accountKey) ?? { venue: pos.venue, vaultIndex, owner: pos.owner, legs: [] };
-    entry.legs.push(pos);
-    byAccount.set(accountKey, entry);
-  }
-  const byVenueVault = new Map<string, { venue: VenueId; vaultIndex: number; owner: Address; equities: Exact[] }>();
-  for (const group of byAccount.values()) {
-    let accountEquity: Exact;
-    if (group.legs.length === 1) {
-      const leg = group.legs[0]!;
-      accountEquity = clampNonNegative(add(leg.collateralUsd, leg.unrealizedPnlUsd));
-    } else {
-      // Multi-leg shared portfolio (e.g. Percolator): each leg reports leverage = notional / accountEquity.
-      const withLev = group.legs.find(l => compare(l.leverage, "0") > 0 && compare(l.notionalUsd, "0") > 0);
-      accountEquity = withLev
-        ? clampNonNegative(divide(withLev.notionalUsd, withLev.leverage, { places: 6, rounding: "halfEven" }))
-        : clampNonNegative(add(group.legs[0]!.collateralUsd, sum(group.legs.map(l => l.unrealizedPnlUsd))));
-    }
-    const key = `${group.venue}:${group.vaultIndex}`;
-    const bucket = byVenueVault.get(key) ?? { venue: group.venue, vaultIndex: group.vaultIndex, owner: group.owner, equities: [] };
-    bucket.equities.push(accountEquity);
-    byVenueVault.set(key, bucket);
+  const origin = new URL(endpoint).origin;
+  const vaults = new Map(snapshot.vaults.map(v => [v.address, v.index]));
+  const buckets = new Map<string, { venue: VenueId; owner: Address; vaultIndex: number; rows: PerpPosition[] }>();
+  for (const p of positions) {
+    const vaultIndex = vaults.get(p.owner);
+    if (vaultIndex === undefined) throw new LiveDataError("INVALID_DATA", "Position owner differs from the squadron vaults");
+    if (p.pending && p.pending.state !== "filled") unavailable("Settlement is incomplete. Review open and pending positions.");
+    const key = p.venue + ":" + vaultIndex;
+    const bucket = buckets.get(key) ?? { venue: p.venue, owner: p.owner, vaultIndex, rows: [] };
+    bucket.rows.push(p);
+    buckets.set(key, bucket);
   }
   const out: ValuedBalance[] = [];
-  for (const bucket of byVenueVault.values()) {
-    const equityUsd = clampNonNegative(sum(bucket.equities));
+  for (const { venue, owner, vaultIndex, rows } of buckets.values()) {
+    const totals = venueTotals(rows) ?? unavailable("Net venue equity is unavailable. Check marks and accrued fees in Positions.");
+    const value = totals.equity;
+    const reads = rows.map(p => times?.get(p.account));
+    const observedAt = Math.min(now, ...reads.map(r => r?.observedAt ?? now));
+    const sourceAt = reads.every(r => r?.sourceAt !== undefined) ? Math.min(...reads.map(r => r!.sourceAt!)) : undefined;
     out.push({
-      holder: bucket.venue,
-      vaultIndex: bucket.vaultIndex,
-      owner: bucket.owner,
+      holder: venue, vaultIndex, owner,
       asset: { mint: VERIFIED_USDC_MINT, symbol: "USDC", decimals: 6 },
-      amount: toRaw(equityUsd, 6, "halfEven"),
-      price: { value: "1", source: bucket.venue, observedAt: now, stale: false, endpoint },
-      valueUsd: equityUsd,
+      amount: compare(value, "0") > 0 ? toRaw(value, 6, "halfEven") : "0",
+      price: { value: "1", source: venue, observedAt, ...(sourceAt === undefined ? {} : { sourceAt }), stale: false, endpoint: origin },
+      valueUsd: value,
     });
   }
   return out;
@@ -126,15 +102,10 @@ export function liveVenueBalances(
 export function liveTreasuryProjection(input: PortfolioInput): TreasuryProjection {
   const navUsd = calculateNav(input.balances);
   const liquidReservesUsd = calculateLiquidReserves(input.balances, LIQUID_STABLE_MINTS);
+  const totals = venueTotals(input.positions) ?? unavailable("Venue margin or equity is incomplete.");
   const marginUsePct = compare(navUsd, "0") > 0
-    ? divide(multiply(sum(input.positions.map(p => p.collateralUsd)), "100"), navUsd, ROUNDING)
-    : "0";
-  const betaMap: Record<string, { asset: string; beta: Exact }> = Object.fromEntries(
-    KEYLESS_ASSETS.map(a => [a.mint, { asset: a.symbol, beta: "1" }]),
-  );
-  betaMap.SOL = { asset: "SOL", beta: "1" };
-  betaMap[VERIFIED_USDT_MINT] = { asset: "USDT", beta: "1" };
-  const exposure = compare(navUsd, "0") > 0 ? calculateExposure(input.balances, input.positions, betaMap, ROUNDING) : [];
+    ? divide(multiply(totals.collateral, "100"), navUsd, ROUNDING) : "0";
+  const exposure = treasuryExposure(input.balances, input.positions, navUsd);
   const stress = compare(navUsd, "0") > 0
     ? calculateStress(navUsd, exposure, DEFAULT_STRESS_SCENARIOS, ROUNDING)
     : [];
@@ -252,7 +223,7 @@ export function createConfiguredLiveProvider(config: StartupProviderConfig): Dat
     squadrons,
     venues,
     async venueBalances(snapshot, context, verified) {
-      if (verified) return liveVenueBalances(snapshot, verified.positions, verified.now, verified.rpc.endpoint);
+      if (verified) return liveVenueBalances(snapshot, verified.positions, verified.now, verified.rpc.endpoint, verified.times);
       const positions = await provider.read("usePositions", { multisig: snapshot.multisig }, context);
       return liveVenueBalances(snapshot, positions, Date.now(), rpcEndpoints[0]);
     },
