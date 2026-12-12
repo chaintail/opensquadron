@@ -300,8 +300,8 @@ test("links preserve an explicit vault zero, another vault and the all-vault vie
   assert.equal(links.assets(m, null), `/s/${m}/assets?vault=all`);
   assert.equal(links.assets(m, 0), `/s/${m}/assets?vault=0`);
   assert.equal(links.swap(m, 1), `/s/${m}/swap?vault=1`);
-  assert.equal(links.send(m, 0), `/s/${m}/send?vault=0`);
-  assert.equal(links.send(m, null), `/s/${m}/send`);
+  assert.equal(links.transfer(m, 0), `/s/${m}/send?vault=0`);
+  assert.equal(links.transfer(m, null), `/s/${m}/send`);
 });
 
 test("the price request is stable across vaults and leaves out empty and unpriced balances", () => {
