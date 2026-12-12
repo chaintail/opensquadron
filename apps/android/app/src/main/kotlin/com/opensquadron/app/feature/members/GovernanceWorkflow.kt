@@ -2,6 +2,11 @@ package com.opensquadron.app.feature.members
 
 import android.content.Context
 import android.os.SystemClock
+import com.opensquadron.app.auth.AppLock
+import com.opensquadron.app.auth.LockState
+import com.opensquadron.app.feature.squadrons.SquadronDirectory
+import com.opensquadron.app.feature.swap.DeviceSwapJournal
+import com.opensquadron.app.feature.swap.SWAP_PENDING
 import com.opensquadron.app.feature.send.CHANGED
 import com.opensquadron.app.feature.send.DeviceTransferJournal
 import com.opensquadron.app.feature.send.EXPIRED
@@ -30,6 +35,7 @@ import opensquadron.chaincore.tx.create.SquadronCreation
 
 internal const val CONFIG_PENDING = "A settings proposal needs a status check. Open Members before making another proposal."
 internal const val SEND_PENDING = "A transfer proposal needs a status check. Open Send before making another proposal."
+internal const val RECEIPT_OWNER = "Connect the wallet that started this request to check its status."
 internal const val IN_PROGRESS = "Another request for this squadron is already open."
 
 /** Atomic reservation across native transfers, browser reviews, member changes and limits. */
@@ -65,6 +71,8 @@ internal class GovernanceWorkflow(
     private val active: (GovernanceTransaction) -> Boolean,
     private val pendingSend: (String) -> Boolean = { false },
     private val now: () -> Long = SystemClock::elapsedRealtime,
+    private val pendingSwap: (String) -> Boolean = { false },
+    private val ownsReceipt: (GovernanceAttempt) -> Boolean = { true },
 ) {
     companion object {
         fun live(context: Context, rpc: GovernanceRpc, active: (GovernanceTransaction) -> Boolean): GovernanceWorkflow {
@@ -75,8 +83,15 @@ internal class GovernanceWorkflow(
                 override suspend fun status(signature: Sig, expires: Long) = network.checkSignatureStatus(signature, expires)
             }
             val transfers = DeviceTransferJournal(app)
+            val swaps = DeviceSwapJournal(app)
+            val directory = SquadronDirectory(app)
             return GovernanceWorkflow(rpc, DeviceGovernanceWallet(app), gateway, DeviceGovernanceJournal(app), active,
-                { transfers.load(it) != null })
+                { transfers.load(it) != null }, pendingSwap = { swaps.load(it) != null },
+                ownsReceipt = { attempt ->
+                    val current = directory.session()
+                    AppLock.Main.state.value != LockState.Locked && current.member?.value == attempt.creator &&
+                        current.endpoints == rpc.pair && (attempt.index == null || current.active?.value == attempt.multisig)
+                })
         }
     }
 
@@ -86,6 +101,7 @@ internal class GovernanceWorkflow(
         ensureTransfer(pending(order.key) == null, PREVIOUS)
         if (order !is SquadronCreation) {
             ensureTransfer(!withContext(Dispatchers.IO) { pendingSend(order.multisig) }, SEND_PENDING)
+            ensureTransfer(!withContext(Dispatchers.IO) { pendingSwap(order.multisig) }, SWAP_PENDING)
         }
         ensureTransfer(active(order), CHANGED)
     }
@@ -193,7 +209,13 @@ internal class GovernanceWorkflow(
         }
     }
 
+    private suspend fun retire(attempt: GovernanceAttempt) = withContext(Dispatchers.IO) {
+        ensureTransfer(ownsReceipt(attempt), RECEIPT_OWNER)
+        journal.replace(attempt.key, attempt, null)
+    }
+
     suspend fun reconcile(attempt: GovernanceAttempt): GovernanceResult {
+        ensureTransfer(ownsReceipt(attempt), RECEIPT_OWNER)
         val key = attempt.key
         if (!ProposalReservations.take(key.key)) return GovernanceResult.Pending(attempt)
         return try {
@@ -215,7 +237,7 @@ internal class GovernanceWorkflow(
         val status = attempt.signature?.let { submitter.status(it, attempt.expires) }
         if (status is SignatureCheckResult.FailedOnChain) {
             statusValid(attempt, status.status, true)
-            save(attempt.key, attempt, null)
+            retire(attempt)
             return GovernanceResult.Stopped("The transaction failed on chain. Review again before trying another request.")
         }
         val landed = (status as? SignatureCheckResult.Landed)?.status
@@ -254,11 +276,11 @@ internal class GovernanceWorkflow(
             } else empty = tx == null && proposal == null && !reached
         }
         if (matching) {
-            save(attempt.key, attempt, null)
+            retire(attempt)
             return GovernanceResult.Confirmed(attempt, landed?.slot ?: read.slot, landed != null)
         }
         if (expired && (empty || collision)) {
-            save(attempt.key, attempt, null)
+            retire(attempt)
             return GovernanceResult.Stopped(if (collision) "Another proposal used that number. Check proposal history."
                 else "The request expired without landing. Review again before trying another request.")
         }

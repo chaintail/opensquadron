@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.testTag
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
 import com.opensquadron.app.feature.connect.ConnectFeature
+import com.opensquadron.app.feature.swap.SWAP_PENDING
+import com.opensquadron.app.feature.swap.SwapFeature
 import com.opensquadron.app.feature.links.AppLink
 import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.feature.send.DeviceTransferJournal
@@ -225,7 +227,8 @@ internal fun GovernancePage(
                     Heading("Waiting for confirmation")
                     Note("This request may have reached the network. Check its status before trying again.")
                     problem?.let { Message(it) }
-                    OsButton("Check status", flow::reload, Modifier.testTag("gov-retry"), tone = ButtonTone.Pass, wide = true)
+                    if (problem == RECEIPT_OWNER) OsButton("Connect wallet", { nav.open(ConnectFeature.route) }, wide = true)
+                    else OsButton("Check status", flow::reload, Modifier.testTag("gov-retry"), tone = ButtonTone.Pass, wide = true)
                     GovernanceReceipt(pending, false)
                 }
                 outcome is GovernanceResult.Stopped -> {
@@ -248,6 +251,8 @@ internal fun GovernanceProblem(problem: String, refresh: () -> Unit, nav: ShellN
     if (problem == STOP || problem == UNAVAILABLE || problem == NO_LIMITS_READ) {
         OsButton("Check endpoints", { nav.open(SettingsFeature.route) }, wide = true)
     }
+    if (problem == SWAP_PENDING) OsButton("Check swap status", { nav.open(SwapFeature.route) }, wide = true)
+    if (problem == RECEIPT_OWNER) OsButton("Connect wallet", { nav.open(ConnectFeature.route) }, wide = true)
     if (problem == SEND_PENDING && key is JournalKey.Config) {
         val app = LocalContext.current.applicationContext
         val previous = remember(key) { runCatching { DeviceTransferJournal(app).load(key.multisig) }.getOrNull() }
