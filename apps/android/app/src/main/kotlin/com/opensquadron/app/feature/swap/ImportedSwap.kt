@@ -97,10 +97,12 @@ internal class ImportedSwap private constructor(
             val data = route.data
             val shared = data.first() == 0xd1.toByte()
             val at = if (shared) 9 else 8
-            val steps = data.number(at + 18, 4).toLong()
-            require(steps in 1..2L && data.size == at + 22 + steps.toInt() * 5)
+            // Two u64 amounts, u16 slippage, two u16 fee fields, then the u32 step count.
+            val countAt = at + 8 + 8 + 2 + 2 + 2
+            val steps = data.number(countAt, 4).toLong()
+            require(steps in 1..2L && data.size == countAt + 4 + steps.toInt() * 5)
             val venues = List(steps.toInt()) { index ->
-                val variant = data[at + 22 + 5 * index].toInt() and 255
+                val variant = data[countAt + 4 + 5 * index].toInt() and 255
                 SwapVenue.entries.single { it.variant == variant }
             }
             require((!shared && venues.size == 1) || (shared && venues ==
