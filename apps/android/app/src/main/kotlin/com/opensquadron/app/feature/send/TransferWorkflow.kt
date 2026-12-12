@@ -3,6 +3,11 @@ package com.opensquadron.app.feature.send
 import android.content.Context
 import android.os.SystemClock
 import com.opensquadron.app.auth.AppLock
+import com.opensquadron.app.feature.members.CONFIG_PENDING
+import com.opensquadron.app.feature.members.DeviceGovernanceJournal
+import com.opensquadron.app.feature.members.IN_PROGRESS
+import com.opensquadron.app.feature.members.JournalKey
+import com.opensquadron.app.feature.members.ProposalReservations
 import com.opensquadron.app.feature.sign.LiveSignChainGateway
 import com.opensquadron.app.feature.sign.SendResult
 import com.opensquadron.app.feature.sign.SignatureCheckResult
@@ -21,7 +26,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import opensquadron.chaincore.model.Commitment
 import opensquadron.chaincore.model.Sig
@@ -116,10 +120,9 @@ internal class TransferWorkflow(
     private val journal: TransferJournal,
     private val active: (SendScope) -> Boolean,
     private val now: () -> Long = SystemClock::elapsedRealtime,
+    private val pendingConfig: (String) -> Boolean = { false },
 ) {
     companion object {
-        private val release = Mutex()
-
         fun live(context: Context, scope: SendScope, active: (SendScope) -> Boolean): TransferWorkflow {
             val pair = scope.endpoints
             val gateway = LiveSignChainGateway(pair.primary, pair.secondary)
@@ -128,11 +131,18 @@ internal class TransferWorkflow(
                 override suspend fun status(signature: Sig, expires: Long) = gateway.checkSignatureStatus(signature, expires)
             }
             val app = context.applicationContext
-            return TransferWorkflow(DualTransferRpc(pair), DeviceTransferWallet(app), submitter, DeviceTransferJournal(app), active)
+            val settings = DeviceGovernanceJournal(app)
+            return TransferWorkflow(DualTransferRpc(pair), DeviceTransferWallet(app), submitter, DeviceTransferJournal(app), active,
+                pendingConfig = { settings.load(JournalKey.Config(it)) != null })
         }
     }
 
     suspend fun pending(multisig: String) = withContext(Dispatchers.IO) { journal.load(multisig) }
+
+    private suspend fun available(multisig: String) {
+        ensureTransfer(pending(multisig) == null, "A previous transfer needs a status check.")
+        ensureTransfer(!withContext(Dispatchers.IO) { pendingConfig(multisig) }, CONFIG_PENDING)
+    }
 
     private suspend fun update(attempt: PendingTransfer, expected: PendingTransfer?, next: PendingTransfer?) {
         withContext(Dispatchers.IO) { journal.update(attempt.proposal.multisig, expected, next) }
@@ -148,7 +158,7 @@ internal class TransferWorkflow(
         accepts: (TransferProposal) -> Boolean = { true },
     ): TransferReview {
         requireScope(draft.scope)
-        ensureTransfer(pending(draft.scope.multisig.value) == null, "A previous transfer needs a status check.")
+        available(draft.scope.multisig.value)
         rpc.mainnet()
         val state = rpc.transferState(draft, minSlot)
         ensureTransfer(accepts(state.proposal), CHANGED)
@@ -181,10 +191,11 @@ internal class TransferWorkflow(
     }
 
     suspend fun submit(review: TransferReview, progress: (String) -> Unit = {}): TransferResult {
-        ensureTransfer(release.tryLock(), "Another transfer is being checked.")
+        val scope = review.state.draft.scope
+        val key = JournalKey.Config(scope.multisig.value).key
+        ensureTransfer(ProposalReservations.take(key), IN_PROGRESS)
         try {
-            val scope = review.state.draft.scope
-            ensureTransfer(pending(scope.multisig.value) == null, "A previous transfer needs a status check.")
+            available(scope.multisig.value)
             progress("Checking balances, fees and simulations…")
             val slot = current(review, beforeWallet = true, review.state.accounts.slot)
             val attempt = PendingTransfer(review.proposal.copy(memo = null), review.block.expires, slot, review.cost)
@@ -249,17 +260,18 @@ internal class TransferWorkflow(
             progress("Checking confirmation…")
             return check(signed)
         } finally {
-            release.unlock()
+            ProposalReservations.release(key)
         }
     }
 
     suspend fun reconcile(attempt: PendingTransfer): TransferResult {
-        if (!release.tryLock()) return TransferResult.Pending(attempt)
+        val key = JournalKey.Config(attempt.proposal.multisig).key
+        if (!ProposalReservations.take(key)) return TransferResult.Pending(attempt)
         try {
             ensureTransfer(pending(attempt.proposal.multisig) == attempt, "Transfer status changed. Refresh this screen.")
             return check(attempt)
         } finally {
-            release.unlock()
+            ProposalReservations.release(key)
         }
     }
 

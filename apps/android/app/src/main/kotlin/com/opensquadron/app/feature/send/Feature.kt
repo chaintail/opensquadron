@@ -23,6 +23,8 @@ import com.opensquadron.app.feature.addressbook.AddressBook
 import com.opensquadron.app.feature.addressbook.rememberBook
 import com.opensquadron.app.feature.addressbook.rememberContacts
 import com.opensquadron.app.feature.connect.ConnectFeature
+import com.opensquadron.app.feature.members.CONFIG_PENDING
+import com.opensquadron.app.feature.members.MembersFeature
 import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.feature.settings.SettingsFeature
 import com.opensquadron.app.feature.squadrons.Message
@@ -207,6 +209,9 @@ internal fun SendScreen(
                     OsButton("Refresh balances", { refresh++ }, wide = true)
                     if (detail == STOP || detail == UNAVAILABLE) {
                         OsButton("Check endpoints", { nav.open(SettingsFeature.route) }, wide = true)
+                    }
+                    if (detail == CONFIG_PENDING) {
+                        OsButton("Check settings proposal", { nav.open(MembersFeature.route) }, wide = true)
                     }
                     if (detail == NOT_INITIATOR) {
                         OsButton("Change wallet", { nav.open(ConnectFeature.route) }, wide = true)
