@@ -22,7 +22,10 @@ test.describe("all merged screens on fixtures", () => {
     test(`${route.screen} (${route.feature}) renders without errors or overflow`, async ({ page }) => {
       const harness = await bootFixturePage(page, { identity: route.identity ?? "wallet" });
       await page.goto(route.path);
-      await expect(page.getByTestId(route.rootTestId)).toBeVisible({ timeout: 30_000 });
+      const root = page.getByTestId(route.rootTestId);
+      await expect(root).toBeVisible({ timeout: 30_000 });
+      await expect(root).not.toHaveAttribute("aria-busy", "true");
+      await expect(root).not.toHaveAttribute("data-state", /^(loading|error)$/);
       await assertNoHorizontalOverflow(page);
       harness.assertClean();
     });
