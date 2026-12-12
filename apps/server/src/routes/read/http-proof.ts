@@ -1,4 +1,4 @@
-import { createServer, request } from 'node:http';
+import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import { mkdtemp, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import type { Router } from 'express';
 import { errorHandler } from '../../core/errors.ts';
 
 /** Exercise Express through HTTP on a private Unix socket; no TCP port is acquired. */
-export async function withReadHttp<T>(router: Router, run: (get: (path: string) => Promise<{ status: number; body: unknown }>) => Promise<T>): Promise<T> {
+export async function withReadHttp<T>(router: Router, run: (get: (path: string) => Promise<{ status: number; body: unknown; headers: IncomingHttpHeaders }>) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(tmpdir(), 'srv03-'));
   const socketPath = join(directory, 'http.sock');
   const app = express();
@@ -21,7 +21,7 @@ export async function withReadHttp<T>(router: Router, run: (get: (path: string) 
         let body = '';
         res.setEncoding('utf8');
         res.on('data', chunk => { body += chunk; });
-        res.on('end', () => { try { resolve({ status: res.statusCode!, body: JSON.parse(body) }); } catch (error) { reject(error); } });
+        res.on('end', () => { try { resolve({ status: res.statusCode!, body: JSON.parse(body), headers: res.headers }); } catch (error) { reject(error); } });
       });
       req.on('error', reject);
       req.end();

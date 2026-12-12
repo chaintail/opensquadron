@@ -1,17 +1,47 @@
 import type { Exact, ExposureLine, PerpPosition, RiskReport, SquadronOverview, SquadronSnapshot, ValuedBalance } from '@opensquadron/contracts';
 import { keylessAsset } from '@opensquadron/market';
-import { abs, add, calculateExposure, calculateNav, calculateStress, compare, divide, multiply, sum, valueBalance } from '@opensquadron/risk';
+import { abs, add, calculateExposure, calculateNav, calculateStress, compare, divide, multiply, subtract, sum, valueBalance } from '@opensquadron/risk';
+import { checkedTime } from './evidence.ts';
 
 const precision = { places: 8, rounding: 'halfEven' } as const;
 const pct = (part: Exact, total: Exact) => compare(total, '0') > 0 ? divide(multiply(part, '100'), total, precision) : '0';
+
+/** Phoenix repeats one margin account across markets. Sum its signed funding and PnL,
+ * count its collateral once, and never subtract an unincurred close fee. */
+function accountValues(positions: PerpPosition[]) {
+  const accounts = new Map<string, PerpPosition[]>();
+  for (const p of positions) {
+    if (p.pending && p.pending.state !== 'filled') throw new Error('Unresolved position settlement');
+    if (!p.symbol || [p.markPrice, p.notionalUsd, p.sizeBase].some(x => compare(x, '0') <= 0)) throw new Error('Incomplete position');
+    if (p.venue === 'jupiter' && (compare(p.collateralUsd, '0') < 0 || compare(p.accruedFeesUsd ?? '0', '0') < 0)) throw new Error('Invalid Jupiter fees or collateral');
+    const rows = accounts.get(p.account) ?? [];
+    if (rows.some(r => p.venue !== 'phoenix' || r.venue !== p.venue || r.owner !== p.owner ||
+      compare(r.collateralUsd, p.collateralUsd) !== 0 || r.symbol === p.symbol)) throw new Error('Conflicting margin account');
+    rows.push(p);
+    accounts.set(p.account, rows);
+  }
+  return [...accounts.values()].map(rows => {
+    const collateral = rows[0]!.collateralUsd;
+    const reported = rows.flatMap(r => r.equityUsd === undefined ? [] : [r.equityUsd]);
+    const computed = rows.every(r => r.accruedFeesUsd !== undefined)
+      ? add(collateral, sum(rows.map(r => subtract(r.unrealizedPnlUsd, r.accruedFeesUsd!)))) : undefined;
+    const equity = computed ?? reported[0];
+    if (equity === undefined || reported.some(x => compare(x, equity) !== 0)) throw new Error('Missing or inconsistent account equity');
+    return { equity, collateral };
+  });
+}
 
 /** Position equity is added once; position notional is exposure, never treasury value. */
 export function projectTreasury(snapshot: SquadronSnapshot, inputs: ValuedBalance[], positions: PerpPosition[], pendingCount: number, observedAt: number, monthlySpendUsd?: Exact): { overview: SquadronOverview; risk: RiskReport } {
   const balances = inputs.map(valueBalance);
   if (balances.some(b => b.holder !== 'vault' || !snapshot.vaults.some(v => v.index === b.vaultIndex && v.address === b.owner))) throw new Error('Expected holdings from a squadron vault');
-  if (balances.some(b => !b.price || b.price.stale || compare(b.price.value, '0') <= 0)) throw new Error('Fresh positive prices are required');
+  for (const balance of balances) {
+    if (!balance.price || compare(balance.price.value, '0') <= 0) throw new Error('Fresh positive prices are required');
+    checkedTime(balance.price, observedAt);
+  }
   const vaultNav = calculateNav(balances);
-  const heldAtVenuesUsd = sum(positions.map(p => add(p.collateralUsd, p.unrealizedPnlUsd)));
+  const accounts = accountValues(positions);
+  const heldAtVenuesUsd = sum(accounts.map(a => a.equity));
   const navUsd = add(vaultNav, heldAtVenuesUsd);
   if (compare(navUsd, '0') < 0) throw new Error('Treasury equity is negative');
   // A display symbol cannot promote an unknown mint into SOL exposure or stable reserves.
@@ -45,7 +75,7 @@ export function projectTreasury(snapshot: SquadronSnapshot, inputs: ValuedBalanc
     navUsd, liquidReservesUsd, ...spending, exposure,
     concentration: exposure.map(e => ({ asset: e.asset, sharePct: pct(abs(e.netUsd), navUsd) })),
     leverage: compare(navUsd, '0') > 0 ? divide(sum(exposure.map(e => e.grossUsd)), navUsd, precision) : '0',
-    marginUsePct: pct(sum(positions.map(p => p.collateralUsd)), navUsd), heldAtVenuesUsd,
+    marginUsePct: pct(sum(accounts.map(a => a.collateral)), navUsd), heldAtVenuesUsd,
     stress: compare(navUsd, '0') > 0 ? calculateStress(navUsd, exposure, [
       { scenario: 'Market down 20%', moves: Object.fromEntries(exposure.filter(e => e.asset !== 'USDC' && e.asset !== 'USDT').map(e => [e.asset, '-20'])) },
       { scenario: 'Market up 20%', moves: Object.fromEntries(exposure.filter(e => e.asset !== 'USDC' && e.asset !== 'USDT').map(e => [e.asset, '20'])) },
