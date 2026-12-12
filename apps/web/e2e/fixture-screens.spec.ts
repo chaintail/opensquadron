@@ -282,3 +282,36 @@ test.describe("fixture user flows", () => {
     harness.assertClean();
   });
 });
+
+for (const mode of ["read", "write"] as const) {
+  test(`settings remain usable after storage ${mode} denial`, async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "none" });
+    await page.addInitScript((failure) => {
+      const originalGet = Storage.prototype.getItem;
+      const originalSet = Storage.prototype.setItem;
+      const settingsKey = "opensquadron.settings.v1";
+      Storage.prototype.getItem = function (key: string) {
+        if (failure === "read" && key === settingsKey) throw new DOMException("Private mode", "SecurityError");
+        return originalGet.call(this, key);
+      };
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key === settingsKey) throw new DOMException("Full", "QuotaExceededError");
+        originalSet.call(this, key, value);
+      };
+    }, mode);
+    await page.goto("/more");
+    const warning = page.getByTestId("settings-temporary");
+    const theme = page.getByTestId("more-theme");
+    await expect(theme).toBeVisible();
+    if (mode === "read") await expect(warning).toBeVisible();
+    else await expect(warning).toHaveCount(0);
+    await theme.getByText("Night", { exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
+    await expect(warning).toContainText("this tab only");
+    await theme.getByText("Day", { exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "day");
+    await assertNoHorizontalOverflow(page);
+    expect(await walletSignedCount(page)).toBe(0);
+    harness.assertClean();
+  });
+}
