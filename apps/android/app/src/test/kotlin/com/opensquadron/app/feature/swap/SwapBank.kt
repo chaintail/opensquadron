@@ -62,7 +62,7 @@ internal class SwapBank(
     var reply = fixture
     val quote = parseQuote(order, reply, base.now)
     private val tableRows = Json.parseToJsonElement(reply).jsonObject.getValue("addressesByLookupTableAddress").jsonObject
-    private val tables = tableRows.map { (key, row) ->
+    val tables = tableRows.map { (key, row) ->
         AddressLookupTable(key, row.jsonArray.map { it.jsonPrimitive.content })
     }
     val plan = SwapProposal(quote, base.p.index, tables)
@@ -91,6 +91,7 @@ internal class SwapBank(
     var simulations = 0
     var mainnetCalls = 0
     var actorActive = true
+    var current: () -> Boolean = { true }
     private val signer = WalletTestData.keyPair(311)
     private val sourceRaw = 9_007_199_254_740_993L
     private val input = order.amount.toLong()
@@ -107,7 +108,7 @@ internal class SwapBank(
             quote.legs.map { it.venue.program }) {
             rows[program] = base.account(program, 1).copy(executable = true)
         }
-        for (leg in quote.legs) rows[leg.pool] = base.account(leg.pool, 1, leg.venue.program)
+        installPoolRows()
         for (table in tables) {
             val data = ByteBuffer.allocate(56 + table.addresses.size * 32).order(ByteOrder.LITTLE_ENDIAN)
             data.putInt(1).putLong(-1L).putLong(base.hash.slot - 20)
@@ -118,7 +119,7 @@ internal class SwapBank(
     }
 
     fun workflow(context: SwapScope = scope) = SwapWorkflow(context, this, this, this, this, this,
-        { actorActive && it == context }, { settingsPending }, { transferPending }, { base.now })
+        { actorActive && it == context && current() }, { settingsPending }, { transferPending }, { base.now })
     suspend fun preview() = workflow().preview(quote, base.hash.slot)
 
     override suspend fun mainnet() {
