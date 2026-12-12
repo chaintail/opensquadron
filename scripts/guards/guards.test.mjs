@@ -17,7 +17,10 @@ function fixture(t, extra = {}) {
   const manifest = (name, deps = {}) => JSON.stringify({ name: `@opensquadron/${name}`, type: 'module',
     exports: { '.': './src/index.ts', ...(name === 'agent' || name === 'mcp' ? { './server': './src/server.ts' } : {}) }, dependencies: deps });
   git('init', '-b', 'main');
-  git('config', 'user.name', 'guard-test'); git('config', 'user.email', 'guard-test@example.invalid');
+  // Preserve the host's configured identity. A bare runner may lack a default.
+  if (spawnSync('git', ['var', 'GIT_AUTHOR_IDENT'], { cwd: root }).status !== 0) {
+    git('config', 'user.name', 'guard-test'); git('config', 'user.email', 'guard-test@example.invalid');
+  }
   write('OWNERS.md', '# OWNERS\n```\nF-08: scripts/guards/**\nWEB-01: apps/web/**\nF-02: packages/contracts/**\nOTHER-01: packages/agent/**\n```\n');
   write('scripts/guards/owned.txt', 'owned\n');
   write('apps/web/package.json', manifest('web'));
@@ -289,6 +292,22 @@ test('whole-tree ownership on main covers tracked and new paths without needing 
   f.expect('check-ownership', undefined, '--head', 'HEAD~1');
   f.git('checkout', '-b', 'task/unlisted');
   f.expect('check-ownership', 'OWNERSHIP_UNOWNED', '--whole-tree');
+});
+
+test('release PRs and detached CI verify the whole tree, task branches remain restricted', (t) => {
+  const f = fixture(t, { 'OWNERS.md': 'F-01: OWNERS.md\nF-08: scripts/guards/**\nWEB-01: apps/web/**\nPKG-01: packages/**\n' });
+  f.git('checkout', '-b', 'dev');
+  f.write('apps/web/src/view.ts', 'export {};');
+  f.expect('check-ownership');
+  f.expect('check-ownership', 'OWNERSHIP_FOREIGN', '--task', 'F-08');
+  f.git('checkout', '--detach');
+  f.expect('check-ownership', undefined, '--head', 'HEAD');
+  f.write('no-owner.txt', 'unassigned');
+  f.expect('check-ownership', 'OWNERSHIP_UNOWNED');
+  f.git('checkout', '-b', 'task/not-registered');
+  f.expect('check-ownership', 'OWNERSHIP_TASK');
+  f.git('checkout', 'task/F-08');
+  f.expect('check-ownership', 'OWNERSHIP_FOREIGN');
 });
 
 test('whole-tree ownership still rejects unborn overlapping globs', (t) => {
