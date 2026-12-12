@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFixtureData, FIXTURE_MULTISIG } from "../../data/fixture/index.ts";
+import { addSquadron, archiveSquadron, emptyBook, openSquadron, renameSquadron, seedBook } from "../squadrons/book.ts";
 import { httpsUrl, readLinks } from "./links.ts";
-import { assetSegments, hedgeTitle, pickHedge, positionRows, priceReading, ruleLine, signerRows, stripState, voterCount } from "./model.ts";
+import { homeTarget, treasuryFacts } from "./model.ts";
+
+const fixture = createFixtureData();
+const other = fixture.snapshot.vaults[0]!.address;
+const list = [FIXTURE_MULTISIG, other].map((multisig) => ({
+  multisig, threshold: 2, memberCount: 3, pendingCount: 0, health: "ok" as const,
+}));
 
 test("links come from configuration and are absent while unset", () => {
   assert.deepEqual(readLinks({}), {});
@@ -22,43 +29,49 @@ test("only https links are kept", () => {
   assert.equal(httpsUrl("https://example.org/x"), "https://example.org/x");
 });
 
-test("the hedge is the latest executed one, never a draft", () => {
-  const { proposals } = createFixtureData();
-  const hedge = pickHedge(proposals);
-  assert.equal(hedge?.index, "4");
-  assert.equal(stripState(hedge!), "executed");
-  assert.equal(hedgeTitle(hedge!), "Open a short SOL-PERP position on Jupiter");
-  const noExecuted = proposals.filter((p) => p.status !== "executed");
-  assert.equal(pickHedge(noExecuted), undefined, "the only other hedge is a draft");
-  assert.equal(pickHedge([]), undefined);
+test("a first visit needs no data, proof address or wallet", () => {
+  assert.equal(homeTarget(emptyBook(), [], undefined, undefined, false), undefined);
+  assert.equal(homeTarget(emptyBook(), [], other, "invalid", false), undefined);
+  assert.equal(homeTarget(emptyBook(), [], undefined, undefined, true), undefined);
 });
 
-test("signers are the voting members and show what each key did", () => {
-  const data = createFixtureData();
-  const hedge = pickHedge(data.proposals)!;
-  const rows = signerRows(data.overview, hedge);
-  assert.equal(rows.length, voterCount(data.overview));
-  assert.equal(rows.length, 3);
-  assert.ok(rows.every((r) => !r.agent));
-  assert.equal(rows.filter((r) => r.approved).length, hedge.approved.length);
-  assert.equal(ruleLine(2, 3), "2 of 3 signers approve before anything moves.");
+test("a public preview is separate from discovery with a key", () => {
+  assert.deepEqual(homeTarget(emptyBook(), list, undefined, other, false), { multisig: other, name: undefined, kind: "featured" });
+  assert.equal(homeTarget(emptyBook(), list, undefined, undefined, false)?.kind, "featured");
+  assert.deepEqual(homeTarget(emptyBook(), list, undefined, other, true), { multisig: FIXTURE_MULTISIG, name: undefined, kind: "found" });
 });
 
-test("holdings group by asset, largest first, shares from exact values", () => {
-  const { overview } = createFixtureData();
-  const segs = assetSegments(overview.balances);
-  assert.deepEqual(segs.map((s) => s.label), ["USDC", "SOL"]);
-  assert.equal(segs[0]?.value, "15620.029");
-  assert.equal(segs[1]?.value, "967.4");
-  assert.deepEqual(segs.map((s) => s.share), ["94.2%", "5.8%"]);
-  assert.equal(priceReading(overview.balances)?.source, "pyth");
+test("saved names and last choice survive offline and late discovery, newer navigation takes precedence", () => {
+  const book = renameSquadron(openSquadron(addSquadron(emptyBook(), other), other), other, "Reserve");
+  const recent = { multisig: other, name: "Reserve", kind: "recent" };
+  assert.deepEqual(homeTarget(book, [], undefined, FIXTURE_MULTISIG, false), recent);
+  assert.deepEqual(homeTarget(book, list, undefined, FIXTURE_MULTISIG, true), recent);
+  assert.equal(homeTarget(book, list, FIXTURE_MULTISIG, undefined, true)?.multisig, FIXTURE_MULTISIG);
 });
 
-test("positions name their venue and the vault that owns them", () => {
-  const { snapshot, positions } = createFixtureData();
-  const rows = positionRows(snapshot, positions);
-  assert.equal(rows.length, positions.length);
-  assert.equal(rows[0]?.venue, "Jupiter Perps");
-  assert.equal(rows[0]?.side, "Short");
-  assert.ok(FIXTURE_MULTISIG.length > 30);
+test("archived entries stay excluded from saved, discovered, recently opened and featured choices", () => {
+  const book = archiveSquadron(openSquadron(seedBook(emptyBook(), [other, FIXTURE_MULTISIG]), other), other);
+  assert.equal(homeTarget(book, list, other, other, true)?.multisig, FIXTURE_MULTISIG);
+  assert.equal(homeTarget(archiveSquadron(book, FIXTURE_MULTISIG), list, other, other, true), undefined);
+});
+
+test("missing prices distinguish partial and unavailable value from an empty treasury", () => {
+  const { overview } = fixture;
+  assert.equal(treasuryFacts(overview).voters, 3);
+  assert.equal(treasuryFacts(overview).valuation, "complete");
+  const { valueUsd: _, ...unpriced } = overview.balances[0]!;
+  assert.equal(treasuryFacts({ ...overview, balances: [...overview.balances, unpriced] }).valuation, "partial");
+  assert.equal(treasuryFacts({ ...overview, balances: [unpriced] }).valuation, "unavailable");
+  assert.equal(treasuryFacts({ ...overview, balances: [] }).valuation, "complete");
+});
+
+test("the summary never hides a later stale price behind a fresher quote", () => {
+  const { overview } = fixture;
+  const row = overview.balances.find((item) => item.price)!;
+  const fresh = { ...row.price!, stale: false, sourceAt: 5 };
+  const old = { ...fresh, sourceAt: 1 };
+  const stale = { ...fresh, stale: true };
+  const facts = (...prices: typeof fresh[]) => treasuryFacts({ ...overview, balances: prices.map((price) => ({ ...row, price })) });
+  assert.equal(facts(fresh, old).price, old);
+  assert.equal(facts(fresh, old, stale).price, stale);
 });

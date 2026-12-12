@@ -143,9 +143,9 @@ export function Proof() {
     body = (
       <div className="pf-note" data-testid="proof-empty">
         <p className="os-t-label">No signatures yet</p>
-        <p className="os-t-body text-text-secondary">Every transaction the squadron signs is listed here, with its explorer link.</p>
+        <p className="os-t-body text-text-secondary">Published transaction signatures and their explorer links will appear here.</p>
         <Link to="/" className="os-btn os-btn--secondary os-btn--small">
-          Open the squadron
+          Back to home
           <Glyph name="right" />
         </Link>
       </div>
