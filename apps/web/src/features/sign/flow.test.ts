@@ -2499,7 +2499,8 @@ test("FIX-SLOT: S11 initial check and post-landing approve/execute refresh auto-
         if (settled) {
           postLandingCalls++;
           if (postLandingCalls === 1) throw behindErr;
-          env.setProposalState({ status: "approved", approved: [otherKey, memberKey] });
+          // A confirmed-slot read can still lack our vote. Wait for the observed tally.
+          if (postLandingCalls >= 3) env.setProposalState({ status: "approved", approved: [otherKey, memberKey] });
           const r = await env.engine.read(m, i);
           return r.kind === "read" ? { ...r, slot: SLOT + 5 } : r;
         }
@@ -2670,3 +2671,82 @@ test("a late price warning after re-reading the chain returns to review without 
   assert.equal(env.sendCalls(), 0);
   ctrl.dispose();
 });
+
+for (const action of ["cancel", "reject"] as const) {
+  test(`${action} outcome changes while the wallet is open. No broadcast or pending entry`, async () => {
+    const status = action === "cancel" ? "approved" : "active";
+    const env = makeEnv({ status, threshold: action === "reject" ? 1 : 2 });
+    const signer = env.member.publicKey.toBase58();
+    const other = env.other.publicKey.toBase58();
+    const approved = action === "cancel" ? [signer, other] : [];
+    env.setProposalState({ status, approved });
+    const store = new PendingStore();
+    const now = () => Number(NOW_S) * 1000;
+    let calls = 0;
+    const ctrl = createSignFlowController({
+      engine: env.engine, multisig: env.multisig, index: env.index, action, signer,
+      signTransaction: realSigner(env.member, () => {
+        calls++;
+        env.setProposalState({ status, approved, [action === "cancel" ? "cancelled" : "rejected"]: [other] });
+      }),
+      store, now, onPhase: () => undefined,
+    });
+    await ctrl.start();
+    assert.equal(ctrl.phase().p, "ready");
+    await ctrl.confirm();
+    assert.equal(calls, 1);
+    assert.equal(env.sendCalls(), 0);
+    assert.equal(ctrl.phase().p, "failed");
+    assert.notEqual(store.lookup(env.multisig, env.index, action, signer, now()).status, "found");
+    ctrl.dispose();
+  });
+}
+
+for (const action of ["cancel", "reject"] as const) {
+  for (const retry of ["changed", "unavailable", "stable"] as const) {
+    test(`${action} storage retry requires the same vote after a delay (${retry})`, async () => {
+      const storage = new MemoryStorage();
+      const save = storage.setItem.bind(storage);
+      let full = false;
+      storage.setItem = (k, value) => {
+        if (full && k.startsWith("opensquadron.sign.pending.v1:")) throw new Error("QuotaExceededError");
+        save(k, value);
+      };
+      await withWindowStorage(storage, async () => {
+        const status = action === "cancel" ? "approved" : "active";
+        const env = makeEnv({ status, threshold: action === "cancel" ? 2 : 1 });
+        const signer = env.member.publicKey.toBase58();
+        const other = env.other.publicKey.toBase58();
+        const approved = action === "cancel" ? [signer, other] : [];
+        env.setProposalState({ status, approved });
+        const store = new PendingStore();
+        const now = () => Number(NOW_S) * 1000;
+        let calls = 0;
+        const ctrl = createSignFlowController({
+          engine: env.engine, multisig: env.multisig, index: env.index, action, signer,
+          signTransaction: realSigner(env.member, () => { calls++; full = true; }),
+          store, now, onPhase: () => undefined,
+        });
+        await ctrl.start();
+        await ctrl.confirm();
+        const blocked = ctrl.phase();
+        assert.equal(blocked.p, "blocked");
+        assert.ok(blocked.p === "blocked" && blocked.block.kind === "pendingPersist" && blocked.block.hasSignedTx);
+        assert.equal(env.sendCalls(), 0);
+        full = false;
+        if (retry === "changed") env.setProposalState({ status, approved, [action === "cancel" ? "cancelled" : "rejected"]: [other] });
+        if (retry === "unavailable") {
+          env.engine.read = async () => { throw new Error("Offline"); };
+          await ctrl.continueMemoryOnly();
+        } else {
+          await ctrl.retry();
+        }
+        assert.equal(calls, 1);
+        assert.equal(env.sendCalls(), retry === "stable" ? 1 : 0);
+        assert.equal(ctrl.phase().p, retry === "stable" ? "done" : "failed");
+        assert.notEqual(store.lookup(env.multisig, env.index, action, signer, now()).status, "found");
+        ctrl.dispose();
+      });
+    });
+  }
+}

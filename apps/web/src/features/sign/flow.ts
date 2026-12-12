@@ -313,7 +313,12 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             const after = await engine.read(multisig, index);
             if (!alive || gen !== generation) return;
             if (after.kind === "read") {
-              if (confirmedSlot > 0 && after.slot < confirmedSlot) {
+              // A matching slot can still carry a pre-vote account. Never show that
+              // tally alongside a confirmed signature for the missing vote.
+              const missingVote = (entry.action === "approve" && after.status === "active" && !after.approved.includes(entry.signer)) ||
+                (entry.action === "reject" && after.status === "active" && !after.rejected.includes(entry.signer)) ||
+                (entry.action === "cancel" && after.status === "approved" && !after.cancelled.includes(entry.signer));
+              if (missingVote || (confirmedSlot > 0 && after.slot < confirmedSlot)) {
                 retry = true;
               } else {
                 if (otherSigner) {
@@ -587,6 +592,27 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     | { kind: "checkPending"; entry: PendingEntry }
     | { kind: "broadcast"; entry: PendingEntry; signedB64: string; read?: SigningRead };
 
+  const reviewedVote = action === "cancel" || action === "reject";
+
+  // Another ballot or a roster change can turn a partial vote into the
+  // decisive vote. Check both after the wallet and after a delayed save.
+  async function voteCurrent(read: SigningRead | undefined, stillOwned: () => boolean): Promise<boolean> {
+    if (!read || !engine || !signer) return false;
+    try {
+      const latest = await engine.read(multisig, index);
+      return latest.kind === "read" && !blockFor(action, latest, signer, now()) &&
+        sameShown(action, read, latest) && stillOwned();
+    } catch {
+      return false;
+    }
+  }
+
+  function voteChanged(read?: SigningRead) {
+    ready = null;
+    setPhase({ p: "failed", read, word: "Not sent",
+      message: "The vote or membership changed, or could not be verified. Review the proposal again." });
+  }
+
   async function retryPersistAndBroadcast(entry: PendingEntry, opts: { allowMemoryOnly: boolean }): Promise<void> {
     if (confirming || !engine || !signer) return;
     const signedB64 = entry.unsentSignedB64;
@@ -602,7 +628,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         action,
         signer,
         { allowMemoryOnly: opts.allowMemoryOnly, nowMs: now() },
-        async (): Promise<LockedAction> => {
+        async (stillOwned): Promise<LockedAction> => {
           holdingLock = true;
           try {
             if (!alive || gen !== generation) return { kind: "none" };
@@ -615,22 +641,33 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               store.discardUnsent(entry);
               return { kind: "checkPending", entry: lockedLookup.entry };
             }
-            // Re-read chain from both endpoints before broadcasting an unsent tx held in memory.
-            try {
-              const fresh = await engine.read(multisig, index);
+            if (reviewedVote) {
+              const stable = await voteCurrent(entry.read, stillOwned);
               if (!alive || gen !== generation) return { kind: "none" };
-              if (fresh.kind === "mismatch") {
-                setPhase({ p: "blocked", read: entry.read, block: { kind: "endpoints" } });
-                return { kind: "none" };
-              }
-              const freshBlock = blockFor(action, fresh, signer, now());
-              if (freshBlock) {
+              if (!stable) {
                 store.discardUnsent(entry);
-                setPhase({ p: "blocked", read: fresh, block: freshBlock });
+                entry.unsentSignedB64 = undefined;
+                voteChanged(entry.read);
                 return { kind: "none" };
               }
-            } catch {
-              // If RPC read failed transiently while retrying local save, still allow persisting first.
+            } else {
+              // Re-read chain from both endpoints before broadcasting an unsent tx held in memory.
+              try {
+                const fresh = await engine.read(multisig, index);
+                if (!alive || gen !== generation) return { kind: "none" };
+                if (fresh.kind === "mismatch") {
+                  setPhase({ p: "blocked", read: entry.read, block: { kind: "endpoints" } });
+                  return { kind: "none" };
+                }
+                const freshBlock = blockFor(action, fresh, signer, now());
+                if (freshBlock) {
+                  store.discardUnsent(entry);
+                  setPhase({ p: "blocked", read: fresh, block: freshBlock });
+                  return { kind: "none" };
+                }
+              } catch {
+                // If RPC read failed transiently while retrying local save, still allow persisting first.
+              }
             }
 
             if (opts.allowMemoryOnly) {
@@ -878,6 +915,15 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             if (trading && (!await swapIsCurrent(true) || options.beforeWallet && !options.beforeWallet(read))) {
               stopSwap();
               return { kind: "none" };
+            }
+
+            if (reviewedVote) {
+              const stable = await voteCurrent(read, stillOwned);
+              if (!alive || gen !== generation) return { kind: "none" };
+              if (!stable) {
+                voteChanged(read);
+                return { kind: "none" };
+              }
             }
 
             // 6. Persist verified pending record BEFORE releasing the cross-tab lock and BEFORE broadcast.

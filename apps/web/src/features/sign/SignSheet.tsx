@@ -6,8 +6,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { DecodedAction, ProposalView, RiskFlag, Settlement, Sig } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
+import { proposalDescription, unverifiedMints } from "../proposals/model.ts";
+import { unlockDate } from "../proposals/timing.ts";
 import {
-  Arrows, Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyLine, KeyText, NothingToSign, ResultHead, Seal, SendingDots, Sheet, SignatureRow, StatusBlock, Step, Steps, Tag, countdown, shortKey,
+  Arrows, Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyLine, KeyText, NothingToSign, ResultHead, Seal, SendingDots, Sheet, SignatureRow, StatusBlock, Step, Steps, Tag, ToneTag, countdown, shortKey,
 } from "@opensquadron/ui-web";
 import type { ArrowState, HoldTone } from "@opensquadron/ui-web";
 import { evidenceLabel } from "../proposals/model.ts";
@@ -15,7 +17,7 @@ import { needsPriceAck } from "../intel/priceGate.ts";
 import type { SigningGate } from "./swapMarket.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
-import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
+import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
 import { KvRows, Skeleton } from "./parts.tsx";
 import type { Phase } from "./useSignFlow.ts";
 
@@ -26,6 +28,7 @@ export interface SignSheetProps {
   phase: Phase;
   /** The proposal as the read path shows it: simulation tags and the summary while checking. */
   projection?: ProposalView;
+  earlier?: boolean;
   /** Null when no wallet is connected. */
   signer: { key: string; wallet: string } | null;
   settlement?: Settlement | null;
@@ -53,12 +56,17 @@ function useCoarsePointer(): boolean {
   return coarse;
 }
 
-function SimulationTags({ projection, action, executeChecked }: { projection?: ProposalView; action: SheetAction; executeChecked: boolean }) {
+function SimulationTags({ projection, action, executeChecked, earlier }: { projection?: ProposalView; action: SheetAction; executeChecked: boolean; earlier: boolean }) {
+  if (action === "cancel" || action === "reject") return null;
   const keeper = projection ? settlesByKeeper(projection.actions) : false;
   const verdict = projection?.simulation?.verdict;
+  const prior = earlier || projection?.stale || !projection?.read.match || projection.simulation?.scope !== "innerAsVault";
   return (
     <div className="sg-tags">
-      {verdict === "contradicted" ? <Tag id="contradicted" /> : verdict === "confirmed" ? (keeper ? <KeeperTags /> : <Tag id="simulatedAsVault" />) : <Tag id="notSimulated" />}
+      {verdict === "contradicted" ? <Tag id="contradicted" />
+        : verdict !== "confirmed" ? <Tag id="notSimulated" />
+        : prior ? <ToneTag tone="muted" glyph={null} testId="s11-earlier">Earlier simulation</ToneTag>
+        : keeper ? <KeeperTags /> : <Tag id="simulatedAsVault" />}
       {executeChecked && (action === "execute" || action === "approveAndExecute") ? <Tag id="executeCheckPassed" testId="s11-exec-check" /> : null}
       {projection?.stale ? <Tag id="stale" /> : null}
     </div>
@@ -77,7 +85,9 @@ function Hold({ action, index, acknowledged, needs, onConfirm, disabled, checkin
           : "ink";
   const hint = checking
     ? "Checking both endpoints before you sign."
-    : isLong
+    : action === "cancel"
+      ? "Your wallet signs one vote to cancel."
+      : isLong
       ? "Hold for two seconds. Your wallet signs next."
       : "Hold for one second. Your wallet signs next.";
   return (
@@ -133,7 +143,7 @@ function RawAction({ a }: { a: Extract<DecodedAction, { kind: "unknown" }> }) {
 /** Every action the payload decodes to, in order, each with every line of its wording. */
 function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; blocked?: boolean }) {
   if (actions.length === 0) return null;
-  const words = actions.map((a) => (blocked ? describe(a, BLOCKED_WORDING) : describe(a)));
+  const words = actions.map(a => blocked && a.kind === "unknown" ? describe(a, BLOCKED_WORDING) : proposalDescription(a));
   const many = actions.length > 1;
   return (
     <section className="sg-acts" aria-label="What this proposal does" data-testid="s11-actions">
@@ -149,6 +159,9 @@ function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; b
                 ))}
               </ul>
             ) : null}
+            {unverifiedMints(actions[i]!).map((mint, j) => (
+              <p className="os-t-body-small" key={j}>Unverified asset <KeyText value={mint} full /></p>
+            ))}
             {actions[i]!.kind === "unknown" ? <RawAction a={actions[i] as Extract<DecodedAction, { kind: "unknown" }>} /> : null}
           </li>
         ))}
@@ -365,7 +378,9 @@ export function SignSheet(props: SignSheetProps) {
   const actions = read?.actions ?? projection?.actions ?? [];
   const summary = actions.length ? summaryOf(actions) : undefined;
   const amount = actions.length ? amountOf(actions) : null;
-  const vault = read?.vaultIndex ?? projection?.vaultIndex ?? null;
+  const vault = read ? read.vaultIndex : (projection?.vaultIndex ?? null);
+  const earlier = !!props.earlier || !read || read.status !== projection?.status ||
+    read.statusAt !== projection.statusAt || JSON.stringify(read.actions) !== JSON.stringify(projection.actions);
   const needs = read ? needsAck(action, read, projection) || needsPriceAck(price) : false;
   const waitingPrice = price.state === "pending" || checkingPrice || !!price.blocked;
   const showExtraWarnings = action !== "reject" && action !== "cancel";
@@ -392,22 +407,18 @@ export function SignSheet(props: SignSheetProps) {
   const contradicted = projection?.simulation?.verdict === "contradicted";
 
   const keyLine = signer ? <KeyLine wallet={signer.wallet} keyText={signer.key} device={coarse ? "phone" : "key"} testId="s11-key" /> : null;
-  const approved = read?.approved ?? projection?.approved;
-  const rejected = read?.rejected ?? projection?.rejected;
-  const cancelled = read?.cancelled ?? projection?.cancelled;
-  const threshold = read?.threshold ?? projection?.threshold;
-  const rejectCutoff = read?.rejectCutoff ?? projection?.rejectCutoff;
   let afterText: string | null = null;
-  if (signer && phase.p !== "blocked") {
-    if ((action === "approve" || action === "approveAndExecute") && approved !== undefined && threshold !== undefined) {
+  // Only the fresh two-endpoint read can project the result of this member's vote.
+  if (signer && read && phase.p !== "blocked") {
+    const { approved, rejected, threshold, rejectCutoff } = read;
+    if (action === "approve" || action === "approveAndExecute") {
       const next = approved.includes(signer.key) ? approved.length : approved.length + 1;
       afterText = `${next} of ${threshold} ${threshold === 1 ? "approval" : "approvals"}`;
-    } else if (action === "reject" && rejected !== undefined && rejectCutoff !== undefined) {
+    } else if (action === "reject") {
       const next = rejected.includes(signer.key) ? rejected.length : rejected.length + 1;
-      afterText = next >= rejectCutoff ? "Proposal rejected" : `${next} of ${rejectCutoff} ${rejectCutoff === 1 ? "rejection" : "rejections"}`;
-    } else if (action === "cancel" && cancelled !== undefined && threshold !== undefined) {
-      const next = cancelled.includes(signer.key) ? cancelled.length : cancelled.length + 1;
-      afterText = next >= threshold ? "Proposal cancelled" : `${next} of ${threshold} ${threshold === 1 ? "cancellation" : "cancellations"}`;
+      afterText = next >= rejectCutoff ? "Rejects the proposal if your vote lands next." : `${next} of ${rejectCutoff} votes to reject. Voting stays open.`;
+    } else if (action === "cancel") {
+      afterText = cancelOutcome(read, signer.key);
     } else if (action === "execute") {
       afterText = settlesByKeeper(actions) ? "Request sent to keeper" : "Executes on chain";
     }
@@ -415,6 +426,12 @@ export function SignSheet(props: SignSheetProps) {
   const rows: [string, React.ReactNode][] = [];
   if (amount) rows.push(["Amount", amount]);
   if (vault !== null) rows.push(["From", `Vault ${vault}`]);
+  if (read?.status === "approved" && (action === "cancel" || action === "execute")) {
+    if (read.txKind === "config" && read.stale) rows.push(["Execution", "Blocked by a settings change"]);
+    else if (read.executableAt !== undefined && read.executableAt <= 8_640_000_000_000_000) {
+      rows.push(["Scheduled unlock", unlockDate(read.executableAt)]);
+    }
+  }
   if (afterText) rows.push(["After your signature", afterText]);
 
   let body: React.ReactNode;
@@ -436,7 +453,7 @@ export function SignSheet(props: SignSheetProps) {
         ) : null}
         {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
         {read ? <ActionList actions={read.actions} blocked={unknownBlock !== undefined} /> : null}
-        <SimulationTags projection={projection} action={action} executeChecked={phase.p === "ready"} />
+        <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />
         {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
         {phase.p === "ready" && phase.storageNotice ? (
           <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
@@ -511,7 +528,7 @@ export function SignSheet(props: SignSheetProps) {
     const after = phase.after;
     const resolvedRead = after ?? phase.read;
     const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(resolvedRead?.actions ?? projection?.actions ?? []);
-    const formation = action === "approve" || action === "reject" ? resolvedRead : undefined;
+    const formation = action === "approve" ? after : undefined;
     const executableAt = after && after.status === "approved" && action === "approve" ? after.statusAt + after.timeLockSec * 1000 - after.chainNow + after.readAt : undefined;
     const sealStates: ArrowState[] | undefined = formation
       ? Array.from({ length: Math.max(1, formation.voters.length) }, (_, i) => (i < formation.approved.length ? "on" : "off"))
@@ -525,7 +542,7 @@ export function SignSheet(props: SignSheetProps) {
     body = (
       <div className="sg-stack">
         {keeper ? (
-          <ResultHead tone="pass" word={RESULT_WORD[action]} testId="s11-result">
+          <ResultHead tone="pass" word={resultWord(action, after)} testId="s11-result">
             {refreshing ? (
               refreshingLine
             ) : summary ? (
@@ -534,7 +551,7 @@ export function SignSheet(props: SignSheetProps) {
           </ResultHead>
         ) : (
           <Seal
-            word={RESULT_WORD[action]}
+            word={resultWord(action, after)}
             tone={action === "reject" || action === "cancel" ? "stop" : undefined}
             art={!refreshing && formation && action === "approve" ? <Arrows n={Math.max(1, formation.voters.length)} size={64} states={sealStates} /> : undefined}
             hint={
@@ -548,6 +565,10 @@ export function SignSheet(props: SignSheetProps) {
           >
             {refreshing ? (
               refreshingLine
+            ) : action === "cancel" ? (
+              <p className="sg-note os-t-body-small" data-testid="s11-cancellation">{cancellationReceipt(after)}</p>
+            ) : action === "reject" ? (
+              <p className="sg-note os-t-body-small" data-testid="s11-rejection">{rejectionReceipt(after)}</p>
             ) : formation ? (
               <Formation
                 voters={formation.voters.length}
