@@ -1122,6 +1122,7 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(afterApprove?.status, .approved)
         XCTAssertEqual(afterApprove?.approved.count, 2)
 
+        // Each backend timestamps the read at the same instant as the controller.
         // Step 2: Before the 600 s time lock expires, execute stays locked and never opens the wallet.
         chain.setClock(1_700_000_300)
         let lockedController = SignSessionController(
@@ -1129,7 +1130,7 @@ final class SignFlowTests: XCTestCase {
             index: String(chain.txIndex),
             action: .execute,
             wallet: wallet,
-            backend: backend,
+            backend: ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_300_000 }),
             nowProvider: { 1_700_000_300_000 }
         )
         await lockedController.load()
@@ -1148,7 +1149,7 @@ final class SignFlowTests: XCTestCase {
             index: String(chain.txIndex),
             action: .execute,
             wallet: wallet,
-            backend: backend,
+            backend: ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_700_000 }),
             nowProvider: { 1_700_000_700_000 }
         )
         await executeController.load()
