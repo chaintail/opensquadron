@@ -162,12 +162,16 @@ validate_required_files() {
 }
 
 validate_caddyfile_static() {
+  IFS=$'\t' read -r APP_HOST API_HOST TUNNEL_ID TUNNEL_CONFIG <<<"$(read_gate_facts)"
   grep -qE '^\s*admin\s+off\s*$' "$CADDYFILE" || { printf 'Caddyfile missing admin off\n' >&2; return 1; }
   grep -qE '^\s*auto_https\s+off\s*$' "$CADDYFILE" || { printf 'Caddyfile missing auto_https off\n' >&2; return 1; }
   grep -qE '^\s*bind\s+127\.0\.0\.1\s*$' "$CADDYFILE" || { printf 'Caddyfile must bind 127.0.0.1\n' >&2; return 1; }
   grep -qE "^http://:${WEB_PORT}[[:space:]]*\{" "$CADDYFILE" || { printf 'Caddyfile must serve port %s\n' "$WEB_PORT" >&2; return 1; }
   grep -qE "reverse_proxy[[:space:]]+127\.0\.0\.1:${API_PORT}" "$CADDYFILE" || { printf 'Caddyfile must proxy to 127.0.0.1:%s\n' "$API_PORT" >&2; return 1; }
   grep -qE 'flush_interval[[:space:]]+-1' "$CADDYFILE" || { printf 'Caddyfile must set flush_interval -1\n' >&2; return 1; }
+  grep -qF '@api path /v1 /v1/* /mcp ' "$CADDYFILE" || { printf 'Caddyfile missing API and MCP routes\n' >&2; return 1; }
+  grep -qF '@metadata path /.well-known/oauth-protected-resource /.well-known/oauth-authorization-server' "$CADDYFILE" || { printf 'Caddyfile missing OAuth discovery\n' >&2; return 1; }
+  grep -qF "header_up X-Forwarded-Host $APP_HOST" "$CADDYFILE" || { printf 'Caddyfile OAuth host must match %s\n' "$APP_HOST" >&2; return 1; }
   grep -qE 'handle[[:space:]]+/healthz' "$CADDYFILE" || { printf 'Caddyfile missing /healthz\n' >&2; return 1; }
   if grep -qE '0\.0\.0\.0|\[::\]' "$CADDYFILE"; then
     printf 'Caddyfile must not bind non-loopback address\n' >&2
@@ -219,8 +223,6 @@ if [ "$MODE" = "check" ]; then
     fi
   fi
 
-  IFS=$'\t' read -r APP_HOST API_HOST TUNNEL_ID TUNNEL_CONFIG <<<"$(read_gate_facts)"
-
   cat <<EOF
 OpenSquadron web deploy check (read-only; no build or host changes performed)
   repo_root:      $REPO_ROOT
@@ -231,7 +233,9 @@ OpenSquadron web deploy check (read-only; no build or host changes performed)
   project_name:   $PROJECT_NAME
   container_name: $CONTAINER_NAME
   listen_local:   127.0.0.1:$WEB_PORT (host network, loopback bind only, admin off)
-  upstream_api:   127.0.0.1:$API_PORT (same-origin /v1 and /v1/* proxy)
+  upstream_api:   127.0.0.1:$API_PORT (same-origin /v1, /api/v1, /mcp and OAuth)
+  mcp_endpoint:   https://$APP_HOST/mcp
+  oauth_issuer:   https://$APP_HOST
   vite_server:    $SERVER_URL
   free_disk:      ${FREE_GIB}GiB (status: $DISK_STATUS, minimum: 30GiB)
   docker_cli:     $DOCKER_STATUS (compose: $COMPOSE_STATUS)

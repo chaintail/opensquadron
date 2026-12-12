@@ -8,7 +8,7 @@
 #   API hostname:      api.opensquadron.com (proxied CNAME to the tunnel target)
 #   Access policy:     api.opensquadron.com, mcp.opensquadron.com and
 #                      app.opensquadron.com sit behind Cloudflare Access until launch.
-#                      app.opensquadron.com serves from Cloudflare Pages.
+#                      apps/web/ops owns app.opensquadron.com and its OAuth routes.
 #
 # Operator instructions (Director host step only):
 #   1. Merge ONLY the OpenSquadron ingress entries below into /etc/cloudflared/config.yml
@@ -17,16 +17,16 @@
 #   2. Validate before reloading:
 #        cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
 #   3. Reload using the zero-downtime handover connector recorded in proof/gates/t0.json
-#      (transient unit cloudflared-handover on metrics 127.0.0.1:27462 while restarting
+#      (transient unit cloudflared-handover on a spare loopback metrics port while restarting
 #      cloudflared.service, then stop the handover unit).
 
 tunnel: 00000000-0000-0000-0000-000000000000
 ingress:
   - hostname: api.opensquadron.com
+    path: '^/v1(/.*)?$'
     service: http://127.0.0.1:27461
   - hostname: sq-api.claude.do
+    path: '^/v1(/.*)?$'
     service: http://127.0.0.1:27461
-  # Uncomment once apps/server/src/mcp-host/ routes are mounted in server core:
-  # - hostname: mcp.opensquadron.com
-  #   service: http://127.0.0.1:27461
+  # OAuth discovery, consent and /mcp use the app origin via the web proxy.
   - service: http_status:404

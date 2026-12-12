@@ -431,6 +431,8 @@ test("deploy.sh --check reports fixed project name, old-container removal, --acc
     assert.match(checkOk.stdout, /--doh https:\/\/1\.1\.1\.1\/dns-query/);
     assert.match(checkOk.stdout, /api_host:\s+api\.opensquadron\.com/);
     assert.match(checkOk.stdout, /legacy_host:\s+sq-api\.claude\.do/);
+    assert.match(checkOk.stdout, /mcp_endpoint:\s+https:\/\/app\.opensquadron\.com\/mcp/);
+    assert.match(checkOk.stdout, /oauth_issuer:\s+https:\/\/app\.opensquadron\.com/);
     assert.match(checkOk.stdout, /tunnel_id:\s+00000000-0000-0000-0000-000000000000/);
     assert.ok(!checkOk.stdout.includes(dummyVal), "deploy.sh --check must never print values from server.env");
     assert.ok(!checkOk.stdout.includes(accessId), "deploy.sh --check must never print CF_ACCESS_CLIENT_ID");
@@ -661,12 +663,15 @@ test("compose, Caddy snippet, tunnel ingress and Dockerfile meet SRV-06 constrai
   // cloudflared-ingress.example.yml
   const tunnelDoc = parseYaml(join(OPS_DIR, "cloudflared-ingress.example.yml")) as {
     tunnel: string;
-    ingress: Array<{ hostname?: string; service: string }>;
+    ingress: Array<{ hostname?: string; path?: string; service: string }>;
   };
   assert.equal(tunnelDoc.tunnel, t0.tunnel.id);
   const byHost = new Map(tunnelDoc.ingress.filter((r) => r.hostname).map((r) => [r.hostname!, r.service]));
   assert.equal(byHost.get(domain!.api!), "http://127.0.0.1:27461");
   assert.equal(byHost.get(t0.hostname), "http://127.0.0.1:27461");
+  for (const route of tunnelDoc.ingress.filter((rule) => rule.hostname)) {
+    assert.equal(route.path, "^/v1(/.*)?$");
+  }
   const lastRule = tunnelDoc.ingress[tunnelDoc.ingress.length - 1];
   assert.equal(lastRule?.hostname, undefined);
   assert.equal(lastRule?.service, "http_status:404");
@@ -676,6 +681,7 @@ test("compose, Caddy snippet, tunnel ingress and Dockerfile meet SRV-06 constrai
   assert.match(caddy, /api\.opensquadron\.com,\s*sq-api\.claude\.do\s*\{/);
   assert.match(caddy, /reverse_proxy\s+127\.0\.0\.1:27461/);
   assert.match(caddy, /health_uri\s+\/v1\/health/);
+  assert.match(caddy, /@outside_api not path \/v1 \/v1\/\*\s+respond @outside_api 404/);
 
   // Dockerfile
   const dockerfile = readFileSync(join(OPS_DIR, "Dockerfile"), "utf8");

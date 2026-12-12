@@ -10,9 +10,11 @@ Host facts come from `proof/gates/t0.json` and `docs/decisions/owner.json` (`dom
 
 - Local bind: `127.0.0.1:27461` (container binds `0.0.0.0:27461` and Docker publishes
   strictly to `127.0.0.1:27461:27461`).
-- API hostnames served: `api.opensquadron.com` and `sq-api.claude.do`.
-- Web origin (`SIWS_ORIGIN`): `https://app.opensquadron.com` (hosted on Cloudflare Pages).
-- MCP hostname: `mcp.opensquadron.com` (mounted in server core at `/mcp`, `/.well-known/oauth-*` and `/oauth/*`).
+- `api.opensquadron.com` and `sq-api.claude.do` serve `/v1` and its subpaths.
+- The [web proxy](../../web/ops/README.md#hosted-connections) serves
+  `https://app.opensquadron.com` over the app tunnel. The same origin hosts
+  `/mcp`, both OAuth discovery documents and the authorization flow.
+  `mcp.opensquadron.com` remains reserved.
 - Cloudflare Access protects `app.opensquadron.com`, `api.opensquadron.com` and
   `mcp.opensquadron.com` until launch.
 - Cloudflare Tunnel: `00000000-0000-0000-0000-000000000000`
@@ -33,6 +35,7 @@ Host facts come from `proof/gates/t0.json` and `docs/decisions/owner.json` (`dom
 | `health.sh` | Checks `127.0.0.1:27461/v1/health` and optional HTTPS hosts (with Cloudflare Access service-token headers); prints one `PASS` or `FAIL` line |
 | `deploy.sh` | Preflight (`--check`) and container deploy (`--apply`, supporting `--access-env PATH` and `--doh URL`); migrates state from `ops_opensquadron-state` to `opensquadron-server_opensquadron-state` with file-count and byte verification before starting the new container; never deletes the legacy volume or edits Caddy, cloudflared, DNS, systemd or firewall |
 | `ops.test.ts` | Offline verification suite run by `npm -w @opensquadron/server test` |
+| `routes.test.ts` | Local Caddy v2 round trip through the app proxy, including OAuth, MCP and API routes |
 
 ## Configuration
 
@@ -43,10 +46,17 @@ install -d -m 0700 /home/claude/.config/opensquadron
 install -m 0600 apps/server/ops/server.env.example /home/claude/.config/opensquadron/server.env
 ```
 
-Set at least `SIWS_ORIGIN=https://app.opensquadron.com` and any provider keys needed
+Set `SIWS_ORIGIN=https://app.opensquadron.com` and leave `MCP_ISSUER` empty to
+use that same HTTPS origin. With the app tunnel and loopback web proxy, set
+`MCP_TRUST_PROXY=true` so the provider issues secure cookies and uses HTTPS
+resume URLs. Enable proxy trust only when every OAuth route is behind a trusted
+TLS edge that replaces incoming forwarding headers. A Cloudflare Access login
+redirect can still prevent external connectors from discovering the service.
+
+Set any provider keys needed
 for your deployment (`HELIUS_RPC_URL`, `ORBITFLARE_RPC_URL`, `READ_RPC_SECONDARY`,
 `CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `TELEGRAM_BOT_TOKEN`,
-`FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`, `MCP_ISSUER`,
+`FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`,
 `MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`, `AGENT_SQUADRONS`). `AGENT_SQUADRONS` is a
 comma-separated list of unique base58 multisig addresses served by the hosted agent
 (when empty or unset, the agent host serves no squadrons, even with `AGENT_KEY_SECRET`

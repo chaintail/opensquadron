@@ -778,7 +778,8 @@ OpenSquadron server deploy check (read-only; no host changes performed)
   api_host:       $API_HOST (behind Cloudflare Access until launch)
   legacy_host:    $LEGACY_HOST (from proof/gates/t0.json)
   web_origin:     https://$APP_HOST (expected SIWS_ORIGIN)
-  mcp_host:       $MCP_HOST (mounted in server core at /mcp and /.well-known/oauth-*)
+  mcp_endpoint:   https://$APP_HOST/mcp (via the web proxy, $MCP_HOST reserved)
+  oauth_issuer:   https://$APP_HOST (expected MCP_ISSUER or SIWS_ORIGIN)
   tunnel_id:      $TUNNEL_ID
   tunnel_config:  $TUNNEL_CONFIG
 
@@ -803,7 +804,8 @@ Manual Director host steps (never modified automatically by deploy.sh):
        $ENV_EXAMPLE
   B. Ensure Cloudflare DNS has proxied CNAME records pointing to
        ${TUNNEL_ID}.cfargotunnel.com
-     for $LEGACY_HOST (already created by G-T0), $API_HOST and $MCP_HOST.
+     for $LEGACY_HOST (already created by G-T0) and $API_HOST.
+     Use the web tunnel for $APP_HOST, including /mcp and OAuth discovery.
   C. Merge the OpenSquadron ingress rules from:
        $TUNNEL_EXAMPLE
      into $TUNNEL_CONFIG directly before the final http_status:404 catch-all, then run:
