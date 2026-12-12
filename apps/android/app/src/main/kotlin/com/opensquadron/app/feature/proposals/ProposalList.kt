@@ -109,7 +109,7 @@ internal fun ProposalList(
                     view = row,
                     now = now,
                     agent = queue.squad?.members?.any { it.key == row.creator && it.kind == MemberKind.V_agent } == true,
-                    needed = row.needs(queue.member, now),
+                    request = row.requestLabel(queue.member, now, queue.squad?.members),
                     open = { open(ProposalTarget(row.multisig, row.index)) },
                 )
             }
@@ -161,7 +161,7 @@ private fun <T> FilterMenu(all: String, options: List<T>, selected: T?, label: (
 }
 
 @Composable
-private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, needed: Boolean, open: () -> Unit) {
+private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, request: String?, open: () -> Unit) {
     val heading = remember(view) { SignRules.summaryOf(view.actions) }
     val amount = remember(view) { SignRules.amountOf(view.actions) }
     val scheme = MaterialTheme.colorScheme
@@ -183,10 +183,14 @@ private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, needed: 
             if (amount != null) Text(amount, style = MaterialTheme.typography.titleLarge, color = scheme.primary)
             TagRow {
                 ToneTag(if (view.status == ProposalStatus.V_executed) TagTone.Pass else TagTone.Muted, view.stateLabel(now))
-                if (needed) ToneTag(TagTone.You, if (view.status == ProposalStatus.V_approved) "Your execution" else "Your vote")
+                request?.let { ToneTag(TagTone.You, it) }
                 if (agent) Tag(TagId.Agent)
                 if (warning != null) ToneTag(if (danger) TagTone.Stop else TagTone.Review, warning)
                 if (view.rejected.isNotEmpty() && view.status == ProposalStatus.V_active) ToneTag(TagTone.Review, "${view.rejected.size} rejected")
+            }
+            if (view.status == ProposalStatus.V_approved && view.isOpen()) {
+                if (view.stale) Note("Approved under earlier settings. This can still execute.")
+                if (view.cancelled.isNotEmpty()) Note("A vote to cancel does not pause execution.")
             }
         }
     }

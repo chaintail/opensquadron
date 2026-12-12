@@ -1,0 +1,31 @@
+{
+  "feature.agents.AppsAndPrivateReviewTest": [
+    "vaultConsentEndsBeforePrivateRunsBriefingAndTheExactProposal",
+    "lateSignInAfterMemberChangeCannotFetchPrivateDataOrReopenTheSite"
+  ],
+  "feature.agents.AgentRecordsTest": [
+    "policyHashAndSignatureBindTheDisplayedRulesAndSquadron",
+    "verifiedSignatureAndCompactBytesBindDirectAndBufferedCreation",
+    "briefingRejectsForeignOrMismatchedProposalReferences"
+  ],
+  "feature.agents.AgentDeskTest": [
+    "whyRequiresTheSameVerifiedInstructionsBeforeShowingAReason",
+    "losingScopeAtEachAwaitDiscardsAllPrivateResults",
+    "credentialsNeverCrossAlertAndAgentBoundaries"
+  ],
+  "feature.dapps.BrowserSwapVisitTest": [
+    "exactSessionAndProposalReceiptOnlyAndUncertainSubmissionCannotRepeat",
+    "navigationLockRotationSessionExpiryAndWalletChangeRevokeDelayedSignatures",
+    "reauthorizationAfterLosingTheGrantCannotReleaseBytes"
+  ],
+  "feature.dapps.BrowserSecurityTest": [
+    "selectionIsBoundToSquadAndDerivedVault"
+  ],
+  "feature.intel.ChecksTest": [
+    "clockAndSourceAgeCanOnlyDowngradeAClearResult",
+    "changedPdaEvidenceOrProposalStatusBlocksEvenWithAcknowledgement"
+  ],
+  "data.live.LiveRepositoriesTest": [
+    "intelPositionsRiskAndMarketRepositoriesValidateServerContracts"
+  ]
+}

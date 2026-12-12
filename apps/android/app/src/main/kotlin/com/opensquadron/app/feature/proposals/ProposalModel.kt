@@ -34,18 +34,22 @@ internal enum class QueueTab(val label: String) { Mine("Needs you"), Active("Act
 
 internal fun ProposalView.isOpen(): Boolean = when (status) {
     ProposalStatus.V_draft, ProposalStatus.V_active -> !stale
-    // An approved vault proposal survives a configuration change. An approved config does not.
-    ProposalStatus.V_approved -> !stale || kind == ProposalViewKind.V_vault
+    // Approved vault and batch transactions survive a settings change. Batch is read-only here.
+    ProposalStatus.V_approved -> !stale || kind != ProposalViewKind.V_config
     else -> false
 }
 
-internal fun ProposalView.needs(member: Member?, now: Long): Boolean {
-    if (member == null || !isOpen() || kind == ProposalViewKind.V_batch || !hasPair()) return false
-    return when (status) {
-        ProposalStatus.V_active -> member.vote && member.key !in approved && member.key !in rejected
-        ProposalStatus.V_approved -> member.execute && !SignRules.hasIncompleteDecode(this) &&
-            executableAt?.let { it <= now } == true
-        else -> false
+internal fun ProposalView.requestLabel(member: Member?, now: Long, roster: List<Member>? = null): String? {
+    if (member == null || !isOpen() || kind == ProposalViewKind.V_batch || !hasPair()) return null
+    return when {
+        status == ProposalStatus.V_active && member.vote && member.key !in approved &&
+            member.key !in rejected -> "Your vote"
+        status != ProposalStatus.V_approved -> null
+        member.vote && member.key !in cancelled &&
+            cancelled.any { key -> roster == null || roster.any { it.key == key } } -> "Review cancellation"
+        member.execute && !SignRules.hasIncompleteDecode(this) &&
+            executableAt?.let { it <= now } == true -> "Check execution"
+        else -> null
     }
 }
 
@@ -61,7 +65,7 @@ internal data class ProposalQueue(
     val showMine get() = member?.run { vote || execute } == true
     fun rows(tab: QueueTab, now: Long) = proposals.filter {
         when (tab) {
-            QueueTab.Mine -> it.needs(member, now)
+            QueueTab.Mine -> it.requestLabel(member, now, squad?.members) != null
             QueueTab.Active -> it.isOpen()
             QueueTab.History -> !it.isOpen()
         }
@@ -105,7 +109,9 @@ internal suspend fun loadQueue(previous: ProposalQueue, repositories: DataReposi
 }
 
 internal fun allowedActions(snapshot: VerifiedProposalSnapshot, member: Address?, now: Long): List<SignFlowAction> {
-    if (member == null || !snapshot.proposal.hasPair() || !snapshot.proposal.isOpen()) return emptyList()
+    if (member == null || !snapshot.proposal.hasPair()) return emptyList()
+    // Approved stale settings cannot run, but the program still accepts cancellation ballots.
+    if (!snapshot.proposal.isOpen() && snapshot.proposal.status != ProposalStatus.V_approved) return emptyList()
     return listOf(SignFlowAction.Reject, SignFlowAction.Approve, SignFlowAction.Cancel, SignFlowAction.Execute)
         .filter { SignRules.blockFor(it, snapshot, member, now) == null }
 }

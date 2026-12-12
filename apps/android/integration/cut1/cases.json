@@ -1,0 +1,43 @@
+{
+  "feature.sign.MobileRehearsalTest": [
+    "approveWaitSimulateExecuteAndRecoverWithoutAnotherSignature",
+    "partialCancellationWarnsUntilASecondVoteEndsTheTimedTransfer",
+    "contradictedPreviewBlocksApprovalAndLeavesARejectionVote"
+  ],
+  "feature.sign.HedgeParityTest": [
+    "nativeHedgeDecodeMatchesTheDesktopTitleAndEveryLine"
+  ],
+  "feature.proposals.ProposalModelTest": [
+    "anApprovedVaultSurvivesSettingsChangesAndAPartialVoteDoesNotPauseIt",
+    "aRetainedBallotBelongsToAMemberEvenAfterLosingVotePermission"
+  ],
+  "feature.sign.SignFlowStateHolderTest": [
+    "aBallotIsNotCancellationOrRejectionUntilTheProposalChangesStatus",
+    "noTerminalClaimOnLagMismatchOrWrongProposalAfterSending",
+    "recoveryCannotReportCancellationFromAnOlderReadOrAnotherTarget",
+    "anotherSubmissionAppearingAtHoldReportsTheOriginalAction",
+    "delayedWalletDiscardedAfterAccountSquadronVaultOrCancellationChange",
+    "and06PendingSendingStateSurvivesProcessDeathAndBlocksSecondWalletSession",
+    "executionSimulationRunsAgainAtTheEndOfTheHold"
+  ],
+  "feature.sign.Qa03bPass3RegressionTest": [
+    "and09AsymmetricHistoryPruningPastExpirySettlesViaVerifiedProposalInsteadOfLockingForever"
+  ],
+  "feature.sign.SignLivePipelineTest": [
+    "liveTwoEndpointApproveThenExecuteAfterTimeLockOverMockRpc",
+    "liveByteMismatchAndClockSkewLockHold",
+    "liveSignOnlyVerifiesSignatureBeforeSendAndBlocksBogusWalletResponse",
+    "liveJupiterSettlementTrackerDecodesBinaryAccountsAcrossBothEndpoints"
+  ],
+  "data.live.LiveRepositoriesTest": [
+    "proposalGetDecodesJupiterPerpsAndPercolatorThroughDefaultAppRegistry",
+    "squadronOverviewBalancesListAndRpcOnlyModeWorkAcrossRepositories",
+    "serverErrorsInvalidPayloadsAndCancellationFailClosed"
+  ],
+  "push.MemberAlertWorkflowTest": [
+    "destinationNeedsFreshMembershipExactIndexAndUnchangedEndpoints"
+  ],
+  "push.MemberAlertScreenTest": [
+    "remoteTapCannotInjectAUriOrReplayFromHistory"
+  ]
+}
