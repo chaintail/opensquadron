@@ -34,11 +34,17 @@ export class AuthStore {
       CREATE TABLE IF NOT EXISTS mcp_confirm (
         id TEXT PRIMARY KEY, code_hash TEXT NOT NULL, principal TEXT NOT NULL,
         mode TEXT NOT NULL, multisig TEXT NOT NULL, request TEXT NOT NULL,
-        request_hash TEXT NOT NULL, expires_at INTEGER NOT NULL
+        request_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
+        submit_with TEXT NOT NULL DEFAULT 'wallet' CHECK (submit_with IN ('wallet', 'agent'))
       ) STRICT;
       CREATE INDEX IF NOT EXISTS mcp_confirm_expiry ON mcp_confirm(expires_at);
       CREATE TABLE IF NOT EXISTS mcp_auth_settings (id TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     `);
+    // Old, unexpired cards have no recorded submission mode. Always send them
+    // to the wallet for a fresh review and preserve their original expiry.
+    if (!db.prepare("PRAGMA table_info(mcp_confirm)").all().some(c => c.name === "submit_with")) {
+      db.exec("ALTER TABLE mcp_confirm ADD COLUMN submit_with TEXT NOT NULL DEFAULT 'wallet' CHECK (submit_with IN ('wallet', 'agent'))");
+    }
   }
 
   adapter = (model: string): Adapter => {
