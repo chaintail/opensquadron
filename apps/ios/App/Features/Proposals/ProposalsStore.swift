@@ -85,7 +85,8 @@ public final class ProposalsStore: ObservableObject {
     public private(set) var signCompositionError: String?
     public let reloadHandler: (() async -> Void)?
 
-    private var liveReloadHandler: (() async -> Void)?
+    private var liveReloadHandler: ((String?) async -> Void)?
+    private var detailIndex: String?
     private var cancellables: Set<AnyCancellable> = []
 
     /// Release composition wired to the real deeplink wallet (`DeeplinkWalletManager.shared`),
@@ -150,6 +151,7 @@ public final class ProposalsStore: ObservableObject {
                 self.scopeID = UUID()
                 self.statusRun = nil
                 self.readID = UUID()
+                self.detailIndex = nil
                 for controller in self.signingControllers.allObjects { controller.invalidate() }
                 self.signingControllers.removeAllObjects()
                 self.viewer = scope.viewer
@@ -165,7 +167,7 @@ public final class ProposalsStore: ObservableObject {
             }
             .store(in: &cancellables)
 
-        liveReloadHandler = { [weak self, settings] in
+        liveReloadHandler = { [weak self, settings] index in
             guard let self else { return }
             if let err = self.signCompositionError {
                 self.loadState = .error(err)
@@ -184,7 +186,7 @@ public final class ProposalsStore: ObservableObject {
                     transport: rpcTransport,
                     nowProvider: { [nowOverrideMs = self.nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) }
                 )
-                let loaded = try await reader.loadSquadronHomeAndProposals(multisig: multisig)
+                let loaded = try await reader.loadSquadronHomeAndProposals(multisig: multisig, includingIndex: index)
                 guard request == self.readID, !Task.isCancelled else { return }
                 guard loaded.snapshot.multisig.value == multisig,
                       loaded.proposals.allSatisfy({ $0.multisig.value == multisig && $0.read.match })
@@ -214,7 +216,8 @@ public final class ProposalsStore: ObservableObject {
         do {
             let backend = try LiveChainComposition.makeSignBackend(
                 settings: settings,
-                transport: transport
+                transport: transport,
+                nowProvider: { [nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) }
             )
             self.signBackend = backend
             self.signCompositionError = nil
@@ -327,7 +330,7 @@ public final class ProposalsStore: ObservableObject {
                 submissions[position].state = .pending
             }
         }
-        if settled, statusRun == run, !Task.isCancelled { await liveReloadHandler?() }
+        if settled, statusRun == run, !Task.isCancelled { await liveReloadHandler?(detailIndex) }
     }
 
     func dismissSubmission(_ row: SubmissionStatus) {
@@ -379,13 +382,20 @@ public final class ProposalsStore: ObservableObject {
         return proposals.filter { ProposalModel.needsYou($0, snapshot: snapshot, viewer: viewer, nowMs: now) }.count
     }
 
+    func openProposals(index: String? = nil) async {
+        detailIndex = index
+        await resumePending()
+        guard !Task.isCancelled else { return }
+        if liveReloadHandler != nil || loadState == .loading { await reload() }
+    }
+
     public func reload() async {
         if let reloadHandler {
             await reloadHandler()
             return
         }
         if let liveReloadHandler {
-            await liveReloadHandler()
+            await liveReloadHandler(detailIndex)
             return
         }
         #if DEBUG
@@ -457,7 +467,7 @@ public final class ProposalsStore: ObservableObject {
                 Task { @MainActor in
                     guard let self, self.scopeID == scope else { return }
                     self.applyCompletedRead(after)
-                    await self.liveReloadHandler?()
+                    await self.liveReloadHandler?(after.index)
                 }
             }
         )

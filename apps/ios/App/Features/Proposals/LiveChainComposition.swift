@@ -259,7 +259,11 @@ public final class VerifiedDualEndpointReader: Sendable {
                 match: false
             ))
         }
-        return agreed.unixTimestamp * 1000
+        let (milliseconds, overflow) = agreed.unixTimestamp.multipliedReportingOverflow(by: 1000)
+        guard !overflow, milliseconds > 0, milliseconds < Int64.max / 2 else {
+            throw SignPrepareError.refused("The verified chain clock is out of range.")
+        }
+        return milliseconds
     }
 
     /// Loads the Home screen and Proposals read-only chain state for `multisig` directly from the
@@ -272,7 +276,8 @@ public final class VerifiedDualEndpointReader: Sendable {
     ///    endpoints in `<= maxVerifiedBatchSize` batches, then decoded locally with `ChainCore`.
     public func loadSquadronHomeAndProposals(
         multisig: String,
-        maxProposals: Int = 10
+        maxProposals: Int = 10,
+        includingIndex: String? = nil
     ) async throws -> VerifiedSquadronHomeRead {
         let vault0 = try SquadsPda.vault(multisig: multisig, index: 0, programId: programId)
         let head = try await readVerifiedAccounts([multisig, vault0.address])
@@ -329,6 +334,13 @@ public final class VerifiedDualEndpointReader: Sendable {
             }
         }
 
+        // A deep link may point outside the recent window. Derive both PDAs locally
+        // and include them in the same verified batch as the recent results.
+        if let index = includingIndex, let requested = UInt64(index), String(requested) == index,
+           requested > 0, requested <= highestIndex, !candidateIndexes.contains(index) {
+            candidateIndexes.append(index)
+            candidateIndexes.sort { (UInt64($0) ?? 0) > (UInt64($1) ?? 0) }
+        }
         var proposals: [ProposalView] = []
         if !candidateIndexes.isEmpty {
             var pdaTuples: [(index: String, propPda: String, txPda: String)] = []
@@ -348,7 +360,7 @@ public final class VerifiedDualEndpointReader: Sendable {
                 let propInfo = verifiedBatch.accounts[2 * i]
                 let txInfo = verifiedBatch.accounts[2 * i + 1]
                 guard let propInfo, let txInfo else { continue }
-                if let view = try? await decodeVerifiedProposalView(
+                let view = try await decodeVerifiedProposalView(
                     multisig: multisig,
                     index: tuple.index,
                     propPda: tuple.propPda,
@@ -359,9 +371,8 @@ public final class VerifiedDualEndpointReader: Sendable {
                     txInfo: txInfo,
                     baseDigests: [msDigest, digestByAddress[tuple.propPda], digestByAddress[tuple.txPda]].compactMap { $0 },
                     endpoints: verifiedBatch.read.endpoints
-                ) {
-                    proposals.append(view)
-                }
+                )
+                proposals.append(view)
             }
         }
 
@@ -453,7 +464,10 @@ public final class VerifiedDualEndpointReader: Sendable {
             }
             return i <= staleIdx
         }()
-        let statusAtMs = statusAtSec * 1000
+        let (statusAtMs, invalidTimestamp) = statusAtSec.multipliedReportingOverflow(by: 1000)
+        guard !invalidTimestamp, statusAtMs >= 0, statusAtMs < Int64.max / 2 else {
+            throw SignPrepareError.refused("The proposal timestamp is out of range.")
+        }
         let executableAtMs: Int64? = status == .approved ? (statusAtMs + Int64(decodedMultisig.timeLock) * 1000) : nil
         let votersCount = decodedMultisig.members.filter(\.permissions.canVote).count
         let rejectCutoff = Int64(max(1, votersCount - Int(decodedMultisig.threshold) + 1))
@@ -507,6 +521,11 @@ public final class VerifiedDualEndpointReader: Sendable {
             }
 
         case .configTransaction(let configTx):
+            let expected = try SquadsPda.transaction(multisig: multisig, index: index, programId: programId)
+            guard expected.address == txPda, configTx.multisig == multisig, configTx.index == index,
+                  configTx.bump == expected.bump else {
+                throw SignPrepareError.refused("The settings proposal account does not match.")
+            }
             let decodedConfig = try ConfigDecoder.decodeConfigTransaction(
                 accountAddress: try Address(txPda),
                 account: configTx,

@@ -19,11 +19,12 @@ public struct ProposalDetailFeature: Feature {
     }
 
     public func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
-        ProposalDetailRouteHost(index: args["index"], nav: nav)
+        ProposalDetailRouteHost(multisig: args["multisig"], index: args["index"], nav: nav)
     }
 }
 
 private struct ProposalDetailRouteHost: View {
+    let multisig: String
     let index: String
     let nav: ShellNavigator
     @ObservedObject private var store = ProposalsStore.shared
@@ -32,6 +33,7 @@ private struct ProposalDetailRouteHost: View {
         ProposalDetailScreen(
             store: store,
             proposalIndex: index,
+            proposalMultisig: multisig,
             nav: nav,
             onConnect: { nav.open("connect") }
         )

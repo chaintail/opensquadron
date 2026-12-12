@@ -274,6 +274,12 @@ public enum SignRules {
         memberKey: String,
         nowMs: Int64
     ) -> SignBlockReason? {
+        guard read.endpoints.count == 2, Set(read.endpoints).count == 2 else {
+            return .endpoints(endpoints: read.endpoints)
+        }
+        if (action == .approve || action == .execute) && read.actions.isEmpty {
+            return .refused("No instructions were decoded.")
+        }
         let isVoter = read.voters.contains(memberKey)
         let isExecutor = read.executors.contains(memberKey)
 
@@ -341,31 +347,10 @@ public enum SignRules {
             return nil
 
         case .approveAndExecute:
-            if !isVoter {
-                return .closed("Your key cannot vote on this squadron. Nothing to sign.")
-            }
-            if !isExecutor {
-                return .closed("Your key cannot execute for this squadron. Nothing to sign.")
-            }
-            if read.timeLockSec != 0 {
-                return .closed("Approve and execute needs a time lock of 0. Nothing to sign.")
-            }
-            if read.stale {
-                return .closed("Stale. A settings change replaced this proposal. Nothing to sign.")
-            }
-            if read.status != .active {
-                return .closed("This proposal is not open for votes. Nothing to sign.")
-            }
-            if read.approved.contains(memberKey) {
-                return .closed(waitingText(read: read))
-            }
-            if read.approved.count + 1 < read.threshold {
-                return .closed("Approve and execute needs your approval to be the last one. Nothing to sign.")
-            }
             if hasUnknownInstruction(read.actions, flags: read.flags) {
                 return .unknownInstruction
             }
-            return nil
+            return .closed("Approve first, then review execution separately.")
         }
     }
 
@@ -383,8 +368,7 @@ public enum SignRules {
         projection: ProposalView? = nil
     ) -> Bool {
         if action == .reject || action == .cancel { return false }
-        let combinedFlags = read.flags + (projection?.flags ?? [])
-        if combinedFlags.contains(where: { flag in
+        if read.flags.contains(where: { flag in
             flag.severity == .danger
                 || flag.code == .AGENT_CONFIG_PROPOSAL
                 || flag.code == .NONCE_USE
@@ -392,9 +376,6 @@ public enum SignRules {
                 || flag.code == .VAULT_TAKEOVER
                 || flag.code == .TOKEN_DELEGATE_OR_CLOSE
         }) {
-            return true
-        }
-        if projection?.simulation?.verdict == .contradicted {
             return true
         }
         return read.txKind == .config || read.actions.contains(where: { $0.kind == "config" })
@@ -543,7 +524,8 @@ public enum SignRules {
     /// Exact unrounded figure shown on the sign sheet so what is shown is never rounded away.
     public static func exactFigure(_ value: String, minPlaces: Int) -> String {
         let fractionDigits = value.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
-        let places = min(18, max(minPlaces, fractionDigits))
+        guard fractionDigits <= 18 else { return value }
+        let places = max(minPlaces, fractionDigits)
         guard let parts = try? KitNumber.decimalParts(value, places: places, rounding: .towardZero) else {
             return value
         }
@@ -593,6 +575,17 @@ public enum SignRules {
 
     public static func sameShown(_ a: VerifiedSigningRead, _ b: VerifiedSigningRead) -> Bool {
         a.payloadHashHex == b.payloadHashHex
+            && a.endpoints == b.endpoints
+            && a.verifiedState?.resolvedInstructions == b.verifiedState?.resolvedInstructions
+            && a.vaultAddress == b.vaultAddress
+            && a.statusAtMs == b.statusAtMs
+            && a.executableAtMs == b.executableAtMs
+            && a.rejectCutoff == b.rejectCutoff
+            && a.voters == b.voters
+            && a.executors == b.executors
+            && a.approved == b.approved
+            && a.rejected == b.rejected
+            && a.cancelled == b.cancelled
             && a.multisig == b.multisig
             && a.index == b.index
             && a.txKind == b.txKind
