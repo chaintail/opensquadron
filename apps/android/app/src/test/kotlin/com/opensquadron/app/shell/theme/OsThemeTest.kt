@@ -5,8 +5,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.font.FontFamily
@@ -30,14 +28,14 @@ class OsThemeTest {
     val compose = createComposeRule()
 
     @Test
-    fun baselineLightUsesMaterial3Defaults() {
+    fun dayUsesForestWithNativeTypography() {
         var scheme: ColorScheme? = null
         var typography: Typography? = null
         var shapes: Shapes? = null
         var semantic: OsSemanticColors? = null
 
         compose.setContent {
-            OsTheme(darkTheme = false, dynamicColor = false) {
+            OsTheme(darkTheme = false) {
                 scheme = MaterialTheme.colorScheme
                 typography = MaterialTheme.typography
                 shapes = MaterialTheme.shapes
@@ -46,23 +44,23 @@ class OsThemeTest {
         }
         compose.waitForIdle()
 
-        assertColorSchemeEquals(lightColorScheme(), requireNotNull(scheme))
+        assertColorSchemeEquals(DayColors, requireNotNull(scheme))
         assertEquals(Typography(), typography)
         assertEquals(FontFamily.SansSerif, typography!!.bodyLarge.fontFamily)
-        assertEquals(Shapes(), shapes)
+        assertEquals(SquadronShapes, shapes)
         assertEquals(LightSemanticColors, semantic)
     }
 
     @Test
     @Config(qualifiers = "w412dp-h915dp-night-xhdpi")
-    fun baselineDarkFollowsSystemNightSetting() {
+    fun nightFollowsSystemSetting() {
         var isDark = false
         var scheme: ColorScheme? = null
         var semantic: OsSemanticColors? = null
 
         compose.setContent {
             isDark = isSystemInDarkTheme()
-            OsTheme(dynamicColor = false) {
+            OsTheme() {
                 scheme = MaterialTheme.colorScheme
                 semantic = OsTheme.semantic
             }
@@ -70,14 +68,36 @@ class OsThemeTest {
         compose.waitForIdle()
 
         assertTrue(isDark, "Expected night qualifier to enable system dark theme")
-        assertColorSchemeEquals(darkColorScheme(), requireNotNull(scheme))
+        assertColorSchemeEquals(NightColors, requireNotNull(scheme))
         assertEquals(DarkSemanticColors, semantic)
     }
 
     @Test
-    fun semanticColorsMeetWcagAaOnBaselineSurfaces() {
-        val light = lightColorScheme()
-        val dark = darkColorScheme()
+    fun actionAndBodyColorsStayReadableInBothThemes() {
+        assertEquals(Color(0xFF204C3B), DayColors.primary)
+        assertEquals(Color(0xFFF8F7F0), DayColors.surface)
+        assertEquals(Color(0xFF91DCB8), NightColors.primary)
+        for (scheme in listOf(DayColors, NightColors)) {
+            for (surface in listOf(scheme.surface, scheme.surfaceContainerLowest, scheme.surfaceContainerLow,
+                scheme.surfaceContainer, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest)) {
+                for (ink in listOf(scheme.primary, scheme.onSurface, scheme.onSurfaceVariant, scheme.error)) {
+                    assertTrue(contrast(ink, surface) >= 4.5, "Low contrast: $ink on $surface")
+                }
+            }
+            for ((ink, fill) in listOf(
+                scheme.onPrimary to scheme.primary, scheme.onPrimaryContainer to scheme.primaryContainer,
+                scheme.onSecondary to scheme.secondary, scheme.onSecondaryContainer to scheme.secondaryContainer,
+                scheme.onTertiary to scheme.tertiary, scheme.onTertiaryContainer to scheme.tertiaryContainer,
+                scheme.onError to scheme.error, scheme.onErrorContainer to scheme.errorContainer,
+                scheme.inverseOnSurface to scheme.inverseSurface,
+            )) assertTrue(contrast(ink, fill) >= 4.5, "Low filled-control contrast: $ink on $fill")
+        }
+    }
+
+    @Test
+    fun semanticColorsMeetWcagAaOnAppSurfaces() {
+        val light = DayColors
+        val dark = NightColors
         val lightSurfaces = listOf(light.surface, light.surfaceContainerHigh, light.surfaceContainerHighest)
         val darkSurfaces = listOf(dark.surface, dark.surfaceContainerHigh, dark.surfaceContainerHighest)
 
