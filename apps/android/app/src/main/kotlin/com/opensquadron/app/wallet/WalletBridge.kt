@@ -41,9 +41,22 @@ class WalletBridge(
         proof: MemberAlertSignIn,
         now: () -> Long = System::currentTimeMillis,
         stillCurrent: suspend () -> Boolean,
+    ) = authenticateMember(proof, MemberPurpose.Alerts, now, stillCurrent)
+
+    internal suspend fun authenticateAgentReview(
+        proof: MemberSignIn,
+        now: () -> Long = System::currentTimeMillis,
+        stillCurrent: suspend () -> Boolean,
+    ) = authenticateMember(proof, MemberPurpose.AgentReview, now, stillCurrent)
+
+    private suspend fun authenticateMember(
+        proof: MemberSignIn,
+        expected: MemberPurpose,
+        now: () -> Long,
+        stillCurrent: suspend () -> Boolean,
     ): String {
         val kept = authorization ?: throw WalletFailure.NotAuthorized()
-        if (identity != AppIdentity.Ours || identity.uri != MemberAlertSignIn.APP || chain != SOLANA_MAINNET ||
+        if (proof.purpose != expected || identity != AppIdentity.Ours || identity.uri != MemberSignIn.APP || chain != SOLANA_MAINNET ||
             !proof.matches(kept.account) || !proof.claim(now()) || !session.tryLock()
         ) throw WalletFailure.NotAuthorized()
         trips.begin()

@@ -7,6 +7,7 @@
 The phone signs only what it decoded itself and what the person was shown.
 
 - `WalletBridge.sign(prepared, intent, route)` is the one signing entry. It takes the contract `PreparedTx` and the `SignIntent` the screen showed.
+- Member sign-in is separate from transaction signing. Alert changes and private agent reads use distinct, single-use challenges bound to the connected account, squadron, mainnet and pinned origins. The bridge verifies the exact local statement, authorization and signature at return. No caller supplies arbitrary message bytes.
 - Before the wallet opens, the bridge calls its `TransactionVerifier` with the connected account. A `Refuse` ends the request with `SignOutcome.Refused`; the wallet never opens.
 - On `Pass` the verifier returns the wire bytes it checked. The bridge parses them, checks the size limit and that the fee payer is the connected account, and hands exactly those bytes to the wallet.
 - A wallet request needs a `Release`. `Release` is a sealed interface whose only implementation is private to `WalletBridge.kt`, so neither a transport nor any other code can ask a wallet to sign bytes the verifier did not pass.
