@@ -73,6 +73,7 @@ const inSelection = (selection: Selection, vaultIndex: number) => selection === 
 
 export interface AssetRow {
   key: string;
+  decimals: number;
   symbol: string;
   name?: string;
   unknown?: boolean;
@@ -184,6 +185,7 @@ export function holdings(balances: readonly ValuedBalance[], selection: Selectio
       : divide(multiply(d.valueUsd, "100"), total, { places: 1, rounding: "halfEven" });
     return {
       key: d.mint,
+      decimals: d.decimals,
       symbol: d.symbol,
       name: d.name,
       unknown: !d.verified,

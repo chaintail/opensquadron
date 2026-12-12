@@ -294,7 +294,8 @@ test("unpriced assets identify the full mint and exclude the amount from a parti
   await expect(page.getByTestId("s06-price-note")).toHaveText("Priced assets only");
   await page.getByTestId(`s06-open-${mint}`).click();
   await expect(page.getByTestId("s06-mint")).toHaveText(mint);
-  await expect(page.getByTestId("s06-holding")).toContainText("Unverified token");
+  await expect(page.getByTestId("s06-identity")).toHaveText("Unverified token · 6 decimals");
+  await expect(page.getByTestId("s06-holding")).toContainText("Check the full address");
   await expect(page.getByTestId("s06-detail-send-0")).toHaveAttribute("href", new RegExp(`/send\\?vault=0&mint=${mint}$`));
   await expect(page.getByTestId("s06-holding")).not.toContainText("SBR");
 });
@@ -465,4 +466,31 @@ test("same-name vaults keep their index and Devnet warning through receive", asy
   await expect(page.getByTestId("s06-receive-vault-0")).toHaveText("#0 · Reserves");
   await expect(page.getByTestId("s06-receive-vault-1")).toHaveText("#1 · Reserves");
   expect((await page.getByTestId("s06-receive-address").innerText()).replace(/\s+/g, "")).toBe(VAULT_1);
+});
+
+test("Solana and Octokn keep the same quantity, mint and identity from Assets to Send", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "octokn");
+  await rows(page);
+  await expect(page.getByTestId("s06-row-SOL-amount")).toHaveText("0.5158 SOL");
+  await page.getByTestId("s06-open-SOL").click();
+  await expect(page.getByTestId("s06-exact")).toHaveText("0.515750001 SOL");
+  await page.getByTestId("s06-detail-send-0").click();
+  await expect(page.getByTestId("s07-balance")).toContainText("0.5158 SOL");
+  await page.getByTestId("s07-quick-max").click();
+  await expect(page.getByTestId("s07-amount")).toHaveValue("0.514859121");
+  await page.goBack();
+  await rows(page);
+  const mint = "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ";
+  await expect(page.getByTestId(`s06-row-${mint}`)).toContainText("Octokn");
+  await page.getByTestId(`s06-open-${mint}`).click();
+  await expect(page.getByTestId("s06-exact")).toHaveText("1.23456789 OTK");
+  await expect(page.getByTestId("s06-identity")).toHaveText("Octokn · Built-in token list · 9 decimals");
+  await expect(page.getByTestId("s06-mint")).toHaveText(mint);
+  await expect(page.getByTestId("s06-holding")).not.toContainText("USDC");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByTestId("s06-detail-send-0").click();
+  await expect(page.getByTestId("s07-asset")).toContainText("OTK");
+  await expect(page.getByTestId("s07-identity")).toContainText(mint);
+  await expect(page.getByTestId("s07-identity")).toContainText("Octokn · Built-in token list · 9 decimals");
 });

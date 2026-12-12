@@ -51,9 +51,12 @@ export function HoldingSheet({ row, open, onClose, multisig, vaults, canTransfer
           </div>
           {row.key === "SOL" ? <span className="os-t-body-small">Native SOL</span> : (
             <div className="s06-holding__mint">
+              <span className="os-t-body-small" data-testid="s06-identity">
+                {row.unknown ? "Unverified token" : `${row.name} · Built-in token list`} · {row.decimals} {row.decimals === 1 ? "decimal" : "decimals"}
+              </span>
               <span className="os-t-caption os-muted">Mint address</span>
               <span className="os-t-mono-small" data-testid="s06-mint">{row.key}</span>
-              {row.unknown ? <p className="s06-warning os-t-caption">Unverified token. Check the full mint before using it.</p> : null}
+              {row.unknown ? <p className="s06-warning os-t-caption">The mint and precision don’t match the built-in list. Check the full address before using this token.</p> : null}
             </div>
           )}
           {row.sources.map(({ index, amount, accounts }) => {

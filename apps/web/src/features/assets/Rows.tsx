@@ -7,6 +7,7 @@ import type { AssetRow, VenueRow } from "./model.ts";
 /** A stand-in row keeps the height of a real one, so nothing moves when data arrives. */
 export const STAND_IN_ASSET: AssetRow = {
   key: "stand-in",
+  decimals: 9,
   symbol: "SOL",
   name: "Solana",
   amount: "0",
