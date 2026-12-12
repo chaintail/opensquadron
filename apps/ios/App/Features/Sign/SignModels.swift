@@ -511,6 +511,14 @@ public enum SignRules {
 
     /// Renders title and lines for one action using ChainCore's wording table.
     public static func describeAction(_ action: DecodedAction) -> WordingDescription {
+        if case .config(let change) = action, change.op == .setRentCollector {
+            let title = (try? wording.describe(action).title) ?? "Change rent collection"
+            let review = RentCollectionChange(change)
+            return WordingDescription(
+                key: action.kind, title: title,
+                lines: ["Current collector · " + review.before, "After execution · " + review.after, review.effect]
+            )
+        }
         if let rendered = try? wording.describe(action) {
             return WordingDescription(
                 key: rendered.key,

@@ -687,9 +687,13 @@ public struct SignSheetView: View {
                             .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(Array(desc.lines.enumerated()), id: \.offset) { _, line in
-                        if !line.trimmingCharacters(in: .whitespaces).isEmpty {
-                            formattedActionLine(line)
+                    if case .config(let change) = action, change.op == .setRentCollector {
+                        RentCollectionReview(change: change)
+                    } else {
+                        ForEach(Array(desc.lines.enumerated()), id: \.offset) { _, line in
+                            if !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                                formattedActionLine(line)
+                            }
                         }
                     }
                     ExactActionReview(action: action)

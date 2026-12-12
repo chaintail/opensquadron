@@ -573,7 +573,9 @@ public struct ProposalDetailScreen: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        if instructionMode == .raw {
+                        if case .config(let change) = action, change.op == .setRentCollector {
+                            RentCollectionReview(change: change)
+                        } else if instructionMode == .raw {
                             if case .unknown(let unknown) = action {
                                 rawUnknownDetails(unknown)
                             } else {
