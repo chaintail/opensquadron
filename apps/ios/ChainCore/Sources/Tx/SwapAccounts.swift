@@ -59,7 +59,9 @@ struct SwapAccounts: Sendable, Equatable {
             guard table.deactivationSlot == String(UInt64.max), table.lastExtendedSlot < slot else { throw SwapError.unsafe }
             return table
         }
+        let optionalBitmaps = try verifyPools(swap, accounts: accounts)
         for (address, program) in swap.programAccounts {
+            if optionalBitmaps.contains(address), accounts[address] == nil { continue }
             guard let state = accounts[address], !state.executable, state.owner == program,
                   !state.dataB64.isEmpty else { throw SwapError.unsafe }
         }
