@@ -1,12 +1,13 @@
 /**
  * Captures the screen at 390 and 1280 px in each state, against the development server and the
  * fixture chain. Usage: node shot.ts <base-url> <out-dir>. The browser is the installed Chrome; the
- * wallet is the test double of fakeWallet.ts.
+ * signing bridge uses an ephemeral test key only inside the Node process.
  */
 import { chromium } from "playwright-core";
 import type { Page } from "playwright-core";
-import { FOUNDER, READ_AT, SECOND, THIRD } from "./constants.ts";
-import { walletInit } from "./fakeWallet.ts";
+import { READ_AT, SECOND, THIRD } from "./constants.ts";
+import { Keypair } from "@solana/web3.js";
+import { attachEd25519Wallet } from "../../../../e2e/support/wallet.ts";
 
 const base = process.argv[2] ?? "http://localhost:5248";
 const out = process.argv[3] ?? "/tmp/claude-1000/opensquadron-shots/WEB-20a";
@@ -20,7 +21,10 @@ interface Go {
 }
 
 async function go(page: Page, o: Go = {}) {
-  if (o.wallet !== false && !o.watch) await page.addInitScript(walletInit, { address: FOUNDER, refuse: o.refuse ?? false });
+  if (o.wallet !== false && !o.watch) {
+    const host = await attachEd25519Wallet(page, Keypair.generate(), { autoConnect: false, name: "Solflare" });
+    host.setReject(o.refuse ?? false);
+  }
   if (o.watch) await page.addInitScript((k) => localStorage.setItem("opensquadron.watch.v1", k), THIRD);
   await page.clock.setFixedTime(READ_AT + 4_000);
   await page.goto(`${base}/src/features/create/e2e/harness.html${o.query ?? ""}`);
@@ -82,9 +86,10 @@ const sizes = [
 for (const size of sizes) {
   for (const s of scenarios) {
     if (only && !s.name.includes(only)) continue;
-    // The shell has no night palette switch yet, so only the day palette is captured.
-    for (const theme of ["day"] as const) {
-      const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: size.mobile, isMobile: size.mobile, deviceScaleFactor: 2 });
+    for (const theme of ["day", "night"] as const) {
+      const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: size.mobile, isMobile: size.mobile,
+        colorScheme: theme === "night" ? "dark" : "light", deviceScaleFactor: 2, serviceWorkers: "block" });
+      await ctx.route(/^https?:\/\/(?!localhost:\d+\/|127\.0\.0\.1:\d+\/)/, (route) => route.abort());
       const page = await ctx.newPage();
       try {
         await go(page, { ...s.go });
@@ -101,7 +106,8 @@ for (const size of sizes) {
 // 320 px reflow of the filled state. Type roles are in px, so a root font scale changes nothing; font scale 1.3 is a device check.
 for (const extra of [{ name: "320-day-filled", width: 320, scale: 1 }]) {
   if (only) break;
-  const ctx = await browser.newContext({ viewport: { width: extra.width, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const ctx = await browser.newContext({ viewport: { width: extra.width, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, serviceWorkers: "block" });
+  await ctx.route(/^https?:\/\/(?!localhost:\d+\/|127\.0\.0\.1:\d+\/)/, (route) => route.abort());
   const page = await ctx.newPage();
   await go(page);
   await fillMembers(page);

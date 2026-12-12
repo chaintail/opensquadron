@@ -1,16 +1,65 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaultForm, createArgs, healthOf, lockOf, lockText, majority, membersOf, newRow, readRow, shownPayload, summaryOf, thresholdOf, everyRoleCovered } from "./model.ts";
+import { defaultForm, createArgs, healthOf, importMembers, lockOf, lockText, majority, membersOf, newRow, readRow, shownPayload, summaryOf, thresholdOf, everyRoleCovered } from "./model.ts";
 import type { Form } from "./model.ts";
 
 const YOU = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const B = "Gn6LJHaxqYXaW61VYQpARuJ8zUA5JBYXsdmcVmZQpmV3";
-const C = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
+const C = "EX9jrzshwwsiYfK3pEt8Zs6yhvH2qRoUwS5uEhfVz4xH";
+const OFF_CURVE = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
 
 function three(): Form {
   const f = defaultForm();
   return { ...f, rows: [{ ...newRow(1), key: B }, { ...newRow(2), key: C }], nextId: 3 };
 }
+
+test("wallet signers exclude off-curve keys, zero, hidden characters and repeated or ambiguous addresses", () => {
+  for (const key of [OFF_CURVE, "  ", "1".repeat(32), B.slice(0, 15) + " " + B.slice(15), "\u200b" + B, B + C, " \t" + YOU + "\n", "a".repeat(2048)]) {
+    const form = { ...defaultForm(), rows: [{ ...newRow(1), key }] };
+    assert.equal(createArgs(form, YOU), null);
+  }
+  assert.equal(createArgs(defaultForm(), OFF_CURVE), null);
+  const imported = importMembers(defaultForm(), YOU, `  ${B}\r\n${C}\n`);
+  assert.ok(imported.ok);
+  assert.deepEqual(createArgs(imported.form, YOU), createArgs(three(), YOU));
+});
+
+test("list import fills an existing row without changing its permissions and rejects the entire list on errors", () => {
+  const f = defaultForm();
+  f.rows[0]!.execute = false;
+  const added = importMembers(f, YOU, [B, C].join(", "));
+  assert.ok(added.ok);
+  assert.deepEqual(added.form.rows.map((m) => m.execute), [false, true]);
+  for (const input of [B + "," + B, B + "," + YOU, " ", "a".repeat(1025), B + "\n\n" + C, B + " " + C, B + "\n" + OFF_CURVE]) {
+    assert.equal(importMembers(f, YOU, input).ok, false);
+  }
+  assert.equal(f.rows[0]!.key, "");
+  assert.equal(importMembers(added.form, YOU, C).ok, false);
+});
+
+test("ambiguous or out of range lock values cannot reach the builder", () => {
+  for (const text of ["01", " 0", "1.5", "-2", "3e5", "0x10", "30000000", "7776001", "0000000", "0\n", ""]) {
+    const custom: Form = { ...three(), lock: "custom", customSeconds: text };
+    assert.equal(lockOf(custom).ok, false);
+    assert.equal(createArgs(custom, YOU), null);
+    assert.equal(healthOf(custom, YOU, 0)[0]?.mark, "stop");
+  }
+  assert.equal(createArgs({ ...three(), lock: "custom", customSeconds: "7776000" }, YOU)?.timeLockSec, 7_776_000);
+});
+
+test("a reduced voter pool, an unfinished row, a member without permissions and a missing role all stop creation", () => {
+  const f = three();
+  for (const threshold of [0, 1.5, 4, NaN]) assert.equal(createArgs({ ...f, threshold }, YOU), null);
+  assert.equal(createArgs({ ...f, rows: [...f.rows, newRow(3)] }, YOU), null);
+  assert.equal(createArgs({ ...f, you: { propose: false, vote: false, execute: false } }, YOU), null);
+  f.rows[1]!.vote = false;
+  assert.equal(createArgs({ ...f, threshold: 3 }, YOU), null);
+  assert.equal(healthOf({ ...f, threshold: 3 }, YOU, 0)[1]?.mark, "stop");
+  f.you.propose = false;
+  f.rows.forEach((m) => { m.propose = false; });
+  assert.equal(createArgs(f, YOU), null);
+  assert.equal(healthOf(f, YOU, 0)[1]?.mark, "stop");
+});
 
 test("defaults: a lock above zero, Vault 0 collects rent, you plus one empty row", () => {
   const f = defaultForm();

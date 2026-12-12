@@ -1,12 +1,10 @@
 /**
  * The device's chain connection for this screen.
  *
- * Release builds read through two independent endpoints from Settings (the signing path of
- * AGENTS.md): without a valid pair there is nothing to sign with, and the screen says so. Development
- * builds read a small in-memory chain (dev/chain.ts) behind `import.meta.env.DEV`; it is not in a
- * release bundle. The app entry sets up Buffer and process once; this file adds no second setup.
+ * The ordinary app always uses the real Settings pair. Only the isolated test entry mounts a
+ * fixture provider, gated out of the release build. A development URL cannot simulate success.
  */
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { Rpc } from "@opensquadron/contracts";
 import { SolanaRpc } from "@opensquadron/solana";
 import { useSettings } from "../../app/index.ts";
@@ -15,13 +13,16 @@ import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import type { DeviceRpc } from "./engine.ts";
 
 export type ChainState =
-  | { status: "pending" }
   | { status: "needsPair" }
-  | { status: "ready"; rpc: DeviceRpc; endpoints?: readonly [Rpc, Rpc]; broadcast?: BroadcastPairClients };
+  | { status: "ready"; rpc: DeviceRpc; endpoints: readonly [Rpc, Rpc]; broadcast?: BroadcastPairClients };
+
+export const DevelopmentChain = createContext<((key: string | null) => ChainState) | null>(null);
 
 export function useChain(key: string | null): ChainState {
   const { pair } = useSettings();
-  const device = useMemo<ChainState>(() => {
+  const fixture = useContext(DevelopmentChain);
+  return useMemo<ChainState>(() => {
+    if (import.meta.env.DEV && fixture) return fixture(key);
     if (!pair.ok) return { status: "needsPair" };
     const broadcast = createBroadcastPair(pair.pair);
     return {
@@ -30,19 +31,5 @@ export function useChain(key: string | null): ChainState {
       endpoints: broadcast.endpoints,
       broadcast,
     };
-  }, [pair]);
-
-  const [dev, setDev] = useState<ChainState>({ status: "pending" });
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    let live = true;
-    void import("./dev/chain.ts").then((m) => {
-      if (live) setDev(m.createDevChain(key));
-    });
-    return () => {
-      live = false;
-    };
-  }, [key]);
-
-  return import.meta.env.DEV ? dev : device;
+  }, [fixture, key, pair]);
 }

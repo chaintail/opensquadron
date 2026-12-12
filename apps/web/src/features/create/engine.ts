@@ -10,15 +10,16 @@
  * the builder returns the create key's public key, so the intent can name the address before the build.
  */
 import { VersionedTransaction } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519.js";
 import type { Address, CreateSquadronArgs, PreparedTx, ReadOptions, Rpc, SignatureStatus, SignIntent } from "@opensquadron/contracts";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { EndpointMismatchError } from "@opensquadron/decode";
 import { rawToExact } from "@opensquadron/ui-web";
-import { createSquadsCreateBuilders } from "@opensquadron/squads";
-import { programConfigPda, SQUADS_PROGRAM_ID, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { createSquadsCreateBuilders, decodeSquadsAccount } from "@opensquadron/squads";
+import { programConfigPda, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
 import { isEndpointBehindError } from "../../data/live/index.ts";
-import { multisigOf, shownHash } from "./model.ts";
+import { isWalletKey, MAX_MEMBERS, multisigOf, shownHash } from "./model.ts";
 
 export { EndpointMismatchError };
 
@@ -29,7 +30,7 @@ export type DeviceRpc = Rpc & {
 };
 
 export class CreateStop extends Error {
-  readonly code: "unfunded" | "tooLarge" | "failed";
+  readonly code: "unfunded" | "tooLarge" | "failed" | "expired" | "changed" | "simulation" | "invalid";
   constructor(code: CreateStop["code"], message: string) {
     super(message);
     this.name = "CreateStop";
@@ -56,10 +57,6 @@ export function toTransaction(prepared: PreparedTx): VersionedTransaction {
 
 // ---------- the creation fee ----------
 
-/** `sha256("account:ProgramConfig")` first 8 bytes, as the Squads program writes them. */
-const CONFIG_TAG = sha256Hex(new TextEncoder().encode("account:ProgramConfig")).slice(0, 16);
-const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-
 export interface Fee {
   lamports: string;
   /** The fee as an exact decimal of SOL: "0.01". */
@@ -68,10 +65,16 @@ export interface Fee {
 }
 
 /** A two-endpoint read that stops when the endpoints are the same host or disagree. */
-async function verifiedRead(rpc: Rpc, addresses: Address[]) {
-  const result = await rpc.readVerified(addresses, { commitment: "confirmed" });
+export async function verifiedRead(rpc: Rpc, addresses: Address[], minContextSlot = 0) {
+  const result = await rpc.readVerified(addresses, { commitment: "confirmed", minContextSlot });
   const [a, b] = result.read.endpoints;
-  if (!result.read.match || !a || !b || a === b) throw new EndpointMismatchError();
+  if (!result.read.match || !a || !b || a === b || result.accounts.length !== addresses.length ||
+    result.read.accounts.length !== addresses.length || addresses.some((key, index) => {
+      const evidence = result.read.accounts[index];
+      const account = result.accounts[index];
+      return !evidence || evidence.address !== key || !Number.isSafeInteger(evidence.slot) || evidence.slot < minContextSlot ||
+        account === undefined || (account !== null && (account.address !== key || account.slot !== evidence.slot));
+    })) throw new EndpointMismatchError();
   return result;
 }
 
@@ -79,11 +82,8 @@ async function verifiedRead(rpc: Rpc, addresses: Address[]) {
 export async function readCreationFee(rpc: Rpc): Promise<Fee> {
   const { accounts } = await verifiedRead(rpc, [programConfigPda()]);
   const info = accounts[0];
-  if (!info || info.owner !== SQUADS_PROGRAM_ID) throw new Error("ProgramConfig was not found.");
-  const data = fromB64(info.dataB64);
-  if (data.length < 88 || hex(data.subarray(0, 8)) !== CONFIG_TAG) throw new Error("ProgramConfig has an unexpected layout.");
-  // Layout: tag 8, authority 32, multisig_creation_fee u64 at 40, treasury 32.
-  const lamports = new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(40, true).toString();
+  if (!info) throw new Error("ProgramConfig was not found.");
+  const lamports = decodeSquadsAccount(info, "ProgramConfig").multisigCreationFee.toString();
   return { lamports, sol: rawToExact(lamports, 9), slot: info.slot };
 }
 
@@ -131,6 +131,10 @@ export function carriesSquadron(checked: CheckedTx, args: CreateSquadronArgs, mu
  * arguments as the screen showed them; the multisig is the derivation of the device's own create key.
  */
 export async function prepareCreation(rpc: Rpc, args: CreateSquadronArgs): Promise<PrepareResult> {
+  if (args.members.length > MAX_MEMBERS) throw new CreateStop("tooLarge", "Too many members.");
+  if (!args.members.some((m) => m.key === args.creator) ||
+    args.members.some((m) => !isWalletKey(m.key) || mask(m) === 0 || m.kind !== "human") ||
+    (args.rentCollector !== null && args.rentCollector !== "vault0")) throw new CreateStop("invalid", "Invalid members or collector.");
   let prepared: PreparedTx;
   try {
     prepared = await createSquadsCreateBuilders(rpc).createSquadron(args);
@@ -157,7 +161,9 @@ export async function prepareCreation(rpc: Rpc, args: CreateSquadronArgs): Promi
   if (!result.ok) return { ok: false, refusal: result.refusal };
   const tx = toTransaction(prepared);
   const createSignature = tx.signatures[1];
-  if (!createSignature || createSignature.every((b) => b === 0)) throw new CreateStop("failed", "The create key did not sign.");
+  if (!createSignature || !ed25519.verify(createSignature, tx.message.serialize(), tx.message.staticAccountKeys[1]!.toBytes(), { zip215: false })) {
+    throw new CreateStop("failed", "Invalid create key signature.");
+  }
   return { ok: true, value: { prepared, checked: result.tx, intent, multisig, createSignature } };
 }
 
@@ -167,4 +173,20 @@ export function sameMessage(value: Prepared, signed: VersionedTransaction): bool
   const b = signed.message.serialize();
   const slot = signed.signatures[1];
   return a.length === b.length && a.every((x, i) => x === b[i]) && slot !== undefined && slot.length === value.createSignature.length && slot.every((x, i) => x === value.createSignature[i]);
+}
+
+/** Verify the very bytes that will be broadcast. No second call into a wallet-supplied object. */
+export function signedWire(value: Prepared, response: VersionedTransaction): VersionedTransaction | null {
+  try {
+    const wire = response.serialize();
+    const signed = VersionedTransaction.deserialize(wire);
+    const payer = signed.message.staticAccountKeys[0];
+    const signature = signed.signatures[0];
+    if (!payer || !signature || signed.signatures.length !== 2 || payer.toBase58() !== value.prepared.feePayer ||
+      !sameMessage(value, signed) || !ed25519.verify(signature, signed.message.serialize(), payer.toBytes(), { zip215: false })) return null;
+    const canonical = signed.serialize();
+    return canonical.length === wire.length && canonical.every((b, i) => b === wire[i]) ? signed : null;
+  } catch {
+    return null;
+  }
 }
