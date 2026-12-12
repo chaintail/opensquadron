@@ -4,6 +4,13 @@ import UIKit
 import XCTest
 
 final class KitLogicTests: XCTestCase {
+    func testProposalHoldDoesNotPromiseAnApproval() {
+        let labels = KitLogic.holdLabels(.propose, object: "a vault transfer")
+        XCTAssertEqual(labels.idle, "Hold to propose")
+        XCTAssertEqual(labels.accessible, "Hold to propose a vault transfer")
+        XCTAssertEqual(KitLogic.holdMs(.propose, long: nil), KitLogic.holdDurationMs)
+    }
+
     func testHoldLabels() {
         let l = KitLogic.holdLabels(.approve, object: "proposal 3")
         XCTAssertEqual(l.idle, "Hold to approve")
