@@ -1,0 +1,244 @@
+package com.opensquadron.app.feature.send
+
+import com.opensquadron.app.feature.assets.Holding
+import com.opensquadron.app.feature.sign.SendResult
+import com.opensquadron.app.feature.sign.SignatureCheckResult
+import com.opensquadron.app.feature.squadrons.endpoints
+import com.opensquadron.app.feature.squadrons.multisig
+import com.opensquadron.app.wallet.SignOutcome
+import com.opensquadron.app.wallet.WalletTestData
+import java.io.File
+import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.Base64
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import opensquadron.chaincore.accounts.SquadsAccounts
+import opensquadron.chaincore.decode.core.Programs
+import opensquadron.chaincore.model.AccountInfo
+import opensquadron.chaincore.model.Address
+import opensquadron.chaincore.model.Commitment
+import opensquadron.chaincore.model.Sig
+import opensquadron.chaincore.model.SignatureStatus
+import opensquadron.chaincore.model.U64
+import opensquadron.chaincore.rpc.Base58
+import opensquadron.chaincore.tx.create.MessageCodec
+import opensquadron.chaincore.tx.create.TransferAsset
+import opensquadron.chaincore.tx.create.TransferEnvelope
+import opensquadron.chaincore.tx.create.TransferProposal
+import opensquadron.chaincore.tx.wire.SolanaWire
+import opensquadron.chaincore.tx.wire.SquadsPda
+import opensquadron.chaincore.tx.wire.UnsignedTransaction
+
+internal const val USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+internal const val BLOCK = "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA"
+
+private val rosterVector by lazy {
+    val root = requireNotNull(System.getProperty("opensquadron.repoRoot"))
+    val doc = Json.parseToJsonElement(File(root, "packages/vectors/out/squads/accounts.json").readText())
+    val entry = doc.jsonObject.getValue("cases").jsonArray.map { it.jsonObject }
+        .single { it["name"]?.jsonPrimitive?.content == "multisig_rent_some" }
+    entry.getValue("input").jsonObject.getValue("dataHex").jsonPrimitive.content
+        .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+}
+
+private fun discriminator(kind: String) = MessageDigest.getInstance("SHA-256")
+    .digest("account:$kind".toByteArray()).copyOf(8)
+
+private fun little(n: Long): ByteArray = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(n).array()
+
+/** No wallet associations and no network. The signer lives solely inside the existing JVM wallet fixture. */
+internal class TransferFixture(
+    val asset: TransferAsset = TransferAsset.Sol,
+    val amount: String = "1250000000",
+    val memo: String? = null,
+) : TransferRpc, TransferWallet, TransferSubmitter, TransferJournal {
+    private val signer = WalletTestData.keyPair(311)
+    override val pair = endpoints
+    val scope = SendScope(multisig, 0, Address(signer.address), pair)
+    val recipient = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A")
+    val p = TransferProposal(multisig.value, "9007199254740993", 0, signer.address, recipient.value, asset, amount, memo)
+    private val token = asset as? TransferAsset.Token
+    private val sol = 20_000_000_000L
+    private val payerSol = 1_000_000_000L
+    private val tokenBalance = 9_007_199_254_740_993L
+    private val destinationBalance = if (token?.createRecipientAccount == true) 0L else 9L
+    private val rent = if (token?.createRecipientAccount == true) 2_039_280L else 0L
+    private val fee = 5000L
+    val holding = if (token == null) Holding(0, "SOL", sol.toString(), 9)
+        else Holding(0, token.mint, tokenBalance.toString(), token.decimals, token2022 = token.program == Programs.TOKEN_2022)
+    val draft = TransferDraft(scope, holding, amount, recipient, memo)
+    val hash = RecentHash(BLOCK, 100_150L, 123_456L)
+    val price = ProposalCost(fee.toBigInteger(), 7_000_000L.toBigInteger(), rent.toBigInteger())
+    var now = 1_000L
+    var active = true
+    var validBlock = true
+    var expired = false
+    var badFee = false
+    var badSimulation = false
+    var refuseWrite = false
+    var mutateWalletBytes = false
+    var skipReleaseCheck = false
+    var beforeAuthorization: () -> Unit = {}
+    var afterSignature: () -> Unit = {}
+    var afterSave: () -> Unit = {}
+    var walletResult: SignOutcome? = null
+    var sentResult: SendResult? = null
+    var statusResult: SignatureCheckResult? = null
+    var publish = true
+    var journal: PendingTransfer? = null
+    var walletCalls = 0
+    var releases = 0
+    var sent = 0
+    var simulations = 0
+    val rows = mutableMapOf<String, AccountInfo?>()
+
+    init {
+        rows[p.multisig] = roster(false)
+        rows[p.creator] = account(p.creator, payerSol)
+        rows[p.vault] = account(p.vault, sol)
+        rows[p.recipient] = account(p.recipient, 2_000_000L)
+        if (token != null) {
+            val mint = ByteArray(82).also { it[44] = token.decimals.toByte(); it[45] = 1 }
+            rows[token.mint] = account(token.mint, 3_000_000L, token.program, mint)
+            rows[p.source] = tokenRow(p.source, p.vault, tokenBalance)
+            if (!token.createRecipientAccount) rows[p.destination] = tokenRow(p.destination, p.recipient, destinationBalance)
+        }
+    }
+
+    fun workflow(isActive: () -> Boolean = { active }) = TransferWorkflow(this, this, this, this,
+        { it == scope && isActive() }, { now })
+
+    fun account(address: String, balance: Long, owner: String = Programs.SYSTEM, data: ByteArray = byteArrayOf()) =
+        AccountInfo(Address(address), Address(owner), U64(balance.toString()), false,
+            Base64.getEncoder().encodeToString(data), hash.slot)
+
+    fun roster(advanced: Boolean, permissions: Int = 7): AccountInfo {
+        val bytes = rosterVector.copyOf()
+        little(p.index.toLong() - if (advanced) 0 else 1).copyInto(bytes, 78)
+        signer.publicKey.copyInto(bytes, 132)
+        bytes[164] = permissions.toByte()
+        return account(p.multisig, 9_000_000L, SquadsAccounts.PROGRAM_ID, bytes)
+    }
+
+    fun tokenRow(address: String, owner: String, balance: Long, state: Int = 1): AccountInfo {
+        val t = requireNotNull(token)
+        val base = ByteArray(165)
+        Base58.address(t.mint).copyInto(base)
+        Base58.address(owner).copyInto(base, 32)
+        little(balance).copyInto(base, 64)
+        base[108] = state.toByte()
+        val bytes = if (t.program == Programs.TOKEN_2022) base + byteArrayOf(2, 7, 0, 0, 0) else base
+        return account(address, 2_039_280L, t.program, bytes)
+    }
+
+    fun proposalRows(proposal: TransferProposal = p): Map<String, AccountInfo> {
+        val multi = Base58.address(p.multisig)
+        val index = little(p.index.toLong())
+        val txBump = SquadsPda.transaction(p.multisig, p.index).bump.toByte()
+        val vaultBump = SquadsPda.vault(p.multisig, p.vaultIndex).bump.toByte()
+        val proposalBump = SquadsPda.proposal(p.multisig, p.index).bump.toByte()
+        val tx = discriminator("VaultTransaction") + multi + Base58.address(proposal.creator) + index +
+            byteArrayOf(txBump, 0, vaultBump) + ByteArray(4) +
+            MessageCodec.storedBorsh(MessageCodec.compile(p.vault, proposal.innerInstructions()))
+        val record = discriminator("Proposal") + multi + index + byteArrayOf(1) + little(1_800_000_000L) +
+            byteArrayOf(proposalBump) + ByteArray(12)
+        return mapOf(
+            p.creator to account(p.creator, payerSol - fee - 7_000_000L),
+            p.multisig to roster(true),
+            p.transactionAddress to account(p.transactionAddress, 4_000_000L, SquadsAccounts.PROGRAM_ID, tx),
+            p.proposalAddress to account(p.proposalAddress, 3_000_000L, SquadsAccounts.PROGRAM_ID, record),
+        )
+    }
+
+    override suspend fun mainnet() = Unit
+    override suspend fun verified(addresses: List<String>, minSlot: Long): Accounts {
+        assertTrue(hash.slot >= minSlot)
+        assertEquals(addresses.distinct(), addresses)
+        return Accounts(hash.slot, addresses.associateWith(rows::get))
+    }
+    override suspend fun freshHash(minSlot: Long) = hash
+    override suspend fun checkHash(hash: RecentHash, minSlot: Long) {
+        assertEquals(this.hash, hash)
+        ensureTransfer(validBlock, EXPIRED)
+    }
+    override suspend fun expired(height: Long) = expired
+
+    override suspend fun simulate(tx: UnsignedTransaction, addresses: List<String>, minSlot: Long): Pair<Simulated, Simulated> {
+        simulations++
+        val post: Map<String, AccountInfo> = if (p.multisig in addresses) {
+            assertContentEquals(p.transaction(BLOCK).wire, tx.wire)
+            proposalRows()
+        } else {
+            assertContentEquals(SolanaWire.v0(p.creator, BLOCK, p.innerInstructions()).wire, tx.wire)
+            val amount = p.amountRaw.toLong()
+            buildMap {
+                put(p.creator, account(p.creator, payerSol - fee))
+                if (token == null) {
+                    put(p.vault, account(p.vault, sol - amount))
+                    put(p.recipient, account(p.recipient, 2_000_000L + amount))
+                } else {
+                    put(p.vault, account(p.vault, sol - rent))
+                    put(p.source, tokenRow(p.source, p.vault, tokenBalance - amount))
+                    put(p.destination, tokenRow(p.destination, p.recipient, destinationBalance + amount))
+                }
+            }
+        }
+        assertEquals(addresses.toSet(), post.keys)
+        val result = Simulated(fee.toBigInteger(), Accounts(hash.slot, post))
+        val other = when {
+            badFee -> result.copy(fee = BigInteger.ONE)
+            badSimulation -> result.copy(accounts = Accounts(hash.slot, post + (p.creator to rows[p.creator])))
+            else -> result
+        }
+        return result to other
+    }
+
+    override fun load(multisig: String) = journal
+    override fun update(multisig: String, expected: PendingTransfer?, next: PendingTransfer?) {
+        assertEquals(p.multisig, multisig)
+        assertEquals(journal, expected)
+        ensureTransfer(!refuseWrite, "Storage unavailable")
+        journal = next?.let { PendingTransfer.decode(it.encode(), multisig) }
+        if (next?.signature != null) afterSave()
+    }
+
+    override suspend fun sign(
+        envelope: TransferEnvelope, canRelease: () -> Boolean, beforeRelease: suspend () -> Boolean,
+    ): SignOutcome {
+        walletCalls++
+        assertNotNull(journal)
+        assertEquals(p, envelope.proposal)
+        beforeAuthorization()
+        if (!skipReleaseCheck && (!beforeRelease() || !canRelease())) {
+            return SignOutcome.Refused("declarationMismatch", "stale")
+        }
+        releases++
+        walletResult?.let { return it }
+        val bytes = signer.signTransaction(p.transaction(BLOCK).wire)
+        val signature = Base58.encode(bytes.copyOfRange(1, 65))
+        if (mutateWalletBytes) bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
+        afterSignature()
+        return SignOutcome.Signed(bytes, signature)
+    }
+
+    override suspend fun sendSigned(bytes: ByteArray): SendResult {
+        sent++
+        assertContentEquals(signer.signTransaction(p.transaction(BLOCK).wire), bytes)
+        val signature = assertNotNull(journal?.signature)
+        sentResult?.let { return it }
+        if (publish) rows.putAll(proposalRows())
+        return SendResult.Sent(signature)
+    }
+
+    override suspend fun status(signature: Sig, expires: Long): SignatureCheckResult =
+        statusResult ?: SignatureCheckResult.Landed(SignatureStatus(signature, hash.slot, Commitment.V_confirmed, null))
+}
