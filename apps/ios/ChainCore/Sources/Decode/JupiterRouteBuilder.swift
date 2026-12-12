@@ -41,7 +41,7 @@ struct JupiterRouteBuilder {
         let data: Data
     }
 
-    func plan(_ data: Data) throws -> Plan {
+    func plan(_ data: Data, keys: [Meta]) throws -> Plan {
         let v2 = data.starts(with: directV2) || data.starts(with: sharedV2)
         let usesShared = data.starts(with: shared) || data.starts(with: sharedV2)
         guard usesShared || v2 || data.starts(with: direct), (35...45).contains(data.count) else { throw SwapError.route }
@@ -66,7 +66,9 @@ struct JupiterRouteBuilder {
             guard let venue = [SwapVenue.one, .byreal, .raydium].first(where: { $0.tag == value }),
                   !venues.contains(venue), venue != .one || (count == 1 && !usesShared)
             else { throw SwapError.route }
-            venues.append(venue)
+            if venue == .raydium && count == 1 && keys.contains(where: { $0.pubkey == SwapVenue.raydiumUSDC.pool }) {
+                venues.append(.raydiumUSDC)
+            } else { venues.append(venue) }
             route.append(venue.tag)
             route.append(contentsOf: v2 ? [0x10, 0x27] : [100])
             route.append(contentsOf: [UInt8(step), UInt8(step + 1)])
@@ -104,7 +106,7 @@ struct JupiterRouteBuilder {
             }
         }
         let swap = instructions[index]
-        let plan = try plan(ByteCodec.hexDecode(swap.dataHex))
+        let plan = try plan(ByteCodec.hexDecode(swap.dataHex), keys: swap.accounts)
         let keys = swap.accounts
         let shared = plan.authority != nil
         guard keys.count >= (shared ? 13 : 9) else { throw SwapError.route }

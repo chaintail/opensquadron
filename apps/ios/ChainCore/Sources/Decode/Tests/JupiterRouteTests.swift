@@ -134,4 +134,45 @@ final class JupiterRouteTests: XCTestCase {
         XCTAssertThrowsError(try JupiterSwap.floor(1, bps: 100))
         XCTAssertThrowsError(try JupiterSwap.floor(2, bps: 10_001))
     }
+
+    func testBuildAPIAccountLayoutsAndSplitControl() throws {
+        let taker = JupiterBuildWire.vault
+        for (wire, legs) in [
+            (JupiterBuildWire.direct, [SwapVenue.one]),
+            (JupiterBuildWire.routed, [SwapVenue.byreal, .raydium]),
+            (JupiterBuildWire.raydium, [SwapVenue.raydiumUSDC])
+        ] {
+            let instructions = unpack(wire)
+            let result = try JupiterSwap.authenticate(instructions, vault: taker, form: .wire)
+            XCTAssertEqual(result.venues, legs)
+            XCTAssertEqual(result.instructions, instructions)
+            XCTAssertEqual(result.slippageBps, 50)
+            XCTAssertEqual(result.buy, .sol)
+            for leg in legs { XCTAssertEqual(try SwapVenue.verified(label: leg.label, pool: leg.pool), leg) }
+        }
+        XCTAssertThrowsError(try SwapVenue.verified(label: "1DEX", pool: SwapVenue.raydium.pool))
+        XCTAssertThrowsError(try JupiterSwap.authenticate(unpack(JupiterBuildWire.split), vault: taker, form: .wire))
+    }
+
+    func testSOLInputMustTransferTheExactAtomsBeforeSyncAndClose() throws {
+        let taker = JupiterBuildWire.vault
+        var instructions = unpack(JupiterBuildWire.split)
+        let original = instructions[4]
+        let keys = Array(original.accounts.prefix(10)) + Array(original.accounts.dropFirst(22))
+        instructions[4] = .init(
+            programId: original.programId, accounts: keys,
+            dataHex: "bb64facc31c4af148096980000000000a4c8080000000000320000000000010000001a10270001"
+        )
+        let result = try JupiterSwap.authenticate(instructions, vault: taker, form: .wire)
+        XCTAssertEqual(result.sell, .sol)
+        XCTAssertEqual(result.buy, .usdc)
+        XCTAssertEqual(result.amount, 10_000_000)
+        XCTAssertEqual(result.instructions, instructions)
+        let transfer = instructions[1]
+        instructions[1] = .init(programId: transfer.programId, accounts: transfer.accounts, dataHex: "020000008196980000000000")
+        XCTAssertThrowsError(try JupiterSwap.authenticate(instructions, vault: taker, form: .wire))
+        instructions[1] = transfer
+        instructions.remove(at: 2)
+        XCTAssertThrowsError(try JupiterSwap.authenticate(instructions, vault: taker, form: .wire))
+    }
 }

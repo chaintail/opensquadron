@@ -22,16 +22,27 @@ public enum SwapAsset: String, CaseIterable, Equatable, Hashable, Sendable {
     }
 }
 
-/// G-S1 mainnet venues and exact-in v1 discriminants, from proof/gates/s1.json and
+/// G-S1 mainnet venues and exact-in discriminants, from proof/gates/s1.json and
 /// packages/swap/src/variants.ts. Only the audited pools and their reverse directions apply.
 public enum SwapVenue: String, Equatable, Sendable {
     case one = "1DEX", byreal = "Byreal", raydium = "Raydium CLMM"
+    case raydiumUSDC = "Raydium CLMM · USDC"
+
+    public var label: String { self == .raydiumUSDC ? SwapVenue.raydium.rawValue : rawValue }
+
+    public static func verified(label: String, pool: String) throws -> SwapVenue {
+        guard let match = [SwapVenue.one, .byreal, .raydium, .raydiumUSDC].first(where: {
+            $0.label == label && $0.pool == pool
+        }) else { throw SwapError.route }
+        return match
+    }
 
     public var pool: String {
         switch self {
         case .one: return "DbuvwPuLvH8uy2B1sKuu18aCd2QpCvfZdfDtdRZztBd2"
         case .byreal: return "23XoPQqGw9WMsLoqTu8HMzJLD6RnXsufbKyWPLJywsCT"
         case .raydium: return "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF"
+        case .raydiumUSDC: return "8sLbNZoA1cfnvMJLPfp98ZLAnFSYCFApfJKMbiXNLwxj"
         }
     }
 
@@ -39,7 +50,7 @@ public enum SwapVenue: String, Equatable, Sendable {
         switch self {
         case .one: return "DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm"
         case .byreal: return "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2"
-        case .raydium: return "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"
+        case .raydium, .raydiumUSDC: return "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"
         }
     }
 
@@ -47,14 +58,14 @@ public enum SwapVenue: String, Equatable, Sendable {
         switch self {
         case .one: return 48
         case .byreal: return 156
-        case .raydium: return 26
+        case .raydium, .raydiumUSDC: return 26
         }
     }
 
     public func output(for input: SwapAsset) throws -> SwapAsset {
         let pair: (SwapAsset, SwapAsset)
         switch self {
-        case .one: pair = (.usdc, .wrapped)
+        case .one, .raydiumUSDC: pair = (.usdc, .wrapped)
         case .byreal: pair = (.usdc, .usdt)
         case .raydium: pair = (.usdt, .wrapped)
         }
@@ -84,7 +95,9 @@ public enum SwapError: Error, LocalizedError, Equatable, Sendable {
 }
 
 struct SwapTokenProof: Sendable, Equatable {
-    let owner: String
+    // A fixed fee account may have no documented authority. In that case bind
+    // its mint, program and address and require an unrelated, stable authority.
+    let owner: String?
     let mint: String
 }
 
@@ -109,7 +122,7 @@ public struct JupiterSwap: Sendable, Equatable {
     let programAccounts: [String: String]
     let tokenAccounts: [String: SwapTokenProof]
 
-    public var route: String { venues.map(\.rawValue).joined(separator: " → ") }
+    public var route: String { venues.map(\.label).joined(separator: " → ") }
     public var decoded: DecodeResult {
         get throws {
             try DecodeResult(actions: [.swap(.init(

@@ -9,7 +9,7 @@ extension JupiterRouteBuilder {
         var programAccounts: [String: String] = [:]
         var tokenAccounts: [String: SwapTokenProof] = [:]
 
-        mutating func record(_ address: String, owner: String, asset: SwapAsset) throws {
+        mutating func record(_ address: String, owner: String?, asset: SwapAsset) throws {
             let proof = SwapTokenProof(owner: owner, mint: asset.tokenMint)
             guard tokenAccounts[address] == nil || tokenAccounts[address] == proof else { throw SwapError.unsafe }
             tokenAccounts[address] = proof
@@ -79,18 +79,19 @@ extension JupiterRouteBuilder {
                     key("Dpw1EAVrSB1ibxiDQyTAW6Zip3J4Btk2x4SgApQCeFbX"),
                     key("HT2PLQBcG5EiCcNSaMHAjSgd9F98ecpATbk4Sk5oYuM"), key(jupiter)
                 ]
-            case .raydium:
+            case .raydium, .raydiumUSDC:
                 let config = "9iFER3bpjf1PTTCQCfTRu17EJgvsxo9pVyA9QWwEuX4x"
-                let usdt = "2n6fxuD6PA5NYgEnXXYMh2iWD1JBJ1LGf76kFJAayZmX"
-                let sol = "AbcuyoPeYnddzFoFQudsiFka8qd6tTwvLgxwtpTKTpKC"
-                let oracle = "Cqb16WaM7dDDP8koxYASDJLWgan4STDB1R3LiSH8r3GR"
-                try result.record(usdt, owner: venue.pool, asset: .usdt)
+                let usdc = venue == .raydiumUSDC
+                let stable = usdc ? "6mK4Pxs6GhwnessH7CvPivqDYauiHZmAdbEFDpXFk9zt" : "2n6fxuD6PA5NYgEnXXYMh2iWD1JBJ1LGf76kFJAayZmX"
+                let sol = usdc ? "6P4tvbzRY6Bh3MiWDHuLqyHywovsRwRpfskPvyeSoHsz" : "AbcuyoPeYnddzFoFQudsiFka8qd6tTwvLgxwtpTKTpKC"
+                let oracle = usdc ? "3MsJXVvievxAbsMsaT6TS4i6oMitD9jazucuq3X234tC" : "Cqb16WaM7dDDP8koxYASDJLWgan4STDB1R3LiSH8r3GR"
+                try result.record(stable, owner: venue.pool, asset: usdc ? .usdc : .usdt)
                 try result.record(sol, owner: venue.pool, asset: .wrapped)
                 result.programAccounts[config] = venue.program
                 result.programAccounts[oracle] = venue.program
                 result.keys += [
                     ownerKey, key(config), write(venue.pool), write(from), write(to),
-                    write(current == .usdt ? usdt : sol), write(current == .usdt ? sol : usdt),
+                    write(current == .wrapped ? sol : stable), write(current == .wrapped ? stable : sol),
                     write(oracle), key(token)
                 ]
                 try ticks(4, venue: venue, bindings: &result, given: keys)
@@ -127,10 +128,10 @@ extension JupiterRouteBuilder {
         let primary = "ATowQwFzdJBJ9VFSfoNKmuB8GiSeo8foM5vRriwmKmFB"
         let partner = "45ruCyfdRkWpRNGEqWzjCiXRHkZs8WXCLQ67Pnpye7Hp"
         let commission = try current.account(primary)
-        // The secondary USDC collector in G-S1 is a fixed non-associated token account.
-        let referral = current == .usdc ? "52ZjrBJDGueUBegcdknHZcwa5bnAiJcAJ65hgymxDdRB" : try current.account(partner)
+        // Both secondary collectors use fixed non-associated token accounts.
+        let referral = current == .usdc ? "52ZjrBJDGueUBegcdknHZcwa5bnAiJcAJ65hgymxDdRB" : "DuFXxPxAyJhHj4gMpE8As1Ta4nSSVXv8xfEDRrWQmJ9G"
         try result.record(commission, owner: primary, asset: current)
-        try result.record(referral, owner: partner, asset: current)
+        try result.record(referral, owner: current == .usdc ? partner : nil, asset: current)
         result.keys += [
             key("5nmAbnjJfW1skrPvYjLTBNdhoKzJfznnbvDcM8G2U7Ki"), write(SwapVenue.one.pool), key(owner),
             write(current == .usdc ? usdc : sol), write(current == .usdc ? sol : usdc),
