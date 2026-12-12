@@ -298,6 +298,11 @@ export function sameShown(action: SheetAction, a: SigningRead, b: SigningRead): 
   if ((action === "approve" || action === "approveAndExecute") && a.approved.length !== b.approved.length) return false;
   if (action === "reject" && (a.rejected.length !== b.rejected.length || a.rejectCutoff !== b.rejectCutoff)) return false;
   if (action === "cancel" && a.cancelled.length !== b.cancelled.length) return false;
+  if ((a.swap || b.swap) && action !== "reject" && action !== "cancel") {
+    if (!a.swap || !b.swap || a.swap.digest !== b.swap.digest || b.swap.slot < a.swap.slot ||
+        b.slot < a.slot || a.statusAt !== b.statusAt ||
+        JSON.stringify([a.approved, a.rejected, a.cancelled]) !== JSON.stringify([b.approved, b.rejected, b.cancelled])) return false;
+  }
   const same = (x: Uint8Array, y: Uint8Array) => x.length === y.length && x.every((v, i) => v === y[i]);
   return same(a.payload, b.payload) && same(a.transactionAccount, b.transactionAccount) &&
     a.multisig === b.multisig && a.index === b.index && a.txKind === b.txKind && a.vaultIndex === b.vaultIndex &&

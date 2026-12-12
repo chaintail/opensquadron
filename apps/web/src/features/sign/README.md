@@ -42,6 +42,25 @@ writable bits, and all its data. Any proposal with an unknown instruction (or an
 spending-limit baseline, shown as "Effect unknown") hard-blocks approve, approve-and-execute and
 execute with no acknowledgement path; reject and cancel remain available.
 
+## Stored Jupiter swaps
+
+Before showing a Jupiter swap as a single action, the live decoder resolves the stored lookup tables
+and verifies the full message against G-S1. This includes the vault signer, setup, optional SOL wrap,
+route, mints, allowed pool accounts and any close back to the vault. A failed decode leaves the raw
+instructions visible. Reject and cancel remain available.
+
+A positive action simulates the stored vault message with the member as payer. The signing flow
+rebuilds the proposed vote or execution before opening the wallet. On both sides of the prompt it
+checks the current squadron and vault, simulates the unsigned transaction, verifies blockhash
+expiry and both genesis hashes, and rechecks the active policy and market readings. Only the locally
+verified signed bytes reach the broadcaster. Storage failure before the first send discards the
+unsent swap signature and requires a fresh review. Sent transactions keep the normal recovery flow.
+
+The offline tests use paired answers from one local bank and a test member. The browser checks the
+approval flow with an injected wallet. Node checks also cover combined approval and execution, stored
+legacy routes, both SOL directions, lookup tables, changed terms and interrupted wallet responses.
+These are local protocol and UI checks. They cannot establish live pool availability or settlement.
+
 ## Acceptance
 
 From `apps/web`:

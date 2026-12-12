@@ -402,3 +402,41 @@ test("an instruction no decoder words shows raw above the unknown-instruction bl
   await raw.scrollIntoViewIfNeeded();
   await shot(page, info, "s11-raw");
 });
+
+for (const change of ["", "balance", "network", "policy"] as const) test(`stored Jupiter swap ${change ? "refuses a changed or missing " + change : "approves the verified minimum once"}`, async ({ page }) => {
+  await boot(page);
+  await page.addInitScript(serverUrl => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+    version: 1, network: "mainnet-beta", serverUrl, rpcPrimary: "https://test-vault-a.invalid", rpcSecondary: "https://test-vault-b.invalid",
+  })), change === "policy" ? "https://no-policy.invalid" : "");
+  await page.route("**/features/sign/devStack.ts*", route => route.fulfill({
+    contentType: "application/javascript",
+    body: 'export { createLocalStack } from "/src/features/sign/e2e/swapStack.ts";',
+  }));
+  await visit(page, `/s/${RECORDED}/proposals/1/sign/approve`);
+  if (change === "policy") {
+    await expect(page.getByTestId("s11-price")).toContainText("policy could not be verified", { timeout: 20_000 });
+    await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+    await expect(page.getByTestId("s11-recheck")).toBeVisible();
+    expect(await signed(page)).toBe(0);
+    return;
+  }
+  await expect(page.getByTestId("s11-price")).toContainText("No server connected", { timeout: 20_000 });
+  await expect(page.getByTestId("s11")).toContainText("0.03456384");
+  await expect(page.getByTestId("s11-hold")).toBeDisabled();
+  await page.getByTestId("s11-ack").check();
+  await hold(page);
+  await expect(page.getByTestId("s11-wallet")).toBeVisible();
+  type Browser = { storedCheck: { sent: string[]; state: { moved: boolean } } };
+  if (change === "balance") await page.evaluate(() => { (window as unknown as Browser).storedCheck.state.moved = true; });
+  if (change === "network") await page.evaluate(() => {
+    const previous = window.fetch;
+    window.fetch = async (url, init) => {
+      if (!String(url).includes("test-vault-b.invalid")) return previous(url, init);
+      const rpc = JSON.parse(String(init?.body));
+      return Response.json({ id: rpc.id, jsonrpc: "2.0", result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1" });
+    };
+  });
+  await expect(page.getByTestId("s11-result")).toContainText(change ? "Not sent" : "Approved", { timeout: 15_000 });
+  expect(await signed(page)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as Browser).storedCheck.sent.length)).toBe(change ? 0 : 1);
+});

@@ -12,7 +12,7 @@ import {
 import type { ArrowState, HoldTone } from "@opensquadron/ui-web";
 import { evidenceLabel } from "../proposals/model.ts";
 import { needsPriceAck } from "../intel/priceGate.ts";
-import type { PriceGate } from "../intel/priceGate.ts";
+import type { SigningGate } from "./swapMarket.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
@@ -30,7 +30,8 @@ export interface SignSheetProps {
   signer: { key: string; wallet: string } | null;
   settlement?: Settlement | null;
   explorer: (kind: "tx" | "address", value: string) => string;
-  price: PriceGate;
+  price: SigningGate;
+  onRecheckPrice?: () => void;
   checkingPrice: boolean;
   priceIssue: "changed" | "expired" | null;
   onConfirm: (acknowledged: boolean) => void;
@@ -366,7 +367,7 @@ export function SignSheet(props: SignSheetProps) {
   const amount = actions.length ? amountOf(actions) : null;
   const vault = read?.vaultIndex ?? projection?.vaultIndex ?? null;
   const needs = read ? needsAck(action, read, projection) || needsPriceAck(price) : false;
-  const waitingPrice = price.state === "pending" || checkingPrice;
+  const waitingPrice = price.state === "pending" || checkingPrice || !!price.blocked;
   const showExtraWarnings = action !== "reject" && action !== "cancel";
   const busy = phase.p === "wallet" || phase.p === "sending";
   const isResult = phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
@@ -457,6 +458,8 @@ export function SignSheet(props: SignSheetProps) {
         <div className="sg-foot">
           {phase.p === "blocked" ? (
             <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />
+          ) : phase.p === "ready" && price.blocked ? (
+            <Button tone="secondary" wide onClick={props.onRecheckPrice} testId="s11-recheck">Check again</Button>
           ) : phase.p === "error" ? (
             <div className="sg-error" data-testid="s11-error">
               <StatusBlock glyph="bang" wrap>

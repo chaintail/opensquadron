@@ -9,6 +9,7 @@ import { buildOuterPrelude as jupiterPrelude, decode as decodeJupiter } from "@o
 import { buildOuterPrelude as percolatorPrelude, decode as decodePercolator } from "@opensquadron/venue-percolator";
 import { buildOuterPrelude as phoenixPrelude } from "@opensquadron/venue-phoenix";
 import { phoenixWebDecode } from "../../app/venueAdapters.ts";
+import { decodeStoredSwap, isJupiterSwap, swapPrelude } from "./swap.ts";
 import { createBroadcastPair } from "../../data/live/broadcast.ts";
 import { tokenMetadata } from "../../data/live/metadata.ts";
 import { verifiedRpc } from "../../data/live/verified.ts";
@@ -110,6 +111,7 @@ export const livePayloadDecoder: PayloadDecoder = async (tx, tables, context) =>
     return withUnverifiedSpendingLimits(r);
   }
   const instructions = decompileStoredMessage(tx.payload, { encoding: "compact", lookupTables: tables });
+  if (instructions.some(isJupiterSwap)) return decodeStoredSwap(tx, tables, context, instructions);
   const reads = verifiedRpc(context.rpc, new AbortController().signal);
   const tokens = await tokenMetadata(reads, instructions, context.minContextSlot);
   const actions: DecodedAction[] = [];
@@ -151,6 +153,7 @@ export function venuesOf(actions: readonly DecodedAction[], venues: readonly Sig
  */
 export function livePrelude(rpc: Rpc, venues: readonly SigningVenue[] = VENUES): (read: SigningRead) => Promise<OuterPrelude | undefined> {
   return async (read) => {
+    if (read.swap) return swapPrelude();
     const named = venuesOf(read.actions, venues);
     const parts = await Promise.all(named.map((v) => v.prelude({ rpc, now: Date.now() }, { multisig: read.multisig, transactionIndex: read.index, actions: read.actions })));
     const used = parts.filter((p) => p.instructions.length > 0);

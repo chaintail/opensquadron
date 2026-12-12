@@ -15,9 +15,11 @@ import type { StripState } from "@opensquadron/ui-web";
 import { errorMessage, explorerUrl, IdentityControl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposal, useSettlement, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
-import { needsPriceAck, samePriceRisk } from "../intel/priceGate.ts";
-import type { PriceGate } from "../intel/priceGate.ts";
-import { usePriceGate } from "../intel/usePriceGate.ts";
+import { verifySigningNetwork } from "../../app/cluster.ts";
+import { needsPriceAck } from "../intel/priceGate.ts";
+import { useSigningPrice } from "./useSigningPrice.ts";
+import { sameSigningRisk } from "./swapMarket.ts";
+import type { SigningGate } from "./swapMarket.ts";
 import { ACTION_SLUG, sameShown, needsAck, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { SignStyles, Skeleton, StatusBlock } from "./parts.tsx";
@@ -358,6 +360,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
     [hasSignOnly, signTransaction, adapter],
   );
   const guard = useRef<((read: SigningRead) => boolean) | null>(null);
+  const swapGuard = useRef<((read: SigningRead) => Promise<boolean>) | null>(null);
   const { phase, confirm, retry, continueMemoryOnly } = useSignFlow({
     engine: open ? stack.engine : null,
     multisig,
@@ -366,40 +369,51 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
     signer: signer?.key ?? null,
     signTransaction: sign,
     beforeWallet: read => guard.current?.(read) ?? false,
+    validateSwap: read => swapGuard.current?.(read) ?? Promise.resolve(false),
     onSettled: () => { forgetSharedReads(); void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] }); },
   });
   // Only a signing read may supply the trade being reviewed. Reject and cancel stay available.
-  const reviewRead = open && phase.p === "ready" ? phase.read : null;
   const positiveAction = action !== "reject" && action !== "cancel";
-  const prices = usePriceGate(multisig, positiveAction && reviewRead ? reviewRead.actions : []);
+  const reviewRead = open && (phase.p === "ready" || phase.p === "wallet" && positiveAction && phase.read.swap) ? phase.read : null;
+  const prices = useSigningPrice(multisig, positiveAction && reviewRead ? reviewRead.actions : [], positiveAction ? reviewRead?.swap : undefined);
   const [checkingPrice, setCheckingPrice] = useState(false);
   const [priceIssue, setPriceIssue] = useState<"expired" | "changed" | null>(null);
   const inProgress = useRef(false);
-  const accepted = useRef<{ read: SigningRead; gate: PriceGate; acknowledged: boolean; scope: object; until: number } | null>(null);
+  const accepted = useRef<{ read: SigningRead; gate: SigningGate; acknowledged: boolean; scope: object; until: number } | null>(null);
   const warnings = JSON.stringify([projection.flags, projection.simulation?.verdict]);
   const scope = useMemo(() => ({}), [stack.engine, multisig, index, action, signer?.key, settings, sign, open, warnings]);
   const active = useRef<{ scope: object; read: SigningRead | null } | null>(null);
   useLayoutEffect(() => {
     active.current = { scope, read: reviewRead };
+    swapGuard.current = async (read) => {
+      const permit = accepted.current;
+      if (!permit || !reviewRead?.swap || !read.swap || permit.scope !== scope ||
+          !sameShown(action, permit.read, read) || !signer || adapter?.publicKey?.toBase58() !== signer.key) return false;
+      const [updated] = await Promise.all([prices.refresh(read.swap), verifySigningNetwork(settings)]);
+      return active.current?.scope === scope && accepted.current === permit &&
+        adapter.publicKey?.toBase58() === signer.key && sameSigningRisk(permit.gate, updated);
+    };
     guard.current = (read) => {
       const permit = accepted.current;
-      if (!permit || permit.scope !== scope || permit.read !== reviewRead || !sameShown(action, permit.read, read)) return false;
-      if (Date.now() >= permit.until) return false;
+      if (!permit || permit.scope !== scope || !reviewRead || !sameShown(action, permit.read, read)) return false;
+      if (permit.read !== reviewRead && !(reviewRead.swap && sameShown(action, permit.read, reviewRead))) return false;
+      if (Date.now() >= permit.until && phase.p !== "wallet") return false;
+      if (read.swap && positiveAction && (!signer || adapter?.publicKey?.toBase58() !== signer.key)) return false;
       const latest = prices.current();
-      if (!samePriceRisk(permit.gate, latest)) return false;
+      if (!sameSigningRisk(permit.gate, latest)) return false;
       return permit.acknowledged || (!needsPriceAck(latest) && !needsAck(action, read, projection));
     };
-    return () => { active.current = null; guard.current = null; };
+    return () => { active.current = null; guard.current = null; swapGuard.current = null; };
   });
   useEffect(() => { setPriceIssue(null); }, [reviewRead, scope]);
 
   async function confirmReviewed(acknowledged: boolean) {
-    if (!reviewRead || inProgress.current || prices.gate.state === "pending") return;
+    if (!reviewRead || phase.p !== "ready" || inProgress.current || prices.gate.state === "pending" || prices.gate.blocked) return;
     if ((needsPriceAck(prices.gate) || needsAck(action, reviewRead, projection)) && !acknowledged) return;
     inProgress.current = true;
     const until = prices.gate.state === "none" ? Infinity : Date.now() + PRICE_REVIEW_MS;
     try {
-      if (prices.gate.state !== "none") {
+      if (prices.gate.state !== "none" && !reviewRead.swap) {
         setPriceIssue(null);
         setCheckingPrice(true);
         // The query is shared with other readers. Expire this hold without cancelling their request.
@@ -414,11 +428,12 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
           setPriceIssue("expired");
           return;
         }
-        if (!samePriceRisk(prices.gate, refreshed)) {
+        if (!sameSigningRisk(prices.gate, refreshed)) {
           setPriceIssue("changed");
           return;
         }
       }
+      if (reviewRead.swap && positiveAction) setCheckingPrice(true);
       accepted.current = { read: reviewRead, gate: prices.gate, acknowledged, scope, until };
       await confirm();
     } finally {
@@ -439,6 +454,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
       settlement={settlement}
       explorer={(kind, value) => explorerUrl(settings, kind, value)}
       price={prices.gate}
+      onRecheckPrice={() => { void prices.refresh().catch(() => undefined); }}
       checkingPrice={checkingPrice}
       priceIssue={priceIssue ?? (phase.p === "ready" && phase.priceChanged ? "changed" : null)}
       onConfirm={(acknowledged) => void confirmReviewed(acknowledged)}
