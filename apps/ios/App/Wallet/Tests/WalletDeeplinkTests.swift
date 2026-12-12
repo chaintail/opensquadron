@@ -151,6 +151,31 @@ private struct MockWalletAppPeer {
         return try XCTUnwrap(comps.url)
     }
 
+    func approveMemberAlert(outbound: URL, expected: MemberAlertSignIn, tamper: Bool = false) throws -> URL {
+        let query = queryDict(outbound)
+        let key = try Base58.decode(XCTUnwrap(query["dapp_encryption_public_key"]))
+        let requestNonce = try Base58.decode(XCTUnwrap(query["nonce"]))
+        let box = try Base58.decode(XCTUnwrap(query["payload"]))
+        let shared = try WalletBoxCrypto.sharedSecret(peerPublicKey: key, mySecretKey: encryptionKeys.secretKey)
+        let data = try WalletBoxCrypto.open(ciphertext: box, nonce: requestNonce, sharedSecret: shared)
+        let body = try XCTUnwrap(StrictJSON.parse(data).objectValue)
+        XCTAssertEqual(Set(body.keys), ["session", "message", "display"])
+        XCTAssertEqual(body["display"]?.stringValue, "utf8")
+        XCTAssertEqual(body["session"]?.stringValue, sessionToken)
+        let message = try Base58.decode(XCTUnwrap(body["message"]?.stringValue))
+        XCTAssertEqual(message, Data(expected.message.utf8))
+        let signature = try signingKey.signature(for: tamper ? message + Data([0]) : message)
+        let answer = StrictJSON.encodeData(.object(["signature": .string(Base58.encode(signature))]), sortedKeys: true)
+        let nonce = try WalletBoxCrypto.generateNonce()
+        let cipher = try WalletBoxCrypto.seal(plaintext: answer, nonce: nonce, sharedSecret: shared)
+        var response = try XCTUnwrap(URLComponents(string: XCTUnwrap(query["redirect_link"])))
+        response.queryItems = [
+            URLQueryItem(name: "nonce", value: Base58.encode(nonce)),
+            URLQueryItem(name: "data", value: Base58.encode(cipher)),
+        ]
+        return try XCTUnwrap(response.url)
+    }
+
     func errorRedirect(outboundURL: URL, code: Int, message: String) throws -> URL {
         let params = queryDict(outboundURL)
         let redirectStr = try XCTUnwrap(params["redirect_link"])
@@ -363,6 +388,88 @@ final class WalletDeeplinkTests: XCTestCase {
             await manager.disconnect()
             XCTAssertNil(manager.currentSession)
             XCTAssertNil(manager.identity)
+        }
+    }
+
+    func testAlertProofIsScopedExactAndNotATransaction() async throws {
+        for wallet in [WalletApp.phantom, WalletApp.solflare] {
+            let peer = try MockWalletAppPeer(wallet: wallet)
+            let opener = RecordingURLOpener()
+            let clock = MutableTestClock(nowMs: 1_700_000_000_000)
+            let metadata = InMemoryWalletMetadataStore()
+            let manager = DeeplinkWalletManager(
+                urlOpener: opener, secretStore: InMemoryWalletSecretStore(), metadataStore: metadata,
+                nowProvider: { clock.nowMs }
+            )
+            opener.onOpen = { url in _ = manager.handleRedirect(try! peer.approveConnect(outboundURL: url)) }
+            let member = try await manager.connect(wallet)
+            let multisig = Base58.encode(Data(repeating: 7, count: 32))
+            let proof = try MemberAlertSignIn(address: member.publicKey, multisig: multisig,
+                apiOrigin: MemberAlertSignIn.apiOrigin, now: clock.nowMs)
+            XCTAssertEqual(proof.message, """
+            app.opensquadron.com wants you to sign in with your Solana account:
+            \(member.publicKey)
+
+            Manage member alerts for \(multisig) at https://api.opensquadron.com.
+
+            URI: https://app.opensquadron.com/
+            Version: 1
+            Chain ID: mainnet
+            Nonce: \(proof.nonce)
+            Issued At: 2023-11-14T22:13:20.000Z
+            Expiration Time: 2023-11-14T22:23:20.000Z
+            """)
+            XCTAssertEqual(proof.nonce.count, 32)
+            XCTAssertTrue(WalletDeeplinkProtocol.isValidRequestId(proof.nonce))
+            opener.onOpen = { url in
+                XCTAssertEqual(url.path, "/ul/v1/signMessage")
+                XCTAssertNil(manager.outstandingRequest)
+                let response = try! peer.approveMemberAlert(outbound: url, expected: proof)
+                XCTAssertEqual(manager.handleRedirect(response), .handledSuccess(.alerts))
+                XCTAssertEqual(manager.handleRedirect(response), .ignored)
+            }
+            let signature = try await manager.signMemberAlert(proof)
+            XCTAssertTrue(proof.verify(signature: signature))
+            XCTAssertNil(metadata.load().pendingRequest)
+            XCTAssertNil(metadata.load().coldStartCompletion)
+            do { _ = try await manager.signMemberAlert(proof); XCTFail("Reused a SIWS challenge") }
+            catch { XCTAssertEqual(error as? MemberAlertProofError, .invalid) }
+            XCTAssertThrowsError(try MemberAlertSignIn(address: member.publicKey, multisig: multisig,
+                apiOrigin: "https://api.opensquadron.com.example", now: clock.nowMs))
+            XCTAssertThrowsError(try MemberAlertSignIn(address: member.publicKey, multisig: multisig + "\nURI: https://example.org",
+                apiOrigin: MemberAlertSignIn.apiOrigin, now: clock.nowMs))
+            XCTAssertEqual(opener.openedURLs.count, 2)
+        }
+    }
+
+    func testWrongKeyLateCancelledAndChangedSignInsNeverReturnAProof() async throws {
+        let opener = RecordingURLOpener()
+        let clock = MutableTestClock(nowMs: 1_700_000_000_000)
+        let peer = try MockWalletAppPeer(wallet: .solflare)
+        let manager = DeeplinkWalletManager(urlOpener: opener, secretStore: InMemoryWalletSecretStore(),
+            metadataStore: InMemoryWalletMetadataStore(), nowProvider: { clock.nowMs })
+        opener.onOpen = { url in _ = manager.handleRedirect(try! peer.approveConnect(outboundURL: url)) }
+        let member = try await manager.connect(.solflare)
+        for problem in ["wrong key", "expired", "cancelled", "tampered", "declined"] {
+            let other = Base58.encode(Data(repeating: 12, count: 32))
+            let proof = try MemberAlertSignIn(address: problem == "wrong key" ? other : member.publicKey,
+                multisig: other, apiOrigin: MemberAlertSignIn.apiOrigin, now: clock.nowMs)
+            opener.onOpen = { url in
+                XCTAssertNotEqual(problem, "wrong key")
+                let reply = problem == "declined"
+                    ? try! peer.errorRedirect(outboundURL: url, code: 4001, message: "No")
+                    : try! peer.approveMemberAlert(outbound: url, expected: proof, tamper: problem == "tampered")
+                if problem == "cancelled" { manager.cancelPendingRequest() }
+                if problem == "expired" { clock.nowMs += 301_000 }
+                let result = manager.handleRedirect(reply)
+                if problem == "cancelled" { XCTAssertEqual(result, .ignored) }
+                if problem == "expired" { XCTAssertEqual(result, .expired) }
+                XCTAssertNotEqual(result, .handledSuccess(.alerts))
+            }
+            do { _ = try await manager.signMemberAlert(proof); XCTFail("Accepted \(problem)") }
+            catch { XCTAssertTrue(error is MemberAlertProofError) }
+            XCTAssertNil(manager.outstandingRequest)
+            XCTAssertNil(manager.pendingColdStartCompletion)
         }
     }
 

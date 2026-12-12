@@ -60,6 +60,7 @@ public struct WalletDeeplinkLimits: Equatable, Sendable {
 public enum WalletDeeplinkAction: String, Codable, Equatable, Sendable {
     case connect
     case sign
+    case alerts
     case disconnect
 }
 
@@ -318,6 +319,8 @@ public enum WalletDeeplinkProtocol {
         case .sign:
             // Strictly signTransaction (sign-only). Never signAndSendTransaction.
             methodPath = "signTransaction"
+        case .alerts:
+            methodPath = "signMessage"
         case .disconnect:
             methodPath = "disconnect"
         }
@@ -468,6 +471,52 @@ public enum WalletDeeplinkProtocol {
             throw WalletProtocolError.payloadTooLarge(wallet: wallet, urlLength: urlLength, limit: limit)
         }
         return (url, effectiveNonce)
+    }
+
+    /// Encrypted, UTF-8 member authentication, separate from signTransaction.
+    /// https://docs.phantom.com/phantom-deeplinks/provider-methods/signmessage
+    /// https://docs.solflare.com/solflare/technical/deeplinks/provider-methods/signmessage
+    static func buildMemberAlertURL(
+        proof: MemberAlertSignIn, wallet: WalletApp, dappPublicKey: Data, sharedSecret: Data,
+        session: String, requestId: String, limits: WalletDeeplinkLimits
+    ) throws -> (url: URL, nonce: Data) {
+        guard !session.isEmpty, dappPublicKey.count == WalletBoxCrypto.publicKeyBytes
+        else { throw MemberAlertProofError.invalid }
+        let nonce = try WalletBoxCrypto.generateNonce()
+        let json = StrictJSON.encodeData(.object([
+            "message": .string(Base58.encode(Data(proof.message.utf8))),
+            "display": .string("utf8"), jsonSession: .string(session),
+        ]), sortedKeys: true)
+        let payload = try WalletBoxCrypto.seal(plaintext: json, nonce: nonce, sharedSecret: sharedSecret)
+        let redirect = try redirectURL(wallet: wallet, action: .alerts, requestId: requestId)
+        let url = try buildURL(base: baseURL(for: wallet, method: .alerts), items: [
+            URLQueryItem(name: paramDappEncryptionPublicKey, value: Base58.encode(dappPublicKey)),
+            URLQueryItem(name: paramNonce, value: Base58.encode(nonce)),
+            URLQueryItem(name: paramRedirectLink, value: redirect.absoluteString),
+            URLQueryItem(name: paramPayload, value: Base58.encode(payload)),
+        ])
+        guard url.absoluteString.utf8.count <= limits.maxURLCharacters(for: wallet)
+        else { throw MemberAlertProofError.unavailable }
+        return (url, nonce)
+    }
+
+    static func memberAlertSignature(
+        url: URL, proof: MemberAlertSignIn, sharedSecret: Data, outboundNonce: Data
+    ) throws -> String {
+        guard url.absoluteString.utf8.count < 4096, url.user == nil, url.password == nil,
+              url.port == nil, url.fragment == nil else { throw MemberAlertProofError.invalid }
+        let params = try strictQueryParams(from: url)
+        try throwIfWalletError(params)
+        guard params.count == 2 else { throw MemberAlertProofError.invalid }
+        let nonce = try decodeBase58(requireParam(paramNonce, from: params), label: paramNonce)
+        let cipher = try decodeBase58(requireParam(paramData, from: params), label: paramData)
+        guard nonce.count == WalletBoxCrypto.nonceBytes, nonce != outboundNonce
+        else { throw MemberAlertProofError.invalid }
+        let bytes = try WalletBoxCrypto.open(ciphertext: cipher, nonce: nonce, sharedSecret: sharedSecret)
+        guard let json = try StrictJSON.parse(bytes).objectValue,
+              json.count == 1, let signature = json["signature"]?.stringValue,
+              proof.verify(signature: signature) else { throw MemberAlertProofError.invalid }
+        return signature
     }
 
     /// Builds a `disconnect` deeplink URL for Phantom or Solflare.
