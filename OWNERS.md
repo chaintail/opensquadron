@@ -293,4 +293,5 @@ RES-01: docs/integrations/**
 MCP-05: packages/mcp/README.md
 SQ-09: docs/guides/**
 L-13: apps/landing/**
+A-30: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/activity/**
 ```
