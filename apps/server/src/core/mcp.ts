@@ -1,24 +1,26 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { Address, Finding, FindingVerdict, ProposalView, SquadronListItem } from "@opensquadron/contracts";
-import type { AgentView, ProposalCard, ProposalListItem } from "@opensquadron/contracts/agentic";
-import { describe } from "@opensquadron/decode";
+import type { Address } from "@opensquadron/contracts";
+import type { AgentView } from "@opensquadron/contracts/agentic";
 import { createCmcTokenClient } from "@opensquadron/intel";
 import type { CoinGeckoTokenSource } from "@opensquadron/intel";
 import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
 import type { CoinGeckoAdapter, MarketSource } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import { createDiscoveryCache, discoverSquadrons } from "@opensquadron/squads";
+import { buildSwapPlan } from "@opensquadron/swap";
+import { createJupiterReader } from "@opensquadron/venue-jupiter";
 import { createMcpAuth } from "../mcp-host/auth/index.ts";
-import { createAuthenticatedMcpEndpoint, createReadToolHandlers } from "../mcp-host/endpoint/index.ts";
+import { createAuthenticatedMcpEndpoint } from "../mcp-host/endpoint/index.ts";
 import type { McpServices } from "../mcp-host/endpoint/index.ts";
-import { createIntelSource, MAX_AGE_MS, proposalFindings } from "../routes/intel/index.ts";
+import { createIntelSource } from "../routes/intel/index.ts";
 import type { IntelTokenClients } from "../routes/intel/index.ts";
 import { readCoinGeckoEnv, resolveServerCoinGeckoPlan } from "../routes/market/index.ts";
 import { createChainReadSource } from "../routes/read/index.ts";
 import type { ReadSource } from "../routes/read/index.ts";
 import type { CoreServices } from "./app.ts";
+import { createHostedTools } from "./mcpServices.ts";
 import type { MemberReader } from "./membership.ts";
 
 export interface McpHostOptions {
@@ -41,6 +43,7 @@ export interface McpHostOptions {
 const DEFAULT_M1_GATE = fileURLToPath(new URL("../../../../proof/gates/m1.json", import.meta.url));
 const DEFAULT_M2_GATE = fileURLToPath(new URL("../../../../proof/gates/m2.json", import.meta.url));
 const DEFAULT_D1_GATE = fileURLToPath(new URL("../../../../proof/gates/d1.json", import.meta.url));
+const DEFAULT_SWAP_GATE = fileURLToPath(new URL("../../../../proof/gates/s1.json", import.meta.url));
 const COINGECKO_ATTRIBUTION = { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" } as const;
 
 function readOptionalJson(path: string): unknown {
@@ -71,30 +74,6 @@ function resolveCookieKeys(core: CoreServices, configured: readonly string[] | u
   return generated;
 }
 
-function worstVerdict(findings: readonly Finding[]): FindingVerdict {
-  if (findings.some((finding) => finding.verdict === "stop")) return "stop";
-  if (findings.some((finding) => finding.verdict === "review")) return "review";
-  return "pass";
-}
-
-function agentRunId(memo: string | undefined): string | undefined {
-  if (!memo) return undefined;
-  const match = /^agent:([A-Za-z0-9._-]+)$/.exec(memo.trim());
-  return match?.[1];
-}
-
-function proposalTitle(proposal: ProposalView): string {
-  const first = proposal.actions[0];
-  if (first) return describe(first).title;
-  if (proposal.kind === "config") return "Configuration proposal";
-  if (proposal.kind === "batch") return "Batch proposal";
-  return "Proposal";
-}
-
-function unconfigured(tool: string): never {
-  throw new Error(`MCP service ${tool} is not configured on this host.`);
-}
-
 function buildDefaultServices(
   core: CoreServices,
   readAgent: (multisig: Address) => Promise<AgentView | null>,
@@ -108,18 +87,16 @@ function buildDefaultServices(
   const rpc = new SolanaRpc([core.config.rpcUrl, secondary], {
     fetch: fetcher, timeoutMs: core.config.rpcTimeoutMs, retries: 0, batchSize: 1,
   });
-  const vaultIndexes = env.READ_VAULT_INDEXES?.split(",").map((value) => Number(value.trim())).filter((n) => Number.isInteger(n) && n >= 0 && n <= 255) ?? [];
-  const readSource = options.readSource ?? createChainReadSource(rpc, { vaultIndexes, now });
-  const intelSource = createIntelSource(rpc, readSource);
-  const readHandlers = createReadToolHandlers({
-    source: readSource, appOrigin: core.config.siwsOrigin, now, evaluations: async () => [],
-  });
-
+  const vaultIndexes = env.READ_VAULT_INDEXES?.split(",").map(value => Number(value.trim())) ?? [];
+  if (vaultIndexes.some(index => !Number.isInteger(index) || index < 0 || index > 255)) throw new Error("Invalid READ_VAULT_INDEXES");
   const log = createCallLog();
   const timeoutMs = core.config.rpcTimeoutMs;
-  const providers: MarketSource[] = [
-    createKeylessMarket({ accounts: jsonRpcAccountReader(core.config.rpcUrl, (url, init) => fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })) }),
-  ];
+  const keyless = createKeylessMarket({
+    accounts: jsonRpcAccountReader(core.config.rpcUrl, (url, init) => fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })),
+    jupiter: { fetch: fetcher, now, timeoutMs }, pyth: { now },
+  });
+  const readSource = options.readSource ?? createChainReadSource(rpc, { market: keyless, vaultIndexes, now });
+  const providers: MarketSource[] = [keyless];
   const m1Gate = readOptionalJson(env.CMC_GATE_FILE?.trim() || DEFAULT_M1_GATE);
   const m2Gate = readOptionalJson(env.COINGECKO_GATE_FILE?.trim() || DEFAULT_M2_GATE);
   const d1Gate = readOptionalJson(DEFAULT_D1_GATE) ?? undefined;
@@ -164,83 +141,30 @@ function buildDefaultServices(
     ...(cmcTokens ? { cmc: cmcTokens } : {}),
   };
   const discoveryCache = createDiscoveryCache();
-
-  return {
-    ...readHandlers,
-    async list_squadrons(_input, context) {
-      const discovered = await discoverSquadrons({ rpc, gate: d1Gate, cache: discoveryCache, now }, context.principal.key, { signal: context.signal });
-      const squadrons: SquadronListItem[] = discovered.squadrons.map((item) => ({
-        multisig: item.multisig, threshold: item.threshold, memberCount: item.memberCount, pendingCount: 0, health: "ok",
-      }));
-      return { structuredContent: { squadrons } };
+  const swapGate = readOptionalJson(env.SWAP_GATE_FILE?.trim() || DEFAULT_SWAP_GATE);
+  const jupiter = createJupiterReader();
+  return createHostedTools({
+    rpc, now, appOrigin: core.config.siwsOrigin, source: readSource, readAgent, market, tokens,
+    intel: createIntelSource(rpc, readSource),
+    async discover(wallet, signal) {
+      const result = await discoverSquadrons({ rpc, gate: d1Gate, cache: discoveryCache, now }, wallet, { signal });
+      return result.squadrons.map(row => row.multisig);
     },
-    async list_proposals(input) {
-      const snapshot = await readSource.snapshot(input.multisig);
-      const [proposals, agent] = await Promise.all([
-        readSource.proposals(snapshot),
-        readAgent(input.multisig).catch(() => null),
-      ]);
-      const filtered = input.status ? proposals.filter((p) => p.status === input.status) : proposals;
-      const limited = input.limit === undefined ? filtered : filtered.slice(0, input.limit);
-      const items: ProposalListItem[] = limited.map((p) => ({
-        index: p.index,
-        status: p.status,
-        kind: p.kind,
-        title: proposalTitle(p),
-        creator: p.creator,
-        byAgent: Boolean((agent && p.creator === agent.key) || agentRunId(p.memo)),
-        approvals: p.approved.length,
-        threshold: p.threshold,
-        flags: p.flags.map((f) => f.code),
-        statusAt: p.statusAt,
-      }));
-      return { structuredContent: { multisig: input.multisig, proposals: items } };
+    activePolicy(multisig) {
+      const host = core.agentHost;
+      if (!host?.isOffered(multisig)) return null;
+      const policy = host.getActivePolicy(multisig);
+      return policy ? { policy, coSignatures: host.store.listActivePolicySignatures(multisig, policy.hash) } : null;
     },
-    async analyze_proposal(input) {
-      const at = now();
-      const snapshot = await intelSource.snapshot(input.multisig);
-      const proposal = await intelSource.proposal(snapshot, input.index);
-      if (!proposal) throw new Error("Proposal not found.");
-      const [history, balances, agent] = await Promise.all([
-        intelSource.history(snapshot),
-        intelSource.balances(snapshot).catch(() => undefined),
-        readAgent(input.multisig).catch(() => null),
-      ]);
-      const findings = await proposalFindings({
-        snapshot, proposal, balances, market, tokens, now: at, maxAgeMs: MAX_AGE_MS, scope: "innerAsVault",
-        history: { value: history.proposals, source: "chain", observedAt: at, slot: snapshot.slot, stale: history.unreadable > 0 },
-      });
-      const runId = agentRunId(proposal.memo);
-      const card: ProposalCard = {
-        kind: "proposal",
-        multisig: input.multisig,
-        index: proposal.index,
-        status: proposal.status,
-        proposalKind: proposal.kind,
-        creator: proposal.creator,
-        byAgent: Boolean((agent && proposal.creator === agent.key) || runId),
-        ...(runId ? { runId } : {}),
-        actions: proposal.actions,
-        flags: proposal.flags,
-        verdict: worstVerdict(findings),
-        findings,
-        approvals: { approved: proposal.approved.length, rejected: proposal.rejected.length, threshold: proposal.threshold },
-        ...(proposal.executableAt === undefined ? {} : { executableAt: proposal.executableAt }),
-        link: `${core.config.siwsOrigin}/s/${input.multisig}/p/${proposal.index}`,
-        observedAt: at,
-      };
-      return { structuredContent: card };
+    readRun(multisig, id) {
+      const host = core.agentHost;
+      return host?.isOffered(multisig) ? host.getRun(multisig, id) : null;
     },
-    async get_policies(input) {
-      return { structuredContent: { multisig: input.multisig, evaluations: [], observedAt: now() } };
-    },
-    async check_compliance() { return unconfigured("check_compliance"); },
-    async simulate_hedge() { return unconfigured("simulate_hedge"); },
-    async draft_transfer() { return unconfigured("draft_transfer"); },
-    async draft_swap() { return unconfigured("draft_swap"); },
-    async draft_perp_order() { return unconfigured("draft_perp_order"); },
-    async submitProposal() { return unconfigured("submit_proposal"); },
-  };
+    quote: request => jupiter.quote({ rpc, now: now() }, request),
+    quoteSwap: request => buildSwapPlan({
+      gate: swapGate, clientOptions: { fetch: fetcher, now, timeoutMs, maxRetries: 1 },
+    }, request),
+  });
 }
 
 /**

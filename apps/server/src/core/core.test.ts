@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { PublicKey } from "@solana/web3.js";
-import { ApiErrorSchema, HealthResponseSchema, SessionResponseSchema } from "@opensquadron/contracts";
+import { ApiErrorSchema, HealthResponseSchema, SessionResponseSchema, SquadronSnapshotSchema } from "@opensquadron/contracts";
+import snapshotFixture from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
+import { vaultPda } from "@opensquadron/txcheck";
 import {
   OAuthAuthorizationServerMetadataSchema,
   OAuthClientRegistrationSchema,
@@ -314,19 +316,35 @@ test("mounted MCP OAuth and Streamable HTTP routers answer at '/', refuse unauth
   const issuer = "http://localhost";
   const callback = "https://client.example/callback";
   const multisig = vector.input.address;
+  const snapshot = SquadronSnapshotSchema.parse(snapshotFixture);
+  snapshot.multisig = multisig;
+  snapshot.members[0]!.key = address;
+  snapshot.vaults = [{ index: 0, address: vaultPda(multisig, 0) }];
+  const outbound: string[] = [];
   const runtime = await createApp(
     config({ SIWS_ORIGIN: "https://app.opensquadron.com", MCP_ISSUER: issuer, RATE_LIMIT_MAX: "40", RATE_LIMIT_WINDOW_MS: "60000" }),
     {
       routesDirectory: join(dir, "empty-routes"),
       readMember: async (ms, key) => (ms === multisig && key === address ? { key, initiate: true, vote: true, execute: true } : null),
+      fetcher: async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const call = Array.isArray(body) ? body[0] : body;
+        outbound.push(call.method);
+        assert.equal(call.method, "getBalance");
+        assert.equal(call.params[0], snapshot.vaults[0]!.address);
+        const result = { jsonrpc: "2.0", id: call.id, result: { context: { slot: snapshot.slot }, value: 1_000_000_000 } };
+        return Response.json(Array.isArray(body) ? [result] : result);
+      },
       mcp: {
         cookieKeys: [randomBytes(32).toString("hex")],
-        services: {
-          list_squadrons: async (_input, context) => ({
-            structuredContent: {
-              squadrons: [{ multisig, threshold: 2, memberCount: 3, pendingCount: 0, health: "ok" as const }],
-            },
-          }),
+        env: {},
+        readSource: {
+          snapshot: async ms => { assert.equal(ms, multisig); return snapshot; },
+          balances: async () => [{ holder: "vault", vaultIndex: 0, owner: snapshot.vaults[0]!.address,
+            asset: { mint: "SOL", decimals: 9 }, amount: "1000000000",
+            price: { source: "pyth", observedAt: Date.now(), stale: false, value: "98.75" } }],
+          positions: async () => [], proposals: async () => [],
+          health: async () => [{ check: "test", verdict: "review", title: "Review", inputs: {}, sources: [] }],
         },
       },
     },
@@ -463,6 +481,23 @@ test("mounted MCP OAuth and Streamable HTTP routers answer at '/', refuse unauth
   assert.equal(called.status, 200, called.text);
   assert.notEqual(called.json.result.isError, true);
   assert.equal(called.json.result.structuredContent.squadrons[0].multisig, multisig);
+  assert.equal(called.json.result.structuredContent.squadrons[0].health, "warn");
+  async function tool(name: string, args: Record<string, unknown> = {}) {
+    const response = await rawCall("/mcp", "POST", { ...toolCall, params: { name, arguments: { multisig, ...args } } }, authHeaders);
+    assert.equal(response.status, 200);
+    return response.json.result;
+  }
+  assert.equal((await tool("get_treasury")).structuredContent.navUsd, "98.75");
+  assert.ok((await tool("check_compliance")).structuredContent.evaluations.some((row: {rule: string}) => row.rule === "threshold"));
+  const draft = await tool("draft_transfer", { mint: "SOL", amount: "0.04", to: snapshot.members[1]!.key });
+  assert.equal(draft.structuredContent.submitWith, "wallet");
+  assert.equal(draft.structuredContent.actions[0].amount, "0.04");
+  assert.match(draft.structuredContent.link, /\/draft#d=[A-Za-z0-9_-]+&expiresAt=\d+$/);
+  const confirmCode = draft._meta["opensquadron/confirmCode"];
+  assert.ok(confirmCode && !JSON.stringify(draft.content).includes(confirmCode) && !JSON.stringify(draft.structuredContent).includes(confirmCode));
+  assert.equal((await tool("submit_proposal", { draftId: draft.structuredContent.draftId, confirmCode })).isError, true);
+  assert.equal((await tool("get_treasury", { multisig: address })).isError, true);
+  assert.deepEqual(outbound, ["getBalance"]);
 
   // Malformed JSON sent to authenticated /mcp returns JSON-RPC -32700 (not core's ApiError).
   const badJson = await rawCall("/mcp", "POST", "{", authHeaders);

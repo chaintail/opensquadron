@@ -125,6 +125,39 @@ Only the token's SHA-256 digest is persisted. Expired sessions, consumed proofs 
 windows are pruned on requests. Session creation proves wallet ownership; it grants no squadron
 privilege on its own. The server never receives a wallet key or signs a human's transaction.
 
+## Connected apps
+
+The remote MCP endpoint is `/mcp` on `MCP_ISSUER`, which defaults to `SIWS_ORIGIN`.
+OAuth runs under `/oauth`. Both discovery documents live under `/.well-known`.
+The member session manages connected clients at `/v1/mcp/clients`. Wallet review links
+always point to the web application on `SIWS_ORIGIN`.
+
+Hosted reads use the one squadron in the connection's consent. Even the squadron list
+reads just that account. It calculates pending proposals and current health from the
+chain. The server checks active policy signatures against current voting members
+and the threshold. With no approved policy, `get_policies` still returns the on-chain
+settings checks. A missing price, stale feed or obsolete approval cannot yield a clean
+compliance result. A memo alone cannot identify an agent. A run link requires a matching
+agent creator, squadron, proposal index and stored proposal record.
+
+`simulate_hedge` estimates the change to short exposure on Jupiter using the actual spot
+balance and existing short positions. The preview rounds size toward zero at USD6 precision.
+An increase uses a fully collateralized size to look up the fee. A decrease requires a
+verified full-close fee on a single position. Mixed directions, pending fills and partial
+closes without a fee quote are unavailable. The preview gives no assurance of a fill.
+
+Transfers, swaps and perp orders produce a wallet review link valid for five minutes.
+The fragment contains the canonical request and its deadline. The server checks the
+selected vault, recipient and exact raw amounts where applicable. It reads the relevant
+balance even when an unrelated holding cannot be priced. A swap preview uses the G-S1
+allowlist and decodes the route. If no current route can be checked, the card requests
+a fresh quote in the app. A perp preview without collateral or slippage leaves those
+choices to the composer. All drafts require review. A price check can raise a stop.
+The app rebuilds the proposal, verifies the live accounts and requests fresh wallet
+authorization. This server path never passes caller-selected actions to the agent,
+signs a transaction, votes or executes. A confirmed wallet card keeps its original
+deadline if an agent becomes eligible later.
+
 ## Router registration and authorization
 
 At startup core discovers every `src/routes/<area>/index.ts`, in name order. A module exports
