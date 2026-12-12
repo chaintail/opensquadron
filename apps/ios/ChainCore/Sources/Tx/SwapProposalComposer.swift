@@ -46,6 +46,10 @@ public struct SwapProposalComposer: Sendable {
     /// Re-run after the hold and after sign-only wallet return. A new quote only
     /// tests drift. The frozen bytes, account mapping, floor and blockhash cannot change.
     public func revalidate(_ previous: ReviewedSwapProposal) async throws {
+        try await revalidate(previous, website: nil)
+    }
+
+    func revalidate(_ previous: ReviewedSwapProposal, website: WebsiteRequest?) async throws {
         let quote = previous.request.quote
         try quote.check()
         async let price = client.freshPrice(quote.swap, input: quote.input)
@@ -54,6 +58,7 @@ public struct SwapProposalComposer: Sendable {
             hash: previous.proposal.blockhash, previous: previous
         )
         let current = try await price
+        if let website { try website.checkMarket(current) }
         try current.check(slot: fresh.effects.slot)
         try quote.check(slot: fresh.effects.slot)
         try Task.checkCancellation()

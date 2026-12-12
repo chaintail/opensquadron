@@ -732,6 +732,22 @@ public final class SolanaRpcClient: Sendable {
         }
     }
 
+    /// A site blockhash never becomes the proposal's blockhash. Requiring both
+    /// providers to still accept it bounds the age of the original request.
+    func verifyWebsiteBlockhash(_ hash: String, slot: UInt64) async throws {
+        try Task.checkCancellation()
+        let secondary = try independentSecondary()
+        do {
+            async let a = fetchBlockhashValid(url: primaryURL, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
+            async let b = fetchBlockhashValid(url: secondary, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
+            let (first, second) = try await (a, b)
+            guard first && second else { throw WebsiteRequestError.expired }
+        } catch {
+            try Task.checkCancellation()
+            throw WebsiteRequestError.expired
+        }
+    }
+
     /// The caller validates both simulated effects against its reviewed instructions.
     /// A newly created proposal's timestamp may legitimately differ across slots.
     func simulatePair(
