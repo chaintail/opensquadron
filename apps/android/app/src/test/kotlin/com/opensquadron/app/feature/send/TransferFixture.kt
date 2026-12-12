@@ -60,14 +60,15 @@ internal class TransferFixture(
     val asset: TransferAsset = TransferAsset.Sol,
     val amount: String = "1250000000",
     val memo: String? = null,
+    vectorActor: Address? = null,
 ) : TransferRpc, TransferWallet, TransferSubmitter, TransferJournal {
     private val signer = WalletTestData.keyPair(311)
     override val pair = endpoints
-    val scope = SendScope(multisig, 0, Address(signer.address), pair)
+    val scope = SendScope(multisig, 0, vectorActor ?: Address(signer.address), pair)
     val recipient = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A")
-    val p = TransferProposal(multisig.value, "9007199254740993", 0, signer.address, recipient.value, asset, amount, memo)
+    val p = TransferProposal(multisig.value, "9007199254740993", 0, scope.creator.value, recipient.value, asset, amount, memo)
     private val token = asset as? TransferAsset.Token
-    private val sol = 20_000_000_000L
+    private val sol = if (vectorActor == null) 20_000_000_000L else 9_007_199_274_740_993L
     private val payerSol = 1_000_000_000L
     private val tokenBalance = 9_007_199_254_740_993L
     private val destinationBalance = if (token?.createRecipientAccount == true) 0L else 9L
@@ -124,7 +125,7 @@ internal class TransferFixture(
     fun roster(advanced: Boolean, permissions: Int = 7): AccountInfo {
         val bytes = rosterVector.copyOf()
         little(p.index.toLong() - if (advanced) 0 else 1).copyInto(bytes, 78)
-        signer.publicKey.copyInto(bytes, 132)
+        Base58.address(p.creator).copyInto(bytes, 132)
         bytes[164] = permissions.toByte()
         return account(p.multisig, 9_000_000L, SquadsAccounts.PROGRAM_ID, bytes)
     }
