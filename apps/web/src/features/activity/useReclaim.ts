@@ -5,7 +5,7 @@
  * `verifyPrepared` accepted it against the intent of what the sheet showed. The wallet's bytes are
  * compared with the checked ones before anything is sent.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
 import { verifySignedTransaction } from "../sign/intent.ts";
@@ -14,12 +14,14 @@ import type { BlockedReason } from "./model.ts";
 import { checkBeforeWallet, sameReclaim } from "./reclaim.ts";
 import type { ReclaimPort, ReclaimRead } from "./reclaim.ts";
 import { W } from "./words.ts";
+import type { Network } from "../../app/settings.ts";
+import { readReceipt, receiptKey, receiptStorage, reserveReceipt, removeReceipt } from "./recovery.ts";
 import { errorMessage } from "../../app/readError.ts";
 
 /** An already-signed reclaim close held until confirmed, failed, or proven expired on both endpoints. */
+type ReclaimSummary = Pick<ReclaimRead, "collector" | "actions">;
 export interface PendingReclaim {
-  readonly read: ReclaimRead;
-  readonly signedB64: string;
+  readonly read: ReclaimSummary;
   readonly signature: Sig;
   readonly lastValidBlockHeight: number;
 }
@@ -32,9 +34,10 @@ export type Phase =
   | { p: "blocked"; block: Block; read?: ReclaimRead }
   | { p: "ready"; read: ReclaimRead }
   | { p: "wallet"; read: ReclaimRead }
-  | { p: "sending"; read: ReclaimRead; signature: Sig }
-  | { p: "done"; read: ReclaimRead; signature: Sig }
-  | { p: "failed"; read: ReclaimRead; word: string; message: string; signature?: Sig };
+  | { p: "sending"; read: ReclaimSummary; signature: Sig; watching: boolean }
+  | { p: "pending"; read: ReclaimSummary; signature: Sig }
+  | { p: "done"; read: ReclaimSummary; signature: Sig }
+  | { p: "failed"; read: ReclaimSummary; word: string; message: string; signature?: Sig };
 
 const CHANGE = "The proposal or rent destination changed. Open it again to check the details.";
 
@@ -49,6 +52,7 @@ export type SignTransaction = (tx: VersionedTransaction) => Promise<VersionedTra
 export interface FlowInput {
   /** Null while the sheet is closed: nothing is read until a person opens it. */
   port: ReclaimPort | null;
+  network: Network;
   multisig: Address;
   index: U64;
   /** The connected key, or null when watching or not connected. */
@@ -77,7 +81,8 @@ function plain(e: unknown): string {
   return text.length > 140 ? `${text.slice(0, 137)}…` : text;
 }
 
-export function useReclaim({ port, multisig, index, signer, signTransaction, pending: initialPendingProp, onPendingChange, onSettled }: FlowInput) {
+export function useReclaim({ port, network, multisig, index, signer, signTransaction, pending: initialPendingProp, onPendingChange, onSettled }: FlowInput) {
+  const record = signer ? receiptKey(network, multisig, index, signer) : null;
   const [phase, setPhase] = useState<Phase>({ p: "checking" });
   const generation = useRef(0);
   const ready = useRef<Prepared | null>(null);
@@ -89,29 +94,40 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
   pendingChanged.current = onPendingChange;
 
   const setPending = useCallback((next: PendingReclaim | null) => {
+    if (record && !next && pendingRef.current) removeReceipt(receiptStorage(), record, pendingRef.current.signature);
     pendingRef.current = next;
     pendingChanged.current?.(next);
-  }, []);
+  }, [record]);
 
-  const settle = useCallback(async (entry: PendingReclaim, resumeOnly: boolean, gen: number) => {
+  const settle = useCallback(async (entry: PendingReclaim, gen: number, wire?: string) => {
     if (!port) return;
     broadcastAbort.current?.abort();
     const abort = new AbortController();
     broadcastAbort.current = abort;
-    setPhase({ p: "sending", read: entry.read, signature: entry.signature });
+    const resumeOnly = wire === undefined;
+    const uncertain = () => setPhase({ p: "pending", read: entry.read, signature: entry.signature });
+    setPhase({ p: "sending", read: entry.read, signature: entry.signature, watching: resumeOnly });
     try {
-      const outcome = await port.broadcast(entry.signedB64, entry.lastValidBlockHeight, {
+      const outcome = await port.broadcast(wire ?? "", entry.lastValidBlockHeight, {
         signature: entry.signature,
         resumeOnly,
         signal: abort.signal,
       });
       if (gen !== generation.current || abort.signal.aborted || outcome.state === "cancelled") return;
       switch (outcome.state) {
-        case "confirmed":
+        case "confirmed": {
+          // A previous tab may have left an obsolete receipt. Confirm closure itself on
+          // both endpoints before marking the rent as reclaimed.
+          if (resumeOnly) {
+            const state = await port.read(multisig, index);
+            if (gen !== generation.current || abort.signal.aborted) return;
+            if (state.kind !== "gone") return uncertain();
+          }
           setPending(null);
           setPhase({ p: "done", read: entry.read, signature: outcome.signature });
           settled.current?.();
           return;
+        }
         case "notSent":
           setPending(null);
           setPhase({ p: "failed", read: entry.read, word: W.sheetNotSent, message: plain(new Error(outcome.message)) });
@@ -124,20 +140,36 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
           setPending(null);
           setPhase({ p: "failed", read: entry.read, word: W.sheetFailed, message: BROADCAST_EXPIRED_MESSAGE, signature: outcome.signature });
           return;
-        case "undecided": {
-          const updated: PendingReclaim = { ...entry, signature: outcome.signature || entry.signature };
-          setPending(updated);
-          setPhase({ p: "failed", read: entry.read, word: W.sheetFailed, message: outcome.message, signature: updated.signature });
-          return;
-        }
+        case "undecided":
+          return uncertain();
       }
-    } catch (e) {
-      if (gen !== generation.current || abort.signal.aborted) return;
-      // Unexpected exception after signing: keep pending so a second signing is never offered before expiry.
-      setPending(entry);
-      setPhase({ p: "failed", read: entry.read, word: W.sheetFailed, message: plain(e), signature: entry.signature });
+    } catch {
+      if (gen === generation.current && !abort.signal.aborted) uncertain();
     }
-  }, [port, setPending]);
+  }, [port, multisig, index, setPending]);
+
+  // Check again just before signing. A different tab may have created a receipt
+  // while this one displayed the sheet. A broken record is never an empty slot.
+  const restore = useCallback((gen: number): boolean => {
+    if (!record || !port) return true;
+    if (pendingRef.current) {
+      void settle(pendingRef.current, gen);
+      return true;
+    }
+    const saved = readReceipt(receiptStorage(), record);
+    if (saved.kind === "empty") return false;
+    if (saved.kind !== "pending") {
+      setPhase({ p: "error", message: saved.kind === "unavailable"
+        ? "Allow local storage so this browser can check for an earlier reclaim."
+        : "The saved reclaim receipt is unreadable. Check the proposal and your wallet history before continuing." });
+      return true;
+    }
+    const { collector, signature, lastValidBlockHeight } = saved.receipt;
+    const entry: PendingReclaim = { read: { actions: [], collector }, signature, lastValidBlockHeight };
+    setPending(entry);
+    void settle(entry, gen);
+    return true;
+  }, [record, port, setPending, settle]);
 
   /** Read both endpoints, decide, build and check. Returns the checked transaction or sets a block. */
   const check = useCallback(async (gen: number): Promise<Prepared | null> => {
@@ -186,19 +218,16 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
   const start = useCallback(() => {
     const gen = ++generation.current;
     ready.current = null;
-    if (pendingRef.current && port) {
-      void settle(pendingRef.current, true, gen);
-      return;
-    }
+    if (restore(gen)) return;
     setPhase({ p: "checking" });
     void check(gen).then((r) => {
       if (!r || gen !== generation.current) return;
       ready.current = r;
       setPhase({ p: "ready", read: r.read });
     });
-  }, [check, port, settle]);
+  }, [check, restore]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (port && signer) start();
     return () => {
       generation.current++;
@@ -209,12 +238,9 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
   /** Consume a single hold before any await. Never replace a reviewed intent silently. */
   const confirm = useCallback(async () => {
     const gen = generation.current;
-    if (pendingRef.current) {
-      await settle(pendingRef.current, true, gen);
-      return;
-    }
+    if (restore(gen)) return;
     const shown = ready.current;
-    if (!shown || !port || !signer || !signTransaction) return;
+    if (!shown || !port || !signer || !signTransaction || !record) return;
     ready.current = null;
     setPhase({ p: "checking" });
     const r = await check(gen);
@@ -223,6 +249,7 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
       setPhase({ p: "blocked", block: { kind: "refused", message: CHANGE } });
       return;
     }
+    if (restore(gen)) return;
     const { read, prepared, bytes } = r;
     setPhase({ p: "wallet", read });
     let signed: Uint8Array;
@@ -257,23 +284,30 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
     const signature = verified.signature;
     const entry: PendingReclaim = {
       read,
-      signedB64,
       signature,
       lastValidBlockHeight: prepared.lastValidBlockHeight,
     };
-    setPending(entry);
-    await settle(entry, false, gen);
-  }, [port, signer, multisig, index, signTransaction, check, setPending, settle]);
-
-  /** "Back" from the wallet step, and "Try again" after a failure. While undecided, re-checks the same signature. */
-  const retry = useCallback(() => {
-    if (pendingRef.current && port) {
-      const gen = ++generation.current;
-      void settle(pendingRef.current, true, gen);
+    // A public receipt must be durable before the first broadcast. Serialize
+    // competing tabs where Web Locks is available. No key or wire is stored.
+    const reserve = () => gen === generation.current && read.collector !== null &&
+      reserveReceipt(receiptStorage(), record, { signature, collector: read.collector, lastValidBlockHeight: entry.lastValidBlockHeight });
+    let saved = false;
+    try {
+      saved = navigator.locks ? await navigator.locks.request(record, reserve) : reserve();
+    } catch { /* Storage is unavailable in some browser privacy modes. */ }
+    if (gen !== generation.current) {
+      if (saved) removeReceipt(receiptStorage(), record, signature);
       return;
     }
-    start();
-  }, [port, settle, start]);
+    if (!saved) {
+      if (!restore(gen)) setPhase({ p: "failed", read, word: W.sheetNotSent,
+        message: "Couldn’t save a recovery receipt. Free some storage and try again." });
+      return;
+    }
+    setPending(entry);
+    await settle(entry, gen, signedB64);
+  }, [port, signer, record, multisig, index, signTransaction, check, setPending, settle, restore]);
 
+  const retry = start;
   return { phase, confirm, retry };
 }

@@ -102,6 +102,10 @@ function useStack(): { stack: ReclaimStack | null; error: string | null; retry: 
 export function ActivityScreen() {
   const params = useParams();
   const multisig = params.multisig ?? "";
+  const { identity } = useIdentity();
+  const { settings } = useSettings();
+  const scope = JSON.stringify([multisig, settings.network, identity.mode,
+    identity.mode === "none" ? "" : identity.key, identity.mode === "wallet" ? identity.walletName : ""]);
   const { search } = useLocation();
   const { stack, error, retry } = useStack();
   const relocated = stack?.relocate && stack.relocate.from === multisig ? stack.relocate.to : null;
@@ -111,7 +115,7 @@ export function ActivityScreen() {
 
   if (!stack && !error) return <ActivitySkeleton />;
   if (relocated) return <ActivitySkeleton />;
-  const body = <ActivityPage multisig={multisig} stack={stack} stackError={error} retryStack={retry} />;
+  const body = <ActivityPage key={scope} multisig={multisig} stack={stack} stackError={error} retryStack={retry} />;
   return stack?.provider ? <DataProviderRoot provider={stack.provider}>{body}</DataProviderRoot> : body;
 }
 
@@ -447,10 +451,12 @@ function SheetFlow({ port, stackError, retryStack, multisig, proposal, pending, 
 }) {
   const { identity } = useIdentity();
   const { signTransaction } = useWallet();
+  const { settings } = useSettings();
   const signer = identity.mode === "wallet" ? { key: identity.key, wallet: identity.walletName } : null;
   const sign = useMemo<SignTransaction | undefined>(() => (signTransaction ? (tx) => signTransaction(tx) : undefined), [signTransaction]);
   const { phase, confirm, retry } = useReclaim({
     port: open ? port : null,
+    network: settings.network,
     multisig,
     index: proposal.index,
     signer: signer?.key ?? null,
