@@ -4,7 +4,7 @@ import { createFixtureData, FIXTURE_OBSERVED_AT } from "../../data/fixture/index
 import { describe } from "@opensquadron/decode";
 import { encodeVaultMessage } from "@opensquadron/txcheck";
 import { context, LIVE_INDEX, LIVE_MULTISIG, testSource } from "../../data/live/testsupport/source.ts";
-import { actionLines, dockState, hasUnknownInstruction, inTab, isFlagged, kindWord, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
+import { stripAmount, amountLine, actionLines, dockState, hasUnknownInstruction, inTab, isFlagged, kindWord, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
 import type { Tab, Viewer } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -129,4 +129,18 @@ test("the instruction list on a proposal the unknown-instruction block stops say
   assert.deepEqual(shown.filter((l) => l !== "Cannot approve or execute."), describe(unknown).lines.filter((l) => !/\bapprove\b/i.test(l)));
   // Decoded actions keep their wording as is.
   for (const q of [at("5"), at("6")]) for (const a of q.actions) assert.deepEqual(actionLines(q, a), describe(a).lines);
+});
+
+test("leveraged notional and actual collateral have separate labels, using the canonical collateral symbol", () => {
+  const p = createFixtureData().proposals.find(p => p.index === "6")!;
+  const action = p.actions.find(a => a.kind === "perp.open" || a.kind === "perp.close");
+  assert.ok(action?.kind === "perp.open" || action?.kind === "perp.close");
+  const asset = { mint: "SOL", decimals: 9, symbol: "USDC" };
+  p.actions = [{ ...action, sizeUsd: "125", collateral: { amount: "0.1", asset } }];
+  assert.match(stripAmount(p)!, /\$125\.00 notional · 0\.10*\sSOL collateral/);
+  assert.match(amountLine(p, "130")!, /\$125\.00 notional, 0\.10*\sSOL collateral/);
+  const independent = { ...action, sizeUsd: "250" };
+  delete independent.collateral;
+  p.actions = [independent];
+  assert.equal(stripAmount(p), "$250.00 notional");
 });

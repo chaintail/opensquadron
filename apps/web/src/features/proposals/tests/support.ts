@@ -99,9 +99,8 @@ export type Scenario =
   | "default" | "needs4" | "needsEmpty" | "loading" | "error" | "stale" | "mismatch" | "ready" | "execFailed"
   | "repropose" | "keeperWait" | "approveExecute" | "staleStrip";
 
-/** The page a scenario opens: the harness for edited data sets, the app itself for the plain one. */
+/** The path under test always uses an isolated fixture provider. */
 export function urlFor(scenario: Scenario, at: string): string {
-  if (scenario === "default") return at;
   return `/src/features/proposals/tests/harness.html?scenario=${scenario}&at=${encodeURIComponent(at)}`;
 }
 

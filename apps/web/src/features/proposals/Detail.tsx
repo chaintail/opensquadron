@@ -6,6 +6,8 @@ import { useMemo, useState } from "react";
 import type { DecodedAction, ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { DETAIL_PANEL_ORDER } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
+import { perpReference } from "../intel/marketChecks.ts";
+import { quote, outdated } from "../../data/market/prices.ts";
 import { CountdownChip, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
 import { DetailPanels, ReadErrorText, explorerUrl, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
@@ -362,8 +364,8 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
 
   const snapshot = squad.data;
   const needs = needsYou(p, snapshot, viewer, now);
-  const symbol = perp ? perp.market.split("-")[0] : undefined;
-  const mark = isFinished(p) ? undefined : markets.data?.find((m) => m.symbol === symbol)?.mark.value;
+  const reference = !isFinished(p) && perp ? quote(perpReference(perp, markets.data ?? [])) : null;
+  const mark = reference && !markets.isError && !outdated(reference, Date.now(), 60_000) ? reference.value : undefined;
   return (
     <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status}>
       {back}
