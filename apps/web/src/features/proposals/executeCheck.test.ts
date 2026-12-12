@@ -37,9 +37,9 @@ test("a live approved, unlocked proposal gets Execute once the device's execute 
   const { data, engine, advance, multisig } = setup();
   advance(400_000);
   const five = data.proposals.find((p) => p.index === "5")!;
-  const unchecked = { ...five, executeCheck: undefined, executableAt: FIXTURE_OBSERVED_AT };
+  const unchecked = { ...five, executeCheck: undefined };
   const viewer = { key: CONTROLLER, canSign: true };
-  const now = FIXTURE_OBSERVED_AT + 1000;
+  const now = five.executableAt! + 1000;
   const before = dockState(unchecked, data.snapshot, viewer, now);
   assert.deepEqual(before, { kind: "ready", canExecute: false, canCancel: true });
   const check = await checkExecute(engine, multisig, "5", CONTROLLER);
@@ -67,9 +67,9 @@ test("a failing execute, an endpoint disagreement and an unapproved proposal kee
 test("a check that is still locked or failed runs again, and Execute opens only when a later check is confirmed (fix review R3)", async () => {
   const { data, engine, advance, multisig } = setup();
   const five = data.proposals.find((p) => p.index === "5")!;
-  const unchecked = { ...five, executeCheck: undefined, executableAt: FIXTURE_OBSERVED_AT };
+  const unchecked = { ...five, executeCheck: undefined };
   const viewer = { key: CONTROLLER, canSign: true };
-  const now = FIXTURE_OBSERVED_AT + 1000;
+  const now = five.executableAt! + 1000;
   // The local countdown has ended; the chain Clock has not reached the release yet.
   const first = await checkExecute(engine, multisig, "5", CONTROLLER);
   assert.deepEqual(first, { scope: "execute", verdict: "unconfirmed", reason: "locked", diffs: [] });
@@ -98,9 +98,9 @@ test("FIX-SLOT: behind execute check and proposal list/detail reads stay checkin
   const { data, engine, advance, multisig } = setup();
   advance(400_000);
   const five = data.proposals.find((p) => p.index === "5")!;
-  const unchecked = { ...five, executeCheck: undefined, executableAt: FIXTURE_OBSERVED_AT };
+  const unchecked = { ...five, executeCheck: undefined };
   const viewer = { key: CONTROLLER, canSign: true };
-  const now = FIXTURE_OBSERVED_AT + 1000;
+  const now = five.executableAt! + 1000;
   const behindErr = new EndpointBehindError({
     endpoint: "https://solana-rpc.publicnode.com/",
     minContextSlot: 500,
