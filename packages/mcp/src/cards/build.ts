@@ -13,7 +13,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 
 /** Order only matters for constants read at load; functions are hoisted. `app.ts` is last: it starts the card. */
-export const CLIENT_FILES = ["exact", "time", "vnode", "glyphs", "words", "rules", "checks", "hold", "views", "app"] as const;
+export const CLIENT_FILES = ["exact", "time", "vnode", "glyphs", "words", "rules", "checks", "hold", "views", "bridge", "app"] as const;
 export const GENERATED_PATH = fileURLToPath(new URL("./client.generated.js", import.meta.url));
 
 const DECLARATION = /^(?:export\s+)?(?:async\s+)?(?:function\s*\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/;

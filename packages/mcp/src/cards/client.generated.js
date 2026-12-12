@@ -591,7 +591,6 @@ const DRAFT_IDLE = { ack: false, phase: "idle", hold: 0 };
 const LINES_SHOWN = 6;
 const ALLOCATION_SHOWN = 5;
 const FINDINGS_SHOWN = 3;
-const PASSING_RULES_SHOWN = 3;
 const EXPOSURE_SHOWN = 4;
 const PATTERNS = ["solid", "hatch", "cross", "dots", "lines", "open"];
 const COINGECKO_ATTRIBUTION = { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" };
@@ -599,6 +598,7 @@ function safeHref(raw ) {
 if (!raw) return undefined;
 try {
 const u = new URL(raw);
+if (u.username || u.password) return undefined;
 if (u.protocol === "https:") return u.href;
 if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return u.href;
 } catch {
@@ -981,8 +981,6 @@ const bandOf = d.hedge?.band ? { symbol: d.hedge.symbol , min: d.hedge.band.min,
 const all = d.evaluations.map((e) => ruleView(e, bandOf));
 const breaches = all.filter((r) => r.breach);
 const passing = all.filter((r) => !r.breach);
-const shown = [...breaches, ...passing.slice(0, PASSING_RULES_SHOWN)];
-const hidden = passing.length - Math.min(passing.length, PASSING_RULES_SHOWN);
 const exp = exposureRows(d.exposure);
 const maxBar = exp.reduce((m, e) => (compareExact(absExact(e.spotUsd), m) > 0 ? absExact(e.spotUsd) : compareExact(absExact(e.perpUsd), m) > 0 ? absExact(e.perpUsd) : m), "0");
 const word = riskActionWord(d);
@@ -1002,7 +1000,11 @@ h(
 h(
 "div",
 { class: "col col-a" },
-section(null, h("ul", { class: "rules", "data-testid": "c3-rules" }, ...shown.map(ruleRowView), hidden > 0 ? h("li", { class: "rule-more type-caption" }, `+${hidden} rules`) : null)),
+section(null, h("ul", { class: "rules", "data-testid": "c3-rules" }, ...breaches.map(ruleRowView),
+passing.length ? h("li", { class: "rule-more", "data-testid": "c3-passing" },
+h("details", null,
+h("summary", { class: "type-label" }, passing.length + (passing.length === 1 ? " passing rule" : " passing rules")),
+h("ul", { class: "rules" }, ...passing.map(ruleRowView)))) : null)),
 ),
 h(
 "div",
@@ -1029,10 +1031,14 @@ h("span", { class: "erow-share type-mono-small" }, `${percent(absExact(e.navShar
 ),
 d.hedge
 ? h(
-"div",
+"details",
 { class: "hedge", "data-testid": "c3-hedge" },
-h("div", { class: "hhead-row" }, h("span", { class: "placard type-placard" }, "Preview"), h("span", { class: "hmeta type-body" }, h("span", null, "Notional ", h("b", null, usd(d.hedge.notionalUsd, "halfEven"))), h("span", null, "Fee ", h("b", null, usd(d.hedge.feeUsd, "halfEven"))))),
-h("span", { class: "htitle type-heading" }, hedgeTitle(d.hedge)),
+h("summary", { class: "type-label" },
+h("span", { class: "placard type-placard" }, "Preview "),
+h("span", { class: "htitle" }, hedgeTitle(d.hedge)),
+h("span", { class: "hmeta type-body" },
+h("span", null, "Notional ", h("b", null, usd(d.hedge.notionalUsd, "halfEven"))),
+h("span", null, "Fee ", h("b", null, usd(d.hedge.feeUsd, "halfEven"))))),
 h("div", { class: "hpoints" }, h("div", { class: "hhead type-caption", "aria-hidden": "true" }, h("span", null), h("span", null, "Spot"), h("span", null, "Perp"), h("span", null, "Net"), h("span", null)), pointView("Before", d.hedge.before, "c3-hedge-before"), pointView("After", d.hedge.after, "c3-hedge-after")),
 bandView(d.hedge),
 )
@@ -1057,8 +1063,8 @@ return left <= 0 ? { over: true, text: "Draft expired" } : { over: false, text: 
 }
 function submitMode(d , env ) {
 if (simulationTag(d).id === "contradicted") return "contradicted";
-if (d.submitWith === "wallet") return "wallet";
 if (draftExpiry(d, env).over) return "expired";
+if (d.submitWith === "wallet") return "wallet";
 return "hold";
 }
 function holdLabel(d , ui ) {
@@ -1071,9 +1077,13 @@ return d.verdict === "stop" ? "Submit proposal anyway" : "Submit proposal";
 function submitBlock(d , env , ui ) {
 const mode = submitMode(d, env);
 if (mode === "contradicted") return h("div", { class: "nothing type-label", "data-testid": "c4-nothing" }, verdictGlyph("stop"), h("span", null, "Simulation disagrees. Nothing to submit."));
-if (mode === "wallet" || ui.walletLink !== undefined) return h("div", { class: "submit" }, link("c4-wallet-link", "Open in OpenSquadron to propose", ui.walletLink ?? d.link));
 if (mode === "expired" && ui.phase !== "done") {
-return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`));
+return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${draftTitle(d, env)}`));
+}
+if (mode === "wallet" || ui.walletLink !== undefined) {
+return h("div", { class: "submit" },
+link("c4-wallet-link", "Open in OpenSquadron to propose", ui.walletLink ?? d.link),
+h("span", { class: "expiry type-mono-small", "data-testid": "c4-expiry" }, draftExpiry(d, env).text));
 }
 const stop = d.verdict === "stop";
 const locked = stop && !ui.ack && ui.phase === "idle";
@@ -1084,7 +1094,7 @@ const result =
 done
 ? h("div", { class: "result type-label", "data-testid": "c4-result" }, h("span", null, ui.result?.index !== undefined ? `Proposal #${ui.result.index}` : "Proposal created"), link("c4-result-open", "Open in OpenSquadron", ui.result?.link ?? d.link))
 : failed
-? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`))
+? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${draftTitle(d, env)}`))
 : null;
 return h(
 "div",
@@ -1103,12 +1113,33 @@ done || failed ? null : h("span", { class: "expiry type-mono-small", "data-testi
 result,
 );
 }
+function requested(d ) {
+const request = d.request;
+switch (request.tool) {
+case "draft_transfer": {
+const a = request.args;
+return ["Send " + a.amount + " " + shortKey(a.mint), "Recipient " + shortKey(a.to)];
+}
+case "draft_swap": {
+const a = request.args;
+return ["Swap " + a.sellAmount + " " + shortKey(a.sellMint), "Receive " + shortKey(a.buyMint), "Get a fresh quote before proposing."];
+}
+case "draft_perp_order": {
+const a = request.args;
+return [(a.op === "close" ? "Close " : "Open ") + a.symbol + " " + a.side, "Notional $" + a.notionalUsd,
+...(a.collateralUsd ? ["Collateral $" + a.collateralUsd] : []), "Confirm the market and price in the app."];
+}
+}
+}
+function draftTitle(d , env ) {
+return actionTitle(d.actions, env.wording) || requested(d)[0] ;
+}
 function draftView(d , env , ui = DRAFT_IDLE) {
-const lines = actionLines(d.actions, env.wording);
+const lines = d.actions.length ? actionLines(d.actions, env.wording) : requested(d).slice(1);
 const sim = simulationTag(d);
 const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
 const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
-const title = actionTitle(d.actions, env.wording);
+const title = draftTitle(d, env);
 return h(
 "article",
 { class: "card card-draft", "data-testid": "c4", "data-card": "draft" },
@@ -1145,9 +1176,95 @@ return draftView(data, env, ui);
 }
 }
 
+// ---- bridge
+function connectFrame(update ) {
+if (window.parent === window) return;
+const view = {};
+const peer = window.parent;
+const protocolVersion = "2026-01-26";
+let origin ;
+let ready = false;
+let sequence = 0;
+let closed = false;
+const pending = new Map ();
+const post = (fields ) => {
+if (!closed) peer.postMessage({ jsonrpc: "2.0", ...fields }, !origin || origin === "null" ? "*" : origin);
+};
+const call = (method , params ) => new Promise((resolve, reject) => {
+if (closed) { reject(new Error("Card closed")); return; }
+const id = ++sequence;
+const timeout = window.setTimeout(() => pending.get(id)?.(null, true), 20_000);
+pending.set(id, (value, failed) => {
+pending.delete(id);
+clearTimeout(timeout);
+if (failed) reject(new Error("The host could not complete the action."));
+else resolve(value);
+});
+post({ method, params, id });
+});
+const context = (value ) => {
+if (value && typeof value === "object" && "theme" in value && (value.theme === "light" || value.theme === "dark")) view.theme = value.theme;
+};
+const receive = (e ) => {
+if (e.source !== peer || closed || (origin !== undefined && e.origin !== origin)) return;
+const data = e.data ;
+if (!data || data.jsonrpc !== "2.0") return;
+if (!data.method && typeof data.id === "number") {
+const resolve = pending.get(data.id);
+if (!resolve) return;
+origin ??= e.origin;
+resolve(data.result, !!data.error);
+return;
+}
+if (!ready) return;
+const params = data.params ;
+switch (data.method) {
+case "ui/notifications/tool-result":
+view.toolOutput = params?.isError ? null : params?.structuredContent;
+view.toolResponseMetadata = params?._meta ?? null;
+break;
+case "ui/notifications/host-context-changed":
+context(params);
+break;
+case "ui/notifications/tool-input":
+case "ui/notifications/tool-cancelled":
+view.toolOutput = view.toolResponseMetadata = null;
+break;
+case "ui/resource-teardown":
+post({ result: {}, id: data.id });
+closed = true;
+window.removeEventListener("message", receive);
+for (const done of pending.values()) done(null, true);
+view.toolOutput = view.toolResponseMetadata = null;
+break;
+default: return;
+}
+update();
+};
+window.addEventListener("message", receive);
+void call("ui/initialize", {
+protocolVersion, appInfo: { name: "OpenSquadron", version: "1.0.0" }, appCapabilities: { availableDisplayModes: ["inline"] },
+}).then(result => {
+const init = result ;
+if (init?.protocolVersion !== protocolVersion || !init.hostCapabilities) return;
+context(init.hostContext);
+if (init.hostCapabilities.serverTools) view.callTool = (name, args) => call("tools/call", { name, arguments: args });
+if (init.hostCapabilities.openLinks) view.openExternal = ({ href }) => { void call("ui/open-link", { url: href }).catch(() => {}); };
+view.sendFollowUpMessage = ({ prompt }) => {
+void call("ui/message", { role: "user", content: [{ type: "text", text: prompt }] }).catch(() => {});
+};
+view.notifyIntrinsicHeight = height => post({ method: "ui/notifications/size-changed", params: { height } });
+ready = true;
+post({ method: "ui/notifications/initialized", params: {} });
+update();
+}).catch(() => { window.removeEventListener("message", receive); });
+return view;
+}
+
 // ---- app
+let frame ;
 function host() {
-return ((window ).openai ?? {}) ;
+return ((window ).openai ?? frame ?? {}) ;
 }
 const PHASES = ["idle", "holding", "submitting", "done", "failed"] ;
 function restoreUi(raw ) {
@@ -1189,11 +1306,17 @@ paths: { mark: ["--mark-darts-north", "--mark-darts-west", "--mark-darts-east", 
 function boot() {
 const root = document.getElementById("card");
 if (!root) return;
-let ui = restoreUi(host().widgetState?.draftUi);
+let ui = { ...DRAFT_IDLE };
+let activeId ;
+let revision = 0;
 let timer ;
 const readData = () => {
 const d = host().toolOutput ;
 return d && typeof d === "object" && d.kind === CARD_KIND ? (d ) : null;
+};
+const identify = () => {
+const data = readData();
+return data?.kind === "draft" ? data.draftId : undefined;
 };
 const report = () => {
 const hgt = Math.ceil(document.documentElement.getBoundingClientRect().height);
@@ -1249,11 +1372,17 @@ report();
 };
 const persist = () => {
 if (ui.phase === "holding" || ui.phase === "submitting") return;
-void host().setWidgetState?.({ draftUi: { ack: ui.ack, phase: ui.phase, hold: 0, result: ui.result, reason: ui.reason, walletLink: ui.walletLink } });
+void host().setWidgetState?.({ draftId: activeId, draftUi: { ack: ui.ack, phase: ui.phase, hold: 0, result: ui.result, reason: ui.reason, walletLink: ui.walletLink } });
 };
 root.addEventListener("click", (ev) => {
 const el = (ev.target )?.closest ("[data-action]");
 if (!el) return;
+if (el.dataset.testid === "c4-wallet-link") {
+const d = readData();
+if (!d || d.kind !== "draft" || d.draftId !== activeId || Date.now() >= d.expiresAt) {
+ev.preventDefault(); render(); return;
+}
+}
 if (el.dataset.action === "open") {
 const href = el.dataset.href;
 if (href && host().openExternal) {
@@ -1282,23 +1411,29 @@ const label = btn.querySelector(".hold-label");
 if (label) label.textContent = text;
 };
 const finishHold = async () => {
+const d = readData();
+const ready = d?.kind === "draft" && d.draftId === activeId && submitMode(d, envNow()) === "hold"
+&& (d.verdict !== "stop" || ui.ack) && holding?.isConnected && !document.hidden;
 holding = null;
+if (!ready) { ui = { ...DRAFT_IDLE }; render(); return; }
+const current = revision;
 ui = { ...ui, phase: "submitting", hold: 1 };
 render();
 (navigator ).vibrate?.(10);
-const d = readData();
-if (!d || d.kind !== "draft") return;
 const meta = host().toolResponseMetadata ?? {};
 const code = meta["opensquadron/confirmCode"];
-const draftId = typeof meta["opensquadron/draftId"] === "string" ? (meta["opensquadron/draftId"] ) : d.draftId;
+const draftId = meta["opensquadron/draftId"];
 const fail = (reason ) => {
+if (revision !== current) return;
 ui = { ...ui, phase: "failed", hold: 0, reason };
 render();
 persist();
 };
-if (typeof code !== "string" || !host().callTool) return fail("Could not submit.");
+if (typeof code !== "string" || !code || !host().callTool || draftId !== d.draftId ||
+meta["opensquadron/expiresAt"] !== d.expiresAt) return fail("Review a fresh draft before submitting.");
 try {
 const res = readSubmitResult(await host().callTool?.("submit_proposal", { multisig: d.multisig, draftId, confirmCode: code }));
+if (revision !== current) return;
 if (res.error) return fail(res.reason?.slice(0, 120) ?? "Could not submit.");
 if (res.outcome === "openInApp") {
 ui = { ...ui, phase: "idle", hold: 0, walletLink: res.link ?? d.link };
@@ -1346,6 +1481,9 @@ fill.style.transform = "scaleX(0)";
 const d = readData();
 if (d && d.kind === "draft") setHoldLabel(btn, d.verdict === "stop" ? "Submit proposal anyway" : "Submit proposal");
 };
+window.addEventListener("blur", cancelHold);
+document.addEventListener("visibilitychange", () => { if (document.hidden) cancelHold(); });
+root.addEventListener("focusout", cancelHold);
 const holdButton = (ev ) => (ev.target )?.closest ("[data-action=hold]") ?? null;
 root.addEventListener("pointerdown", (ev) => {
 const btn = holdButton(ev);
@@ -1372,20 +1510,32 @@ if (holding && (k === " " || k === "Enter")) cancelHold();
 });
 const tick = () => {
 const d = readData();
-if (!d || d.kind !== "draft" || holding) return;
+if (!d || d.kind !== "draft") return;
+if (holding && Date.now() < d.expiresAt) return;
+if (holding) cancelHold();
 const e = draftExpiry(d, { now: Date.now() });
 const el = root.querySelector("[data-testid=c4-expiry]");
-if (e.over && ui.phase !== "done") render();
+if (e.over && ui.phase !== "done" && el && !el.classList.contains("expired")) render();
 else if (el && el.tagName === "SPAN" && !e.over) el.textContent = e.text;
 };
 timer = window.setInterval(tick, 1000);
 void timer;
-window.addEventListener("openai:set_globals", () => {
-ui = ui.phase === "idle" ? restoreUi(host().widgetState?.draftUi) : ui;
+const refresh = () => {
+cancelHold();
+const id = identify();
+if (id !== activeId) {
+activeId = id;
+revision++;
+const stored = host().widgetState;
+ui = restoreUi(id && stored?.draftId === id ? stored.draftUi : undefined);
+if (ui.phase === "holding") ui = { ...DRAFT_IDLE };
+}
 render();
-});
+};
+window.addEventListener("openai:set_globals", refresh);
+if (!(window ).openai) frame = connectFrame(refresh);
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.documentElement);
-render();
+refresh();
 void document.fonts?.ready.then(() => {
 fit();
 report();
