@@ -103,9 +103,12 @@ function readJson<T>(path: string): T {
 }
 
 function loadContractFixtures() {
+  const legacy = readJson<PerpPosition[]>(join(CORE_FIXTURES, "positions.json"));
   return {
     snapshot: readJson<SquadronSnapshot>(join(CORE_FIXTURES, "snapshot.json")),
-    positions: readJson<PerpPosition[]>(join(CORE_FIXTURES, "positions.json")),
+    legacy,
+    // Model the old fixture after final settlement and explicit reporting of zero fees.
+    positions: legacy.map(({ pending: _request, ...row }) => ({ ...row, accruedFeesUsd: "0" })),
     positionsV13: readJson<PerpPosition[]>(join(CORE_FIXTURES, "v1-3/positions.json")),
     proposals: readJson<ProposalView[]>(join(CORE_FIXTURES, "proposals.json")),
     findings: readJson<Finding[]>(join(CORE_FIXTURES, "findings.json")),
@@ -499,8 +502,10 @@ test("stale readings are marked old and non-CoinGecko readings never carry CoinG
 
   assert.equal(rendered.attribution, undefined);
   assert.ok(!rendered.text.includes("Powered by Coingecko API"));
-  assert.deepEqual(rendered.briefing?.nav.priceSources, ["cmc", "chain"]);
+  assert.equal(rendered.briefing, null);
   const navFig = rendered.figures.find((x) => x.key === "nav.total")!;
+  assert.deepEqual(navFig.sources.map(s => s.source), ["cmc", "chain"]);
+  assert.equal(navFig.value, null);
   assert.equal(navFig.stale, true);
   assert.ok(navFig.sources.some((s) => s.source === "cmc" && s.stale && s.label === "CMC 6 min old"));
   assert.match(rendered.text, /CMC 6 min old/);
@@ -1247,4 +1252,68 @@ test("runBriefingDuty never crashes on failing market, positions, or proposals a
   assert.match(rendered.text, /Proposals source is missing/);
   assert.equal(formatUsd("-12.40"), "\u2212$12.40");
   assert.equal(formatUsd("1290.42", { signed: true }), "+$1,290.42");
+});
+test("incomplete settlement or fees leave venue-only treasury value unknown", async () => {
+  const f = loadContractFixtures();
+  const base = { snapshot: f.snapshot, multisig: f.snapshot.multisig, at: 1796385600000, balances: [], proposals: [], runs: [] };
+  const fresh = await buildBriefing({ ...base, positions: f.positionsV13 });
+  assert.equal(fresh.briefing?.nav.navUsd, "269.60");
+  for (const positions of [
+    [f.legacy[0]!],
+    [{ ...f.legacy[1]!, accruedFeesUsd: "0" }],
+    [{ ...f.positionsV13[0]!, equityUsd: "212.45" }],
+    [{ ...f.positionsV13[0]!, owner: f.snapshot.multisig }],
+  ]) {
+    const result = await buildBriefing({ ...base, positions, policy: f.policy });
+    assert.equal(result.briefing, null);
+    assert.equal(result.sections[2].status, "missing");
+    assert.match(result.text, /equity cannot be verified/);
+  }
+});
+
+test("duty uses the completed read clock and refuses expired or interrupted baselines", async () => {
+  const f = loadContractFixtures();
+  const multisig = f.snapshot.multisig;
+  const at = 1796385600000;
+  for (const scenario of ["ok", "wrong", "expired", "paused", "future", "no proposals response"]) {
+    const briefingStore = new MemoryBriefingStore();
+    let now = at;
+    const source: TreasurySource = {
+      snapshot: async () => scenario === "wrong" ? { ...f.snapshot, multisig: f.snapshot.createKey } : f.snapshot,
+      balances() { throw new Error("needs account evidence"); },
+      positions() { throw new Error("needs mark evidence"); },
+      balancesWithEvidence: async () => ({
+        balances: [fixtureBalances(f.snapshot)[1]!],
+        observedAt: at,
+      }),
+      positionsWithEvidence: async () => ({
+        positions: f.positionsV13, observedAt: at, sourceAt: scenario === "expired" ? at - 60_000 : at,
+      }),
+    };
+    const market: MarketData = {
+      id: "keyless",
+      prices: async () => {
+        now = at + 1;
+        return { [USDC_MINT]: { value: "1", source: "pyth", observedAt: scenario === "future" ? now + 1 : now, sourceAt: at, stale: false } };
+      },
+      history: async () => [],
+      pools: async () => [],
+      tokenInfo: async () => ({ flags: [] }),
+    };
+    const result = await runBriefingDuty({
+      multisig, now: () => now, source, market, briefingStore, isPaused: () => scenario === "paused",
+      proposals: async () => {
+        if (scenario === "no proposals response") throw new Error("request interrupted");
+        return [];
+      },
+    });
+    if (scenario === "ok") {
+      assert.equal(result.briefing?.nav.navUsd, "4469.60");
+      assert.equal(result.briefing?.at, at + 1);
+      assert.equal(briefingStore.list(multisig).length, 1);
+    } else {
+      assert.equal(briefingStore.latest(multisig), null, scenario);
+      assert.equal(result.briefing, null, scenario);
+    }
+  }
 });

@@ -160,6 +160,10 @@ function buildDefaultServices(
       const host = core.agentHost;
       return host?.isOffered(multisig) ? host.getRun(multisig, id) : null;
     },
+    readProposalRun(multisig, index) {
+      const host = core.agentHost;
+      return host?.isOffered(multisig) ? host.getRunForProposal(multisig, index) : null;
+    },
     quote: request => jupiter.quote({ rpc, now: now() }, request),
     quoteSwap: request => buildSwapPlan({
       gate: swapGate, clientOptions: { fetch: fetcher, now, timeoutMs, maxRetries: 1 },

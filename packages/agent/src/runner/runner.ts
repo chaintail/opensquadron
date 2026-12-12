@@ -17,7 +17,7 @@ import type {
   AgentRunOption, AgentRunRecord, NamedReading, Policy, PolicyEvaluation,
 } from "@opensquadron/contracts/agentic";
 import { breaches, checkPolicyThreshold } from "@opensquadron/policy";
-import { compare } from "@opensquadron/risk";
+import { checkedTreasuryTime, compare } from "@opensquadron/risk";
 import {
   SQUADS_PROGRAM_ID, accountFilters, decodeMultisig, decodeSquadsAccount, loadProposals, proposalPda, proposalStatus,
   spendingLimitView, squadronSnapshot,
@@ -28,7 +28,7 @@ import type { AgentSigner, GuardedSignature } from "../guard/server.ts";
 import { chooseOption, createRuleProvider } from "../llm/index.ts";
 import type { NamedLlmProvider } from "../llm/index.ts";
 import {
-  DEFAULT_MAX_AGE_MS, USDC, evaluateOptionPolicy, readCoinGecko, readTreasury, sizeOptions,
+  DEFAULT_MAX_AGE_MS, USDC, evaluateOptionPolicy, namedInputs, readCoinGecko, readTreasury, sizeOptions,
 } from "../tools/index.ts";
 import { draftProposal, readTransactionBuffer, signDraftStep } from "../tools/server.ts";
 import type { DraftStep } from "../tools/server.ts";
@@ -122,6 +122,8 @@ export function makeRunId(now: UnixMs = Date.now()): string {
   const iso = new Date(now).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   return `run-${iso}-${randomBytes(4).toString("hex")}`;
 }
+
+class TreasuryReadError extends Error {}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -1054,6 +1056,12 @@ export class AgentRunner {
       snapshot: (m) => withAbort(source.snapshot(m), signal, deadlineMs),
       balances: (s) => withAbort(source.balances(s), signal, deadlineMs),
       positions: (s) => withAbort(source.positions(s), signal, deadlineMs),
+      ...(source.balancesWithEvidence ? {
+        balancesWithEvidence: s => withAbort(source.balancesWithEvidence!(s), signal, deadlineMs),
+      } : {}),
+      ...(source.positionsWithEvidence ? {
+        positionsWithEvidence: s => withAbort(source.positionsWithEvidence!(s), signal, deadlineMs),
+      } : {}),
     };
 
     let currentPolicyHash: string | undefined;
@@ -1063,7 +1071,7 @@ export class AgentRunner {
     const partialUnfinished: U64[] = [];
 
     try {
-      if (await withAbort(Promise.resolve(opts.isPaused?.()), signal, deadlineMs)) return null;
+      if (await withAbort(Promise.resolve(opts.isPaused?.(trigger)), signal, deadlineMs)) return null;
 
       // AG-26: fail fast with zero RPC calls when this squadron's per-window share is already spent.
       if (opts.hostRpcBudget !== undefined && opts.hostRpcBudget.remaining() <= 0) {
@@ -1088,7 +1096,11 @@ export class AgentRunner {
       const verifiedSnapshot = opts.verifyPermissionsOnChain !== false
         ? await verifyOnChainAgentPermissions(rpc, multisig, agentKey, secondaryRpc ? { secondaryRpc } : {})
         : null;
-      const rawTreasury = await readTreasury(abortableSource, multisig, this.#now);
+      const rawTreasury = await readTreasury(abortableSource, multisig, this.#now).catch(error => {
+        if (isRunTimeoutError(error) || isRunRpcBudgetError(error) || signal.aborted) throw error;
+        // Source errors may include endpoints. Persist a safe, actionable explanation instead.
+        throw new TreasuryReadError("Current treasury balances and positions could not be verified. No proposal was sent.");
+      });
       const snapshot = withAgentMemberKind(rawTreasury.snapshot, agentKey);
       assertInitiateOnlyMember(snapshot, agentKey);
       if (verifiedSnapshot && verifiedSnapshot.multisig !== snapshot.multisig) {
@@ -1526,11 +1538,11 @@ export class AgentRunner {
       const quote = opts.toolsConfig?.quote ?? USDC;
       const held = treasury.balances.filter((b) => b.holder === "vault" && b.amount !== "0").map((b) => b.asset.mint);
       const market = await withAbort(
-        readCoinGecko(opts.coingecko, [...held, quote.mint], held.filter((m) => m !== quote.mint), () => at),
+        readCoinGecko(opts.coingecko, [...held, quote.mint], held.filter((m) => m !== quote.mint), this.#now),
         signal,
         deadlineMs,
       );
-      const hedge = typeof opts.hedge === "function" ? opts.hedge(at) : opts.hedge;
+      const hedge = typeof opts.hedge === "function" ? opts.hedge(this.#now()) : opts.hedge;
       const tools = await withAbort(
         sizeOptions({
           policy,
@@ -1540,7 +1552,7 @@ export class AgentRunner {
           ...(hedge ? { hedge } : {}),
           ...(opts.toolsConfig ? { config: opts.toolsConfig } : {}),
           extras: { agentProposalsToday: proposalsToday },
-          now: at,
+          clock: this.#now,
         }),
         signal,
         deadlineMs,
@@ -1589,7 +1601,12 @@ export class AgentRunner {
         const refusedSummary = optionsList.length === 0 && allRefused.length > 0
           ? `Refused options by policy: ${allRefused.map((r) => `${r.id} (${r.reason})`).join("; ")}`
           : undefined;
-        const advisoryNote = [thresholdWaitingReason, refusedSummary, ...attemptNotes, ...lookupNotes]
+        // An absent valuation must be distinguishable from a completed check with no breaches.
+        const valuationNote = tools.evaluations.length === 0 && optionsList.length === 0
+          ? market.provider !== "coingecko" ? "No current CoinGecko prices. Proposal sizing was skipped."
+            : "A complete, current treasury valuation could not be verified. Proposal sizing was skipped."
+          : undefined;
+        const advisoryNote = [thresholdWaitingReason, refusedSummary, valuationNote, ...attemptNotes, ...lookupNotes]
           .filter((part): part is string => part !== undefined && part.length > 0)
           .join(" ");
         const record = AgentRunRecordSchema.parse({
@@ -1746,6 +1763,22 @@ export class AgentRunner {
       await opts.hooks?.afterAttemptPersisted?.(attempt);
 
       // 7. Sign each step through the proposal-only guard and submit in order.
+      const checkRun = async () => {
+        const latest = await withAbort(Promise.resolve(opts.policy()), signal, deadlineMs);
+        if (!latest || latest.hash !== policy.hash) throw new Error("Active policy changed during the run.");
+        if (await withAbort(Promise.resolve(opts.isPaused?.(trigger)), signal, deadlineMs)) {
+          throw new Error("Agent paused or duty disabled during the run.");
+        }
+        const now = this.#now();
+        const maxAge = Math.min(opts.toolsConfig?.maxAgeMs ?? DEFAULT_MAX_AGE_MS, DEFAULT_MAX_AGE_MS);
+        checkedTreasuryTime(treasury, now, maxAge);
+        checkedTreasuryTime(market, now, maxAge);
+        const current = namedInputs(treasury, market, now, maxAge);
+        if (current.some((row, i) => row.stale && !tools.inputs[i]?.stale)) {
+          throw new Error("A treasury price or pool observation expired during the run.");
+        }
+        if (signal.aborted) throw abortReason(signal, deadlineMs);
+      };
       let sentAny = false;
       let finalSig: Sig | undefined;
       let createStepSig: Sig | undefined;
@@ -1756,12 +1789,13 @@ export class AgentRunner {
           const step = draft.steps[i]!;
           const isCreateStep = i === draft.steps.length - 1;
           const bufferBytes = step.buffer !== undefined ? await readTransactionBuffer(rpc, step.buffer) : undefined;
+          await checkRun();
           const signed = await withAbort(opts.signStep(step, bufferBytes), signal, deadlineMs);
           if (isCreateStep) {
             createStepSig = signed.signature;
             createStepLastValidBlockHeight = step.prepared.lastValidBlockHeight;
           }
-          if (signal.aborted) throw abortReason(signal, deadlineMs);
+          await checkRun();
           sentAny = true;
           const sig = await rpc.send(signed.txB64, { skipPreflight: false });
           if (isCreateStep) {
@@ -1925,12 +1959,12 @@ export class AgentRunner {
 
       return record;
     } catch (error) {
-      if (isRunTimeoutError(error) || isRunRpcBudgetError(error) || signal.aborted) {
+      if (isRunTimeoutError(error) || isRunRpcBudgetError(error) || error instanceof TreasuryReadError || signal.aborted) {
         if (!timeoutState.recorded) {
           timeoutState.recorded = true;
           const at = this.#now();
           const runId = this.#generateRunId(at);
-          if (currentPolicyHash === undefined && isRunRpcBudgetError(error)) {
+          if (currentPolicyHash === undefined && (isRunRpcBudgetError(error) || error instanceof TreasuryReadError)) {
             try {
               const localPolicy = await Promise.resolve(opts.policy());
               if (localPolicy) currentPolicyHash = localPolicy.hash;
@@ -1938,7 +1972,7 @@ export class AgentRunner {
               // Fall back to NO_ACTIVE_POLICY_HASH.
             }
           }
-          const msg = isRunTimeoutError(error) || isRunRpcBudgetError(error)
+          const msg = isRunTimeoutError(error) || isRunRpcBudgetError(error) || error instanceof TreasuryReadError
             ? error.message
             : abortReason(signal, deadlineMs).message;
           const record = AgentRunRecordSchema.parse({

@@ -1,5 +1,5 @@
 import type { Address, Finding, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
-import { worstVerdict } from "@opensquadron/contracts/agentic";
+import { runIdFromMemo, worstVerdict } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord, ProposalCard, ProposalListItem, RiskCard } from "@opensquadron/contracts/agentic";
 import { describe } from "@opensquadron/decode";
 import { HostToolRefusal } from "@opensquadron/mcp";
@@ -20,6 +20,7 @@ export interface HostedTools extends DraftReader {
   tokens?: IntelTokenClients;
   discover(wallet: Address, signal: AbortSignal): Promise<Address[]>;
   readRun(multisig: Address, id: string): AgentRunRecord | null;
+  readProposalRun?(multisig: Address, index: string): AgentRunRecord | null;
 }
 
 function isAgent(snapshot: SquadronSnapshot, proposal: ProposalView): boolean {
@@ -27,11 +28,12 @@ function isAgent(snapshot: SquadronSnapshot, proposal: ProposalView): boolean {
 }
 
 function runFor(reader: HostedTools, proposal: ProposalView) {
-  const id = /^agent:([A-Za-z0-9._-]{1,128})$/.exec(proposal.memo?.trim() ?? "")?.[1];
-  if (!id) return undefined;
-  const run = reader.readRun(proposal.multisig, id);
-  return run?.multisig === proposal.multisig && run.runId === id && run.status === "proposed"
-    && run.proposal?.index === proposal.index ? id : undefined;
+  // Squads accounts do not retain the creation memo. Do not override an explicit conflicting memo.
+  const id = runIdFromMemo(proposal.memo);
+  if (proposal.memo !== undefined && !id) return undefined;
+  const run = id ? reader.readRun(proposal.multisig, id) : reader.readProposalRun?.(proposal.multisig, proposal.index);
+  return run?.multisig === proposal.multisig && (!id || run.runId === id) && run.status === "proposed"
+    && run.proposal?.index === proposal.index ? run.runId : undefined;
 }
 
 async function listItem(reader: HostedTools, snapshot: SquadronSnapshot, row: ProposalView): Promise<ProposalListItem> {
@@ -82,6 +84,7 @@ async function analyze(reader: HostedTools, multisig: Address, index: string, co
   }
   const byAgent = isAgent(snapshot, proposal);
   const runId = byAgent ? runFor(reader, proposal) : undefined;
+  if (runId) finding("proposal.attribution", "The service reports this agent run. Verify the creation transaction and plan in OpenSquadron.");
   return {
     kind: "proposal", multisig, index, status: proposal.status, proposalKind: proposal.kind,
     creator: proposal.creator, byAgent, ...(runId && { runId }),
