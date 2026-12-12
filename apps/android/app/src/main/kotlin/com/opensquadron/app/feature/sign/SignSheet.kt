@@ -164,8 +164,26 @@ private fun ReviewTransaction(
     val verb = action.verb() ?: return
     val check = if (action.executesProposal) summary.executeCheck else summary.preApprovalSimulation
     Text("${action.placard} proposal", style = MaterialTheme.typography.headlineSmall)
-    Text(action.explanation(summary.settlesByKeeper), style = MaterialTheme.typography.bodyLarge)
-    Note("${summary.approvedCount} of ${summary.threshold} approvals · ${summary.timeLockSec}s time lock")
+    val replacedSettings = summary.stale && summary.txKind == ProposalViewKind.V_config
+    val explanation = if (replacedSettings && action == SignFlowAction.Cancel)
+        "This settings proposal can no longer execute. A cancellation vote can still be recorded."
+    else action.explanation(summary.settlesByKeeper)
+    Text(explanation, style = MaterialTheme.typography.bodyLarge)
+    if (action == SignFlowAction.Cancel || action.executesProposal) {
+        if (summary.stale && summary.txKind == ProposalViewKind.V_vault) {
+            Message("Earlier settings applied at approval. This vault proposal can still execute under the current time lock.")
+        }
+        Note("${summary.cancelledCount} of ${summary.threshold} cancellation votes from current members.")
+        if (action.executesProposal && summary.cancelledCount > 0) {
+            Message("Members have voted to cancel. Execution can still go through unless cancellation is confirmed first.")
+        }
+    } else {
+        Note("${summary.approvedCount} of ${summary.threshold} approvals · ${summary.timeLockSec}s time lock")
+        if (action == SignFlowAction.Reject) {
+            Note("${summary.rejectedCount} of ${review.proposal.rejectCutoff} rejection votes.")
+            if (signer.address in review.proposal.approved) Note("This vote replaces your approval.")
+        } else if (signer.address in review.proposal.rejected) Note("This vote replaces your rejection.")
+    }
     Note("Squadron")
     KeyText(summary.multisig.value, full = true)
     HorizontalDivider()

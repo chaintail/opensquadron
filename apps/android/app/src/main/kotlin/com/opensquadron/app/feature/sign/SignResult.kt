@@ -12,16 +12,26 @@ import com.opensquadron.app.feature.squadrons.*
 import com.opensquadron.app.ui.kit.*
 import opensquadron.chaincore.model.*
 
+/** Confirmation of a successful ballot and confirmation of a terminal proposal are distinct. */
+private fun DecodedProposalSummary?.verifiedStatus(): ProposalStatus? =
+    this?.takeIf { it.accountsMatch && it.endpoints.size == 2 && it.endpoints.distinct().size == 2 }?.status
+
+internal fun SignFlowAction.completedWord(after: DecodedProposalSummary?): String = when {
+    this == SignFlowAction.Reject && after.verifiedStatus() == ProposalStatus.V_rejected -> "Rejected"
+    this == SignFlowAction.Cancel && after.verifiedStatus() == ProposalStatus.V_cancelled -> "Cancelled"
+    else -> resultWord
+}
+
 internal fun SignResultOutcome.Confirmed.heading() = when (action) {
     SignFlowAction.Approve -> "Approval recorded"
-    SignFlowAction.Reject -> if (proposalAfter?.status == ProposalStatus.V_rejected) "Proposal rejected" else "Rejection vote recorded"
-    SignFlowAction.Cancel -> if (proposalAfter?.status == ProposalStatus.V_cancelled) "Proposal cancelled" else "Cancellation vote recorded"
+    SignFlowAction.Reject -> if (proposalAfter.verifiedStatus() == ProposalStatus.V_rejected) "Proposal rejected" else "Rejection vote recorded"
+    SignFlowAction.Cancel -> if (proposalAfter.verifiedStatus() == ProposalStatus.V_cancelled) "Proposal cancelled" else "Cancellation vote recorded"
     SignFlowAction.Execute, SignFlowAction.ApproveAndExecute ->
         if (settlement == null) "Execution confirmed" else "Request sent"
 }
 
 internal fun SignResultOutcome.Confirmed.detail(): String {
-    val status = proposalAfter?.status
+    val status = proposalAfter.verifiedStatus()
     val unlock = unlockRemainingMs ?: 0L
     return when (action) {
         SignFlowAction.Approve -> when {
@@ -35,9 +45,18 @@ internal fun SignResultOutcome.Confirmed.detail(): String {
         SignFlowAction.Reject -> if (status == ProposalStatus.V_rejected) {
             "The proposal reached its rejection threshold."
         } else "This vote did not run any vault instructions. Check the current proposal status."
-        SignFlowAction.Cancel -> if (status == ProposalStatus.V_cancelled) {
-            "The cancellation threshold was reached."
-        } else "This vote alone does not guarantee cancellation. Check the latest vote count."
+        SignFlowAction.Cancel -> when (status) {
+            ProposalStatus.V_cancelled -> "Both providers confirmed cancellation. This proposal can no longer execute."
+            ProposalStatus.V_executed -> "The proposal executed before enough members voted to cancel it."
+            ProposalStatus.V_approved -> {
+                val current = requireNotNull(proposalAfter)
+                val count = "${current.cancelledCount} of ${current.threshold} cancellation votes from current members."
+                if (current.stale && current.txKind == ProposalViewKind.V_config) {
+                    "$count A settings change already prevents execution."
+                } else "$count A vote doesn’t pause execution. An executor can still act once the time lock ends."
+            }
+            else -> "The vote was confirmed. The latest proposal status is unavailable. It may still execute, so check again."
+        }
         SignFlowAction.Execute, SignFlowAction.ApproveAndExecute -> if (settlement != null) {
             "The keeper request is on-chain. Check the fill status below."
         } else "The approved instructions ran on-chain."

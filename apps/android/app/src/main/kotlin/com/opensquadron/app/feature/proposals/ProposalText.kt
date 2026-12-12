@@ -21,8 +21,7 @@ internal fun ProposalView.kindLabel(): String = when (kind) {
     }
 }
 
-internal fun ProposalView.stateLabel(now: Long): String {
-    val unlock = executableAt
+internal fun ProposalView.stateLabel(now: Long, unlock: Long? = executableAt): String {
     return when (status) {
         ProposalStatus.V_draft -> if (stale) "Stale" else "Draft"
         ProposalStatus.V_active -> if (stale) "Stale" else "${approved.size} of $threshold approved"
@@ -30,7 +29,7 @@ internal fun ProposalView.stateLabel(now: Long): String {
             !isOpen() -> "Stale"
             unlock == null -> "Approved"
             unlock > now -> "Unlocks in ${SignRules.formatCountdown(unlock - now)}"
-            else -> "Ready to execute"
+            else -> "Time lock ended"
         }
         ProposalStatus.V_rejected -> "Rejected"
         ProposalStatus.V_cancelled -> "Cancelled"
