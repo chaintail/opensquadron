@@ -46,6 +46,28 @@ function bend(data: FixtureData, name: string): FixtureData {
     case "unpriced":
       balances.push({ holder: "vault", vaultIndex: 0, owner: vault0 as string, asset: { mint: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", symbol: "SBR", decimals: 6 }, amount: "1500000" });
       break;
+    case "keyed-age":
+      for (const { asset, price } of balances) {
+        if (!price) continue;
+        // The fixture clock starts four seconds after delivery.
+        if (asset.mint === "SOL") {
+          price.source = "cmc";
+          price.sourceAt = price.observedAt - 116_000;
+        } else if (asset.symbol === "USDC") {
+          price.source = "coingecko";
+          price.sourceAt = price.observedAt;
+          price.observedAt -= 116_000;
+        }
+      }
+      break;
+    case "future-price":
+      for (const { asset, price } of balances) {
+        if (price && asset.mint === "SOL") {
+          price.source = "cmc";
+          price.sourceAt = price.observedAt + 4_001;
+        }
+      }
+      break;
     case "old":
       for (const b of balances) {
         if (b.asset.symbol === "SOL" && b.price) {

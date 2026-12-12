@@ -88,6 +88,33 @@ test("old readings: marked stale or past the source's limit", () => {
   assert.equal(isOld({ ...r, stale: true }, 1_000_000), true);
 });
 
+test("each provider expires only after its limit using the earlier clock", () => {
+  const now = 1_000_000;
+  const limits = { cmc: 120_000, coingecko: 120_000, pyth: 60_000, jupiter: 60_000, phoenix: 60_000, percolator: 60_000, chain: 60_000 };
+  for (const source of Object.keys(limits) as (keyof typeof limits)[]) {
+    const boundary = now - limits[source];
+    const base = { source, stale: false, observedAt: boundary };
+    for (const q of [base, { ...base, sourceAt: now }, { ...base, sourceAt: boundary, observedAt: now }]) {
+      assert.equal(isOld(q, now), false, source);
+      assert.equal(isOld(q, now + 1), true, source);
+    }
+    assert.equal(isOld({ ...base, sourceAt: now + 1 }, now), true);
+    assert.equal(isOld({ ...base, observedAt: now + 1, sourceAt: now }, now), true);
+  }
+});
+
+test("the first expiry and any invalid time remain visible across vaults", () => {
+  const now = 1_000_000;
+  const sol = balances.find((b) => b.asset.mint === "SOL" && b.vaultIndex === 0)!;
+  const keyed = { ...sol, price: { ...sol.price!, source: "cmc" as const, observedAt: now - 120_001, sourceAt: now } };
+  const fast = { ...sol, price: { ...sol.price!, source: "pyth" as const, observedAt: now, sourceAt: now - 60_000 } };
+  const future = { ...sol, price: { ...sol.price!, observedAt: now + 1, sourceAt: now } };
+  const zero = { ...sol, price: { ...sol.price!, value: "0" } };
+  assert.equal(holdings([fast, keyed], "all", now).rows[0]?.reading, keyed.price);
+  assert.equal(holdings([keyed, future], "all", now).rows[0]?.reading, future.price);
+  assert.equal(holdings([fast, zero], "all", now).totalText, "—");
+});
+
 test("an unknown mint shows its shortened address with the unknown token state", () => {
   const unknownMint = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
   const extra = structuredClone(balances);

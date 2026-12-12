@@ -14,6 +14,10 @@ const OVERHANG = 2;
 
 const phone = (info: TestInfo) => info.project.name === "phone";
 
+test.beforeEach(async ({ page }) => {
+  await page.route((url) => url.hostname !== "127.0.0.1", (route) => route.abort());
+});
+
 async function open(page: Page, scenario = "default", query = ""): Promise<void> {
   await page.clock.setFixedTime(NOW);
   await page.goto(`/src/features/assets/e2e/harness.html?case=${scenario}${query ? `&${query}` : ""}`);
@@ -130,6 +134,28 @@ test("an unpriced token reads No price and a dash", async ({ page }) => {
   // It sorts last and does not count toward the total.
   expect((await box(page, row)).y).toBeGreaterThan((await box(page, "s06-row-SOL")).y);
   await expect(page.getByTestId("s06-in-vaults-total")).toContainText("$13,197.40");
+});
+
+test("keyed prices and total expire together one millisecond past two minutes", async ({ page }) => {
+  await open(page, "keyed-age");
+  await rows(page);
+  const source = (mint: string) => page.getByTestId(`s06-row-${mint}-price`).locator(".os-src");
+  await expect(source("SOL")).toHaveText("CoinMarketCap 2 min");
+  await expect(source(USDC)).toHaveText("CoinGecko 2 min");
+  await expect(page.getByTestId("s06-price-note")).toHaveCount(0);
+  await page.clock.setFixedTime(NOW + 1);
+  await expect(source("SOL")).toHaveText("CoinMarketCap 2 min old");
+  await expect(source(USDC)).toHaveText("CoinGecko 2 min old");
+  await expect(page.getByTestId("s06-price-note")).toHaveText("Includes old prices");
+  await page.getByTestId("s06-open-SOL").click();
+  await expect(page.getByTestId("s06-holding").locator(".os-src")).toHaveText("CoinMarketCap 2 min old");
+});
+
+test("a future provider time cannot appear current", async ({ page }) => {
+  await open(page, "future-price");
+  await rows(page);
+  await expect(page.getByTestId("s06-row-SOL-price")).toContainText("CoinMarketCap time invalid");
+  await expect(page.getByTestId("s06-price-note")).toBeVisible();
 });
 
 test("an old price says so", async ({ page }) => {
