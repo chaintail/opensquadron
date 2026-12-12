@@ -5,6 +5,7 @@ import { TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { decompileStoredMessage } from "@opensquadron/decode";
 import { decodeSwapDetails, JUPITER_AGGREGATOR_PROGRAM_ID, USDC_MINT, WSOL_MINT } from "@opensquadron/swap";
 import { SQUADS_PROGRAM_ID } from "@opensquadron/txcheck";
+import { openFixture } from "../../members/tests/openFixture.ts";
 import { walletInit } from "../../send/check/fakeWallet.ts";
 import { CREATOR, fixture } from "./fixture.ts";
 
@@ -18,7 +19,7 @@ async function open(page: Page, which = "default", connect = true, theme = "day"
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
   page.on("pageerror", error => console.error("Browser error", error.message));
   if (connect) await page.addInitScript(walletInit, { address: CREATOR });
-  await page.goto(`/src/features/swap/e2e/harness.html?case=${which}&theme=${theme}`);
+  await openFixture(page, `/src/features/swap/e2e/harness.html?case=${which}&theme=${theme}`, "swap");
   await expect(page.getByRole("textbox", { name: "You sell" })).toBeVisible();
   if (connect) {
     await page.getByRole("button", { name: "Connect wallet", exact: true }).last().click();
@@ -160,7 +161,7 @@ test("invalid deep links cannot quote a different vault or token and offer a fre
     ["vault=253", /vault is unavailable/], ["vault=0&vault=1", /more than one/],
     ["from=" + CREATOR, /asset to sell is unavailable/], ["from=SOL&to=" + WSOL_MINT, /different assets/],
   ] as const) {
-    await page.goto("/src/features/swap/e2e/harness.html?selection=" + encodeURIComponent(selection));
+    await openFixture(page, "/src/features/swap/e2e/harness.html?selection=" + encodeURIComponent(selection), "swap");
     await expect(page.getByTestId("swap-selection-error")).toContainText(reason);
     await expect(page.getByRole("textbox", { name: "You sell" })).toHaveCount(0);
     expect(await page.evaluate(() => [window.swapFixture.quotes, window.swapFixture.sent, window.__walletSigned || 0])).toEqual([0, 0, 0]);
