@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { addressGroups, holdings, isOld, resolveSelection, splitUnit, vaultOptions, venueRows } from "./model.ts";
+import { actionUrl, addressGroups, holdings, matchingBalances, validVaults, isOld, resolveSelection, splitUnit, vaultOptions, venueRows } from "./model.ts";
 
 const data = createFixtureData();
 const balances = data.overview.balances;
@@ -16,9 +16,9 @@ test("vault options carry the squadron's names and fall back to Vault n", () => 
 test("selection resolves to a vault that exists", () => {
   assert.equal(resolveSelection("all", vaults), "all");
   assert.equal(resolveSelection("1", vaults), 1);
-  assert.equal(resolveSelection("7", vaults), 0);
+  assert.equal(resolveSelection("7", vaults), null);
   assert.equal(resolveSelection(null, vaults), 0);
-  assert.equal(resolveSelection("x", []), "all");
+  assert.equal(resolveSelection("x", []), null);
 });
 
 test("vault 0 holds USDC above SOL, sorted by value, shares from the list total", () => {
@@ -45,7 +45,8 @@ test("an unpriced token has no value, no price and sorts last", () => {
   extra.push({ holder: "vault", vaultIndex: 0, owner: vaults[0]!.address, asset: { mint: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", symbol: "SBR", decimals: 6 }, amount: "1500000" });
   const h = holdings(extra, 0);
   const row = h.rows[h.rows.length - 1]!;
-  assert.equal(row.symbol, "SBR");
+  assert.equal(row.symbol, "9xQe…VFin");
+  assert.equal(row.unknown, true);
   assert.equal(row.valueText, "—");
   assert.equal(row.priceText, undefined);
   assert.equal(h.total, "13197.4");
@@ -62,7 +63,7 @@ test("a tiny price keeps its significant digits", () => {
   const price = structuredClone(balances[0]!.price!);
   price.value = "0.00001234";
   extra.push({ holder: "vault", vaultIndex: 0, owner: vaults[0]!.address, asset: { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "BONK", decimals: 5 }, amount: "100000000000", price, valueUsd: "12.34" });
-  assert.equal(holdings(extra, 0).rows.find((r) => r.symbol === "BONK")?.priceText, "$0.000012");
+  assert.equal(holdings(extra, 0).rows.find((r) => r.key === "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263")?.priceText, "$0.000012");
 });
 
 test("venue rows: equity from the venue's balance, profit from its positions", () => {
@@ -103,4 +104,91 @@ test("an unknown mint shows its shortened address with the unknown token state",
 test("address groups and unit split", () => {
   assert.deepEqual(addressGroups("ABCDEFGHIJ"), ["ABCD", "EFGH", "IJ"]);
   assert.deepEqual(splitUnit("1.9976 SOL"), { number: "1.9976", unit: "SOL" });
+});
+
+test("an explicit source must be a canonical byte, with no duplicate or invalid addresses", () => {
+  for (const raw of ["", " 0", "-1", "0.0", "01", "1e0", "256"]) assert.equal(resolveSelection(raw, vaults), null);
+  assert.equal(resolveSelection("255", [{ ...vaults[0]!, index: 255 }]), 255);
+  assert.ok(validVaults(vaults));
+  assert.ok(!validVaults([...vaults, vaults[0]!]));
+  assert.ok(!validVaults([{ ...vaults[0]!, address: "abc" }]));
+  assert.ok(matchingBalances(balances, vaults));
+  const usdc = balances.find((b) => b.asset.symbol === "USDC" && b.vaultIndex === 0)!;
+  assert.ok(!matchingBalances([{ ...usdc, vaultIndex: 1 }], vaults));
+  assert.ok(!matchingBalances([usdc, { ...usdc, asset: { ...usdc.asset, decimals: 9 } }], vaults));
+  for (const amount of ["-1", "1.0", "1e9", "18446744073709551616"]) assert.ok(!matchingBalances([{ ...usdc, amount }], vaults));
+});
+
+test("deep links bind the source and mint without including a rounded display quantity", () => {
+  assert.equal(actionUrl("squad", "send", 1, "SOL"), "/s/squad/send?vault=1&mint=SOL");
+  assert.equal(actionUrl("squad", "swap", 255, vaults[0]!.address), `/s/squad/swap?vault=255&from=${vaults[0]!.address}`);
+});
+
+test("SOL rounds half-even, dust stays visible, and exact source amounts remain available", () => {
+  const sol = balances.find((b) => b.asset.mint === "SOL")!;
+  for (const [amount, expected, raw] of [["1", "<0.0001", "0.000000001"], ["1000050000", "1.0000", "1.00005"], ["1000150000", "1.0002", "1.00015"]] as const) {
+    const row = holdings([{ ...sol, amount }], 0).rows[0]!;
+    assert.equal(row.amountText, expected + "\u00a0SOL");
+    assert.equal(row.amount, raw);
+    assert.deepEqual(row.sources, [{ index: 0, amount: raw, accounts: 1 }]);
+  }
+  assert.equal(holdings([{ ...sol, amount: "0" }], 0).rows.length, 0);
+});
+
+test("symbol spoofing, wrong mint precision and wrapped SOL cannot impersonate native SOL", () => {
+  const sol = balances.find((b) => b.asset.mint === "SOL")!;
+  const row = (mint: string, decimals: number) => holdings([{ ...sol, asset: { mint, decimals, symbol: "SOL" } }], 0).rows[0]!;
+  assert.equal(row("So11111111111111111111111111111111111111112", 9).symbol, "wSOL");
+  assert.equal(row("So11111111111111111111111111111111111111112", 6).unknown, true);
+  assert.equal(row(vaults[1]!.address, 9).unknown, true);
+});
+
+test("all vaults keeps one exact quantity per source, including multiple accounts", () => {
+  const usdc = balances.find((b) => b.asset.symbol === "USDC" && b.vaultIndex === 0)!;
+  const row = holdings([...balances, { ...usdc, amount: "1" }], "all").rows[0]!;
+  assert.deepEqual(row.sources, [{ index: 0, amount: "12230.000001", accounts: 2 }, { index: 1, amount: "3000", accounts: 1 }]);
+});
+
+test("one missing contributor withholds an aggregate valuation and an old quote cannot be hidden", () => {
+  const usdc = balances.find((b) => b.asset.symbol === "USDC" && b.vaultIndex === 0)!;
+  const absent = { ...usdc };
+  delete absent.price;
+  const missing = holdings([usdc, absent], "all");
+  assert.equal(missing.unpriced, 1);
+  assert.equal(missing.totalText, "—");
+  assert.equal(missing.rows[0]?.valueUsd, undefined);
+  const partial = holdings([...balances, absent], "all");
+  assert.equal(partial.unpriced, 1);
+  assert.ok(partial.rows.every((r) => r.share === undefined));
+  const old = { ...usdc, price: { ...usdc.price!, stale: true } };
+  assert.equal(holdings([usdc, old], "all").rows[0]?.reading?.stale, true);
+});
+
+test("tiny prices and values do not masquerade as zero", () => {
+  const sol = balances.find((b) => b.asset.mint === "SOL")!;
+  const h = holdings([{ ...sol, price: { ...sol.price!, value: "0.000000001" }, valueUsd: "0.000000007" }], 0);
+  assert.equal(h.rows[0]?.priceText, "<$0.000001");
+  assert.equal(h.rows[0]?.valueText, "<$0.01");
+  assert.equal(h.totalText, "<$0.01");
+});
+
+test("missing venue balances or PnL stay unknown when there are no positions to value", () => {
+  const account = balances.find((b) => b.holder === "jupiter")!;
+  const noPnl = venueRows([account], [], data.snapshot, 0).rows[0]!;
+  assert.equal(noPnl.equityText, "$385.05");
+  assert.equal(noPnl.pnlText, "—");
+  const partial = { ...account };
+  delete partial.valueUsd;
+  const venue = venueRows([account, partial], [], data.snapshot, 0);
+  assert.equal(venue.rows[0]?.equityText, "—");
+  assert.equal(venue.totalText, "—");
+});
+
+test("vault labels distinguish case and spacing collisions and the aggregate view", () => {
+  const named = vaultOptions({ vaults: [
+    { index: 2, address: "a", name: "  all  vaults  " },
+    { index: 4, address: "b", name: "reserve" },
+    { index: 3, address: "c", name: "Reserve" },
+  ] });
+  assert.deepEqual(named.map((v) => v.label), ["#2 · all  vaults", "#3 · Reserve", "#4 · reserve"]);
 });

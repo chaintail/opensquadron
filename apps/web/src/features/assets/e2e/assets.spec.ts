@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { qrMatrix } from "../qr.ts";
 import type { Page, TestInfo } from "@playwright/test";
 
 /** The fixture data's readings were observed at this time; the page's clock stands 4 s later. */
 const NOW = 1_796_385_604_000;
 const VAULT_0 = "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL";
+const VAULT_1 = "DYZrDF9yTNMUnRhJvv9nWxqvaYXbYMV2RJUZLgKNdzir";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const WATCH_KEY = "opensquadron.watch.v1";
 
@@ -123,7 +125,8 @@ test("an unpriced token reads No price and a dash", async ({ page }) => {
   const row = "s06-row-9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
   await expect(page.getByTestId(`${row}-price`)).toHaveText("No price");
   await expect(page.getByTestId(`${row}-value`)).toHaveText("—");
-  await expect(page.getByTestId(`${row}-amount`)).toHaveText("1.500000 SBR");
+  await expect(page.getByTestId(`${row}-amount`)).toHaveText("1.500000 9xQe…VFin");
+  await expect(page.getByTestId(row)).toContainText("Unknown token");
   // It sorts last and does not count toward the total.
   expect((await box(page, row)).y).toBeGreaterThan((await box(page, "s06-row-SOL")).y);
   await expect(page.getByTestId("s06-in-vaults-total")).toContainText("$13,197.40");
@@ -183,6 +186,12 @@ test("receive: the vault's address, its code, copy", async ({ page, context }, i
   const text = await page.getByTestId("s06-receive-address").innerText();
   expect(text.replace(/\s+/g, "")).toBe(VAULT_0);
   expect(text.split(/\s+/).every((g) => g.length <= 4)).toBe(true);
+  const copiedText = await page.getByTestId("s06-receive-address").evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    el.dispatchEvent(new ClipboardEvent("copy", { clipboardData, bubbles: true, cancelable: true }));
+    return clipboardData.getData("text/plain");
+  });
+  expect(copiedText).toBe(VAULT_0);
 
   const qr = await box(page, "s06-receive-qr");
   const width = page.viewportSize()!.width;
@@ -218,12 +227,16 @@ test("watch-only: the holdings and Receive stay, Send goes", async ({ page }) =>
   await rows(page);
   await expect(page.getByTestId("s06-receive")).toBeEnabled();
   await expect(page.getByTestId("s06-send")).toHaveCount(0);
+  await page.getByTestId("s06-open-SOL").click();
+  await expect(page.getByTestId("s06-exact")).toHaveText("7 SOL");
+  await expect(page.getByTestId("s06-detail-send-0")).toHaveCount(0);
+  await expect(page.getByTestId("s06-detail-swap-0")).toHaveCount(0);
 });
 
 test("Send opens the send screen of this squadron", async ({ page }) => {
   await open(page);
   await rows(page);
-  await expect(page.getByTestId("s06-send")).toHaveAttribute("href", /^\/s\/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a\/send$/);
+  await expect(page.getByTestId("s06-send")).toHaveAttribute("href", `/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a/send?vault=0&mint=${USDC}`);
   await expect(page.getByTestId("s06-venue-jupiter")).toHaveAttribute("href", /\/positions$/);
 });
 
@@ -239,4 +252,217 @@ test("320 px: nothing clips or scrolls sideways with a long amount", async ({ pa
     expect(m.height, id).toBeLessThanOrEqual(m.line + 1);
   }
   await expect(page.getByTestId(`${usdc}-amount`)).toHaveText("9,876,543,210,123.45 USDC");
+});
+
+test("selected vault and mint follow Send and registered Swap actions", async ({ page }) => {
+  await open(page, "default", "vault=1");
+  await rows(page);
+  const action = page.getByTestId("s06-send");
+  await expect(action).toHaveAttribute("href", new RegExp(`/send\\?vault=1&mint=${USDC}$`));
+  if (await page.evaluate(() => window.__hasSwap)) {
+    await expect(page.getByTestId("s06-swap")).toHaveAttribute("href", new RegExp(`/swap\\?vault=1&from=${USDC}$`));
+  } else await expect(page.getByTestId("s06-swap")).toHaveCount(0);
+  await page.getByTestId("s06-vault-select-0").click();
+  await expect(action).toHaveAttribute("href", new RegExp(`/send\\?vault=0&mint=${USDC}$`));
+  await page.getByTestId("s06-vault-select-all").click();
+  await expect(action).toHaveCount(0);
+  await page.getByTestId(`s06-open-${USDC}`).click();
+  await expect(page.getByTestId("s06-exact")).toHaveText("15230 USDC");
+  for (const [index, address] of [VAULT_0, VAULT_1].entries()) {
+    await expect(page.getByTestId(`s06-source-${index}`)).toContainText(address);
+    await expect(page.getByTestId(`s06-detail-send-${index}`)).toHaveAttribute("href", new RegExp(`/send\\?vault=${index}&mint=${USDC}$`));
+  }
+});
+
+test("SOL display rounds half-even and details keep exact precision and keyboard focus", async ({ page }) => {
+  await open(page, "fractional");
+  await rows(page);
+  await expect(page.getByTestId("s06-row-SOL-amount")).toHaveText("1.0002 SOL");
+  const opener = page.getByTestId("s06-open-SOL");
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("s06-exact")).toHaveText("1.00015 SOL");
+  await expect(page.getByTestId("s06-detail-send-0")).toHaveAttribute("href", /\/send\?vault=0&mint=SOL$/);
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+});
+
+test("unpriced assets identify the full mint and exclude the amount from a partial total", async ({ page }) => {
+  await open(page, "unpriced");
+  await rows(page);
+  const mint = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  await expect(page.getByTestId("s06-price-note")).toHaveText("Priced assets only");
+  await page.getByTestId(`s06-open-${mint}`).click();
+  await expect(page.getByTestId("s06-mint")).toHaveText(mint);
+  await expect(page.getByTestId("s06-holding")).toContainText("Unverified token");
+  await expect(page.getByTestId("s06-detail-send-0")).toHaveAttribute("href", new RegExp(`/send\\?vault=0&mint=${mint}$`));
+  await expect(page.getByTestId("s06-holding")).not.toContainText("SBR");
+});
+
+test("missing and stale prices have distinct labels, no false zero", async ({ page }) => {
+  await open(page, "no-prices");
+  await rows(page);
+  await expect(page.getByTestId("s06-vault-total")).toHaveText("—");
+  await expect(page.getByTestId("s06-price-note")).toHaveText("Prices unavailable");
+  await expect(page.getByTestId("s06-in-vaults-total")).not.toContainText("$0.00");
+  await expect(page.getByTestId("s06-send")).toBeVisible();
+  await page.goto("/src/features/assets/e2e/harness.html?case=stale-source");
+  await rows(page);
+  await expect(page.getByTestId("s06-price-note")).toContainText("Includes old prices");
+  await expect(page.getByTestId("s06-row-SOL-price")).toContainText("old");
+});
+
+test("empty token accounts have no Send, a real zero balance and a Receive option", async ({ page }) => {
+  await open(page, "zero");
+  await expect(page.getByTestId("s06-empty")).toBeVisible();
+  await expect(page.getByTestId("s06-vault-total")).toHaveAttribute("aria-label", "$0.00");
+  await expect(page.getByTestId("s06-send")).toHaveCount(0);
+  await expect(page.getByTestId("s06-receive")).toBeEnabled();
+});
+
+test("unknown or duplicate vault indices and inconsistent balances cannot silently use vault zero", async ({ page }) => {
+  await open(page, "default", "vault=7");
+  await expect(page.getByTestId("s06-unavailable")).toBeVisible();
+  await expect(page.getByTestId("s06-send")).toHaveCount(0);
+  await expect(page.getByTestId("s06-receive")).toHaveCount(0);
+  await page.getByTestId("s06-vault-select-1").click();
+  await expect(page.getByTestId("s06-vault-context")).toHaveText("In Reserve");
+  await page.goto("/src/features/assets/e2e/harness.html?vault=0&vault=1");
+  await expect(page.getByTestId("s06-unavailable")).toBeVisible();
+  await page.goto("/src/features/assets/e2e/harness.html?case=mismatch");
+  await expect(page.getByTestId("s06-inconsistent")).toBeVisible();
+  await expect(page.getByTestId("s06-send")).toHaveCount(0);
+  await expect(page.getByTestId("s06-receive")).toHaveCount(0);
+});
+
+test("the selected balance disappearing during review removes its actions", async ({ page }) => {
+  await open(page, "refresh");
+  await rows(page);
+  await page.getByTestId("s06-open-SOL").click();
+  await expect(page.getByTestId("s06-holding")).toBeVisible();
+  await page.clock.setFixedTime(NOW + 30_000);
+  await page.evaluate(() => window.__balanceChange?.());
+  await expect(page.getByTestId("s06-empty")).toBeVisible();
+  await expect(page.getByTestId("s06-holding")).not.toBeVisible();
+  await expect(page.getByTestId("s06-detail-send-0")).toHaveCount(0);
+});
+
+test("all vaults requires a receive destination and restores keyboard focus", async ({ page }) => {
+  await open(page, "default", "vault=all");
+  await rows(page);
+  const opener = page.getByTestId("s06-receive");
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("s06-receive-sheet")).toBeVisible();
+  await expect(page.getByTestId("s06-receive-qr")).toHaveCount(0);
+  await page.getByTestId("s06-receive-vault-1").click();
+  expect((await page.getByTestId("s06-receive-address").innerText()).replace(/\s+/g, "")).toBe(VAULT_1);
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+});
+
+test("clipboard denied selects the raw unspaced key for manual copy", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }));
+  await open(page, "default", "vault=1");
+  await rows(page);
+  await page.getByTestId("s06-receive").click();
+  await page.getByTestId("s06-receive-copy").click();
+  const field = page.getByTestId("s06-receive-manual");
+  await expect(field).toHaveValue(VAULT_1);
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, VAULT_1.length]);
+  await page.getByTestId("s06-receive-vault-0").click();
+  await expect(field).toHaveCount(0);
+  await expect(page.getByTestId("s06-receive-copy")).toHaveText("Copy address");
+});
+
+test("a late clipboard write cannot confirm the wrong vault", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: () => new Promise<void>((resolve) => window.addEventListener("finish-copy", () => resolve(), { once: true })),
+    }, configurable: true });
+  });
+  await open(page);
+  await rows(page);
+  await page.getByTestId("s06-receive").click();
+  await page.getByTestId("s06-receive-copy").click();
+  await expect(page.getByTestId("s06-receive-copy")).toHaveText("Copying…");
+  await page.getByTestId("s06-receive-vault-1").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-copy")));
+  await expect(page.getByTestId("s06-receive-copy")).toHaveText("Copy address");
+});
+
+test("dark mode draws the selected address as dark QR modules with a light four-module quiet zone", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "default", "vault=1");
+  await rows(page);
+  await page.getByTestId("s06-receive").click();
+  const qr = page.getByTestId("s06-receive-qr");
+  await expect(qr).toBeVisible();
+  const drawn = await qr.evaluate((svg: SVGSVGElement) => {
+    const path = svg.querySelector("path")!;
+    const size = svg.viewBox.baseVal.width;
+    const level = (node: Element) => getComputedStyle(node).fill.match(/\d+/g)!.slice(0, 3).reduce((sum, v) => sum + Number(v), 0) / 3;
+    return {
+      ink: level(path), paper: level(svg.querySelector("rect")!),
+      matrix: Array.from({ length: size }, (_, y) => Array.from({ length: size }, (_, x) => path.isPointInFill(new DOMPoint(x + 0.5, y + 0.5)))),
+    };
+  });
+  expect(drawn.paper - drawn.ink).toBeGreaterThan(160);
+  const matrix = qrMatrix(VAULT_1);
+  expect(drawn.matrix.length).toBe(matrix.length + 8);
+  const expected = drawn.matrix.map((line, y) => line.map((_, x) => matrix[y - 4]?.[x - 4] ?? false));
+  expect(drawn.matrix).toEqual(expected);
+});
+
+test("long vault names stay reachable by keyboard without scrolling the page sideways", async ({ page }) => {
+  await open(page, "many", "vault=1");
+  await rows(page);
+  const bar = page.getByTestId("s06-vault-select");
+  const active = page.getByTestId("s06-vault-select-1");
+  await expect(active).toHaveAttribute("aria-checked", "true");
+  const right = await bar.evaluate((el) => el.getBoundingClientRect().right);
+  expect(await active.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(right + 1);
+  await active.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByTestId("s06-vault-select-0")).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("multiple source accounts show the total and explain why it cannot be sent as one", async ({ page }) => {
+  await open(page, "multiple", "vault=1");
+  await rows(page);
+  await expect(page.getByTestId("s06-send")).toHaveCount(0);
+  await expect(page.getByTestId("s06-swap")).toHaveCount(0);
+  await page.getByTestId(`s06-open-${USDC}`).click();
+  await expect(page.getByTestId("s06-exact")).toHaveText("3000.000001 USDC");
+  await expect(page.getByTestId("s06-source-1")).toContainText("Held in 2 token accounts.");
+  await expect(page.getByTestId("s06-detail-send-1")).toHaveCount(0);
+});
+
+test("a route change closes the old receive address before exposing the new vault", async ({ page }) => {
+  await open(page);
+  await rows(page);
+  await page.getByTestId("s06-receive").click();
+  await expect(page.getByTestId("s06-receive-sheet")).toContainText("Operations address");
+  await page.evaluate(() => {
+    history.pushState(null, "", location.pathname + "?vault=1");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByTestId("s06-receive-sheet")).not.toBeVisible();
+  await expect(page.getByTestId("s06-vault-context")).toHaveText("In Reserve");
+  await page.getByTestId("s06-receive").click();
+  expect((await page.getByTestId("s06-receive-address").innerText()).replace(/\s+/g, "")).toBe(VAULT_1);
+});
+
+test("same-name vaults keep their index and Devnet warning through receive", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({ version: 1, network: "devnet" })));
+  await open(page, "duplicate-names", "vault=1");
+  await rows(page);
+  await expect(page.getByTestId("s06-vault-context")).toHaveText("In #1 · Reserves · Devnet");
+  await page.getByTestId("s06-receive").click();
+  await expect(page.getByTestId("s06-receive-sheet")).toContainText("Solana Devnet Use test assets only.");
+  await expect(page.getByTestId("s06-receive-vault-0")).toHaveText("#0 · Reserves");
+  await expect(page.getByTestId("s06-receive-vault-1")).toHaveText("#1 · Reserves");
+  expect((await page.getByTestId("s06-receive-address").innerText()).replace(/\s+/g, "")).toBe(VAULT_1);
 });

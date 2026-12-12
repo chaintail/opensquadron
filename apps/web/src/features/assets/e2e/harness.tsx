@@ -8,6 +8,8 @@
  */
 // Buffer and process before any module of the app (main.tsx does the same before mounting).
 import "../../../data/live/runtime.ts";
+import { focusManager } from "@tanstack/react-query";
+import { routes } from "../../../app/discover.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";
@@ -20,12 +22,17 @@ declare global {
   interface Window {
     __readsRecover?: () => void;
     __readsRelease?: () => void;
+    __balanceChange?: () => void;
+    __hasSwap?: boolean;
   }
 }
 
 const params = new URLSearchParams(window.location.search);
 const scenario = params.get("case") ?? "default";
-const route = `/s/${FIXTURE_MULTISIG}/assets${params.has("vault") ? `?vault=${params.get("vault")}` : ""}`;
+window.__hasSwap = routes.some((r) => r.path === "/s/:multisig/swap");
+const vaults = new URLSearchParams();
+for (const index of params.getAll("vault")) vaults.append("vault", index);
+const route = `/s/${FIXTURE_MULTISIG}/assets${vaults.size ? `?${vaults.toString()}` : ""}`;
 window.history.replaceState(null, "", route);
 
 const MINUTE = 60_000;
@@ -49,6 +56,35 @@ function bend(data: FixtureData, name: string): FixtureData {
       data.overview.balances = balances.filter((b) => !(b.vaultIndex === 0));
       data.positions = data.positions.filter((p) => p.owner !== vault0);
       break;
+    case "stale-source":
+      for (const b of balances) if (b.price) b.price.stale = true;
+      break;
+    case "no-prices":
+      for (const b of balances) {
+        delete b.price;
+        delete b.valueUsd;
+      }
+      break;
+    case "zero":
+      for (const b of balances) if (b.vaultIndex === 0 && b.holder === "vault") b.amount = "0";
+      break;
+    case "mismatch":
+      for (const b of balances) if (b.vaultIndex === 0 && b.holder === "vault") b.owner = data.snapshot.vaults[1]!.address;
+      break;
+    case "fractional":
+      for (const b of balances) if (b.vaultIndex === 0 && b.asset.mint === "SOL") b.amount = "1000150000";
+      break;
+    case "multiple": {
+      const usdc = balances.find((b) => b.vaultIndex === 1 && b.asset.symbol === "USDC")!;
+      balances.push({ ...usdc, amount: "1", valueUsd: "0.000001" });
+      break;
+    }
+    case "duplicate-names":
+      for (const v of data.snapshot.vaults) v.name = "Reserves";
+      break;
+    case "many":
+      for (const v of data.snapshot.vaults) v.name = v.index === 0 ? "Operating expenses and settlement" : "Long-term savings and reserves";
+      break;
     case "long":
       for (const b of balances) {
         if (b.vaultIndex === 0 && b.holder === "vault" && b.asset.symbol === "USDC") {
@@ -64,6 +100,16 @@ function bend(data: FixtureData, name: string): FixtureData {
 }
 
 function wrap(inner: DataProvider, name: string): DataProvider {
+  if (name === "refresh") {
+    const emptied = createFixtureProvider(bend(createFixtureData(), "empty"));
+    let current = inner;
+    window.__balanceChange = () => {
+      current = emptied;
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    };
+    return { read: (hook, p, ctx) => current.read(hook, p, ctx) };
+  }
   if (name === "error") {
     let failing = true;
     window.__readsRecover = () => {
