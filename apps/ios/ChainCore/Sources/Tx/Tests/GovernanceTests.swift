@@ -217,9 +217,13 @@ final class GovernanceTests: XCTestCase {
         }
         let removal = try request(.removeMember(Policy.other, threshold: 1))
         XCTAssertEqual(removal.actions, [
-            .removeMember(oldMember: Policy.other), .changeThreshold(newThreshold: 1),
-            .removeSpendingLimit(spendingLimit: Policy.limit)
+            .removeSpendingLimit(spendingLimit: Policy.limit), .changeThreshold(newThreshold: 1),
+            .removeMember(oldMember: Policy.other)
         ])
+        let preview = try ConfigDecoder.describeConfigActions(
+            removal.actions.map(ConfigDecoder.configActionFromChain), snapshot: group.snapshot()
+        )
+        XCTAssertFalse(preview.contains { $0.after.contains("action fails") || $0.after.contains("still names") })
         XCTAssertEqual(removal.affectedLimits.map(\.id), [Policy.limit])
         for change: GovernanceChange in [
             .removeMember(Policy.creator, threshold: 1), .removeMember(Policy.other, threshold: 2),

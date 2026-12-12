@@ -14,11 +14,13 @@ public enum NativeProposalOutcome: Equatable, Sendable {
 enum CreationIntent: Sendable, Equatable {
     case transfer(VaultTransferRequest)
     case imported(VaultProposalRequest, source: String)
+    case configuration(ConfigProposalRequest)
 
     var multisig: String {
         switch self {
         case .transfer(let input): return input.balance.multisig
         case .imported(let request, _): return request.multisig
+        case .configuration(let request): return request.multisig
         }
     }
 
@@ -26,6 +28,7 @@ enum CreationIntent: Sendable, Equatable {
         switch self {
         case .transfer(let input): return input.creator
         case .imported(let request, _): return request.creator
+        case .configuration(let request): return request.creator
         }
     }
 
@@ -43,6 +46,25 @@ enum CreationIntent: Sendable, Equatable {
               parts.port.map({ (1...65_535).contains($0) }) ?? true
         else { return nil }
         return "https://" + host + (parts.port.map { ":\($0)" } ?? "")
+    }
+}
+
+enum PreparedCreation: Equatable, Sendable {
+    case vault(ReviewedVaultProposal)
+    case configuration(ReviewedConfigProposal)
+
+    var transaction: UnsignedTransaction {
+        switch self {
+        case .vault(let review): return review.transaction
+        case .configuration(let review): return review.transaction
+        }
+    }
+
+    func revalidate(rpc: SolanaRpcClient) async throws {
+        switch self {
+        case .vault(let review): try await VaultProposalComposer(rpc: rpc).revalidate(review)
+        case .configuration(let review): try await ConfigProposalComposer(rpc: rpc).revalidate(review)
+        }
     }
 }
 
@@ -123,7 +145,11 @@ final class ProposalCreationSession: ObservableObject {
     let intent: CreationIntent
     let foreground = CreationForeground()
     @Published private(set) var phase: CreationPhase = .idle
-    @Published private(set) var review: ReviewedVaultProposal?
+    @Published private(set) var prepared: PreparedCreation?
+    var review: ReviewedVaultProposal? {
+        if case .vault(let value) = prepared { return value }
+        return nil
+    }
     @Published private(set) var walletName = ""
 
     private let wallet: any SignWallet
@@ -151,6 +177,7 @@ final class ProposalCreationSession: ObservableObject {
     static func explain(_ error: Error) -> String {
         switch error {
         case let error as VaultProposalError: return error.localizedDescription
+        case let error as GovernanceError: return error.localizedDescription
         case let error as CreationError: return error.localizedDescription
         case let error as LiveCompositionError: return error.localizedDescription
         case let error as SignWalletError:
@@ -196,15 +223,17 @@ final class ProposalCreationSession: ObservableObject {
             }
             let client = try LiveChainComposition.makeRpcClient(settings: context.settings, transport: context.transport)
             let composer = VaultProposalComposer(rpc: client)
-            let checked: ReviewedVaultProposal
+            let checked: PreparedCreation
             switch intent {
-            case .transfer(let input): checked = try await composer.prepareTransfer(input)
-            case .imported(let request, _): checked = try await composer.prepare(request)
+            case .transfer(let input): checked = .vault(try await composer.prepareTransfer(input))
+            case .imported(let request, _): checked = .vault(try await composer.prepare(request))
+            case .configuration(let request):
+                checked = .configuration(try await ConfigProposalComposer(rpc: client).prepare(request))
             }
             try checkScope()
             try wallet.preflightPayloadSize(checked.transaction)
             self.rpc = client
-            review = checked
+            prepared = checked
             phase = .ready
         } catch {
             if !foreground.cancelled { phase = .failed(Self.explain(error)) }
@@ -214,16 +243,15 @@ final class ProposalCreationSession: ObservableObject {
     /// The hold is the only entry point for a wallet session. Leave .ready synchronously,
     /// before launching work, so repeated gestures cannot create a second request.
     func confirm() {
-        guard phase == .ready, foreground.allowed, let review, let rpc else { return }
+        guard phase == .ready, foreground.allowed, let prepared, let rpc else { return }
         phase = .checking
-        task = Task { await submit(review, rpc: rpc) }
+        task = Task { await submit(prepared, rpc: rpc) }
     }
 
-    private func submit(_ review: ReviewedVaultProposal, rpc: SolanaRpcClient) async {
-        let composer = VaultProposalComposer(rpc: rpc)
+    private func submit(_ review: PreparedCreation, rpc: SolanaRpcClient) async {
         do {
             try checkScope()
-            try await composer.revalidate(review)
+            try await review.revalidate(rpc: rpc)
             try checkScope()
             guard foreground.allowed else { throw CreationError.stale }
             try wallet.preflightPayloadSize(review.transaction)
@@ -244,7 +272,7 @@ final class ProposalCreationSession: ObservableObject {
                 try await foreground.wait()
                 try checkScope()
                 phase = .checking
-                try await composer.revalidate(review)
+                try await review.revalidate(rpc: rpc)
                 try checkScope()
             } while !foreground.allowed
             let pending = try journal.attach(signature: signature, to: entry)
