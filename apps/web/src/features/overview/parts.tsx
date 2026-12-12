@@ -26,7 +26,7 @@ import {
 } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, navigate } from "../../app/index.ts";
-import { FRESH_MS, isOld } from "../market/model.ts";
+import { PRICE_FRESH_MS as FRESH_MS, outdated as isOld } from "../../data/market/prices.ts";
 import type { VaultOption } from "../assets/model.ts";
 import { ROUND, STRIPS_DESKTOP, links } from "./model.ts";
 import type { HeroModel, Metric, MetricsModel, NeedsModel, PositionRow, StripModel, VaultRow } from "./model.ts";
@@ -46,7 +46,7 @@ export function useNow(stepMs: number): UnixMs {
     timer = setTimeout(tick, stepMs - (Date.now() % stepMs));
     return () => clearTimeout(timer);
   }, [stepMs]);
-  return now;
+  return Math.max(now, Date.now());
 }
 
 // ---- links ----

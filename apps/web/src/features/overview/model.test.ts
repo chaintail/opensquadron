@@ -219,6 +219,20 @@ test("one age per valuation source uses the oldest observation and any stale fla
   assert.equal(result.readings[0]?.sourceAt, 10);
 });
 
+test("a later future contributor stays visible until the older observation governs again", () => {
+  const { d, now } = data();
+  const row = d.overview.balances[0]!;
+  const older = { ...row, price: { ...row.price!, observedAt: now - 60_000, sourceAt: now } };
+  for (const field of ["sourceAt", "observedAt"] as const) {
+    const invalid = { ...row, price: { ...row.price!, [field]: now + 1 } };
+    for (const balances of [[older, invalid], [invalid, older]]) {
+      const input = { ...d.overview, balances };
+      assert.equal(hero(input, null, now).readings[0], invalid.price);
+      assert.equal(hero(input, null, now + 1).readings[0], older.price);
+    }
+  }
+});
+
 test("a missing price is distinct from an empty vault, even with a raw amount above Number.MAX_SAFE_INTEGER", () => {
   const { d } = data();
   const [first] = d.overview.balances;
