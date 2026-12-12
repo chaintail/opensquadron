@@ -21,6 +21,7 @@ import {
 import type { VenueRow } from "./venues.ts";
 import { ratioText, W } from "./words.ts";
 import { hedgeCss } from "./styles.ts";
+import { FRESH_MS, hasCarry, usable } from "./freshness.ts";
 import { useHedgeEngine } from "./engine/index.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { ProposalNotice, useReceipt } from "./Outcome.tsx";
@@ -33,7 +34,6 @@ const signing = () => import("./engine/build.ts");
 const onboardingModule = () => import("./engine/onboard.ts");
 
 const DESKTOP = "(min-width: 900px)";
-const FRESH_MS = 60_000;
 const DETENT = 5;
 const DEFAULT_RATIO = 50;
 const DEFAULT_MOVE = -20;
@@ -164,7 +164,7 @@ function VenueTable({ rows, pending, actions }: { rows: VenueRow[]; pending: boo
       ),
     },
     { key: "fee", head: W.fee, align: "end", cell: (r) => fact(r, (m) => feeText(m.feeBps)) },
-    { key: "carry", head: W.carry, align: "end", cell: (r) => fact(r, (m) => carryText(m.carryAprPct.value), (m) => compare(m.carryAprPct.value, "0") < 0) },
+    { key: "carry", head: W.carry, align: "end", cell: (r) => fact(r, (m) => hasCarry(m, Date.now()) ? carryText(m.carryAprPct.value) : "—", (m) => compare(m.carryAprPct.value, "0") < 0) },
     { key: "cap", head: W.depthOrCap, align: "end", cell: (r) => fact(r, (m) => `${W.cap} ${capText(m.maxSizeUsd)}`) },
     { key: "status", head: W.status, cell: (r) => <StatusCell row={r} actions={actions} /> },
   ];
@@ -194,7 +194,7 @@ function VenueCards({ rows, pending, actions }: { rows: VenueRow[]; pending: boo
             </div>
             <div className="s20-facts">
               <div><span className="os-t-placard">{W.fee}</span><b className="os-t-mono"><Fig sk={!m && pending}>{m ? feeText(m.feeBps) : pending ? "0.00%" : "—"}</Fig></b></div>
-              <div><span className="os-t-placard">{W.carry}</span><b className={["os-t-mono", m && r.choosable && compare(m.carryAprPct.value, "0") < 0 ? "s20-cost" : null].filter(Boolean).join(" ")}><Fig sk={!m && pending}>{m ? carryText(m.carryAprPct.value) : pending ? "+0.0%" : "—"}</Fig></b></div>
+              <div><span className="os-t-placard">{W.carry}</span><b className={["os-t-mono", m && r.choosable && compare(m.carryAprPct.value, "0") < 0 ? "s20-cost" : null].filter(Boolean).join(" ")}><Fig sk={!m && pending}>{m && hasCarry(m, Date.now()) ? carryText(m.carryAprPct.value) : pending ? "+0.0%" : "—"}</Fig></b></div>
               <div><span className="os-t-placard">{W.cap}</span><b className="os-t-mono"><Fig sk={!m && pending}>{m ? capText(m.maxSizeUsd) : pending ? "$0.00M" : "—"}</Fig></b></div>
             </div>
             <span className="os-t-caption s20-off">{s?.why ?? (r.experimental ? "" : W.perpetual)}</span>
@@ -342,6 +342,12 @@ interface Loaded {
 export function HedgePlanner() {
   const { multisig = "" } = useParams();
   const desktop = useDesktop();
+  const [, setClock] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(t => t + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const now = Date.now();
   const overview = useOverview({ multisig }, { enabled: multisig !== "" });
   const prices = usePrices({ mints: ["SOL"] });
   const markets = useVenueMarkets({});
@@ -464,9 +470,10 @@ export function HedgePlanner() {
     retry: 1,
     staleTime: 15_000, refetchInterval: 45_000,
   });
-  const quoteFresh = quote.data !== undefined && !quote.isPlaceholderData && quote.data.venue === venue &&
+  const freshPrices = !!loaded && usable(loaded.priceReading, now) && usable(loaded.market.mark, now);
+  const quoteFresh = freshPrices && quote.data !== undefined && !quote.isPlaceholderData && quote.data.venue === venue &&
     ratio === committedRatio && !!request && sameRequest(quote.data.request, request) &&
-    Date.now() - quote.data.observedAt < FRESH_MS && quote.data.observedAt <= Date.now() + 5_000;
+    now - quote.data.observedAt < FRESH_MS && quote.data.observedAt <= now;
   const liq = quoteFresh && quote.data && compare(quote.data.liquidationPrice, "0") > 0 && loaded ? liquidationOf(quote.data, loaded.market.mark.value) : null;
 
   // identity and membership
@@ -480,7 +487,7 @@ export function HedgePlanner() {
   const receipt = useReceipt(multisig);
   const setupReceipt = useReceipt(multisig, true);
   const canCreate = Boolean(member && walletReady && plan?.request && quoteFresh && tradeReady && !receipt.pending &&
-    !loadError && !quote.isError && !editing && whatIf === null && !loaded?.priceReading.stale && !loaded?.market.mark.stale);
+    !loadError && !quote.isError && !editing && whatIf === null);
   const [sign, setSign] = useState<SignState>({ phase: "closed" });
   const [setup, setSetup] = useState<SetupState>({ phase: "closed" });
   const generation = useRef(0);
@@ -502,7 +509,8 @@ export function HedgePlanner() {
   const isCurrent = (run: number) => generation.current === run && walletReady && !!me &&
     adapter?.connected && adapter.publicKey?.toBase58() === me;
   const prepare = async () => {
-    if (!canCreate || !engine || !loaded || !me || !quote.data || !receipt.active()) return;
+    if (!canCreate || !engine || !loaded || !me || !quote.data || !receipt.active() ||
+        !usable(loaded.priceReading, Date.now()) || !usable(loaded.market.mark, Date.now())) return;
     const mine = ++generation.current;
     const selected = quote.data;
     setSign({ phase: "preparing" });
@@ -528,6 +536,10 @@ export function HedgePlanner() {
   const confirm = async () => {
     const signTransaction = wallet.signTransaction;
     if (sign.phase !== "ready" || !engine || !signTransaction || !walletReady || receipt.pending) return;
+    if (!loaded || !freshPrices) {
+      setSign({ phase: "failed", failure: { kind: "error", message: "Prices expired. Refresh the hedge and review again." } });
+      return;
+    }
     const prepared = sign.prepared;
     const mine = ++generation.current;
     const abort = new AbortController();
@@ -541,7 +553,8 @@ export function HedgePlanner() {
           const result = await submitHedgeProposal({
             rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), prepared, signTransaction,
             now: engine.now, pollMs: engine.confirmPollMs, signal: abort.signal,
-            current: () => Boolean(isCurrent(mine) && receipt.active()),
+            current: () => Boolean(isCurrent(mine) && receipt.active() &&
+              usable(loaded.priceReading, Date.now()) && usable(loaded.market.mark, Date.now())),
             onSigned: ({ signature, lastValidBlockHeight }) => {
               const pending: Receipt = { signature, lastValidBlockHeight, index: prepared.index, step: prepared.step,
                 venue: prepared.quote.venue === "phoenix" ? "phoenix" : "jupiter" };
@@ -721,7 +734,7 @@ export function HedgePlanner() {
             </Fig>
           </dd>
           <dt>{W.carry}</dt>
-          <dd data-testid="s20-result-carry"><Fig sk={sk}>{p?.carryYearUsd ? `${money(p.carryYearUsd.value)} ${W.yearly}` : sk ? `${MINUS}$00.00 ${W.yearly}` : "—"}</Fig></dd>
+          <dd data-testid="s20-result-carry"><Fig sk={sk}>{p?.carryYearUsd && loaded && hasCarry(loaded.market, now) ? `${money(p.carryYearUsd.value)} ${W.yearly}` : sk ? `${MINUS}$00.00 ${W.yearly}` : "—"}</Fig></dd>
           <dt>{W.remaining}</dt>
           <dd data-testid="s20-result-remaining"><Fig sk={sk}>{p ? sol4(p.afterSol) : "0.0000 SOL"}</Fig></dd>
         </dl>
@@ -749,8 +762,8 @@ export function HedgePlanner() {
               {p && p.request === null ? W.pickRatio : W.createProposal}
             </Button>
           )}
-          {loaded && (!tradeReady || loaded.priceReading.stale || loaded.market.mark.stale) && <div className="s20-between os-t-caption">
-            {tradeReady ? "The price is stale." : "Choose a ready venue or refresh its status."}
+          {loaded && (!tradeReady || !freshPrices) && <div className="s20-between os-t-caption">
+            {!freshPrices ? "Price expired. This is a preview." : "Choose a ready venue or refresh its status."}
             <Button small onClick={retryLoad}>Refresh</Button>
           </div>}
           <p className="s20-note os-t-caption">If SOL rises, the short can lose its collateral. Carry and liquidation are estimates.</p>

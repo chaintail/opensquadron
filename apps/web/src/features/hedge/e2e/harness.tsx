@@ -31,6 +31,15 @@ import { ledgerData } from "../ledger.ts";
 const data = ledgerData();
 const params = new URLSearchParams(location.search);
 const kase = params.get("case");
+// The old capture test pins its clock to the ledger. Other tests start with current readings.
+const observed = params.has("pinClock") ? data.overview.observedAt : Date.now();
+for (const r of [data.prices.SOL!, ...data.markets.flatMap(m => [m.mark, m.carryAprPct])]) {
+  r.observedAt = observed;
+  r.sourceAt = observed;
+}
+if (kase === "old-source") data.prices.SOL!.sourceAt = observed - 60_001;
+if (kase === "future-market") data.markets[0]!.mark.sourceAt = observed + 60_000;
+if (kase === "old-carry") data.markets[0]!.carryAprPct.observedAt = observed - 60_001;
 const member = (window as unknown as { __s20Member?: { address: string; replace: string } }).__s20Member;
 if (member) {
   for (const row of data.snapshot.members) if (row.key === member.replace) row.key = member.address;

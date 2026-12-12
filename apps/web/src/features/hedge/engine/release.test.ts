@@ -61,12 +61,13 @@ for (const kind of ["jupiter", "phoenix", "deposit"] as const) {
   });
 }
 
-for (const issue of ["expired quote", "expired blockhash", "fee increase", "height changed", "permission revoked", "identity changed",
+for (const issue of ["expired quote", "future quote", "expired blockhash", "fee increase", "height changed", "permission revoked", "identity changed",
   "permission revoked in wallet", "identity changed in wallet", "price drift in wallet", "expired quote in wallet",
   "signature corruption", "message substitution", "plan mutated"] as const) {
   test(issue + " blocks the proposal", async () => {
     const { state, submit, prepared, snapshot, rpc } = await fixture();
     if (issue === "expired quote") state.now += QUOTE_TTL;
+    if (issue === "future quote") state.fresh = { ...state.fresh, observedAt: state.now + 1 };
     if (issue === "expired blockhash") submit.broadcast = {
       endpoints: [rpc, rpc], checkBlockhashExpiry: async () => ({
         state: "expired", heights: [prepared.height + 1, prepared.height + 2], endpoints: ["https://fixture-a.invalid", "https://fixture-b.invalid"], blockHeight: prepared.height + 1, slots: [prepared.height + 10, prepared.height + 11],
