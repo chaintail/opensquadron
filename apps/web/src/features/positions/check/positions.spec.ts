@@ -1,0 +1,187 @@
+/** Browser integration with a local Squads bank and recorded market, custody and oracle
+ * data. Both signing calls and the actual serialized transaction stay on this host. */
+import { expect, test, type Page } from "@playwright/test";
+import { VersionedTransaction } from "@solana/web3.js";
+import { SQUADS_PROGRAM_ID, squadsInstructionName } from "@opensquadron/txcheck";
+import type { PerpPosition, Rpc } from "@opensquadron/contracts";
+import { createJupiterReader } from "@opensquadron/venue-jupiter";
+import { positions } from "@opensquadron/venue-phoenix";
+import { makeChainCtx, recordingMeta } from "@opensquadron/venue-phoenix/testing";
+import { createFixtureData } from "../../../data/fixture/index.ts";
+import { verifiedRpc } from "../../../data/live/verified.ts";
+import { createBank } from "../../send/dev/bank.ts";
+import { injectWallet } from "../../hedge/e2e/wallet.ts";
+import { decodeVaultMessage } from "../../hedge/engine/build.ts";
+import { backed, jupiterSource, venueTime } from "../recordings.check.ts";
+import { withVaultAccounts } from "../testdata.ts";
+
+const harness = "/src/features/positions/check/index.html";
+const data = createFixtureData();
+test.beforeEach(async ({ page }) => {
+  await page.route("**/*", route => new URL(route.request().url()).hostname === "localhost" ? route.continue() : route.abort());
+});
+
+async function host(page: Page, venue: "jupiter" | "phoenix", suffix = "") {
+  await injectWallet(page, data.snapshot.members[0]!.key);
+  let bank: ReturnType<typeof createBank>;
+  let rpc: Rpc;
+  let position: PerpPosition;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const now = venue === "jupiter" ? venueTime() : recordingMeta.observedAt;
+  await page.exposeFunction("__s19Bank", async (key: string) => {
+    if (bank) return { multisig: bank.multisig, vault: bank.vault, position, now };
+    bank = createBank({
+      createKey: "4LJfXPQHiY2koXGY7MnNuBup1czAkFAcy15uQQooD18f",
+      threshold: 1, timeLock: 0, members: [{ key, mask: 7 }], rentCollector: null,
+      vaultLamports: 2_000_000_000n, tokens: [],
+    }, { confirmDelayMs: 0 });
+    const { multisig, vault } = bank;
+    if (venue === "jupiter") {
+      const p = data.positions.find(row => row.venue === "jupiter" && row.symbol === "SOL")!;
+      rpc = jupiterSource(bank.rpc, withVaultAccounts({ ...p, owner: vault }));
+      position = (await createJupiterReader().positions({ rpc: verifiedRpc(rpc, new AbortController().signal), now }, vault))[0]!;
+    } else {
+      const phoenix = makeChainCtx({ vault }).rpc;
+      rpc = backed(bank.rpc, addresses => phoenix.getAccounts(addresses));
+      position = (await positions({ rpc: phoenix, now }, vault))[0]!;
+    }
+    return { multisig, vault, position, now };
+  });
+  await page.exposeFunction("__s19Call", async (name: string, args: unknown[]) => {
+    const allowed = ["getAccount", "getAccounts", "readVerified", "getLatestBlockhash", "simulate", "send", "getSignatureStatuses"];
+    if (!allowed.includes(name)) throw new Error("Offline fixture method unavailable");
+    if (name === "getSignatureStatuses" && suffix.includes("interrupted")) await held;
+    const method = rpc[name as keyof Rpc] as (...args: unknown[]) => Promise<unknown>;
+    return method.apply(rpc, args);
+  });
+  await page.goto(harness + "?state=default" + suffix);
+  await expect(page.getByTestId("s19")).toBeVisible();
+  await expect(page.getByTestId("s19-equity-" + venue)).toBeVisible();
+  return { bank: bank!, p: position!, release };
+}
+
+async function review(page: Page, p: PerpPosition) {
+  await page.getByTestId("s19-close-" + p.account).click();
+  const sheet = page.getByTestId("s19-close-sheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator("[data-kind='perp.close']")).toHaveAttribute("data-account", p.account);
+  await expect(sheet).toContainText(p.sizeBase + " SOL · 100%");
+  await expect(sheet).toContainText(p.owner);
+  if (p.closeFeeUsd) await expect(sheet).toContainText(p.closeFeeUsd + " USD");
+  if (p.accruedFeesUsd) await expect(sheet).toContainText(p.accruedFeesUsd + " USD");
+  await expect(sheet).toContainText("Approval and execution are separate");
+  return sheet;
+}
+
+async function confirm(page: Page) {
+  const hold = page.getByTestId("s19-close-hold");
+  await expect(hold).toBeEnabled();
+  await hold.scrollIntoViewIfNeeded();
+  await hold.focus();
+  await page.keyboard.down("Space");
+  await page.waitForTimeout(1500);
+  await page.keyboard.up("Space");
+}
+
+for (const venue of ["jupiter", "phoenix"] as const) {
+  test(venue + " closes with one verified proposal and a separate review", async ({ page }, info) => {
+    const { bank, p } = await host(page, venue, info.project.name === "phone" ? "&hosted&theme=night" : "");
+    const folder = process.env.S19_PROOF_DIR;
+    const capture = async (name: string) => {
+      if (folder && venue === "jupiter") await page.screenshot({ path: `${folder}/${name}-${info.project.name}.png`, animations: "disabled" });
+    };
+    await page.evaluate(() => document.fonts.ready);
+    await capture("positions");
+    const sheet = await review(page, p);
+    await expect(page.getByTestId("s19-close-hold")).toBeEnabled();
+    await capture("review");
+    const limit = await sheet.getByText("Maximum price").evaluate(el => el.nextElementSibling?.textContent?.split(" ")[0]);
+    await confirm(page);
+    await expect(page.getByTestId("perps-result")).toContainText("Proposal #1 created");
+    expect(bank.sent).toHaveLength(1);
+    const tx = VersionedTransaction.deserialize(Buffer.from(bank.sent[0]!, "base64"));
+    const keys = tx.message.staticAccountKeys.map(key => key.toBase58());
+    const squad = tx.message.compiledInstructions.filter(ix => keys[ix.programIdIndex] === SQUADS_PROGRAM_ID);
+    expect(squad.map(ix => squadsInstructionName(Uint8Array.from(ix.data)))).toEqual(["vault_transaction_create", "proposal_create"]);
+    const bytes = Buffer.from(squad[0]!.data);
+    expect(bytes[8]).toBe(0);
+    const actions = decodeVaultMessage(Uint8Array.from(bytes.subarray(14, 14 + bytes.readUInt32LE(10))));
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ kind: "perp.close", venue, market: p.symbol, side: p.side, account: p.account, limitPrice: limit });
+    if (venue === "phoenix") expect(actions[0]).toMatchObject({ sizeBase: p.sizeBase });
+    await page.getByRole("button", { name: "Review proposal #1" }).click();
+    await page.waitForURL(/\/proposals\/1$/);
+  });
+}
+
+test("an interrupted close recovers by signature without another signature or send", async ({ page }) => {
+  const { bank, p, release } = await host(page, "jupiter", "&interrupted");
+  await review(page, p);
+  await confirm(page);
+  await expect.poll(() => bank.sent.length).toBe(1);
+  const receipt = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith("opensquadron.mainnet.perps.v1."));
+    return key ? JSON.parse(localStorage.getItem(key)!) : null;
+  });
+  expect(receipt).toMatchObject({ venue: "jupiter", step: "close", index: "1" });
+  expect(Object.keys(receipt).sort()).toEqual(["index", "lastValidBlockHeight", "signature", "step", "venue"]);
+  await page.goto(harness + "?hosted");
+  await expect(page.getByTestId("perps-result")).toContainText("Awaiting confirmation");
+  await expect(page.getByTestId("s19-close-" + p.account)).toBeDisabled();
+  release();
+  await page.getByRole("button", { name: "Check status" }).click();
+  await expect(page.getByTestId("perps-result")).toContainText("Proposal #1 created");
+  expect(bank.sent).toHaveLength(1);
+  expect(await page.evaluate(() => (window as unknown as { __s20Signed: string[] }).__s20Signed)).toHaveLength(0);
+});
+
+test("a corrupted signature never reaches the bank", async ({ page }) => {
+  const { bank, p } = await host(page, "phoenix");
+  await review(page, p);
+  await page.evaluate(() => Object.assign(window, { __s20Corrupt: true }) && true);
+  await confirm(page);
+  await expect(page.getByTestId("s19-close-failure")).toBeVisible();
+  await expect(page.getByTestId("s19-close-hold")).toHaveCount(0);
+  await expect(page.getByTestId("perps-result")).toHaveCount(0);
+  expect(bank.sent).toHaveLength(0);
+});
+
+test("a member without initiate can inspect a close but cannot propose it", async ({ page }) => {
+  const { bank, p } = await host(page, "jupiter", "&viewer");
+  const sheet = await review(page, p);
+  await expect(sheet).toContainText("permission to propose");
+  await expect(page.getByTestId("s19-close-hold")).toHaveCount(0);
+  expect(bank.sent).toHaveLength(0);
+});
+
+test("narrow text, forced colors and keyboard review fit without clipping", async ({ page }, info) => {
+  await page.setViewportSize({ width: info.project.name === "phone" ? 320 : 390, height: 844 });
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  const { p } = await host(page, "jupiter", "&hosted&theme=night");
+  await page.addStyleTag({ content: "html { font-size: 125% !important } .s19, .s19-sheet { font-size: 1.25rem }" });
+  const clipped = () => page.evaluate(() => {
+    const nodes = document.querySelectorAll("html, .s19-facts dd, .s19-coverage, .s19-metric dd, .s19-owner, .s19-card__top, .s19-detail, .s19-detail dd, .s19-sheet");
+    return [...nodes].filter(el => el.scrollWidth > el.clientWidth + 2).map(el => el.className + ": " + (el.scrollWidth - el.clientWidth));
+  });
+  await page.evaluate(() => document.fonts.ready);
+  expect(await clipped()).toEqual([]);
+  const open = page.getByTestId("s19-close-" + p.account);
+  expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await open.focus();
+  await page.keyboard.press("Enter");
+  const hold = page.getByTestId("s19-close-hold");
+  await expect(hold).toBeEnabled();
+  expect(await clipped()).toEqual([]);
+  await hold.focus();
+  await expect(hold).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("s19-close-sheet")).not.toBeVisible();
+  await expect(open).toBeFocused();
+});
+
+test("a market outage keeps the position and gives a recovery action", async ({ page }) => {
+  await page.goto(harness + "?partial");
+  await expect(page.getByTestId("s19-equity-jupiter")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh details" })).toBeVisible({ timeout: 15_000 });
+});

@@ -4,25 +4,26 @@
  * Per venue with a position: margin equity, unrealised PnL, gross notional and leverage, then one row
  * (desktop) or card (phone) per position with its health bar, owner vault and settlement state.
  * "Close" writes a `perp.close` proposal: built by the venue adapter, decoded again on this device,
- * shown in a sheet, created and approved with a hold. Watching an address hides "Close".
+ * shown in a sheet and created with a hold. Approval and execution stay separate.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import type { Exact, PerpPosition, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
+import type { Exact, PerpPosition, VenueId } from "@opensquadron/contracts";
 import {
-  Button, DESKTOP, EmptyState, Gauge, Glyph, HoldToConfirm, KeyText, KitStyles, LiveValue, Money, NothingToSign, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
+  Button, DESKTOP, EmptyState, Gauge, Glyph, KeyText, KitStyles, LiveValue, Money, NothingToSign, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, navigate, readFailure, useIdentity, useParams, useSettings } from "../../app/index.ts";
+import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, readFailure, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { usePositions, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
-import { CloseError, closeFailure } from "./close.ts";
-import type { CloseDraft, CloseFailure, ClosePort, ClosePortDeps, PendingClose } from "./close.ts";
-import { buildVenues, closePathOpen, VENUE_NAMES } from "./model.ts";
+import { compare, divide } from "@opensquadron/risk";
+import { HoldCreate } from "../send/HoldCreate.tsx";
+import { ProposalNotice, useReceipt } from "../hedge/Outcome.tsx";
+import type { Receipt } from "../hedge/engine/receipt.ts";
+import { closeFailure } from "./close.ts";
+import type { CloseDraft, CloseFailure, ClosePort, ClosePortDeps } from "./close.ts";
+import { buildVenues, closePathOpen, MARK_FRESH_MS, positionKey, VENUE_NAMES } from "./model.ts";
 import type { Metric, RowView, VenueView } from "./model.ts";
 import { positionsCss } from "./styles.ts";
-
-/** A venue mark older than this reads "old" on its source chip. */
-const MARK_FRESH_MS = 60_000;
 
 export type LoadPort = () => Promise<{ createClosePort(deps: ClosePortDeps): ClosePort }>;
 
@@ -56,11 +57,6 @@ function useNow(): number {
     return () => clearInterval(t);
   }, []);
   return now;
-}
-
-function SourceAge({ reading }: { reading: NonNullable<VenueView["markReading"]> }) {
-  const now = useNow();
-  return <SourceChip reading={reading} now={now} freshMs={MARK_FRESH_MS} />;
 }
 
 /** "—" in the muted colour for a value that does not exist yet. */
@@ -127,12 +123,17 @@ interface CloseApi {
   start: ((row: RowView) => void) | null;
   /** The loading skeleton: hold the button's place, inert. */
   skeleton?: boolean;
+  canPropose?: boolean;
+  multisig?: string;
+  pending?: boolean;
 }
 
 function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: boolean }) {
   if (api.skeleton && row.canClose) return <Button tone="line" small={wide} wide={!wide} disabled tabIndex={-1} className="s19-v">Close</Button>;
+  if (row.reviewIndex) return <Link className="s19-review" to={`/s/${api.multisig}/proposals/${row.reviewIndex}`}>
+    Review #{row.reviewIndex}</Link>;
   if (!row.canClose || !api.start) return null;
-  const s = api.state?.account === row.account ? api.state : null;
+  const s = api.state?.account === row.key ? api.state : null;
   const start = api.start;
   if (s?.phase === "failed") {
     return (
@@ -145,8 +146,12 @@ function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: b
     );
   }
   return (
-    <Button tone="line" small={wide} wide={!wide} onClick={() => start(row)} aria-busy={s?.phase === "building" || undefined} disabled={s?.phase === "building"} testId={`s19-close-${row.account}`}>
-      Close
+    <Button tone="line" small={wide} wide={!wide}
+      onClick={api.state?.phase === "building" ? undefined : () => start(row)}
+      aria-disabled={s?.phase === "building" || undefined}
+      disabled={(api.state?.phase === "building" && s?.phase !== "building") || api.pending}
+      testId={`s19-close-${row.account}`}>
+      {s?.phase === "building" ? "Checking…" : "Close"}
     </Button>
   );
 }
@@ -155,40 +160,54 @@ function CloseSheet({
   api,
   onDismiss,
   onConfirm,
-  onWatch,
 }: {
   api: CloseApi;
   onDismiss: () => void;
   onConfirm: (draft: CloseDraft) => void;
-  onWatch: (pending: PendingClose) => void;
 }) {
-  const { identity, canSign } = useIdentity();
+  const { identity } = useIdentity();
   const s = api.state && "draft" in api.state ? api.state : null;
   const words = s ? s.draft.words : null;
-  const undecided = s?.phase === "submitFailed" && s.failure.kind === "undecided" ? s.failure.pending : null;
+  const p = s?.draft.position;
   return (
-    <Sheet open={s !== null} onClose={onDismiss} dismissible={s?.phase !== "submitting"} label="Close" title="Close" heading={words?.title} testId="s19-close-sheet">
-      {s && words ? (
+    <Sheet open={s !== null} onClose={onDismiss} dismissible={s?.phase !== "submitting" || api.pending}
+      label="Review position close" title="Propose close" heading={words?.title}
+      meta={s ? "#" + s.draft.env.transactionIndex : undefined} testId="s19-close-sheet">
+      {s && p ? (
         <div className="s19-sheet" data-kind={s.draft.close.kind} data-account={s.draft.close.account}>
-          <ul className="os-t-body">
-            {words.lines.filter((l) => l.trim() !== "").map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
+          <dl className="s19-detail os-t-body">
+            <dt>Venue</dt><dd>{VENUE_NAMES[p.venue]}</dd>
+            <dt>Vault {s.draft.env.vaultIndex}</dt><dd>{s.draft.env.vault}</dd>
+            <dt>Position</dt><dd>{p.account}</dd>
+            <dt>Size to close</dt><dd>{p.sizeBase} {p.symbol} · 100%</dd>
+            <dt>Notional</dt><dd>{p.notionalUsd} USD</dd>
+            <dt>{p.venue === "phoenix" ? "Shared collateral" : "Collateral"}</dt><dd>{p.collateralUsd} USD</dd>
+            <dt>Mark</dt><dd>{p.markPrice} USD</dd>
+            <dt>{p.side === "short" ? "Maximum price" : "Minimum price"}</dt><dd>{s.draft.close.limitPrice} USD</dd>
+            <dt>Est. liquidation</dt><dd>{compare(p.liquidationPrice, "0") > 0 ? p.liquidationPrice + " USD" : "Unavailable"}</dd>
+            <dt>Accrued fees</dt><dd>{p.accruedFeesUsd !== undefined ? p.accruedFeesUsd + " USD" : "Unavailable"}</dd>
+            <dt>Est. close fee</dt><dd>{p.closeFeeUsd !== undefined ? p.closeFeeUsd + " USD" : "Unavailable"}</dd>
+            <dt>Time lock</dt><dd>{s.draft.env.timeLockSec} s</dd>
+            {identity.mode === "wallet" && <><dt>Proposer</dt><dd>{identity.key}</dd></>}
+          </dl>
+          <p className="os-t-body">
+            {p.venue === "jupiter" ?
+              "A Jupiter keeper handles the full position after execution. The size may change before execution. Check for a fill or refund." :
+              "The Phoenix order can only reduce this position. Its collateral remains in the shared trading account."}
+          </p>
+          <p className="os-t-caption os-muted">The price limit allows up to 1% slippage. Fees can change. Your wallet pays proposal rent and fees. Approval and execution are separate. The position stays at risk until the close fills.</p>
           <span className="os-tags">
             <Tag id="notSimulated" />
-            <Tag id="fillByKeeper" />
+            {p.venue === "jupiter" && <Tag id="fillByKeeper" />}
           </span>
-          {s.phase === "submitFailed" ? <FailureNote failure={s.failure} testId="s19-close-failure" /> : null}
-          {undecided ? (
-            <Button wide onClick={() => onWatch(undecided)} testId="s19-close-retry">
-              Try again
-            </Button>
-          ) : s.phase === "submitFailed" && s.failure.kind !== "error" ? null : canSign ? (
-            <HoldToConfirm key={s.attempt} verb="approve" object={`proposal ${s.draft.env.transactionIndex}`} onConfirm={() => onConfirm(s.draft)} disabled={s.phase === "submitting"} testId="s19-close-hold" />
-          ) : identity.mode === "none" ? (
-            <IdentityControl />
-          ) : null}
+          {api.pending ? <p role="status">Checking the signed proposal. You can return later to check its status.</p> :
+            s.phase === "submitFailed" ? <FailureNote failure={s.failure} testId="s19-close-failure" /> :
+            api.canPropose ?
+              <HoldCreate key={s.draft.env.transactionIndex} waitForSheet label={s.phase === "submitting" ? "Checking…" : "Hold to create"}
+                accessible={`Hold to create close proposal ${s.draft.env.transactionIndex}`} onConfirm={() => onConfirm(s.draft)}
+                disabled={s.phase === "submitting"} testId="s19-close-hold" /> :
+              identity.mode === "none" ? <IdentityControl /> :
+                <p className="os-t-body">A member wallet with permission to propose is required.</p>}
         </div>
       ) : null}
     </Sheet>
@@ -217,7 +236,7 @@ function Health({ row, full }: { row: RowView; full?: boolean }) {
   if (row.healthPct === null || row.healthTone === null || row.healthText === null) return <Dash />;
   return (
     <span className={full ? undefined : "s19-health"}>
-      <Gauge value={row.healthPct} tone={row.healthTone} text={row.healthText} label={`Health ${row.healthText}`} testId={`s19-row-${row.account}-health`} />
+      <Gauge value={divide(row.healthPct, "2", { places: 1, rounding: "floor" })} tone={row.healthTone} text={row.healthText} label={`Maintenance coverage ${row.healthText}`} testId={`s19-row-${row.account}-health`} />
     </span>
   );
 }
@@ -240,8 +259,13 @@ function TableRow({ row, api }: { row: RowView; api: CloseApi }) {
           </span>
         </div>
       </td>
-      <td className="os-end">{val(row.size)}</td>
-      <td className="os-end">{val(row.notional)}</td>
+      <td className="os-end">{val(row.size)}
+        <small>{val(row.notional)}</small>
+      </td>
+      <td className="os-end">{val(row.collateral)}
+        <small>PnL {val(row.pnl)}</small>
+        {row.fees && <small>Accrued {val(row.fees)}</small>}
+      </td>
       <td className="os-end">
         {val(row.entry)}
         {row.mark !== null ? <small>Mark {val(row.mark, row.markExact)}</small> : null}
@@ -249,6 +273,7 @@ function TableRow({ row, api }: { row: RowView; api: CloseApi }) {
       <td className="os-end">
         {val(row.liquidation)}
         {row.liquidationDistance ? <small>{row.liquidationDistance}</small> : null}
+        {row.closeFee && <small>Close fee {val(row.closeFee)}</small>}
       </td>
       <td className="os-end">
         {row.carryPct === null ? (
@@ -293,20 +318,23 @@ function Card({ row, api }: { row: RowView; api: CloseApi }) {
         </span>
         <span className="s19-card__end">
           <span className="os-t-heading">
-            <V>{row.notional}</V>
+            <V>{row.notional}</V><small className="os-t-caption os-muted"> notional</small>
           </span>
           <SettlementChip settlement={row.settlement} testId={`s19-row-${row.account}-state`} />
         </span>
       </div>
       <dl className="s19-facts">
+        {fact("Size", row.size)}
+        {fact(row.venue === "phoenix" ? "Shared collateral" : "Collateral", row.collateral)}
         {fact("Entry", row.entry)}
         {fact("Mark", row.mark)}
         {fact("Liquidation", row.liquidation, row.liquidationDistance ? <small className="os-t-mono-small">{row.liquidationDistance}</small> : null)}
-        {fact("Size", row.size)}
+        {fact("Accrued fees", row.fees)}
+        {fact("Est. close fee", row.closeFee)}
         {fact("Carry", row.carryPct, row.carryPct ? <small className="os-t-mono-small">yearly</small> : null, carryClass(row))}
         {fact("PnL", row.pnl, null, row.pnlExact === null ? undefined : row.pnl?.startsWith("+") ? "s19-up" : undefined)}
       </dl>
-      {row.healthPct !== null ? <Health row={row} full /> : null}
+      {row.healthPct !== null ? <div className="s19-coverage"><span className="os-t-caption">Maintenance coverage</span><Health row={row} full /></div> : null}
       <div className="s19-owner os-t-body" data-testid={`s19-row-${row.account}-owner`}>
         <span>
           Owner <V>{row.ownerLabel ?? ""}</V>
@@ -331,7 +359,7 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
           {view.experimental ? <Tag id="experimental" /> : null}
           <ToneTag tone="muted" glyph={null}>Perpetual</ToneTag>
         </div>
-        {view.markReading ? <SourceAge reading={view.markReading} /> : null}
+        {view.markReading ? <SourceChip reading={view.markReading} now={Date.now()} freshMs={MARK_FRESH_MS} /> : null}
       </div>
       <dl className="s19-metrics">
         {view.metrics.map((m) => (
@@ -345,12 +373,12 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
               <thead>
                 <tr>
                   <th scope="col">Market</th>
-                  <th scope="col" className="os-end">Size</th>
-                  <th scope="col" className="os-end">Notional</th>
+                  <th scope="col" className="os-end">Size / value</th>
+                  <th scope="col" className="os-end">Collateral</th>
                   <th scope="col" className="os-end">Entry</th>
                   <th scope="col" className="os-end">Liquidation</th>
                   <th scope="col" className="os-end">Carry</th>
-                  <th scope="col">Health</th>
+                  <th scope="col">Coverage</th>
                   <th scope="col" className="os-end">
                     <span className="os-sr">Close</span>
                   </th>
@@ -358,7 +386,7 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
               </thead>
               <tbody>
                 {view.rows.map((r) => (
-                  <TableRow key={r.account} row={r} api={api} />
+                  <TableRow key={r.key} row={r} api={api} />
                 ))}
               </tbody>
             </table>
@@ -367,10 +395,14 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
       ) : (
         <div className="s19-cards">
           {view.rows.map((r) => (
-            <Card key={r.account} row={r} api={api} />
+            <Card key={r.key} row={r} api={api} />
           ))}
         </div>
       )}
+      {view.rows.some(r => r.healthPct !== null) && <div className="s19-explain os-t-caption">
+        <p>100% coverage meets the maintenance requirement. Below that, liquidation is possible. Carry is a variable annual rate.</p>
+        {view.venue === "phoenix" && <p>All markets in the same Phoenix trader share collateral. Equity counts it once.</p>}
+      </div>}
     </section>
   );
 }
@@ -432,7 +464,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const multisig = useParams().multisig ?? "";
   const wide = useWide();
   const { identity, canSign } = useIdentity();
-  const { pair } = useSettings();
+  const { pair, settings } = useSettings();
   const wallet = useWallet();
   const squadron = useSquadron({ multisig });
   const positions = usePositions({ multisig });
@@ -450,18 +482,19 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       live = false;
     };
   }, [loadPort]);
-  const signTransaction = canSign ? wallet.signTransaction : undefined;
+  const signTransaction = canSign && settings.network === "mainnet-beta" ? wallet.signTransaction : undefined;
   const port = useMemo(
     () => portModule?.createClosePort({ pair: pair.ok ? { ok: true, pair: pair.pair } : { ok: false }, signTransaction: signTransaction as ClosePortDeps["signTransaction"] }) ?? null,
     [portModule, pair, signTransaction],
   );
 
+  const now = useNow();
   const status = { jupiter: jupiter.data, percolator: percolator.data, phoenix: phoenix.data };
   const venues = useMemo(
     () =>
       positions.data
         ? buildVenues({
-            positions: positions.data,
+            now, positions: positions.data,
             markets: markets.data ?? [],
             snapshot: squadron.data ?? null,
             proposals: proposals.data ?? [],
@@ -469,120 +502,81 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [positions.data, markets.data, squadron.data, proposals.data, port, jupiter.data, percolator.data, phoenix.data],
+    [now, positions.data, markets.data, squadron.data, proposals.data, port, jupiter.data, percolator.data, phoenix.data],
   );
 
   const [close, setClose] = useState<CloseState | null>(null);
-  const [pendingByAccount, setPendingByAccount] = useState<Record<string, PendingClose>>({});
+  const receipt = useReceipt(multisig);
   const submitAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => { submitAbort.current?.abort(); }, []);
-  const clearPending = useCallback((account: string) => {
-    setPendingByAccount((prev) => {
-      if (!(account in prev)) return prev;
-      const next = { ...prev };
-      delete next[account];
-      return next;
-    });
+  const generation = useRef(0);
+  const snapshot = squadron.data;
+  const creator = identity.mode === "wallet" ? identity.key : null;
+  const adapter = wallet.wallet?.adapter;
+  const eligible = Boolean(creator && pair.ok && signTransaction && wallet.connected && adapter?.publicKey?.toBase58() === creator &&
+    snapshot?.members.some(m => m.key === creator && m.initiate));
+  const invalidate = useCallback(() => {
+    generation.current++;
+    submitAbort.current?.abort();
   }, []);
-  const snapshot: SquadronSnapshot | undefined = squadron.data;
-  const watchPending = useCallback(
-    (pending: PendingClose) => {
-      if (!port?.watchPending) return;
-      const account = pending.draft.position.account;
-      submitAbort.current?.abort();
-      const abort = new AbortController();
-      submitAbort.current = abort;
-      setClose((s) => ({
-        account,
-        phase: "submitting",
-        draft: pending.draft,
-        attempt: s && "attempt" in s ? s.attempt : 0,
-      }));
-      port.watchPending(pending, abort.signal).then(
-        ({ index }) => {
-          if (abort.signal.aborted) return;
-          clearPending(account);
-          setClose(null);
-          navigate(`/s/${pending.draft.env.multisig}/proposals/${index}`);
-        },
-        (e: unknown) => {
-          if (abort.signal.aborted) return;
-          const failure = closeFailure(e);
-          if (failure.kind === "cancelled") return;
-          if (failure.kind === "undecided") {
-            setPendingByAccount((prev) => ({ ...prev, [account]: failure.pending }));
-          } else {
-            clearPending(account);
-          }
-          setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1, failure } : s));
-        },
-      );
-    },
-    [port, clearPending],
-  );
-  const start = useCallback(
-    (row: RowView) => {
-      if (!port || !snapshot) return;
-      const existing = pendingByAccount[row.account];
-      if (existing && port.watchPending) {
-        watchPending(existing);
+  const dismiss = useCallback(() => {
+    invalidate();
+    setClose(null);
+  }, [invalidate]);
+  useLayoutEffect(() => {
+    setClose(null);
+    return invalidate;
+  }, [invalidate, multisig, creator, eligible, adapter, settings.network, settings.serverUrl, settings.rpcPrimary, settings.rpcSecondary]);
+  const start = (row: RowView) => {
+    if (!port || !snapshot || !row.canClose || close?.phase === "building" || !receipt.active()) return;
+    const mine = ++generation.current;
+    setClose({ account: row.key, phase: "building" });
+    port.build(row.position, snapshot).then(draft => {
+      if (mine === generation.current) setClose({ account: row.key, phase: "ready", draft, attempt: mine });
+    }, error => {
+      if (mine === generation.current) setClose({ account: row.key, phase: "failed", failure: closeFailure(error) });
+    });
+  };
+  const confirm = async (draft: CloseDraft) => {
+    if (!port || !creator || !eligible || !receipt.active() || close?.phase !== "ready" || close.draft !== draft) return;
+    const account = positionKey(draft.position);
+    const mine = ++generation.current;
+    const abort = new AbortController();
+    submitAbort.current = abort;
+    setClose({ account, phase: "submitting", draft, attempt: mine });
+    let signed: Receipt | undefined;
+    try {
+      await receipt.lock(async () => {
+        const result = await port.submit(draft, creator, {
+          signal: abort.signal,
+          current: () => Boolean(mine === generation.current && adapter?.connected && adapter.publicKey?.toBase58() === creator && receipt.active()),
+          onSigned: ({ signature, lastValidBlockHeight }) => {
+            const entry: Receipt = { signature, lastValidBlockHeight, index: draft.env.transactionIndex, step: "close",
+              venue: draft.position.venue === "phoenix" ? "phoenix" : "jupiter" };
+            receipt.save(entry);
+            signed = entry;
+          },
+        });
+        if (signed && result.index === signed.index) receipt.settle(signed, true);
+      });
+    } catch (error) {
+      const failure = closeFailure(error);
+      if (!signed) {
+        if (mine === generation.current) setClose({ account, phase: "submitFailed", draft, attempt: mine, failure });
         return;
       }
-      setClose({ account: row.account, phase: "building" });
-      port.build(row.position, snapshot).then(
-        (draft) => setClose({ account: row.account, phase: "ready", draft, attempt: 0 }),
-        (e: unknown) => setClose({ account: row.account, phase: "failed", failure: closeFailure(e) }),
-      );
-    },
-    [port, snapshot, pendingByAccount, watchPending],
-  );
-  const confirm = useCallback(
-    (draft: CloseDraft) => {
-      if (!port || identity.mode !== "wallet") return;
-      const account = draft.position.account;
-      submitAbort.current?.abort();
-      const abort = new AbortController();
-      submitAbort.current = abort;
-      let signedPending: PendingClose | null = null;
-      setClose((s) => (s && "draft" in s ? { ...s, phase: "submitting" } : s));
-      port.submit(draft, identity.key, {
-        signal: abort.signal,
-        onSigned: (pending) => {
-          signedPending = pending;
-          setPendingByAccount((prev) => ({ ...prev, [account]: pending }));
-        },
-      }).then(
-        ({ index }) => {
-          if (abort.signal.aborted) return;
-          clearPending(account);
-          setClose(null);
-          navigate(`/s/${draft.env.multisig}/proposals/${index}`);
-        },
-        (e: unknown) => {
-          if (abort.signal.aborted) return;
-          const failure = closeFailure(e);
-          if (failure.kind === "cancelled") return;
-          const resolved: CloseFailure =
-            failure.kind === "undecided" ? failure
-            : signedPending && !(e instanceof CloseError)
-              ? { kind: "undecided", pending: signedPending, message: failure.kind === "error" ? failure.message : "Could not confirm this transaction on both endpoints yet. Check status before trying again." }
-              : failure;
-          if (resolved.kind === "undecided") {
-            setPendingByAccount((prev) => ({ ...prev, [account]: resolved.pending }));
-          } else {
-            clearPending(account);
-          }
-          setClose((s) => (s && "draft" in s ? { ...s, phase: "submitFailed", attempt: s.attempt + 1, failure: resolved } : s));
-        },
-      );
-    },
-    [port, identity, clearPending],
-  );
-  const dismiss = useCallback(() => {
-    submitAbort.current?.abort();
-    setClose(null);
-  }, []);
-  const api: CloseApi = { state: close, start: identity.mode === "watch" || !port || !snapshot ? null : start };
+      if (failure.kind === "error" && failure.definitive) receipt.settle(signed, false);
+    }
+    if (mine === generation.current) {
+      setClose(null);
+      void proposals.refetch();
+      requestAnimationFrame(() => document.querySelector('[data-testid="perps-result"]')?.scrollIntoView({ block: "center" }));
+    }
+  };
+  const api: CloseApi = {
+    multisig, state: close, pending: !!receipt.pending, canPropose: eligible,
+    start: identity.mode === "watch" || !port || !snapshot || positions.isError ||
+      proposals.isError || !proposals.data || squadron.isError ? null : start,
+  };
 
   let body: ReactNode;
   const failure = readFailure(positions);
@@ -604,10 +598,19 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       <Styles />
       <header className="s19-head">
         <h1 className="os-t-title">Positions</h1>
-        <p className="os-t-body os-muted">Positions the vaults hold at perps venues.</p>
+        <p className="os-t-body os-muted">Track margin, liquidation risk and pending orders across vaults.</p>
       </header>
+      <ProposalNotice multisig={multisig} receipt={receipt} source={settings.network === "mainnet-beta" ? port?.source ?? null : null}
+        onConfirmed={() => void proposals.refetch()} />
+      {venues?.length && (squadron.isError || markets.isError || proposals.isError || (jupiter.isError && venues.some(v => v.venue === "jupiter")) ||
+        (phoenix.isError && venues.some(v => v.venue === "phoenix"))) ? (
+        <div role="alert" className="os-card s19-note">
+          <p>Some venue, permission or proposal details are unavailable. Refresh before closing.</p>
+          <Button onClick={() => [squadron, markets, proposals, jupiter, phoenix].forEach(q => { if (q.isError) void q.refetch(); })}>Refresh details</Button>
+        </div>
+      ) : null}
       {body}
-      <CloseSheet api={api} onDismiss={dismiss} onConfirm={confirm} onWatch={watchPending} />
+      <CloseSheet api={api} onDismiss={dismiss} onConfirm={draft => void confirm(draft)} />
     </div>
   );
 }

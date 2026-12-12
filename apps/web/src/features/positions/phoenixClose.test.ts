@@ -14,6 +14,7 @@ import { createBank } from "../send/dev/bank.ts";
 import { CloseError } from "./close.ts";
 import { createClosePort, submitClose } from "./livePort.ts";
 
+import { assertSdkClose, backed } from "./recordings.check.ts";
 const data = createFixtureData();
 
 async function world() {
@@ -24,13 +25,7 @@ async function world() {
     vaultLamports: 2_000_000_000n, tokens: [],
   }, { confirmDelayMs: 0 });
   const phoenix = makeChainCtx({ vault: bank.vault }).rpc;
-  const rpc: Rpc = {
-    ...bank.rpc,
-    async readVerified(addresses, o) {
-      const own = await phoenix.getAccounts(addresses);
-      return own.every((a) => a === null) ? bank.rpc.readVerified(addresses, o) : phoenix.readVerified(addresses, o);
-    },
-  };
+  const rpc: Rpc = backed(bank.rpc, addresses => phoenix.getAccounts(addresses));
   const [position] = await positions({ rpc: phoenix, now: recordingMeta.observedAt }, bank.vault);
   assert.ok(position, "the fixture trader holds a SOL short");
   const snapshot = { ...data.snapshot, multisig: bank.multisig, transactionIndex: "0", timeLockSec: 0, vaults: [{ index: 0, address: bank.vault }] };
@@ -55,6 +50,7 @@ test("a Phoenix short closes with a reduce-only order, checked on the bytes the 
   assert.match(draft.words.title, /Phoenix/);
   const out = await submitClose(deps, draft, w.member.publicKey.toBase58());
   assert.equal(out.index, "1");
+  assertSdkClose(draft, w.bank.sent);
 });
 
 test("a Phoenix close for another account is refused", async () => {

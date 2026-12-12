@@ -30,10 +30,10 @@ export function editData(data: FixtureData, state: StateName): FixtureData {
       positions = [sol, { ...btc, pending: { state: "refundPending", request } }];
       break;
     case "review":
-      positions = [{ ...sol, health: "0.35", liquidationPrice: "158.90" }];
+      positions = [{ ...sol, health: "1.35", liquidationPrice: "158.90" }];
       break;
     case "stop":
-      positions = [{ ...sol, health: "0.12", liquidationPrice: "146.10" }];
+      positions = [{ ...sol, health: "1.12", liquidationPrice: "146.10" }];
       break;
     case "empty":
       positions = [];
