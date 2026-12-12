@@ -261,6 +261,9 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
             });
           return ok(cfg.withContext ? { context: { slot }, value: rows } : rows);
         }
+        case "getGenesisHash":
+          // Local chain fixture uses Mainnet semantics. The app must still ask both providers.
+          return ok("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
         case "getLatestBlockhash": {
           return ok({
             context: { slot },
