@@ -49,6 +49,7 @@ internal data class SwapQuote(
     fun checkRefresh(next: SwapQuote, elapsed: Long) {
         ensureTransfer(fresh(elapsed) && next.fresh(elapsed) && next.requestedAt >= requestedAt &&
             sameRoute(next) && BigInteger(next.outRaw) >= BigInteger(minimum) &&
+            BigInteger(outRaw) >= BigInteger(next.minimum) &&
             (next.slot == null || slot == null || next.slot >= slot), STALE_ROUTE)
     }
 

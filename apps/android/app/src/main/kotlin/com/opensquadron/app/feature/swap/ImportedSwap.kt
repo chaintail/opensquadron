@@ -8,6 +8,7 @@ import java.security.MessageDigest
 import opensquadron.chaincore.decode.extra.JupiterSwap
 import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.tx.create.MessageCodec
+import opensquadron.chaincore.tx.create.TransferProposal
 import opensquadron.chaincore.tx.wire.AccountMeta
 import opensquadron.chaincore.tx.wire.AddressLookupTable
 import opensquadron.chaincore.tx.wire.TransactionInstruction
@@ -35,6 +36,7 @@ internal class ImportedSwap private constructor(
     val intentId: String,
     val separateOnly: Boolean,
 ) {
+    val messageDigest = TransferProposal.sha256Hex(compiled)
     val order get() = original.order
     val path get() = original.path
     val out get() = original.outRaw
