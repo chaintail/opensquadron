@@ -153,3 +153,19 @@ for (const [which, reason] of [
     await noHandoff(page);
   });
 }
+
+test("invalid deep links cannot quote a different vault or token and offer a fresh start", async ({ page }) => {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  for (const [selection, reason] of [
+    ["vault=253", /vault is unavailable/], ["vault=0&vault=1", /more than one/],
+    ["from=" + CREATOR, /asset to sell is unavailable/], ["from=SOL&to=" + WSOL_MINT, /different assets/],
+  ] as const) {
+    await page.goto("/src/features/swap/e2e/harness.html?selection=" + encodeURIComponent(selection));
+    await expect(page.getByTestId("swap-selection-error")).toContainText(reason);
+    await expect(page.getByRole("textbox", { name: "You sell" })).toHaveCount(0);
+    expect(await page.evaluate(() => [window.swapFixture.quotes, window.swapFixture.sent, window.__walletSigned || 0])).toEqual([0, 0, 0]);
+  }
+  await page.getByRole("button", { name: "Start a new swap" }).click();
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
+  expect(new URL(page.url()).search).toBe("");
+});

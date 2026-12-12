@@ -11,7 +11,7 @@ import { createBroadcastPair } from "../../data/live/broadcast.ts";
 import { VerdictChip } from "../intel/parts.tsx";
 import { useClock } from "../intel/useChecks.ts";
 import { showToast } from "../send/toast.ts";
-import { amountOf, bpsText, choosePair, choices, quickAmount, QUOTE_LIFETIME, rate, SLIPPAGES, spl, unit } from "./model.ts";
+import { amountOf, bpsText, choosePair, choices, quickAmount, QUOTE_LIFETIME, rate, selectionProblem, SLIPPAGES, spl, swapSelection, unit } from "./model.ts";
 import type { Choice, SwapInput } from "./model.ts";
 import { useMarket, useQuote } from "./hooks.ts";
 import { Checks } from "./Checks.tsx";
@@ -40,7 +40,7 @@ function AssetPicker({ label, choice, options, select }: {
 }
 
 function SwapForm({ multisig, search }: { multisig: string; search: string }) {
-  const params = new URLSearchParams(search);
+  const selection = useMemo(() => swapSelection(search), [search]);
   const { settings, pair } = useSettings();
   const { identity } = useIdentity();
   const openIdentity = useOpenIdentity();
@@ -49,14 +49,17 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
   const creator = identity.mode === "wallet" ? identity.key : "";
   const now = useClock(1000);
   const squad = useSquadron({ multisig });
-  const [index, setIndex] = useState(() => params.get("vault") ?? "");
-  const vault = squad.data?.vaults.find(v => String(v.index) === index) ?? squad.data?.vaults[0];
+  const [index, setIndex] = useState(selection.vault);
+  const vault = index === null ? squad.data?.vaults[0] : squad.data?.vaults.find(v => String(v.index) === index);
   const vaultIndex = vault?.index ?? 0;
   const balances = useBalances({ multisig, vaultIndex }, { enabled: !!vault });
   const list = choices(balances.data ?? [], vaultIndex, vault?.address ?? "");
-  const [from, setFrom] = useState(params.get("from"));
-  const [to, setTo] = useState(params.get("to"));
+  const [from, setFrom] = useState(selection.from);
+  const [to, setTo] = useState(selection.to);
   const [sell, buy] = choosePair(list, from, to);
+  const invalidSelection = selection.reason ?? (index !== null && !vault && squad.data
+    ? "The selected vault is unavailable in this squad."
+    : balances.data && vault ? selectionProblem(sell, buy, from, to) : null);
   // A portfolio refresh can reorder assets or remove an account. Never move a typed amount
   // onto another vault or token when the original selection disappears.
   const [draft, setDraft] = useState({ source: "", text: "" });
@@ -87,7 +90,7 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
   const device = useMemo<Device | null>(() => network && pair.ok
     ? { rpc: new SolanaRpc([...pair.pair]), broadcast: createBroadcastPair(pair.pair) } : null, [network, pair]);
   const parsed = amountOf(amount, sell);
-  const input: SwapInput | null = parsed.raw && vault && !squad.isError && balances.data && !balances.isError
+  const input: SwapInput | null = !invalidSelection && parsed.raw && vault && !squad.isError && balances.data && !balances.isError
     ? { multisig, vaultIndex, vault: vault.address, sell: sell.asset, sellBalance: sell.raw, buy: buy.asset, raw: parsed.raw, slippage }
     : null;
   const response = useQuote(device?.rpc ?? null, input, !!reviewing);
@@ -139,7 +142,7 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
     <KitStyles />
     <div className="swap-heading">
       {!pushed && <h1 className="os-t-page-title">Swap</h1>}
-      {vault && <label className="swap-vault os-t-label">
+      {vault && !invalidSelection && <label className="swap-vault os-t-label">
         <span>From</span>
         <select aria-label="From vault" value={vault.index} onChange={e => {
           setIndex(e.target.value); setAmount(""); setFrom(null); setTo(null);
@@ -156,7 +159,13 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
       <Button onClick={() => void checkReceipt()} disabled={checking}>{checking ? "Checking…" : "Check status"}</Button>
     </section>}
     {notice && <p role="status" className="swap-notice">{notice}</p>}
-    {loading ? <p role="status">Reading vault balances…</p> : readFailed || !vault ?
+    {loading ? <p role="status">Reading vault balances…</p> : invalidSelection && !readFailed ?
+      <section className="swap-notice" role="alert" data-testid="swap-selection-error">
+        <strong>{invalidSelection}</strong>
+        <p>Choose a vault and assets to start a new swap.</p>
+        <Button small onClick={() => navigate(`/s/${multisig}/swap`)}>Start a new swap</Button>
+        <Link to={`/s/${multisig}/assets`}>View assets</Link>
+      </section> : readFailed || !vault ?
       <div className="swap-notice" role="alert">Could not read this vault.
         <Button small onClick={() => void (squad.isError || !vault ? squad.refetch() : balances.refetch())}>Try again</Button>
       </div> : empty ? <section className="swap-notice">
@@ -242,7 +251,7 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
           </div>}
         </aside>
       </div>}
-    {reviewing && device && <ReviewSheet quote={reviewing} active={reviewing === quote} creator={creator} device={device} checks={market} now={now}
+    {reviewing && device && <ReviewSheet quote={reviewing} active={!!input && reviewing === quote} creator={creator} device={device} checks={market} now={now}
       close={() => { setReviewing(undefined); void balances.refetch(); response.refresh(); }}
       pending={pending} created={created} />}
   </div>;

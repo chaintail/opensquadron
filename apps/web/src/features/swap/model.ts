@@ -23,7 +23,32 @@ export function unit(asset: AssetRef): string {
   return verifiedSymbol(asset.mint, asset.decimals) ?? shortAddress(asset.mint);
 }
 
-export interface Choice { asset: AssetRef; raw: U64 }
+export interface Choice { asset: AssetRef; raw: U64; sourceProblem?: string }
+
+// A link can narrow an operation, never redirect it to a different account.
+export function swapSelection(search: string) {
+  const params = new URLSearchParams(search);
+  const vault = params.get("vault");
+  const from = params.get("from");
+  const to = params.get("to");
+  const duplicate = ["vault", "from", "to"].some(k => params.getAll(k).length > 1);
+  const invalidVault = vault !== null && (!/^(0|[1-9]\d{0,2})$/.test(vault) || Number(vault) > 255);
+  const invalidMint = [from, to].some(m => m !== null && m !== "SOL" && !isAddress(m));
+  const reason = duplicate ? "This link specifies more than one value for the same selection."
+    : invalidVault ? "This link has an invalid vault number."
+    : invalidMint ? "This link has an invalid token address." : null;
+  return { vault, from, to, reason };
+}
+
+export function selectionProblem(sell: Choice, buy: Choice, from: string | null, to: string | null): string | null {
+  if (from !== null && sell.asset.mint !== from) return "The asset to sell is unavailable in this vault.";
+  if (to !== null && buy.asset.mint !== to) {
+    if (spl(sell.asset) === (to === "SOL" ? WSOL_MINT : to)) return "Select two different assets to swap.";
+    return "The requested receiving asset is unavailable.";
+  }
+  return null;
+}
+
 export function choices(rows: readonly ValuedBalance[], vaultIndex: number, vault: Address): Choice[] {
   const assets = new Map<string, Choice>();
   for (const row of rows) {
@@ -31,8 +56,14 @@ export function choices(rows: readonly ValuedBalance[], vaultIndex: number, vaul
     const { mint, decimals } = row.asset;
     if (mint !== "SOL" && !isAddress(mint)) continue;
     const asset = mint === USDC_MINT ? USDC : mint === "SOL" ? SOL : { mint, decimals, symbol: unit(row.asset) };
-    const raw = (BigInt(assets.get(mint)?.raw ?? "0") + BigInt(row.amount)).toString();
-    assets.set(mint, { asset, raw });
+    const existing = assets.get(mint);
+    const expected = mint === "SOL" || mint === WSOL_MINT ? 9 : VERIFIED_TOKENS.get(mint)?.decimals;
+    const mismatch = (expected !== undefined && decimals !== expected) ||
+      (existing && existing.asset.decimals !== decimals);
+    const raw = (BigInt(existing?.raw ?? "0") + BigInt(row.amount)).toString();
+    const sourceProblem = mismatch ? "Token decimals do not match. Refresh the vault before swapping."
+      : existing?.sourceProblem ?? (existing ? "This balance is split across token accounts. Choose another asset to sell." : null);
+    assets.set(mint, { asset, raw, ...(sourceProblem && { sourceProblem }) });
   }
   // A vault can receive a pinned asset even before it has an associated token account.
   for (const { mint, symbol, decimals } of VERIFIED_TOKENS.values()) {
@@ -42,7 +73,10 @@ export function choices(rows: readonly ValuedBalance[], vaultIndex: number, vaul
 }
 
 export function choosePair(list: Choice[], from: string | null, to: string | null): [Choice, Choice] {
-  const sell = list.find(x => x.asset.mint === from) ?? list[0]!;
+  const requestedBuy = list.find(x => x.asset.mint === to);
+  const sell = list.find(x => x.asset.mint === from)
+    ?? (from === null && requestedBuy ? list.find(x => spl(x.asset) !== spl(requestedBuy.asset)) : undefined)
+    ?? list[0]!;
   const available = list.filter(x => spl(x.asset) !== spl(sell.asset));
   const buy = available.find(x => x.asset.mint === to)
     ?? available.find(x => x.asset.mint === (sell.asset.mint === "SOL" ? USDC_MINT : "SOL"))
@@ -71,6 +105,7 @@ export function quickAmount(sell: Choice, buy: Choice, share: "25" | "50" | "100
 export type Amount = { raw: U64; problem?: never } | { raw?: never; problem: string };
 export function amountOf(text: string, sell: Choice): Amount {
   const { asset } = sell;
+  if (sell.sourceProblem) return { problem: sell.sourceProblem };
   if (!text) return { problem: "" };
   const value = text.trim().replace(",", ".");
   if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value) || value.length > 80) return { problem: "Enter a decimal amount." };
