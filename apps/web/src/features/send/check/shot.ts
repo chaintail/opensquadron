@@ -9,6 +9,7 @@ import { MULTISIG, READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
 import { walletInit } from "./fakeWallet.ts";
 
 const base = process.argv[2] ?? "http://localhost:5237";
+const selection = new Set(process.argv.slice(4));
 const out = process.argv[3] ?? "/tmp/claude-1000/opensquadron-shots/WEB-08";
 
 interface Go {
@@ -21,7 +22,7 @@ interface Go {
 }
 
 async function go(page: Page, o: Go = {}) {
-  if (o.wallet !== false && !o.watch) await page.addInitScript(walletInit, { address: TREASURER, refuse: o.refuse ?? false });
+  if (o.wallet !== false && !o.watch) await page.addInitScript(walletInit, { address: TREASURER, payerMark: true, refuse: o.refuse ?? false });
   if (o.watch) await page.addInitScript((k) => localStorage.setItem("opensquadron.watch.v1", k), "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf");
   if (o.scan) await page.addInitScript(() => { (window as unknown as { BarcodeDetector: unknown }).BarcodeDetector = class { async detect() { return []; } }; });
   await page.clock.setFixedTime(READ_AT + 4_000);
@@ -46,7 +47,7 @@ async function settle(page: Page) {
 }
 
 async function pickSol(page: Page) {
-  await page.locator("#" + (await page.getByTestId("s07-asset").locator("button").getAttribute("id"))).click();
+  await page.getByTestId("s07-asset").locator("button").click();
   await page.getByRole("option", { name: /SOL/ }).click();
   await page.getByTestId("s07-asset-sheet").waitFor({ state: "hidden" });
 }
@@ -110,20 +111,24 @@ async function main(browser: Browser) {
   for (const size of sizes) {
     for (const s of scenarios) {
       if (size.only && !size.only.includes(s.name)) continue;
-      const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 2, hasTouch: size.width < 900, isMobile: size.width < 900 });
+      const label = `${size.name}-${size.tag ?? s.name}`;
+      if (selection.size && !selection.has(label)) continue;
+      const theme = process.env.SEND_THEME === "night" ? "night" : "day";
+      const ctx = await browser.newContext({ colorScheme: theme === "night" ? "dark" : "light", viewport: { width: size.width, height: size.height }, deviceScaleFactor: 1, hasTouch: size.width < 900, isMobile: size.width < 900 });
       const page = await ctx.newPage();
       try {
         await go(page, s.go);
         if (size.zoom !== 1) await page.evaluate((z) => { document.body.style.zoom = String(z); }, size.zoom);
         await s.run(page);
-        await page.screenshot({ path: `${out}/S07-${size.name}-day-${size.tag ?? s.name}.png` });
-        if (size.width < 900 && !size.tag && ["filled", "max", "not-simulated", "stale", "watch-only", "no-wallet", "loading", "error", "empty"].includes(s.name)) {
+        await page.screenshot({ animations: "disabled", path: `${out}/S07-${size.name}-${theme}-${size.tag ?? s.name}.png` });
+        if (!selection.size && size.width < 900 && !size.tag && ["filled", "max", "not-simulated", "stale", "watch-only", "no-wallet", "loading", "error", "empty"].includes(s.name)) {
           await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
           await page.waitForTimeout(150);
           await page.screenshot({ path: `${out}/S07-${size.name}-day-${s.name}-preview.png` });
         }
         console.log("ok", size.name, size.tag ?? s.name);
       } catch (e) {
+        process.exitCode = 1;
         console.log("FAIL", size.name, s.name, String(e).split("\n")[0]);
       }
       await ctx.close();
@@ -131,7 +136,7 @@ async function main(browser: Browser) {
   }
 }
 
-const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || chromium.executablePath(), args: ["--no-sandbox"] });
 await main(browser);
 await browser.close();
 void MULTISIG;

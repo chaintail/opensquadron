@@ -1,6 +1,6 @@
 /**
  * Development chain: a bank seeded from the squadron and balances the fixture hooks serve, with the
- * connected key added as a member that may propose. The fixture squadron's address is not a real
+ * connected key retaining its fixture permissions. The fixture squadron's address is not a real
  * derivation of its create key, so the bank derives its own multisig from that key and the screen
  * signs against it (`ChainState.multisig`).
  */
@@ -16,21 +16,20 @@ export function devBanks(): ReadonlyMap<string, ReturnType<typeof createBank>> {
   return banks;
 }
 
-export function createDevChain(a: { snapshot: SquadronSnapshot; balances: ValuedBalance[]; key: string }): ChainState {
-  const id = `${a.snapshot.multisig}:${a.key}`;
+export function createDevChain(a: { snapshot: SquadronSnapshot; balances: ValuedBalance[]; key: string; vaultIndex: number }): ChainState {
+  const id = `${a.snapshot.multisig}:${a.key}:${a.vaultIndex}`;
   let bank = banks.get(id);
   if (!bank) {
     const members: BankMember[] = a.snapshot.members
-      .filter((m) => m.key !== a.key)
       .map((m) => ({ key: m.key, mask: (m.initiate ? 1 : 0) | (m.vote ? 2 : 0) | (m.execute ? 4 : 0) }));
-    members.push({ key: a.key, mask: 7 });
-    const vault = a.balances.filter((b) => b.holder === "vault" && b.vaultIndex === 0);
+    const vault = a.balances.filter((b) => b.holder === "vault" && b.vaultIndex === a.vaultIndex);
     bank = createBank({
       createKey: a.snapshot.createKey,
       threshold: Math.min(a.snapshot.threshold, members.filter((m) => m.mask & 2).length),
       timeLock: a.snapshot.timeLockSec,
       members,
       rentCollector: null,
+      vaultIndex: a.vaultIndex,
       vaultLamports: BigInt(vault.find((b) => b.asset.mint === "SOL")?.amount ?? "0"),
       tokens: vault.filter((b) => b.asset.mint !== "SOL").map((b) => ({ mint: b.asset.mint, decimals: b.asset.decimals, raw: BigInt(b.amount) })),
     });
