@@ -251,6 +251,14 @@ private final class WiringChainTransport: RpcTransport, @unchecked Sendable {
 
         return try lock.withLock {
             switch method {
+            case "getGenesisHash":
+                XCTAssertEqual(parsed["params"]?.arrayValue?.count, 0)
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": id,
+                    "result": .string("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"),
+                ]), sortedKeys: false)
+
             case "getMultipleAccounts":
                 let keys = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
                 let accounts = try accountMap()
