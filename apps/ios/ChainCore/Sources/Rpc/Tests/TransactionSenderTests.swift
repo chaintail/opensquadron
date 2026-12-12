@@ -127,7 +127,6 @@ final class TransactionSenderTests: XCTestCase {
         struct Script {
             var primaryAttempt = 0
             var secondaryAttempt = 0
-            var landed = false
         }
         let state = AtomicState(Script())
         let sig = Self.sampleSig
@@ -137,31 +136,26 @@ final class TransactionSenderTests: XCTestCase {
             let isSecondary = endpoint.host == "rpc.beta.test"
             switch method {
             case "sendTransaction":
-                if isSecondary {
-                    let attempt = state.withLock { s -> Int in
+                let attempt = state.withLock { s -> Int in
+                    if isSecondary {
                         s.secondaryAttempt += 1
                         return s.secondaryAttempt
                     }
-                    if attempt == 2 {
-                        throw RpcError.httpStatus(503)
-                    }
-                    return Self.rpcEnvelope(id: id, result: .string(sig))
-                } else {
-                    let attempt = state.withLock { s -> Int in
-                        s.primaryAttempt += 1
-                        if s.primaryAttempt >= 4 {
-                            // Attempt 1 = first send (accepted & dropped), 2 = resend #1, 3 = resend #2, 4 = resend #3 (lands!)
-                            s.landed = true
-                        }
-                        return s.primaryAttempt
-                    }
-                    if attempt == 2 {
-                        throw RpcError.rpcResponse(code: -32005, message: "Node is behind")
-                    }
-                    return Self.rpcEnvelope(id: id, result: .string(sig))
+                    s.primaryAttempt += 1
+                    return s.primaryAttempt
                 }
+                if attempt == 2 {
+                    if isSecondary { throw RpcError.httpStatus(503) }
+                    throw RpcError.rpcResponse(code: -32005, message: "Node is behind")
+                }
+                if attempt == 4 {
+                    // Land the third resend before either RPC responds. Confirmation
+                    // must cancel both replies without losing the dispatched round.
+                    try await Task.sleep(nanoseconds: 10_000_000_000)
+                }
+                return Self.rpcEnvelope(id: id, result: .string(sig))
             case "getSignatureStatuses":
-                let isLanded = state.withLock { $0.landed }
+                let isLanded = state.withLock { $0.primaryAttempt >= 4 && $0.secondaryAttempt >= 4 }
                 let row: JSONValue = isLanded
                     ? .object([
                         "slot": .uint64(1_205),
@@ -201,14 +195,15 @@ final class TransactionSenderTests: XCTestCase {
         }
         XCTAssertEqual(status.signature, sig)
         XCTAssertEqual(status.slot, 1_205)
-        XCTAssertGreaterThanOrEqual(result.stats.resendRounds, 3)
-        XCTAssertGreaterThanOrEqual(result.stats.resendErrors, 2, "Transient re-send errors must be ignored and counted")
+        XCTAssertEqual(result.stats.resendRounds, 3)
+        XCTAssertEqual(result.stats.resendAccepted, 2)
+        XCTAssertEqual(result.stats.resendErrors, 2, "Only the transient errors count, not the cancelled replies")
         XCTAssertFalse(result.stats.secondaryUnsupported)
 
         let primaryPayloads = transport.primarySendPayloads
         let secondaryPayloads = transport.secondarySendPayloads
-        XCTAssertGreaterThanOrEqual(primaryPayloads.count, 4)
-        XCTAssertGreaterThanOrEqual(secondaryPayloads.count, 4)
+        XCTAssertEqual(primaryPayloads.count, 4)
+        XCTAssertEqual(secondaryPayloads.count, 4)
         XCTAssertTrue(primaryPayloads.allSatisfy { $0.txB64 == txB64 && $0.maxRetries == 0 })
         XCTAssertTrue(secondaryPayloads.allSatisfy { $0.txB64 == txB64 && $0.maxRetries == 0 })
 
