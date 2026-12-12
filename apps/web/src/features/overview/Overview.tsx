@@ -61,10 +61,10 @@ function Home({ multisig }: { multisig: string }) {
   const choices = useMemo(() => snapshot ? vaultOptions(snapshot) : [], [snapshot]);
   const current = choices.find((v) => v.index === selected) ?? (choices.length === 1 ? choices[0] : undefined);
   const vault = current?.index ?? null;
-  const summary = useMemo(() => ov ? hero(ov, choices.length === 1 ? null : vault) : null, [ov, choices.length, vault]);
-  const allSources = useMemo(() => ov ? sources(ov.balances) : [], [ov]);
+  const priceTime = useNow(1_000);
+  const summary = useMemo(() => ov ? hero(ov, choices.length === 1 ? null : vault, priceTime) : null, [ov, choices.length, vault, priceTime]);
+  const allSources = useMemo(() => ov ? sources(ov.balances, priceTime) : [], [ov, priceTime]);
   const inputs = useMemo(() => comparisonInputs(ov?.balances ?? [], vault), [ov, vault]);
-  const priceTime = Math.max(useNow(1_000), Date.now());
   const checks = usePriceChecks({ mints: inputs.mints, observed: inputs.observed, prices: inputs.prices, now: priceTime });
   const rate = exposurePrice(inputs.sol, inputs.sol && checks.byMint[inputs.sol.asset.mint], priceTime);
   const metricModel = ov && snapshot ? metrics(ov, snapshot, rate, multisig, spend) : null;

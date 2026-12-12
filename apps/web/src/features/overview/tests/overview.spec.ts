@@ -173,6 +173,23 @@ test("loading is explicit and inert, with a stable balance position", async ({ p
   expect([after.y, after.height]).toEqual([before.y, before.height]);
 });
 
+for (const state of ["mixed-clocks", "price-boundary"]) {
+  test(`the valuation chip follows every contributing clock in ${state}`, async ({ page }) => {
+    const now = 1_796_385_604_000;
+    await page.clock.setFixedTime(now);
+    await open(page, state);
+    const chip = page.getByTestId("s05-source");
+    const nav = page.getByTestId("s05-nav");
+    const value = await nav.getAttribute("aria-label");
+    await expect(chip).toHaveText(state === "mixed-clocks" ? "Pyth time invalid" : "Pyth 1 min");
+    await page.clock.setFixedTime(now + 1);
+    await expect(chip).toHaveText("Pyth 1 min old");
+    await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+    await expect(nav).toHaveAttribute("aria-label", value!);
+    expect(await noSideScroll(page)).toBe(true);
+  });
+}
+
 test("cached: the source chip shows the reading's age in the review colour", async ({ page }) => {
   await open(page, "cached");
   const chip = page.getByTestId("s05-source");
